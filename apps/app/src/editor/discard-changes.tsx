@@ -5,7 +5,6 @@ import { errorMessage } from "../contract/errors.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
 
-/** Confirms a discard request, then reloads the file from disk in its editor. */
 export function DiscardChanges({
   discardPath,
   onClose,
@@ -61,10 +60,7 @@ export function DiscardChanges({
       title="Discard Changes"
       description="Your unsaved edits will be replaced by the current file on disk."
       confirmLabel="Discard Changes"
-      pendingLabel="Reloading…"
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      onClose={onClose}
       onConfirm={() => void discard()}
     />
   );

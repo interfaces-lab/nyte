@@ -1,5 +1,5 @@
 import type { SessionId, WorkspaceId } from "@nyte-ai/sdk";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
@@ -120,15 +120,15 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   const forgetWorkspace = useForgetWorkspace();
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
 
-  const [archivingAll, setArchivingAll] = useState<{
-    readonly workspaceName: string;
-    readonly sessionIds: readonly SessionId[];
-  }>();
-
-  const [removing, setRemoving] = useState<{
-    readonly workspace: WorkspaceId;
-    readonly name: string;
-  }>();
+  const [archiveAllDialog] = useState(() =>
+    createConfirmHandle<{
+      readonly workspaceName: string;
+      readonly sessionIds: readonly SessionId[];
+    }>(),
+  );
+  const [removeDialog] = useState(() =>
+    createConfirmHandle<{ readonly workspace: WorkspaceId; readonly name: string }>(),
+  );
 
   const setExpanded = (workspace: WorkspaceId | null, expanded: boolean): void =>
     preferences.sidebarFolded.set([
@@ -186,7 +186,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
               sessions === undefined
                 ? undefined
                 : () =>
-                    setArchivingAll({
+                    archiveAllDialog.openWithPayload({
                       workspaceName: name,
                       sessionIds: sessionsForNavigation(sessions).map((session) => session.id),
                     })
@@ -196,7 +196,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
                 ? () => preferences.homeVisible.set(false)
                 : () => {
                     forgetWorkspace.reset();
-                    setRemoving({ workspace: entry.id, name });
+                    removeDialog.openWithPayload({ workspace: entry.id, name });
                   }
             }
             retained={kept && <ListedRows rows={[{ place, session: kept }]} />}
@@ -212,53 +212,42 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           </WorkspaceRow>
         );
       })}
-      {archivingAll !== undefined && (
-        <ConfirmDialog
-          open
-          pending={false}
-          error={undefined}
-          finalFocus={confirmationReturnRef}
-          title={`Archive All Chats in ${archivingAll.workspaceName}`}
-          description="Open chats move to the archive. You can restore any of them later."
-          confirmLabel={`Archive All Chats in ${archivingAll.workspaceName}`}
-          pendingLabel="Archiving chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setArchivingAll(undefined);
-          }}
-          onConfirm={() => {
-            setArchivingAll(undefined);
-            sessionActions.archive(archivingAll.sessionIds, true);
-          }}
-        />
-      )}
-      {removing !== undefined && (
-        <ConfirmDialog
-          open
-          pending={forgetWorkspace.isPending}
-          error={
-            forgetWorkspace.data?.kind === "busy"
-              ? "A chat in this folder is still working. Stop it, then try again."
-              : forgetWorkspace.isError
-                ? "Couldn't remove this folder. Try again."
-                : undefined
-          }
-          finalFocus={confirmationReturnRef}
-          title={`Remove ${removing.name}`}
-          description="Every chat in this folder is deleted, archived ones too. This can't be undone. The files on disk stay."
-          confirmLabel="Remove Folder and Chats"
-          pendingLabel="Removing chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setRemoving(undefined);
-          }}
-          onConfirm={() =>
-            forgetWorkspace.mutate(removing.workspace, {
+      <ConfirmDialog handle={archiveAllDialog} finalFocus={confirmationReturnRef}>
+        {({ workspaceName, sessionIds }) => ({
+          title: `Archive All Chats in ${workspaceName}`,
+          description: "Open chats move to the archive. You can restore any of them later.",
+          confirmLabel: `Archive All Chats in ${workspaceName}`,
+          onConfirm: () => {
+            archiveAllDialog.close();
+            sessionActions.archive(sessionIds, true);
+          },
+        })}
+      </ConfirmDialog>
+      <ConfirmDialog
+        handle={removeDialog}
+        pending={forgetWorkspace.isPending}
+        error={
+          forgetWorkspace.data?.kind === "busy"
+            ? "A chat in this folder is still working. Stop it, then try again."
+            : forgetWorkspace.isError
+              ? "Couldn't remove this folder. Try again."
+              : undefined
+        }
+        finalFocus={confirmationReturnRef}
+      >
+        {({ workspace, name }) => ({
+          title: `Remove ${name}`,
+          description:
+            "Every chat in this folder is deleted, archived ones too. This can't be undone. The files on disk stay.",
+          confirmLabel: "Remove Folder and Chats",
+          onConfirm: () =>
+            forgetWorkspace.mutate(workspace, {
               onSuccess: (outcome) => {
-                if (outcome.kind !== "busy") setRemoving(undefined);
+                if (outcome.kind !== "busy") removeDialog.close();
               },
-            })
-          }
-        />
-      )}
+            }),
+        })}
+      </ConfirmDialog>
     </>
   );
 }

@@ -209,9 +209,8 @@ export function RemoteHost(): ReactElement {
           title="Disconnect from this host?"
           description={`This Mac stops listing chats from ${state.baseUrl}. They keep running there.`}
           confirmLabel="Disconnect"
-          pendingLabel="Disconnecting…"
-          onOpenChange={(open) => {
-            setConfirming(open);
+          onClose={() => {
+            setConfirming(false);
             disconnect.reset();
           }}
           onConfirm={() => disconnect.mutate()}

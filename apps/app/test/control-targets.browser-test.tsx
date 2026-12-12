@@ -424,7 +424,7 @@ export async function run(): Promise<string> {
         title="Delete File"
         description="This cannot be undone."
         confirmLabel="Delete File"
-        onOpenChange={() => {}}
+        onClose={() => {}}
         onConfirm={() => {}}
       />,
       '[role="alertdialog"]',

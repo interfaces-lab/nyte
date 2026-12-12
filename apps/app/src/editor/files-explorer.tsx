@@ -2,6 +2,7 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { FileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
 import { useQueryClient } from "@tanstack/react-query";
+import { createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { useImperativeHandle, useLayoutEffect, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { SelectedWorkspace } from "../contract/bridge.ts";
@@ -35,9 +36,7 @@ import { treeStatus } from "./tree-theme.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import type { WorktreeFile } from "./worktree-files.ts";
 
-/** What the editor asks of its explorer from outside it. */
 export interface ExplorerHandle {
-  /** Names a new file in the folder selected in the tree, or at the root. */
   readonly newFile: () => void;
 }
 
@@ -61,11 +60,9 @@ export function FilesExplorer({
     readonly error: Error | null;
   };
   readonly changes: readonly WorktreeFile[];
-  /** The active file's outline, shown under the tree. Undefined where the sidebar shows it under every view. */
   readonly outline:
     | { readonly file: FileTab | undefined; readonly symbols: readonly OutlineSymbol[] }
     | undefined;
-  /** The Editor is the window's main area: its sidebar header holds the folder menu, and Changes has its own view. */
   readonly main: boolean;
   readonly handle: RefObject<ExplorerHandle | null>;
   readonly onSearch: () => void;
@@ -89,7 +86,7 @@ export function FilesExplorer({
   const scope = listing.scope;
   const filter = listing.filter;
 
-  const [confirming, setConfirming] = useState<DeleteTarget>();
+  const [deleteDialog] = useState(() => createConfirmHandle<DeleteTarget>());
 
   const contextMenu = nyte.host.contextMenu;
   const revealPath = nyte.host.revealPath;
@@ -113,7 +110,8 @@ export function FilesExplorer({
                     renameWhenShown(path);
                     setSelection({ revision: tabs.revealRevision, scope: "all", filter: "" });
                   }),
-                remove: (entry) => void remove(explorer, entry, setConfirming),
+                remove: (entry) =>
+                  void remove(explorer, entry, (target) => deleteDialog.openWithPayload(target)),
                 onSearch,
                 onCopyPath,
               }),
@@ -332,7 +330,7 @@ export function FilesExplorer({
       {outline !== undefined && (
         <FileOutline viewKey={viewKey} file={outline.file} symbols={outline.symbols} />
       )}
-      <DeleteConfirmation confirming={confirming} onClose={() => setConfirming(undefined)} />
+      <DeleteConfirmation handle={deleteDialog} />
     </div>
   );
 }

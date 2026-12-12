@@ -273,8 +273,7 @@ function GitHubAccountRow({
             title="Sign Out of GitHub CLI"
             description={signOutDescription(login)}
             confirmLabel="Sign Out of GitHub CLI"
-            pendingLabel="Signing out…"
-            onOpenChange={setConfirmSignOut}
+            onClose={() => setConfirmSignOut(false)}
             onConfirm={() => auth.mutate("signOut", { onSuccess: () => setConfirmSignOut(false) })}
           />
         </>

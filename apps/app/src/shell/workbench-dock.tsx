@@ -40,7 +40,6 @@ interface Resize {
   next: number;
 }
 
-/** The panel under a Code window's Editor: terminals, browsers and every other tab that isn't a file. */
 export function WorkbenchDock({
   viewKey,
   view,
@@ -235,8 +234,7 @@ export function TerminalCloseDialog({
       title="Close Terminal"
       description="This ends this shell session and any processes running in it."
       confirmLabel="Close Terminal"
-      pendingLabel="Closing…"
-      onOpenChange={dismissTerminalClose}
+      onClose={dismissTerminalClose}
       onConfirm={() => {
         void confirmTerminalClose().then((closed) => {
           if (closed) onClosed?.();

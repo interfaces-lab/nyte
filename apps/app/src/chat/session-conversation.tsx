@@ -527,14 +527,14 @@ function ConversationScreen(conversation: SessionConversationProps): ReactElemen
           </TranscriptColumn>
         </TranscriptProvider>
       </div>
-      {presentation === "full" && deleting && (
+      {presentation === "full" && (
         <ConfirmDialog
-          open
+          open={deleting}
           title="Delete Chat"
           confirmLabel="Delete Chat"
           description="The chat disappears now. Undo from the notification before it closes."
           finalFocus={paneMenuTrigger}
-          onOpenChange={setDeleting}
+          onClose={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);
             sessionActions.delete(sessionId, hideFromPanes);

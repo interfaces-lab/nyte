@@ -1,11 +1,10 @@
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { EDITOR_SLOT } from "../workbench/model.ts";
 import type { EditorGroupId, WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileGroup, FileTab } from "./file-store.ts";
 
-/** Closes a file or a group and returns focus to the tab that asked, or the nearest one left. Its confirmation asks before a close drops unsaved changes. */
 export function useFileClosing({
   viewKey,
   groups,
@@ -44,19 +43,19 @@ export function useFileClosing({
       fileActions.closeGroup(viewKey, group),
     );
 
+  const [shownFile, setShownFile] = useState(pendingFile);
+  if (pendingFile !== undefined && pendingFile !== shownFile) setShownFile(pendingFile);
   const confirmation = (
     <ConfirmDialog
       open={pendingFile !== undefined}
       pending={pendingFile?.saving === true}
-      pendingLabel="Saving…"
       finalFocus={restoreFileFocus}
       title="Discard Changes"
       description={
-        <span aria-live="polite">{`Your changes to ${pendingFile?.displayPath ?? "this file"} will be lost.`}</span>
+        <span aria-live="polite">{`Your changes to ${shownFile?.displayPath ?? "this file"} will be lost.`}</span>
       }
       confirmLabel="Discard Changes"
-      onOpenChange={(open) => {
-        if (open) return;
+      onClose={() => {
         closeOrigin.current = pendingFile?.id;
         fileActions.cancelClose(viewKey);
       }}

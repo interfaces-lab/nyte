@@ -6,7 +6,7 @@ import { createLink } from "@tanstack/react-router";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import type { SessionId } from "@nyte-ai/sdk";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { PanelToggleIcon, SplitPreviewIcon } from "@nyte-ai/ui/icon";
 import type { IconName, SplitSide } from "@nyte-ai/ui/icon";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
@@ -85,14 +85,13 @@ function SessionTitle({ sessionId }: { sessionId: SessionId }): ReactElement {
   );
 }
 
-type TabChatConfirmation =
-  | { readonly kind: "closed" }
-  | { readonly kind: "delete"; readonly sessionId: SessionId }
-  | { readonly kind: "archive-working"; readonly sessionId: SessionId };
+interface TabChatConfirmation {
+  readonly kind: "delete" | "archive-working";
+  readonly sessionId: SessionId;
+}
 
 function TitlebarTabStrip({ state, mac }: { state: WindowState; mac: boolean }): ReactElement {
-  const [confirmation, setConfirmation] = useState<TabChatConfirmation>({ kind: "closed" });
-  const closeConfirmation = (): void => setConfirmation({ kind: "closed" });
+  const [confirmDialog] = useState(() => createConfirmHandle<TabChatConfirmation>());
 
   return (
     <>
@@ -118,46 +117,41 @@ function TitlebarTabStrip({ state, mac }: { state: WindowState; mac: boolean }):
           },
           archive: (session) => {
             if (!session.archived && sessionIsRunning(session, chatDirectory())) {
-              setConfirmation({ kind: "archive-working", sessionId: session.id });
+              confirmDialog.openWithPayload({ kind: "archive-working", sessionId: session.id });
 
               return;
             }
 
             sessionActions.archive([session.id], !session.archived);
           },
-          remove: (sessionId) => setConfirmation({ kind: "delete", sessionId }),
+          remove: (sessionId) => confirmDialog.openWithPayload({ kind: "delete", sessionId }),
         }}
       />
-      {confirmation.kind === "delete" && (
-        <ConfirmDialog
-          open
-          title="Delete Chat"
-          confirmLabel="Delete Chat"
-          description="The chat disappears now. Undo from the notification before it closes."
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) closeConfirmation();
-          }}
-          onConfirm={() => {
-            closeConfirmation();
-            sessionActions.delete(confirmation.sessionId, hideFromPanes);
-          }}
-        />
-      )}
-      {confirmation.kind === "archive-working" && (
-        <ConfirmDialog
-          open
-          title="Archive Working Chat"
-          description="It keeps working in the archive. Restore it from the Archived filter."
-          confirmLabel="Archive Chat"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) closeConfirmation();
-          }}
-          onConfirm={() => {
-            closeConfirmation();
-            sessionActions.archive([confirmation.sessionId], true);
-          }}
-        />
-      )}
+      <ConfirmDialog handle={confirmDialog}>
+        {({ kind, sessionId }) =>
+          kind === "delete"
+            ? {
+                title: "Delete Chat",
+                confirmLabel: "Delete Chat",
+                description:
+                  "The chat disappears now. Undo from the notification before it closes.",
+                onConfirm: () => {
+                  confirmDialog.close();
+                  sessionActions.delete(sessionId, hideFromPanes);
+                },
+              }
+            : {
+                title: "Archive Working Chat",
+                description:
+                  "It keeps working in the archive. Restore it from the Archived filter.",
+                confirmLabel: "Archive Chat",
+                onConfirm: () => {
+                  confirmDialog.close();
+                  sessionActions.archive([sessionId], true);
+                },
+              }
+        }
+      </ConfirmDialog>
     </>
   );
 }

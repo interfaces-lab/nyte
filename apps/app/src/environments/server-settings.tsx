@@ -241,8 +241,7 @@ function TailscaleSection({
         title="Sign out of Tailscale?"
         description="This Mac leaves your tailnet and stops serving over Tailscale. Devices connected over Tailscale are disconnected."
         confirmLabel="Sign Out"
-        pendingLabel="Signing Out…"
-        onOpenChange={setConfirmingSignOut}
+        onClose={() => setConfirmingSignOut(false)}
         onConfirm={() => {
           setConfirmingSignOut(false);
           onSignOut();

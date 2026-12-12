@@ -467,7 +467,6 @@ function refused(
 export interface RevertTarget {
   readonly path: string;
   readonly untracked: boolean;
-  /** The file is new in the index; reverting it deletes it too. */
   readonly added?: boolean;
 }
 
@@ -477,7 +476,6 @@ export function revertConfirmation(target: RevertTarget) {
       title: "Delete File",
       description: `${target.path} ${target.untracked ? "is untracked" : "is new since the last commit"}, so reverting it deletes the file permanently. This can’t be undone.`,
       confirmLabel: "Delete File",
-      pendingLabel: "Deleting…",
     };
   }
 
@@ -485,6 +483,5 @@ export function revertConfirmation(target: RevertTarget) {
     title: "Revert Changes",
     description: `${target.path} goes back to the last commit, and its changes are lost. This can’t be undone.`,
     confirmLabel: "Revert Changes",
-    pendingLabel: "Reverting…",
   };
 }

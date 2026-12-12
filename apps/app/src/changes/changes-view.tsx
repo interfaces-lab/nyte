@@ -1,5 +1,5 @@
 import type { FileStatus, GitRevision, GitStatus, WorkspaceId } from "@nyte-ai/sdk";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button, ButtonLink, SplitButton } from "@nyte-ai/ui/button";
 import { Checkbox } from "@nyte-ai/ui/checkbox";
 import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
@@ -53,14 +53,11 @@ const MORE_ACTIONS = [
   { action: "commit-pull-request", label: "Commit and Create Pull Request" },
 ] as const satisfies readonly { readonly action: CommitAction; readonly label: string }[];
 
-/** A Code window's Changes view: a commit message, Commit, and the changed files, each checked into the next commit or not. */
 export function ChangesView({
   onOpen,
   onInitialize,
 }: {
-  /** Opens a changed file in the Editor, by its path on disk. */
   readonly onOpen: (path: string) => void;
-  /** Turns the folder at `path` into a git repository. */
   readonly onInitialize: (path: string) => void;
 }): ReactElement | null {
   const browsed = useWorkbenchWorkspace();
@@ -115,10 +112,9 @@ function RepositoryChanges({
   const update = (patch: Partial<CommitDraft>): void => updateCommitDraft(workspace, patch);
   const [branchPrompt, setBranchPrompt] = useState(false);
   const [branchName, setBranchName] = useState("");
-  const [discarding, setDiscarding] = useState<{
-    readonly file: WorktreeFile;
-    readonly revision: GitRevision;
-  }>();
+  const [discardDialog] = useState(() =>
+    createConfirmHandle<{ readonly file: WorktreeFile; readonly revision: GitRevision }>(),
+  );
   const [discardError, setDiscardError] = useState<string>();
   const [discardPending, setDiscardPending] = useState(false);
   const github = useGitHub(workspace);
@@ -223,7 +219,7 @@ function RepositoryChanges({
       return;
     }
     setDiscardError(undefined);
-    setDiscarding(undefined);
+    discardDialog.close();
 
     if (outcome.kind === "stale") {
       void refreshVcs(workspace);
@@ -395,27 +391,25 @@ function RepositoryChanges({
           onOpen={(file) => onOpen(`${root.replace(/\/$/u, "")}/${file.path}`)}
           onDiscard={(file) => {
             setDiscardError(undefined);
-            setDiscarding({ file, revision: status.revision });
+            discardDialog.openWithPayload({ file, revision: status.revision });
           }}
         />
       </div>
-      {discarding !== undefined && (
-        <ConfirmDialog
-          open
-          {...revertConfirmation({
-            path: discarding.file.path,
-            untracked: discarding.file.kind === "untracked",
-            added: discarding.file.kind === "added",
-          })}
-          pending={discardPending}
-          error={discardError}
-          tint="red"
-          onOpenChange={(open) => {
-            if (!open) setDiscarding(undefined);
-          }}
-          onConfirm={() => void discard(discarding.file, discarding.revision)}
-        />
-      )}
+      <ConfirmDialog
+        handle={discardDialog}
+        pending={discardPending}
+        error={discardError}
+        tint="red"
+      >
+        {({ file, revision }) => ({
+          ...revertConfirmation({
+            path: file.path,
+            untracked: file.kind === "untracked",
+            added: file.kind === "added",
+          }),
+          onConfirm: () => void discard(file, revision),
+        })}
+      </ConfirmDialog>
     </div>
   );
 }

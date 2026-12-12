@@ -6,7 +6,7 @@ import {
 } from "@nyte-ai/plugin/client/presentation";
 import type { TaskState } from "@nyte-ai/plugin/client/presentation";
 import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -195,12 +195,13 @@ export function SessionRowView({
   const title = sessionTitle(session);
 
   const [draftName, setDraftName] = useState<string | undefined>();
-  const [confirming, setConfirming] = useState<keyof typeof CONFIRMATIONS>();
+  const [confirmDialog] = useState(() => createConfirmHandle<keyof typeof CONFIRMATIONS>());
   const returnFocus = useRef<HTMLButtonElement>(null);
 
   const onArchive = (): void => {
-    if (!session.archived && sessionIsRunning(session, chatDirectory())) setConfirming("archive");
-    else sessionActions.archive([session.id], !session.archived);
+    if (session.archived || !sessionIsRunning(session, chatDirectory())) {
+      sessionActions.archive([session.id], !session.archived);
+    } else confirmDialog.openWithPayload("archive");
   };
 
   const warming = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -269,7 +270,7 @@ export function SessionRowView({
         onMarkRead: () => chatWindow.markRead([session.id]),
         onOpenBeside: () => showSession(session.id, "beside"),
         onArchive,
-        onDelete: () => setConfirming("delete"),
+        onDelete: () => confirmDialog.openWithPayload("delete"),
       }}
     />
   );
@@ -371,27 +372,20 @@ export function SessionRowView({
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger
-          render={row}
-        />
+        <ContextMenuTrigger render={row} />
         <ContextMenuContent aria-label={`Options for ${title}`}>{menuItems}</ContextMenuContent>
       </ContextMenu>
-      {confirming !== undefined && (
-        <ConfirmDialog
-          open
-          finalFocus={returnFocus}
-          {...CONFIRMATIONS[confirming]}
-          onOpenChange={(open) => {
-            if (!open) setConfirming(undefined);
-          }}
-          onConfirm={() => {
-            setConfirming(undefined);
+      <ConfirmDialog handle={confirmDialog} finalFocus={returnFocus}>
+        {(kind) => ({
+          ...CONFIRMATIONS[kind],
+          onConfirm: () => {
+            confirmDialog.close();
 
-            if (confirming === "delete") sessionActions.delete(session.id, hideFromPanes);
+            if (kind === "delete") sessionActions.delete(session.id, hideFromPanes);
             else sessionActions.archive([session.id], true);
-          }}
-        />
-      )}
+          },
+        })}
+      </ConfirmDialog>
     </>
   );
 }

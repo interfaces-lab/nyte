@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import type { ChangeSet, RunId, SessionId, SessionView, WorkspaceId } from "@nyte-ai/sdk";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
-import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
+import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { asId } from "@nyte-ai/schema";
 import { createDiffFilesLoader } from "../diff/diff-expansion.ts";
 import type { DiffFilesLoader } from "../diff/diff-expansion.ts";
@@ -234,7 +234,7 @@ function ChangesPanelView({
   const filterInput = useRef<HTMLInputElement>(null);
   const stack = useRef<ChangesStackHandle>(null);
   const revertReturnRef = useRef<HTMLButtonElement | null>(null);
-  const [revertTarget, setRevertTarget] = useState<RevertTarget | undefined>(undefined);
+  const [revertDialog] = useState(() => createConfirmHandle<RevertTarget>());
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | undefined>(undefined);
   const [appliedReveal, setAppliedReveal] = useState({ scope: "", revision: 0 });
@@ -408,7 +408,7 @@ function ChangesPanelView({
     const opener = document.activeElement;
     revertReturnRef.current = opener instanceof HTMLButtonElement ? opener : null;
     setRevertError(undefined);
-    setRevertTarget({ path, untracked: row.status === "untracked" });
+    revertDialog.openWithPayload({ path, untracked: row.status === "untracked" });
   };
 
   const confirmRevert = async (target: RevertTarget): Promise<void> => {
@@ -425,7 +425,7 @@ function ChangesPanelView({
 
     changesViewed.clearViewed(viewedScopeId, target.path);
     void refreshVcs(gitWorkspace);
-    setRevertTarget(undefined);
+    revertDialog.close();
   };
 
   const toggleCollapseAll = (): void => {
@@ -553,18 +553,16 @@ function ChangesPanelView({
         </div>
       )}
       <ConfirmDialog
-        open={revertTarget !== undefined}
+        handle={revertDialog}
         pending={reverting}
         error={revertError}
         finalFocus={revertReturnRef}
-        {...revertConfirmation(revertTarget ?? { path: "", untracked: false })}
-        onOpenChange={(open) => {
-          if (!open) setRevertTarget(undefined);
-        }}
-        onConfirm={() => {
-          if (revertTarget !== undefined) void confirmRevert(revertTarget);
-        }}
-      />
+      >
+        {(target) => ({
+          ...revertConfirmation(target),
+          onConfirm: () => void confirmRevert(target),
+        })}
+      </ConfirmDialog>
     </section>
   );
 }
