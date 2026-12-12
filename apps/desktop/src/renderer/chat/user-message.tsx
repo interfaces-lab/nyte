@@ -17,24 +17,24 @@ import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.
 import type {
   ComposerMentionFiles,
   ComposerSuggestionCatalog,
-} from "../composer/composer-suggestions.tsx";
+} from "../composer/use-suggestions.tsx";
 import { messageParts, referenceLabel } from "../composer/message-references.ts";
-import { MorphText } from "../markdown/morph-text.tsx";
-import { useTranscriptControls, useTranscriptScope } from "./transcript-scope.ts";
-import { UserMessageText } from "./user-message-content.tsx";
+import { MorphText } from "../shared/morph-text.tsx";
+import { useTranscriptControls, useTranscriptScope } from "./transcript-context.ts";
+import { UserMessageText } from "./user-message-text.tsx";
 import {
   USER_MESSAGE_PREVIEW_LINES,
   bubbleStyles,
   messageStyles,
   turnStyles,
 } from "./user-message.stylex.ts";
-import { beginEdit, decideSave, dismissible, nextEdit } from "./user-message-edit.ts";
+import { beginEdit, decideSave, dismissible, nextEdit } from "./message-edit-state.ts";
 import type {
   ComposerContent,
   UserContent,
   UserEditEvent,
   UserEditState,
-} from "./user-message-edit.ts";
+} from "./message-edit-state.ts";
 
 function UserMessagePreview({
   expandable,

@@ -25,7 +25,7 @@ import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { ChatScreen } from "./screens/chat-screen.tsx";
 import { NewChatScreen } from "./screens/new-chat-screen.tsx";
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
-import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/shell-layout.tsx";
+import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/layout.tsx";
 import {
   activeWindowTab,
   buildTabItems,

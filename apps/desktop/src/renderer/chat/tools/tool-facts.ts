@@ -1,6 +1,6 @@
-import { toolOutput, toolStatus } from "../presentation.ts";
-import type { ToolMessage, ToolStatus, ToolVerbs } from "../presentation.ts";
-import type { ToolPartState } from "../step-messages.ts";
+import { toolOutput, toolStatus } from "./tool-words.ts";
+import type { ToolMessage, ToolStatus, ToolVerbs } from "./tool-words.ts";
+import type { ToolPartState } from "../work-to-messages.ts";
 
 export interface ToolFacts {
   readonly status: ToolStatus;

@@ -12,8 +12,8 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
-import { ChatTranscript } from "../chat/chat-transcript.tsx";
-import type { TranscriptHandle } from "../chat/chat-transcript.tsx";
+import { ChatTranscript } from "../chat/transcript.tsx";
+import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
 import { SecretCard } from "../chat/secret-card.tsx";
 import type { MessageEditing } from "../chat/user-message.tsx";
@@ -23,13 +23,13 @@ import type {
   ComposerFocus,
   ComposerSubmitPayload,
 } from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "../composer/composer-document.ts";
-import { composerSource } from "../composer/composer-suggestions.tsx";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
+import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
-import { useMentionFiles } from "../composer/mention-files.ts";
-import { parsePluginCommand } from "../composer/plugin-command.ts";
+import { useMentionFiles } from "../feeds/use-folder-files.ts";
+import { parsePluginCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
-import { useSuggestionCatalog } from "../composer/suggestion-catalog.ts";
+import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useGitFeed, useTurnsFeed } from "../feeds/use-feed.ts";
 import { useTranscriptTurns, useTurnWork } from "../feeds/use-transcript-feed.ts";
 import { runIsActive } from "../lib/format.ts";

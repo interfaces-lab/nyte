@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { ToolMessage } from "../presentation.ts";
+import type { ToolMessage } from "./tool-words.ts";
 import { EditCallView } from "./edit-call.tsx";
 import { ShellCallView } from "./shell-call.tsx";
 import { ToolLineView } from "./tool-line.tsx";

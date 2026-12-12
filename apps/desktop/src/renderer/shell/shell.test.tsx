@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ShellLayout } from "./shell-layout.tsx";
+import { ShellLayout } from "./layout.tsx";
 import {
   activeWindowTab,
   buildTabItems,

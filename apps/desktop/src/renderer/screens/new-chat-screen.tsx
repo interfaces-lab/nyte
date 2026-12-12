@@ -18,11 +18,11 @@ import type {
   ComposerFocus,
   ComposerSubmitPayload,
 } from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "../composer/composer-document.ts";
-import { composerSource } from "../composer/composer-suggestions.tsx";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
+import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
-import { useMentionFiles } from "../composer/mention-files.ts";
-import { useSuggestionCatalog } from "../composer/suggestion-catalog.ts";
+import { useMentionFiles } from "../feeds/use-folder-files.ts";
+import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useGitFeed } from "../feeds/use-feed.ts";
 
 const styles = create({

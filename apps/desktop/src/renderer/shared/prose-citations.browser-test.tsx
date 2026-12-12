@@ -3,7 +3,7 @@ import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { mentionFile } from "../composer/mention-files.ts";
+import { mentionFile } from "../feeds/use-folder-files.ts";
 import "../theme/tokens.stylex.ts";
 import { Prose } from "./prose.tsx";
 

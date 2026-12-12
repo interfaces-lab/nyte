@@ -3,8 +3,8 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { ExcerptSourceType } from "./excerpt-source.ts";
 import type { ExcerptSource } from "./excerpt-source.ts";
-import { mentionFileAt, mentionFileSchema } from "./mention-files.ts";
-import type { MentionFile } from "./mention-files.ts";
+import { mentionFileAt, mentionFileSchema } from "../feeds/use-folder-files.ts";
+import type { MentionFile } from "../feeds/use-folder-files.ts";
 
 export const messageReferenceSchema = Type.Union([
   Type.ReadonlyObject(

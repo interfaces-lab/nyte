@@ -1,8 +1,8 @@
 import { create, props } from "@stylexjs/stylex";
-import { tidyPath, toolNoun, toolVerbs } from "../presentation.ts";
-import type { ToolMessage } from "../presentation.ts";
-import type { ToolClass } from "../step-messages.ts";
-import { editPatch } from "./edit-patch.ts";
+import { tidyPath, toolNoun, toolVerbs } from "./tool-words.ts";
+import type { ToolMessage } from "./tool-words.ts";
+import type { ToolClass } from "../work-to-messages.ts";
+import { editPatch } from "./edit-diff.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -11,9 +11,9 @@ import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { ChangeStats } from "../../shared/change-stats.tsx";
-import { useFileOpener } from "../file-opener.ts";
-import { activityStyles } from "../activity.stylex.ts";
-import { toolCardStyles } from "./tool-card.tsx";
+import { useFileOpener } from "../open-file-context.ts";
+import { activityStyles } from "../shimmer.stylex.ts";
+import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { basename, fileUrl, toolFacts } from "./tool-facts.ts";
 

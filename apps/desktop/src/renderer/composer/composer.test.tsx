@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
-import { SessionModelChip } from "./composer-model-chip.tsx";
+import { SessionModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {

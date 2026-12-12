@@ -16,18 +16,18 @@ import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState 
 import type { ReactElement, Ref } from "react";
 import { flushSync } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import type { ComposerDocumentState } from "./composer-document.ts";
-import { ComposerEditor } from "./composer-editor.tsx";
-import type { ComposerEditorHandle } from "./composer-editor.tsx";
-import { composerKey, draftEmpty, enterBehavior, submissionDelivery } from "./composer-keys.ts";
-import type { KeySituation, SubmitAction } from "./composer-keys.ts";
-import { useComposerSuggestions } from "./composer-suggestions.tsx";
-import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./composer-suggestions.tsx";
+import type { ComposerDocumentState } from "./draft-document.ts";
+import { ComposerEditor } from "./editor.tsx";
+import type { ComposerEditorHandle } from "./editor.tsx";
+import { composerKey, draftEmpty, enterBehavior, submissionDelivery } from "./key-bindings.ts";
+import type { KeySituation, SubmitAction } from "./key-bindings.ts";
+import { useComposerSuggestions } from "./use-suggestions.tsx";
+import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./use-suggestions.tsx";
 import { composerStyles } from "./composer.stylex.ts";
 import { messageParts } from "./message-references.ts";
 import type { MessageReference } from "./message-references.ts";
-import { SessionModelChip } from "./composer-model-chip.tsx";
-import { ComposerPicker } from "./model-picker.tsx";
+import { SessionModelChip } from "../models/chat-model-chip.tsx";
+import { ComposerPicker } from "../models/picker.tsx";
 
 const NO_SUGGESTIONS: ComposerSuggestionCatalog = {
   status: "ready",

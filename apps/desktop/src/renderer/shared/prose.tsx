@@ -9,14 +9,14 @@ import { props } from "@stylexjs/stylex";
 import { createContext, use, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { MentionFile } from "../composer/mention-files.ts";
+import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fileFromUrl, referenceTitle } from "../composer/message-references.ts";
 import type { MessageReference } from "../composer/message-references.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { CodeBlock } from "../markdown/code-block.tsx";
-import { MarkdownTable } from "../markdown/markdown-table.tsx";
-import type { MarkdownCell, MarkdownRow } from "../markdown/markdown-table.tsx";
-import { inlineCodeReference } from "../markdown/message-references.ts";
+import { MarkdownTable } from "../markdown/table.tsx";
+import type { MarkdownCell, MarkdownRow } from "../markdown/table.tsx";
+import { inlineCodeReference } from "../markdown/code-citations.ts";
 import { MermaidDiagram } from "../markdown/mermaid-diagram.tsx";
 import { codeBlockStyles, proseStyles } from "./prose.stylex.ts";
 

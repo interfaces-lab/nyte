@@ -11,7 +11,7 @@ import type {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard } from "./approval-card.tsx";
-import { ChatTranscript } from "./chat-transcript.tsx";
+import { ChatTranscript } from "./transcript.tsx";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { SecretCard } from "./secret-card.tsx";

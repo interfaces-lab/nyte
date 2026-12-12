@@ -7,10 +7,10 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { loadDeferred, useDeferred } from "./deferred.tsx";
+import { loadDeferred, useDeferred } from "./lazy-modules.tsx";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { CodeBlock } from "./code-block.tsx";
-import { MorphText } from "./morph-text.tsx";
+import { MorphText } from "../shared/morph-text.tsx";
 
 const styles = create({
   figure: {

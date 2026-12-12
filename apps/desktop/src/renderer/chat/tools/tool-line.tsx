@@ -7,16 +7,16 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { customTool, delegateSubject, placeName, toolNoun, toolVerbs } from "../presentation.ts";
-import type { CustomTool, ToolMessage, ToolStatus, ToolTense } from "../presentation.ts";
-import type { ToolClass } from "../step-messages.ts";
-import { useFileOpener } from "../file-opener.ts";
-import { activityStyles } from "../activity.stylex.ts";
-import { toolCardStyles } from "./tool-card.tsx";
+import { customTool, delegateSubject, placeName, toolNoun, toolVerbs } from "./tool-words.ts";
+import type { CustomTool, ToolMessage, ToolStatus, ToolTense } from "./tool-words.ts";
+import type { ToolClass } from "../work-to-messages.ts";
+import { useFileOpener } from "../open-file-context.ts";
+import { activityStyles } from "../shimmer.stylex.ts";
+import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
-import { useWholeToolState } from "./whole-tool-state.ts";
+import { useWholeToolState } from "./use-full-result.ts";
 import { fileUrl, toolFacts } from "./tool-facts.ts";
-import { MorphText } from "../../markdown/morph-text.tsx";
+import { MorphText } from "../../shared/morph-text.tsx";
 
 type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" | "delegate" }>;
 

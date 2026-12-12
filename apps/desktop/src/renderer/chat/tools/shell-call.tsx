@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
-import { condensedCommand, formatDuration, toolVerbs } from "../presentation.ts";
-import type { ToolMessage } from "../presentation.ts";
-import type { ToolClass } from "../step-messages.ts";
+import { condensedCommand, formatDuration, toolVerbs } from "./tool-words.ts";
+import type { ToolMessage } from "./tool-words.ts";
+import type { ToolClass } from "../work-to-messages.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonSize } from "@nyte-ai/ui/button";
@@ -13,14 +13,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { activityStyles } from "../activity.stylex.ts";
+import { activityStyles } from "../shimmer.stylex.ts";
 import { terminalText } from "./terminal-text.ts";
-import { toolCardStyles } from "./tool-card.tsx";
+import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
-import { useWholeToolState } from "./whole-tool-state.ts";
+import { useWholeToolState } from "./use-full-result.ts";
 import { toolFacts } from "./tool-facts.ts";
 import { useCopyConfirmation } from "../../lib/use-copy-confirmation.ts";
-import { MorphText } from "../../markdown/morph-text.tsx";
+import { MorphText } from "../../shared/morph-text.tsx";
 
 type ShellToolClass = Extract<ToolClass, { readonly kind: "shell" }>;
 
