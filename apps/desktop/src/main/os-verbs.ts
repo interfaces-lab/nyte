@@ -24,9 +24,8 @@ export interface OsVerbsOptions {
   readonly createTab: (parent?: BrowserWindow, url?: string) => BrowserWindow;
   readonly checkForUpdates: () => Promise<ShellUpdateStatus>;
   readonly getAppInfo: () => ShellAppInfo;
-  readonly onWindowReady?: (window: BrowserWindow) => void;
-  readonly onZoomUpdated?: (window: BrowserWindow, factor: number) => void;
-  readonly homeDir?: string;
+  readonly onWindowReady: (window: BrowserWindow) => void;
+  readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
 }
 
 const MIN_ZOOM = 0.5;
@@ -278,7 +277,7 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
   listen(SHELL_CHANNELS.windowReady, (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
 
-    if (owner !== null && !owner.isDestroyed()) options.onWindowReady?.(owner);
+    if (owner !== null && !owner.isDestroyed()) options.onWindowReady(owner);
   });
 
   handle(SHELL_CHANNELS.newTab, (event, rawUrl: unknown) => {
@@ -296,14 +295,14 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
     event.sender.setZoomFactor(factor);
     const owner = BrowserWindow.fromWebContents(event.sender);
 
-    if (owner !== null && !owner.isDestroyed()) options.onZoomUpdated?.(owner, factor);
+    if (owner !== null && !owner.isDestroyed()) options.onZoomUpdated(owner, factor);
   });
 
   handle(SHELL_CHANNELS.resetZoom, (event) => {
     event.sender.setZoomFactor(1);
     const owner = BrowserWindow.fromWebContents(event.sender);
 
-    if (owner !== null && !owner.isDestroyed()) options.onZoomUpdated?.(owner, 1);
+    if (owner !== null && !owner.isDestroyed()) options.onZoomUpdated(owner, 1);
   });
 
   handle(SHELL_CHANNELS.notify, (event, rawInput: unknown) => {
@@ -333,7 +332,7 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
 
   handle(SHELL_CHANNELS.checkForUpdates, () => options.checkForUpdates());
 
-  handle(SHELL_CHANNELS.getLaunchAgentStatus, () => getLaunchAgentStatus(options.homeDir));
+  handle(SHELL_CHANNELS.getLaunchAgentStatus, () => getLaunchAgentStatus());
 
   nativeTheme.on("updated", broadcastTheme);
 

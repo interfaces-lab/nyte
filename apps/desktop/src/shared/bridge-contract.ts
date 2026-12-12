@@ -127,40 +127,6 @@ export const SHELL_CHANNELS = {
   getLaunchAgentStatus: "nyte-shell:get-launch-agent-status",
 } as const satisfies Record<Exclude<keyof ShellBridge, "platform">, `nyte-shell:${string}`>;
 
-export const OS_VERB_NAMES = [
-  "platform",
-  "pickFolder",
-  "pickFiles",
-  "openExternal",
-  "revealInFolder",
-  "openPath",
-  "showContextMenu",
-  "readClipboardText",
-  "writeClipboardText",
-  "getTheme",
-  "setTheme",
-  "onThemeChange",
-  "newWindow",
-  "closeWindow",
-  "minimizeWindow",
-  "toggleMaximizeWindow",
-  "focusWindow",
-  "setWindowTitle",
-  "startWindowDrag",
-  "windowReady",
-  "onFullscreenChange",
-  "newTab",
-  "getZoom",
-  "setZoom",
-  "resetZoom",
-  "onZoomChange",
-  "notify",
-  "onMenuCommand",
-  "getAppInfo",
-  "checkForUpdates",
-  "getLaunchAgentStatus",
-] as const satisfies readonly (keyof ShellBridge)[];
-
 export function parseShellTheme(value: unknown): ShellTheme | undefined {
   if (value === "system" || value === "light" || value === "dark") return value;
 

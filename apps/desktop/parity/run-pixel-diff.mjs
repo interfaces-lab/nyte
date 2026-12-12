@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "@playwright/test";
@@ -105,8 +105,8 @@ function runViteBuild(configRelPath, outDir) {
 async function serveBuild(context, rootDir) {
   await context.route(`${ORIGIN}/**`, async (route) => {
     const pathname = decodeURIComponent(new URL(route.request().url()).pathname);
-    const target = resolve(rootDir, normalize(pathname.replace(/^\/+/u, "") || "ported.html"));
-    const body = target.startsWith(rootDir) ? await readFile(target).catch(() => null) : null;
+    const target = resolve(rootDir, pathname.replace(/^\/+/u, "") || "ported.html");
+    const body = await readFile(target).catch(() => null);
     if (body === null) {
       await route.fulfill({ status: 404, body: "Not Found" });
       return;

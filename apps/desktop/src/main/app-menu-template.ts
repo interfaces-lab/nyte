@@ -3,7 +3,7 @@ import type { ShellMenuCommand } from "../shared/bridge-contract.ts";
 
 export interface AppMenuOptions {
   readonly platform?: NodeJS.Platform;
-  readonly name?: string;
+  readonly name: string;
   readonly dispatch: (command: ShellMenuCommand) => void;
   readonly newWindow: () => void;
   readonly checkForUpdates: () => void;
@@ -13,7 +13,7 @@ export interface AppMenuOptions {
 export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstructorOptions[] {
   const platform = options.platform ?? process.platform;
   const macOS = platform === "darwin";
-  const name = options.name ?? "Nyte";
+  const { name } = options;
 
   const about: MenuItemConstructorOptions = {
     label: `About ${name}`,

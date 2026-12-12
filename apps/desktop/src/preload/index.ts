@@ -143,7 +143,7 @@ const bridge: ShellBridge = {
   async getZoom() {
     const result = await invokeUnknown(SHELL_CHANNELS.getZoom);
 
-    return typeof result === "number" && Number.isFinite(result) ? result : 1;
+    return typeof result === "number" ? result : 1;
   },
 
   async setZoom(factor: number) {
@@ -156,7 +156,7 @@ const bridge: ShellBridge = {
 
   onZoomChange(listener: (factor: number) => void) {
     const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
-      if (typeof payload === "number" && Number.isFinite(payload)) listener(payload);
+      if (typeof payload === "number") listener(payload);
     };
 
     ipcRenderer.on(SHELL_CHANNELS.onZoomChange, wrapped);
@@ -193,8 +193,8 @@ const bridge: ShellBridge = {
         version: "0.0.0",
         os: process.platform,
         arch: process.arch,
-        electron: process.versions.electron ?? "",
-        chrome: process.versions.chrome ?? "",
+        electron: process.versions.electron,
+        chrome: process.versions.chrome,
       }
     );
   },

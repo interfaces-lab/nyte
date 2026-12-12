@@ -59,7 +59,7 @@ function booleanArg(args: ApiJSONObject, key: string): boolean {
 function numberArg(args: ApiJSONObject, key: string): number | undefined {
   const value = args[key];
 
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return typeof value === "number" ? value : undefined;
 }
 
 function parseModifiers(keySpec: string): {
@@ -96,7 +96,6 @@ function formatResult(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
     return String(value);
   }
-  if (typeof value === "symbol") return value.toString();
 
   try {
     return JSON.stringify(value, null, 2) ?? "undefined";
@@ -218,17 +217,6 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
   const chats = new Map<string, ChatPages>();
   let nextPageNumber = 1;
 
-  const getChatPages = (chat: string): ChatPages => {
-    const existing = chats.get(chat);
-
-    if (existing !== undefined) return existing;
-    const created: ChatPages = { pages: new Map(), lastPageId: undefined };
-
-    chats.set(chat, created);
-
-    return created;
-  };
-
   const resolvePage = (chat: string, pageId?: string): BrowserPage => {
     const group = chats.get(chat);
     const id = pageId ?? group?.lastPageId;
@@ -246,7 +234,12 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
   };
 
   const openPage = (chat: string): BrowserPage => {
-    const group = getChatPages(chat);
+    let group = chats.get(chat);
+
+    if (group === undefined) {
+      group = { pages: new Map(), lastPageId: undefined };
+      chats.set(chat, group);
+    }
     const id = `p${nextPageNumber}`;
 
     nextPageNumber += 1;
@@ -443,7 +436,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
             MAX_WAIT_MS,
             Math.max(100, numberArg(args, "ms") ?? DEFAULT_TEXT_WAIT_MS),
           );
-          const matched = await evalInPage(
+          await evalInPage(
             page,
             `new Promise((resolve, reject) => {
               const needle = ${JSON.stringify(needle)};
@@ -468,12 +461,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
           );
 
           return {
-            text:
-              matched === true
-                ? gone
-                  ? `Text "${needle}" disappeared.`
-                  : `Text "${needle}" appeared.`
-                : `Finished waiting for "${needle}".`,
+            text: gone ? `Text "${needle}" disappeared.` : `Text "${needle}" appeared.`,
             page: page.id,
           };
         }
@@ -569,7 +557,6 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         for (const page of group.pages.values()) {
           if (!page.window.isDestroyed()) page.window.destroy();
         }
-        group.pages.clear();
       }
       chats.clear();
     },

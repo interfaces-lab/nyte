@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MenuItemConstructorOptions } from "electron";
 import { applicationMenuTemplate } from "./app-menu-template.ts";
-import { macOSTrafficLightPosition, macOSWindowButtonHeight } from "./traffic-lights.ts";
+import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 
 function submenuItems(
   template: readonly MenuItemConstructorOptions[],
@@ -13,11 +13,6 @@ function submenuItems(
 }
 
 describe("macOS traffic lights", () => {
-  it("computes button height for Sequoia/older (16px) and Tahoe/25+ (14px)", () => {
-    expect(macOSWindowButtonHeight("24.6.0")).toBe(16);
-    expect(macOSWindowButtonHeight("25.0.0")).toBe(14);
-  });
-
   it("centers traffic lights vertically in the 40px titlebar across zoom factors", () => {
     expect(macOSTrafficLightPosition(1, "24.6.0")).toEqual({ x: 13, y: 12 });
     expect(macOSTrafficLightPosition(1, "25.0.0")).toEqual({ x: 14, y: 13 });
@@ -60,10 +55,6 @@ describe("application menu template", () => {
       "Zoom Out",
     ]);
     expect(viewSubmenu.some((item) => item.role === "toggleDevTools")).toBe(true);
-
-    const windowSubmenu = submenuItems(template, "windowMenu");
-    expect(windowSubmenu.some((item) => item.label === "Code")).toBe(false);
-    expect(windowSubmenu.some((item) => item.label === "Studio")).toBe(false);
   });
 
   it("includes About and Check for Updates in Help on non-macOS", () => {

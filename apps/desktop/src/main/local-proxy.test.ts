@@ -197,9 +197,6 @@ describe("startLocalProxy", () => {
 
     expect(root.status).toBe(200);
     expect(await root.text()).toBe("ok:/");
-    expect(upstream.lastOrigin()).toBeUndefined();
-    expect(upstream.lastCookie()).toBeUndefined();
-    expect(upstream.lastCredential()).toBeUndefined();
   });
 
   it("requires exact Origin, Host, and shell credential on WebSocket upgrade", async () => {

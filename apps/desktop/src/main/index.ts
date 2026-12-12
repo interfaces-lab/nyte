@@ -152,7 +152,6 @@ function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
   windowPresenters.set(window, present);
 
   window.once("ready-to-show", () => {
-    if (shown) return;
     revealTimer = setTimeout(present, REVEAL_SAFETY_MS);
   });
 
@@ -192,10 +191,6 @@ function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
   nativeTheme.on("updated", updateWindowBackground);
 
   window.on("closed", () => {
-    if (revealTimer !== undefined) {
-      clearTimeout(revealTimer);
-      revealTimer = undefined;
-    }
     nativeTheme.off("updated", updateWindowBackground);
     screen.off("display-metrics-changed", placeButtons);
   });
@@ -240,12 +235,12 @@ function getAppInfo(): ShellAppInfo {
     process.platform === "darwin" ? `macOS ${release()}` : `${process.platform} ${release()}`;
 
   return {
-    name: app.getName() || "Nyte",
-    version: app.getVersion() || "0.0.0",
+    name: app.getName(),
+    version: app.getVersion(),
     os: osName,
     arch: process.arch,
-    electron: process.versions.electron ?? "",
-    chrome: process.versions.chrome ?? "",
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
   };
 }
 
@@ -282,7 +277,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   Menu.setApplicationMenu(
     buildApplicationMenu({
-      name: app.getName() || "Nyte",
+      name: app.getName(),
       dispatch: dispatchMenuCommand,
       newWindow: () => {
         createWindow(BrowserWindow.getFocusedWindow() ?? undefined);
