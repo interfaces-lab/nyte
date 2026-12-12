@@ -26,8 +26,7 @@ export type PairResult =
   | { readonly kind: "tailnetStopped"; readonly message: string }
   | { readonly kind: "notSaved" };
 
-/** How long the server has to answer with the code before the request gives up as unreachable. */
-export const ANSWER_WITHIN_MS = 15_000;
+const ANSWER_WITHIN_MS = 15_000;
 
 /**
  * Watches `server.pairing.request` on a raw connection to the server, such as

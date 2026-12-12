@@ -1,56 +1,41 @@
 import { useEffect, useState } from "react";
-import { AppState, useColorScheme } from "react-native";
+import { AppState } from "react-native";
 import {
   isLiveActivityActive,
-  startLiveActivity,
+  startDynamicLiveActivity,
   stopLiveActivity,
-  updateLiveActivity,
+  updateDynamicLiveActivity,
 } from "@use-voltra/ios-client";
-import type { SavedHost } from "../computers/connection.ts";
-import { activeHostId, useHost, useHostStatus } from "../computers/host-context.tsx";
-import type { KeyValue } from "../store/saved.ts";
-import type { ColorScheme } from "../ui/theme.ts";
+import { activeHostId } from "../computers/host-context.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { activityVariants } from "./activity-content.tsx";
-import { attentionKey, tellStory } from "./activity-story.ts";
-import { hostLink } from "./app-links.ts";
-import { leadingChat } from "./attention.ts";
-import type { Attention } from "./attention.ts";
+import { appLink } from "./app-links.ts";
+import { hostPath } from "./host-path.ts";
+import { WORK_ACTIVITY, workActivityName, workPropsJson } from "./work-props.ts";
+import type { WorkProps } from "./work-props.ts";
 
-const ACTIVITY = "nyte-work";
+const STALE_AFTER_MS = 15 * 60_000;
 
-const STALE_AFTER_MS = 2 * 60_000;
-
-const RENEW_MS = 60_000;
+const RENEW_MS = 10 * 60_000;
 
 // WARNING: Voltra drops a stale date in the past, so dimming sets one a second ahead.
 const STALE_NOW_MS = 1000;
 
-/** The path of a host link that opens the chat leading the activity when it is tapped. */
-export const LEADING_CHAT_PATH = "leading-chat";
+const PREVIEW_SERVER = "preview";
 
-const LEADING_CHAT_KEY = "activity.leading-chat";
+let shown: { readonly content: string; readonly renewal: number } | undefined;
 
-let shown:
-  | { readonly address: string; readonly content: string; readonly renewal: number }
-  | undefined;
-
-let lastLive: { readonly host: SavedHost; readonly attention: Attention } | undefined;
+let lastLive: WorkProps | undefined;
 
 let queue: Promise<void> = Promise.resolve();
 
 /**
- * Keeps the Lock Screen and Dynamic Island in line with the active host's chats while the app
- * runs. When the host stops answering, the activity keeps its last chats and goes stale, which
- * dims it and stops its clocks. It ends when nothing runs or waits, or when no host is saved.
+ * Keeps the active server's Lock Screen and Dynamic Island activity in line with its chats while
+ * the app runs; in the background the server's pushes take over. When the server stops answering,
+ * the activity keeps its last chats and goes stale, which stops its clocks. It ends when nothing
+ * runs or waits, or when no server is saved.
  */
-export function useLiveActivitySync(attention: Attention | undefined): void {
-  const { host, store } = useHost();
-  const status = useHostStatus().status;
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+export function useWorkActivity(work: WorkProps | undefined, reachable: boolean): void {
   const [renewal, setRenewal] = useState(0);
-  const unreachable =
-    status.kind === "offline" || status.kind === "away" || status.kind === "blocked";
 
   useMountEffect(() => {
     const renew = () => setRenewal((previous) => previous + 1);
@@ -66,128 +51,131 @@ export function useLiveActivitySync(attention: Attention | undefined): void {
     return () => {
       clearInterval(timer);
       subscription.remove();
+      const last = lastLive;
+
+      if (last === undefined) return;
 
       if (activeHostId() === undefined) {
-        endActivity();
+        endActivity(last.server);
 
         return;
       }
 
-      dimActivity(scheme);
+      dimActivity();
     };
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- starts, renews, dims and ends the native Live Activity
   useEffect(() => {
-    if (unreachable) {
-      dimActivity(scheme);
+    if (!reachable) {
+      dimActivity();
 
       return;
     }
 
-    if (attention === undefined) return;
+    if (work !== undefined) showWork(work, renewal);
+  }, [reachable, work, renewal]);
+}
 
-    showAttention({
-      attention,
-      host,
-      scheme,
-      renewal,
-      storage: store.records,
+/** Starts the activity on made-up chats, for the development menu, under its own name. */
+export function startActivityPreview(kind: "needsYou" | "working"): void {
+  const now = Math.floor(Date.now() / 1000);
+  const chat = { chat: "preview", title: "Live Activity preview" };
+  const work: WorkProps =
+    kind === "working"
+      ? {
+          server: PREVIEW_SERVER,
+          waiting: [],
+          working: [{ ...chat, since: now - 60 }],
+          waitingCount: 0,
+          workingCount: 1,
+        }
+      : {
+          server: PREVIEW_SERVER,
+          waiting: [{ ...chat, kind: "question" }],
+          working: [],
+          waitingCount: 1,
+          workingCount: 0,
+        };
+
+  enqueue(async () => {
+    await startDynamicLiveActivity(WORK_ACTIVITY, workPropsJson(work), {
+      activityName: workActivityName(PREVIEW_SERVER),
+      deepLinkUrl: appLink(""),
     });
-  }, [unreachable, attention, host, scheme, renewal, store]);
+  });
 }
 
-/** The chat the activity last led with on this host, which its island and its Lock Screen headline open. */
-export function readLeadingChat(storage: KeyValue): string | undefined {
-  return storage.getString(LEADING_CHAT_KEY);
+export function stopActivityPreview(): void {
+  enqueue(async () => {
+    const name = workActivityName(PREVIEW_SERVER);
+
+    if (isLiveActivityActive(name)) await stopLiveActivity(name, { dismissalPolicy: "immediate" });
+  });
 }
 
-function showAttention({
-  attention,
-  host,
-  scheme,
-  renewal,
-  storage,
-}: {
-  attention: Attention;
-  host: SavedHost;
-  scheme: ColorScheme;
-  renewal: number;
-  storage: KeyValue;
-}): void {
-  const lead = leadingChat(attention);
-
-  if (lead === undefined) {
-    endActivity();
+function showWork(work: WorkProps, renewal: number): void {
+  if (work.waitingCount + work.workingCount === 0) {
+    endActivity(work.server);
 
     return;
   }
 
-  if (readLeadingChat(storage) !== lead.id) storage.set(LEADING_CHAT_KEY, lead.id);
-  lastLive = { host, attention };
-
-  const content = JSON.stringify([host.address, scheme, attentionKey(attention)]);
+  lastLive = work;
+  const props = workPropsJson(work);
+  const content = JSON.stringify(props);
   const previous = shown;
 
   if (previous?.content === content && previous.renewal === renewal) return;
-  shown = { address: host.address, content, renewal };
+  shown = { content, renewal };
 
   enqueue(async () => {
-    const active = isLiveActivityActive(ACTIVITY);
+    const name = workActivityName(work.server);
+    const active = isLiveActivityActive(name);
 
     if (previous?.content === content && !active) return;
-    const staleAt = Date.now() + STALE_AFTER_MS;
-    const story = tellStory(attention, host, staleAt);
+    const staleDate = Date.now() + STALE_AFTER_MS;
 
-    if (story === undefined) return;
-    const variants = activityVariants({ story, scheme });
-
-    if (active && previous?.address === host.address) {
-      await updateLiveActivity(ACTIVITY, variants, { staleDate: staleAt });
+    if (active) {
+      await updateDynamicLiveActivity(name, props, { staleDate });
 
       return;
     }
 
-    await startLiveActivity(variants, {
-      activityName: ACTIVITY,
-      deepLinkUrl: hostLink(host, LEADING_CHAT_PATH),
-      staleDate: staleAt,
+    await startDynamicLiveActivity(WORK_ACTIVITY, props, {
+      activityName: name,
+      deepLinkUrl: appLink(hostPath(work.server)),
+      staleDate,
     });
   });
 }
 
-function dimActivity(scheme: ColorScheme): void {
+function dimActivity(): void {
   const last = lastLive;
 
   if (last === undefined) return;
-  const content = JSON.stringify([
-    last.host.address,
-    scheme,
-    "stale",
-    attentionKey(last.attention),
-  ]);
+  const props = workPropsJson(last);
+  const content = JSON.stringify(["stale", props]);
 
   if (shown?.content === content) return;
-  shown = { address: last.host.address, content, renewal: -1 };
+  shown = { content, renewal: -1 };
 
   enqueue(async () => {
-    if (!isLiveActivityActive(ACTIVITY)) return;
-    const staleAt = Date.now() + STALE_NOW_MS;
-    const story = tellStory(last.attention, last.host, staleAt);
+    const name = workActivityName(last.server);
 
-    if (story === undefined) return;
-    await updateLiveActivity(ACTIVITY, activityVariants({ story, scheme }), { staleDate: staleAt });
+    if (!isLiveActivityActive(name)) return;
+    await updateDynamicLiveActivity(name, props, { staleDate: Date.now() + STALE_NOW_MS });
   });
 }
 
-function endActivity(): void {
+function endActivity(server: string): void {
   shown = undefined;
   lastLive = undefined;
 
   enqueue(async () => {
-    if (isLiveActivityActive(ACTIVITY)) {
-      await stopLiveActivity(ACTIVITY, { dismissalPolicy: "immediate" });
-    }
+    const name = workActivityName(server);
+
+    if (isLiveActivityActive(name)) await stopLiveActivity(name, { dismissalPolicy: "immediate" });
   });
 }
 

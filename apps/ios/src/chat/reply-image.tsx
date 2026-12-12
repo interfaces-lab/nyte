@@ -136,19 +136,12 @@ export function useReplyImages(): ReplyImages {
   return { renderers, resolveSource, press, viewer };
 }
 
-/**
- * An image a reply shows on a line of its own, fitted to the column and no taller than
- * `REPLY_IMAGE.maxHeight`. A path is read from the chat's folder on the server, like a file link; a
- * web address loads as it is. While it loads a placeholder holds its place; when it can't show,
- * the placeholder says why and a tap tries again. A tap on the image opens it full screen.
- */
-export function ReplyImage({
+function ReplyImage({
   block,
   hidden,
   onOpen,
 }: {
   block: MarkdownImageBlock;
-  /** The full-screen viewer stands in for it. */
   hidden: boolean;
   onOpen: (photo: ViewerPhoto, view: ViewInstance | null) => void;
 }) {

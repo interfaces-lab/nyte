@@ -2,13 +2,13 @@ import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-a
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { projectName } from "../composer/projects.ts";
+import { STATE_PRIORITY } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 import { activityAt, foldersByActivity, sessionSummary } from "./sessions.ts";
-import { prioritizeContextItems, TAB_CONTEXT_LIMIT } from "./tab-context-rank.ts";
 
 export type InboxTabName = "home" | "agents" | "projects";
 
-export type TabContextTarget =
+type TabContextTarget =
   | { readonly kind: "chat"; readonly sessionId: IdChat }
   | { readonly kind: "project"; readonly workspaceId: IdWorkspace; readonly unavailable: boolean };
 
@@ -80,4 +80,28 @@ export function buildTabContextItems({
     timestamp: formatTimeAgo(lastActivityAt, now),
     target: { kind: "chat", sessionId: id },
   }));
+}
+
+export const TAB_CONTEXT_LIMIT = 5;
+
+interface RankedContextEntry {
+  readonly state: RunState;
+  readonly active: boolean;
+  readonly lastActivityAt: number;
+}
+
+function prioritizeContextItems<T extends RankedContextEntry>(entries: readonly T[]): readonly T[] {
+  return [...entries]
+    .sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+
+      if (a.active && b.active) {
+        const rank = STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state];
+
+        if (rank !== 0) return rank;
+      }
+
+      return b.lastActivityAt - a.lastActivityAt;
+    })
+    .slice(0, TAB_CONTEXT_LIMIT);
 }

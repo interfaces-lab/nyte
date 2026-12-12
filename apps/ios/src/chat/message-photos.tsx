@@ -4,7 +4,6 @@ import type { ViewInstance } from "react-native";
 import { css, html } from "react-strict-dom";
 import { useQueries } from "@tanstack/react-query";
 import type { StoreFile } from "@nyte-ai/sdk/server";
-import type { ToolFile, ToolMessage } from "@nyte-ai/sdk/view";
 import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { Glyph } from "../ui/glyph.tsx";
@@ -24,13 +23,7 @@ export interface PhotoChoice {
   readonly run: () => void;
 }
 
-type Kind = "message" | "tool";
-
-const THUMB: Record<Kind, number> = { message: 180, tool: 96 };
-
-const CORNER: Record<Kind, number> = { message: radii.bubble, tool: radii.code };
-
-const NO_CHOICES: readonly PhotoChoice[] = [];
+const THUMB = 180;
 
 /**
  * The files a message carries, each as a square thumbnail, read from the server's
@@ -48,54 +41,12 @@ export function MessagePhotos({
   choices: readonly PhotoChoice[];
   onLongPress: () => void;
 }) {
-  return (
-    <Thumbnails
-      kind="message"
-      chat={chat}
-      files={files}
-      choices={choices}
-      onLongPress={onLongPress}
-    />
-  );
-}
-
-/** The images a settled tool call returned, which the model saw with its result. */
-export function toolImages(message: ToolMessage): readonly ToolFile[] {
-  const state = message.state;
-
-  if (state.phase !== "settled" || state.outcome.kind !== "ok") return [];
-
-  return state.outcome.content.flatMap((content) =>
-    content.kind === "file" && content.mime.startsWith("image/") ? [content] : [],
-  );
-}
-
-/** A tool's images as small thumbnails in a row, each opening full screen. */
-export function ToolImages({ chat, images }: { chat: string; images: readonly StoreFile[] }) {
-  if (images.length === 0) return null;
-
-  return <Thumbnails kind="tool" chat={chat} files={images} choices={NO_CHOICES} />;
-}
-
-function Thumbnails({
-  kind,
-  chat,
-  files,
-  choices,
-  onLongPress,
-}: {
-  kind: Kind;
-  chat: string;
-  files: readonly StoreFile[];
-  choices: readonly PhotoChoice[];
-  onLongPress?: () => void;
-}) {
   const { host } = useHost();
   const owner = useId();
   const thumbs = useRef(new Map<number, ViewInstance>());
   const [viewing, setViewing] = useState<{ start: number; thumbnails: ThumbnailFrames }>();
   const [standIn, setStandIn] = useState<number>();
-  const corner = CORNER[kind];
+  const corner = radii.bubble;
 
   const loads = useQueries({
     queries: files.map((file) => ({
@@ -148,10 +99,10 @@ function Thumbnails({
     },
     onLongPress,
   };
-  const box = kind === "message" ? styles.messageBox : styles.toolBox;
+  const box = styles.box;
 
   return (
-    <html.div style={kind === "message" ? styles.message : styles.tool}>
+    <html.div style={styles.message}>
       {files.map((file, at) => {
         const load = loads[at];
         const order = images.indexOf(at);
@@ -223,7 +174,7 @@ function Thumbnails({
               accessibilityRole="image"
               accessibilityLabel={`${file.name}, loading`}
             >
-              <Skeleton width={THUMB[kind]} height={THUMB[kind]} radius={corner} />
+              <Skeleton width={THUMB} height={THUMB} radius={corner} />
             </View>
           );
         }
@@ -282,14 +233,7 @@ const styles = css.create({
     alignItems: "flex-end",
     gap: space.tight,
   },
-  tool: {
-    display: "flex",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space.tight,
-  },
-  messageBox: { width: THUMB.message, height: THUMB.message, borderRadius: CORNER.message },
-  toolBox: { width: THUMB.tool, height: THUMB.tool, borderRadius: CORNER.tool },
+  box: { width: THUMB, height: THUMB, borderRadius: radii.bubble },
   photo: { objectFit: "cover" },
   tile: {
     display: "flex",

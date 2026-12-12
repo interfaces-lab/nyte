@@ -1,7 +1,7 @@
-import type { ApiJSON, SettingsSetting } from "@nyte-ai/sdk/server";
+import type { SettingsSetting } from "@nyte-ai/sdk/server";
+import { settingValue } from "@nyte-ai/sdk/view";
 
-/** Settings of one `section` from one source, shown as one form section. */
-export interface SettingsGroup {
+interface SettingsGroup {
   /** What the form section is headed with, or nothing on a page of one group from the server. */
   readonly title: string | undefined;
   readonly settings: readonly SettingsSetting[];
@@ -106,11 +106,6 @@ function groupTitle({
   return parts.join(" · ");
 }
 
-/** The value a setting has now: the one set, else its default. */
-export function settingValue(setting: SettingsSetting): ApiJSON {
-  return setting.value ?? setting.default;
-}
-
 /** A switch's state. */
 export function switchValue(setting: SettingsSetting): boolean {
   return settingValue(setting) === true;
@@ -124,39 +119,4 @@ export function fieldText(setting: SettingsSetting): string {
   if (typeof value === "number") return String(value);
 
   return "";
-}
-
-/** A typed number, or why the setting refuses it. */
-export type ParsedNumber =
-  | { readonly kind: "valid"; readonly value: number }
-  | { readonly kind: "invalid"; readonly message: string };
-
-/** Reads what was typed into a number or integer setting, within its bounds. */
-export function parseNumber(setting: SettingsSetting, typed: string): ParsedNumber {
-  const value = typed.trim() === "" ? Number.NaN : Number(typed.trim());
-  const whole = setting.type === "integer";
-
-  if (
-    Number.isFinite(value) &&
-    (!whole || Number.isInteger(value)) &&
-    (setting.min === undefined || value >= setting.min) &&
-    (setting.max === undefined || value <= setting.max)
-  ) {
-    return { kind: "valid", value };
-  }
-
-  return { kind: "invalid", message: numberRule(setting) };
-}
-
-function numberRule(setting: SettingsSetting): string {
-  const what = setting.type === "integer" ? "a whole number" : "a number";
-  const { min, max } = setting;
-
-  if (min !== undefined && max !== undefined) {
-    return `Enter ${what} from ${String(min)} to ${String(max)}.`;
-  }
-  if (min !== undefined) return `Enter ${what} of at least ${String(min)}.`;
-  if (max !== undefined) return `Enter ${what} of at most ${String(max)}.`;
-
-  return `Enter ${what}.`;
 }

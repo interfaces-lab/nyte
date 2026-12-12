@@ -125,51 +125,44 @@ function parseTextEdit(text: string | undefined): TextEdit | undefined {
 /** Changes a list of staged photos into the next one. */
 export type PhotosUpdate = (current: readonly StagedPhoto[]) => readonly StagedPhoto[];
 
+/** Changes a list of staged files into the next one. */
+export type FilesUpdate = (current: readonly StagedFile[]) => readonly StagedFile[];
+
 /**
  * The photos staged beside a draft, with their markup, kept in the active server's store next to
  * the text. Markup writes here too, so it reaches the composer after it unmounts.
  */
 export function useStagedPhotos(chat?: IdChat) {
-  const store = useHost().store;
-  const [text, save] = useMMKVString(photosKey(chat), store.data);
+  const { items, update } = useStagedList("photos", chat, parseStagedPhotos);
 
-  const update = (next: PhotosUpdate) => {
-    save((previous) => {
-      const photos = next(parseStagedPhotos(previous));
-
-      return photos.length === 0 ? undefined : JSON.stringify(photos);
-    });
-  };
-
-  return { photos: parseStagedPhotos(text), update };
+  return { photos: items, update };
 }
-
-/** Changes a list of staged files into the next one. */
-export type FilesUpdate = (current: readonly StagedFile[]) => readonly StagedFile[];
 
 /**
  * The files staged beside a draft, kept in the active server's store like its photos. The store
  * holds each file's name, type and the URI of this app's copy, never its bytes.
  */
 export function useStagedFiles(chat?: IdChat) {
+  const { items, update } = useStagedList("files", chat, parseStagedFiles);
+
+  return { files: items, update };
+}
+
+function useStagedList<T>(
+  kind: "photos" | "files",
+  chat: IdChat | undefined,
+  parse: (text: string | undefined) => readonly T[],
+) {
   const store = useHost().store;
-  const [text, save] = useMMKVString(filesKey(chat), store.data);
+  const [text, save] = useMMKVString(JSON.stringify([kind, chat ?? "new"]), store.data);
 
-  const update = (next: FilesUpdate) => {
+  const update = (next: (current: readonly T[]) => readonly T[]) => {
     save((previous) => {
-      const files = next(parseStagedFiles(previous));
+      const items = next(parse(previous));
 
-      return files.length === 0 ? undefined : JSON.stringify(files);
+      return items.length === 0 ? undefined : JSON.stringify(items);
     });
   };
 
-  return { files: parseStagedFiles(text), update };
-}
-
-function filesKey(chat: IdChat | undefined): string {
-  return JSON.stringify(["files", chat ?? "new"]);
-}
-
-function photosKey(chat: IdChat | undefined): string {
-  return JSON.stringify(["photos", chat ?? "new"]);
+  return { items: parse(text), update };
 }

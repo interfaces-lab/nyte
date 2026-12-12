@@ -78,10 +78,3 @@ export function agentFiles(perRun: readonly (readonly WorkspaceChanged[])[]): Fi
     );
   });
 }
-
-/** The changed files' paths, a renamed file's old place too, as `git.patches` takes them. */
-export function changedPaths(entries: readonly WorkspaceChanged[]): string[] {
-  return entries.flatMap((entry) =>
-    entry.from === undefined ? [entry.path] : [entry.path, entry.from],
-  );
-}

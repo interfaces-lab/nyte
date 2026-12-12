@@ -69,5 +69,3 @@ export function useHoldTray() {
     },
   };
 }
-
-export type HoldTrayModel = ReturnType<typeof useHoldTray>;

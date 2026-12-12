@@ -16,8 +16,7 @@ import { Unavailable } from "../ui/unavailable.tsx";
 import { useTerminalActions, useTerminals } from "./terminal-actions.ts";
 import type { TerminalActions } from "./terminal-actions.ts";
 import { startedByAgent, terminalTitle } from "./terminal-list.ts";
-import { terminalClient, terminalTransport } from "./terminal-transport.ts";
-import type { TerminalTransport } from "./terminal-transport.ts";
+import { laneOpener, terminalClient } from "./terminal-transport.ts";
 
 const OUTPUT_LINES = 200;
 
@@ -39,13 +38,12 @@ export function TerminalScreen({
   address: string;
   take: boolean;
 }) {
-  const [transport] = useState(() => terminalTransport(connection, address));
   const [terminal] = useState(
     () =>
       new TerminalConnection({
         terminal: id,
-        server: transport.connection,
-        open: transport.open,
+        server: connection,
+        open: laneOpener(address),
         client: terminalClient(),
         name: DEVICE_NAME,
         claim: take,
@@ -87,7 +85,7 @@ export function TerminalScreen({
           status={status}
           record={record}
           terminal={terminal}
-          transport={transport}
+          connection={connection}
           onStop={job && record !== undefined ? () => actions.stop(record) : undefined}
         />
       </Inset>
@@ -149,13 +147,13 @@ function TerminalHeader({
   status,
   record,
   terminal,
-  transport,
+  connection,
   onStop,
 }: {
   status: TerminalStatus;
   record: TerminalsTerminal | undefined;
   terminal: TerminalConnection;
-  transport: TerminalTransport;
+  connection: Connection;
   onStop: (() => void) | undefined;
 }) {
   const [sending, setSending] = useState(false);
@@ -176,7 +174,7 @@ function TerminalHeader({
       if (chat === undefined) return;
       setSending(true);
       const output = (await terminal.text()).split("\n").slice(-OUTPUT_LINES).join("\n");
-      await transport.connection
+      await connection
         .call("chats.send", {
           chat,
           id: `entry_${crypto.randomUUID()}`,

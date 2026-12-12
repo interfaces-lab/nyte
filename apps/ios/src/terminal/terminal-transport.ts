@@ -1,14 +1,6 @@
 import { createMMKV } from "react-native-mmkv";
-import type { Connection } from "@nyte-ai/sdk/connect";
 import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
 import { hostSocket } from "../computers/tailnet.ts";
-
-export interface TerminalTransport {
-  /** The app's connection, which starts, types into, reruns and lists terminals. */
-  readonly connection: Connection;
-  /** Opens a socket on the server at a path, such as the terminal's lane on `/api/data`. */
-  readonly open: (path: string, protocol: string) => LaneSocket;
-}
 
 const store = createMMKV({ id: "nyte.terminal" });
 const CLIENT_KEY = "client";
@@ -27,12 +19,9 @@ export function terminalClient(): string {
   return made;
 }
 
-/**
- * Terminals on the server at `address` (such as `https://studio.tailnet.ts.net`), over the app's
- * one connection. Only the data lanes open sockets of their own.
- */
-export function terminalTransport(connection: Connection, address: string): TerminalTransport {
+/** Opens sockets on the server at `address`, such as a terminal's lane on `/api/data`. */
+export function laneOpener(address: string): (path: string, protocol: string) => LaneSocket {
   const base = address.replace(/^http/u, "ws").replace(/\/$/u, "");
 
-  return { connection, open: (path, protocol) => hostSocket(`${base}${path}`, protocol) };
+  return (path, protocol) => hostSocket(`${base}${path}`, protocol);
 }

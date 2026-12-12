@@ -10,8 +10,7 @@ export type ComposerPhase =
   | { readonly kind: "dictating"; readonly base: string }
   | { readonly kind: "submitting" };
 
-/** The composer's one message: what went wrong, or what a command printed. */
-export interface ComposerMessage {
+interface ComposerMessage {
   readonly kind: "error" | "notice";
   readonly text: string;
 }

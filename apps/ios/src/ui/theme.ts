@@ -212,8 +212,6 @@ export const sizes = {
   hairline: 0.5,
   chipPadding: 14,
   chipMaxWidth: 240,
-  /** A chip on the composer's controls line, inside its 44pt target. */
-  chipHeight: 32,
   /** The widest the project chip runs on the composer's line, leaving room for the model. */
   projectChipMaxWidth: 128,
   /** The least width of a one-line form field's label, so the fields line up. */
@@ -393,8 +391,7 @@ export const appMark = {
   moonNear: "#E6EEFF",
 } as const;
 
-/** The font for code and for a transcript set in monospace. */
-export const MONOSPACE_FONT = "Menlo";
+const MONOSPACE_FONT = "Menlo";
 
 /** Paper's type roles as numbers, for native props such as `TextInput` and Markdown styles. */
 export const typeScale = {
@@ -402,8 +399,6 @@ export const typeScale = {
   sheetTitle: { fontSize: 22, lineHeight: 28, fontWeight: 600, letterSpacing: -0.22 },
   /** Home's greeting. */
   greeting: { fontSize: 34, lineHeight: 40, fontWeight: 600, letterSpacing: -1 },
-  /** The live counts under Home's greeting. */
-  greetingDetail: { fontSize: 15, lineHeight: 20, fontWeight: 500 },
   /** The effort a model thinks at, over its track. */
   effortValue: { fontSize: 28, lineHeight: 34, fontWeight: 500, letterSpacing: -0.7 },
   /** A short word in a small chip, such as the effort beside the chosen model. */
@@ -455,12 +450,6 @@ export const textStyles = css.create({
   sidebarNav: { ...typeScale.sidebarNav, lineHeight: "28px", color: tokens.label },
   sheetTitle: { ...typeScale.sheetTitle, lineHeight: "28px", color: tokens.label },
   greeting: { ...typeScale.greeting, lineHeight: "40px", color: tokens.label },
-  greetingDetail: {
-    ...typeScale.greetingDetail,
-    lineHeight: "20px",
-    color: tokens.secondaryLabel,
-    fontVariant: "tabular-nums",
-  },
   effortValue: { ...typeScale.effortValue, lineHeight: "34px", color: tokens.label },
   chipLabel: { ...typeScale.chipLabel, lineHeight: "18px", color: tokens.secondaryLabel },
   title: { ...typeScale.title, lineHeight: "22px", color: tokens.label },

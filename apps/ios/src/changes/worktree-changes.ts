@@ -1,6 +1,12 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceChange, WorkspaceChanged } from "@nyte-ai/sdk/server";
-import { fileStatus, hasStagedChanges, scopeFiles, worktreeComparison } from "@nyte-ai/sdk/view";
+import {
+  fileStatus,
+  hasStagedChanges,
+  revertPaths,
+  scopeFiles,
+  worktreeComparison,
+} from "@nyte-ai/sdk/view";
 import type { RevertTarget, WorktreeFile, WorktreeScope } from "@nyte-ai/sdk/view";
 import { fileChange } from "./diff-lines.ts";
 import type { FileChange, FileGroup } from "./diff-lines.ts";
@@ -59,14 +65,11 @@ export async function loadAllChanges({
 
   return Promise.all(
     groups.map(async (group) => {
-      const paths = group.rows.flatMap((row) =>
-        row.from === undefined ? [row.path] : [row.path, row.from],
-      );
       const entries = await comparisonPatches(
         connection,
         folder,
         worktreeComparison(snapshot, group.scope),
-        paths,
+        group.rows.flatMap(revertPaths),
       );
 
       return {

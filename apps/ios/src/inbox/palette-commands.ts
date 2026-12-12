@@ -5,7 +5,6 @@ import type { SFSymbol } from "expo-symbols";
 import type { IconTint } from "../ui/icon-tints.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { projectName } from "../composer/projects.ts";
-import { cycleChatNotification } from "./chat-notification.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { Inbox, Paging } from "./inbox-data.ts";
 import type { InboxShow } from "./inbox-show.ts";
@@ -104,18 +103,6 @@ export function paletteCommands({
       tint: "teal",
       run: actions.addHost,
     },
-    ...(__DEV__
-      ? [
-          {
-            group: "Developer",
-            key: "preview-chat-notification",
-            label: "Preview Chat Notification",
-            icon: "bell.badge",
-            tint: "blue",
-            run: cycleChatNotification,
-          } satisfies PaletteCommand,
-        ]
-      : []),
   ];
 }
 

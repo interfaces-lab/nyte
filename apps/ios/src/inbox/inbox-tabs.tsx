@@ -11,11 +11,7 @@ import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import { sizes, space, useTheme } from "../ui/theme.ts";
 import { SidebarActiveKey, useShown } from "../workspace/pane.ts";
-import {
-  clearChatNotificationPreview,
-  dismissChatNotificationToast,
-  useChatNotificationPreview,
-} from "./chat-notification.ts";
+import { dismissChatNotification, useChatNotification } from "./chat-notification.ts";
 import { CommandPullHost } from "./command-pull-view.tsx";
 import { CHATS_TAB_INDEX, INBOX_TABS } from "./inbox-navigation.ts";
 import { HomeSidebar } from "./home-sidebar.tsx";
@@ -67,7 +63,7 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
   const navigation = useInboxTabNavigation();
   const drawer = useDrawer();
   const [menu, setMenu] = useState<{ index: number; openedAt: number }>();
-  const preview = useChatNotificationPreview();
+  const notification = useChatNotification();
   const inbox = useInbox(EVERY_CHAT);
   const { status, copy } = inbox;
   const live = status.kind === "live" || status.kind === "syncing";
@@ -75,19 +71,10 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
   const sessions = inbox.chats;
   const workspaces = inbox.folders.kind === "ready" ? inbox.folders.all : [];
 
-  const activity =
-    preview.notification === undefined
-      ? status.kind === "live"
-        ? trayActivity(sessions, inbox.marks)
-        : undefined
-      : {
-          status: preview.notification.status,
-          waiting: preview.notification.status === "needsYou" ? 1 : 0,
-        };
+  const activity = status.kind === "live" ? trayActivity(sessions, inbox.marks) : undefined;
   const savedAt = inbox.staleSince;
 
-  const activeToast =
-    shown && !drawer?.open && preview.toastVisible ? preview.notification : undefined;
+  const activeToast = shown && !drawer?.open ? notification : undefined;
 
   const menuTab = menu && shown && drawer?.open !== true ? INBOX_TABS[menu.index] : undefined;
   const handleLongPress = (index: number) => {
@@ -110,9 +97,6 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
 
   const handleSelectTab = (index: number) => {
     setMenu(undefined);
-    if (index === CHATS_TAB_INDEX && preview.notification !== undefined) {
-      clearChatNotificationPreview();
-    }
     navigation.select(index);
   };
 
@@ -155,9 +139,12 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
                   title={activeToast.title}
                   body={activeToast.body}
                   shownFor={TOAST_SHOWN_MS}
-                  accessibilityHint="Opens Chats"
-                  onPress={() => handleSelectTab(CHATS_TAB_INDEX)}
-                  onDismissed={dismissChatNotificationToast}
+                  accessibilityHint="Opens the chat"
+                  onPress={() => {
+                    dismissChatNotification();
+                    router.push(`/chat/${activeToast.chat}`);
+                  }}
+                  onDismissed={dismissChatNotification}
                 />
               </View>
             )}

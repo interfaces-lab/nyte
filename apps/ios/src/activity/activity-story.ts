@@ -1,12 +1,20 @@
-import { chatDisplayTitle, parseTimestampMs } from "@nyte-ai/sdk/view";
-import type { ChatsRow } from "@nyte-ai/sdk/server";
-import type { SavedHost } from "../computers/connection.ts";
-import type { Attention } from "./attention.ts";
+// WARNING: the Live Activity's entry imports this, so it must stay free of React Native and app modules.
+import { chatPath, hostPath } from "./host-path.ts";
+import type { AskKind, WorkProps } from "./work-props.ts";
 
-/** How many chats the activity lists under its headline. */
-export const STORY_ROWS = 2;
+const STORY_ROWS = 2;
 
 export type StoryKind = "needsYou" | "working";
+
+export interface StoryRow {
+  readonly key: string;
+  readonly title: string;
+  /** What a waiting chat waits for. */
+  readonly detail: string | undefined;
+  /** When a working chat's run was queued, in milliseconds, for its clock. */
+  readonly since: number | undefined;
+  readonly link: string;
+}
 
 /**
  * What the Live Activity says, the same at every size: the compact count is the headline, and the
@@ -18,92 +26,68 @@ export interface Story {
   readonly compact: string;
   /** What follows the headline, such as "+1 more · +2 working". */
   readonly rest: string;
-  readonly chats: readonly ChatsRow[];
-  /** When the one working chat's run started, for a running clock. */
+  readonly rows: readonly StoryRow[];
+  /** When the one working chat's run was queued, in milliseconds, for a running clock. */
   readonly clock: number | undefined;
-  readonly host: SavedHost | undefined;
-  /** When the content stops being live; clocks end there. */
-  readonly staleAt: number | undefined;
+  /** Where a tap outside the rows goes: the server's chats. */
+  readonly link: string;
 }
 
-/** The story of `attention` on `host`, or undefined when nothing runs or waits. */
-export function tellStory(
-  attention: Attention,
-  host: SavedHost | undefined,
-  staleAt: number | undefined,
-): Story | undefined {
-  const { waiting, running } = attention;
+const ASKS: Record<AskKind, string> = {
+  question: "Needs your answer",
+  permission: "Needs your approval",
+  secret: "Needs a secret",
+  auth: "Needs you to sign in",
+};
 
-  if (waiting.length > 0) {
+/** The story of `props`, or undefined when nothing runs or waits. */
+export function tellStory(props: WorkProps): Story | undefined {
+  const { server, waiting, working, waitingCount, workingCount } = props;
+  const link = hostPath(server);
+
+  if (waitingCount > 0) {
     return {
       kind: "needsYou",
-      headline: waiting.length === 1 ? "1 needs you" : `${String(waiting.length)} need you`,
-      compact: String(waiting.length),
+      headline: waitingCount === 1 ? "1 needs you" : `${String(waitingCount)} need you`,
+      compact: String(waitingCount),
       rest: [
-        overflowLabel(waiting.length),
-        running.length > 0 ? `+${String(running.length)} working` : "",
+        overflowLabel(waitingCount),
+        workingCount > 0 ? `+${String(workingCount)} working` : "",
       ]
         .filter((part) => part !== "")
         .join(" \u00B7 "),
-      chats: waiting.slice(0, STORY_ROWS),
+      rows: waiting.slice(0, STORY_ROWS).map(({ chat, title, kind }) => ({
+        key: chat,
+        title,
+        detail: kind === undefined ? undefined : ASKS[kind],
+        since: undefined,
+        link: chatPath(server, chat),
+      })),
       clock: undefined,
-      host,
-      staleAt,
+      link,
     };
   }
 
-  if (running.length === 0) return undefined;
-
-  const solo = running.length === 1 ? running[0] : undefined;
+  if (workingCount === 0) return undefined;
+  const solo = workingCount === 1 ? working[0] : undefined;
 
   return {
     kind: "working",
-    headline: running.length === 1 ? "Working" : `${String(running.length)} working`,
-    compact: String(running.length),
-    rest: overflowLabel(running.length),
-    chats: running.slice(0, STORY_ROWS),
-    clock: solo?.started_at ? parseTimestampMs(solo.started_at) : undefined,
-    host,
-    staleAt,
+    headline: workingCount === 1 ? "Working" : `${String(workingCount)} working`,
+    compact: String(workingCount),
+    rest: overflowLabel(workingCount),
+    rows: working.slice(0, STORY_ROWS).map(({ chat, title, since }) => ({
+      key: chat,
+      title,
+      detail: undefined,
+      since: since === undefined ? undefined : since * 1000,
+      link: chatPath(server, chat),
+    })),
+    clock: solo?.since === undefined ? undefined : solo.since * 1000,
+    link,
   };
-}
-
-/** A key that changes whenever what the activity shows for `attention` changes. */
-export function attentionKey(attention: Attention): string {
-  return [
-    ...attention.waiting.map((session) => `needsYou:${sessionKey(session)}`),
-    ...attention.running.map((session) => `working:${sessionKey(session)}`),
-  ].join(",");
-}
-
-/** One made-up chat, working or waiting, for the development menu's activity previews. */
-export function previewAttention(kind: StoryKind): Attention {
-  const start = new Date(Date.now() - 60_000).toISOString();
-  const session: ChatsRow = {
-    id: "preview",
-    title: "Live Activity preview",
-    created_at: start,
-    updated_at: start,
-    started_at: start,
-    sequence: "0",
-    status: "running",
-    waiting: kind === "working" ? 0 : 1,
-  };
-
-  return kind === "working"
-    ? { waiting: [], running: [session] }
-    : { waiting: [session], running: [] };
 }
 
 function overflowLabel(count: number): string {
   return count > STORY_ROWS ? `+${String(count - STORY_ROWS)} more` : "";
-}
-
-function sessionKey(session: ChatsRow): string {
-  return JSON.stringify([
-    session.id,
-    chatDisplayTitle(session),
-    session.retrying,
-    session.started_at,
-  ]);
 }

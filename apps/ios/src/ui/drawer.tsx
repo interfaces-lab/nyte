@@ -22,7 +22,6 @@ import Animated, {
 import { FullWindowOverlay } from "react-native-screens";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { SidebarBackdropView } from "../../modules/nyte-native/src/sidebar-backdrop.ts";
-import { drawerWillOpen } from "./drawer-motion.ts";
 import { useReduceTransparency } from "./glass.tsx";
 import { useKeyCommand } from "./key-commands.ts";
 import { useForcedScheme, useTheme } from "./theme.ts";
@@ -370,6 +369,16 @@ export function Drawer({ panel, children }: { panel: ReactNode; children: ReactN
       </MotionContext>
     </DrawerContext>
   );
+}
+
+const FLING_POINTS_PER_SECOND = 500;
+const CONTENT_OPEN_DISTANCE = 88;
+
+function drawerWillOpen(progress: number, velocity: number, width: number, fromContent: boolean) {
+  "worklet";
+  if (Math.abs(velocity) > FLING_POINTS_PER_SECOND) return velocity > 0;
+  const threshold = fromContent ? Math.min(CONTENT_OPEN_DISTANCE / width, 0.5) : 0.5;
+  return progress > threshold;
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });

@@ -53,8 +53,7 @@ export interface CardGeometry {
   readonly body: SharedValue<number>;
 }
 
-/** The capsule spans the screen between its gutters until its layout says where it really is. */
-export function capsuleFrame(windowWidth: number): { left: number; width: number } {
+function capsuleFrame(windowWidth: number): { left: number; width: number } {
   return { left: space.turn, width: windowWidth - space.turn * 2 };
 }
 
@@ -65,8 +64,7 @@ export function cardTop(card: CardGeometry): number {
   return card.windowHeight - card.dock.get() - card.strip.get() - card.body.get();
 }
 
-/** How many thumbnails fit across a strip in a capsule `width` wide before it wraps. */
-export function stripColumns(width: number): number {
+function stripColumns(width: number): number {
   "worklet";
 
   return Math.max(Math.floor((width - STRIP.inset * 2 + STRIP.gap) / (STRIP.thumb + STRIP.gap)), 1);

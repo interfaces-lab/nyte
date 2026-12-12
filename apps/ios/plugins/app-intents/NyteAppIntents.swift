@@ -20,7 +20,7 @@ private struct NyteCatalog: Decodable {
   }
 
   struct Host: Decodable {
-    let address: String
+    let server: String
     let name: String
     let chats: [Chat]
     let projects: [Project]
@@ -42,7 +42,7 @@ private struct NyteCatalog: Decodable {
   var chats: [ChatEntity] {
     hosts.flatMap { host in
       host.chats.map { chat in
-        ChatEntity(host: host.address, chat: chat.id, title: chat.title, hostName: host.name)
+        ChatEntity(host: host.server, chat: chat.id, title: chat.title, hostName: host.name)
       }
     }
   }
@@ -50,7 +50,7 @@ private struct NyteCatalog: Decodable {
   var projects: [ProjectEntity] {
     hosts.flatMap { host in
       host.projects.map { project in
-        ProjectEntity(host: host.address, project: project.id, name: project.name, hostName: host.name)
+        ProjectEntity(host: host.server, project: project.id, name: project.name, hostName: host.name)
       }
     }
   }
@@ -76,9 +76,9 @@ private enum NyteLink {
     return url
   }
 
-  /// `host/<address>/<path>`: switches to the saved host at `address`, then opens `path`.
-  static func host(_ address: String, _ path: String) -> String {
-    "host/\(segment(address))/\(path)"
+  /// `host/<server>/<path>`: switches to the saved server with that id, then opens `path`.
+  static func host(_ server: String, _ path: String) -> String {
+    "host/\(segment(server))/\(path)"
   }
 
   static func segment(_ text: String) -> String {
@@ -86,7 +86,7 @@ private enum NyteLink {
   }
 }
 
-/// Entity ids are `<host address>/<id>`, so a saved shortcut still opens after its chat leaves the recent list.
+/// Entity ids are `<server id>/<id>`, so a saved shortcut still opens after its chat leaves the recent list.
 private func splitID(_ id: String) -> (host: String, item: String)? {
   guard let slash = id.firstIndex(of: "/") else { return nil }
 

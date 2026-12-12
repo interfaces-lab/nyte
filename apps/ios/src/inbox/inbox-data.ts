@@ -2,18 +2,23 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ChatsRow, IdWorkspace, Params } from "@nyte-ai/sdk/server";
-import { chatDisplayTitle, findWorkspace, folderBasename } from "@nyte-ai/sdk/view";
+import {
+  chatDisplayTitle,
+  findWorkspace,
+  folderBasename,
+  parseTimestampMs,
+} from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useHostStatus } from "../computers/host-context.tsx";
 import { projectName, useProjects } from "../composer/projects.ts";
 import { useShown } from "../workspace/pane.ts";
-import { tickWhileForeground } from "./inbox-clock.ts";
-import { daySectionTitles, groupByDay } from "./inbox-sections.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 import { activityAt, chatMarks, updatedLabel } from "./sessions.ts";
 
 const NO_FOLDER = "No folder";
+
+const TICK_MS = 10_000;
 
 export interface InboxFilter {
   readonly search: string;
@@ -185,7 +190,28 @@ function useInboxClock(): number {
   useEffect(() => {
     if (!shown) return;
 
-    return tickWhileForeground({ appState: AppState, tick: () => setNow(Date.now()) });
+    const tick = () => setNow(Date.now());
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const pause = () => {
+      clearInterval(timer);
+      timer = undefined;
+    };
+    const resume = () => {
+      tick();
+      timer ??= setInterval(tick, TICK_MS);
+    };
+
+    if (AppState.currentState === "active") resume();
+    else tick();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") resume();
+      else pause();
+    });
+
+    return () => {
+      pause();
+      subscription.remove();
+    };
   }, [shown]);
 
   return now;
@@ -200,8 +226,7 @@ export function useWatchedChats(): {
   readonly marks: ChatMarks;
   readonly ready: boolean;
 } {
-  const { chats, activity } = useServerFeeds();
-  const all = chats.status === "ready" ? withPinned(chats.data.chats, chats.data.pinned) : [];
+  const { chats, listed: all, activity } = useServerFeeds();
   const records = activity.status === "ready" ? activity.data.records : [];
 
   return {
@@ -209,15 +234,6 @@ export function useWatchedChats(): {
     marks: chatMarks(all, records),
     ready: chats.status === "ready",
   };
-}
-
-function withPinned(
-  rows: readonly ChatsRow[],
-  pinned: readonly ChatsRow[] | undefined,
-): readonly ChatsRow[] {
-  const listed = new Set(rows.map((row) => row.id));
-
-  return [...rows, ...(pinned ?? []).filter((row) => !listed.has(row.id))];
 }
 
 type InboxItem =
@@ -252,4 +268,57 @@ export function inboxItems({ content, filter, now, marks }: Inbox) {
   }
 
   return items;
+}
+
+type DaySection = "pinned" | "today" | "yesterday" | "week" | "earlier";
+
+const daySectionTitles = {
+  pinned: "Pinned",
+  today: "Today",
+  yesterday: "Yesterday",
+  week: "This week",
+  earlier: "Earlier",
+} as const satisfies Record<DaySection, string>;
+
+const SECTION_ORDER: readonly DaySection[] = ["pinned", "today", "yesterday", "week", "earlier"];
+
+const WEEK_DAYS = 7;
+
+interface Dated {
+  readonly pinned?: boolean;
+  readonly updated_at: string;
+}
+
+function groupByDay<T extends Dated>(
+  items: readonly T[],
+  now: number,
+): readonly { readonly section: DaySection; readonly items: readonly T[] }[] {
+  const at = (item: T) => parseTimestampMs(item.updated_at);
+  const newest = items.toSorted((left, right) => at(right) - at(left));
+  const today = startOfDay(now, 0);
+  const yesterday = startOfDay(now, 1);
+  const week = startOfDay(now, WEEK_DAYS - 1);
+
+  const daySection = (item: T): DaySection => {
+    if (item.pinned === true) return "pinned";
+
+    if (at(item) >= today) return "today";
+
+    if (at(item) >= yesterday) return "yesterday";
+
+    return at(item) >= week ? "week" : "earlier";
+  };
+
+  return SECTION_ORDER.map((section) => ({
+    section,
+    items: newest.filter((item) => daySection(item) === section),
+  })).filter((group) => group.items.length > 0);
+}
+
+function startOfDay(now: number, daysBack: number): number {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - daysBack);
+
+  return day.getTime();
 }

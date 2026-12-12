@@ -1,7 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { displayAddress } from "../computers/connection.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { switchHost, useHost } from "../computers/host-context.tsx";
 import { PROJECT_KEY } from "../composer/projects.ts";
@@ -12,7 +11,6 @@ import { firstParam } from "../ui/route-params.ts";
 import { iconSizes, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { LEADING_CHAT_PATH, readLeadingChat } from "./activity-sync.ts";
 import { DEVICE } from "../ui/device.ts";
 
 const PENDING_LINK_MS = 60_000;
@@ -31,13 +29,16 @@ let pending:
     }
   | undefined;
 
-/** Opens a `host/<address>/<path>` link: on the active host at once, on another saved host once it connects. */
+/**
+ * Opens a `host/<server>/<path>` link from a Live Activity, an alert or an intent: on the active
+ * server at once, on another saved server once it connects.
+ */
 export function HostLinkScreen() {
   const theme = useTheme();
   const { host: active, hosts, store } = useHost();
   const { host, rest, project, ...query } = useLocalSearchParams();
-  const address = firstParam(host);
-  const saved = hosts.find((candidate) => displayAddress(candidate) === address);
+  const server = firstParam(host);
+  const saved = hosts.find((candidate) => candidate.id === server);
   const segments = rest === undefined ? [] : [rest].flat();
 
   const target: LinkTarget = {
@@ -110,13 +111,6 @@ function dropPendingLink(): void {
 }
 
 function openLinkTarget(store: HostStore, target: LinkTarget, open: (href: Href) => void): void {
-  if (target.path === `/${LEADING_CHAT_PATH}`) {
-    const chat = readLeadingChat(store.records);
-    open(chat === undefined ? "/" : { pathname: "/chat/[id]", params: { id: chat } });
-
-    return;
-  }
-
   if (target.path === "/new" && target.project !== undefined) {
     store.data.set(PROJECT_KEY, target.project);
   }

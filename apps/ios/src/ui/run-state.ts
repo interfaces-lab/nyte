@@ -41,6 +41,17 @@ export const runStateSymbols = {
   stale: "progress.indicator",
 } as const satisfies Record<RunState, SFSymbol>;
 
+/** How urgent each state is, most first, for lists that rank by it. */
+export const STATE_PRIORITY: Record<RunState, number> = {
+  needsYou: 0,
+  failed: 1,
+  working: 2,
+  retrying: 3,
+  stale: 4,
+  finished: 5,
+  neutral: 6,
+};
+
 /** The run state the presentation's task state maps to. */
 export function runState(task: TaskState): RunState {
   switch (task) {

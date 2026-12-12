@@ -11,7 +11,7 @@ import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
 import { fileName } from "./link-targets.ts";
 import { useReplyLinks } from "./reply-links.tsx";
-import { streamingMarkdown } from "./streaming-markdown.ts";
+import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
 
 export function Markdown(props: {
   text: string;
@@ -89,6 +89,27 @@ export function Markdown(props: {
       )}
     </View>
   );
+}
+
+const INLINE_REPAIR = { images: false, links: false, katex: false } as const;
+
+function streamingMarkdown(text: string): string {
+  const lf = text.lastIndexOf("\n\n");
+  const crlf = text.includes("\r") ? text.lastIndexOf("\r\n\r\n") : -1;
+  const start = crlf > lf ? crlf + 4 : lf >= 0 ? lf + 2 : 0;
+  const tail = text.slice(start);
+  if (!/[*_`~]/u.test(tail)) return text;
+
+  if (/```|~~~|\$\$/u.test(text)) {
+    const end = text.length - 1;
+    if (isWithinCodeBlock(text, end) || isWithinMathBlock(text, end)) return text;
+    if (start > 0 && (isWithinCodeBlock(text, start) || isWithinMathBlock(text, start))) {
+      return remend(text, INLINE_REPAIR);
+    }
+  }
+
+  const repaired = remend(tail, INLINE_REPAIR);
+  return repaired === tail ? text : text.slice(0, start) + repaired;
 }
 
 const styles = css.create({

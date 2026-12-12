@@ -120,8 +120,7 @@ export function panLimit(fitted: Size, scale: number, screen: Size): Point {
   };
 }
 
-/** How far something dragged `overshoot` past an edge moves, along an axis `dimension` long. */
-export function rubberBand(overshoot: number, dimension: number): number {
+function rubberBand(overshoot: number, dimension: number): number {
   "worklet";
 
   if (overshoot <= 0 || dimension <= 0) return 0;

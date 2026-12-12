@@ -4,6 +4,7 @@ import { useChildRows, useConnectionState, useTerminalsFeed } from "@nyte-ai/sdk
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, ChatsRunView, IdChat, IdRun } from "@nyte-ai/sdk/server";
 import {
+  chatAsks,
   describeChildren,
   describeJobs,
   stopControl,
@@ -27,7 +28,6 @@ export interface ChatTasks {
   readonly frozen: boolean;
 }
 
-const NO_ROWS: readonly ChatsRow[] = [];
 const NO_RECORDS: readonly ActivityRecord[] = [];
 
 /**
@@ -45,16 +45,8 @@ export function useChildTasks(chat: IdChat): {
       async (parent: IdChat): Promise<readonly ChatsRow[]> =>
         (await connection.call("chats.list", { parent })).chats,
   );
-  const live =
-    feeds.chats.status === "ready"
-      ? [...(feeds.chats.data.pinned ?? []), ...feeds.chats.data.chats]
-      : NO_ROWS;
-  const records = useRecords();
-  const blocked = new Set(
-    records.flatMap((record) =>
-      record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
-    ),
-  );
+  const live = feeds.listed;
+  const blocked = new Set(chatAsks(useRecords()).keys());
 
   return {
     agents: describeChildren(useChildRows(live, chat, list), blocked),

@@ -30,11 +30,7 @@ export interface Agent {
   readonly endedAt: number | undefined;
 }
 
-/**
- * How a task shows on this device: a stop reads as stopped, not finished, and work last seen
- * going on a server that isn't live reads as stale.
- */
-export function shownState(
+function shownState(
   task: { readonly state: TaskState; readonly stopped?: boolean },
   frozen: boolean,
 ): RunState {

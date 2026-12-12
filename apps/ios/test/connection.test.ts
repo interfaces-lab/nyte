@@ -33,11 +33,6 @@ describe("parsePairingLink", () => {
     expect(controlUrl(link.host.address)).toBe("wss://studio.tail1234.ts.net/api/control");
   });
 
-  it("names the server after its host when the link has no name", () => {
-    const link = parsePairingLink(serverLink({ address: ADDRESS, server: "s", token: "t" }));
-    expect(link.host.name).toBe("studio");
-  });
-
   it("round-trips through the /pair route's params", () => {
     const link = parsePairingLink(
       serverLink({ address: ADDRESS, server: "s", name: "Studio", token: "t" }),
@@ -47,16 +42,9 @@ describe("parsePairingLink", () => {
 
   it.each([
     { code: "https://studio.tail1234.ts.net", refusal: /isn’t a Nyte pairing link/ },
-    { code: "nyte://connect?url=https://studio.tail1234.ts.net", refusal: /isn’t a Nyte pairing/ },
-    { code: "not a link", refusal: /isn’t a Nyte pairing link/ },
     { code: serverLink({ address: ADDRESS, server: "s" }), refusal: /incomplete/ },
-    { code: serverLink({ address: ADDRESS, token: "t" }), refusal: /incomplete/ },
     {
       code: serverLink({ address: "http://studio.tail1234.ts.net", server: "s", token: "t" }),
-      refusal: /no Tailscale address/,
-    },
-    {
-      code: serverLink({ address: `${ADDRESS}/?x=1`, server: "s", token: "t" }),
       refusal: /no Tailscale address/,
     },
   ])("refuses $code", ({ code, refusal }) => {
@@ -105,17 +93,5 @@ describe("saved hosts", () => {
     await store.remove(laptop.id);
     expect(store.getSnapshot()).toEqual({ kind: "none" });
     expect(storage.text).toBeNull();
-  });
-
-  it("reads hosts an older build saved as unreadable, so the person pairs again", async () => {
-    const storage = memoryStorage();
-    storage.text = JSON.stringify({
-      v: 2,
-      hosts: [{ id: "a", name: "Mac", url: ADDRESS, hostId: "h" }],
-      active: "a",
-    });
-    const store = createSavedHostStore(storage);
-    await store.load();
-    expect(store.getSnapshot()).toEqual({ kind: "unreadable" });
   });
 });

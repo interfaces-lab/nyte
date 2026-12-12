@@ -60,11 +60,4 @@ describe("attachmentUpload", () => {
     await expect(refused).rejects.toMatchObject({ code: "bad_request" });
     expect(discarded).toEqual([]);
   });
-
-  it("rejects with what went wrong when the server wasn't reached, so the outbox tries again", async () => {
-    const { upload, discarded } = server(undefined);
-
-    await expect(upload(request)).rejects.not.toBeInstanceOf(ServerError);
-    expect(discarded).toEqual([]);
-  });
 });

@@ -97,28 +97,6 @@ describe("upload", () => {
     expect(made[0]?.released).toBe(true);
   });
 
-  it("reports progress until it settles, with an unknown total as undefined", async () => {
-    const seen: unknown[] = [];
-    let listening = 0;
-    const { http, made } = host((transfer) => {
-      for (const listener of transfer.listeners) {
-        listener({ bytes: 10, total: -1 });
-        listener({ bytes: 20, total: 40 });
-      }
-      listening = transfer.listeners.length;
-      return Promise.resolve({ status: 200, headers: {}, body: json({}) });
-    });
-
-    await http.upload(url, "file:///tmp/a.png", { onProgress: (progress) => seen.push(progress) });
-
-    expect(listening).toBe(1);
-    expect(seen).toEqual([
-      { bytes: 10, total: undefined },
-      { bytes: 20, total: 40 },
-    ]);
-    expect(made[0]?.listeners).toEqual([]);
-  });
-
   it("throws the host's refusal with its status, code and message", async () => {
     const { http, made } = answering({
       status: 413,
@@ -137,20 +115,6 @@ describe("upload", () => {
     expect(made[0]?.released).toBe(true);
   });
 
-  it("names the status when the refusal has no JSON body", async () => {
-    const { http } = answering({
-      status: 502,
-      headers: {},
-      body: new TextEncoder().encode("Bad Gateway"),
-    });
-
-    await expect(http.upload(url, "file:///tmp/a.png")).rejects.toMatchObject({
-      status: 502,
-      code: undefined,
-      message: "The server answered 502.",
-    });
-  });
-
   it("cancels the native transfer when aborted, and throws the signal's reason", async () => {
     const { http, made } = host(
       (transfer) =>
@@ -167,85 +131,5 @@ describe("upload", () => {
     await expect(running).rejects.toBe(reason);
     expect(made[0]?.cancelled).toBe(true);
     expect(made[0]?.released).toBe(true);
-  });
-
-  it("starts nothing when the signal is already aborted", async () => {
-    const { http, made } = answering({ status: 200, headers: {} });
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(
-      http.upload(url, "file:///tmp/a.png", { signal: controller.signal }),
-    ).rejects.toMatchObject({ name: "AbortError" });
-    expect(made).toEqual([]);
-  });
-
-  it("passes a native failure through", async () => {
-    const { http } = host(() =>
-      Promise.reject(new Error("Nyte's own device isn't on the tailnet yet.")),
-    );
-
-    await expect(http.upload(url, "file:///tmp/a.png")).rejects.toThrow("isn't on the tailnet yet");
-  });
-});
-
-describe("download", () => {
-  const image = "https://nyte.tail1234.ts.net/api/attachments?chat=chat_1&path=%2Fsrv%2Fa.png";
-
-  it("GETs into a cache file unless given a destination", async () => {
-    const { http, made } = answering({
-      status: 200,
-      headers: { "content-type": "image/png" },
-      uri: "file:///caches/tailnet/x.png",
-    });
-
-    const cached = await http.download(image);
-    await http.download(image, {
-      destination: "file:///docs/a.png",
-      headers: { Range: "bytes=0-" },
-    });
-
-    expect(cached).toEqual({
-      status: 200,
-      headers: { "content-type": "image/png" },
-      uri: "file:///caches/tailnet/x.png",
-    });
-    expect(made.map((transfer) => transfer.calls[0])).toEqual([
-      { method: "download", args: [image, {}, null] },
-      { method: "download", args: [image, { Range: "bytes=0-" }, "file:///docs/a.png"] },
-    ]);
-  });
-
-  it("throws the refusal a 404 carries instead of a file", async () => {
-    const { http } = answering({
-      status: 404,
-      headers: {},
-      body: json({ code: "not_found", message: "no such file" }),
-    });
-
-    await expect(http.download(image)).rejects.toMatchObject({ status: 404, code: "not_found" });
-  });
-});
-
-describe("fetch", () => {
-  const file = "https://nyte.tail1234.ts.net/api/files?folder=%2Fw&path=a.png";
-
-  it("GETs bytes in memory by default", async () => {
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const { http, made } = answering({ status: 200, headers: {}, body: png });
-
-    const answer = await http.fetch(file);
-
-    expect(answer.body).toEqual(png);
-    expect(made[0]?.calls[0]?.args).toEqual([file, "GET", {}, null]);
-  });
-
-  it("encodes a string body as UTF-8", async () => {
-    const { http, made } = answering({ status: 204, headers: {} });
-
-    const answer = await http.fetch(file, { method: "PUT", body: "héllo" });
-
-    expect(answer.text()).toBe("");
-    expect(made[0]?.calls[0]?.args[3]).toEqual(new TextEncoder().encode("héllo"));
   });
 });

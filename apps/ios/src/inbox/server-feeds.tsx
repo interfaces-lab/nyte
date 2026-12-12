@@ -13,6 +13,7 @@ import type { FeedState } from "@nyte-ai/sdk/react";
 import type {
   ActivityListed,
   ChatsListChange,
+  ChatsRow,
   ModelsView,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
@@ -25,6 +26,8 @@ import { useHost } from "../computers/host-context.tsx";
 export interface ServerFeeds {
   readonly connection: Connection;
   readonly chats: FeedState<ChatsListChange & { readonly limit: number }>;
+  /** The watched chats with the pinned ones the page leaves out, or none before the first snapshot. */
+  readonly listed: readonly ChatsRow[];
   readonly activity: FeedState<ActivityListed>;
   readonly workspaces: FeedState<WorkspacesWorkspaceList>;
   /** The providers, their models and the default new chats start on. */
@@ -57,6 +60,7 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
       value={{
         connection,
         chats,
+        listed: chats.status === "ready" ? withPinned(chats.data) : [],
         activity,
         workspaces,
         models,
@@ -76,4 +80,11 @@ export function useServerFeeds(): ServerFeeds {
   if (feeds === undefined) throw new Error("The server's feeds are not available.");
 
   return feeds;
+}
+
+/** The page of chats with the pinned ones it leaves out. */
+export function withPinned({ chats, pinned }: ChatsListChange): readonly ChatsRow[] {
+  const ids = new Set(chats.map((row) => row.id));
+
+  return [...chats, ...(pinned ?? []).filter((row) => !ids.has(row.id))];
 }

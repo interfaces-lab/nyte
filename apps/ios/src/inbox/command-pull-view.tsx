@@ -18,7 +18,34 @@ import { haptic } from "../ui/haptics.ts";
 import { useKeyboardHeight } from "../ui/keyboard.tsx";
 import { space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
-import { COMMAND_REVEAL, commandPullDistance, commandPullFeedback } from "./command-pull.ts";
+import type { NativeScrollEvent } from "react-native";
+
+const COMMAND_REVEAL = 52;
+const FOLLOW = 40;
+const ARM = 64;
+const DISARM = 54;
+const FADE_FROM = 10;
+const FADE_TO = 34;
+
+function commandPullDistance(
+  { contentOffset, contentInset }: Pick<NativeScrollEvent, "contentOffset" | "contentInset">,
+  adjustedTopInset = 0,
+): number {
+  "worklet";
+  const topInset = contentInset.top > 0 ? contentInset.top : adjustedTopInset;
+  return Math.max(0, -(contentOffset.y + topInset));
+}
+
+function commandPullFeedback(distance: number, armed: boolean) {
+  "worklet";
+  const pulled = Math.max(0, distance);
+  const remaining = Math.max(0, (ARM - pulled) / (ARM - FOLLOW));
+  return {
+    travel: pulled <= FOLLOW ? pulled : COMMAND_REVEAL - (COMMAND_REVEAL - FOLLOW) * remaining ** 2,
+    opacity: Math.min(1, Math.max(0, (pulled - FADE_FROM) / (FADE_TO - FADE_FROM))),
+    armed: pulled >= (armed ? DISARM : ARM),
+  };
+}
 
 const RETURN = { duration: 180, easing: Easing.out(Easing.cubic) } as const;
 const FADE = { duration: 100 } as const;

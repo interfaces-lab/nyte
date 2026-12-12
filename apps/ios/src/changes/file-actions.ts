@@ -13,8 +13,7 @@ import { toast } from "../ui/toast.tsx";
 import type { FileChange } from "./diff-lines.ts";
 import { currentQuickLookJob, subscribeQuickLookJob } from "./quick-look-job.ts";
 
-/** One item of a file row's context menu. */
-export interface FileAction {
+interface FileAction {
   readonly title: string;
   readonly systemImage: SFSymbol;
   readonly destructive: boolean;

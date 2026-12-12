@@ -1,7 +1,7 @@
 import { nyteAttach } from "../../modules/nyte-attach/src/nyte-attach.ts";
-import type { Intake, ReceivedFile } from "../../modules/nyte-attach/src/nyte-attach.ts";
+import type { Intake } from "../../modules/nyte-attach/src/nyte-attach.ts";
 
-export type { Intake, ReceivedFile };
+export type { Intake };
 
 /**
  * Whether the pasteboard holds an image, a video or a file to attach. It checks only the types,

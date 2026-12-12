@@ -8,7 +8,7 @@ import { describeError } from "../computers/connection.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 
-export const MERGE_PROMPT =
+const MERGE_PROMPT =
   "Squash these changes into one commit and merge the branch into its base. If this work isn't on a branch, ask me first. Report the result.";
 
 /**

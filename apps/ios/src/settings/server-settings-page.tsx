@@ -31,7 +31,8 @@ import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { usePendingValue } from "./pending-value.ts";
-import { fieldText, parseNumber, settingValue, switchValue } from "./server-settings.ts";
+import { parseSettingNumber, settingValue } from "@nyte-ai/sdk/view";
+import { fieldText, switchValue } from "./server-settings.ts";
 import type { SettingsPage } from "./server-settings.ts";
 
 type Apply = (value: ApiJSON) => Promise<unknown>;
@@ -160,7 +161,7 @@ function FieldRow({ setting, apply }: { setting: SettingsSetting; apply: Apply }
       return;
     }
 
-    const parsed = parseNumber(setting, draft);
+    const parsed = parseSettingNumber(setting, draft);
 
     if (parsed.kind === "invalid") {
       Alert.alert(`Couldn’t change ${setting.title}`, parsed.message);

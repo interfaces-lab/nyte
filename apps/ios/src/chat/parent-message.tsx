@@ -46,12 +46,7 @@ export function ParentMessage({ text, parent }: { text: string; parent: IdChat |
 }
 
 function useChatTitle(chat: IdChat | undefined): string | undefined {
-  const chats = useServerFeeds().chats;
-
-  if (chat === undefined || chats.status !== "ready") return undefined;
-  const row = [...(chats.data.pinned ?? []), ...chats.data.chats].find(
-    (entry) => entry.id === chat,
-  );
+  const row = useServerFeeds().listed.find((entry) => entry.id === chat);
   const title = row?.title.trim();
 
   return title === "" ? undefined : title;

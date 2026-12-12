@@ -19,7 +19,7 @@ import { DrawerSwipeContext } from "./drawer.tsx";
 import { haptic } from "./haptics.ts";
 import { iconSizes, sizes, space, typeScale, useTheme } from "./theme.ts";
 
-export interface SwipeAction {
+interface SwipeAction {
   readonly label: string;
   readonly icon: SFSymbol;
   readonly tint: ColorValue;

@@ -5,9 +5,8 @@ import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
-import { projectName, projectPath } from "../composer/projects.ts";
+import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
-import { folderLabel } from "../composer/project-workspaces.ts";
 import { useHostStatus } from "../computers/host-context.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { BottomFade } from "../ui/bottom-fade.tsx";
@@ -118,7 +117,7 @@ function ProjectRow({
   now: number;
   last: boolean;
 }) {
-  const path = projectPath(project);
+  const path = project.path;
   const { name, location } = folderLabel(path);
   const unavailable = !project.exists;
   const quiet = status === "finished" || status === "neutral";
@@ -242,9 +241,7 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
                 <html.div style={styles.summary}>
                   <html.div style={styles.location}>
                     <Glyph name="folder.fill" size="activity" tone="link" />
-                    <html.p style={[textStyles.meta, styles.fullPath]}>
-                      {projectPath(project)}
-                    </html.p>
+                    <html.p style={[textStyles.meta, styles.fullPath]}>{project.path}</html.p>
                   </html.div>
                   {project.exists ? null : (
                     <html.p style={[textStyles.meta, styles.fullPath]}>

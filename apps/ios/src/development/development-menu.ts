@@ -1,16 +1,10 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { isLiveActivityActive, startLiveActivity, stopLiveActivity } from "@use-voltra/ios-client";
 import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
-import { Alert, Appearance } from "react-native";
-import { activityVariants } from "../activity/activity-content.tsx";
-import { previewAttention, tellStory } from "../activity/activity-story.ts";
-import type { StoryKind } from "../activity/activity-story.ts";
-import { appLink } from "../activity/app-links.ts";
+import { Alert } from "react-native";
+import { startActivityPreview, stopActivityPreview } from "../activity/activity-sync.ts";
 import { firstParam } from "../ui/route-params.ts";
-
-const PREVIEW_ACTIVITY = "nyte-dev-preview";
 
 const SCREENS = [
   { name: "Open Inbox", pathname: "/" },
@@ -21,21 +15,6 @@ const SCREENS = [
 
 function reportError(cause: unknown) {
   Alert.alert("Development action failed", cause instanceof Error ? cause.message : String(cause));
-}
-
-async function showActivityPreview(kind: StoryKind) {
-  if (!__DEV__) return;
-
-  const story = tellStory(previewAttention(kind), undefined, undefined);
-
-  if (story === undefined) return;
-
-  const variants = activityVariants({
-    story,
-    scheme: Appearance.getColorScheme() === "dark" ? "dark" : "light",
-  });
-
-  await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
 }
 
 export function DevelopmentMenu({ connection }: { connection: Connection | undefined }) {
@@ -72,27 +51,17 @@ export function DevelopmentMenu({ connection }: { connection: Connection | undef
       {
         name: "Live Activity: working preview",
         shouldCollapse: true,
-        callback: () => {
-          void showActivityPreview("working").catch(reportError);
-        },
+        callback: () => startActivityPreview("working"),
       },
       {
         name: "Live Activity: needs you preview",
         shouldCollapse: true,
-        callback: () => {
-          void showActivityPreview("needsYou").catch(reportError);
-        },
+        callback: () => startActivityPreview("needsYou"),
       },
       {
         name: "Stop Live Activity preview",
         shouldCollapse: true,
-        callback: () => {
-          if (isLiveActivityActive(PREVIEW_ACTIVITY)) {
-            void stopLiveActivity(PREVIEW_ACTIVITY, { dismissalPolicy: "immediate" }).catch(
-              reportError,
-            );
-          }
-        },
+        callback: stopActivityPreview,
       },
     ]).catch(reportError);
 

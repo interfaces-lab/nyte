@@ -3,7 +3,6 @@ import type { ChatsRow, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { findWorkspace, parseTimestampMs } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
-import { folderLabel } from "./project-workspaces.ts";
 
 /** The host store key of the folder New Agent starts in. */
 export const PROJECT_KEY = "project";
@@ -65,12 +64,23 @@ function newestChatProject(
   return newest?.project;
 }
 
-/** Where a folder lives on the server's machine. */
-export function projectPath(project: WorkspacesWorkspace): string {
-  return project.path;
-}
-
 /** A folder's name: the one the owner gave it, else the last part of its path. */
 export function projectName(project: WorkspacesWorkspace): string {
   return project.name.trim() || folderLabel(project.path).name;
+}
+
+/** Split a local folder label from its location without repeating the basename. */
+export function folderLabel(path: string) {
+  const parts = path.replaceAll("\\", "/").split("/").filter(Boolean);
+  const name = parts.pop() ?? path;
+  if (parts.length === 0) {
+    return { name, location: path.startsWith("/") && name !== "/" ? "/" : undefined };
+  }
+
+  const home =
+    path.startsWith("/") && (parts[0] === "Users" || parts[0] === "home") && parts.length > 1;
+  const location = home ? ["~", ...parts.slice(2)] : parts;
+  if (location.length > 3) return { name, location: `…/${location.slice(-2).join("/")}` };
+  const prefix = !home && path.startsWith("/") ? "/" : "";
+  return { name, location: prefix + location.join("/") };
 }

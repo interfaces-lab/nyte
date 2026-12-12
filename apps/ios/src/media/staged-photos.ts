@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import { Value } from "typebox/value";
+import { listParser } from "../store/saved.ts";
 import type { PreparedImage } from "./attachments.ts";
 
 const InkSchema = Type.Union([
@@ -37,8 +37,6 @@ const StagedPhotoSchema = Type.Object({
   markup: Type.Optional(Type.Object({ drawn: PreparedImageSchema, marks: Type.Array(MarkSchema) })),
 });
 
-const StagedPhotosSchema = Type.Array(StagedPhotoSchema);
-
 /** A place on a photo, as fractions of its width and height. */
 export type Spot = Static<typeof SpotSchema>;
 
@@ -53,27 +51,8 @@ export type PointMark = Extract<Mark, { kind: "point" }>;
  */
 export type StagedPhoto = Static<typeof StagedPhotoSchema>;
 
-let lastParse: { readonly text: string; readonly photos: readonly StagedPhoto[] } | undefined;
-
-/**
- * The staged photos `text` holds, or none when it is missing or unreadable. The composer asks again
- * on every keystroke, so the last one read is kept.
- */
-export function parseStagedPhotos(text: string | undefined): readonly StagedPhoto[] {
-  if (text === undefined) return [];
-
-  if (lastParse?.text === text) return lastParse.photos;
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  const photos = Value.Check(StagedPhotosSchema, value) ? value : [];
-  lastParse = { text, photos };
-
-  return photos;
-}
+/** The staged photos the text holds, or none when it is missing or unreadable. */
+export const parseStagedPhotos = listParser(StagedPhotoSchema);
 
 /** The image a staged photo sends: its markup when drawn on, else the photo itself. */
 export function sentImage(photo: StagedPhoto): PreparedImage {

@@ -1,3 +1,5 @@
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { parseJson } from "../store/saved.ts";
 import type { SavedHost } from "./connection.ts";
 
@@ -106,26 +108,20 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
   };
 }
 
+const StoredHostsSchema = Type.Object({
+  v: Type.Literal(FORMAT),
+  hosts: Type.Array(
+    Type.Object({ id: Type.String(), name: Type.String(), address: Type.String() }),
+  ),
+  active: Type.String(),
+});
+
 /** The saved hosts the text holds, or `unreadable` for anything else, including an older build's format. */
 export function parseStoredHosts(text: string): SavedHosts {
   const value = parseJson(text);
 
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("v" in value) ||
-    value.v !== FORMAT ||
-    !("hosts" in value) ||
-    !Array.isArray(value.hosts) ||
-    !("active" in value)
-  ) {
-    return { kind: "unreadable" };
-  }
-
-  const hosts = value.hosts.flatMap((host: unknown) => {
-    const read = readHost(host);
-    return read === undefined ? [] : [read];
-  });
+  if (!Value.Check(StoredHostsSchema, value)) return { kind: "unreadable" };
+  const hosts = value.hosts.map(({ id, name, address }) => ({ id, name, address }));
   const active = hosts.find((host) => host.id === value.active);
 
   return active === undefined ? { kind: "unreadable" } : { kind: "saved", hosts, active };
@@ -133,21 +129,4 @@ export function parseStoredHosts(text: string): SavedHosts {
 
 function storedHosts(saved: Saved): string {
   return JSON.stringify({ v: FORMAT, hosts: saved.hosts, active: saved.active.id });
-}
-
-function readHost(value: unknown): SavedHost | undefined {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("id" in value) ||
-    typeof value.id !== "string" ||
-    !("name" in value) ||
-    typeof value.name !== "string" ||
-    !("address" in value) ||
-    typeof value.address !== "string"
-  ) {
-    return undefined;
-  }
-
-  return { id: value.id, name: value.name, address: value.address };
 }

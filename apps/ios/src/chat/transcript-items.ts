@@ -29,17 +29,9 @@ export type UserDelivery =
   | { readonly kind: "held" }
   | { readonly kind: "joining" };
 
-/** Where a message waits before it is a turn: the server's inbox, or this iPhone's outbox. */
-export type Waiting = "inbox" | "outbox";
+type Waiting = "inbox" | "outbox";
 
-export type WorkTone =
-  | "working"
-  | "retrying"
-  | "needsYou"
-  | "done"
-  | "stopped"
-  | "failed"
-  | "stale";
+type WorkTone = "working" | "retrying" | "needsYou" | "done" | "stopped" | "failed" | "stale";
 
 /** A work line's words: its lead, a detail after it, and a note under it. */
 export interface WorkWords {
@@ -325,12 +317,7 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   return [...inbox, ...outbox];
 }
 
-/**
- * The transcript's rows: each turn's prompt, its agents, canvases and replies, and a work line
- * where the turn needs one, then the messages still waiting, with the working turn's line last.
- * Step groups stay off the transcript; the run sheet shows them.
- */
-export function transcriptRows(source: TranscriptSource): TranscriptRow[] {
+function transcriptRows(source: TranscriptSource): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   let prompted: number | undefined;
   let live: WorkRow | undefined;
@@ -368,8 +355,7 @@ export function transcriptRows(source: TranscriptSource): TranscriptRow[] {
   return rows;
 }
 
-/** Whether two rows with the same id draw the same, so the list keeps the old one and its size. */
-export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
+function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
   switch (a.kind) {
     case "answer":
       return (

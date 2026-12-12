@@ -30,6 +30,10 @@ function apsEnvironment(variant: AppVariant): "development" | "production" {
   return variant === "development" ? "development" : "production";
 }
 
+function pushEnvironment(variant: AppVariant): "sandbox" | "production" {
+  return apsEnvironment(variant) === "development" ? "sandbox" : "production";
+}
+
 function runtimeVersion(variant: AppVariant): ExpoConfig["runtimeVersion"] {
   return variant === "development" ? { policy: "appVersion" } : { policy: "fingerprint" };
 }
@@ -45,7 +49,11 @@ function infoPlist(
 
 const PREVIEW_UPDATE_WAIT_MS = 5000;
 
-const VARIANT_PLUGINS = new Set<string | undefined>(["@use-voltra/ios-client", "expo-dev-client"]);
+const VARIANT_PLUGINS = new Set<string | undefined>([
+  "@use-voltra/ios-client",
+  "expo-dev-client",
+  "expo-notifications",
+]);
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const variantName = resolveVariant(process.env.APP_VARIANT);
@@ -71,22 +79,28 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(release.buildNumber === undefined ? {} : { buildNumber: release.buildNumber }),
       infoPlist: infoPlist(variantName, config.ios?.infoPlist),
     },
-    extra: withoutGeneratedExtensions(config.extra),
+    extra: {
+      ...withoutGeneratedExtensions(config.extra),
+      pushEnvironment: pushEnvironment(variantName),
+    },
     plugins: [
       ...basePlugins.filter(
         (plugin) => !VARIANT_PLUGINS.has(Array.isArray(plugin) ? plugin[0] : plugin),
       ),
       ["expo-dev-client", { addGeneratedScheme: variantName === "development" }],
+      // WARNING: an earlier plugin's entitlements edit wins, so this must precede Voltra's `development`.
+      ["./plugins/with-aps-environment.cjs", { environment: apsEnvironment(variantName) }],
       [
         "@use-voltra/ios-client",
         {
           groupIdentifier: `group.${bundleIdentifier}`,
           enablePushNotifications: true,
+          liveActivities: [{ id: "nyte_work", entry: "./src/activity/live-activity.tsx" }],
         },
       ],
+      ["expo-notifications", { mode: apsEnvironment(variantName) }],
       "./plugins/with-app-intents.cjs",
       "./plugins/with-tailscale-core.cjs",
-      ["./plugins/with-aps-environment.cjs", { environment: apsEnvironment(variantName) }],
     ],
   };
 };

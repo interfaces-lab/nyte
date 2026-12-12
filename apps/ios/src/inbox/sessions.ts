@@ -11,11 +11,10 @@ import {
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
-import { runState } from "../ui/run-state.ts";
+import { runState, STATE_PRIORITY } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
-import { STATE_PRIORITY } from "./tab-context-rank.ts";
 
-export const statusLabels: Record<TaskState, string> = {
+const statusLabels: Record<TaskState, string> = {
   waiting: "Needs you",
   retrying: "Retrying",
   working: "Working",

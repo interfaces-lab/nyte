@@ -107,10 +107,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
   const canvasFeed = useCanvasesFeed(connection, chat);
   const canvases = chatCanvases(connection, chat);
 
-  const listed =
-    feeds.chats.status === "ready"
-      ? [...(feeds.chats.data.pinned ?? []), ...feeds.chats.data.chats]
-      : [];
+  const { listed } = feeds;
   const row = listed.find((candidate) => candidate.id === chat);
   const parentId = row?.side === true ? undefined : snapshot?.chat.parent?.chat;
   const parentRow = listed.find((candidate) => candidate.id === parentId);

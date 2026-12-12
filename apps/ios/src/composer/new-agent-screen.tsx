@@ -67,8 +67,7 @@ export function ComposerTab({ children }: { children: ReactNode }) {
   );
 }
 
-/** New Agent's composer, for the chosen project with the host's default model and thinking. */
-export function NewAgentComposer({
+function NewAgentComposer({
   projects,
   opens,
   shortcutsEnabled = true,

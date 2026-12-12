@@ -4,11 +4,11 @@ import { useClockValue } from "../ui/second-clock.ts";
 const MIN_DWELL = 800;
 const MINUTE = 60_000;
 
-export function activityDelay(shownAt: number, now: number): number {
+function activityDelay(shownAt: number, now: number): number {
   return Math.max(0, MIN_DWELL - (now - shownAt));
 }
 
-export function activityElapsed(startedAt: number, now: number): number {
+function activityElapsed(startedAt: number, now: number): number {
   const elapsed = Math.max(0, now - startedAt);
   return elapsed - (elapsed % MINUTE);
 }

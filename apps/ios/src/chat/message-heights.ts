@@ -1,3 +1,5 @@
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { savedRecord } from "../store/saved.ts";
 import type { KeyValue } from "../store/saved.ts";
 import type { TranscriptItem } from "./transcript-items.ts";
@@ -18,34 +20,25 @@ interface ChatHeights {
 const CHAT_LIMIT = 30;
 const ROW_LIMIT = 20;
 
-const heights = savedRecord<readonly ChatHeights[]>("chat-heights", (value) =>
-  Array.isArray(value) ? value.filter(chatHeights).slice(0, CHAT_LIMIT) : undefined,
-);
+const ChatHeightsSchema = Type.Object({
+  scope: Type.String(),
+  rows: Type.Array(
+    Type.Object({
+      key: Type.String(),
+      revision: Type.Integer(),
+      height: Type.Number({ exclusiveMinimum: 0 }),
+    }),
+    { maxItems: ROW_LIMIT },
+  ),
+});
 
-function chatHeights(value: unknown): value is ChatHeights {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "scope" in value &&
-    typeof value.scope === "string" &&
-    "rows" in value &&
-    Array.isArray(value.rows) &&
-    value.rows.length <= ROW_LIMIT &&
-    value.rows.every(
-      (row: unknown) =>
-        typeof row === "object" &&
-        row !== null &&
-        "key" in row &&
-        typeof row.key === "string" &&
-        "revision" in row &&
-        Number.isInteger(row.revision) &&
-        "height" in row &&
-        typeof row.height === "number" &&
-        Number.isFinite(row.height) &&
-        row.height > 0,
-    )
-  );
-}
+const heights = savedRecord<readonly ChatHeights[]>("chat-heights", (value) =>
+  Array.isArray(value)
+    ? value
+        .filter((chat): chat is ChatHeights => Value.Check(ChatHeightsSchema, chat))
+        .slice(0, CHAT_LIMIT)
+    : undefined,
+);
 
 /** Scoped within a server's own store. Width includes any pane and reading-column constraints. */
 export function heightScope(chat: string, width: number, fontScale: number, font: string) {

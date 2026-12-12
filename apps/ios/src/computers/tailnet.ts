@@ -8,8 +8,6 @@ import type { TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
 import { tailnetSocket } from "./tailnet-socket.ts";
 import type { HostSocket } from "./tailnet-socket.ts";
 
-export type { TailnetStatus };
-
 /** This iPhone's way onto the tailnet, and its own node's status. `route` is unset until the saved hosts have loaded. */
 export interface TailnetState {
   readonly route: TailnetRoute | undefined;

@@ -26,11 +26,6 @@ const SIGN_IN: TailnetGate = { kind: "signIn" };
 
 const APPROVAL: TailnetGate = { kind: "approval" };
 
-/** Whether `hostname` is this device itself: `localhost`, `127.0.0.0/8` or `[::1]`. */
-export function pointsAtThisDevice(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/u.test(hostname);
-}
-
 /** The route a stored preference names. With none stored, an iPhone that already has hosts keeps the Tailscale app it paired them through, and a new one uses Nyte's own node. */
 export function settledRoute(stored: string | undefined, hasSavedHosts: boolean): TailnetRoute {
   if (stored === "builtIn" || stored === "app") return stored;
@@ -40,7 +35,14 @@ export function settledRoute(stored: string | undefined, hasSavedHosts: boolean)
 
 /** Whether a connection to `url` goes through Nyte's own node. This device's own addresses never do. */
 export function usesTailnet(route: TailnetRoute, url: string): boolean {
-  return route === "builtIn" && !pointsAtThisDevice(new URL(url).hostname);
+  const host = new URL(url).hostname;
+
+  return (
+    route === "builtIn" &&
+    host !== "localhost" &&
+    host !== "[::1]" &&
+    !/^127(\.\d{1,3}){3}$/u.test(host)
+  );
 }
 
 export function tailnetGate(route: TailnetRoute, status: TailnetStatus, url: string): TailnetGate {

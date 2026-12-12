@@ -10,7 +10,6 @@ import { BottomFade } from "./bottom-fade.tsx";
 import { KeyboardDock } from "./keyboard.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
-/** Where content stops short of a screen edge: the screen gutter, a sheet's inset or the text column. */
 type InsetStop = "screen" | "sheet" | "text" | "composer";
 
 const READING_WIDTH = 768;
@@ -28,14 +27,7 @@ export const PaneWidth = createContext<number | undefined>(undefined);
  */
 export const BottomChrome = createContext(0);
 
-/** Alias for `BottomChrome` kept for callers migrating from the previous name. */
-export const ViewportBottomOffset = BottomChrome;
-
-/**
- * How tall the composer or bar docked inside the current screen is, including any local bottom
- * safe-area padding it carries, so scrollable content beneath it clears the dock cleanly.
- */
-export const DockHeight = createContext(0);
+const DockHeight = createContext(0);
 
 const ColumnMargin = createContext(0);
 
@@ -87,11 +79,6 @@ export function useScreenInsets(): ScreenInsets {
     left: pane === undefined ? safe.left : 0,
     right: pane === undefined ? safe.right : 0,
   };
-}
-
-/** Distance from the physical window bottom to this scene's bottom edge. */
-export function useWindowBottomInset(): number {
-  return useScreenInsets().keyboardOffset;
 }
 
 /**

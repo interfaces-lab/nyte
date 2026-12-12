@@ -28,7 +28,8 @@ import { useModels } from "../composer/remote-models.ts";
 import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
-import { listingParams, modelSummary, providerModels } from "./model-listing.ts";
+import { listingParams, modelSummary } from "@nyte-ai/sdk/view";
+import { providerModels } from "./model-listing.ts";
 import { usePendingValue } from "./pending-value.ts";
 
 const MODELS_FOOTER =
@@ -119,10 +120,15 @@ function ModelRow({ option }: { option: ModelOption }) {
 
   const list = (next: ModelListing) =>
     pending.change(next, () =>
-      connection.call("models.set_listing", listingParams(option, next)).catch((cause: unknown) => {
-        toast.error(`Couldn’t change ${option.name}`, describeError(cause));
-        throw cause;
-      }),
+      connection
+        .call(
+          "models.set_listing",
+          listingParams({ provider: option.provider, id: option.id }, next),
+        )
+        .catch((cause: unknown) => {
+          toast.error(`Couldn’t change ${option.name}`, describeError(cause));
+          throw cause;
+        }),
     );
 
   return (

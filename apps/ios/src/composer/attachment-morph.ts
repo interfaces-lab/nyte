@@ -100,12 +100,7 @@ export function menuWidthBounds(cardWidth: number): { min: number; max: number }
   return { min: Math.min(ATTACHMENT_SURFACE.menuMinWidth, max), max };
 }
 
-/**
- * The menu's and the panel's top edges in the window, which follow the + as the keyboard moves.
- * The menu hangs from the + as the reference's does, over the composer's leading part and, with
- * the keyboard up, over the keyboard, and stays between the status bar and the panel's bottom.
- */
-export function surfaceTops(card: CardGeometry, menuHeight: number, panel: PanelEdges) {
+function surfaceTops(card: CardGeometry, menuHeight: number, panel: PanelEdges) {
   "worklet";
 
   const hung = addCenter(card).y - ATTACHMENT_SURFACE.plusDrop * menuHeight;

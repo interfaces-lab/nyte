@@ -18,7 +18,7 @@ import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, radii, sizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import type { InboxTabName, TabContextItem } from "./tab-context-items.ts";
-import { TAB_CONTEXT_LIMIT } from "./tab-context-rank.ts";
+import { TAB_CONTEXT_LIMIT } from "./tab-context-items.ts";
 
 const MENU_WIDTH = 280;
 

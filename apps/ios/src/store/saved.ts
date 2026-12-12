@@ -1,3 +1,6 @@
+import { Type } from "typebox";
+import type { Static, TSchema } from "typebox";
+import { Value } from "typebox/value";
 import type { OutboxStore, Saved as Unsent } from "@nyte-ai/sdk/connect";
 
 /** The part of an MMKV instance the host store reads and writes. */
@@ -76,6 +79,28 @@ export function parseJson(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Reads a stored JSON list of `schema`, or none when the text is missing or unreadable. The
+ * composer asks again on every keystroke, so the last text read is kept.
+ */
+export function listParser<T extends TSchema>(
+  schema: T,
+): (text: string | undefined) => readonly Static<T>[] {
+  const list = Type.Array(schema);
+  let last: { readonly text: string; readonly items: readonly Static<T>[] } | undefined;
+
+  return (text) => {
+    if (text === undefined) return [];
+
+    if (last?.text !== text) {
+      const value = parseJson(text);
+      last = { text, items: Value.Check(list, value) ? value : [] };
+    }
+
+    return last.items;
+  };
 }
 
 const OUTBOX_KEY = "outbox";

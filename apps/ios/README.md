@@ -135,17 +135,18 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - In the composer's photo grid, hold a photo or video to preview it full size over a blur, with
   Add to Message or Remove from Message under it. A video plays muted. A tap still selects.
 - A web link in a reply, a canvas, or tool output opens in Safari. A loopback address
-  (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) is the Mac's own, so a
-  connected Nyte desktop app opens it there. With no desktop app connected, a toast
-  says so. Hold a loopback link for Open on Mac and Copy Link.
+  (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) is the Mac's own, so it
+  opens only when the server runs on this device; otherwise a toast says so. Hold a
+  loopback link to copy it.
 - Tap a file path in a reply to stream the file from the host into Quick Look. A
   relative path is read from the chat's folder, and an absolute path counts when it is
   inside that folder. A path outside the folder, a folder, or a missing file gets a
-  toast. Hold the path for Quick Look, Copy Path, and Open on Mac. While a file loads,
+  toast. Hold the path for Quick Look and Copy Path. While a file loads,
   its link dims and a status line names it. Quick Look takes one file at a time, so a
   second tap starts no second download.
-- Working and waiting sessions mirror to a Lock Screen Live Activity and the Dynamic
-  Island.
+- Working and waiting chats show in a Lock Screen Live Activity and the Dynamic Island.
+  The app drives it while it runs; in the background the server's pushes do. A chat that
+  finishes or fails while you're elsewhere in the app shows a card above the tabs.
 - Settings puts hosts, agent defaults and display preferences on the first
   page. Tailscale and Folders open directly from there. Swipe a host to edit
   or forget it. Forget requires confirmation.
@@ -360,13 +361,27 @@ APP_VARIANT=preview eas fingerprint:compare --build-id <build id>
 support is on. Device tokens are scoped to that environment. The other environment
 rejects them with no error the app can see. A TestFlight build carrying the sandbox
 entitlement would never receive pushes.
-[`plugins/with-aps-environment.cjs`](plugins/with-aps-environment.cjs) runs after it
-and writes the value the variant needs. Keep it last in the plugin list.
+[`plugins/with-aps-environment.cjs`](plugins/with-aps-environment.cjs) writes the value
+the variant needs. An earlier plugin's entitlements edit runs last, so keep it before
+Voltra in the plugin list. Check with `expo config --type introspect`.
 
-Push is enabled only at the entitlement level. Nothing sends Live Activity pushes.
-`useWorkLiveActivitySync` drives `start`, `update`, and `end` from the app. The Lock
-Screen activity stops updating once iOS suspends the app. Moving updates to APNs needs
-a sender with an Apple push key. That sender belongs on the host.
+### Push
+
+The Live Activity is a Voltra Dynamic Live Activity, `nyte_work`, whose entry is
+[`src/activity/live-activity.tsx`](src/activity/live-activity.tsx). It renders the
+`content-state.props` the server documents under `push.register`, so the app's own
+updates and the server's pushes draw the same view. Voltra bundles the entry for the
+widget extension, so it imports only `@use-voltra/ios` and plain modules beside it.
+`@use-voltra/metro` wraps `metro.config.cjs` to serve it in development and bake it in
+release builds, and needs `metro` and `connect` installed in this package.
+
+While a server is active the app calls `push.register` with the bundle id, the
+variant's environment (`extra.pushEnvironment`), the device token, the push-to-start
+token with the `VoltraNyteWorkLiveActivityAttributes` attributes, and that server's
+activity token. It holds `push.foreground` while the app is in front. Each server gets
+its own activity, named `nyte-work-<server id>`. The server pushes nothing until its
+owner sets `push.apns_key`, `push.apns_key_id` and `push.apns_team_id`. A tapped alert
+opens `host/<server>/chat/<chat>`.
 
 ## Source layout
 
@@ -396,7 +411,7 @@ composer to a 768pt column.
 | `src/composer/` | Composer, the New Agent screen, drafts, dictation, completions, attachments, model and thinking controls, and folder starts |
 | `src/answers/` | Answering a question the agent asked |
 | `src/changes/` | Changed files, the review page, the review strip, and the merge request |
-| `src/activity/` | The Voltra Live Activity, synced from working and waiting sessions |
+| `src/activity/` | The Live Activity, push registration, alert taps, Shortcuts catalog and `host/<server>` links |
 | `src/settings/` | Settings sheet, saved hosts, and the device's display preferences |
 | `src/annotate/` | Photo markup with numbered points, drawn marks, and comments |
 | `src/media/` | Recent photos, the Files picker, local JPEG preparation, attachment limits, staged photos and files, and annotation notes |
@@ -523,7 +538,8 @@ has no camera, so test attachments with its photo library. Dictation uses
   name, size and type, not its frames.
 - A Photos video stored only in iCloud downloads in full before its export starts, and
   that download can't be cancelled.
-- Nothing sends Live Activity pushes. See [APNs environment](#apns-environment).
+- Pushes need the server's APNs key. Until then the Live Activity goes stale 15 minutes
+  after the app leaves the foreground. See [Push](#push).
 
 ## Design
 
@@ -838,7 +854,8 @@ a target until comparable measurements establish it.
 | `@legendapp/list` | Virtualized transcript and sent-message anchoring |
 | `react-native-keyboard-controller` | Native keyboard coordination |
 | `react-native-enriched-markdown`, `remend` | Native Markdown and repair of incomplete streamed Markdown |
-| `@use-voltra/ios`, `@use-voltra/ios-client` | Live Activity and Dynamic Island |
+| `@use-voltra/ios`, `@use-voltra/ios-client`, `@use-voltra/metro` | The Dynamic Live Activity, its push tokens, and its baked bundle |
+| `expo-notifications` | Alert permission, the device token for `push.register`, and alert taps |
 | `expo-speech-recognition` | On-device dictation and mic level |
 | `react-native-vision-camera` 5, `react-native-nitro-modules`, `react-native-nitro-image` | Photo capture and QR scanning |
 | `expo-media-library`, `expo-image-manipulator` | Library photos, saving a chat's photo to Photos, and local JPEG resizing |

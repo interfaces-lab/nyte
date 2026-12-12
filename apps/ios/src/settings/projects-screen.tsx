@@ -28,8 +28,7 @@ import {
 import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
-import { folderLabel } from "../composer/project-workspaces.ts";
-import { projectName, projectPath } from "../composer/projects.ts";
+import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
@@ -148,7 +147,7 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
 
 function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPress: () => void }) {
   const theme = useTheme();
-  const { location } = folderLabel(projectPath(project));
+  const { location } = folderLabel(project.path);
   const detail = [location, project.trusted ? "Trusted" : undefined].filter(
     (part) => part !== undefined,
   );

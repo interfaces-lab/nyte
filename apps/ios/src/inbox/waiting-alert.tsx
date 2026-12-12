@@ -8,7 +8,6 @@ import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
-import { needsYou } from "../activity/attention.ts";
 import { useWatchedChats } from "./inbox-data.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 
@@ -28,7 +27,7 @@ export function WaitingAlert() {
     path === "/" || path === "/projects" || path === "/search" || path.startsWith("/project/");
   const [alert, setAlert] = useState<{ serial: number; session: ChatsRow }>();
   const seen = useRef<ReadonlySet<string>>(undefined);
-  const waiting = ready ? chats.filter((row) => needsYou(row, marks)) : undefined;
+  const waiting = ready ? chats.filter((row) => marks(row) === "waiting") : undefined;
   const waitingKeys = waiting?.map(asked).join();
 
   const noteArrivals = useEffectEvent(() => {
@@ -64,8 +63,7 @@ export function WaitingAlert() {
 }
 
 function useAskKeys(): (row: ChatsRow) => string {
-  const { chats, activity } = useServerFeeds();
-  const rows = chats.status === "ready" ? [...chats.data.chats, ...(chats.data.pinned ?? [])] : [];
+  const { listed: rows, activity } = useServerFeeds();
   const asks = chatAsks(activity.status === "ready" ? activity.data.records : []);
   const asksBelow = new Set(
     rows.flatMap((row) => (row.parent !== undefined && asks.has(row.id) ? [row.parent] : [])),
