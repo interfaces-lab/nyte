@@ -76,8 +76,11 @@ test("a message starting a chat is sent, then stays listed as sent until discard
   const chat = newChat();
   const id = connection.outbox.send({ chat, text: "hello", create: { title: "greeting" } });
 
-  expect(connection.outbox.get()).toMatchObject([{ id, state: "sending" }]);
+  expect(connection.outbox.get()).toMatchObject([
+    { id, state: "sending", create: { title: "greeting" } },
+  ]);
   await expect.poll(() => connection.outbox.get()[0]?.state, POLL).toBe("sent");
+  expect(connection.outbox.get()[0]?.create).toEqual({ title: "greeting" });
 
   const chatView = record(connection, chat);
   const shown = await chatView.next((event) => shows(event, id));

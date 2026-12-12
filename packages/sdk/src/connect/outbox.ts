@@ -90,11 +90,13 @@ export type Upload = (request: {
 
 /**
  * A queued message as the app shows it: `sending` while its files upload and it goes, `sent` once
- * the server took it, `refused` with the server's reason.
+ * the server took it, `refused` with the server's reason. `create` is the chat a send starts, so
+ * the app can show that chat before the server has it.
  */
-export type Unsent =
-  | (Base & { readonly state: "sending" | "sent" })
-  | (Base & { readonly state: "refused"; readonly error: ServerError });
+export type Unsent = Base & { readonly create?: CreateParams } & (
+    | { readonly state: "sending" | "sent" }
+    | { readonly state: "refused"; readonly error: ServerError }
+  );
 
 /**
  * The connection's queue of messages to send, in order, across drops and restarts. Read it as a
@@ -182,6 +184,7 @@ export function createOutbox(options: OutboxOptions): Outbox {
     chat: saved.chat,
     text: saved.text,
     ...(saved.files === undefined ? {} : { files: saved.files }),
+    ...(saved.kind === "send" && saved.create !== undefined ? { create: saved.create } : {}),
     state: "sending",
   });
   const item = (saved: Saved): { saved: Saved; unsent: Unsent } => ({

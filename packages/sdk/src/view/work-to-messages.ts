@@ -254,9 +254,12 @@ export function runState(run: ChatsRunView | undefined): RunState {
 
 /**
  * A run's failure, with the class its engine gave it. A run that ended without one, as runs did
- * before engines sent it, is classed from the words of its error.
+ * before engines sent it, is classed from the words of its error. A chat's row carries its newest
+ * run's, so it reads the same way.
  */
-export function runFailure(run: ChatsRunView | undefined): Failure | undefined {
+export function runFailure(
+  run: Pick<ChatsRunView, "status" | "error" | "failure"> | undefined,
+): Failure | undefined {
   if (run?.status !== "failed") return undefined;
   const message = run.error ?? "";
   if (run.failure !== undefined) return { class: run.failure, message };

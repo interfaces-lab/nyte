@@ -1,7 +1,10 @@
 import type { ChatsRow, IdChat } from "../server/client.ts";
-import { taskStateForChat } from "./format.ts";
+import { parseTimestampMs, taskStateForChat } from "./format.ts";
 import { taskLabel } from "./task-state.ts";
 import type { TaskState } from "./task-state.ts";
+import { failureNotice } from "./tool-words.ts";
+import type { FailureNotice } from "./tool-words.ts";
+import { runFailure } from "./work-to-messages.ts";
 
 /** How many of a chat's subagents are working or waiting on the owner. */
 export interface BackgroundWork {
@@ -55,6 +58,23 @@ export function backgroundAsk(
   background: BackgroundWork = NO_BACKGROUND,
 ): string | undefined {
   return mark === "waiting" ? backgroundLabel(background) : undefined;
+}
+
+/** What the row's failed run says, while the row shows the failure rather than other work. */
+export function rowFailure(chat: ChatsRow, mark: TaskState): FailureNotice | undefined {
+  if (mark !== "failed") return undefined;
+  const failure = runFailure(chat);
+  return failure === undefined ? undefined : failureNotice(failure);
+}
+
+/** When the chat's going run started, in milliseconds since the epoch, for the row's run timer. */
+export function rowRunStart(chat: ChatsRow): number | undefined {
+  return chat.started_at === undefined ? undefined : parseTimestampMs(chat.started_at);
+}
+
+/** Whether the row reads as new: the chat has never run and nothing else is going on. */
+export function rowIsNew(chat: ChatsRow, mark: TaskState): boolean {
+  return chat.new === true && mark === "done";
 }
 
 /** Names a chat's background work, or `undefined` when there is none. */

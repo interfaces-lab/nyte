@@ -1,5 +1,6 @@
 import type {
   ModelsProvider,
+  StoreDefault,
   StoreModel as ModelRef,
   StoreThinking as Thinking,
 } from "../server/client.ts";
@@ -20,12 +21,29 @@ export interface SessionModel {
   readonly thinking: Thinking | undefined;
 }
 
+/** The model and thinking a chat runs with, as {@linkcode sessionModel} reads them. */
+export interface ModelChoice {
+  readonly model: ModelRef | undefined;
+  readonly thinking: Thinking | undefined;
+}
+
+/**
+ * What a chat runs: its own model, else the server's default model, whose thinking applies unless
+ * the chat set its own.
+ */
+export function chatModelChoice(
+  defaults: StoreDefault | undefined,
+  chat: { readonly model?: ModelRef | undefined; readonly thinking?: Thinking | undefined },
+): ModelChoice {
+  return chat.model === undefined
+    ? { model: defaults?.model, thinking: chat.thinking ?? defaults?.thinking }
+    : { model: chat.model, thinking: chat.thinking };
+}
+
 /** Finds a chat's model in the catalog, with the switches its variant turns on. */
 export function sessionModel(
   catalog: Pick<ModelCatalog, "models"> | undefined,
-  choice:
-    | { readonly model: ModelRef | undefined; readonly thinking: Thinking | undefined }
-    | undefined,
+  choice: ModelChoice | undefined,
 ): SessionModel {
   const model = choice?.model;
   const thinking = choice?.thinking;
