@@ -13,7 +13,7 @@ import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { fuzzyScore } from "../lib/fuzzy-match.ts";
+import { fuzzyScore } from "@nyte-ai/sdk/view";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 

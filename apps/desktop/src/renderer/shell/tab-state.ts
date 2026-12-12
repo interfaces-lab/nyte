@@ -1,7 +1,7 @@
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { chatDisplayTitle, taskStateForChat } from "../lib/format.ts";
-import type { TaskState } from "../shared/task-mark.tsx";
+import { chatDisplayTitle, taskStateForChat } from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 
 export type TabPlace =
   | { readonly kind: "blank"; readonly startedAt: number }

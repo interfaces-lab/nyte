@@ -19,13 +19,10 @@ import {
   refreshComposerReferences,
   replaceComposerText,
   restoreComposerDocument,
-  sameComposerDocument,
 } from "./draft-document.ts";
-import type {
-  ComposerCompletion,
-  ComposerDocumentState,
-  ComposerSubmission,
-} from "./draft-document.ts";
+import { sameComposerDocument } from "@nyte-ai/sdk/view";
+import type { ComposerCompletion, ComposerSubmission } from "./draft-document.ts";
+import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import {
   createComposerEditor,
   EditorViewLifetime,

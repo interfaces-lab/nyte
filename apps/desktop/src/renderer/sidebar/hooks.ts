@@ -6,19 +6,19 @@ import { preferences, useSetting } from "./sidebar-view.ts";
 import type { SidebarDraft } from "./sidebar.tsx";
 import {
   deriveShelf,
+  findWorkspace,
   folderView,
   groupByWorkspace,
   listChats,
   localSessions,
-  findWorkspace,
-} from "./session-view.ts";
+} from "@nyte-ai/sdk/view";
 import type {
   ChatMarks,
   ListedChat,
   SessionPlace,
   ShelfHold,
   WorkspaceSessions,
-} from "./session-view.ts";
+} from "@nyte-ai/sdk/view";
 
 export interface ListReveal {
   readonly revealed: (key: string) => number;

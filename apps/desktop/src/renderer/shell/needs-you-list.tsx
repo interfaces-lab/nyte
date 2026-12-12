@@ -11,7 +11,7 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { ToastGlyph, toastHolds } from "@nyte-ai/ui/toast";
 import type { HeldToast, ToastItem } from "@nyte-ai/ui/toast";
-import { formatTimeAgo } from "../lib/format.ts";
+import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { needsYouListStyles as styles } from "./needs-you-list.stylex.ts";
 

@@ -15,7 +15,7 @@ import {
   formatTimeAgo,
   parseTimestampMs,
   taskStateForChat,
-} from "../lib/format.ts";
+} from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { chatSearchStyles as styles } from "./chat-search.stylex.ts";

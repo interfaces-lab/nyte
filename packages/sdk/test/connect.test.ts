@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
-import { open } from "../src/connect/index.ts";
-import type { Connection } from "../src/connect/index.ts";
+import { attachmentUploadPath, open, uploadedFile } from "../src/connect/index.ts";
+import type { Connection, Upload } from "../src/connect/index.ts";
 import { ServerError } from "../src/server/client.ts";
-import type { ChatsChange, IdChat, ServerSocket } from "../src/server/client.ts";
+import type { ChatsChange, IdChat, ServerSocket, StoreFile } from "../src/server/client.ts";
 import { dial, fileOutbox, localSocket } from "../src/server/node.ts";
 import { makeRepo, SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
@@ -167,6 +168,206 @@ test("a message kept in a file outbox is sent by the next connection that opens 
   await chatView.next((event) => shows(event, id));
   chatView.stop();
   online.close();
+});
+
+function socketUpload(socketPath: string, uploads: string[]): Upload {
+  return ({ chat, file }) =>
+    new Promise<StoreFile>((resolve, reject) => {
+      uploads.push(file.name);
+      const bytes = readFileSync(file.uri);
+      const put = request(
+        {
+          socketPath,
+          path: attachmentUploadPath({ chat, id: file.id, name: file.name }),
+          method: "PUT",
+          headers: { "content-length": bytes.byteLength },
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () => {
+            try {
+              const text = Buffer.concat(chunks).toString("utf8");
+              const body: unknown = text === "" ? undefined : JSON.parse(text);
+              resolve(uploadedFile({ status: response.statusCode ?? 0, body }));
+            } catch (cause) {
+              reject(cause);
+            }
+          });
+        },
+      );
+      put.on("error", reject);
+      put.end(bytes);
+    });
+}
+
+test("a message with a file written offline uploads the file once it connects, then sends naming it", async () => {
+  const path = join(scratch, "outbox-files.json");
+  const note = join(scratch, "note.txt");
+  const chat = newChat();
+  const uploads: string[] = [];
+  writeFileSync(note, "kept for later");
+  const offline = open(
+    () => {
+      throw new Error("no network");
+    },
+    { outbox: fileOutbox(path), upload: socketUpload(rig.socket, uploads) },
+  );
+
+  const id = offline.outbox.send({
+    chat,
+    text: "with a note",
+    create: {},
+    files: [{ kind: "local", name: "note.txt", uri: note }],
+  });
+
+  expect(offline.outbox.get()).toMatchObject([
+    { id, state: "sending", files: [{ kind: "local", name: "note.txt", uri: note }] },
+  ]);
+  offline.close();
+  expect(uploads).toEqual([]);
+
+  const online = open(localSocket(rig.socket), {
+    outbox: fileOutbox(path),
+    upload: socketUpload(rig.socket, uploads),
+  });
+
+  await expect.poll(() => online.outbox.get()[0]?.state, POLL).toBe("sent");
+  expect(uploads).toEqual(["note.txt"]);
+  expect(online.outbox.get()[0]?.files).toMatchObject([
+    { kind: "uploaded", file: { name: "note.txt", mime: expect.stringMatching(/^text\/plain/u) } },
+  ]);
+  expect(fileOutbox(path).load()).toEqual([]);
+  const chatView = record(online, chat);
+  const shown = await chatView.next((event) => shows(event, id));
+
+  expect(shown.turns.find((turn) => turn.id === id)?.files).toMatchObject([
+    { name: "note.txt", size: "kept for later".length },
+  ]);
+  chatView.stop();
+  online.close();
+});
+
+test("an upload that lands is saved, so the next connection sends without uploading it again", async () => {
+  const path = join(scratch, "outbox-landed.json");
+  const note = join(scratch, "landed.txt");
+  const chat = newChat();
+  const uploads: string[] = [];
+  writeFileSync(note, "landed");
+  const fake = holdingServer();
+  const first = open(fake.dial, {
+    outbox: fileOutbox(path),
+    upload: socketUpload(rig.socket, uploads),
+  });
+
+  first.outbox.send({
+    chat,
+    text: "the send never gets an answer",
+    create: {},
+    files: [{ kind: "local", name: "landed.txt", uri: note }],
+  });
+  await expect.poll(() => fileOutbox(path).load()[0]?.files?.[0]?.kind, POLL).toBe("uploaded");
+  first.close();
+
+  const second = open(localSocket(rig.socket), {
+    outbox: fileOutbox(path),
+    upload: socketUpload(rig.socket, uploads),
+  });
+
+  await expect.poll(() => second.outbox.get()[0]?.state, POLL).toBe("sent");
+  expect(uploads).toEqual(["landed.txt"]);
+  second.close();
+});
+
+test("an upload that doesn't reach the server is tried again; one the server refuses refuses the message", async () => {
+  const fake = answeringServer();
+  let tries = 0;
+  const landed: StoreFile = { path: "/srv/a.png", name: "a.png", mime: "image/png", size: 1 };
+  const connection = open(fake.dial, {
+    upload: async ({ file }) => {
+      if (file.name === "refused.bin") {
+        throw new ServerError("bad_request", "an upload may be up to 100 MB");
+      }
+      tries += 1;
+      if (tries < 3) throw new TypeError("Network request failed");
+      return landed;
+    },
+  });
+
+  const sent = connection.outbox.send({
+    chat: newChat(),
+    text: "try again",
+    files: [{ kind: "local", name: "a.png", uri: "file:///a.png" }],
+  });
+
+  await expect.poll(() => connection.outbox.get()[0]?.state, POLL).toBe("sent");
+  expect(tries).toBe(3);
+  expect(fake.sent).toEqual([
+    {
+      method: "chats.send",
+      params: expect.objectContaining({ id: sent, files: [{ path: "/srv/a.png" }] }),
+    },
+  ]);
+
+  const refused = connection.outbox.send({
+    chat: newChat(),
+    text: "too big",
+    files: [{ kind: "local", name: "refused.bin", uri: "file:///refused.bin" }],
+  });
+
+  await expect
+    .poll(() => connection.outbox.get().find((item) => item.id === refused)?.state, POLL)
+    .toBe("refused");
+  const shown = connection.outbox.get().find((item) => item.id === refused);
+  expect(shown?.state === "refused" && shown.error.code).toBe("bad_request");
+  expect(fake.sent).toHaveLength(1);
+  connection.close();
+});
+
+test("a message carrying a local file needs an upload; an uploaded file goes as it is", async () => {
+  const fake = answeringServer();
+  const connection = open(fake.dial);
+  const file: StoreFile = { path: "/srv/b.txt", name: "b.txt", mime: "text/plain", size: 1 };
+
+  expect(() =>
+    connection.outbox.send({
+      chat: newChat(),
+      text: "no way to upload",
+      files: [{ kind: "local", name: "b.txt", uri: "file:///b.txt" }],
+    }),
+  ).toThrow(/upload/u);
+  expect(connection.outbox.get()).toEqual([]);
+
+  connection.outbox.send({ chat: newChat(), text: "ready", files: [{ kind: "uploaded", file }] });
+  await expect.poll(() => connection.outbox.get()[0]?.state, POLL).toBe("sent");
+  expect(fake.sent[0]?.params).toMatchObject({ files: [{ path: "/srv/b.txt" }] });
+  connection.close();
+});
+
+test("a server that doesn't know this device leaves the connection unpaired, and it stops trying", async () => {
+  const dials: number[] = [];
+  const fake = answeringServer({ denyVersion: true });
+  const connection = open(() => {
+    dials.push(dials.length);
+    return fake.dial();
+  });
+
+  await expect.poll(() => connection.state.get().kind, POLL).toBe("refused");
+  expect(connection.state.get()).toEqual({
+    kind: "refused",
+    reason: "unpaired",
+    message: "this device isn't paired",
+  });
+  await expect(connection.call("chats.list", {})).rejects.toSatisfy(
+    (cause) =>
+      cause instanceof ServerError &&
+      cause.code === "unavailable" &&
+      cause.message === "this device isn't paired",
+  );
+  connection.wake();
+  expect(dials).toEqual([0]);
+  connection.close();
+  expect(connection.state.get()).toEqual({ kind: "closed" });
 });
 
 test("a connection to another server than the one paired with is refused", async () => {
@@ -430,6 +631,78 @@ function holdingServer(): FakeServer {
       killCurrent = () => {
         dead = true;
       };
+      queueMicrotask(() => {
+        readyState = 1;
+
+        for (const listener of listeners.open) listener({ data: null });
+      });
+
+      return socket;
+    },
+  };
+}
+
+interface AnsweringServer {
+  readonly dial: () => ServerSocket;
+  readonly sent: { readonly method: string; readonly params: unknown }[];
+}
+
+function answeringServer(options: { readonly denyVersion?: boolean } = {}): AnsweringServer {
+  const sent: { method: string; params: unknown }[] = [];
+
+  return {
+    sent,
+    dial() {
+      const listeners: Listeners = { open: [], close: [], message: [] };
+      let readyState = 0;
+      const answer = (frame: object): void => {
+        for (const listener of listeners.message) listener({ data: JSON.stringify(frame) });
+      };
+      const socket: ServerSocket = {
+        get readyState() {
+          return readyState;
+        },
+        send(data) {
+          const frame: unknown = JSON.parse(String(data));
+
+          if (typeof frame !== "object" || frame === null) return;
+          if (!("method" in frame) || !("id" in frame)) return;
+          const method = String(frame.method);
+          const id = frame.id;
+
+          if (method === "server.version") {
+            queueMicrotask(() =>
+              answer(
+                options.denyVersion === true
+                  ? {
+                      type: "response",
+                      id,
+                      error: { code: "denied", message: "this device isn't paired" },
+                    }
+                  : {
+                      type: "response",
+                      id,
+                      result: { version: "fake", build: "fake", id: "server_fake", name: "fake" },
+                    },
+              ),
+            );
+
+            return;
+          }
+          sent.push({ method, params: "params" in frame ? frame.params : undefined });
+          queueMicrotask(() => answer({ type: "response", id, result: {} }));
+        },
+        close() {
+          if (readyState === 3) return;
+          readyState = 3;
+
+          for (const listener of listeners.close) listener({ data: null });
+        },
+        addEventListener(type: keyof Listeners, listener: Listener) {
+          listeners[type].push(listener);
+        },
+      };
+
       queueMicrotask(() => {
         readyState = 1;
 

@@ -21,8 +21,8 @@ import {
   useWorkspaceGroups,
 } from "./hooks.ts";
 import { ChatsList, FolderList, ListedRows, WorkspaceRow } from "./lists.tsx";
-import { folderView, localSessions, sessionsForNavigation } from "./session-view.ts";
-import type { SessionPlace } from "./session-view.ts";
+import { folderView, localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
+import type { SessionPlace } from "@nyte-ai/sdk/view";
 
 export function ChatsSection({
   onOpenFolder,

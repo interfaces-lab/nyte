@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ExtensionsListed, ResourcesCatalog } from "@nyte-ai/sdk/server";
 import { useEffect, useState } from "react";
-import type { FeedState } from "../feeds/use-feed.ts";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import type { ComposerSuggestionCatalog } from "./use-suggestions.tsx";
 
 type CommandsRead =

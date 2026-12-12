@@ -9,12 +9,12 @@ import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react"
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { flushSync } from "react-dom";
-import type { IdEntry, ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import type { IdEntry, StoreModel } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Composer } from "../composer/composer.tsx";
 import { attachComposerFiles } from "../composer/composer-files.ts";
-import type { UploadFile } from "../composer/composer-files.ts";
+import type { UploadFile } from "@nyte-ai/sdk/connect";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
 import type {
@@ -31,13 +31,15 @@ import {
   messageStyles,
   turnStyles,
 } from "./user-message.stylex.ts";
-import { beginEdit, decideSave, dismissible, nextEdit } from "./message-edit-state.ts";
+import { beginEdit, decideSave, dismissible, nextEdit } from "@nyte-ai/sdk/view";
 import type {
+  BranchModelChoice,
+  BranchModelPicker,
   ComposerContent,
   UserContent,
   UserEditEvent,
   UserEditState,
-} from "./message-edit-state.ts";
+} from "@nyte-ai/sdk/view";
 
 function UserMessagePreview({
   expandable,
@@ -97,15 +99,6 @@ function UserMessagePreview({
       )}
     </>
   );
-}
-
-export interface BranchModelChoice {
-  readonly model: StoreModel | undefined;
-  readonly thinkingLevel: StoreThinking | undefined;
-}
-
-export interface BranchModelPicker extends BranchModelChoice {
-  readonly catalog: ModelsView | undefined;
 }
 
 /** What the in-place editor offers besides the message: the chat folder's skills, commands and files. */

@@ -1,14 +1,8 @@
 import type { StoreFile } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import {
-  NO_INTAKE,
-  attachComposerFiles,
-  attachmentUploader,
-  attachmentUrl,
-  nextIntake,
-  takeFiles,
-} from "./composer-files.ts";
-import type { IntakeEvent, UploadFile } from "./composer-files.ts";
+import type { UploadFile } from "@nyte-ai/sdk/connect";
+import { NO_INTAKE, attachComposerFiles, nextIntake, takeFiles } from "./composer-files.ts";
+import type { IntakeEvent } from "./composer-files.ts";
 
 const landed = (name: string, mime: string): StoreFile => ({
   path: `/srv/attachments/chat_1/${name}`,
@@ -18,50 +12,6 @@ const landed = (name: string, mime: string): StoreFile => ({
 });
 
 const uploadAll: UploadFile = (file) => Promise.resolve(landed(file.name, file.type));
-
-test("an upload is a PUT to /api/attachments naming the chat, a fresh UUID and the file's name", async () => {
-  const seen: { url: string; init: RequestInit | undefined }[] = [];
-  const put: typeof fetch = (input, init) => {
-    seen.push({
-      url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-      init,
-    });
-
-    return Promise.resolve(Response.json(landed("shot 1.png", "image/png")));
-  };
-  const file = new File(["png"], "shot 1.png", { type: "image/png" });
-
-  const answered = await attachmentUploader("chat_1", put)(file);
-  const url = new URL(seen[0]?.url ?? "", "http://host");
-
-  expect(answered.path).toBe("/srv/attachments/chat_1/shot 1.png");
-  expect(url.pathname).toBe("/api/attachments");
-  expect(url.searchParams.get("chat")).toBe("chat_1");
-  expect(url.searchParams.get("name")).toBe("shot 1.png");
-  expect(url.searchParams.get("id")).toMatch(/^[0-9a-f-]{36}$/u);
-  expect(seen[0]?.init?.method).toBe("PUT");
-  expect(seen[0]?.init?.body).toBe(file);
-});
-
-test("a refused upload throws the server's message", async () => {
-  const put: typeof fetch = () =>
-    Promise.resolve(
-      Response.json(
-        { code: "bad_request", message: "an upload may be up to 100 MB" },
-        { status: 413 },
-      ),
-    );
-
-  await expect(attachmentUploader("chat_1", put)(new File(["x"], "big.bin"))).rejects.toThrow(
-    "an upload may be up to 100 MB",
-  );
-});
-
-test("a sent file's bytes come from GET /api/attachments with the chat and path", () => {
-  expect(attachmentUrl("chat_1", "/srv/a b.png")).toBe(
-    "/api/attachments?chat=chat_1&path=%2Fsrv%2Fa+b.png",
-  );
-});
 
 test("images get a preview, other files a chip, both carry the uploaded path", async () => {
   const result = await attachComposerFiles({

@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import type { ModelsView, StoreModel } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { formatTokens } from "../lib/format.ts";
+import { formatTokens } from "@nyte-ai/sdk/view";
 import { contextBarStyles } from "./context-bar.stylex.ts";
 
 /** How much of its model's context window the chat's latest response took. */

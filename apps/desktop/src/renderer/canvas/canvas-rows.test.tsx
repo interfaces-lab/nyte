@@ -2,8 +2,7 @@ import type { CanvasView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { ChatTranscript } from "../chat/transcript.tsx";
-import { displayTranscriptParts } from "../chat/turn-parts.ts";
-import { stepMessages } from "../chat/work-to-messages.ts";
+import { displayTranscriptParts, stepMessages } from "@nyte-ai/sdk/view";
 import { canvasesByCall } from "./canvas-context.ts";
 
 function drew(call: string, outcome: ChatsStep["outcome"] = "ok"): ChatsStep {

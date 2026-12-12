@@ -11,7 +11,7 @@ import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import type { FeedState } from "../feeds/use-feed.ts";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import { useMutation } from "../lib/use-mutation.ts";
 import { CopyButton } from "./remote-share.tsx";
 

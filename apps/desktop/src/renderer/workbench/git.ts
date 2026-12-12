@@ -7,7 +7,7 @@ import type {
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useGitFeed } from "../feeds/use-feed.ts";
+import { useGitFeed } from "@nyte-ai/sdk/react";
 import { listenerSet } from "../lib/listener-set.ts";
 
 /** How a file differs, in the words `git.watch`, `git.status` and `git.changes` use. */

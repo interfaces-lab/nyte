@@ -2,46 +2,15 @@ import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
 import type { Static, TSchema } from "typebox";
 import { persisted } from "../lib/persisted.ts";
-
-export const GROUPINGS = [
-  "inbox",
-  "none",
-  "repository",
-  "updated",
-  "status",
-  "environment",
-] as const;
-
-export const SORTS = ["created", "updated", "status"] as const;
-
-const SHELVES = ["inbox", "working", "done", "archived"] as const;
-
-export const SHOW_FIELDS = ["updated"] as const;
-
-export const STATUSES = ["needs-attention", "unread", "working", "draft", "done"] as const;
-
-export const ENVIRONMENTS = ["cloud", "local"] as const;
-
-export type SessionGrouping = (typeof GROUPINGS)[number];
-
-export type SessionSort = (typeof SORTS)[number];
-
-export type SessionShowField = (typeof SHOW_FIELDS)[number];
-
-export type SessionStatus = (typeof STATUSES)[number];
-
-export type SessionEnvironment = (typeof ENVIRONMENTS)[number];
-
-export type SessionShelf = (typeof SHELVES)[number];
-
-export interface SessionViewSettings {
-  readonly grouping: SessionGrouping;
-  readonly sort: SessionSort;
-  readonly show: readonly SessionShowField[];
-  readonly statuses: readonly SessionStatus[];
-  readonly environments: readonly SessionEnvironment[];
-  readonly archived: boolean;
-}
+import {
+  DEFAULT_SESSION_VIEW,
+  ENVIRONMENTS,
+  GROUPINGS,
+  SHOW_FIELDS,
+  SORTS,
+  STATUSES,
+} from "@nyte-ai/sdk/view";
+import type { SessionViewSettings } from "@nyte-ai/sdk/view";
 
 export const SessionViewSchema = Type.Object({
   grouping: Type.Enum(GROUPINGS),
@@ -50,15 +19,6 @@ export const SessionViewSchema = Type.Object({
   statuses: Type.Array(Type.Enum(STATUSES)),
   environments: Type.Array(Type.Enum(ENVIRONMENTS)),
   archived: Type.Boolean(),
-});
-
-export const DEFAULT_SESSION_VIEW: SessionViewSettings = Object.freeze({
-  grouping: "none",
-  sort: "created",
-  show: ["updated"] as const,
-  statuses: [],
-  environments: [],
-  archived: false,
 });
 
 const NO_FOLDS: readonly (string | null)[] = [];

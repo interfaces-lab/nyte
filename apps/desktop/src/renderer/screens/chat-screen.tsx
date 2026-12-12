@@ -18,12 +18,35 @@ import { ApprovalCard } from "../chat/approval-card.tsx";
 import { ChatTranscript } from "../chat/transcript.tsx";
 import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
-import { useQuestionDock } from "../chat/questions-state.ts";
+import {
+  useCanvasesFeed,
+  useCatalogFeed,
+  useGitFeed,
+  useQuestionDock,
+  useTerminalsFeed,
+  useTranscriptTurns,
+  useTurnsFeed,
+  useTurnWork,
+} from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { SubagentsContext, useSubagentRows } from "../chat/tools/subagent-call.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
-import { describeChildren, describeJobs } from "../chat/trays/tasks.ts";
+import {
+  describeChildren,
+  describeJobs,
+  EDIT_ENDED_NOTICES,
+  loadedPrompts,
+  nextDraft,
+  NO_RECALL,
+  parseSlashCommand,
+  promptReader,
+  readPrompts,
+  recallTyped,
+  runIsActive,
+  shownView,
+  stepRecall,
+} from "@nyte-ai/sdk/view";
 import {
   CLOSED_TRAY,
   chatTrays,
@@ -34,42 +57,27 @@ import {
 import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { MessageEditing } from "../chat/user-message.tsx";
 import { Composer } from "../composer/composer.tsx";
-import {
-  attachmentUploader,
-  NO_INTAKE,
-  nextIntake,
-  takeFiles,
-} from "../composer/composer-files.ts";
+import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
+import { attachmentUploader } from "@nyte-ai/sdk/connect";
 import { bindComposerFileDrop } from "../composer/file-drop.ts";
 import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
-import { EDIT_ENDED_NOTICES, nextDraft, shownView } from "../composer/queued-edit.ts";
-import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
+import type {
+  ComposerDocumentState,
+  ComposerDraftEvent,
+  PromptRecallEvent,
+  RecallDirection,
+} from "@nyte-ai/sdk/view";
 import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
-import { loadedPrompts, promptReader, readPrompts } from "../composer/prompt-history.ts";
-import type { RecallDirection } from "../composer/prompt-history.ts";
-import { NO_RECALL, recallTyped, stepRecall } from "../composer/prompt-recall.ts";
-import type { PromptRecallEvent } from "../composer/prompt-recall.ts";
-import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { chatContext } from "../composer/context-meter.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
-import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import {
-  useCanvasesFeed,
-  useCatalogFeed,
-  useGitFeed,
-  useTerminalsFeed,
-  useTurnsFeed,
-} from "../feeds/use-feed.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
-import { useTranscriptTurns, useTurnWork } from "../feeds/use-transcript-feed.ts";
-import { runIsActive } from "../lib/format.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation, tray } from "../theme/schema.stylex.ts";

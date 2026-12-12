@@ -8,7 +8,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { useFolderOrHomeCatalogFeed, useMcpFeed } from "../feeds/use-feed.ts";
+import { useFolderOrHomeCatalogFeed, useMcpFeed } from "@nyte-ai/sdk/react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settingsStyles as page } from "../settings/settings.stylex.ts";
 import { ConnectionRow } from "../settings/connection-list.tsx";

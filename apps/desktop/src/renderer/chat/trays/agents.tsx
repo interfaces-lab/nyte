@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import { trayTasks } from "./tasks.ts";
-import type { ChildTask, Task } from "./tasks.ts";
+import { trayTasks } from "@nyte-ai/sdk/view";
+import type { ChildTask, Task } from "@nyte-ai/sdk/view";
 import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
 

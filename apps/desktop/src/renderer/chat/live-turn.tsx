@@ -9,7 +9,7 @@ import { usePlanningTime } from "./planning-time.ts";
 import { stepGroupStyles } from "./steps/group.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { MorphText } from "../shared/morph-text.tsx";
-import { PLANNING_LABEL, planningLabel, SLOW_PLANNING_MS } from "./tools/tool-words.ts";
+import { PLANNING_LABEL, planningLabel, SLOW_PLANNING_MS } from "@nyte-ai/sdk/view";
 
 export const liveTurnStyles = create({
   root: {

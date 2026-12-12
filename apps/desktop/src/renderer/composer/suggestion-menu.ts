@@ -3,10 +3,10 @@ import type {
   ResourcesSkill as SkillInfo,
 } from "@nyte-ai/sdk/server";
 import { completionTrigger, findCommandArgument } from "./menu-trigger.ts";
-import type { ComposerDocumentState } from "./draft-document.ts";
+import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { composerEnterAction } from "./key-bindings.ts";
 import type { SuggestionFrecency } from "./recent-picks.ts";
-import { fuzzyMatch } from "./suggestion-ranking.ts";
+import { fuzzyMatch } from "@nyte-ai/sdk/view";
 import type {
   FileSuggestion,
   MentionRanking,

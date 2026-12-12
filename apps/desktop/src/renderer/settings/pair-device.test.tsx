@@ -5,7 +5,7 @@ import type { TailscalePairing } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { FeedState } from "../feeds/use-feed.ts";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import { PairDeviceDialog } from "./pair-device.tsx";
 
 declare global {

@@ -11,20 +11,23 @@ import { Row } from "@nyte-ai/ui/row";
 import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { taskStateForChat } from "../../lib/format.ts";
-import { TaskMark, taskLabel } from "../../shared/task-mark.tsx";
-import type { TaskState } from "../../shared/task-mark.tsx";
+import {
+  taskLabel,
+  taskStateForChat,
+  toolFacts,
+  toolNoun,
+  toolStatus,
+  toolVerbs,
+} from "@nyte-ai/sdk/view";
+import { TaskMark } from "../../shared/task-mark.tsx";
+import type { TaskState, ToolClass, ToolMessage, ToolStatus } from "@nyte-ai/sdk/view";
 import { MorphText } from "../../shared/morph-text.tsx";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
-import type { ToolClass } from "../work-to-messages.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
-import { toolFacts } from "./tool-facts.ts";
-import { toolNoun, toolStatus, toolVerbs } from "./tool-words.ts";
-import type { ToolMessage, ToolStatus } from "./tool-words.ts";
 
 type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
 

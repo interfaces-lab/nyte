@@ -19,8 +19,20 @@ import { props } from "@stylexjs/stylex";
 import { Fragment, useImperativeHandle, useState } from "react";
 import type { ReactElement, Ref } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import type { FeedState } from "../feeds/use-feed.ts";
-import { parseTimestampMs } from "../lib/format.ts";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import {
+  changesRowView,
+  displayTranscriptParts,
+  failureNotice,
+  firstUnread,
+  observeVisit,
+  parseTimestampMs,
+  runFailure,
+  runState,
+  showsTool,
+  stepMessages,
+  stepRowView,
+} from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { Prose } from "../shared/prose.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
@@ -34,22 +46,16 @@ import {
 import type { TranscriptScope } from "./transcript-context.ts";
 import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
-import { failureNotice, showsTool } from "./tools/tool-words.ts";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
-import { runFailure, runState, stepMessages } from "./work-to-messages.ts";
 import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
-import { displayTranscriptParts } from "./turn-parts.ts";
-import type { TranscriptDisplayPart } from "./turn-parts.ts";
-import { changesRowView, stepRowView } from "./steps/view-kinds.ts";
+import type { Reply, TranscriptDisplayPart } from "@nyte-ai/sdk/view";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 import { RecoveryAction } from "./turn-recovery.tsx";
-import { firstUnread, observeVisit } from "./transcript-unread.ts";
-import type { Reply } from "./transcript-unread.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
 import { LiveTurn, RetryMarker, waitingLabel } from "./live-turn.tsx";
 import type { LiveRowFacts } from "./live-turn.tsx";

@@ -5,8 +5,8 @@ import type { ReactElement } from "react";
 import { terminalHost } from "../../terminal/terminal-host.ts";
 import { openJobTerminal } from "../../terminal/terminal-tabs.ts";
 import { JobOutput } from "./job-output.tsx";
-import { trayTasks } from "./tasks.ts";
-import type { JobTask, Task } from "./tasks.ts";
+import { trayTasks } from "@nyte-ai/sdk/view";
+import type { JobTask, Task } from "@nyte-ai/sdk/view";
 import type { TrayView } from "./tray-view.ts";
 import { TaskTray, useStopTasks } from "./task-list.tsx";
 

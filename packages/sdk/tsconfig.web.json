@@ -1,7 +1,12 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "../../tsconfig.base.json",
-  "include": ["src/connect/index.ts", "src/server/client.ts"],
+  "include": [
+    "src/connect/index.ts",
+    "src/server/client.ts",
+    "src/view/index.ts",
+    "src/react/index.ts"
+  ],
   "compilerOptions": {
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": []

@@ -1,3 +1,4 @@
+import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { combineTransactionSteps, Extension, getChangedRanges, Node } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
@@ -114,23 +115,6 @@ export const ComposerEditing = Extension.create({
     };
   },
 });
-
-export interface ComposerDocumentState {
-  readonly text: string;
-  readonly selectionStart: number;
-  readonly selectionEnd: number;
-}
-
-export function sameComposerDocument(
-  left: ComposerDocumentState,
-  right: ComposerDocumentState,
-): boolean {
-  return (
-    left.text === right.text &&
-    left.selectionStart === right.selectionStart &&
-    left.selectionEnd === right.selectionEnd
-  );
-}
 
 export interface ComposerSubmission {
   readonly text: string;

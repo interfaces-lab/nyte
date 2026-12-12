@@ -20,7 +20,7 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { folderBasename } from "../lib/format.ts";
+import { folderBasename } from "@nyte-ai/sdk/view";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { contextBarStyles } from "./context-bar.stylex.ts";
 import { ContextMeter } from "./context-meter.tsx";

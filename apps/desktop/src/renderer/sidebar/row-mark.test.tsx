@@ -2,7 +2,7 @@ import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import { backgroundAsk, backgroundByParent, rowMark } from "./row-mark.ts";
+import { backgroundAsk, backgroundByParent, rowMark } from "@nyte-ai/sdk/view";
 import { Sidebar } from "./sidebar.tsx";
 
 const AT = new Date(Date.UTC(2026, 4, 15, 11, 0, 0)).toISOString();

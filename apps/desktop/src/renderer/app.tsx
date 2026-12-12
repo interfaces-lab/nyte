@@ -20,11 +20,11 @@ import {
   useModelsFeed,
   useSettingsFeed,
   useWorkspacesFeed,
-} from "./feeds/use-feed.ts";
+} from "@nyte-ai/sdk/react";
 import type { ComposerFocus } from "./composer/composer.tsx";
 import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
 import { CustomizeSurface } from "./customize/customize.tsx";
-import { toDesktopCatalog } from "./models/catalog.ts";
+import { chatsWithJobs, toModelCatalog as toDesktopCatalog } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
 import { SettingsNavigation } from "./settings/navigation.tsx";
 import { placeSettings } from "./settings/placement.ts";
@@ -36,7 +36,6 @@ import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { ChatScreen } from "./screens/chat-screen.tsx";
 import { NewChatScreen } from "./screens/new-chat-screen.tsx";
 import type { ShellAppInfo } from "../shared/bridge-contract.ts";
-import { chatsWithJobs } from "./chat/trays/tasks.ts";
 import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/layout.tsx";
 import { NeedsYou } from "./shell/needs-you.tsx";
 import { useAttention } from "./shell/use-attention.ts";
@@ -53,7 +52,7 @@ import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { SidebarDraft } from "./sidebar/sidebar.tsx";
 import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
-import { useArchivedChats, useWatchLimit } from "./sidebar/use-chat-pages.ts";
+import { useArchivedChats, useWatchLimit } from "@nyte-ai/sdk/react";
 
 const styles = create({
   banner: {

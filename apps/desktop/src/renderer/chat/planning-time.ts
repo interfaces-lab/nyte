@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { PLANNING_DELAY_MS, SLOW_PLANNING_MS } from "./tools/tool-words.ts";
+import { PLANNING_DELAY_MS, SLOW_PLANNING_MS } from "@nyte-ai/sdk/view";
 
 export function usePlanningTime(planning: boolean, newest: string | undefined): number {
   const [period, setPeriod] = useState({ planning, newest, id: 0 });

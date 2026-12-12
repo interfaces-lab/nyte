@@ -4,7 +4,7 @@ import { use, useState } from "react";
 import type { ReactElement } from "react";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { ManageProviders } from "../models/picker.tsx";
-import type { Recovery } from "./tools/tool-words.ts";
+import type { Recovery } from "@nyte-ai/sdk/view";
 import { useTranscriptScope } from "./transcript-context.ts";
 import type { TranscriptRecovery } from "./transcript-context.ts";
 

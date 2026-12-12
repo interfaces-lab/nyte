@@ -32,11 +32,16 @@ import {
   deriveShelf,
   folderView,
   hasSessionFilters,
-  sessionPage,
   SESSION_PAGE_SIZE,
-} from "./session-view.ts";
-import type { ListedChat, SessionPlace, SessionViewGroup, ShelfHold } from "./session-view.ts";
-import type { SessionShelf } from "./sidebar-view.ts";
+  sessionPage,
+} from "@nyte-ai/sdk/view";
+import type {
+  ListedChat,
+  SessionPlace,
+  SessionShelf,
+  SessionViewGroup,
+  ShelfHold,
+} from "@nyte-ai/sdk/view";
 
 type SessionInfo = ChatsRow;
 

@@ -5,8 +5,8 @@ import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { useSyncExternalStore } from "react";
 import type { ComposerAttachment } from "./composer.tsx";
-import { EMPTY_DRAFT, persistedDraft } from "./queued-edit.ts";
-import type { ComposerDraft, ComposerView } from "./queued-edit.ts";
+import { EMPTY_DRAFT, persistedDraft } from "@nyte-ai/sdk/view";
+import type { ComposerDraft, ComposerView } from "@nyte-ai/sdk/view";
 
 const STORAGE_KEY = "nyte.desktop.drafts.v1";
 

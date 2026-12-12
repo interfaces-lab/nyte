@@ -5,7 +5,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import type { DesktopCatalog } from "../models/catalog.ts";
+import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { AgentSettings } from "./agent.tsx";
 import type { PlacedSettings } from "./placement.ts";
 import { ProvidersSettings } from "./providers.tsx";
@@ -30,7 +30,7 @@ export function SettingsSurface({
   readonly connection: Connection;
   readonly section: OpenSection;
   readonly placed: PlacedSettings;
-  readonly catalog: DesktopCatalog | undefined;
+  readonly catalog: ModelCatalog | undefined;
   readonly catalogError: string | undefined;
   readonly modelsView: ModelsView | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];

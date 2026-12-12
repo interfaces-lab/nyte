@@ -10,7 +10,8 @@ import {
 } from "./chat-search.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
-import { DEFAULT_SESSION_VIEW, preferences } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
 import type { SidebarDraft } from "./sidebar.tsx";
 
 const NOW = Date.UTC(2026, 4, 15, 14, 0, 0);

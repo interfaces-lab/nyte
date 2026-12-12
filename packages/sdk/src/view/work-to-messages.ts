@@ -1,0 +1,486 @@
+import type {
+  CanvasView,
+  ChatsCallView,
+  ChatsEditView,
+  ChatsLiveItem,
+  ChatsRunView,
+  ChatsStep,
+  IdChat,
+  IdEntry,
+  StoreFile,
+} from "../server/client.ts";
+import { parseTimestampMs } from "./format.ts";
+
+/**
+ * NEW GLUE, not a port. Reads one `work.watch`/`work.list` snapshot of a turn as the message
+ * shapes the ported presentation code reads (the old `@nyte-ai/schema` part, status and tool
+ * types, reduced to the fields that code uses). It keeps no state between snapshots.
+ */
+
+export type DelegateRole = "task" | "create" | "send" | "await" | "read" | "stop";
+
+/** What kind of tool a call is, with what its line names. */
+export type ToolClass =
+  | { readonly kind: "read"; readonly path: string }
+  | { readonly kind: "list"; readonly path: string }
+  | { readonly kind: "edit"; readonly path: string }
+  | { readonly kind: "shell"; readonly command: string; readonly description?: string }
+  | {
+      readonly kind: "delegate";
+      readonly role: DelegateRole;
+      readonly title: string | null;
+      readonly child: IdChat | null;
+    }
+  | { readonly kind: "custom"; readonly label: string };
+
+/** An image the tool returned, which `/api/attachments` serves by its path. */
+export type ToolFile = StoreFile & { readonly kind: "file" };
+
+/** How a settled tool call ended. */
+export type ToolOutcome =
+  | {
+      readonly kind: "ok";
+      readonly content: readonly ({ readonly kind: "text"; readonly text: string } | ToolFile)[];
+    }
+  | { readonly kind: "failed"; readonly message: string }
+  | { readonly kind: "rejected"; readonly reason: string }
+  | { readonly kind: "stopped" }
+  | { readonly kind: "interrupted" };
+
+interface ToolCall {
+  readonly call: string;
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>> | null;
+  readonly class: ToolClass;
+}
+
+/** A tool call running, or settled with its outcome. */
+export type ToolPartState =
+  | (ToolCall & {
+      readonly phase: "running";
+      readonly progress: { readonly text: string } | null;
+    })
+  | (ToolCall & {
+      readonly phase: "settled";
+      readonly outcome: ToolOutcome;
+      readonly changes: { readonly added: number; readonly removed: number } | null;
+      readonly edits: readonly ChatsEditView[];
+    });
+
+/** Why a run failed, as the server classes it. */
+export type FailureClass =
+  | "aborted"
+  | "rate_limit"
+  | "context_window"
+  | "quota"
+  | "auth"
+  | "overloaded"
+  | "network"
+  | "provider"
+  | "runner";
+
+/** A run's failure: its class and the server's message. */
+export interface Failure {
+  readonly class: FailureClass;
+  readonly message: string;
+}
+
+/** Whether a message is still being written, settled, or cut off by a failure. */
+export type PartStatus =
+  | { readonly kind: "live" }
+  | { readonly kind: "settled"; readonly endedAt: number | undefined }
+  | { readonly kind: "failed"; readonly failure: Failure };
+
+interface PartBase {
+  readonly kind: "part";
+  readonly id: string;
+  readonly at: number;
+  readonly status: PartStatus;
+}
+
+/** A tool call in a turn, with the calls it made inside its own. */
+export type ToolPart = PartBase & {
+  readonly partKind: "tool";
+  readonly state: ToolPartState;
+  readonly elided?: boolean;
+  readonly result?: IdEntry;
+  /** The entry holding the call, whose part carries its whole input. */
+  readonly entry?: IdEntry;
+  /** The calls the tool made inside its own, such as a script's, and how many more it made. */
+  readonly calls?: readonly ToolPart[];
+  readonly moreCalls?: number;
+};
+
+/**
+ * One piece of a turn: a tool call, text, a thought, a compaction or a canvas. See {@linkcode
+ * stepMessages}.
+ */
+export type Message =
+  | ToolPart
+  | (PartBase & {
+      readonly partKind: "text" | "thinking" | "compaction";
+      readonly state: { readonly markdown: string };
+    })
+  | (PartBase & { readonly partKind: "canvas"; readonly state: CanvasView });
+
+const OLD_TOOL_KINDS = new Map<string, string>([
+  ["bash", "shell"],
+  ["write", "edit"],
+  ["task", "delegate"],
+  ["create", "delegate"],
+  ["canvas_render", "render"],
+]);
+
+const DELEGATE_TOOLS = new Map<string, DelegateRole>([
+  ["task", "task"],
+  ["create", "create"],
+  ["send", "send"],
+  ["await", "await"],
+  ["read_agent", "read"],
+  ["stop", "stop"],
+]);
+
+function inputText(step: Pick<ChatsStep, "input">, key: string): string | undefined {
+  const value = step.input?.[key];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function labelSubject(
+  step: Pick<ChatsStep, "name" | "label">,
+  separator: string,
+): string | undefined {
+  const label = step.label ?? "";
+  const prefix = `${step.name ?? ""}${separator}`;
+  if (!label.startsWith(prefix)) return undefined;
+  const subject = label.slice(prefix.length).trim();
+  return subject === "" ? undefined : subject;
+}
+
+/**
+ * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
+ * input. A step the server can't classify (an engine's own tool that no extension presents)
+ * falls back to its name, which reads as "Ran <name>".
+ */
+export function toolClass(
+  step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
+): ToolClass {
+  const name = step.name ?? "";
+
+  const kind = step.tool?.kind ?? OLD_TOOL_KINDS.get(name) ?? name;
+
+  switch (kind) {
+    case "edit": {
+      const path = inputText(step, "path") ?? step.edits?.[0]?.path ?? labelSubject(step, " ");
+      if (path !== undefined) return { kind: "edit", path };
+      break;
+    }
+    case "shell": {
+      const label = step.label ?? "";
+      const command =
+        inputText(step, "command") ?? (label.startsWith("$ ") ? label.slice(2) : undefined);
+      const description = inputText(step, "description");
+      if (command !== undefined) {
+        return description === undefined
+          ? { kind: "shell", command }
+          : { kind: "shell", command, description };
+      }
+      break;
+    }
+    case "read":
+    case "list": {
+      const path = inputText(step, "path");
+      if (path !== undefined) return { kind, path };
+      break;
+    }
+    case "delegate": {
+      const role =
+        name === "delegate"
+          ? step.input?.["background"] === true
+            ? "create"
+            : "task"
+          : DELEGATE_TOOLS.get(name);
+      if (role === undefined) break;
+      const task = inputText(step, "task") ?? labelSubject(step, ": ");
+      const named = inputText(step, "chat");
+      return {
+        kind: "delegate",
+        role,
+        title: task === undefined ? null : (task.trim().split("\n")[0] ?? null),
+        child: step.child ?? (named?.startsWith("chat_") === true ? named : null),
+      };
+    }
+    case "script":
+      return { kind: "custom", label: "codemode" };
+    case "render": {
+      if (name === "canvas_preview") return { kind: "custom", label: "Previewing canvas" };
+      const subject = labelSubject(step, " ");
+      const title = inputText(step, "title") ?? (subject?.startsWith("{") ? undefined : subject);
+      if (title === undefined) break;
+      const updates = typeof step.input?.["canvas"] === "string";
+      return { kind: "custom", label: `${updates ? "Updating" : "Rendering"} ${title}` };
+    }
+    default:
+      break;
+  }
+
+  const extension = step.tool?.extension;
+  if (extension?.startsWith("mcp_") === true) {
+    const tool = name.startsWith(`${extension}_`) ? name.slice(extension.length + 1) : name;
+    return { kind: "custom", label: `${extension.slice(4)}: ${step.tool?.title ?? tool}` };
+  }
+  return { kind: "custom", label: name === "" ? (step.label ?? "tool") : name };
+}
+
+/** How the run that wrote a turn ended, or that it still runs. */
+export type RunState = "running" | "completed" | "stopped" | "failed";
+
+/** Reads a run's status as a {@linkcode RunState}. */
+export function runState(run: ChatsRunView | undefined): RunState {
+  switch (run?.status) {
+    case "queued":
+    case "running":
+    case "stopping":
+    case "unresponsive":
+      return "running";
+    case "stopped":
+      return "stopped";
+    case "failed":
+      return "failed";
+    case "completed":
+    case undefined:
+      return "completed";
+  }
+}
+
+/**
+ * A run's failure, with the class its engine gave it. A run that ended without one, as runs did
+ * before engines sent it, is classed from the words of its error.
+ */
+export function runFailure(run: ChatsRunView | undefined): Failure | undefined {
+  if (run?.status !== "failed") return undefined;
+  const message = run.error ?? "";
+  if (run.failure !== undefined) return { class: run.failure, message };
+  const lower = message.toLowerCase();
+  const has = (...words: readonly string[]): boolean => words.some((word) => lower.includes(word));
+
+  const failureClass: FailureClass = has("context window", "context length", "too many tokens")
+    ? "context_window"
+    : has("unauthorized", "authentication", "sign-in", "invalid api key")
+      ? "auth"
+      : has("quota", "billing")
+        ? "quota"
+        : has("rate limit") || /\b429\b/u.test(lower)
+          ? "rate_limit"
+          : has("overloaded") || /\b529\b/u.test(lower)
+            ? "overloaded"
+            : has("econnreset", "network", "fetch failed", "socket hang up")
+              ? "network"
+              : "provider";
+
+  return { class: failureClass, message };
+}
+
+function toolOutcome(
+  step: Pick<ChatsStep, "text" | "outcome" | "images">,
+  run: RunState,
+): ToolOutcome {
+  const text = step.text ?? "";
+  switch (step.outcome) {
+    case "error":
+      return { kind: "failed", message: text };
+    case "stopped":
+      return { kind: "stopped" };
+    case "unknown":
+      return run === "stopped" ? { kind: "stopped" } : { kind: "interrupted" };
+    case "ok":
+    case undefined:
+      return {
+        kind: "ok",
+        content: [
+          ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+          ...(step.images ?? []).map((image): ToolFile => ({ kind: "file", ...image })),
+        ],
+      };
+  }
+}
+
+function openStatus(run: RunState): PartStatus {
+  switch (run) {
+    case "running":
+      return { kind: "live" };
+    case "stopped":
+      return { kind: "failed", failure: { class: "aborted", message: "" } };
+    case "failed":
+    case "completed":
+      return { kind: "failed", failure: { class: "runner", message: "" } };
+  }
+}
+
+function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
+  const state = {
+    call: call.id,
+    name: call.name,
+    args: call.input ?? null,
+    class: toolClass(call),
+  };
+
+  return {
+    kind: "part",
+    id: call.id,
+    at: parseTimestampMs(call.created_at),
+    partKind: "tool",
+    status: call.outcome === undefined ? openStatus(run) : { kind: "settled", endedAt: undefined },
+    state:
+      call.outcome === undefined
+        ? { ...state, phase: "running", progress: null }
+        : { ...state, phase: "settled", outcome: toolOutcome(call, run), changes: null, edits: [] },
+  };
+}
+
+/** What {@linkcode stepMessages} reads: a turn's steps, its live items and its run. */
+export interface TurnWork {
+  readonly steps: readonly ChatsStep[];
+  /** The live items of the chat's live run; only the latest turn passes any. */
+  readonly live: readonly ChatsLiveItem[];
+  /** The turn's answer; its text renders as the reply, not as a step. */
+  readonly answer: IdEntry | undefined;
+  readonly run: RunState;
+  /** The chat's canvases by the call that first drew each; each shows right after its call. */
+  readonly canvases?: ReadonlyMap<string, CanvasView>;
+}
+
+/** The turn's steps, then its unsaved live thinking and text, as messages in order. */
+export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): readonly Message[] {
+  const progress = new Map(
+    live.flatMap((item) => (item.kind === "tool" ? [[`call:${item.id}`, item.text]] : [])),
+  );
+  const messages: Message[] = [];
+  let lastAt = 0;
+
+  for (const step of steps) {
+    const at = parseTimestampMs(step.started_at ?? step.created_at);
+    lastAt = parseTimestampMs(step.created_at);
+    const settled: PartStatus = {
+      kind: "settled",
+      endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+    };
+
+    switch (step.kind) {
+      case "thinking":
+      case "compaction":
+        messages.push({
+          kind: "part",
+          id: step.key,
+          at,
+          status: settled,
+          partKind: step.kind,
+          state: { markdown: step.text ?? "" },
+        });
+        break;
+      case "text":
+        if (step.entry === answer) break;
+        messages.push({
+          kind: "part",
+          id: step.key,
+          at,
+          status: settled,
+          partKind: "text",
+          state: { markdown: step.text ?? "" },
+        });
+        break;
+      case "tool": {
+        const call = {
+          call: step.key,
+          name: step.name ?? "",
+          args: step.input ?? null,
+          class: toolClass(step),
+        };
+        const done = step.result !== undefined || step.outcome !== undefined;
+        const edits = step.edits ?? [];
+        messages.push({
+          kind: "part",
+          id: step.key,
+          at,
+          partKind: "tool",
+          elided: (step.clipped ?? 0) > 0,
+          entry: step.entry,
+          ...(step.result === undefined ? {} : { result: step.result }),
+          ...(step.calls === undefined
+            ? {}
+            : {
+                calls: step.calls.map((nested) => nestedMessage(nested, run)),
+                moreCalls: step.more_calls ?? 0,
+              }),
+          status: done ? settled : openStatus(run),
+          state: done
+            ? {
+                ...call,
+                phase: "settled",
+                outcome: toolOutcome(step, run),
+                changes:
+                  edits.length === 0
+                    ? null
+                    : {
+                        added: edits.reduce((sum, edit) => sum + edit.added, 0),
+                        removed: edits.reduce((sum, edit) => sum + edit.removed, 0),
+                      },
+                edits,
+              }
+            : {
+                ...call,
+                phase: "running",
+                progress: progress.has(step.key) ? { text: progress.get(step.key) ?? "" } : null,
+              },
+        });
+        const drawn = canvases?.get(step.key.replace(/^call:/u, ""));
+        if (drawn !== undefined) {
+          messages.push({
+            kind: "part",
+            id: `canvas:${drawn.canvas}`,
+            at,
+            status: settled,
+            partKind: "canvas",
+            state: drawn,
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  for (const item of live) {
+    if (item.kind !== "thinking" && item.kind !== "text") continue;
+    messages.push({
+      kind: "part",
+      id: item.id,
+      at: lastAt,
+      status: { kind: "live" },
+      partKind: item.kind,
+      state: { markdown: item.text },
+    });
+  }
+
+  const saved = new Set(steps.map((step) => step.key));
+
+  for (const item of live) {
+    const key = `call:${item.id}`;
+    if (item.kind !== "tool" || item.name === undefined || saved.has(key)) continue;
+    messages.push({
+      kind: "part",
+      id: key,
+      at: lastAt,
+      partKind: "tool",
+      status: { kind: "live" },
+      state: {
+        call: key,
+        name: item.name,
+        args: item.input ?? null,
+        class: toolClass(item),
+        phase: "running",
+        progress: item.text === "" ? null : { text: item.text },
+      },
+    });
+  }
+
+  return messages;
+}

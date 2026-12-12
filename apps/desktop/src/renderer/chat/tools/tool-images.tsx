@@ -2,8 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import type { ReactElement } from "react";
 import { BlobImage } from "../user-message-text.tsx";
-import type { ToolFile } from "../work-to-messages.ts";
-import type { ToolMessage } from "./tool-words.ts";
+import type { ToolFile, ToolMessage } from "@nyte-ai/sdk/view";
 
 const styles = create({
   images: {

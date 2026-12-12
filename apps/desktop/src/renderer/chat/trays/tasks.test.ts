@@ -1,8 +1,13 @@
 import type { ActivityRecord, ChatsRow, TerminalsTerminal } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import { taskStateForChat } from "../../lib/format.ts";
+import {
+  chatsWithJobs,
+  describeChildren,
+  describeJobs,
+  taskStateForChat,
+  trayTasks,
+} from "@nyte-ai/sdk/view";
 import { terminalText } from "./job-output.tsx";
-import { chatsWithJobs, describeChildren, describeJobs, trayTasks } from "./tasks.ts";
 
 const terminal = (id: string, code?: number): TerminalsTerminal => ({
   id,

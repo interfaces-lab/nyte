@@ -23,7 +23,7 @@ import type { WorkbenchWorkspace } from "./workbench-workspace.tsx";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
-import { basename } from "../lib/format.ts";
+import { basename } from "@nyte-ai/sdk/view";
 import { SideChatPanel } from "../side-chat/side-chat-panel.tsx";
 import { TerminalPanel } from "../terminal/terminal-panel.tsx";
 import { BrowserPanel } from "../browser/browser-panel.tsx";

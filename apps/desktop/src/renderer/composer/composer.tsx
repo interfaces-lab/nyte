@@ -20,7 +20,7 @@ import { BlobImage } from "../chat/user-message-text.tsx";
 import { ImagePreview } from "../shared/image-preview.tsx";
 import { carriesFiles, transferredFiles } from "./file-drop.ts";
 import type { ComposerFile } from "./file-drop.ts";
-import type { ComposerDocumentState } from "./draft-document.ts";
+import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { ComposerEditor } from "./editor.tsx";
 import type { ComposerEditorHandle } from "./editor.tsx";
 import { ReceiveExcerpts } from "./receive-excerpts.tsx";

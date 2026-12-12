@@ -12,14 +12,17 @@ import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
 import {
+  backgroundAsk,
+  backgroundByParent,
   chatDisplayTitle,
   formatTimeAgo,
   parseTimestampMs,
+  rowMark,
   taskStateForChat,
-} from "../lib/format.ts";
+} from "@nyte-ai/sdk/view";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
-import type { TaskState } from "../shared/task-mark.tsx";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import { ChatsSection } from "./chats-section.tsx";
 import {
   ChatListContext,
@@ -32,10 +35,9 @@ import {
 import type { WorkspaceChange } from "./hooks.ts";
 import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
-import { backgroundAsk, backgroundByParent, rowMark } from "./row-mark.ts";
 import { preferences, useSetting } from "./sidebar-view.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
-import type { ChatPages } from "./use-chat-pages.ts";
+import type { ChatPages } from "@nyte-ai/sdk/react";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 

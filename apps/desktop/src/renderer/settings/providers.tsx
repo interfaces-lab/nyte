@@ -22,12 +22,7 @@ import {
 import { Input } from "@nyte-ai/ui/input";
 import { Switch } from "@nyte-ai/ui/switch";
 import { providerIcon } from "../models/picker-state.ts";
-import type {
-  DesktopCatalog,
-  DesktopModelOption,
-  ModelListing,
-  ProviderStatus,
-} from "../models/catalog.ts";
+import type { ModelCatalog, ModelOption, ModelListing, ProviderStatus } from "@nyte-ai/sdk/view";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
@@ -40,7 +35,7 @@ import { signInStyles } from "../account/sign-in.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { BrowserSignInPanel, DeviceCodePanel } from "../account/sign-in-panels.tsx";
-import { formatTokens } from "../lib/format.ts";
+import { formatTokens } from "@nyte-ai/sdk/view";
 
 function useSetListing(connection: Connection) {
   return useMutation({
@@ -99,7 +94,7 @@ function ModelList({
 }: {
   connection: Connection;
   provider: ProviderStatus;
-  models: readonly DesktopModelOption[];
+  models: readonly ModelOption[];
 }): ReactElement {
   const setListing = useSetListing(connection);
   const agents = provider.agent === true;
@@ -170,7 +165,7 @@ function ModelList({
   );
 }
 
-function modelSummary(models: readonly DesktopModelOption[]): string {
+function modelSummary(models: readonly ModelOption[]): string {
   const shown = models.filter((option) => option.listing !== "hidden").length;
   const favorites = models.filter((option) => option.listing === "favorite").length;
 
@@ -256,7 +251,7 @@ function ProviderRow({
 }: {
   connection: Connection;
   provider: ProviderStatus;
-  models: readonly DesktopModelOption[];
+  models: readonly ModelOption[];
 }): ReactElement {
   const [keyFormOpen, setKeyFormOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
@@ -568,7 +563,7 @@ export function ProvidersSettings({
   error,
 }: {
   readonly connection: Connection;
-  readonly catalog: DesktopCatalog | undefined;
+  readonly catalog: ModelCatalog | undefined;
   readonly error: string | undefined;
 }): ReactElement | null {
   if (catalog === undefined) {

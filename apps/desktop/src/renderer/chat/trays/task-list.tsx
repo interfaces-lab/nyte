@@ -12,10 +12,10 @@ import { button, control, glyph, space } from "@nyte-ai/ui/styles/schema.stylex"
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { groupMark, TaskMark, taskEnded, taskLabel } from "../../shared/task-mark.tsx";
-import type { TaskState } from "../../shared/task-mark.tsx";
+import { TaskMark } from "../../shared/task-mark.tsx";
+import { groupMark, taskEnded, taskLabel } from "@nyte-ai/sdk/view";
+import type { Task, TaskState } from "@nyte-ai/sdk/view";
 import { tray } from "../../theme/schema.stylex.ts";
-import type { Task } from "./tasks.ts";
 import { Tray } from "./tray.tsx";
 import { chatTrays } from "./tray-view.ts";
 

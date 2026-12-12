@@ -15,9 +15,9 @@ import { ApprovalCard } from "./approval-card.tsx";
 import { ChatTranscript } from "./transcript.tsx";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
-import { useQuestionDock } from "./questions-state.ts";
+import { useQuestionDock } from "@nyte-ai/sdk/react";
 import { SecretCard } from "./secret-card.tsx";
-import type { FeedState } from "../feeds/use-feed.ts";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import { ManageProviders } from "../models/picker.tsx";
 
 const noopAct = (): Promise<void> => Promise.resolve();

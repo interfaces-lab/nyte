@@ -1,4 +1,4 @@
-import type { IdChat, StoreFile } from "@nyte-ai/sdk/server";
+import type { UploadFile } from "@nyte-ai/sdk/connect";
 import type { ComposerAttachment } from "./composer.tsx";
 import type { ComposerFile } from "./file-drop.ts";
 
@@ -25,55 +25,6 @@ function inlineImageType(file: File): string | undefined {
   if (dot <= 0) return undefined;
 
   return INLINE_IMAGE_TYPE_BY_EXTENSION.get(file.name.slice(dot + 1).toLowerCase());
-}
-
-/** Puts one file on the server's host; the path it answers is what `chats.send` names. */
-export type UploadFile = (file: File) => Promise<StoreFile>;
-
-function landedFile(body: unknown): StoreFile | undefined {
-  return typeof body === "object" &&
-    body !== null &&
-    "path" in body &&
-    typeof body.path === "string" &&
-    "name" in body &&
-    typeof body.name === "string" &&
-    "mime" in body &&
-    typeof body.mime === "string" &&
-    "size" in body &&
-    typeof body.size === "number"
-    ? { path: body.path, name: body.name, mime: body.mime, size: body.size }
-    : undefined;
-}
-
-function refusal(body: unknown): string | undefined {
-  return typeof body === "object" &&
-    body !== null &&
-    "message" in body &&
-    typeof body.message === "string"
-    ? body.message
-    : undefined;
-}
-
-/** `PUT /api/attachments`: the server keeps the bytes under the chat and answers the file. */
-export function attachmentUploader(chat: IdChat, put: typeof fetch = fetch): UploadFile {
-  return async (file) => {
-    const query = new URLSearchParams({ chat, id: crypto.randomUUID(), name: file.name });
-    const response = await put(`/api/attachments?${query.toString()}`, {
-      method: "PUT",
-      body: file,
-    });
-    const body: unknown = await response.json().catch(() => undefined);
-    const landed = response.ok ? landedFile(body) : undefined;
-
-    if (landed !== undefined) return landed;
-
-    throw new Error(refusal(body) ?? `The server answered ${String(response.status)}.`);
-  };
-}
-
-/** `GET /api/attachments`: the bytes of a file a message in the chat carries. */
-export function attachmentUrl(chat: IdChat, path: string): string {
-  return `/api/attachments?${new URLSearchParams({ chat, path }).toString()}`;
 }
 
 export async function attachComposerFiles(args: {

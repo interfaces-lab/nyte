@@ -6,8 +6,8 @@ import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { stepGroupStyles } from "./group.stylex.ts";
 import { Prose } from "../../shared/prose.tsx";
-import type { ThinkingMessage } from "../tools/tool-words.ts";
-import { thoughtView } from "./view-kinds.ts";
+import type { ThinkingMessage } from "@nyte-ai/sdk/view";
+import { thoughtView } from "@nyte-ai/sdk/view";
 import { useShownLive } from "./use-group-open.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 

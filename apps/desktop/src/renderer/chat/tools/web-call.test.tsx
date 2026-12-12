@@ -2,9 +2,8 @@ import type { ChatsStep } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
-import { stepMessages } from "../work-to-messages.ts";
+import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
 import { ToolCallView } from "./tool-call.tsx";
-import { showsTool } from "./tool-words.ts";
 import { searchResults } from "./web-call.tsx";
 
 const SEARCHED = [

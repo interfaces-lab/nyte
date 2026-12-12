@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { toolOutput } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
+import { toolFacts, toolOutput } from "@nyte-ai/sdk/view";
+import type { ToolMessage } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -10,7 +10,6 @@ import { useTranscriptScope } from "../transcript-context.ts";
 import { ToolMark, ToolVerb } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
-import { toolFacts } from "./tool-facts.ts";
 import { useFullResult } from "./use-full-result.ts";
 
 const SHOWN_SOURCES = 4;

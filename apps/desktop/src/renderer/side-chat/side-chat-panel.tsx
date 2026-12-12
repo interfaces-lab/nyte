@@ -13,8 +13,8 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { addToChat } from "../composer/add-to-chat.ts";
 import { Composer } from "../composer/composer.tsx";
 import type { ComposerFocus } from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "../composer/draft-document.ts";
-import { useTurnsFeed } from "../feeds/use-feed.ts";
+import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
+import { useTurnsFeed } from "@nyte-ai/sdk/react";
 import { conversation } from "../theme/schema.stylex.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {

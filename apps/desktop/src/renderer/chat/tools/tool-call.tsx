@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { ToolMessage } from "./tool-words.ts";
+import type { ToolMessage } from "@nyte-ai/sdk/view";
 import { EditCallView } from "./edit-call.tsx";
 import { ScriptCallView } from "./script-call.tsx";
 import { ShellCallView } from "./shell-call.tsx";

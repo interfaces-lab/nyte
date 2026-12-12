@@ -1,7 +1,7 @@
 import type { StoreFile as MessageFile } from "@nyte-ai/sdk/server";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { attachmentUrl } from "../composer/composer-files.ts";
+import { attachmentUrl } from "@nyte-ai/sdk/connect";
 import { ComposerReadOnly } from "../composer/editor-surface.tsx";
 import { ImagePlaceholder, ImagePreview } from "../shared/image-preview.tsx";
 import type { ImageMissing } from "../shared/image-preview.tsx";

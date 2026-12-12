@@ -4,7 +4,7 @@ import type { ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sdk/server"
 import { toast } from "@nyte-ai/ui/toast";
 import { useMutation } from "../lib/use-mutation.ts";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
-import { toDesktopCatalog } from "../models/catalog.ts";
+import { toModelCatalog } from "@nyte-ai/sdk/view";
 import { SettingsRow, SettingsSection } from "./rows.tsx";
 
 export function AgentSettings({
@@ -22,7 +22,7 @@ export function AgentSettings({
     onError: () =>
       toast.add({ type: "error", title: "Couldn't save model preferences. Try again." }),
   });
-  const catalog = modelsView === undefined ? undefined : toDesktopCatalog(modelsView);
+  const catalog = modelsView === undefined ? undefined : toModelCatalog(modelsView);
   const listed = catalog?.models.some((option) => option.listed) ?? false;
 
   return (

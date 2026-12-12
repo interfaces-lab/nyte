@@ -5,10 +5,12 @@
   "type": "module",
   "exports": {
     "./connect": "./src/connect/index.ts",
+    "./react": "./src/react/index.ts",
     "./server": "./src/server/client.ts",
     "./server/node": "./src/server/node.ts",
     "./server/terminal": "./src/server/terminal.ts",
-    "./server/testing": "./src/server/testing.ts"
+    "./server/testing": "./src/server/testing.ts",
+    "./view": "./src/view/index.ts"
   },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
@@ -22,9 +24,21 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "json-schema-to-typescript": "^16.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=26.4.0"

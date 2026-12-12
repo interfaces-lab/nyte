@@ -6,29 +6,8 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-
-export type TaskState = "working" | "retrying" | "waiting" | "background" | "failed" | "done";
-
-export function taskLabel(state: TaskState): string {
-  switch (state) {
-    case "working":
-      return "Working";
-    case "retrying":
-      return "Retrying";
-    case "waiting":
-      return "Waiting for you";
-    case "background":
-      return "Running in background";
-    case "failed":
-      return "Failed";
-    case "done":
-      return "Done";
-    default: {
-      const _exhaustive: never = state;
-      return _exhaustive;
-    }
-  }
-}
+import { taskLabel } from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 
 const styles = create({
   dot: {
@@ -94,21 +73,4 @@ export function TaskMark({
       {state === "failed" && <Icon name="warning" size="sm" variant="filled" />}
     </span>
   );
-}
-
-export function taskEnded(state: TaskState): boolean {
-  return state === "done" || state === "failed";
-}
-
-/** The one mark for a group of tasks: waiting on the person first, then working, then failed. */
-export function groupMark(states: readonly TaskState[]): TaskState {
-  if (states.includes("waiting")) return "waiting";
-
-  if (
-    states.some((state) => state === "working" || state === "retrying" || state === "background")
-  ) {
-    return "working";
-  }
-
-  return states.includes("failed") ? "failed" : "done";
 }

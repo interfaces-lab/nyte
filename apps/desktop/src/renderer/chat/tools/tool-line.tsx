@@ -7,16 +7,22 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { customTool, delegateSubject, placeName, toolNoun, toolVerbs } from "./tool-words.ts";
-import type { CustomTool, ToolMessage, ToolStatus, ToolTense } from "./tool-words.ts";
-import type { ToolClass } from "../work-to-messages.ts";
+import {
+  customTool,
+  delegateSubject,
+  fileUrl,
+  placeName,
+  toolFacts,
+  toolNoun,
+  toolVerbs,
+} from "@nyte-ai/sdk/view";
+import type { CustomTool, ToolClass, ToolMessage, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
 import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolImages, toolImages } from "./tool-images.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
-import { fileUrl, toolFacts } from "./tool-facts.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
 type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" | "delegate" }>;

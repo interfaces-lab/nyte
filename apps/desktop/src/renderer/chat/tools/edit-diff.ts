@@ -1,7 +1,7 @@
 import { parseDiffFromFile } from "@nyte-ai/ui/diffs";
 import type { FileContents, FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { WorkspaceSide } from "@nyte-ai/sdk/server";
-import type { ToolMessage } from "./tool-words.ts";
+import type { ToolMessage } from "@nyte-ai/sdk/view";
 
 interface EditPatch {
   readonly path: string;

@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { formatDuration, replyAge } from "../lib/format.ts";
+import { formatDuration, replyAge } from "@nyte-ai/sdk/view";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { Prose } from "../shared/prose.tsx";

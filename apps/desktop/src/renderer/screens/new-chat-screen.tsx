@@ -13,22 +13,18 @@ import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, Ref } from "react";
 import { Composer } from "../composer/composer.tsx";
-import {
-  attachmentUploader,
-  NO_INTAKE,
-  nextIntake,
-  takeFiles,
-} from "../composer/composer-files.ts";
+import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
+import { attachmentUploader } from "@nyte-ai/sdk/connect";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
 import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
-import { nextDraft } from "../composer/queued-edit.ts";
-import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
+import { nextDraft } from "@nyte-ai/sdk/view";
+import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { useCatalogFeed, useGitFeed } from "../feeds/use-feed.ts";
+import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 
 const styles = create({

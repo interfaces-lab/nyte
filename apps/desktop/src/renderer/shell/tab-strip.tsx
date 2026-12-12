@@ -12,7 +12,8 @@ import { Tabs } from "@nyte-ai/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { TaskMark, taskLabel } from "../shared/task-mark.tsx";
+import { TaskMark } from "../shared/task-mark.tsx";
+import { taskLabel } from "@nyte-ai/sdk/view";
 import type { TabItemView } from "./tab-state.ts";
 import { tabStripStyles as styles } from "./tab-strip.stylex.ts";
 

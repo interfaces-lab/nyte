@@ -27,13 +27,11 @@ import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import type { DesktopCatalog, DesktopModelOption } from "./catalog.ts";
-import { availableModes, MODEL_MODES } from "./modes.ts";
-import type { ModelMode, ModelThinkingLevel } from "./modes.ts";
-import { modelSettings } from "./saved-settings.ts";
+import type { ModelCatalog, ModelOption, ModelMode, ModelThinkingLevel } from "@nyte-ai/sdk/view";
 import {
+  availableModes,
   MODE_LABELS,
-  modelIcon,
+  MODEL_MODES,
   modelTriggerLabel,
   pickerGroups,
   supportedModes,
@@ -41,10 +39,12 @@ import {
   THINKING_LABELS,
   thinkingLevelsFor,
   usageLine,
-} from "./picker-state.ts";
+} from "@nyte-ai/sdk/view";
+import { modelSettings } from "./saved-settings.ts";
+import { modelIcon } from "./picker-state.ts";
 
 export interface ModelPickerChange {
-  readonly option: DesktopModelOption;
+  readonly option: ModelOption;
   readonly thinkingLevel: ModelThinkingLevel;
   readonly modes: readonly ModelMode[];
 }
@@ -153,8 +153,8 @@ export const ComposerPicker = createContext<
 export const ManageProviders = createContext<(() => void) | undefined>(undefined);
 
 interface OrderWhenOpened {
-  readonly catalog: DesktopCatalog;
-  readonly current: DesktopModelOption | undefined;
+  readonly catalog: ModelCatalog;
+  readonly current: ModelOption | undefined;
 }
 
 export function ModelPicker({
@@ -167,14 +167,14 @@ export function ModelPicker({
   onChange,
   onStar,
 }: {
-  catalog: DesktopCatalog | undefined;
-  current: DesktopModelOption | undefined;
+  catalog: ModelCatalog | undefined;
+  current: ModelOption | undefined;
   thinkingLevel: ModelThinkingLevel | undefined;
   modes: readonly ModelMode[];
   disabled?: boolean;
   loading?: boolean;
   onChange: (change: ModelPickerChange) => void;
-  onStar?: (option: DesktopModelOption, starred: boolean) => void;
+  onStar?: (option: ModelOption, starred: boolean) => void;
 }): ReactElement {
   const composer = use(ComposerPicker);
   const onManageProviders = use(ManageProviders);
@@ -192,7 +192,7 @@ export function ModelPicker({
   const live = new Map(catalog?.models.map((option) => [option.key, option]));
   const groups = order === undefined ? [] : pickerGroups(order.catalog, order.current, query);
 
-  const settingsFor = (option: DesktopModelOption): Settings => {
+  const settingsFor = (option: ModelOption): Settings => {
     if (option.key === current?.key) return { thinking: level, modes: active };
     const stored = saved[option.key];
 
@@ -205,7 +205,7 @@ export function ModelPicker({
     };
   };
 
-  const choose = (option: DesktopModelOption, next: Settings) => {
+  const choose = (option: ModelOption, next: Settings) => {
     modelSettings.set({
       ...saved,
       [option.key]: {
@@ -324,7 +324,7 @@ function Empty({
   catalog,
   query,
 }: {
-  readonly catalog: DesktopCatalog | undefined;
+  readonly catalog: ModelCatalog | undefined;
   readonly query: string;
 }): ReactElement {
   const connected = catalog?.providers.some((provider) => provider.configured) === true;
@@ -358,7 +358,7 @@ function ModelRow({
   onStar,
   providers,
 }: {
-  readonly option: DesktopModelOption;
+  readonly option: ModelOption;
   readonly current: boolean;
   readonly settings: Settings;
   readonly editing: boolean;
@@ -366,7 +366,7 @@ function ModelRow({
   readonly onEditing: (open: boolean) => void;
   readonly onPick: () => void;
   readonly onChange: (next: Settings) => void;
-  readonly onStar: ((option: DesktopModelOption, starred: boolean) => void) | undefined;
+  readonly onStar: ((option: ModelOption, starred: boolean) => void) | undefined;
   readonly providers: readonly ModelsProvider[] | undefined;
 }): ReactElement {
   const levels = thinkingLevelsFor(option);
@@ -486,7 +486,7 @@ function ModelCard({
   settings,
   providers,
 }: {
-  readonly option: DesktopModelOption;
+  readonly option: ModelOption;
   readonly settings: Settings;
   readonly providers: readonly ModelsProvider[] | undefined;
 }): ReactElement {

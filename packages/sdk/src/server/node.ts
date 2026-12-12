@@ -70,6 +70,7 @@ export function fileOutbox(path: string): OutboxStore {
         typeof v.chat === "string" &&
         "text" in v &&
         typeof v.text === "string" &&
+        (!("files" in v) || Array.isArray(v.files)) &&
         "kind" in v &&
         (v.kind === "send" || (v.kind === "edit" && "entry" in v && typeof v.entry === "string")),
     );

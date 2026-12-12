@@ -362,6 +362,73 @@ export default defineConfig({
       rules: { "eslint/no-restricted-imports": ["error", { paths: runtimeLoadImports }] },
     },
     {
+      files: ["packages/sdk/src/view/**", "packages/sdk/src/react/**"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: runtimeLoadImports,
+            patterns: [
+              {
+                group: [
+                  "react-dom",
+                  "react-dom/*",
+                  "react-native",
+                  "@stylexjs/*",
+                  "@nyte-ai/ui",
+                  "@nyte-ai/ui/*",
+                ],
+                message:
+                  "The SDK's view and react layers run on the desktop and the phone: no DOM, no React Native, no styles. Keep platform code in the app.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["packages/sdk/src/view/**"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...runtimeLoadImports,
+              {
+                name: "react",
+                message:
+                  "@nyte-ai/sdk/view is plain data to view models. Put a hook in @nyte-ai/sdk/react.",
+              },
+            ],
+            patterns: [
+              {
+                group: [
+                  "react-dom",
+                  "react-dom/*",
+                  "react-native",
+                  "@stylexjs/*",
+                  "@nyte-ai/ui",
+                  "@nyte-ai/ui/*",
+                  "../react/*",
+                ],
+                message:
+                  "@nyte-ai/sdk/view is plain data to view models: no React, DOM, React Native or styles.",
+              },
+            ],
+          },
+        ],
+        "eslint/no-restricted-globals": [
+          "error",
+          reflectGlobal,
+          { name: "require", message: runtimeLoadMessage },
+          ...["window", "document", "localStorage", "navigator", "location"].map((name) => ({
+            name,
+            message: "@nyte-ai/sdk/view runs on the phone too; take what it needs as a parameter.",
+          })),
+        ],
+      },
+    },
+    {
       files: ["packages/lab/src/**/*.{ts,tsx}"],
       excludeFiles: ["packages/lab/src/shell/**"],
       rules: {

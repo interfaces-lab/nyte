@@ -25,18 +25,22 @@ import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import {
-  clearSessionFilters,
-  hasSessionFilters,
   amongOptions,
+  clearSessionFilters,
+  ENVIRONMENTS,
+  GROUPINGS,
+  hasSessionFilters,
+  SHOW_FIELDS,
+  SORTS,
+  STATUSES,
   toggleOption,
-} from "./session-view.ts";
-import { ENVIRONMENTS, GROUPINGS, SHOW_FIELDS, SORTS, STATUSES } from "./sidebar-view.ts";
+} from "@nyte-ai/sdk/view";
 import type {
   SessionEnvironment,
   SessionShowField,
   SessionStatus,
   SessionViewSettings,
-} from "./sidebar-view.ts";
+} from "@nyte-ai/sdk/view";
 
 const styles = create({
   controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },

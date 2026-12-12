@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { basename } from "../lib/format.ts";
+import { basename } from "@nyte-ai/sdk/view";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { DiffView } from "../shared/diff-view.tsx";
 import { filesChangedStyles } from "./files-changed-card.stylex.ts";

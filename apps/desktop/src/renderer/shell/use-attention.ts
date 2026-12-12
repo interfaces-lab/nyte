@@ -3,11 +3,10 @@ import { toast } from "@nyte-ai/ui/toast";
 import type { HeldToast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
-import { chatDisplayTitle } from "../lib/format.ts";
+import { ASKED, chatDisplayTitle, planAttention, readAlertSettings } from "@nyte-ai/sdk/view";
 import { listenerSet } from "../lib/listener-set.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { ASKED, planAttention, readAlertSettings } from "./attention.ts";
-import type { AttentionDelivery, AttentionSeen } from "./attention.ts";
+import type { AttentionDelivery, AttentionSeen } from "@nyte-ai/sdk/view";
 
 const URGENT_KINDS: ReadonlySet<ActivityRecord["kind"]> = new Set([
   "permission",

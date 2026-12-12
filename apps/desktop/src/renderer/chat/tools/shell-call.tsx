@@ -1,7 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
-import { condensedCommand, formatDuration, toolVerbs } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
-import type { ToolClass } from "../work-to-messages.ts";
+import { condensedCommand, formatStepDuration, toolFacts, toolVerbs } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonSize } from "@nyte-ai/ui/button";
@@ -18,7 +17,6 @@ import { terminalText } from "./terminal-text.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { useFullResult } from "./use-full-result.ts";
-import { toolFacts } from "./tool-facts.ts";
 import { useCopyConfirmation } from "../../lib/use-copy-confirmation.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
@@ -284,7 +282,7 @@ export function ShellCallView({
       <CommandCode tokens={tokens} withMenu={withMenu} />
       {output !== "" && <pre {...props(styles.output)}>{output}</pre>}
       {durationMs !== undefined && (
-        <span {...props(styles.facts)}>{formatDuration(durationMs)}</span>
+        <span {...props(styles.facts)}>{formatStepDuration(durationMs)}</span>
       )}
     </>
   );

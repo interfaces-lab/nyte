@@ -11,12 +11,11 @@ import { stepGroupStyles } from "./group.stylex.ts";
 import { ToolCallView } from "../tools/tool-call.tsx";
 import { Prose } from "../../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
-import { thoughtProse } from "./view-kinds.ts";
+import { thoughtProse } from "@nyte-ai/sdk/view";
 import { nextPin, PINNED } from "./live-preview-pin.ts";
 import type { StepGroupPinEvent } from "./live-preview-pin.ts";
 import { useGroupOpen } from "./use-group-open.ts";
-import type { StepGroupFacts } from "./group-headline.ts";
-import type { StepEntry } from "./group-entries.ts";
+import type { StepEntry, StepGroupFacts } from "@nyte-ai/sdk/view";
 import { ChangeStats } from "../../shared/change-stats.tsx";
 
 const FOCUSABLE = "a[href], button, [tabindex]";

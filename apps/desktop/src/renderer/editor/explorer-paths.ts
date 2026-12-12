@@ -1,7 +1,7 @@
 import type { FileTree } from "@nyte-ai/ui/trees";
 import { useLayoutEffect, useRef } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { fuzzyScore } from "../lib/fuzzy-match.ts";
+import { fuzzyScore } from "@nyte-ai/sdk/view";
 import type { WorktreeFile } from "../workbench/change-scopes.ts";
 import { syncTreePaths } from "../workbench/tree-paths.ts";
 

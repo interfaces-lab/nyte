@@ -1,5 +1,4 @@
-import type { ToolMessage } from "./tool-words.ts";
-import type { ToolOutcome, ToolPartState } from "../work-to-messages.ts";
+import type { ToolMessage, ToolOutcome, ToolPartState } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { useTranscriptScope } from "../transcript-context.ts";
 

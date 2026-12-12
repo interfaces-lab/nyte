@@ -8,7 +8,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useGitFeed } from "../feeds/use-feed.ts";
+import { useGitFeed } from "@nyte-ai/sdk/react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { WORKBENCH_KINDS } from "../workbench/model.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";

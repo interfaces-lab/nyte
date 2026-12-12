@@ -9,7 +9,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useMutation } from "../lib/use-mutation.ts";
-import { taskLabel } from "../shared/task-mark.tsx";
+import { taskLabel } from "@nyte-ai/sdk/view";
 import type { TerminalOwner, WorkbenchTabId } from "../workbench/model.ts";
 import { focusTerminal, mountTerminal } from "./terminal-runtime.ts";
 import {

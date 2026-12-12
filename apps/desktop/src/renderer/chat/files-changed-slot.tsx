@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { type } from "@nyte-ai/ui/styles/vars.stylex";
 import { FilesChangedCard } from "./files-changed-card.tsx";
-import type { ChangesRowView } from "./steps/view-kinds.ts";
+import type { ChangesRowView } from "@nyte-ai/sdk/view";
 
 const CHANGES_VISIBLE_FILES = 5;
 

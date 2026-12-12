@@ -1,3 +1,4 @@
+import { fuzzyMatch } from "@nyte-ai/sdk/view";
 import { mentionFile } from "../feeds/use-folder-files.ts";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 
@@ -49,16 +50,6 @@ interface Scored {
   readonly tier: number;
   readonly accepted: number;
   readonly opened: number;
-}
-
-export function fuzzyMatch(query: string, text: string): boolean {
-  let matched = 0;
-
-  for (let index = 0; index < text.length && matched < query.length; index += 1) {
-    if (text[index] === query[matched]) matched += 1;
-  }
-
-  return matched === query.length;
 }
 
 function fileTier(query: string, entry: Entry): number | undefined {

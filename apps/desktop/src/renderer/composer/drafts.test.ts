@@ -2,8 +2,8 @@ import type { StoreItem } from "@nyte-ai/sdk/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ComposerAttachment } from "./composer.tsx";
 import { ComposerDrafts } from "./drafts.ts";
-import { nextDraft } from "./queued-edit.ts";
-import type { ComposerDraftEvent } from "./queued-edit.ts";
+import { nextDraft } from "@nyte-ai/sdk/view";
+import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
 
 function memoryArea() {
   const items = new Map<string, string>();

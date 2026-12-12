@@ -13,7 +13,7 @@ import {
 } from "@nyte-ai/ui/questionnaire";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { questionCardStyles as styles } from "./question-card.stylex.ts";
-import type { QuestionDock } from "./questions-state.ts";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
 
 /**
  * The question a chat is waiting on, with its choices. The owner types their own answer in the

@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsUsageList, ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { useEffect, useState } from "react";
-import { findWorkspace } from "../sidebar/session-view.ts";
+import { findWorkspace } from "@nyte-ai/sdk/view";
 import { daysBetween, shiftDay } from "./usage-view.ts";
 import type { ListPrice, UsageSnapshot, UsageTotals, UsageWindow } from "./usage-view.ts";
 

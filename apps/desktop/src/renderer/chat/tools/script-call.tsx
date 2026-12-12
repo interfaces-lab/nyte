@@ -6,14 +6,12 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useTranscriptScope } from "../transcript-context.ts";
-import type { ToolClass } from "../work-to-messages.ts";
+import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
-import { toolFacts } from "./tool-facts.ts";
+import { readMcpCall, toolFacts } from "@nyte-ai/sdk/view";
 import { ToolImages, toolImages } from "./tool-images.tsx";
-import { readMcpCall } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
 
 const styles = create({
   calls: {

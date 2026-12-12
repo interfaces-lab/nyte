@@ -3,11 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
 import type { TranscriptScope } from "../transcript-context.ts";
-import { stepMessages } from "../work-to-messages.ts";
+import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
 import { editDiff, readEditDiff } from "./edit-diff.ts";
 import { ToolCallView } from "./tool-call.tsx";
-import { showsTool } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
+import type { ToolMessage } from "@nyte-ai/sdk/view";
 
 const BLOBS: Readonly<Record<string, WorkspaceSide>> = {
   before: { text: "one\ntwo\nthree\n" },
