@@ -1,8 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { Events, IdRun, Server, Serving, StoreModel } from "@nyte-ai/sdk/server";
+import type {
+  Events,
+  IdRun,
+  Params,
+  Server,
+  Serving,
+  StoreFailure,
+  StoreModel,
+} from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import type { Link } from "./link.ts";
+import { RunFailure } from "./run-failure.ts";
 import { openTurn } from "./turn.ts";
 import type { Turn } from "./turn.ts";
 
@@ -169,6 +178,7 @@ async function workRun(
   const run = got.run.id;
   const open = openTurn(server, got, claim);
   let error: string | undefined;
+  let failure: StoreFailure | undefined;
 
   try {
     const engine = chosen(manager.engines, got.model);
@@ -178,6 +188,7 @@ async function workRun(
   } catch (thrown) {
     if (thrown instanceof ServerError && thrown.code === "ended") return;
     error = reason(thrown);
+    if (thrown instanceof RunFailure) failure = thrown.failure;
   } finally {
     await open.settled();
   }
@@ -186,9 +197,23 @@ async function workRun(
   if (error !== undefined) log(`the engine failed ${run}: ${error}`);
 
   try {
-    await server.call("runs.finish", { run, error }, { signal: claim });
+    await finish(server, { run, error, failure }, claim);
   } catch (refused) {
     if (!claim.aborted) log(`couldn't finish ${run}: ${reason(refused)}`);
+  }
+}
+
+async function finish(
+  server: Server,
+  ended: Params<"runs.finish">,
+  signal: AbortSignal,
+): Promise<void> {
+  try {
+    await server.call("runs.finish", ended, { signal });
+  } catch (refused) {
+    if (!(refused instanceof ServerError && refused.code === "bad_request")) throw refused;
+    if (ended.failure === undefined) throw refused;
+    await server.call("runs.finish", { run: ended.run, error: ended.error }, { signal });
   }
 }
 

@@ -166,6 +166,20 @@ test("a chat on a provider no engine answers fails", async () => {
   });
 });
 
+test("a fail line with a class fails the run with that class, and one without fails it unclassed", async () => {
+  const classed = await newChat();
+  await send(classed.chat, "fail auth The provider rejected the sign-in.");
+  const plain = await newChat();
+  await send(plain.chat, "fail Something odd happened.");
+
+  expect((await settle(rig.server, classed.chat, classed.events)).run).toMatchObject({
+    status: "failed",
+    error: "The provider rejected the sign-in.",
+    failure: "auth",
+  });
+  expect((await settle(rig.server, plain.chat, plain.events)).run).not.toHaveProperty("failure");
+});
+
 test("an ask line waits for the owner's answer and says it", async () => {
   const { chat, events } = await newChat();
   const watching = new AbortController();

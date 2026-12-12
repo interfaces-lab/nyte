@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { classifyAssistantFailure, retryCanHelp } from "@nyte-ai/ai/utils/failure";
 import { overflowsContext } from "@nyte-ai/ai/utils/overflow";
 import { assistantRetryDelayMs } from "@nyte-ai/ai/utils/retry";
+import { RunFailure } from "./run-failure.ts";
 
 /** Text a response has produced so far, to show before the message is saved. */
 export interface LoopDelta {
@@ -132,13 +133,17 @@ export async function runLoop(
         continue;
       }
 
-      throw new Error(
+      throw new RunFailure(
+        "context_window",
         `The chat doesn't fit in the model's context window, even shortened. Start a new chat to go on.${message.errorMessage === undefined ? "" : ` The provider said: ${message.errorMessage}`}`,
       );
     }
 
     if (message.stopReason === "error" || message.stopReason === "aborted") {
-      throw new Error(message.errorMessage ?? "The model's response ended with an error.");
+      throw new RunFailure(
+        classifyAssistantFailure(message).class,
+        message.errorMessage ?? "The model's response ended with an error.",
+      );
     }
 
     const saysNothing = message.content.every((part) => {

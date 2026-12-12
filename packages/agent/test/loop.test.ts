@@ -125,6 +125,17 @@ test("a response that fails rejects with its error, and nothing of it is saved",
   expect(steps).toEqual(["respond to 1"]);
 });
 
+test("a failed response rejects with its error's class, for runs.finish to record", async () => {
+  const { host } = hostAnswering([
+    { ...assistantMessage([], "error"), errorMessage: "401 invalid x-api-key" },
+  ]);
+
+  await expect(runLoop([hello], host, new AbortController().signal)).rejects.toMatchObject({
+    failure: "auth",
+    message: "401 invalid x-api-key",
+  });
+});
+
 test("an aborted signal rejects with its reason", async () => {
   const stopping = new AbortController();
   const { host } = hostAnswering([assistantMessage([], "aborted")]);
@@ -318,9 +329,10 @@ test("a transcript the model can't fit rejects saying so", async () => {
   };
   const { host } = hostAnswering([tooLong]);
 
-  await expect(runLoop([hello], host, new AbortController().signal)).rejects.toThrow(
-    /doesn't fit in the model's context window/u,
-  );
+  const failed = runLoop([hello], host, new AbortController().signal);
+
+  await expect(failed).rejects.toThrow(/doesn't fit in the model's context window/u);
+  await expect(failed).rejects.toMatchObject({ failure: "context_window" });
 });
 
 test("a transcript the model can't fit is compacted once, and the model is asked again", async () => {

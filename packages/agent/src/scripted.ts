@@ -1,7 +1,9 @@
 import { randomUUIDv7 } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ProviderRow } from "@nyte-ai/ai";
+import type { FailureClass } from "@nyte-ai/ai/utils/failure";
 import type { Engine } from "./manager.ts";
+import { RunFailure } from "./run-failure.ts";
 import { asked, joinText } from "./turn.ts";
 import type { Turn } from "./turn.ts";
 import type { ChatsEntry, ChatsLiveKind, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
@@ -46,7 +48,8 @@ interface Script {
  *                          replace OLD with NEW in the file at PATH with the server's edit tool,
  *                          or make the file when OLD is empty; \n in OLD and NEW is a line break
  *     sleep SECONDS        wait
- *     fail TEXT            fail the run with TEXT
+ *     fail TEXT            fail the run with TEXT; when its first word is a failure class, such as
+ *                          auth or context_window, the run fails with that class and the rest
  *     ask TEXT | A | B     ask the owner TEXT with the options A and B, or for free text when no
  *                          option is given, and say the answer
  *     delegate A; B        hand the lines A and B to another agent and say its report
@@ -124,10 +127,31 @@ async function act(script: Script, line: string): Promise<void> {
     case "sleep":
       return pause(script, rest);
     case "fail":
-      throw new Error(rest);
+      return fail(rest);
     default:
       return improvise(script, line);
   }
+}
+
+const FAILURES: readonly FailureClass[] = [
+  "rate_limit",
+  "auth",
+  "quota",
+  "context_window",
+  "overloaded",
+  "network",
+  "aborted",
+  "provider",
+  "runner",
+];
+
+function fail(text: string): never {
+  const [first = "", ...rest] = text.split(" ");
+  const failure = FAILURES.find((known) => known === first);
+
+  if (failure === undefined) throw new Error(text);
+
+  throw new RunFailure(failure, rest.join(" "));
 }
 
 const VERBS = new Set([
