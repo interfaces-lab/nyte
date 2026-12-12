@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sign } from "@electron/osx-sign";
 import { Arch } from "electron-builder";
 import type { AfterPackContext, Configuration, MacConfiguration } from "electron-builder";
 import { findPackagedBuild, PACKAGED_BUILDS } from "./src/shared/desktop-builds.ts";
-import { bundledHostAgentJob, hostAgentPlist } from "./src/shared/host-agent-job.ts";
 import packageMetadata from "./package.json" with { type: "json" };
 
 const build = findPackagedBuild(
@@ -16,10 +15,13 @@ const version = process.env["NYTE_RELEASE_VERSION"] ?? packageMetadata.version;
 
 const nightly = version.includes("-nightly.");
 
+const ENGINE = ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"];
+
 const CLI = [
-  { from: "../tui/dist/nyte", to: "nyte" },
-  { from: "../../server/nyte", to: "nyte-server" },
-  { from: "../tui/dist/nyte.version", to: "nyte.version" },
+  { from: "../../server/nyte", to: "nyte" },
+  { from: "../tui/dist/nyte-tui", to: "nyte-tui" },
+  { from: "../tui/dist/nyte-tui.version", to: "nyte.version" },
+  ...ENGINE.map((name) => ({ from: `../../packages/agent/dist/${name}`, to: name })),
 ];
 
 const CLI_ENTITLEMENTS = join(import.meta.dirname, "..", "tui", "entitlements.plist");
@@ -82,7 +84,15 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
   const version = context.packager.appInfo.version;
   const stated = (await readFile(join(resources, "nyte.version"), "utf8")).trim();
 
-  for (const name of ["nyte", "nyte-server"]) {
+  for (const name of ENGINE) {
+    if ((await stat(join(resources, name)).catch(() => undefined))?.isFile() !== true) {
+      throw new Error(
+        `The server's engine is missing ${join(resources, name)}: build packages/agent first.`,
+      );
+    }
+  }
+
+  for (const name of ["nyte", "nyte-tui"]) {
     const cli = join(resources, name);
     const images = nativeImages(await readFile(cli));
     const wrong = images.filter((image) => image.arch !== arch);
@@ -95,11 +105,9 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
       );
     }
 
-    if (name === "nyte-server") {
-      execFileSync(cli, ["version"], { encoding: "utf8" });
-      continue;
-    }
-    const reported = execFileSync(cli, ["--version"], { encoding: "utf8" }).trim();
+    const reported = execFileSync(cli, [name === "nyte" ? "version" : "--version"], {
+      encoding: "utf8",
+    }).trim();
 
     if (stated !== version || reported !== version) {
       throw new Error(
@@ -109,102 +117,7 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
   }
 }
 
-async function bundleHostAgent(context: AfterPackContext): Promise<void> {
-  if (context.electronPlatformName !== "darwin") return;
-
-  const job = bundledHostAgentJob({
-    appId: build.appId,
-    executable: context.packager.appInfo.productFilename,
-  });
-
-  const agents = join(
-    context.appOutDir,
-    `${context.packager.appInfo.productFilename}.app`,
-    "Contents",
-    "Library",
-    "LaunchAgents",
-  );
-
-  await mkdir(agents, { recursive: true });
-  await writeFile(join(agents, `${job.label}.plist`), hostAgentPlist(job));
-}
-
-const SOURCE_TYPES = [
-  { name: "Plain Text", extensions: ["txt", "text", "log", "csv", "tsv", "diff", "patch"] },
-  { name: "Markdown", extensions: ["md", "markdown", "mdx"] },
-  {
-    name: "Configuration",
-    extensions: ["json", "jsonc", "json5", "yaml", "yml", "toml", "ini", "cfg", "conf", "env"],
-  },
-  { name: "Markup", extensions: ["html", "htm", "xml", "svg", "css", "scss", "sass", "less"] },
-  {
-    name: "JavaScript",
-    extensions: ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "astro"],
-  },
-  { name: "Shell Script", extensions: ["sh", "bash", "zsh", "fish", "ps1"] },
-  {
-    name: "Source Code",
-    extensions: [
-      "py",
-      "pyi",
-      "rb",
-      "go",
-      "rs",
-      "java",
-      "kt",
-      "kts",
-      "scala",
-      "swift",
-      "c",
-      "h",
-      "cc",
-      "cpp",
-      "cxx",
-      "hpp",
-      "m",
-      "mm",
-      "cs",
-      "php",
-      "lua",
-      "dart",
-      "ex",
-      "exs",
-      "erl",
-      "hs",
-      "ml",
-      "mli",
-      "clj",
-      "cljs",
-      "r",
-      "jl",
-      "zig",
-      "nix",
-      "sql",
-      "graphql",
-      "gql",
-      "proto",
-      "tf",
-      "hcl",
-      "cmake",
-      "mk",
-      "gradle",
-    ],
-  },
-] as const;
-
 const DOCUMENT_TYPES = [
-  ...SOURCE_TYPES.map((type) => ({
-    CFBundleTypeName: type.name,
-    CFBundleTypeRole: "Editor",
-    CFBundleTypeOSTypes: ["****"],
-    CFBundleTypeExtensions: type.extensions,
-  })),
-  {
-    CFBundleTypeName: "Document",
-    CFBundleTypeRole: "Editor",
-    LSHandlerRank: "Alternate",
-    LSItemContentTypes: ["public.data"],
-  },
   { CFBundleTypeName: "Folder", CFBundleTypeRole: "Editor", LSItemContentTypes: ["public.folder"] },
 ];
 
@@ -234,11 +147,11 @@ const mac = {
       optionsForFile: (file) => {
         const defaults = options.optionsForFile?.(file) ?? {};
 
-        if (file === join(options.app, "Contents", "Resources", "nyte")) {
+        if (file === join(options.app, "Contents", "Resources", "nyte-tui")) {
           return { ...defaults, entitlements: CLI_ENTITLEMENTS };
         }
 
-        return file === join(options.app, "Contents", "Resources", "nyte-server")
+        return file === join(options.app, "Contents", "Resources", "nyte")
           ? { ...defaults, entitlements: [] }
           : defaults;
       },
@@ -262,14 +175,7 @@ export default {
           channel: nightly ? "nightly" : "latest",
         },
   directories: { output: "dist", buildResources: "build" },
-  files: ["out/**/*", "package.json", "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*"],
-  asarUnpack: ["node_modules/@lydell/**/*", "node_modules/@anthropic-ai/claude-agent-sdk*/**/*"],
-  extraResources: [
-    { from: "resources/adblock.generated.bin", to: "adblock.bin" },
-    { from: "../app/dist", to: "app" },
-    { from: "../../packages/canvas/dist/shell", to: "canvas" },
-    { from: "../../packages/canvas/dist/board", to: "board" },
-  ],
+  files: ["out/**/*", "!out/renderer-dev{,/**/*}", "package.json", "!node_modules{,/**/*}"],
   mac: build === PACKAGED_BUILDS.production ? mac : { ...mac, notarize: false },
   dmg: {
     contents: [
@@ -279,10 +185,7 @@ export default {
       { x: 410, y: 540, type: "position", path: ".VolumeIcon.icns" },
     ],
   },
-  afterPack: async (context) => {
-    await verifyBundledCli(context);
-    await bundleHostAgent(context);
-  },
+  afterPack: verifyBundledCli,
   linux: {
     target: ["AppImage"],
     category: "Development",

@@ -4,24 +4,22 @@ The app updates through `electron-updater`: Squirrel.Mac on macOS and AppImage o
 
 ## How updates reach you
 
-Packaged apps check 30 seconds after startup, then every six hours on the stable channel and every hour on nightly. A found release downloads in the background. Meanwhile the account menu at the bottom of the sidebar reads **Downloading Update…**. **Check for Updates…** is in the Nyte menu, the menu bar menu and the account menu. It answers in a native dialog with one of three results:
+Packaged apps check 30 seconds after startup, then every six hours on the stable channel and every hour on nightly. A found release downloads in the background. Meanwhile **Check for Updates…** in the Nyte menu reads **Downloading Update…**, then **Restart to Update…**. **Check for Updates…** is in the Nyte menu, the menu bar icon's menu and the sidebar's account menu. It answers in a native dialog with one of three results:
 
 - Nyte is up to date.
 - The check or the download failed.
 - The new version is ready, with **Restart to Update** and **Later**. If tasks or terminal commands are running, the dialog says they keep running through the restart.
 
-Updating restarts the host once nothing runs on it. Nyte's host is a background job that outlives the app, so after an update the new app finds it still on the old build and asks it to retire. A host the app's launch agent started keeps serving until no run is live or retrying and no task or terminal command is running. Then it exits, and launchd starts it again on the app's new build. A host that a `nyte` command started ignores the app's request, and a newer `nyte` asks it to retire instead. A host started by hand with `nyte host` never retires. Until the host restarts, **Settings > Server** shows it as **Newer host available** with **Restart Host…**, next to the host's version, its uptime and **Stop Host…**.
+Updating doesn't stop the server. The server is a background process that outlives the app: Nyte starts it with the `nyte` it ships when it isn't running, and it keeps running after Nyte quits. When Nyte opens, or a run ends, and finds the server on another build, it restarts the server on its own build once no chat is working and no terminal command is running. Until then the menu bar icon's menu says **Nyte Server updates once nothing runs on it**.
 
-On nightly, an update that installs on quit restarts the host the next time you open Nyte.
+On nightly, an update that installs on quit reaches the server the next time you open Nyte.
 
 Squirrel.Mac installs only an update signed with the same Developer ID as the running app. Production macOS builds therefore need Developer ID signing and notarization through electron-builder's Apple credentials.
 
 ## Update channel
 
-**Settings > Developer > Update channel** picks stable or nightly for this installation. Nyte saves the choice in `updates.json` in the app's user data folder. Without a saved choice, a nightly build follows nightly and every other build follows stable.
+Nyte follows the channel saved in `updates.json` in the app's user data folder, where the old app's **Update channel** setting kept it. Without a saved choice, a nightly build follows nightly and every other build follows stable.
 
-- Changing the channel checks right away.
-- Switching a nightly build to stable allows a downgrade, so the newest stable release installs even when it's older.
 - On nightly, an update that is ready also installs when you quit.
 - The channel doesn't change the `nyte` terminal client. Switch that with `nyte update stable` or `nyte update nightly`.
 

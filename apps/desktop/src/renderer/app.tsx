@@ -10,7 +10,7 @@ import { Loader } from "@nyte-ai/ui/loader";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import {
   useActivityFeed,
@@ -21,6 +21,7 @@ import {
   useWorkspacesFeed,
 } from "./feeds/use-feed.ts";
 import type { ComposerFocus } from "./composer/composer.tsx";
+import { composerDrafts, draftHasContent, useListedDrafts } from "./composer/drafts.ts";
 import { CustomizeSurface } from "./customize/customize.tsx";
 import { toDesktopCatalog } from "./models/catalog.ts";
 import { ManageProviders } from "./models/picker.tsx";
@@ -43,12 +44,8 @@ import { useWorkbenchViewState } from "./workbench/store.ts";
 import { WorkbenchTabStrip } from "./workbench/workbench-tab-strip.tsx";
 import { WorkbenchToggle } from "./workbench/workbench-toggle.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
-import {
-  activeWindowTab,
-  buildTabItems,
-  initialWindowTabs,
-  reduceTabs,
-} from "./shell/tab-state.ts";
+import { readStoredTabs, windowTabsStore } from "./shell/stored-tabs.ts";
+import { activeWindowTab, buildTabItems, initialWindowTabs } from "./shell/tab-state.ts";
 import type { OpenTabIntent, TabAction, WindowTabsState } from "./shell/tab-state.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
@@ -139,6 +136,20 @@ export interface AppProps {
   readonly initialTabPreview?: boolean;
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
+  /** Restore the window's tabs from the last launch and keep them for the next. */
+  readonly savedTabs?: boolean;
+}
+
+function startingTabs(initialChatId: IdChat | undefined, preview: boolean): WindowTabsState {
+  const base = initialWindowTabs("tab-initial", initialChatId);
+  if (!preview || initialChatId === undefined) return base;
+  return { ...base, tabs: base.tabs.map((tab) => ({ ...tab, preview: true })) };
+}
+
+function keepTabDrafts(state: WindowTabsState): void {
+  composerDrafts.keepTabs(
+    new Set([...state.tabs, ...state.closed.map((closed) => closed.tab)].map((tab) => tab.id)),
+  );
 }
 
 export function App({
@@ -147,15 +158,20 @@ export function App({
   initialTabPreview = false,
   initialSidebarOpen = true,
   initialSearchOpen = false,
+  savedTabs = false,
 }: AppProps): ReactElement {
-  const [tabs, setTabs] = useState<WindowTabsState>(() => {
-    const base = initialWindowTabs("tab-initial", initialChatId);
-    if (!initialTabPreview || initialChatId === undefined) return base;
-    return {
-      ...base,
-      tabs: base.tabs.map((tab) => ({ ...tab, preview: true })),
-    };
+  const [tabsStore] = useState(() => {
+    const initial =
+      (savedTabs ? readStoredTabs() : undefined) ?? startingTabs(initialChatId, initialTabPreview);
+    if (savedTabs) keepTabDrafts(initial);
+    return windowTabsStore(initial, nextTabId, {
+      area: savedTabs ? window.localStorage : undefined,
+      drafted: (tabId) => draftHasContent(composerDrafts.get(`tab:${tabId}`)),
+      onChange: keepTabDrafts,
+    });
   });
+  const tabs = useSyncExternalStore(tabsStore.subscribe, tabsStore.getSnapshot);
+  const listedDrafts = useListedDrafts();
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
   const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
@@ -215,7 +231,7 @@ export function App({
     if (TAB_SHOWING_ACTIONS.has(action.kind)) {
       setSettings((current) => ({ ...current, open: false }));
     }
-    setTabs((current) => reduceTabs(current, action, nextTabId));
+    tabsStore.dispatch(action);
   };
 
   const openSettings = (section?: OpenSection): void => {
@@ -266,7 +282,9 @@ export function App({
     const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
     if (picked === null || picked.length === 0) return;
     setDraftFolder(picked);
-    fire(connection.call("workspaces.add", { id: `ws_${crypto.randomUUID()}`, path: picked }));
+    fire(
+      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: picked }),
+    );
   };
 
   const runMenuCommand = (command: ShellMenuCommand): void => {
@@ -282,9 +300,10 @@ export function App({
         dispatchTabs({ kind: "new-tab" });
         break;
       case "close-tab":
-        setTabs((current) =>
-          reduceTabs(current, { kind: "close-tab", tabId: activeWindowTab(current).id }, nextTabId),
-        );
+        tabsStore.dispatch((current) => ({
+          kind: "close-tab",
+          tabId: activeWindowTab(current).id,
+        }));
         break;
       case "reopen-tab":
         dispatchTabs({ kind: "reopen-tab" });
@@ -313,11 +332,26 @@ export function App({
     }
   };
 
-  useWindowCommands({ onMenuCommand: runMenuCommand, onTabAction: dispatchTabs }, mac);
+  const openFolder = (folder: string): void => {
+    startNewChat();
+    setDraftFolder(folder);
+    fire(
+      connection.call("workspaces.add", { id: `workspace_${crypto.randomUUID()}`, path: folder }),
+    );
+  };
 
-  const drafts: readonly SidebarDraft[] = tabs.tabs.flatMap((tab) =>
-    tab.place.kind === "blank" ? [{ id: tab.id, updatedAt: tab.place.startedAt }] : [],
+  useWindowCommands(
+    { onMenuCommand: runMenuCommand, onTabAction: dispatchTabs, onOpenFolder: openFolder },
+    mac,
   );
+
+  const drafts: readonly SidebarDraft[] = tabs.tabs.flatMap((tab) => {
+    if (tab.place.kind !== "blank") return [];
+    const listed = listedDrafts.get(tab.id);
+    return [
+      { id: tab.id, title: listed?.title, updatedAt: listed?.updatedAt ?? tab.place.startedAt },
+    ];
+  });
 
   const tabItems = buildTabItems(
     tabs,
@@ -430,7 +464,10 @@ export function App({
               }
               onSelectChat={(chatId, intent) => openChat(chatId, intent)}
               onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
-              onDeleteDraft={(draftId) => dispatchTabs({ kind: "close-tab", tabId: draftId })}
+              onDeleteDraft={(draftId) => {
+                composerDrafts.forget(`tab:${draftId}`);
+                dispatchTabs({ kind: "close-tab", tabId: draftId });
+              }}
               onPinChat={(chatId, pinned) =>
                 fire(connection.call("chats.update", { chat: chatId, pinned }))
               }
@@ -444,6 +481,7 @@ export function App({
               onDeleteChat={(chatId) =>
                 fire(
                   connection.call("chats.delete", { chat: chatId }).then(() => {
+                    composerDrafts.forget(`chat:${chatId}`);
                     dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
                   }),
                 )
@@ -483,6 +521,8 @@ export function App({
             />
           ) : selectedChatId === undefined ? (
             <NewChatScreen
+              key={activeTab.id}
+              draftId={activeTab.id}
               connection={connection}
               folder={draftFolder}
               workspaces={workspaces}

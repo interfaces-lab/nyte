@@ -1,14 +1,14 @@
-import type { UpdateChannel, UpdateState } from "@nyte-ai/app/contract/bridge.ts";
 import electronUpdater from "electron-updater";
 import { app, dialog } from "electron";
 import type { MenuItem } from "electron";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { serial } from "@nyte-ai/schema/serial";
+import { serial } from "../../shared/serial.ts";
+import { updateLabel } from "../../shared/update-label.ts";
+import type { ServerActivity, UpdateChannel, UpdateState } from "../../shared/update-state.ts";
+import { followChannel, localFeedUrl } from "./update-channel.ts";
 import { createUpdateController } from "./update-controller.ts";
 import type { UpdateLogDetails } from "./update-controller.ts";
-import { updateLabel } from "@nyte-ai/app/contract/update-label.ts";
-import type { HostActivity } from "@nyte-ai/schema";
 import { UpdateSettingsStore } from "./update-settings.ts";
 
 const UPDATE_INTERVAL_MS = 6 * 60 * 60_000;
@@ -24,7 +24,7 @@ export async function registerUpdates({
   publishChannel,
 }: {
   readonly item: MenuItem;
-  readonly activity: () => Promise<HostActivity>;
+  readonly activity: () => Promise<ServerActivity>;
   readonly confirmQuit: () => boolean;
   readonly beforeRelaunch: () => Promise<void>;
   readonly publish: (state: UpdateState) => void;
@@ -87,11 +87,7 @@ export async function registerUpdates({
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
 
-  const applyChannel = (): void => {
-    autoUpdater.channel = channel === "nightly" ? "nightly" : "latest";
-    autoUpdater.allowPrerelease = channel === "nightly";
-    autoUpdater.allowDowngrade = false;
-  };
+  const applyChannel = (): void => followChannel(autoUpdater, channel);
 
   applyChannel();
 
@@ -174,12 +170,4 @@ export async function registerUpdates({
         return channel;
       }),
   };
-}
-
-function localFeedUrl(port: string | undefined): string | undefined {
-  if (port === undefined || !/^[1-9]\d{0,4}$/u.test(port) || Number(port) > 65_535) {
-    return undefined;
-  }
-
-  return `http://127.0.0.1:${port}`;
 }

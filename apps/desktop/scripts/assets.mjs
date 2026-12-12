@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const root = await realpath(fileURLToPath(new URL("../../../", import.meta.url)));
 
-const outputs = ["packages/canvas/dist", "apps/app/dist"];
+const outputs = ["apps/desktop/out/renderer"];
 
 async function sourceIdentity() {
   const status = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
@@ -19,7 +19,7 @@ async function sourceIdentity() {
     throw new Error("Desktop assets require a clean checkout. Use a separate worktree.");
   }
 
-  for (const dir of ["packages/canvas", "apps/app"]) {
+  for (const dir of ["apps/desktop"]) {
     const entries = await readdir(join(root, dir));
 
     if (
@@ -82,7 +82,7 @@ async function inventory(directory) {
     });
   }
 
-  for (const path of ["packages", "packages/canvas", "apps", "apps/app"]) {
+  for (const path of ["apps", "apps/desktop", "apps/desktop/out"]) {
     if (!(await lstat(join(directory, path))).isDirectory()) {
       throw new Error(`Desktop asset directory is not a regular directory: ${path}`);
     }
@@ -90,7 +90,7 @@ async function inventory(directory) {
 
   for (const output of outputs) await visit(output);
 
-  for (const entry of ["packages/canvas/dist/shell/index.html", "apps/app/dist/index.html"]) {
+  for (const entry of ["apps/desktop/out/renderer/index.html"]) {
     if (!files.some((file) => file.path === entry)) {
       throw new Error(`Missing desktop asset: ${entry}`);
     }
@@ -104,10 +104,10 @@ async function buildDesktopAssets(directory) {
   const identity = await sourceIdentity();
   await mkdir(destination);
 
-  for (const name of ["canvas", "app"]) {
+  for (const name of ["desktop"]) {
     const result = spawnSync(
       process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-      ["--dir", `packages/${name}`, "build"],
+      ["--dir", `apps/${name}`, "exec", "vite", "build"],
       {
         cwd: root,
         env: { ...process.env, NODE_ENV: "production" },

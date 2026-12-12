@@ -197,6 +197,18 @@ const bridge: ShellBridge = {
     };
   },
 
+  onOpenFolder(listener: (folder: string) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      if (typeof payload === "string" && payload.length > 0) listener(payload);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onOpenFolder, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onOpenFolder, wrapped);
+    };
+  },
+
   async getAppInfo() {
     const parsed = parseShellAppInfo(await invokeUnknown(SHELL_CHANNELS.getAppInfo));
 

@@ -1,14 +1,13 @@
-import type { UpdateState } from "@nyte-ai/app/contract/bridge.ts";
+import type { ServerActivity, UpdateState } from "../../shared/update-state.ts";
 import type { MessageBoxOptions } from "electron";
 import { describe, expect, test } from "vitest";
 import { createUpdateController } from "./update-controller.ts";
-import type { HostActivity } from "@nyte-ai/schema";
 
 function setup({
   available = true,
   cleanup = async () => undefined,
 }: { available?: boolean; cleanup?: () => Promise<void> } = {}) {
-  let activity: HostActivity = { runs: 0, jobs: 0 };
+  let activity: ServerActivity = { runs: 0, jobs: 0 };
   let download = async (): Promise<string[]> => ["verified.zip"];
   let response = 0;
   const states: UpdateState[] = [];
@@ -65,7 +64,7 @@ function setup({
     events,
     logs,
     checks: () => checks,
-    setActivity: (next: HostActivity) => {
+    setActivity: (next: ServerActivity) => {
       activity = next;
     },
     setDownload: (next: () => Promise<string[]>) => {

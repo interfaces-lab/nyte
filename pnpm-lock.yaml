@@ -403,6 +403,9 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
+      '@electron/osx-sign':
+        specifier: ^2.7.2
+        version: 2.7.2(supports-color@8.1.1)
       '@playwright/test':
         specifier: ^1.65.2
         version: 1.65.2
@@ -421,9 +424,18 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.1
         version: 6.3.1(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.158.0)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+      builder-util-runtime:
+        specifier: ^9.7.0
+        version: 9.7.0(supports-color@8.1.1)
       electron:
         specifier: ^45.6.1
         version: 45.6.1(supports-color@8.1.1)
+      electron-builder:
+        specifier: ^26.18.0
+        version: 26.18.0(dmg-builder@26.18.0)(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
+      electron-updater:
+        specifier: ^6.8.11
+        version: 6.8.11(supports-color@8.1.1)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -529,7 +541,7 @@ importers:
         version: 45.6.1(supports-color@8.1.1)
       electron-builder:
         specifier: ^26.18.0
-        version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
+        version: 26.18.0(dmg-builder@26.18.0)(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
       electron-vite:
         specifier: ^6.0.0
         version: 6.0.0(supports-color@8.1.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
@@ -15423,7 +15435,7 @@ snapshots:
       - dmg-builder
       - supports-color
 
-  electron-builder@26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1):
+  electron-builder@26.18.0(dmg-builder@26.18.0)(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1):
     dependencies:
       app-builder-lib: 26.18.0(patch_hash=58647f4cf6f79dbc6654112d48911f1a0099059ab0eee3012a3f934acf204859)(dmg-builder@26.18.0)(electron-builder-squirrel-windows@26.18.0)(supports-color@8.1.1)
       builder-util: 26.16.0(supports-color@8.1.1)
@@ -15436,6 +15448,7 @@ snapshots:
       simple-update-notifier: 2.0.0
       yargs: 17.7.3
     transitivePeerDependencies:
+      - dmg-builder
       - electron-builder-squirrel-windows
       - supports-color
 

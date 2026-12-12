@@ -95,6 +95,8 @@ export interface ShellBridge {
   /** A clicked notification hands this window the chat it named. */
   onNotificationClick(listener: (chatId: string) => void): () => void;
   onMenuCommand(listener: (command: ShellMenuCommand) => void): () => void;
+  /** A folder opened in Nyte from Finder or the Dock: this window starts a new chat in it. */
+  onOpenFolder(listener: (folder: string) => void): () => void;
   getAppInfo(): Promise<ShellAppInfo>;
   checkForUpdates(): Promise<ShellUpdateStatus>;
   getLaunchAgentStatus(): Promise<ShellLaunchAgentStatus>;
@@ -129,6 +131,7 @@ export const SHELL_CHANNELS = {
   notify: "nyte-shell:notify",
   onNotificationClick: "nyte-shell:notification-click",
   onMenuCommand: "nyte-shell:menu-command",
+  onOpenFolder: "nyte-shell:open-folder",
   getAppInfo: "nyte-shell:get-app-info",
   checkForUpdates: "nyte-shell:check-for-updates",
   getLaunchAgentStatus: "nyte-shell:get-launch-agent-status",

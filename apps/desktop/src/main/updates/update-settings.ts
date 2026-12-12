@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
-import type { UpdateChannel } from "@nyte-ai/app/contract/bridge.ts";
+import type { UpdateChannel } from "../../shared/update-state.ts";
 import { writeAtomically } from "../write-atomically.ts";
 
 const updateSettings = Compile(

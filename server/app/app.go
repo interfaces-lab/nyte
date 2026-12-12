@@ -163,6 +163,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}
 	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
 	doing := activity.New(conversations.Steer)
+	doing.Wake, conversations.Asking = records.Wake, doing.Asking
 	records.OnDelete(doing.Withdraw)
 
 	return &App{
@@ -338,6 +339,7 @@ func registry(opts Options, serverID string, drawn *canvas.Service, doing *activ
 }
 
 var builtIn = []settings.Declaration{
+	{ID: "agents.keep_awake", Title: "Keep the Mac awake while agents work", Description: "While a run is working, the Nyte app keeps the Mac from going to sleep on its own. Closing the lid or choosing Sleep still sleeps it, and the runs then pause or go on as the setting below says.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "agents.pause_on_sleep", Title: "Pause agents while the Mac sleeps", Description: "Runs that are working when the Mac goes to sleep are paused, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
 	{ID: "notifications.enabled", Title: "Show notifications", Description: "Clients notify the owner when a chat needs them, fails or is done, as the settings below choose.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
@@ -345,4 +347,5 @@ var builtIn = []settings.Declaration{
 	{ID: "notifications.failed", Title: "Failed", Description: "Notify when a run fails.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.done", Title: "Done", Description: "Notify when a run finishes.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
+	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Description: "The Nyte app's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 }

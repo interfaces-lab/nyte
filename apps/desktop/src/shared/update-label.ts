@@ -1,4 +1,4 @@
-import type { UpdateState } from "./bridge.ts";
+import type { UpdateState } from "./update-state.ts";
 
 export function updateLabel(state: UpdateState): string {
   switch (state.kind) {

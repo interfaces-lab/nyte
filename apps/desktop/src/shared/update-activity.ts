@@ -1,6 +1,6 @@
-import type { HostActivity } from "@nyte-ai/schema";
+import type { ServerActivity } from "./update-state.ts";
 
-export function runningWork(activity: HostActivity): string | undefined {
+export function runningWork(activity: ServerActivity): string | undefined {
   const count = (total: number, noun: string): string[] =>
     total === 0 ? [] : [`${total} ${noun}${total === 1 ? "" : "s"}`];
 

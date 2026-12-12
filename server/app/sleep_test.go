@@ -411,3 +411,40 @@ func TestClosingServerWhilePausedStopsPauseWatchersCleanly(t *testing.T) {
 		t.Errorf("after restarting from a paused close the chat's runs are %+v, want the open-call run failed", after.Runs)
 	}
 }
+
+func TestKeepingTheMacAwakeLeavesASleepThatHappensAnywayToPause(t *testing.T) {
+	t.Parallel()
+
+	r := nytetest.New(t)
+	claims := holding(r.Engine())
+	chat := newChat(r)
+
+	type declared struct {
+		ID      string `json:"id"`
+		Section string `json:"section"`
+		Default any    `json:"default"`
+	}
+	listed := map[string]declared{}
+	for _, s := range r.Owner().Watch("settings.watch", params{}).Next().Decode[[]declared]("settings") {
+		listed[s.ID] = s
+	}
+	for id, want := range map[string]declared{
+		"agents.keep_awake":  {ID: "agents.keep_awake", Section: "Agents", Default: false},
+		"notifications.dock": {ID: "notifications.dock", Section: "Notifications", Default: true},
+	} {
+		if got := listed[id]; got != want {
+			t.Errorf("settings.watch lists %s as %+v, want %+v", id, got, want)
+		}
+	}
+
+	r.Owner().Call("settings.set", params{"id": "agents.keep_awake", "value": true}).AssertOK()
+	sendTo(t, r, chat)
+	held := claims.take()
+
+	if err := r.Server().Pause(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	held.claim.End()
+	r.Engine().Call("runs.progress", params{"run": held.Run.ID, "item": "reply", "kind": "text", "text": "late"}).AssertCode(api.CodeEnded)
+}

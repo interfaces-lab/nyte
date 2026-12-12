@@ -142,6 +142,7 @@ function createBrowserFallback(): ShellBridge {
       return () => notificationClickListeners.delete(listener);
     },
     onMenuCommand: () => () => undefined,
+    onOpenFolder: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
     getLaunchAgentStatus: () => Promise.resolve({ installed: false, path: "" }),
   };

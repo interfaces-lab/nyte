@@ -7,6 +7,8 @@ export interface AppMenuOptions {
   readonly dispatch: (command: ShellMenuCommand) => void;
   readonly newWindow: () => void;
   readonly checkForUpdates: () => void;
+  /** Links the `nyte` command the app ships; packaged macOS and Linux apps only. */
+  readonly installCli?: () => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
 }
 
@@ -57,7 +59,13 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
     },
   ];
 
+  const installCli: MenuItemConstructorOptions | undefined =
+    options.installCli === undefined
+      ? undefined
+      : { id: "install-cli", label: "Install Command-Line Tool…", click: options.installCli };
+
   const updateIcon = macOS ? options.createMenuSymbol?.("arrow.down.circle") : undefined;
+  const cliIcon = macOS ? options.createMenuSymbol?.("terminal") : undefined;
   const quitIcon = macOS ? options.createMenuSymbol?.("xmark.square") : undefined;
 
   return [
@@ -68,6 +76,9 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
             submenu: [
               about,
               { ...update, ...(updateIcon === undefined ? {} : { icon: updateIcon }) },
+              ...(installCli === undefined
+                ? []
+                : [{ ...installCli, ...(cliIcon === undefined ? {} : { icon: cliIcon }) }]),
               { type: "separator" },
               { role: "services" },
               { type: "separator" },
@@ -95,6 +106,7 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
             ...tabActions,
             { type: "separator" },
             update,
+            ...(installCli === undefined ? [] : [installCli]),
             { type: "separator" },
             { role: "quit" },
           ],

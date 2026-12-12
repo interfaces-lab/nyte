@@ -24,7 +24,7 @@ if (container !== null) {
   createRoot(container).render(
     <StrictMode>
       <MotionConfig reducedMotion="user">
-        <App connection={connection} />
+        <App connection={connection} savedTabs />
       </MotionConfig>
     </StrictMode>,
   );

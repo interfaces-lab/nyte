@@ -9,6 +9,8 @@ import type { TabAction } from "./tab-state.ts";
 export interface WindowCommands {
   readonly onMenuCommand: (command: ShellMenuCommand) => void;
   readonly onTabAction: (action: TabAction) => void;
+  /** A folder opened in Nyte from Finder or the Dock. */
+  readonly onOpenFolder: (folder: string) => void;
 }
 
 const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
@@ -26,9 +28,11 @@ const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
 export function useWindowCommands(commands: WindowCommands, mac: boolean): void {
   const runMenuCommand = useEffectEvent(commands.onMenuCommand);
   const runTabAction = useEffectEvent(commands.onTabAction);
+  const openFolder = useEffectEvent(commands.onOpenFolder);
 
   useMountEffect(() => {
     const offMenu = getShellBridge().onMenuCommand((command) => runMenuCommand(command));
+    const offOpenFolder = getShellBridge().onOpenFolder((folder) => openFolder(folder));
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.isComposing) return;
@@ -48,6 +52,7 @@ export function useWindowCommands(commands: WindowCommands, mac: boolean): void 
     window.addEventListener("keydown", onKeyDown);
     return () => {
       offMenu();
+      offOpenFolder();
       window.removeEventListener("keydown", onKeyDown);
     };
   });

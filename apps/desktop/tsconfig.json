@@ -7,5 +7,14 @@
     "moduleResolution": "Bundler",
     "types": ["node"]
   },
-  "include": ["src/main", "src/preload", "src/shared", "scripts", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src/main",
+    "src/preload",
+    "src/shared",
+    "scripts",
+    "test",
+    "electron-builder.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

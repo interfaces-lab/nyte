@@ -1,22 +1,10 @@
 import { join } from "node:path";
 import process from "node:process";
-import { dev } from "@nyte-ai/sdk/client";
-import { app, clipboard, Menu, nativeImage, nativeTheme, shell, Tray } from "electron";
+import { app, clipboard, Menu, nativeImage, nativeTheme, Tray } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
-  }
-}
-import { LOGIN_ITEMS_SETTINGS } from "./host-agent.ts";
-import type { HostAgent } from "./host-agent.ts";
-import type { Live, LinkState } from "@nyte-ai/sdk/client";
 import { readHostStatus } from "./host-status.ts";
-import type { HostIssue, HostReading, HostStatus } from "./host-status.ts";
+import type { HostIssue, HostProbe, HostReading, HostStatus } from "./host-status.ts";
+import type { ServerLink } from "./server-link.ts";
 
 const HEADER_ICON_POINTS = 32;
 
@@ -40,15 +28,17 @@ const SUBLABELS =
   (MAC_VERSION[0] ?? 0) > 14 || ((MAC_VERSION[0] ?? 0) === 14 && (MAC_VERSION[1] ?? 0) >= 4);
 
 const ISSUE_LABELS = {
-  approval: "Approve Nyte Host in System Settings > Login Items",
-  unreachable: "Nyte can't connect to the host",
-  "update-host": "Restart Nyte Host to update it",
-  "update-app": "Update Nyte to use this host",
+  engine: "The server's engine isn't running",
+  unreachable: "Nyte couldn't start the server",
+  "update-host": "Nyte Server updates once nothing runs on it",
 } as const satisfies Readonly<Record<HostIssue, string>>;
 
 interface HostTrayOptions {
-  readonly agent: HostAgent;
-  readonly link: Live<LinkState>;
+  readonly link: ServerLink;
+  /** What the app knows of the server beyond the connection: starting, another build, failed. */
+  process(): Pick<HostProbe, "starting" | "stale" | "failed">;
+  /** Starts the server the app ships, offered while none runs. */
+  start?(): void;
   checkForUpdates(): void;
   openApp(): void;
   openSettings(): void;
@@ -72,12 +62,14 @@ export function createHostTray(options: HostTrayOptions): HostTray {
   let probing: Promise<void> | undefined;
 
   const refresh = (): Promise<void> => {
+    if (tray.isDestroyed()) return Promise.resolve();
+
     probing ??= probe(options).then(
       (next) => {
         probing = undefined;
         reading = next.reading;
-        tray.setToolTip(`Nyte Host: ${STATUS_LABELS[reading.status]}`);
-        dev("host-status", reading.status, { pid: next.pid, issues: reading.issues });
+        if (tray.isDestroyed()) return;
+        tray.setToolTip(`Nyte Server: ${STATUS_LABELS[reading.status]}`);
       },
       () => {
         probing = undefined;
@@ -114,22 +106,23 @@ export function createHostTray(options: HostTrayOptions): HostTray {
   return { refresh: () => void refresh() };
 }
 
-async function probe(
-  options: HostTrayOptions,
-): Promise<{ readonly reading: HostReading; readonly pid: number | null }> {
-  const [pid, registration] = await Promise.all([
-    options.agent.pid(),
-    options.agent.registration(),
-  ]);
+async function probe(options: HostTrayOptions): Promise<{ readonly reading: HostReading }> {
+  const server = options.link.server();
+  const engine =
+    server === undefined
+      ? undefined
+      : await server.call("models.list", {}).then(
+          (view) => view.connected,
+          () => undefined,
+        );
 
   const reading = readHostStatus({
-    pid,
-    alive: pid !== null && processAlive(pid),
-    registration,
-    link: options.link.snapshot(),
+    ...options.process(),
+    connected: options.link.snapshot().connected,
+    engine,
   });
 
-  return { reading, pid };
+  return { reading };
 }
 
 function items(
@@ -141,24 +134,23 @@ function items(
 
   const versions = [
     `Nyte ${app.getVersion()}`,
-    ...(state.kind === "open" ? [`Nyte Host ${state.version}`] : []),
+    ...(state.version === undefined ? [] : [`Nyte Server ${state.version}`]),
   ];
 
   return [
     {
-      label: SUBLABELS ? "Nyte Host" : `Nyte Host: ${STATUS_LABELS[reading.status]}`,
+      label: SUBLABELS ? "Nyte Server" : `Nyte Server: ${STATUS_LABELS[reading.status]}`,
       sublabel: SUBLABELS ? STATUS_LABELS[reading.status] : undefined,
       icon: headerIcon,
       click: () => options.openApp(),
     },
-    ...reading.issues.map((issue): MenuItemConstructorOptions =>
-      issue === "approval"
-        ? {
-            label: ISSUE_LABELS.approval,
-            click: () => void shell.openExternal(LOGIN_ITEMS_SETTINGS),
-          }
-        : { label: ISSUE_LABELS[issue], enabled: false },
-    ),
+    ...reading.issues.map((issue): MenuItemConstructorOptions => ({
+      label: ISSUE_LABELS[issue],
+      enabled: false,
+    })),
+    ...(reading.status === "stopped" && options.start !== undefined
+      ? [{ label: "Start Nyte Server", click: () => options.start?.() }]
+      : []),
     { type: "separator" },
     ...versions.map((label): MenuItemConstructorOptions => ({
       label,

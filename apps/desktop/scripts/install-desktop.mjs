@@ -13,7 +13,7 @@ import {
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -32,19 +32,20 @@ const updateLog = join(support, "updates.log");
 
 const stateFile = join(support, "local-install.json");
 
-const hostJob = `gui/${process.getuid?.() ?? 0}/ai.nyte.desktop.go.host`;
+const bundledNyte = join(application, "Contents", "Resources", "nyte");
+
+const ENGINE = ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"];
 
 const dist = join(desktop, "dist");
 
 const DESKTOP_TASKS = new Set([
   "@nyte-ai/desktop#build",
-  "@nyte-ai/app#build",
-  "@nyte-ai/canvas#build",
+  "@nyte-ai/agent#build",
   "@nyte-ai/tui#build",
   "server#build",
 ]);
 
-const HOST_TASKS = new Set(["server#build"]);
+const HOST_TASKS = new Set(["server#build", "@nyte-ai/agent#build"]);
 
 const KNOWN_FLAGS = new Set([
   "--desktop",
@@ -79,7 +80,7 @@ process.on("SIGINT", () => {
   activeChild?.kill("SIGINT");
   process.stderr.write(
     mutated
-      ? "\nStopped waiting. Nyte or its host may still be updating.\n"
+      ? "\nStopped waiting. Nyte or its server may still be updating.\n"
       : "\nCanceled. Nothing changed.\n",
   );
   process.exit(130);
@@ -148,12 +149,15 @@ async function main(options) {
   }
 
   const targetSummary =
-    wantDesktop && wantHost ? "desktop and host" : wantDesktop ? "desktop" : "host";
+    wantDesktop && wantHost ? "desktop and server" : wantDesktop ? "desktop" : "server";
 
   printContext([
     ["Target", targetSummary],
     ["Installed", installed],
-    ["Method", wantDesktop ? (useUpdater ? "nightly updater" : "direct install") : "host restart"],
+    [
+      "Method",
+      wantDesktop ? (useUpdater ? "nightly updater" : "direct install") : "server restart",
+    ],
     ["Turbo cache", `${turboPlan.hits} of ${turboPlan.total} tasks cached`],
   ]);
 
@@ -164,8 +168,8 @@ async function main(options) {
       hostHash: turboPlan.hostHash,
       desktopHash: turboPlan.desktopHash,
     });
-    printResult(`Updated Nyte host`, [
-      ["Service", hostJob],
+    printResult(`Updated Nyte server`, [
+      ["Server", bundledNyte],
       ["Elapsed", formatDuration(performance.now() - started)],
     ]);
 
@@ -194,6 +198,7 @@ async function main(options) {
       "turbo",
       "build",
       "--filter=server",
+      "--filter=@nyte-ai/agent",
       "--filter=@nyte-ai/desktop",
       "--filter=@nyte-ai/tui",
     ],
@@ -239,24 +244,31 @@ async function main(options) {
 
   printResult(`Installed Nyte ${version}`, [
     ["App", application],
-    ["Host", hostJob],
+    ["Server", bundledNyte],
     ["Elapsed", formatDuration(performance.now() - started)],
   ]);
 }
 
 async function updateGoHostOnly() {
   const goSpinner = startProgress("Building Go server…");
-  await runAsync("pnpm", ["exec", "turbo", "build", "--filter=server"], { cwd: root }, goSpinner);
+  await runAsync(
+    "pnpm",
+    ["exec", "turbo", "build", "--filter=server", "--filter=@nyte-ai/agent"],
+    { cwd: root },
+    goSpinner,
+  );
   goSpinner.stop();
 
-  const bundledServer = join(application, "Contents", "Resources", "nyte-server");
-
   if (existsSync(join(serverDir, "nyte")) && existsSync(application)) {
-    copyFileSync(join(serverDir, "nyte"), bundledServer);
+    copyFileSync(join(serverDir, "nyte"), bundledNyte);
+
+    for (const name of ENGINE) {
+      copyFileSync(join(root, "packages", "agent", "dist", name), join(dirname(bundledNyte), name));
+    }
   }
 
   mutated = true;
-  const restartSpinner = startProgress("Restarting Nyte host…");
+  const restartSpinner = startProgress("Restarting the Nyte server…");
   restartHost();
   restartSpinner.stop();
 }
@@ -324,6 +336,7 @@ function inspectTurbo() {
       "run",
       "build",
       "--filter=server",
+      "--filter=@nyte-ai/agent",
       "--filter=@nyte-ai/desktop",
       "--filter=@nyte-ai/tui",
       "--dry=json",
@@ -466,10 +479,11 @@ async function installedVersion(version) {
 }
 
 function restartHost() {
-  spawnSync("launchctl", ["kickstart", "-k", hostJob], {
-    cwd: desktop,
-    stdio: "ignore",
-  });
+  spawnSync(
+    bundledNyte,
+    ["server", "restart", "--node", join(application, "Contents", "MacOS", "Nyte")],
+    { cwd: desktop, stdio: "ignore" },
+  );
 }
 
 async function until(label, timeout, done) {
@@ -615,20 +629,20 @@ function printHelp() {
   const lines = [
     `${heading("Usage:")} pnpm install:desktop [options]`,
     "",
-    "Build and install Nyte desktop or host using Turbo cache",
+    "Build and install Nyte desktop or its server using Turbo cache",
     "",
     heading("Options:"),
     `  ${bold("--desktop")}       Build and install only the desktop app`,
     `  ${bold("--direct")}        Replace /Applications/Nyte.app directly instead of using the updater`,
     `  ${bold("--force")}         Rebuild and reinstall even when Turbo hashes match`,
-    `  ${bold("--host")}          Build and restart only the host`,
+    `  ${bold("--host")}          Build and restart only the server`,
     `  ${bold("--warn-budgets")}  Warn instead of failing when startup bundle budgets are exceeded`,
     `  ${bold("-h, --help")}      Show this help page`,
     "",
     heading("Examples:"),
     "  Update whatever changed since the last install:",
     "    pnpm install:desktop",
-    "  Restart only the host:",
+    "  Restart only the server:",
     "    pnpm install:desktop --host",
     "  Replace the app bundle directly:",
     "    pnpm install:desktop --direct",

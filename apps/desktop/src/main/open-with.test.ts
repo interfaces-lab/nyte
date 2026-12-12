@@ -1,55 +1,63 @@
-import { expect, test } from "vitest";
-import { routeOpenedPath } from "./open-with.ts";
-import type { OpenRoute } from "./open-with.ts";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { createOpenWith, openedFolder } from "./open-with.ts";
 
-const windows = [
-  { window: 1, root: "/work/app" },
-  { window: 2, root: "/work/app/packages/ui" },
-  { window: 3, root: "/notes" },
-];
+const folders: string[] = [];
 
-test.each<{
-  readonly name: string;
-  readonly path: string;
-  readonly folder: boolean;
-  readonly route: OpenRoute;
-}>([
-  {
-    name: "a folder gets a new window, even inside a window's root",
-    path: "/work/app/src",
-    folder: true,
-    route: { kind: "new-window" },
-  },
-  {
-    name: "a file goes to the window whose root holds it",
-    path: "/notes/today.md",
-    folder: false,
-    route: { kind: "window", window: 3 },
-  },
-  {
-    name: "the deepest root wins",
-    path: "/work/app/packages/ui/src/button.tsx",
-    folder: false,
-    route: { kind: "window", window: 2 },
-  },
-  {
-    name: "a file beside a nested root stays with the outer root",
-    path: "/work/app/packages/core/index.ts",
-    folder: false,
-    route: { kind: "window", window: 1 },
-  },
-  {
-    name: "a root's name as a prefix doesn't hold a sibling folder's file",
-    path: "/work/application/readme.md",
-    folder: false,
-    route: { kind: "new-window" },
-  },
-  {
-    name: "a file outside every root gets a new window",
-    path: "/tmp/scratch.txt",
-    folder: false,
-    route: { kind: "new-window" },
-  },
-])("$name", ({ path, folder, route }) => {
-  expect(routeOpenedPath({ path, folder }, windows)).toEqual(route);
+afterEach(async () => {
+  await Promise.all(
+    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
+  );
+});
+
+async function temporary(prefix: string): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), prefix));
+  folders.push(folder);
+
+  return folder;
+}
+
+test.each([
+  { name: "a folder opens itself", path: "/work/app/src", folder: true, opened: "/work/app/src" },
+  { name: "a file opens its folder", path: "/notes/today.md", folder: false, opened: "/notes" },
+])("$name", ({ path, folder, opened }) => {
+  expect(openedFolder({ path, folder })).toBe(opened);
+});
+
+test("a folder handed over before any window is ready waits for one, and opens one", async () => {
+  const root = await temporary("nyte-open-with-");
+  const folder = join(root, "project");
+  await mkdir(folder);
+  await writeFile(join(folder, "readme.md"), "hi");
+
+  let ready = false;
+  const sent: string[] = [];
+  const opened = Promise.withResolvers<void>();
+  const refused = Promise.withResolvers<string>();
+  const both = Promise.withResolvers<void>();
+  const openWith = createOpenWith({
+    send: (path) => {
+      if (!ready) return false;
+      sent.push(path);
+      if (sent.length === 2) both.resolve();
+
+      return true;
+    },
+    open: () => opened.resolve(),
+    failed: (path) => refused.resolve(path),
+  });
+
+  openWith.add(folder);
+  await opened.promise;
+  openWith.add(join(root, "missing"));
+  expect(await refused.promise).toBe(join(root, "missing"));
+  expect(sent).toEqual([]);
+
+  ready = true;
+  openWith.ready();
+  openWith.add(join(folder, "readme.md"));
+  await both.promise;
+  expect(sent).toEqual([folder, folder]);
 });

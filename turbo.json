@@ -44,21 +44,25 @@
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
-      "outputs": ["dist/nyte", "dist/nyte.exe", "dist/nyte.version"]
+      "outputs": [
+        "dist/nyte",
+        "dist/nyte.exe",
+        "dist/nyte.version",
+        "dist/nyte-tui",
+        "dist/nyte-tui.exe",
+        "dist/nyte-tui.version"
+      ]
     },
-    "@nyte-ai/desktop-legacy#build": {
+    "@nyte-ai/desktop#build": {
       "dependsOn": ["^build"],
-      "env": ["NYTE_RELEASE_VERSION"],
-      "passThroughEnv": ["NYTE_WARN_BUDGETS"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
-      "outputs": ["out/**"]
+      "outputs": ["out/main/**", "out/preload/**", "out/renderer/**"]
     },
     "package": {
       "dependsOn": ["build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false
     },
-    "@nyte-ai/desktop-legacy#package": {
+    "@nyte-ai/desktop#package": {
       "dependsOn": ["build", "server#build", "@nyte-ai/tui#build", "@nyte-ai/agent#build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false
@@ -84,6 +88,9 @@
     },
     "@nyte-ai/ios#typecheck": {
       "dependsOn": ["transit", "@nyte-ai/canvas#build"]
+    },
+    "@nyte-ai/desktop#typecheck": {
+      "dependsOn": ["transit", "@nyte-ai/ui#build", "@nyte-ai/canvas#build"]
     },
     "//#format:ts": {},
     "//#lint:ts": {}
