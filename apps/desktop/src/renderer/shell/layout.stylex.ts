@@ -22,26 +22,11 @@ export const shellLayoutStyles = create({
     minWidth: 0,
     minHeight: 0,
     flexShrink: 0,
-    overflow: "clip",
   },
   sidebarSeatWidth: (width: number) => ({ width }),
   sidebarSeatHidden: {
     width: 0,
     pointerEvents: "none",
-  },
-  sidebarRail: {
-    position: "absolute",
-    insetBlock: 0,
-    insetInlineEnd: 0,
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    containerType: "inline-size",
-    containerName: "nyte-sidebar",
-  },
-  sidebarRailHidden: {
-    visibility: "hidden",
-    translate: sidebar.slideOffset,
   },
   resizeHandle: {
     position: "absolute",

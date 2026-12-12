@@ -27,8 +27,7 @@ export const tabStripStyles = create({
   slot: {
     display: "flex",
     flex: "none",
-    minWidth: tab.minWidth,
-    maxWidth: tab.maxWidth,
+    width: tab.width,
     WebkitAppRegion: "initial",
   },
   tab: {
@@ -94,6 +93,7 @@ export const tabStripStyles = create({
     flexShrink: 0,
   },
   label: { flex: 1, minWidth: 0 },
+  rename: { flex: 1, minWidth: 0 },
   labelUnread: { fontWeight: type.weightMedium, color: role.contentPrimary },
   labelPreview: { fontStyle: "italic" },
   close: { display: "inline-flex", flexShrink: 0, opacity: "var(--_close-opacity)" },

@@ -29,7 +29,7 @@ export const layout = defineVars({
   "--nyte-shell-region-padding-block-start": "6px",
   "--nyte-shell-card-radius": "var(--nyte-btn-radius-lg)",
   "--nyte-tab-min-width": "72px",
-  "--nyte-tab-max-width": "280px",
+  "--nyte-tab-width": "200px",
   "--nyte-sidebar-width": "256px",
   "--nyte-sidebar-handle-width": "8px",
   "--nyte-sidebar-row-height": "var(--nyte-row-height-md)",

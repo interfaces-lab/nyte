@@ -15,10 +15,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import {
   useActivityFeed,
+  useArchivedChats,
   useChatsFeed,
   useConnectionState,
   useModelsFeed,
   useSettingsFeed,
+  useWatchLimit,
   useWorkspacesFeed,
 } from "@nyte-ai/sdk/react";
 import type { ComposerFocus } from "./composer/composer.tsx";
@@ -52,7 +54,6 @@ import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { SidebarDraft } from "./sidebar/sidebar.tsx";
 import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
-import { useArchivedChats, useWatchLimit } from "@nyte-ai/sdk/react";
 
 const styles = create({
   banner: {
@@ -413,8 +414,19 @@ export function App({
           onClose: (tabId) => dispatchTabs({ kind: "close-tab", tabId }),
           onKeep: (tabId) => dispatchTabs({ kind: "keep-tab", tabId }),
           onNewTab: () => dispatchTabs({ kind: "new-tab" }),
-          onCloseOthers: (tabId) => dispatchTabs({ kind: "close-others", tabId }),
-          onCloseToRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
+          onPinChat: (chatId, pinned) =>
+            fire(connection.call("chats.update", { chat: chatId, pinned })),
+          onRenameChat: (chatId, title) =>
+            fire(connection.call("chats.update", { chat: chatId, title })),
+          onForkChat: (chatId) => {
+            const id: IdChat = `chat_${crypto.randomUUID()}`;
+
+            fire(
+              connection
+                .call("chats.fork", { chat: chatId, id })
+                .then(() => openChat(id, "permanent")),
+            );
+          },
         }}
         sidebar={
           <SidebarLayers
@@ -489,14 +501,17 @@ export function App({
                   }),
                 )
               }
-              onDeleteChat={(chatId) =>
-                fire(
-                  connection.call("chats.delete", { chat: chatId }).then(() => {
-                    composerDrafts.forget(`chat:${chatId}`);
-                    dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+              onDeleteChat={(chatId) => {
+                composerDrafts.forget(`chat:${chatId}`);
+                dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+                void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
+                  toast.add({
+                    type: "error",
+                    title: "Couldn't delete the chat.",
+                    description: cause instanceof Error ? cause.message : String(cause),
                   }),
-                )
-              }
+                );
+              }}
               onRenameChat={(chatId, title) =>
                 fire(connection.call("chats.update", { chat: chatId, title }))
               }
@@ -550,6 +565,10 @@ export function App({
                 setDraftModel(model);
                 setDraftThinking(thinking);
                 fire(connection.call("models.set_default", { model, thinking }));
+              }}
+              onDraftModel={(model, thinking) => {
+                setDraftModel(model);
+                setDraftThinking(thinking);
               }}
               onCreatedChat={(chatId) => openChat(chatId, "here")}
             />

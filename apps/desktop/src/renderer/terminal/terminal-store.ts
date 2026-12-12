@@ -47,6 +47,7 @@ interface TerminalTabFields {
   readonly id: WorkbenchTabId;
   readonly terminal: IdTerminal;
   readonly title: string;
+  readonly name: string | undefined;
   readonly cwd: string;
   readonly program: readonly ProgramRecord[];
   readonly size: TerminalSize | undefined;
@@ -186,6 +187,22 @@ export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
 
 export function getTerminal(id: WorkbenchTabId): TerminalTab | undefined {
   return snapshot.tabs.get(id);
+}
+
+/** What the tab is called: the server's title for the terminal, else the program's. */
+export function terminalLabel(tab: TerminalTab): string {
+  return tab.name ?? tab.title;
+}
+
+async function readName(
+  id: WorkbenchTabId,
+  host: TerminalHost,
+  terminal: IdTerminal,
+): Promise<void> {
+  const listed = await host.connection.call("terminals.list", {});
+  const name = listed.terminals.find((entry) => entry.id === terminal)?.title;
+
+  update(id, (tab) => (tab.terminal !== terminal || tab.name === name ? tab : { ...tab, name }));
 }
 
 function joinPrinted(feed: Feed): string {
@@ -473,7 +490,8 @@ function live(id: WorkbenchTabId): void {
 
 function postNotices(id: WorkbenchTabId, notices: readonly OscNotice[]): void {
   if (notices.length === 0) return;
-  const title = getTerminal(id)?.title ?? "Terminal";
+  const tab = getTerminal(id);
+  const title = tab === undefined ? "Terminal" : terminalLabel(tab);
 
   for (const notice of notices) {
     void getShellBridge()
@@ -511,6 +529,7 @@ function newShellTab(
     id,
     terminal,
     title: "Terminal",
+    name: getTerminal(id)?.name,
     cwd: folder,
     program: [],
     size: getTerminal(id)?.size,
@@ -553,6 +572,7 @@ function startShell(
     });
 
     if (getTerminal(id) === undefined) return;
+    void readName(id, host, terminal).catch(() => undefined);
     const feed = newFeed(host, terminal, true);
     feed.fitted = fitted;
     feeds.set(id, feed);
@@ -658,6 +678,7 @@ export const terminalActions = {
       id,
       terminal,
       title,
+      name: undefined,
       cwd: "",
       program: [],
       size: undefined,
@@ -669,6 +690,7 @@ export const terminalActions = {
 
     publish(new Map(snapshot.tabs).set(id, tab));
     followJob(tab, host);
+    void readName(id, host, terminal).catch(() => undefined);
   },
   acknowledge(id: WorkbenchTabId): void {
     const feed = feeds.get(id);
@@ -734,6 +756,24 @@ export const terminalActions = {
 
     if (tab?.kind !== "shell" || clean === "" || tab.title === clean) return;
     update(id, (current) => (current.kind === "job" ? current : { ...current, title: clean }));
+  },
+  /** Names the terminal on the server; an empty title gives the tab back the program's. */
+  async rename(id: WorkbenchTabId, title: string): Promise<void> {
+    const tab = getTerminal(id);
+    const feed = feeds.get(id);
+
+    if (tab === undefined || feed === undefined) return;
+
+    try {
+      await feed.host.connection.call("terminals.rename", { id: tab.terminal, title });
+      await readName(id, feed.host, tab.terminal);
+    } catch (cause: unknown) {
+      toast.add({
+        type: "error",
+        title: "Couldn't rename terminal",
+        description: errorMessage(cause),
+      });
+    }
   },
   fail(id: WorkbenchTabId, message: string): void {
     const tab = getTerminal(id);

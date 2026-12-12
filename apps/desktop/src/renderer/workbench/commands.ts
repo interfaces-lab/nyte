@@ -1,5 +1,4 @@
 import { fileActions } from "../editor/file-store.ts";
-import { showSideChatTab } from "../side-chat/side-chat-focus.ts";
 import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { absolutePath, workspaceFile } from "./paths.ts";
@@ -38,12 +37,6 @@ export function launch(view: WorkbenchViewKey, kind: LaunchKind): void {
       tab: { id: crypto.randomUUID(), kind: "browser", url: "about:blank", surface: null },
       activate: true,
     });
-
-    return;
-  }
-
-  if (kind === "side") {
-    showSideChatTab(view);
 
     return;
   }

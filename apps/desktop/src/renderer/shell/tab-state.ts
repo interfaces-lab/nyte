@@ -35,8 +35,6 @@ export type TabAction =
   | { readonly kind: "new-tab" }
   | { readonly kind: "keep-tab"; readonly tabId: string }
   | { readonly kind: "close-tab"; readonly tabId: string }
-  | { readonly kind: "close-others"; readonly tabId: string }
-  | { readonly kind: "close-right"; readonly tabId: string }
   | { readonly kind: "reopen-tab" }
   | { readonly kind: "activate-tab"; readonly tabId: string }
   | { readonly kind: "activate-index"; readonly index: number }
@@ -50,6 +48,45 @@ export interface TabItemView {
   readonly icon: IconName;
   readonly preview: boolean;
   readonly mark?: { readonly state: TaskState; readonly unread: boolean };
+  /** The chat's own state, when the tab shows a chat the list has. */
+  readonly chat?: { readonly pinned: boolean; readonly folder: string | undefined };
+}
+
+/** What a tab's context menu offers, each only when it can do something for this tab. */
+export interface TabMenu {
+  readonly keepOpen: boolean;
+  readonly chat?: {
+    readonly id: IdChat;
+    readonly pinned: boolean;
+    /** A chat whose run is going can't be forked: the copy would end inside that run. */
+    readonly forkable: boolean;
+    readonly folder: string | undefined;
+  };
+  /** Closing a tab only works while another is left to show. */
+  readonly closable: boolean;
+}
+
+const RUNNING: ReadonlySet<TaskState> = new Set(["working", "retrying", "waiting"]);
+
+export function tabMenu(tab: TabItemView, count: number): TabMenu {
+  return {
+    keepOpen: tab.preview,
+    ...(tab.chatId === undefined || tab.chat === undefined
+      ? {}
+      : {
+          chat: {
+            id: tab.chatId,
+            pinned: tab.chat.pinned,
+            forkable: tab.mark === undefined || !RUNNING.has(tab.mark.state),
+            folder: tab.chat.folder,
+          },
+        }),
+    closable: count > 1,
+  };
+}
+
+export function tabMenuEmpty(menu: TabMenu): boolean {
+  return !menu.keepOpen && menu.chat === undefined && !menu.closable;
 }
 
 function blankPlace(): TabPlace {
@@ -261,23 +298,6 @@ export function reduceTabs(
     }
     case "close-tab":
       return closeTabs(state, new Set([action.tabId]), createId, drafted);
-    case "close-others":
-      return closeTabs(
-        state,
-        new Set(state.tabs.filter((tab) => tab.id !== action.tabId).map((tab) => tab.id)),
-        createId,
-        drafted,
-      );
-    case "close-right": {
-      const index = state.tabs.findIndex((tab) => tab.id === action.tabId);
-      if (index === -1) return state;
-      return closeTabs(
-        state,
-        new Set(state.tabs.slice(index + 1).map((tab) => tab.id)),
-        createId,
-        drafted,
-      );
-    }
     case "reopen-tab": {
       const last = state.closed[0];
       if (last === undefined) return state;
@@ -374,7 +394,10 @@ export function buildTabItems(
       preview: tab.preview,
       ...(row === undefined
         ? {}
-        : { mark: { state: taskStateForChat(row, blockedChatIds), unread: row.unread === true } }),
+        : {
+            mark: { state: taskStateForChat(row, blockedChatIds), unread: row.unread === true },
+            chat: { pinned: row.pinned === true, folder: row.folder },
+          }),
     };
   });
 }

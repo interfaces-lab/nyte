@@ -6,6 +6,7 @@ import {
   getTerminal,
   resetTerminalStore,
   terminalActions,
+  terminalLabel,
 } from "./terminal-store.ts";
 import type { TerminalOutput } from "./terminal-store.ts";
 import type { TerminalHost } from "./terminal-host.ts";
@@ -438,6 +439,34 @@ describe("shell terminals", () => {
 
     terminalActions.title(id, "vim\u0007 notes.md");
     expect(getTerminal(id)?.title).toBe("vim notes.md");
+  });
+
+  test("a rename is the server's: the tab takes the title terminals.list reports, after a reload too", async () => {
+    let title: string | undefined = "dev server";
+    const { id, terminal } = ids();
+    const fake = fakeHost({
+      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy: false, title }] }),
+      "terminals.rename": (params) => {
+        const asked =
+          typeof params === "object" && params !== null && "title" in params
+            ? params.title
+            : undefined;
+        title = asked === "" || typeof asked !== "string" ? undefined : asked;
+
+        return { cursor: "c" };
+      },
+    });
+    await terminalActions.open({ id, host: fake.host, terminal, folder: "/repo" });
+
+    await vi.waitFor(() => expect(getTerminal(id)?.name).toBe("dev server"));
+    terminalActions.title(id, "vim");
+    expect(terminalLabel(getTerminal(id)!)).toBe("dev server");
+
+    await terminalActions.rename(id, "");
+    expect(fake.called("terminals.rename")).toEqual([
+      { method: "terminals.rename", params: { id: terminal, title: "" } },
+    ]);
+    expect(terminalLabel(getTerminal(id)!)).toBe("vim");
   });
 });
 

@@ -71,7 +71,7 @@ export type WorkbenchStripTab =
       readonly target: WorkbenchTabId;
     };
 
-export type LaunchKind = "editor" | "changes" | "terminal" | "browser" | "side";
+export type LaunchKind = "editor" | "changes" | "terminal" | "browser";
 
 export const WORKBENCH_KINDS = {
   editor: { label: "Editor", icon: "file" },
@@ -87,7 +87,6 @@ export const LAUNCH_KINDS: readonly LaunchKind[] = [
   "changes",
   ...(browserBridge() === undefined ? [] : (["browser"] as const)),
   "terminal",
-  "side",
 ];
 
 export function browserSurface(tab: KindTab<"browser">): string {

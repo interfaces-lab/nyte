@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -13,6 +13,7 @@ import {
 import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Button } from "@nyte-ai/ui/button";
+import { Input } from "@nyte-ai/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, glyph, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
@@ -23,8 +24,7 @@ import { fileActions } from "../editor/file-store.ts";
 import { useSideChatMark } from "../side-chat/side-chats.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { TerminalCloseDialog } from "../terminal/terminal-close-dialog.tsx";
-import { clearTerminal, copyTerminal } from "../terminal/terminal-runtime.ts";
-import { useTerminalRuntime } from "../terminal/terminal-store.ts";
+import { terminalActions, terminalLabel, useTerminalRuntime } from "../terminal/terminal-store.ts";
 import type { ProgramRecord } from "../terminal/terminal-program-status.ts";
 import { closeTab } from "./close-tab.ts";
 import { tabStripStyles as stripStyles } from "../shell/tab-strip.stylex.ts";
@@ -91,7 +91,7 @@ const styles = create({
     alignItems: "center",
     flexGrow: 1,
     minWidth: tabSize.minWidth,
-    maxWidth: 200,
+    maxWidth: tabSize.width,
     height: control.heightSm,
     minHeight: target.min,
     borderRadius: radius.control,
@@ -139,6 +139,7 @@ const styles = create({
     },
   },
   label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
+  rename: { width: tabSize.width, minWidth: tabSize.minWidth, flexShrink: 1 },
   tabIcon: { display: "inline-flex" },
   running: {
     display: "inline-flex",
@@ -273,6 +274,19 @@ export function WorkbenchTabStrip({
     if (closed) focusSelectedTab();
   };
 
+  const [renaming, setRenaming] = useState<{ readonly id: string; readonly draft: string }>();
+  const editing = useRef<string>(undefined);
+
+  const startRename = (id: string, draft: string): void => {
+    editing.current = id;
+    setRenaming({ id, draft });
+  };
+
+  const endRename = (): void => {
+    editing.current = undefined;
+    setRenaming(undefined);
+  };
+
   return (
     <div ref={stripRef} data-nyte-workbench="" {...props(styles.root)}>
       <Tabs.Root value={activeValue} xstyle={styles.tabs} onValueChange={activateTab}>
@@ -280,7 +294,39 @@ export function WorkbenchTabStrip({
           {tabs.map((tab) => {
             const selected = activeValue === tab.id;
             const terminal = tab.kind === "terminal" ? terminals.get(tab.id) : undefined;
-            const label = terminal?.title ?? workbenchTabLabel(tab);
+            const label = terminal === undefined ? workbenchTabLabel(tab) : terminalLabel(terminal);
+            const fresh = tab.kind === "terminal" || tab.kind === "browser" ? tab.kind : undefined;
+
+            if (renaming?.id === tab.id && terminal !== undefined) {
+              const commit = (): void => {
+                if (editing.current !== tab.id) return;
+                const title = renaming.draft.trim();
+
+                endRename();
+                if (title === label || (title === "" && terminal.name === undefined)) return;
+                void terminalActions.rename(tab.id, title);
+              };
+
+              return (
+                <div key={tab.id} {...props(styles.slot, selected && styles.kept)}>
+                  <Input
+                    aria-label={`Rename ${label}`}
+                    autoFocus
+                    focusRing={false}
+                    size="sm"
+                    xstyle={styles.rename}
+                    value={renaming.draft}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onValueChange={(draft) => setRenaming({ id: tab.id, draft })}
+                    onBlur={commit}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") commit();
+                      if (event.key === "Escape") endRename();
+                    }}
+                  />
+                </div>
+              );
+            }
 
             const program = PROGRAM_URGENCY.map((state) =>
               terminal?.program.findLast((record) => record.state === state),
@@ -369,28 +415,28 @@ export function WorkbenchTabStrip({
 
             return (
               <div key={tab.id} {...props(styles.slot, selected && styles.kept)}>
-                {tab.kind !== "terminal" ? (
-                  trigger
-                ) : (
-                  <ContextMenu>
-                    <ContextMenuTrigger render={trigger} />
-                    <ContextMenuContent aria-label={`${label} actions`}>
-                      <ContextMenuItem icon="console" onClick={() => launch(viewKey, "terminal")}>
-                        New Terminal
+                <ContextMenu>
+                  <ContextMenuTrigger render={trigger} />
+                  <ContextMenuContent aria-label={`${label} actions`}>
+                    {fresh !== undefined && (
+                      <ContextMenuItem
+                        icon={WORKBENCH_KINDS[fresh].icon}
+                        onClick={() => launch(viewKey, fresh)}
+                      >
+                        {`New ${WORKBENCH_KINDS[fresh].label}`}
                       </ContextMenuItem>
-                      <ContextMenuItem icon="copy" onClick={() => copyTerminal(tab.id)}>
-                        Copy Selection
+                    )}
+                    {terminal !== undefined && (
+                      <ContextMenuItem icon="pencil" onClick={() => startRename(tab.id, label)}>
+                        Rename Tab…
                       </ContextMenuItem>
-                      <ContextMenuItem icon="refresh" onClick={() => clearTerminal(tab.id)}>
-                        Clear Terminal
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem icon="x" onClick={() => close(tab)}>
-                        Close Tab
-                      </ContextMenuItem>
-                    </ContextMenuContent>
-                  </ContextMenu>
-                )}
+                    )}
+                    {(fresh !== undefined || terminal !== undefined) && <ContextMenuSeparator />}
+                    <ContextMenuItem icon="x" onClick={() => close(tab)}>
+                      Close Tab
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               </div>
             );
           })}

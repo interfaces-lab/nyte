@@ -11,7 +11,8 @@ export const shell = defineConsts({
 
 export const tab = defineConsts({
   minWidth: "var(--nyte-tab-min-width)",
-  maxWidth: "var(--nyte-tab-max-width)",
+  /** Every chat tab is this wide, so the close button stays under the pointer while tabs close. */
+  width: "var(--nyte-tab-width)",
 });
 
 export const conversation = defineConsts({

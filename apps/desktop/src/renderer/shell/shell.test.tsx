@@ -97,8 +97,9 @@ describe("ShellLayout", () => {
           onClose: () => undefined,
           onKeep: () => undefined,
           onNewTab: () => undefined,
-          onCloseOthers: () => undefined,
-          onCloseToRight: () => undefined,
+          onPinChat: () => undefined,
+          onRenameChat: () => undefined,
+          onForkChat: () => undefined,
         }}
         sidebar={<div>Sidebar Content</div>}
       >
@@ -132,8 +133,9 @@ describe("ShellLayout", () => {
           onClose: () => undefined,
           onKeep: () => undefined,
           onNewTab: () => undefined,
-          onCloseOthers: () => undefined,
-          onCloseToRight: () => undefined,
+          onPinChat: () => undefined,
+          onRenameChat: () => undefined,
+          onForkChat: () => undefined,
         }}
         sidebar={<div>Hidden Sidebar</div>}
       >

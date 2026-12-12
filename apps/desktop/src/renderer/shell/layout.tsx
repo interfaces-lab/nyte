@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from "react";
 import { AboutDialog } from "./about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
+import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
 import { Titlebar } from "./titlebar.tsx";
 import type { TitlebarProps } from "./titlebar.tsx";
@@ -112,17 +113,9 @@ export function ShellLayout({
                 sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
               )}
             >
-              <aside
-                aria-hidden={!sidebarOpen}
-                inert={!sidebarOpen ? true : undefined}
-                {...props(
-                  styles.sidebarRail,
-                  styles.sidebarSeatWidth(width),
-                  !sidebarOpen && styles.sidebarRailHidden,
-                )}
-              >
+              <SidebarRail open={sidebarOpen} width={width}>
                 {sidebar}
-              </aside>
+              </SidebarRail>
               {sidebarOpen && (
                 <div
                   role="separator"

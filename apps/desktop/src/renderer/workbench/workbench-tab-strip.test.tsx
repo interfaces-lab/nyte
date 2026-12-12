@@ -1,0 +1,208 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { IdTerminal } from "@nyte-ai/sdk/server";
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { resetTerminalStore, terminalActions } from "../terminal/terminal-store.ts";
+import type { TerminalHost } from "../terminal/terminal-host.ts";
+import { workbench } from "./store.ts";
+import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const TERMINAL: IdTerminal = "term_00000001-0000-4000-8000-000000000000";
+
+let views = 0;
+let root: ReturnType<typeof createRoot> | undefined;
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  MotionGlobalConfig.skipAnimations = true;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  act(() => resetTerminalStore());
+});
+
+function fakeServer() {
+  const calls: { readonly method: string; readonly params: unknown }[] = [];
+  let title: string | undefined;
+
+  const host: TerminalHost = {
+    name: "Mac",
+    open: () => ({
+      binaryType: "blob",
+      send: () => undefined,
+      close: () => undefined,
+      addEventListener: () => undefined,
+    }),
+    connection: {
+      call: async (method: string, params: { readonly title?: string }) => {
+        calls.push({ method, params });
+
+        if (method === "terminals.rename") title = params.title === "" ? undefined : params.title;
+
+        if (method === "terminals.list") {
+          return { cursor: "c", terminals: [{ id: TERMINAL, busy: false, title }] };
+        }
+
+        if (method === "terminals.connect") {
+          return { ticket: "AAAAAAAAAAAAAAAAAAAAAA", expires: "" };
+        }
+
+        return { cursor: "c" };
+      },
+    },
+  };
+
+  return { host, calls, renamed: () => calls.filter((call) => call.method === "terminals.rename") };
+}
+
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function renderStrip(host: TerminalHost): Promise<HTMLElement> {
+  views += 1;
+  const view = `/work/strip-${String(views)}`;
+
+  await act(async () => {
+    await terminalActions.open({ id: "shell", host, terminal: TERMINAL, folder: view });
+  });
+
+  workbench.dispatch(view, {
+    kind: "add",
+    tab: { id: "shell", kind: "terminal", terminal: TERMINAL, owner: "user" },
+    activate: true,
+  });
+  workbench.dispatch(view, {
+    kind: "add",
+    tab: { id: "page", kind: "browser", url: "about:blank", surface: null },
+    activate: false,
+  });
+  workbench.dispatch(view, {
+    kind: "add",
+    tab: {
+      id: "diff",
+      kind: "changes",
+      scope: { kind: "uncommitted" },
+      selectedPath: null,
+      pathRevealRevision: 0,
+      scrollTop: 0,
+    },
+    activate: false,
+  });
+  workbench.dispatch(view, { kind: "add", tab: { id: "side", kind: "side" }, activate: false });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() => root?.render(<WorkbenchTabStrip viewKey={view} />));
+  await settle();
+
+  return container;
+}
+
+function tabNamed(name: string): HTMLElement {
+  const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (candidate) => candidate.getAttribute("aria-label") === name,
+  );
+
+  if (tab === undefined) throw new Error(`no tab named ${name}`);
+
+  return tab;
+}
+
+async function openMenu(name: string): Promise<HTMLElement> {
+  const trigger = tabNamed(name).parentElement;
+
+  if (trigger === null) throw new Error(`the ${name} tab has no box`);
+  act(() => {
+    trigger.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+    );
+  });
+  await settle();
+
+  const menu = document.querySelector<HTMLElement>(`[aria-label="${name} actions"]`);
+
+  if (menu === null) throw new Error(`no menu for ${name}`);
+
+  return menu;
+}
+
+function menuEntries(menu: HTMLElement): string[] {
+  return [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((item) =>
+    item.getAttribute("role") === "separator" ? "—" : (item.textContent ?? ""),
+  );
+}
+
+async function closeMenu(): Promise<void> {
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  await settle();
+}
+
+test("each tab's menu offers New only on Terminal and Browser, and Rename only where the server keeps a title", async () => {
+  const server = fakeServer();
+  await renderStrip(server.host);
+
+  expect(menuEntries(await openMenu("Terminal"))).toEqual([
+    "New Terminal",
+    "Rename Tab…",
+    "—",
+    "Close Tab",
+  ]);
+  await closeMenu();
+  expect(menuEntries(await openMenu("Browser"))).toEqual(["New Browser", "—", "Close Tab"]);
+  await closeMenu();
+  expect(menuEntries(await openMenu("Changes"))).toEqual(["Close Tab"]);
+  await closeMenu();
+  expect(menuEntries(await openMenu("Side Chat"))).toEqual(["Close Tab"]);
+});
+
+test("renaming a terminal tab renames the terminal on the server, and the tab shows the server's title", async () => {
+  const server = fakeServer();
+  await renderStrip(server.host);
+
+  const rename = [...(await openMenu("Terminal")).querySelectorAll('[role="menuitem"]')].find(
+    (item) => item.textContent === "Rename Tab…",
+  );
+
+  if (!(rename instanceof HTMLElement)) throw new Error("no Rename Tab… item");
+  act(() => rename.click());
+  await settle();
+
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Rename Terminal"]');
+
+  if (input === null) throw new Error("no rename field");
+  act(() => {
+    // oxlint-disable-next-line no-restricted-globals -- The prototype's setter types past React's value tracker, as a person would.
+    Reflect.set(HTMLInputElement.prototype, "value", "  dev server ", input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+
+  expect(server.renamed()).toEqual([
+    { method: "terminals.rename", params: { id: TERMINAL, title: "dev server" } },
+  ]);
+  expect(tabNamed("dev server")).toBeDefined();
+  expect(document.querySelector('input[aria-label^="Rename"]')).toBeNull();
+});
