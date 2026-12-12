@@ -15,6 +15,20 @@ export function webUrl(input: string): string | undefined {
   return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
 }
 
+export function onLocalNetwork(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+
+  if (host === "[::1]" || host === "::1") return true;
+
+  if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.")) return true;
+
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+
+  return !host.includes(".");
+}
+
 export function permissionAllowed(permission: string): boolean {
   return ALLOWED_PERMISSIONS.has(permission);
 }
@@ -69,4 +83,18 @@ export function takePressedKey(pressed: BrowserKey[], key: BrowserKey): boolean 
   pressed.splice(0, index + 1);
 
   return true;
+}
+
+export function uniqueDownloadName(filename: string, taken: (name: string) => boolean): string {
+  const safe = filename.replaceAll(/[/\\:\0]/g, "_").trim() || "download";
+
+  if (!taken(safe)) return safe;
+  const dot = safe.lastIndexOf(".");
+  const [stem, extension] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
+
+  for (let index = 1; ; index += 1) {
+    const candidate = `${stem} (${String(index)})${extension}`;
+
+    if (!taken(candidate)) return candidate;
+  }
 }

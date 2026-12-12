@@ -2,23 +2,30 @@ import type { BrowserWindow, Session, WebContents } from "electron";
 import type {
   BrowserDesign,
   BrowserEvent,
+  BrowserFindResult,
   BrowserGuest,
   BrowserKey,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
+import type { BrowserHistoryStore } from "./browser-history.ts";
+import type { BrowserShieldStore } from "./browser-shield.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
-import type { BrowserHolder, HostWindow } from "../../shared/browser-agent.ts";
+import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
 import { surfaceSecurity, webUrl } from "./browser-policy.ts";
 import type { SurfaceRuntime } from "./browser-runtime.ts";
 
 export interface GuestSession {
   readonly session: Session;
   readonly partition: string;
+  readonly trustedCertificateHosts: Set<string>;
 }
 
 export interface BrowserSurfacesDependencies {
   readonly window: (id: HostWindow | undefined) => BrowserWindow | undefined;
   readonly emit: (event: BrowserEvent, window?: HostWindow) => void;
+  readonly filterListPath: string;
+  readonly shield: BrowserShieldStore;
+  readonly history: BrowserHistoryStore;
   readonly pagePreload: string;
   readonly forwardKey: (input: {
     readonly surface: string;
@@ -51,13 +58,23 @@ export interface Surface {
   captures: number;
   lastUse: number;
   error: BrowserSurfaceState["error"];
+  blocked: number;
+  /** The folder whose Browser tabs opened the page; its visits go to that folder's history. */
+  owner: BrowserOwner;
   fullscreen: boolean;
   windowWasWindowed: boolean;
   readonly deniedPermissions: Set<string>;
   readonly crashes: number[];
   popup: BrowserWindow | undefined;
+  find:
+    | { readonly request: number; readonly resolve: (result: BrowserFindResult) => void }
+    | undefined;
+  findText: string;
   paused: boolean;
   readonly pressed: BrowserKey[];
+  login: ((username?: string, password?: string) => void) | undefined;
+  untrustedHost: string | undefined;
+  visited: string | undefined;
   design: BrowserDesign;
   published:
     | { readonly state: BrowserSurfaceState; readonly window: HostWindow | undefined }
@@ -66,9 +83,12 @@ export interface Surface {
 
 export interface SurfaceRegistry {
   readonly dependencies: BrowserSurfacesDependencies;
+  blocking(url: string): BrowserSurfaceState["blocking"];
+  blockedStyles(url: string): string;
   publish(surface: Surface): void;
   notify(surface: Surface, event: BrowserEvent): void;
   load(surface: Surface, url: string): void;
+  remember(surface: Surface, url: string): void;
   reclaimIdle(): void;
   forwardKey(surface: Surface, contents: WebContents, key: BrowserKey): void;
 }
@@ -142,7 +162,10 @@ export function pageAddress(surface: Surface): string | undefined {
   return guestAddress(surface) ?? surface.address;
 }
 
-export function surfaceState(surface: Surface): BrowserSurfaceState {
+export function surfaceState(
+  surface: Surface,
+  blocking: (url: string) => BrowserSurfaceState["blocking"],
+): BrowserSurfaceState {
   const contents = liveGuest(surface);
   const url = guestAddress(surface) ?? surface.address ?? "";
 
@@ -153,6 +176,8 @@ export function surfaceState(surface: Surface): BrowserSurfaceState {
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
     secure: surfaceSecurity(url),
+    blocking: blocking(url),
+    blocked: surface.blocked,
     error: surface.error,
     agentHolders: countHolders(surface, "session"),
     fullscreen: contents !== undefined && surface.fullscreen,

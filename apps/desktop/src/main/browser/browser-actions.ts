@@ -6,7 +6,7 @@ import type {
   BrowserAction,
   BrowserBridge,
   BrowserMenuAction,
-} from "@nyte-ai/app/contract/bridge.ts";
+} from "../../shared/browser-contract.ts";
 import type { BrowserOwner } from "../../shared/browser-agent.ts";
 
 export async function showBrowserMenu({
@@ -50,15 +50,15 @@ export async function showBrowserMenu({
   });
 
   if (action === "clear-history" || action === "clear-cookies" || action === "clear-cache") {
-    const scope = owner.kind === "home" ? "Home" : "this project";
+    const scope = owner.kind === "home" ? "Home" : "this folder";
 
     const labels = {
       "clear-history": { message: `Clear browsing history for ${scope}?`, detail: "" },
       "clear-cookies": {
-        message: `Clear cookies for ${scope}?`,
-        detail: "This may sign you out of websites.",
+        message: "Clear cookies?",
+        detail: "Every Browser tab shares them, so this may sign you out of websites everywhere.",
       },
-      "clear-cache": { message: `Clear the cache for ${scope}?`, detail: "" },
+      "clear-cache": { message: "Clear the browser cache?", detail: "" },
     };
 
     const choice = labels[action];

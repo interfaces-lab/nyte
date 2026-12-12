@@ -6,7 +6,7 @@ import { Dialog } from "@nyte-ai/ui/dialog";
 import { Input } from "@nyte-ai/ui/input";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { nyte } from "../contract/nyte.ts";
+import { browserBridge } from "./browser-bridge.ts";
 import { dismissLogin } from "./browser-surfaces.ts";
 
 const styles = create({
@@ -36,7 +36,9 @@ export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactEl
   const answer = (
     credentials: { readonly username: string; readonly password: string } | undefined,
   ): void => {
-    void nyte.host.browser?.login({ surface, credentials }).catch(() => undefined);
+    void browserBridge()
+      ?.login(credentials === undefined ? { surface } : { surface, credentials })
+      .catch(() => undefined);
     dismissLogin(surface);
   };
 

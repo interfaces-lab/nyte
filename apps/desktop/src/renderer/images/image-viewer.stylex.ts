@@ -12,6 +12,7 @@ const surfaceWidth = {
 export const imageViewerStyles = create({
   popup: { width: "max-content", overflow: "visible" },
   preview: { "--nyte-image-viewer-compact-footer-height": imageViewer.footerHeight },
+  away: { visibility: "hidden" },
   frame: {
     position: "relative",
     translate: {
@@ -67,4 +68,5 @@ export const imageViewerStyles = create({
     objectFit: "contain",
     userSelect: "none",
   },
+  drawn: { visibility: "hidden" },
 });

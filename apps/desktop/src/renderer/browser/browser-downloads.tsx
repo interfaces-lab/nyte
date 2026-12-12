@@ -1,15 +1,14 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { BrowserDownload } from "../contract/bridge.ts";
+import type { BrowserDownload } from "../../shared/browser-contract.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { revealLabel } from "../components/context-menu.ts";
-import { nyte } from "../contract/nyte.ts";
-import { formatBytes } from "../lib/format.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { browserBridge } from "./browser-bridge.ts";
 import { dismissDownload } from "./browser-surfaces.ts";
 
 const styles = create({
@@ -41,6 +40,26 @@ const styles = create({
   failed: { color: role.contentTertiary },
 });
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+
+  return `${value < 10 ? value.toFixed(1) : String(Math.round(value))} ${units[unit] ?? "GB"}`;
+}
+
+function revealLabel(platform: string): string {
+  if (platform === "darwin") return "Reveal in Finder";
+
+  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
+}
+
 function detail(download: BrowserDownload): string {
   switch (download.state) {
     case "progressing":
@@ -68,7 +87,7 @@ interface DownloadsBarProps {
 
 export function DownloadsBar({ surface, downloads }: DownloadsBarProps): ReactElement | null {
   if (downloads.length === 0) return null;
-  const revealPath = nyte.host.revealPath;
+  const shell = getShellBridge();
 
   return (
     <div role="status" aria-label="Downloads" {...props(styles.list)}>
@@ -90,7 +109,7 @@ export function DownloadsBar({ surface, downloads }: DownloadsBarProps): ReactEl
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  void nyte.host.browser
+                  void browserBridge()
                     ?.cancelDownload({ surface, id: download.id })
                     .catch(() => undefined);
                 }}
@@ -98,13 +117,13 @@ export function DownloadsBar({ surface, downloads }: DownloadsBarProps): ReactEl
                 Cancel
               </Button>
             )}
-            {done && revealPath !== undefined && (
+            {done && (
               <Button
                 iconOnly
                 icon="folder-open"
                 size="sm"
-                aria-label={revealLabel(nyte.platform)}
-                onClick={() => void revealPath({ path: download.path }).catch(() => undefined)}
+                aria-label={revealLabel(shell.platform)}
+                onClick={() => void shell.revealInFolder(download.path).catch(() => undefined)}
               />
             )}
             {!running && (

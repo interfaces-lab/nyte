@@ -1,12 +1,12 @@
 import { create, props } from "@stylexjs/stylex";
 import { useImperativeHandle, useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";
-import type { BrowserFindResult } from "../contract/bridge.ts";
+import type { BrowserFindResult } from "../../shared/browser-contract.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { nyte } from "../contract/nyte.ts";
+import { browserBridge } from "./browser-bridge.ts";
 import { setBrowserFinding } from "./browser-surfaces.ts";
 
 const styles = create({
@@ -53,7 +53,7 @@ export function FindBar({
   const [result, setResult] = useState<BrowserFindResult>(NONE);
 
   const find = (query: string, direction: "next" | "previous"): void => {
-    const browser = nyte.host.browser;
+    const browser = browserBridge();
 
     if (browser === undefined) return;
     void browser

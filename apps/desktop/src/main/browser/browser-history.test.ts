@@ -2,15 +2,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import type { BrowserHistoryEntry } from "@nyte-ai/app/contract/bridge.ts";
+import type { BrowserHistoryEntry } from "../../shared/browser-contract.ts";
 import { BrowserHistoryStore, HISTORY_LIMIT, TITLE_LIMIT, URL_LIMIT } from "./browser-history.ts";
-import { ipcDiagnostics } from "../../shared/errors.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   vi.useRealTimers();
-  ipcDiagnostics.clear();
+  vi.restoreAllMocks();
 
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
@@ -140,6 +139,7 @@ test("a failed write rejects a clear, keeps the history, and the next write save
   await store.record(HOME, { url: "https://example.com/", at: 1 });
   store.listen((owner) => heard.push(owner));
   disk.failing = true;
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
   await expect(store.clear(HOME)).rejects.toThrow("disk full");
   await expect(store.remove(HOME, "https://example.com/")).rejects.toThrow("disk full");
@@ -148,7 +148,7 @@ test("a failed write rejects a clear, keeps the history, and the next write save
 
   await store.record(HOME, { url: "https://example.org/", at: 2 });
   await store.flush();
-  expect(ipcDiagnostics.get("browser-history")).toBeInstanceOf(Error);
+  expect(logged).toHaveBeenCalledWith("Couldn't save the browser history", expect.any(Error));
   expect(disk.writes).toBe(0);
 
   disk.failing = false;
@@ -170,4 +170,14 @@ test("titles are cut to a limit and overlong addresses are not remembered", asyn
 
   expect(entries.map((entry) => entry.url)).toEqual(["https://example.com/"]);
   expect(entries[0]?.title).toHaveLength(TITLE_LIMIT);
+});
+
+test("saving now writes the visits still waiting for their delayed write", async () => {
+  const { store, disk, saved } = await openStore(60_000);
+  await store.record(HOME, { url: "https://example.com/", at: 1 });
+  expect(disk.writes).toBe(0);
+
+  store.saveNow();
+
+  expect(await saved(HOME)).toEqual(["https://example.com/"]);
 });

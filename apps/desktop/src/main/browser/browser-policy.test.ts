@@ -3,9 +3,11 @@ import { describe, test } from "vitest";
 import {
   crashRetryDelay,
   nextZoomFactor,
+  onLocalNetwork,
   permissionAllowed,
   rememberPressedKey,
   takePressedKey,
+  uniqueDownloadName,
   webUrl,
 } from "./browser-policy.ts";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
@@ -74,5 +76,26 @@ describe("browser policy", () => {
 
     for (let index = 0; index < 20; index += 1) rememberPressedKey(pressed, key("KeyG"));
     assert.equal(pressed.length, 8);
+  });
+
+  test("keeps local and intranet hosts plain", () => {
+    assert.equal(onLocalNetwork("localhost"), true);
+    assert.equal(onLocalNetwork("app.localhost"), true);
+    assert.equal(onLocalNetwork("127.0.0.1"), true);
+    assert.equal(onLocalNetwork("192.168.1.4"), true);
+    assert.equal(onLocalNetwork("172.20.0.1"), true);
+    assert.equal(onLocalNetwork("172.40.0.1"), false);
+    assert.equal(onLocalNetwork("intranet"), true);
+    assert.equal(onLocalNetwork("example.com"), false);
+  });
+
+  test("numbers a download whose name is taken, keeping the extension", () => {
+    const taken = new Set(["report.pdf", "report (1).pdf", "notes"]);
+    const exists = (name: string) => taken.has(name);
+    assert.equal(uniqueDownloadName("report.pdf", exists), "report (2).pdf");
+    assert.equal(uniqueDownloadName("notes", exists), "notes (1)");
+    assert.equal(uniqueDownloadName("fresh.zip", exists), "fresh.zip");
+    assert.equal(uniqueDownloadName("../etc/passwd", exists), ".._etc_passwd");
+    assert.equal(uniqueDownloadName("", exists), "download");
   });
 });

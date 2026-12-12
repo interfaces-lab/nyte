@@ -5,6 +5,7 @@ import {
   MODIFIER_KEYS,
   NET_ERROR_ABORTED,
   crashRetryDelay,
+  onLocalNetwork,
   rememberPressedKey,
   takePressedKey,
   webUrl,
@@ -85,6 +86,40 @@ async function watchPauses(contents: WebContents): Promise<void> {
   await contents.debugger.sendCommand("Debugger.setBreakpointsActive", { active: false });
 }
 
+function wireTrust(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
+  contents.on("login", (event, _details, authInfo, callback) => {
+    if (authInfo.isProxy || !followsTabPolicy(surface)) return;
+    event.preventDefault();
+    surface.login?.();
+    surface.login = callback;
+    registry.notify(surface, {
+      kind: "browser_login_requested",
+      surface: surface.id,
+      host: authInfo.host,
+      realm: authInfo.realm,
+    });
+  });
+  contents.on("certificate-error", (event, url, _error, _certificate, callback, isMainFrame) => {
+    const parsed = URL.parse(url);
+
+    if (parsed === null) {
+      callback(false);
+
+      return;
+    }
+
+    if (surface.guestSession.trustedCertificateHosts.has(parsed.host)) {
+      event.preventDefault();
+      callback(true);
+
+      return;
+    }
+
+    if (isMainFrame && onLocalNetwork(parsed.hostname)) surface.untrustedHost = parsed.host;
+    callback(false);
+  });
+}
+
 function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   const forwardFrom =
     (source: WebContents, user: (key: BrowserKey) => boolean) =>
@@ -149,6 +184,15 @@ function wireKeys(registry: SurfaceRegistry, surface: Surface, contents: WebCont
     event.preventDefault();
     registry.forwardKey(surface, contents, key);
   });
+  contents.on("found-in-page", (_event, result) => {
+    const pending = surface.find;
+
+    if (pending === undefined || pending.request !== result.requestId || !result.finalUpdate) {
+      return;
+    }
+    surface.find = undefined;
+    pending.resolve({ active: result.activeMatchOrdinal, total: result.matches });
+  });
 }
 
 export function leaveFullscreen(surface: Surface): void {
@@ -184,6 +228,11 @@ function wireFullscreen(registry: SurfaceRegistry, surface: Surface, contents: W
 function wireNavigation(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
   contents.on("did-start-navigation", (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
+    surface.blocked = 0;
+    surface.findText = "";
+    surface.untrustedHost = undefined;
+    surface.login?.();
+    surface.login = undefined;
 
     if (surface.deniedPermissions.size > 0) surface.deniedPermissions.clear();
   });
@@ -201,15 +250,34 @@ function wireNavigation(registry: SurfaceRegistry, surface: Surface, contents: W
     if (contents.navigationHistory.getEntryAtIndex(0)?.url === "about:blank") {
       contents.navigationHistory.clear();
     }
+    registry.remember(surface, url);
     registry.publish(surface);
   });
-  contents.on("dom-ready", () => registry.publish(surface));
+  contents.on("dom-ready", () => {
+    const styles = registry.blockedStyles(contents.getURL());
+
+    if (styles !== "") {
+      void contents.insertCSS(styles, { cssOrigin: "user" }).catch(() => undefined);
+    }
+    registry.publish(surface);
+  });
   contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (!isMainFrame) return;
     surface.address = url;
+    const previous = surface.visited?.split("#", 1)[0];
+
+    if (previous !== url.split("#", 1)[0]) registry.remember(surface, url);
     registry.publish(surface);
   });
-  contents.on("page-title-updated", () => registry.publish(surface));
+  contents.on("page-title-updated", (_event, title, explicitSet) => {
+    const page = webUrl(contents.getURL());
+
+    if (explicitSet && page !== undefined && !surface.destroyed && followsTabPolicy(surface)) {
+      void registry.dependencies.history.retitle(surface.owner, { url: page, title });
+    }
+
+    registry.publish(surface);
+  });
 }
 
 function wireFailures(registry: SurfaceRegistry, surface: Surface, contents: WebContents): void {
@@ -217,7 +285,14 @@ function wireFailures(registry: SurfaceRegistry, surface: Surface, contents: Web
     "did-fail-load",
     (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === NET_ERROR_ABORTED) return;
-      surface.error = { code: errorCode, description: errorDescription };
+      surface.error =
+        surface.untrustedHost === undefined
+          ? { code: errorCode, description: errorDescription }
+          : {
+              code: errorCode,
+              description: errorDescription,
+              untrustedHost: surface.untrustedHost,
+            };
       registry.publish(surface);
     },
   );
@@ -251,6 +326,7 @@ export function wireSurface(
   contents: WebContents,
 ): void {
   wirePopups(registry, surface, contents);
+  wireTrust(registry, surface, contents);
   wireKeys(registry, surface, contents);
   wireDesign(registry, surface, contents);
   wireFullscreen(registry, surface, contents);

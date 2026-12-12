@@ -1,6 +1,10 @@
 import { app, session } from "electron";
+import type { BrowserSurfaceState } from "../../shared/browser-contract.ts";
+import { loadBlocker, shieldPaused } from "./adblock.ts";
+import type { Blocker } from "./adblock.ts";
+import type { BrowserDownloads } from "./browser-downloads.ts";
 import { permissionAllowed } from "./browser-policy.ts";
-import { countHolders, followsTabPolicy } from "./browser-surface.ts";
+import { countHolders, followsTabPolicy, liveGuest } from "./browser-surface.ts";
 import type { BrowserSurfacesDependencies, GuestSession, Surface } from "./browser-surface.ts";
 
 const PARTITION = "persist:nyte-agent";
@@ -14,6 +18,7 @@ function guestUserAgent(): string {
 
 interface GuestSessionsOptions {
   readonly dependencies: BrowserSurfacesDependencies;
+  readonly downloads: BrowserDownloads;
   readonly surface: (webContentsId: number) => Surface | undefined;
   readonly publish: (surface: Surface) => void;
 }
@@ -21,9 +26,42 @@ interface GuestSessionsOptions {
 export class GuestSessions {
   private readonly options: GuestSessionsOptions;
   private readonly sessions = new Map<string, GuestSession>();
+  private blocker: Blocker | undefined;
+  private blockerReady: Promise<void> | undefined;
+  private settled = false;
 
   constructor(options: GuestSessionsOptions) {
     this.options = options;
+  }
+
+  ensureBlocker(): Promise<void> {
+    this.blockerReady ??= loadBlocker(this.options.dependencies.filterListPath)
+      .then((loaded) => {
+        this.blocker = loaded;
+      })
+      .finally(() => {
+        this.settled = true;
+      });
+
+    return this.blockerReady;
+  }
+
+  blockerSettled(): boolean {
+    return this.settled;
+  }
+
+  blocking(url: string): BrowserSurfaceState["blocking"] {
+    const settings = this.options.dependencies.shield.settings();
+
+    if (this.blocker === undefined) return "unavailable";
+
+    if (!settings.blockAds) return "off";
+
+    return shieldPaused(url, settings.adblockAllowedHosts) ? "paused" : "on";
+  }
+
+  blockedStyles(url: string): string {
+    return this.blocking(url) === "on" ? (this.blocker?.stylesFor(url) ?? "") : "";
   }
 
   hosts(partition: string): boolean {
@@ -35,9 +73,12 @@ export class GuestSessions {
 
     if (existing !== undefined) return existing;
 
+    void this.ensureBlocker();
+
     const guestSession: GuestSession = {
       session: session.fromPartition(PARTITION),
       partition: PARTITION,
+      trustedCertificateHosts: new Set(),
     };
 
     this.configure(guestSession);
@@ -47,7 +88,7 @@ export class GuestSessions {
   }
 
   private configure(guestSession: GuestSession): void {
-    const { dependencies, surface: surfaceFor, publish } = this.options;
+    const { dependencies, downloads, surface: surfaceFor, publish } = this.options;
     const guest = guestSession.session;
 
     guest.setUserAgent(guestUserAgent());
@@ -70,7 +111,7 @@ export class GuestSessions {
     });
     guest.setPermissionCheckHandler((_contents, permission) => permissionAllowed(permission));
 
-    guest.on("will-download", (event, _item, contents) => {
+    guest.on("will-download", (event, item, contents) => {
       const surface = surfaceFor(contents.id);
 
       if (
@@ -79,7 +120,32 @@ export class GuestSessions {
         countHolders(surface, "session") > 0
       ) {
         event.preventDefault();
+
+        return;
       }
+
+      downloads.start(surface, item);
+    });
+
+    guest.webRequest.onBeforeRequest((details, callback) => {
+      const surface =
+        details.webContentsId === undefined ? undefined : surfaceFor(details.webContentsId);
+
+      const blocking = this.blocking(liveGuest(surface)?.getURL() ?? "");
+
+      if (this.blocker !== undefined && blocking === "on") {
+        const decision = this.blocker.decide(details);
+
+        if (decision.kind !== "allow") {
+          if (surface !== undefined) surface.blocked += 1;
+
+          callback(decision.kind === "block" ? { cancel: true } : { redirectURL: decision.url });
+
+          return;
+        }
+      }
+
+      callback({});
     });
 
     guest.webRequest.onBeforeSendHeaders((details, callback) => {

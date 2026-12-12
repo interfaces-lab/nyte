@@ -14,9 +14,9 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useImperativeHandle, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement, Ref } from "react";
-import { addToChat, ADD_TO_CHAT_LABEL } from "../references/add-to-chat.ts";
-import { publishDeferred } from "../lib/deferred.tsx";
+import { addToChat, ADD_TO_CHAT_LABEL } from "../composer/add-to-chat.ts";
 import { imageViewerStyles } from "./image-viewer.stylex.ts";
+import type { ImageMarkup } from "./image-viewer.tsx";
 import { MarkupDragOut } from "./markup-drag-out.tsx";
 import { exportMarkup, imageTone } from "./markup-export.tsx";
 import {
@@ -156,7 +156,7 @@ const dots = create({
   bold: { width: space.s3, height: space.s3 },
 });
 
-function ImageViewerPopup(input: {
+export function ImageViewerPopup(input: {
   readonly source: HTMLImageElement;
   readonly shortcuts: Ref<(event: KeyboardEvent<HTMLDivElement>) => void>;
   readonly name: string;
@@ -167,6 +167,8 @@ function ImageViewerPopup(input: {
   readonly onDraft: (mark: Mark | undefined) => void;
   readonly onDragOut: (away: boolean) => void;
   readonly onClose: (target?: HTMLElement) => void;
+  /** Where the marked image goes; without it, Add to Chat attaches it to the chat's composer. */
+  readonly markup: ImageMarkup | undefined;
 }): ReactElement {
   const [photo] = useState(() => ({
     size: { width: input.source.naturalWidth, height: input.source.naturalHeight },
@@ -251,7 +253,7 @@ function ImageViewerPopup(input: {
   const marker = laysInk(tool) ? tool : "pen";
   const ink = inks[marker];
   const width = tool === "move" ? 0 : WIDTHS[tool] * (SIZES[sizes[tool]]?.factor ?? 1);
-  const fileName = `${input.name.replace(/\.[^./]+$/u, "")}-marked.png`;
+  const fileName = `${input.name.replace(/(?:-marked)?\.[^./]+$/u, "")}-marked.png`;
 
   const record = (before: Doc): void => {
     setHistory((current) => ({ past: [...current.past, before].slice(-100), future: [] }));
@@ -377,7 +379,10 @@ function ImageViewerPopup(input: {
       const file = await exportMarkup(input.source, doc.edit, doc.marks, photo.tone, fileName);
 
       if (!input.signal.aborted) {
-        const target = await addToChat({ image: file, signal: input.signal });
+        const target =
+          input.markup === undefined
+            ? await addToChat({ image: file, signal: input.signal })
+            : await input.markup.apply(file, input.signal);
 
         if (!input.signal.aborted) input.onClose(target);
       }
@@ -712,7 +717,7 @@ function ImageViewerPopup(input: {
               loading={saving}
               onClick={() => void attach()}
             >
-              {ADD_TO_CHAT_LABEL}
+              {input.markup?.label ?? ADD_TO_CHAT_LABEL}
             </Button>
           </>
         ) : (
@@ -781,7 +786,3 @@ function sameCrop(a: Crop, b: Crop): boolean {
 function capitalize(word: string): string {
   return `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`;
 }
-
-export const imageViewerRuntime = { ImageViewerPopup };
-
-publishDeferred("images", imageViewerRuntime);

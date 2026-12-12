@@ -10,11 +10,8 @@ import type { FormEvent, KeyboardEvent, ReactElement, ReactNode, Ref } from "rea
 import { createPortal, flushSync } from "react-dom";
 import { displayAddress, resolveBrowserAddress } from "./browser-address.ts";
 import { browserSuggestions } from "./browser-suggestions.ts";
-import type {
-  BrowserCompletion,
-  BrowserHistoryEntry,
-  BrowserSuggestion,
-} from "./browser-suggestions.ts";
+import type { BrowserHistoryEntry } from "../../shared/browser-contract.ts";
+import type { BrowserCompletion, BrowserSuggestion } from "./browser-suggestions.ts";
 
 const styles = create({
   form: {

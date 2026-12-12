@@ -1,20 +1,24 @@
 import { webContents } from "electron";
 import { Value } from "typebox/value";
 import type { BrowserWindow, WebContents, WebPreferences } from "electron";
+import { showBrowserMenu, performBrowserAction } from "./browser-actions.ts";
 import type {
+  BrowserBridge,
   BrowserDesignChange,
   BrowserEvent,
   BrowserFocusMessage,
   BrowserGuest,
   BrowserKey,
   BrowserNavigationAction,
+  BrowserShieldChange,
   BrowserShownMessage,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
 import { NO_DESIGN } from "../../shared/browser-contract.ts";
-import { holderKey } from "../../shared/browser-agent.ts";
-import type { BrowserHolder, HostWindow } from "../../shared/browser-agent.ts";
+import { holderKey, ownerPath } from "../../shared/browser-agent.ts";
+import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
 import type { AgentSurfaces } from "./browser-agent-surface.ts";
+import { BrowserDownloads } from "./browser-downloads.ts";
 import { GuestSessions } from "./browser-guest-session.ts";
 import { changeDesign } from "./browser-design.ts";
 import { nextZoomFactor, webUrl } from "./browser-policy.ts";
@@ -22,6 +26,7 @@ import { createSurfaceRuntime } from "./browser-runtime.ts";
 import {
   dropHolder,
   dropWindowHolders,
+  followsTabPolicy,
   leaveWindow,
   liveGuest,
   pageAddress,
@@ -37,6 +42,10 @@ const WARM_POOL_LIMIT = 6;
 const GUEST_WAIT_MS = 10_000;
 
 const UNBOUND_GUEST_MS = 5000;
+
+function readOwner(path: string | null | undefined): BrowserOwner {
+  return path === null || path === undefined ? { kind: "home" } : { kind: "project", path };
+}
 
 function reclaimable(surface: Surface): boolean {
   return (
@@ -59,6 +68,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   readonly dependencies: BrowserSurfacesDependencies;
   private readonly surfaces = new Map<string, Surface>();
   private readonly byWebContents = new Map<number, Surface>();
+  private readonly downloads: BrowserDownloads;
   private readonly guestSessions: GuestSessions;
   private readonly chromeFocus = new Map<HostWindow, string>();
   private readonly announced = new Map<HostWindow, readonly BrowserGuest[]>();
@@ -66,23 +76,36 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   constructor(dependencies: BrowserSurfacesDependencies) {
     this.dependencies = dependencies;
+    this.downloads = new BrowserDownloads((surface, event) => this.notify(surface, event));
     this.guestSessions = new GuestSessions({
       dependencies,
+      downloads: this.downloads,
       surface: (id) => this.byWebContents.get(id),
       publish: (surface) => this.publish(surface),
     });
+    dependencies.history.listen((owner, entries) =>
+      dependencies.emit({ kind: "browser_history_changed", owner, entries }),
+    );
   }
 
   emit(event: BrowserEvent): void {
     this.dependencies.emit(event);
   }
 
+  blocking(url: string): BrowserSurfaceState["blocking"] {
+    return this.guestSessions.blocking(url);
+  }
+
+  blockedStyles(url: string): string {
+    return this.guestSessions.blockedStyles(url);
+  }
+
   surface(id: string): Surface | undefined {
     return this.surfaces.get(id);
   }
 
-  retain(id: string, holder: BrowserHolder): Surface {
-    const surface = this.surfaces.get(id) ?? this.create(id);
+  retain(id: string, holder: BrowserHolder, owner: BrowserOwner = { kind: "home" }): Surface {
+    const surface = this.surfaces.get(id) ?? this.create(id, owner);
     surface.holders.set(holderKey(holder), holder);
 
     return surface;
@@ -149,7 +172,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   publish(surface: Surface): void {
     if (surface.destroyed) return;
-    const state = surfaceState(surface);
+    const state = surfaceState(surface, (url) => this.blocking(url));
     const published = surface.published;
 
     if (
@@ -176,13 +199,28 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     surface.address = url;
     const contents = surface.guest;
 
-    if (contents === undefined || surface.destroyed || contents.isDestroyed()) {
+    if (contents === undefined) return Promise.resolve();
+
+    const go = (): void => {
+      if (surface.destroyed || surface.guest !== contents || contents.isDestroyed()) return;
+      void contents.loadURL(url).catch(() => undefined);
+    };
+
+    if (this.guestSessions.blockerSettled()) {
+      go();
+
       return Promise.resolve();
     }
 
-    void contents.loadURL(url).catch(() => undefined);
+    return this.guestSessions.ensureBlocker().then(go, go);
+  }
 
-    return Promise.resolve();
+  remember(surface: Surface, url: string): void {
+    const page = webUrl(url);
+
+    if (page === undefined || surface.destroyed || !followsTabPolicy(surface)) return;
+    surface.visited = page;
+    void this.dependencies.history.record(surface.owner, { url: page, at: Date.now() });
   }
 
   reclaimIdle(): void {
@@ -205,20 +243,20 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   }
 
   open(
-    input: { readonly surface: string; readonly url: string },
+    input: { readonly surface: string; readonly url: string; readonly owner?: string | null },
     window: HostWindow,
   ): BrowserSurfaceState {
     const target = webUrl(input.url);
 
     if (target === undefined) throw new Error("Only web addresses open in the browser panel.");
 
-    const surface = this.retain(input.surface, { kind: "tab", window });
+    const surface = this.retain(input.surface, { kind: "tab", window }, readOwner(input.owner));
 
     surface.home = window;
 
     if (pageAddress(surface) !== target || surface.error !== undefined) this.load(surface, target);
     this.place(surface);
-    const state = surfaceState(surface);
+    const state = surfaceState(surface, (url) => this.blocking(url));
     surface.published = { state, window };
 
     return state;
@@ -254,6 +292,18 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
         contents.stop();
 
         return;
+      case "trust-certificate": {
+        const host = surface.untrustedHost;
+
+        if (host === undefined) return;
+        surface.guestSession.trustedCertificateHosts.add(host);
+        surface.untrustedHost = undefined;
+        surface.error = undefined;
+        contents.reload();
+
+        return;
+      }
+
       case "zoom-in":
       case "zoom-out":
         surface.zoom = nextZoomFactor(
@@ -282,6 +332,50 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     }
   }
 
+  async menu(
+    input: Parameters<BrowserBridge["menu"]>[0],
+    window: HostWindow,
+  ): ReturnType<BrowserBridge["menu"]> {
+    const surface = this.surfaces.get(input.surface);
+
+    return showBrowserMenu({
+      window: this.dependencies.window(window),
+      hasPage: (liveGuest(surface)?.getURL() ?? "") !== "",
+      owner: surface?.owner ?? readOwner(input.owner),
+      input,
+    });
+  }
+
+  async perform(
+    input: Parameters<BrowserBridge["perform"]>[0],
+    window: HostWindow,
+  ): ReturnType<BrowserBridge["perform"]> {
+    const surface = this.surfaces.get(input.surface);
+    const owner = surface?.owner ?? readOwner(input.owner);
+
+    if (input.action === "clear-history") {
+      await this.dependencies.history.clear(owner);
+
+      for (const other of this.surfaces.values()) {
+        const contents = liveGuest(other);
+
+        if (ownerPath(other.owner) !== ownerPath(owner) || contents === undefined) continue;
+        contents.navigationHistory.clear();
+        other.visited = undefined;
+        this.publish(other);
+      }
+
+      return;
+    }
+
+    return performBrowserAction({
+      action: input.action,
+      contents: surface?.guest,
+      guest: this.guestSessions.shared().session,
+      window: this.dependencies.window(window),
+    });
+  }
+
   close(input: { readonly surface: string }, window: HostWindow): void {
     const surface = this.surfaces.get(input.surface);
 
@@ -292,6 +386,72 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     const surface = this.surfaces.get(input.surface);
 
     if (surface !== undefined) changeDesign(this, surface, input.change);
+  }
+
+  find(input: Parameters<BrowserBridge["find"]>[0]): ReturnType<BrowserBridge["find"]> {
+    const surface = this.surfaces.get(input.surface);
+    const contents = liveGuest(surface);
+    const none = { active: 0, total: 0 };
+
+    if (surface === undefined || contents === undefined) return Promise.resolve(none);
+    surface.find?.resolve(none);
+    surface.find = undefined;
+
+    if (input.text === "") {
+      surface.findText = "";
+      contents.stopFindInPage("clearSelection");
+
+      return Promise.resolve(none);
+    }
+
+    return new Promise((resolve) => {
+      const request = contents.findInPage(input.text, {
+        forward: input.direction === "next",
+        findNext: input.text !== surface.findText,
+        matchCase: false,
+      });
+
+      surface.findText = input.text;
+      surface.find = { request, resolve };
+    });
+  }
+
+  cancelDownload(input: { readonly surface: string; readonly id: string }): void {
+    this.downloads.cancel(input.id);
+  }
+
+  login(input: Parameters<BrowserBridge["login"]>[0]): void {
+    const surface = this.surfaces.get(input.surface);
+    const answer = surface?.login;
+
+    if (surface === undefined || answer === undefined) return;
+    surface.login = undefined;
+
+    if (input.credentials === undefined) answer();
+    else answer(input.credentials.username, input.credentials.password);
+  }
+
+  history(input: Parameters<BrowserBridge["history"]>[0]): ReturnType<BrowserBridge["history"]> {
+    return this.dependencies.history.entries(readOwner(input.owner));
+  }
+
+  forgetHistory(
+    input: Parameters<BrowserBridge["forgetHistory"]>[0],
+  ): ReturnType<BrowserBridge["forgetHistory"]> {
+    return this.dependencies.history.remove(readOwner(input.owner), input.url);
+  }
+
+  /** Changes the ad blocker's switches; the panel reloads the page so they apply to it. */
+  async shield(input: {
+    readonly surface: string;
+    readonly change: BrowserShieldChange;
+  }): Promise<void> {
+    const surface = this.surfaces.get(input.surface);
+    const url = surface === undefined ? "" : (pageAddress(surface) ?? "");
+
+    await this.dependencies.shield.change(url, input.change);
+
+    for (const each of this.surfaces.values()) this.publish(each);
   }
 
   guests(window: HostWindow): readonly BrowserGuest[] {
@@ -479,7 +639,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     this.reclaimIdle();
   }
 
-  private create(id: string): Surface {
+  private create(id: string, owner: BrowserOwner): Surface {
     const surface: Surface = {
       id,
       holders: new Map(),
@@ -498,13 +658,20 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       captures: 0,
       lastUse: ++this.useClock,
       error: undefined,
+      blocked: 0,
+      owner,
       fullscreen: false,
       windowWasWindowed: false,
       deniedPermissions: new Set(),
       crashes: [],
       popup: undefined,
+      find: undefined,
+      findText: "",
       paused: false,
       pressed: [],
+      login: undefined,
+      untrustedHost: undefined,
+      visited: undefined,
       design: NO_DESIGN,
       published: undefined,
     };
@@ -550,6 +717,10 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
       if (bound === surface) this.byWebContents.delete(id);
     }
 
+    surface.find?.resolve({ active: 0, total: 0 });
+    surface.find = undefined;
+    surface.login?.();
+    surface.login = undefined;
     surface.paused = false;
 
     if (surface.popup !== undefined && !surface.popup.isDestroyed()) surface.popup.close();

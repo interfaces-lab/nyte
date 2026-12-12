@@ -1,11 +1,11 @@
+import { renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { serial } from "@nyte-ai/schema/serial";
+import { serial } from "../../shared/serial.ts";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
-import type { BrowserHistoryEntry } from "@nyte-ai/app/contract/bridge.ts";
+import type { BrowserHistoryEntry } from "../../shared/browser-contract.ts";
 import { ownerPath } from "../../shared/browser-agent.ts";
 import type { BrowserOwner } from "../../shared/browser-agent.ts";
-import { retainDiagnostic } from "../../shared/errors.ts";
 import { writeAtomically } from "../write-atomically.ts";
 
 export const HISTORY_LIMIT = 200;
@@ -45,11 +45,22 @@ function assign(history: History, key: string | null, entries: readonly BrowserH
   else history.set(key, entries);
 }
 
+function historyJson(history: History): string {
+  const projects = Object.fromEntries(
+    [...history].filter(
+      (item): item is [string, readonly BrowserHistoryEntry[]] => item[0] !== null,
+    ),
+  );
+
+  return JSON.stringify({ home: history.get(null) ?? [], projects });
+}
+
 export class BrowserHistoryStore {
   private readonly path: string;
   private readonly write: Writer;
   private readonly delay: number;
   private loaded: Promise<History> | undefined;
+  private current: History | undefined;
   private readonly writes = serial();
   private dirty = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,7 +136,7 @@ export class BrowserHistoryStore {
 
         if (this.dirty) await this.save(history);
       })
-      .catch((cause: unknown) => retainDiagnostic({ correlationId: "browser-history", cause }));
+      .catch((cause: unknown) => console.error("Couldn't save the browser history", cause));
   }
 
   private change(owner: BrowserOwner, change: Change): Promise<void> {
@@ -163,8 +174,27 @@ export class BrowserHistoryStore {
     this.unpublished.clear();
   }
 
+  /** Writes the unsaved visits before the app exits, which can't wait for a write to finish. */
+  saveNow(): void {
+    if (!this.dirty || this.current === undefined) return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+
+    try {
+      writeFileSync(`${this.path}.tmp`, historyJson(this.current), { mode: 0o600 });
+      renameSync(`${this.path}.tmp`, this.path);
+      this.dirty = false;
+    } catch (cause) {
+      console.error("Couldn't save the browser history", cause);
+    }
+  }
+
   private read(): Promise<History> {
-    this.loaded ??= this.load();
+    this.loaded ??= this.load().then((history) => {
+      this.current = history;
+
+      return history;
+    });
 
     return this.loaded;
   }
@@ -185,13 +215,7 @@ export class BrowserHistoryStore {
   }
 
   private async save(history: History): Promise<void> {
-    const projects = Object.fromEntries(
-      [...history].filter(
-        (item): item is [string, readonly BrowserHistoryEntry[]] => item[0] !== null,
-      ),
-    );
-
-    await this.write(this.path, JSON.stringify({ home: history.get(null) ?? [], projects }));
+    await this.write(this.path, historyJson(history));
     clearTimeout(this.timer);
     this.timer = undefined;
     this.dirty = false;

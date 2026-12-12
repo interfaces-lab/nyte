@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type {
   BrowserDesignPick,
+  BrowserDownload,
   BrowserEvent,
   BrowserKey,
   BrowserSurfaceState,
@@ -13,9 +14,19 @@ import type { WorkbenchStore } from "../workbench/store.ts";
 
 interface BrowserSurfaceView {
   readonly state: BrowserSurfaceState | undefined;
+  readonly downloads: readonly BrowserDownload[];
+  readonly finding: boolean;
+  readonly login: { readonly host: string; readonly realm: string } | undefined;
 }
 
-const EMPTY: BrowserSurfaceView = Object.freeze({ state: undefined });
+const EMPTY: BrowserSurfaceView = Object.freeze({
+  state: undefined,
+  downloads: [],
+  finding: false,
+  login: undefined,
+});
+
+const DOWNLOADS_SHOWN = 5;
 
 let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
 
@@ -69,7 +80,12 @@ function browserTab(
 }
 
 export function applyBrowserEvent(
-  event: Extract<BrowserEvent, { kind: "browser_changed" | "browser_open_tab" }>,
+  event: Extract<
+    BrowserEvent,
+    {
+      kind: "browser_changed" | "browser_download" | "browser_open_tab" | "browser_login_requested";
+    }
+  >,
 ): void {
   const current = views.get(event.surface);
   const tab = browserTab(event.surface);
@@ -82,10 +98,26 @@ export function applyBrowserEvent(
 
   const held = current ?? EMPTY;
   const owned = current !== undefined || tab !== undefined;
+
+  if (event.kind === "browser_login_requested") {
+    if (owned) set(event.surface, { ...held, login: { host: event.host, realm: event.realm } });
+
+    return;
+  }
+
+  if (event.kind === "browser_download") {
+    if (!owned) return;
+    const rest = held.downloads.filter((download) => download.id !== event.download.id);
+    set(event.surface, { ...held, downloads: [event.download, ...rest].slice(0, DOWNLOADS_SHOWN) });
+
+    return;
+  }
+
   const state = event.state;
 
   if (!owned && state.agentHolders === 0) return;
-  set(event.surface, { ...held, state });
+  const login = state.loading ? undefined : held.login;
+  set(event.surface, { ...held, state, login });
 
   if (tab !== undefined && state.url !== "") {
     workbench.dispatch(tab.view, {
@@ -94,6 +126,25 @@ export function applyBrowserEvent(
       change: { kind: "browser", patch: { url: state.url } },
     });
   }
+}
+
+export function dismissDownload(surface: string, id: string): void {
+  const current = views.get(surface);
+
+  if (current === undefined) return;
+  set(surface, { ...current, downloads: current.downloads.filter((item) => item.id !== id) });
+}
+
+export function dismissLogin(surface: string): void {
+  const current = views.get(surface);
+
+  if (current?.login !== undefined) set(surface, { ...current, login: undefined });
+}
+
+export function setBrowserFinding(surface: string, finding: boolean): void {
+  const current = views.get(surface) ?? EMPTY;
+
+  if (current.finding !== finding) set(surface, { ...current, finding });
 }
 
 export const onBrowserKey = keyListeners.on;

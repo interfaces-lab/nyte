@@ -1,21 +1,56 @@
-import { useQuery } from "@tanstack/react-query";
-import type { BrowserHistoryEntry, HostEvent } from "../contract/bridge.ts";
-import { nyte } from "../contract/nyte.ts";
-import { keys, queryClient } from "../data/query-client.ts";
+import { useSyncExternalStore } from "react";
+import type { BrowserEvent, BrowserHistoryEntry } from "../../shared/browser-contract.ts";
+import { listenerSet } from "../lib/listener-set.ts";
+import { browserBridge } from "./browser-bridge.ts";
 
 const NONE: readonly BrowserHistoryEntry[] = [];
 
-export function useBrowserHistory(owner: string | null): readonly BrowserHistoryEntry[] {
-  const history = useQuery({
-    queryKey: keys.browserHistory(owner),
-    queryFn: async () => (await nyte.host.browser?.history({ owner })) ?? NONE,
-  });
+const histories = new Map<string | null, readonly BrowserHistoryEntry[]>();
 
-  return history.data ?? NONE;
+const asked = new Set<string | null>();
+
+const { subscribe, notify } = listenerSet();
+
+function load(owner: string | null): void {
+  if (asked.has(owner)) return;
+  asked.add(owner);
+  void browserBridge()
+    ?.history({ owner })
+    .then(
+      (entries) => {
+        if (histories.has(owner)) return;
+        histories.set(owner, entries);
+        notify();
+      },
+      () => asked.delete(owner),
+    );
+}
+
+const watchers = new Map<string | null, (listener: () => void) => () => void>();
+
+function watch(owner: string | null): (listener: () => void) => () => void {
+  let watcher = watchers.get(owner);
+
+  if (watcher === undefined) {
+    watcher = (listener) => {
+      load(owner);
+
+      return subscribe(listener);
+    };
+    watchers.set(owner, watcher);
+  }
+
+  return watcher;
+}
+
+/** A folder's visit history, newest first, as main keeps it. */
+export function useBrowserHistory(owner: string | null): readonly BrowserHistoryEntry[] {
+  return useSyncExternalStore(watch(owner), () => histories.get(owner) ?? NONE);
 }
 
 export function applyBrowserHistory(
-  event: Extract<HostEvent, { kind: "browser_history_changed" }>,
+  event: Extract<BrowserEvent, { kind: "browser_history_changed" }>,
 ): void {
-  queryClient.setQueryData(keys.browserHistory(event.owner), event.entries);
+  histories.set(event.owner, event.entries);
+  notify();
 }

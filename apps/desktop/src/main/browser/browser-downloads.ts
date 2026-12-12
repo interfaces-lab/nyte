@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { app } from "electron";
 import type { DownloadItem } from "electron";
-import type { BrowserDownload, HostEvent } from "@nyte-ai/app/contract/bridge.ts";
+import type { BrowserDownload, BrowserEvent } from "../../shared/browser-contract.ts";
 import { uniqueDownloadName } from "./browser-policy.ts";
 import type { Surface } from "./browser-surface.ts";
 
@@ -11,9 +11,9 @@ const PROGRESS_INTERVAL_MS = 250;
 
 export class BrowserDownloads {
   private readonly items = new Map<string, DownloadItem>();
-  private readonly emit: (surface: Surface, event: HostEvent) => void;
+  private readonly emit: (surface: Surface, event: BrowserEvent) => void;
 
-  constructor(emit: (surface: Surface, event: HostEvent) => void) {
+  constructor(emit: (surface: Surface, event: BrowserEvent) => void) {
     this.emit = emit;
   }
 

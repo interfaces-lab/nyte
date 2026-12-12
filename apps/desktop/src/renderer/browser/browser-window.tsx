@@ -8,6 +8,7 @@ import { workbench } from "../workbench/store.ts";
 import { rememberAgentParent, setWorkingChats } from "./browser-agents.ts";
 import { browserBridge } from "./browser-bridge.ts";
 import { applyBrowserGuests, BrowserGuestHost } from "./browser-guests.tsx";
+import { applyBrowserHistory } from "./browser-history.ts";
 import {
   applyBrowserAgentOpened,
   applyBrowserEvent,
@@ -61,8 +62,14 @@ export function BrowserWindow({
 
         return;
       case "browser_changed":
+      case "browser_download":
       case "browser_open_tab":
+      case "browser_login_requested":
         applyBrowserEvent(event);
+
+        return;
+      case "browser_history_changed":
+        applyBrowserHistory(event);
 
         return;
       case "browser_key":

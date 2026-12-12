@@ -1,12 +1,5 @@
+import type { BrowserHistoryEntry } from "../../shared/browser-contract.ts";
 import { parseWebUrl, resolveBrowserAddress, searchAddress } from "./browser-address.ts";
-
-/** A page visited before. The new desktop keeps no visit history yet, so the address field suggests none. */
-export interface BrowserHistoryEntry {
-  readonly url: string;
-  readonly title: string;
-  readonly visitedAt: number;
-  readonly visits: number;
-}
 
 export interface BrowserSuggestion {
   readonly kind: "go" | "search" | "history" | "bookmark";

@@ -7,6 +7,8 @@ import type { HostWindow } from "../../shared/browser-agent.ts";
 import { BROWSER_CALL_INPUTS, browserFocus, browserShown } from "../../shared/browser-inputs.ts";
 import { resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { BrowserSurfaces } from "./browser.ts";
+import { BrowserHistoryStore } from "./browser-history.ts";
+import { BrowserShieldStore } from "./browser-shield.ts";
 import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys.ts";
 
 export interface BrowserHost {
@@ -39,7 +41,14 @@ export function startBrowserHost(): BrowserHost {
     if (!window.isDestroyed()) window.webContents.send(BROWSER_CHANNELS.onEvent, event);
   };
 
+  const history = new BrowserHistoryStore(join(app.getPath("userData"), "browser-history.json"));
+
   const surfaces: BrowserSurfaces = new BrowserSurfaces({
+    history,
+    shield: new BrowserShieldStore(join(app.getPath("userData"), "browser-shield.json")),
+    filterListPath: app.isPackaged
+      ? join(process.resourcesPath, "adblock.bin")
+      : join(app.getAppPath(), "resources", "adblock.generated.bin"),
     window: (id) => appWindow(id),
     emit: (event, id) => {
       if (id === undefined) {
@@ -102,6 +111,40 @@ export function startBrowserHost(): BrowserHost {
     sender(event);
     surfaces.navigate(BROWSER_CALL_INPUTS.navigate.Parse(input));
   });
+  ipcMain.handle(BROWSER_CHANNELS.menu, (event, input: unknown) =>
+    surfaces.menu(BROWSER_CALL_INPUTS.menu.Parse(input), sender(event)),
+  );
+  ipcMain.handle(BROWSER_CHANNELS.perform, (event, input: unknown) =>
+    surfaces.perform(BROWSER_CALL_INPUTS.perform.Parse(input), sender(event)),
+  );
+  ipcMain.handle(BROWSER_CHANNELS.find, (event, input: unknown) => {
+    sender(event);
+
+    return surfaces.find(BROWSER_CALL_INPUTS.find.Parse(input));
+  });
+  ipcMain.handle(BROWSER_CHANNELS.cancelDownload, (event, input: unknown) => {
+    sender(event);
+    surfaces.cancelDownload(BROWSER_CALL_INPUTS.cancelDownload.Parse(input));
+  });
+  ipcMain.handle(BROWSER_CHANNELS.login, (event, input: unknown) => {
+    sender(event);
+    surfaces.login(BROWSER_CALL_INPUTS.login.Parse(input));
+  });
+  ipcMain.handle(BROWSER_CHANNELS.history, (event, input: unknown) => {
+    sender(event);
+
+    return surfaces.history(BROWSER_CALL_INPUTS.history.Parse(input));
+  });
+  ipcMain.handle(BROWSER_CHANNELS.forgetHistory, (event, input: unknown) => {
+    sender(event);
+
+    return surfaces.forgetHistory(BROWSER_CALL_INPUTS.forgetHistory.Parse(input));
+  });
+  ipcMain.handle(BROWSER_CHANNELS.shield, (event, input: unknown) => {
+    sender(event);
+
+    return surfaces.shield(BROWSER_CALL_INPUTS.shield.Parse(input));
+  });
   ipcMain.handle(BROWSER_CHANNELS.close, (event, input: unknown) =>
     surfaces.close(BROWSER_CALL_INPUTS.close.Parse(input), sender(event)),
   );
@@ -145,8 +188,16 @@ export function startBrowserHost(): BrowserHost {
       for (const channel of [
         BROWSER_CHANNELS.open,
         BROWSER_CHANNELS.navigate,
+        BROWSER_CHANNELS.menu,
+        BROWSER_CHANNELS.perform,
         BROWSER_CHANNELS.close,
         BROWSER_CHANNELS.design,
+        BROWSER_CHANNELS.find,
+        BROWSER_CHANNELS.cancelDownload,
+        BROWSER_CHANNELS.login,
+        BROWSER_CHANNELS.history,
+        BROWSER_CHANNELS.forgetHistory,
+        BROWSER_CHANNELS.shield,
         BROWSER_CHANNELS.guests,
         BROWSER_CHANNELS.attach,
       ]) {
@@ -158,6 +209,8 @@ export function startBrowserHost(): BrowserHost {
       for (const contents of webContents.getAllWebContents()) {
         if (contents.getType() === "webview" && !contents.isDestroyed()) contents.close();
       }
+
+      history.saveNow();
     },
   };
 }

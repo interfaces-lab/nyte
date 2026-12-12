@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { BrowserSurfaceState } from "../contract/bridge.ts";
+import type { BrowserShieldChange, BrowserSurfaceState } from "../../shared/browser-contract.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -14,9 +14,7 @@ import {
 } from "@nyte-ai/ui/menu";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { DESKTOP_SETTING_SCHEMAS } from "../contract/desktop-settings.ts";
-import { useSetting } from "../preferences/index.ts";
-import { applyPluginSetting, pluginSetting } from "../preferences/plugin.ts";
+import { browserBridge } from "./browser-bridge.ts";
 
 const styles = create({
   badge: {
@@ -32,27 +30,22 @@ const styles = create({
   menu: { minWidth: 260 },
 });
 
-const blockAdsSetting = pluginSetting("desktop.blockAds", DESKTOP_SETTING_SCHEMAS.blockAds);
-
-const allowedHostsSetting = pluginSetting(
-  "desktop.adblockAllowedHosts",
-  DESKTOP_SETTING_SCHEMAS.adblockAllowedHosts,
-);
-
 interface ShieldMenuProps {
+  readonly surface: string;
   readonly state: BrowserSurfaceState;
   readonly onChanged: () => void;
 }
 
-export function ShieldMenu({ state, onChanged }: ShieldMenuProps): ReactElement {
-  const blockAds = useSetting(blockAdsSetting) ?? true;
-  const allowedHosts = useSetting(allowedHostsSetting) ?? [];
+export function ShieldMenu({ surface, state, onChanged }: ShieldMenuProps): ReactElement {
+  const blockAds = state.blocking !== "off";
   const host = URL.parse(state.url)?.hostname ?? "";
-  const unavailable = blockAds && state.blocking === "off";
+  const unavailable = state.blocking === "unavailable";
   const active = state.blocking === "on";
 
-  const change = (applied: Promise<void>): void => {
-    void applied.then(onChanged);
+  const change = (shield: BrowserShieldChange): void => {
+    void browserBridge()
+      ?.shield({ surface, change: shield })
+      .then(onChanged, () => undefined);
   };
 
   const summary = unavailable
@@ -81,18 +74,7 @@ export function ShieldMenu({ state, onChanged }: ShieldMenuProps): ReactElement 
           <MenuSwitchItem
             checked={active}
             disabled={!blockAds || unavailable || host === ""}
-            onCheckedChange={(block) =>
-              change(
-                applyPluginSetting(
-                  "desktop.adblockAllowedHosts",
-                  block
-                    ? allowedHosts.filter(
-                        (allowed) => host !== allowed && !host.endsWith(`.${allowed}`),
-                      )
-                    : [...allowedHosts, host],
-                ),
-              )
-            }
+            onCheckedChange={(block) => change({ kind: "host", block })}
           >
             Block on {host || "This Page"}
           </MenuSwitchItem>
@@ -101,7 +83,7 @@ export function ShieldMenu({ state, onChanged }: ShieldMenuProps): ReactElement 
         <MenuSwitchItem
           checked={blockAds}
           disabled={unavailable}
-          onCheckedChange={(block) => change(applyPluginSetting("desktop.blockAds", block))}
+          onCheckedChange={(block) => change({ kind: "everywhere", block })}
         >
           Block Ads and Trackers
         </MenuSwitchItem>
