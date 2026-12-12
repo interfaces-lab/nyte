@@ -53,8 +53,6 @@ export interface RowProps {
   disabled?: boolean;
   busy?: boolean;
   expanded?: boolean;
-  /** The row whose page is open beside the list. */
-  selected?: boolean;
   accessibilityLabel?: string;
   /** Runs on touch down so rows can warm a destination before navigation mounts. */
   onPressIn?: () => void;
@@ -69,7 +67,7 @@ export type RowTarget = { href: Href; onPress?: never } | { href?: never; onPres
 export function Row(props: RowProps & RowTarget) {
   const disabled = props.disabled === true;
   const busy = props.busy === true;
-  const accessibilityState = { disabled, busy, expanded: props.expanded, selected: props.selected };
+  const accessibilityState = { disabled, busy, expanded: props.expanded };
   const href = props.href;
   const onPress = props.onPress;
 
@@ -163,7 +161,6 @@ function RowBody(props: RowProps & { pressed: boolean }) {
     <html.div
       style={[
         styles.row,
-        props.selected === true && styles.selected,
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
       ]}
@@ -206,7 +203,6 @@ const styles = css.create({
     backgroundColor: "transparent",
     textDecoration: "none",
   },
-  selected: { backgroundColor: tokens.buttonFill },
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
   slot: (width: number) => ({

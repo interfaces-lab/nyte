@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -9,7 +10,6 @@ import { NyteMark } from "../computers/nyte-mark.tsx";
 import { DrawerSwipeArea } from "../ui/drawer.tsx";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
 import { space, textStyles } from "../ui/theme.ts";
-import { useShown } from "../workspace/pane.ts";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
@@ -21,7 +21,7 @@ const GREETING = { markGap: 18, below: 28 } as const;
 
 /** Chat activity stays on the tray. Only development builds expose the preview command. */
 export function HomeScreen() {
-  const shown = useShown();
+  const shown = useIsFocused();
   const palette = useCommandPalette(shown);
   const inbox = useInbox({ search: "", project: undefined, show: "all" });
 
@@ -95,7 +95,7 @@ const styles = css.create({
   greeting: {
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
+    height: "100%",
     justifyContent: "center",
     paddingBottom: GREETING.below,
   },

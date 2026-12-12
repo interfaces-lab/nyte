@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { createContext, use, useEffect } from "react";
 import type { ReactNode } from "react";
 import { AppState, StyleSheet, View } from "react-native";
@@ -17,7 +18,6 @@ import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { useKeyboardHeight } from "../ui/keyboard.tsx";
 import { space, textStyles, textTones, useTheme } from "../ui/theme.ts";
-import { useShown } from "../workspace/pane.ts";
 import type { NativeScrollEvent } from "react-native";
 
 const COMMAND_REVEAL = 52;
@@ -121,7 +121,7 @@ export function CommandPullContent({ children }: { children: ReactNode }) {
 /** Only a finger dragging past the top can arm a command. Momentum and keyboard dismissal can't. */
 export function useCommandPull(open: () => void, adjustedTopInset = 0) {
   const { travel, opacity, armed } = usePull();
-  const visible = useShown();
+  const visible = useIsFocused();
   const reduced = useReducedMotion();
   const keyboard = useKeyboardHeight();
   const dragging = useSharedValue(false);

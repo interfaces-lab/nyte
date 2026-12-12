@@ -69,7 +69,6 @@ const styles = css.create({
   name: { flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   level: { flexShrink: 0, lineClamp: 1, fontWeight: 400 },
   rule: {
-    flexShrink: 0,
     width: RULE.width,
     height: RULE.height,
     backgroundColor: tokens.divider,

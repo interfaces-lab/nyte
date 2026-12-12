@@ -8,7 +8,6 @@ import { Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useTheme, space, iconSizes, textStyles } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
-import { useIsDetailRoot } from "../workspace/pane.ts";
 import { INITIAL_DOCK_HEIGHT } from "./composer-geometry.ts";
 import { Composer } from "./composer.tsx";
 import { useProjects } from "./projects.ts";
@@ -23,9 +22,8 @@ import { NewAgentOptions, useStartOptions } from "./start-options.tsx";
 export function NewAgentScreen() {
   const projects = useProjects();
   const focused = useIsFocused();
-  const detailRoot = useIsDetailRoot();
 
-  useKeyCommand("back", focused && !detailRoot ? () => router.back() : undefined);
+  useKeyCommand("back", focused ? () => router.back() : undefined);
 
   return (
     <Screen

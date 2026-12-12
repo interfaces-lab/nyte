@@ -1,4 +1,3 @@
-import { use } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
@@ -15,7 +14,6 @@ import { useConnectionState } from "@nyte-ai/sdk/react";
 import { useConnection, useHost } from "../computers/host-context.tsx";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
-import { PaneWidth } from "../ui/layout.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 
@@ -52,10 +50,9 @@ export function HostMenu({
   const { host, hosts } = useHost();
   const connection = useConnectionState(useConnection());
   const windowWidth = useWindowDimensions().width;
-  const pane = use(PaneWidth) ?? windowWidth;
   const trailing = hasFilter ? sizes.target * 2 + BUTTON_GAP : sizes.target;
   const reserve = BAR_MARGINS + space.turn + trailing;
-  const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, pane - reserve));
+  const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, windowWidth - reserve));
   const machine = connection.kind === "open" ? machineSymbol(connection.server.name) : undefined;
   const live = status.kind === "live" || status.kind === "syncing";
   const spoken = copy.shown ? `, ${copy.label}` : "";

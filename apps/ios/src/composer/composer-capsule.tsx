@@ -76,7 +76,7 @@ export function ComposerCapsule({
     });
   });
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-measures window coordinates after push transitions, rotations, or iPad split-view resizes
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-measures window coordinates after push transitions and rotations
   useEffect(() => {
     if (!screenFocused) return;
     const frameId = requestAnimationFrame(() => measureCapsule());

@@ -8,7 +8,6 @@ import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { useIsDetailRoot } from "../workspace/pane.ts";
 import { ChatProvider, useActiveChat } from "./active-chat.tsx";
 import { ChatDock } from "./chat-dock.tsx";
 import { ChatHeader } from "./chat-header.tsx";
@@ -20,8 +19,7 @@ import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 /** One chat: its header, its transcript and the dock with the composer. */
 export function ChatScreen({ chat }: { chat: IdChat }) {
   const focused = useIsFocused();
-  const detailRoot = useIsDetailRoot();
-  const canGoBack = focused && !detailRoot && router.canGoBack();
+  const canGoBack = focused && router.canGoBack();
 
   useKeyCommand("back", canGoBack ? () => router.back() : undefined);
   useArrivedInPlace();

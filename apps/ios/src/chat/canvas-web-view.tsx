@@ -199,7 +199,8 @@ function Notice({ children }: { children: string }) {
 const styles = css.create({
   loading: {
     display: "flex",
-    flexGrow: 1,
+    width: "100%",
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
   },

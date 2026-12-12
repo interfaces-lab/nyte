@@ -57,7 +57,6 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const routeFocused = useIsFocused();
   const screenFocused = routeFocused && shortcutsEnabled && drawer?.open !== true;
   const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
-  const previousChat = useRef(chat);
   const dictatingRequest = useRef(false);
   const photos = staged.photos;
   const files = stagedFiles.files;
@@ -99,23 +98,6 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     dispatch,
     card,
   });
-
-  const resetForSession = useEffectEvent(() => {
-    dictatingRequest.current = false;
-    dictation.abort();
-    attachments.reset();
-    dispatch({ kind: "reset" });
-    setFocused(false);
-    setPlacedCaret(undefined);
-    setCaret(draft.length);
-  });
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- resets transient composer state when an iPad split view switches chats
-  useEffect(() => {
-    if (previousChat.current === chat) return;
-    previousChat.current = chat;
-    resetForSession();
-  }, [chat]);
 
   const lost =
     chat !== undefined &&

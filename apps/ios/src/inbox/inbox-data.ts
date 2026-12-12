@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -11,7 +12,6 @@ import {
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useHostStatus } from "../computers/host-context.tsx";
 import { projectName, useProjects } from "../composer/projects.ts";
-import { useShown } from "../workspace/pane.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 import { activityAt, chatMarks, updatedLabel } from "./sessions.ts";
@@ -184,7 +184,7 @@ export function useInbox(filter: InboxFilter) {
 function useInboxClock(): number {
   const [now, setNow] = useState(() => Date.now());
 
-  const shown = useShown();
+  const shown = useIsFocused();
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the clock runs only while the Inbox is in front, as the top screen or as the sidebar
   useEffect(() => {

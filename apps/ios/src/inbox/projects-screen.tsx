@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { useCommandPull } from "./command-pull-view.tsx";
@@ -21,7 +22,6 @@ import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { FolderTerminalsRow } from "../terminal/folder-terminals-row.tsx";
-import { useShown } from "../workspace/pane.ts";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { openProject, useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
@@ -31,7 +31,7 @@ import type { FolderRow } from "./sessions.ts";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 
 function useProjectPage(workspace?: IdWorkspace) {
-  const shown = useShown();
+  const shown = useIsFocused();
   const palette = useCommandPalette(shown);
   const filter = { search: "", project: workspace, show: "all", seekMatches: shown } as const;
   const inbox = useInbox(filter);

@@ -1,3 +1,4 @@
+import { StyleSheet, View } from "react-native";
 import { css, html } from "react-strict-dom";
 import Svg, { G, Path } from "react-native-svg";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
@@ -15,28 +16,30 @@ export function OfflineEmptyState({ resource }: { resource: MissingContent }) {
   const { title, detail } = missingContentCopy(resource, status, host.name, copy);
   const signIn = tailnetSignInLabel(status);
   return (
-    <html.div style={styles.canvas}>
-      {status.kind === "blocked" && status.reason.startsWith("tailscale-") ? (
-        <TailnetIllustration />
-      ) : (
-        <ChatDrawer />
-      )}
-      <html.h2 style={[textStyles.title, styles.center]}>{title}</html.h2>
-      {detail === undefined ? null : (
-        <html.p style={[textStyles.content, textTones.secondaryLabel, styles.center]}>
-          {detail}
-        </html.p>
-      )}
-      {signIn === undefined ? null : (
-        <html.div style={styles.action}>
-          <Button
-            size="regular"
-            label={signIn}
-            onPress={() => void signInToTailnet(() => connection.wake())}
-          />
-        </html.div>
-      )}
-    </html.div>
+    <View style={frame.canvas}>
+      <html.div style={styles.canvas}>
+        {status.kind === "blocked" && status.reason.startsWith("tailscale-") ? (
+          <TailnetIllustration />
+        ) : (
+          <ChatDrawer />
+        )}
+        <html.h2 style={[textStyles.title, styles.center]}>{title}</html.h2>
+        {detail === undefined ? null : (
+          <html.p style={[textStyles.content, textTones.secondaryLabel, styles.center]}>
+            {detail}
+          </html.p>
+        )}
+        {signIn === undefined ? null : (
+          <html.div style={styles.action}>
+            <Button
+              size="regular"
+              label={signIn}
+              onPress={() => void signInToTailnet(() => connection.wake())}
+            />
+          </html.div>
+        )}
+      </html.div>
+    </View>
   );
 }
 
@@ -84,13 +87,15 @@ function ChatDrawer() {
   );
 }
 
+const frame = StyleSheet.create({
+  canvas: { flexGrow: 1, justifyContent: "center" },
+});
+
 const styles = css.create({
   canvas: {
     display: "flex",
-    flexGrow: 1,
     flexDirection: "column",
     alignItems: "center",
-    justifyContent: "center",
     gap: space.control,
     paddingInline: space.section,
     paddingBottom: space.section,

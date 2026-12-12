@@ -27,11 +27,6 @@ import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../inbox/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
 import { HostSurfaces } from "../activity/host-surfaces.tsx";
-import {
-  workspaceRouter,
-  workspaceScreenLayout,
-  workspaceStackLayout,
-} from "../workspace/workspace.tsx";
 
 export const unstable_settings = { anchor: "(inbox)" };
 
@@ -124,12 +119,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
       <HostProvider runtime={runtime} hosts={hosts}>
         <ServerFeedsProvider>
           <HostSurfaces />
-          <Stack
-            layout={workspaceStackLayout}
-            screenLayout={workspaceScreenLayout}
-            UNSTABLE_router={workspaceRouter}
-            screenOptions={stackScreenOptions(theme)}
-          >
+          <Stack screenOptions={stackScreenOptions(theme)}>
             <Stack.Screen name="(inbox)" options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="new" options={{ title: "New Agent" }} />
             <Stack.Screen name="settings" options={formSheet(theme, [1])} />

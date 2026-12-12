@@ -55,12 +55,14 @@ export function StagedFileChip({
         style={frame.about}
       >
         <Leading file={file} />
-        <html.div style={styles.text}>
-          <html.span style={[textStyles.cardButton, styles.name]}>{file.name}</html.span>
-          <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.meta]}>
-            {about.meta}
-          </html.span>
-        </html.div>
+        <View style={frame.text}>
+          <html.div style={styles.text}>
+            <html.span style={[textStyles.cardButton, styles.name]}>{file.name}</html.span>
+            <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.meta]}>
+              {about.meta}
+            </html.span>
+          </html.div>
+        </View>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -151,6 +153,7 @@ const frame = StyleSheet.create({
     flexShrink: 1,
     minWidth: 0,
   },
+  text: { flexShrink: 1, minWidth: 0 },
   poster: {
     width: POSTER,
     height: POSTER,
@@ -181,7 +184,7 @@ const frame = StyleSheet.create({
 });
 
 const styles = css.create({
-  text: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
+  text: { display: "flex", flexDirection: "column" },
   name: { lineClamp: 1, textAlign: "start" },
   meta: { fontVariant: "tabular-nums" },
 });

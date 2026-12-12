@@ -15,12 +15,6 @@ type InsetStop = "screen" | "sheet" | "text" | "composer";
 const READING_WIDTH = 768;
 
 /**
- * The width of the pane a screen is in, set by the workspace while the Inbox sits beside the chat.
- * `undefined` means the whole window.
- */
-export const PaneWidth = createContext<number | undefined>(undefined);
-
-/**
  * The physical window space reserved below the current scene by persistent outer chrome (such as
  * the bottom navigation tray plus physical bottom safe area). Zero outside tab scenes and inside
  * sheets or modals.
@@ -48,7 +42,7 @@ export interface ScreenInsets {
   readonly contentBottom: number;
   /** Distance from the physical window bottom to this scene's bottom dock (`BottomChrome || safe.bottom`). */
   readonly keyboardOffset: number;
-  /** Horizontal safe area insets when the scene spans the whole window. */
+  /** Horizontal safe area insets. */
   readonly left: number;
   readonly right: number;
 }
@@ -63,7 +57,6 @@ export function useScreenInsets(): ScreenInsets {
   const header = typeof rawHeader === "number" ? rawHeader : 0;
   const bottomChrome = use(BottomChrome);
   const dock = use(DockHeight);
-  const pane = use(PaneWidth);
   const bottom = bottomChrome > 0 ? 0 : safe.bottom;
   const keyboardOffset = bottomChrome > 0 ? bottomChrome : safe.bottom;
 
@@ -76,22 +69,20 @@ export function useScreenInsets(): ScreenInsets {
     dock,
     contentBottom: Math.max(bottom, dock),
     keyboardOffset,
-    left: pane === undefined ? safe.left : 0,
-    right: pane === undefined ? safe.right : 0,
+    left: safe.left,
+    right: safe.right,
   };
 }
 
 /**
- * Resets outer pane, bottom-chrome, dock, and column contexts for sheets and full-screen modals
- * that present over the window instead of inside a tab viewport or split pane.
+ * Resets outer bottom-chrome, dock, and column contexts for sheets and full-screen modals that
+ * present over the window instead of inside a tab viewport.
  */
 export function LayoutModalBoundary({ children }: { children: ReactNode }) {
   return (
     <BottomChrome value={0}>
       <DockHeight value={0}>
-        <PaneWidth value={undefined}>
-          <ColumnMargin value={0}>{children}</ColumnMargin>
-        </PaneWidth>
+        <ColumnMargin value={0}>{children}</ColumnMargin>
       </DockHeight>
     </BottomChrome>
   );
@@ -299,10 +290,9 @@ export function useScrollLayout({
 
 export function useReadingColumn(): { width: number; margin: number } {
   const windowWidth = useWindowDimensions().width;
-  const pane = use(PaneWidth) ?? windowWidth;
-  const width = Math.min(pane, READING_WIDTH + space.gutter * 2);
+  const width = Math.min(windowWidth, READING_WIDTH + space.gutter * 2);
 
-  return { width, margin: (pane - width) / 2 };
+  return { width, margin: (windowWidth - width) / 2 };
 }
 
 /**
@@ -340,7 +330,7 @@ export function Inset({
   start?: InsetStop;
   end?: InsetStop;
   align?: "stretch" | "start" | "center" | "end";
-  /** Fills the height its parent leaves, for content with no height of its own. */
+  /** Fills the height of its parent, a native view with that height to itself, for content with none of its own. */
   grow?: boolean;
   children: ReactNode;
 }) {
@@ -425,7 +415,7 @@ const barFrame = StyleSheet.create({
 
 const styles = css.create({
   inset: { display: "flex", flexDirection: "column", alignSelf: "stretch", minWidth: 0 },
-  grow: { flexGrow: 1 },
+  grow: { height: "100%" },
   marginStart: (margin: number) => ({ marginInlineStart: margin }),
   marginEnd: (margin: number) => ({ marginInlineEnd: margin }),
 });

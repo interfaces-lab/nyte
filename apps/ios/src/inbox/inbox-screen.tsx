@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
 import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { ComposerTab } from "../composer/new-agent-screen.tsx";
 import { DrawerSwipeArea } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { useShown } from "../workspace/pane.ts";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
@@ -27,7 +26,7 @@ export function InboxScreen({
   searchable?: boolean;
   composer?: boolean;
 }) {
-  const shown = useShown();
+  const shown = useIsFocused();
   const palette = useCommandPalette(shown);
   const search = useInboxSearch();
   const [project, setProject] = useState<IdWorkspace>();

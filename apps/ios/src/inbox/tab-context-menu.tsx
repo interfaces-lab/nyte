@@ -1,4 +1,4 @@
-import { use, useState } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { GlassView } from "expo-glass-effect";
 import Animated, {
@@ -10,7 +10,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
-import { PaneWidth } from "../ui/layout.tsx";
 import { useReduceTransparency } from "../ui/glass.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { FolderIcon } from "./folder-icon.tsx";
@@ -61,8 +60,7 @@ export function TabContextMenu({
   const theme = useTheme();
   const opaque = useReduceTransparency();
   const reduced = useReducedMotion();
-  const window = useWindowDimensions();
-  const windowWidth = use(PaneWidth) ?? window.width;
+  const windowWidth = useWindowDimensions().width;
   const [laidOut, setLaidOut] = useState(false);
   const progress = useSharedValue(0);
 

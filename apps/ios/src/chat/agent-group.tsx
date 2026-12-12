@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Link } from "expo-router";
+import { Link, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { ToolMessage } from "@nyte-ai/sdk/view";
 import { Glyph } from "../ui/glyph.tsx";
@@ -9,7 +9,6 @@ import { Disclosure } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, sizes, space, textStyles, textTones } from "../ui/theme.ts";
-import { useShown } from "../workspace/pane.ts";
 import { useActivityElapsed } from "./activity-timing.ts";
 import {
   agentStatus,
@@ -56,7 +55,7 @@ export function AgentGroup({ calls }: { calls: readonly ToolMessage[] }) {
 
 /** One subagent: its state's mark, its title, and how it stands. It opens the subagent's chat. */
 export function AgentRow({ agent }: { agent: Agent }) {
-  const shown = useShown();
+  const shown = useIsFocused();
   const startedAt = running(agent.state) ? agent.startedAt : undefined;
   const elapsed = useActivityElapsed(shown ? startedAt : undefined);
   const status = agentStatus({

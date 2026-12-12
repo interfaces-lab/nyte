@@ -8,8 +8,7 @@ import { ACCESSIBILITY_FONT_SCALE, Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { ProviderTile } from "../ui/provider-tile.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
-import { useSelectedChat } from "../workspace/pane.ts";
-import { swipeTints, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { swipeTints, textStyles, textTones } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
 import { activityAt, sessionSummary } from "./sessions.ts";
 
@@ -20,7 +19,7 @@ const STATUS_WEIGHT = 500;
 /**
  * A chat in the list, marked by `mark`. Hold for Pin, Rename, Mark as Read, Archive and Delete. On
  * detail screens, where the drawer does not own the horizontal gesture, row swipes also expose Pin
- * and Archive. Beside the chat it opened, in a wide window, it shows as selected. Its status line
+ * and Archive. Its status line
  * ends with `project` when given. A waiting chat keeps its status text and marks the tile.
  */
 export function SessionRow({
@@ -40,9 +39,7 @@ export function SessionRow({
   project?: string;
   last: boolean;
 }) {
-  const theme = useTheme();
   const singleLine = useWindowDimensions().fontScale < ACCESSIBILITY_FONT_SCALE && styles.line;
-  const selected = useSelectedChat() === row.id;
   const { title, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
   const quiet = state === "finished";
   const ago =
@@ -76,13 +73,8 @@ export function SessionRow({
           .join(", ")}
         height="chat"
         separator={!last}
-        selected={selected}
         leading={
-          <ProviderTile
-            provider={undefined}
-            status={row.archived === true ? undefined : state}
-            ring={selected ? theme.buttonFill : undefined}
-          />
+          <ProviderTile provider={undefined} status={row.archived === true ? undefined : state} />
         }
         title={
           <html.span

@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { Pressable } from "react-native";
 import { randomUUID } from "expo-crypto";
@@ -15,7 +16,6 @@ import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { iconSizes, opacities, space, textStyles, tokens } from "../ui/theme.ts";
-import { useShown } from "../workspace/pane.ts";
 import { useChatPresentation } from "./active-chat.tsx";
 import { useActivityElapsed, useActivityLabel } from "./activity-timing.ts";
 import { openActivity } from "./open-activity.ts";
@@ -27,7 +27,7 @@ import { lineHitSlop, transcript } from "./transcript-sizes.ts";
  * label is paced and it keeps time; decisions and endings appear at once.
  */
 export function WorkLine({ row }: { row: WorkRow }) {
-  const shown = useShown();
+  const shown = useIsFocused();
 
   if (row.startedAt !== undefined && shown) {
     return (

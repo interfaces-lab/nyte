@@ -105,7 +105,6 @@ const styles = css.create({
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
-    flexShrink: 0,
     width: sizes.target,
     height: sizes.target,
     borderWidth: 0,

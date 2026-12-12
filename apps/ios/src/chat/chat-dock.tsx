@@ -1,6 +1,5 @@
 import { View } from "react-native";
 import { useIsFocused } from "expo-router";
-import { css, html } from "react-strict-dom";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { useAsking } from "../answers/ask-cards.tsx";
 import { answerFelt, useChatAsks } from "../answers/chat-asks.tsx";
@@ -21,6 +20,8 @@ import { TerminalsPill } from "./terminals-pill.tsx";
 
 const DOCK = { position: "absolute", width: "100%", bottom: 0, zIndex: 1 } as const;
 
+const spacer = { flexGrow: 1 } as const;
+
 /**
  * What floats at the bottom of a chat and rides the keyboard: the agents and terminals pills and
  * jump to latest, and the composer, or a subagent's bar. The measured part is the transcript's
@@ -40,7 +41,7 @@ export function ChatDock() {
       <Bar>
         <AgentsPill />
         <TerminalsPill />
-        <html.div style={styles.spacer} />
+        <View style={spacer} />
         <JumpToLatest />
       </Bar>
     ) : null;
@@ -162,7 +163,3 @@ function composerPlaceholder({
 
   return "Reply to agent\u2026";
 }
-
-const styles = css.create({
-  spacer: { flexGrow: 1 },
-});

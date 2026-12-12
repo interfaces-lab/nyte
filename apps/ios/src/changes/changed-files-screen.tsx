@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
@@ -115,9 +115,11 @@ export function ChangedFilesScreen({
           contentContainerStyle={{ flexGrow: 1 }}
         >
           {header}
-          <html.div style={styles.state}>
-            <ChangesState view={view} host={changes.host} />
-          </html.div>
+          <View style={frame.state}>
+            <html.div style={styles.state}>
+              <ChangesState view={view} host={changes.host} />
+            </html.div>
+          </View>
         </ScrollView>
       )}
     </FileActionsContext>
@@ -284,6 +286,10 @@ function Reading({ host }: { host: string }) {
   );
 }
 
+const frame = StyleSheet.create({
+  state: { flexGrow: 1, justifyContent: "center" },
+});
+
 const styles = css.create({
   header: {
     display: "flex",
@@ -293,12 +299,7 @@ const styles = css.create({
     paddingBottom: space.slot,
   },
   caption: { margin: 0, textAlign: "start" },
-  state: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    justifyContent: "center",
-  },
+  state: { display: "flex", flexDirection: "column" },
   reading: {
     display: "flex",
     flexDirection: "row",

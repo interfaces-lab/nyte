@@ -1,10 +1,11 @@
+import type { ComponentProps } from "react";
 import { Stack } from "expo-router/stack";
 import { CommandPullContent } from "./command-pull-view.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
 import { PRIMARY_TAB_ROUTES } from "./inbox-navigation.ts";
 import { twoLevelTabRouter } from "./inbox-stack-policy.tsx";
+import { LayoutModalBoundary } from "../ui/layout.tsx";
 import { useTheme } from "../ui/theme.ts";
-import { workspaceScreenLayout } from "../workspace/workspace.tsx";
 
 /**
  * The stack inside each tab. A chat pushes here, inside the tab it was opened from, so the tab bar
@@ -49,6 +50,15 @@ export function InboxTabStack() {
   );
 }
 
-const tabScreenLayout: typeof workspaceScreenLayout = (props) => (
-  <CommandPullContent>{workspaceScreenLayout(props)}</CommandPullContent>
+const tabScreenLayout: NonNullable<ComponentProps<typeof Stack>["screenLayout"]> = ({
+  options,
+  children,
+}) => (
+  <CommandPullContent>
+    {options.presentation === undefined || options.presentation === "card" ? (
+      children
+    ) : (
+      <LayoutModalBoundary>{children}</LayoutModalBoundary>
+    )}
+  </CommandPullContent>
 );

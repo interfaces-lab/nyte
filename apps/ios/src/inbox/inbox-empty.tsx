@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { StyleSheet, View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
@@ -67,12 +68,18 @@ export function InboxEmpty({
   }
 
   return (
-    <html.div style={styles.centered}>
-      <Unavailable {...message} />
-    </html.div>
+    <View style={frame.centered}>
+      <html.div style={styles.centered}>
+        <Unavailable {...message} />
+      </html.div>
+    </View>
   );
 }
 
+const frame = StyleSheet.create({
+  centered: { flexGrow: 1, justifyContent: "center" },
+});
+
 const styles = css.create({
-  centered: { display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center" },
+  centered: { display: "flex", flexDirection: "column" },
 });

@@ -24,7 +24,6 @@ export type ComposerAction =
   | { readonly kind: "dictate"; readonly base: string }
   | { readonly kind: "submit" }
   | { readonly kind: "settle" }
-  | { readonly kind: "reset" }
   | { readonly kind: "fail"; readonly text: string }
   | { readonly kind: "notice"; readonly text: string };
 
@@ -41,8 +40,6 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       return { phase: { kind: "submitting" }, message: undefined };
     case "settle":
       return { ...state, phase: IDLE };
-    case "reset":
-      return INITIAL_COMPOSER;
     case "fail":
       return { phase: IDLE, message: { kind: "error", text: action.text } };
     case "notice":

@@ -1,4 +1,3 @@
-import { use } from "react";
 import { useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
@@ -6,7 +5,6 @@ import { css, html } from "react-strict-dom";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { useSessionActions } from "../inbox/session-actions.ts";
 import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
-import { PaneWidth } from "../ui/layout.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
 import { sizes, space, textStyles } from "../ui/theme.ts";
@@ -116,8 +114,7 @@ function renderChatTitle(props: { children: string }) {
 
 function ChatTitle({ children: title }: { children: string }) {
   const windowWidth = useWindowDimensions().width;
-  const pane = use(PaneWidth) ?? windowWidth;
-  const maxWidth = pane - 2 * BAR_ITEM_SPAN - 2 * GLASS_TITLE_INSET;
+  const maxWidth = windowWidth - 2 * BAR_ITEM_SPAN - 2 * GLASS_TITLE_INSET;
 
   if (title === "") return null;
 

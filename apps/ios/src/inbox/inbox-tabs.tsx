@@ -1,16 +1,15 @@
-import { use, useState } from "react";
+import { useState } from "react";
 import { Keyboard, StyleSheet, View, useWindowDimensions } from "react-native";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Drawer, useDrawer } from "../ui/drawer.tsx";
 import { haptic } from "../ui/haptics.ts";
-import { BottomChrome, PaneWidth } from "../ui/layout.tsx";
+import { BottomChrome } from "../ui/layout.tsx";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
 import { sizes, space, useTheme } from "../ui/theme.ts";
-import { SidebarActiveKey, useShown } from "../workspace/pane.ts";
 import { dismissChatNotification, useChatNotification } from "./chat-notification.ts";
 import { CommandPullHost } from "./command-pull-view.tsx";
 import { CHATS_TAB_INDEX, INBOX_TABS } from "./inbox-navigation.ts";
@@ -37,7 +36,7 @@ const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const sati
  * physical bottom safe area while screens read `useScreenInsets()` for their local inset.
  */
 export function InboxTabs() {
-  const shown = useShown();
+  const shown = useIsFocused();
 
   return (
     <Tabs style={frame.fill}>
@@ -59,7 +58,6 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
   const theme = useTheme();
   const reserved = insets.bottom + TRAY_HEIGHT;
   const { width: windowWidth } = useWindowDimensions();
-  const paneWidth = use(PaneWidth) ?? windowWidth;
   const navigation = useInboxTabNavigation();
   const drawer = useDrawer();
   const [menu, setMenu] = useState<{ index: number; openedAt: number }>();
@@ -116,39 +114,37 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
       />
       <View style={frame.fill}>
         <BottomChrome value={reserved}>
-          <SidebarActiveKey value={navigation.activeRouteKey}>
-            <CommandPullHost top={top}>
-              <TabSlot detachInactiveScreens={false} style={frame.fill} />
-            </CommandPullHost>
-            {activeToast === undefined ? null : (
-              <View
-                pointerEvents="box-none"
-                style={[
-                  frame.toastHost,
-                  {
-                    top: top + sizes.target + space.slot,
-                    left: space.gutter + insets.left,
-                    right: space.gutter + insets.right,
-                  },
-                ]}
-              >
-                <NoticeCard
-                  key={activeToast.id}
-                  edge="top"
-                  leading={<StatusGlyph status={activeToast.status} size="activity" />}
-                  title={activeToast.title}
-                  body={activeToast.body}
-                  shownFor={TOAST_SHOWN_MS}
-                  accessibilityHint="Opens the chat"
-                  onPress={() => {
-                    dismissChatNotification();
-                    router.push(`/chat/${activeToast.chat}`);
-                  }}
-                  onDismissed={dismissChatNotification}
-                />
-              </View>
-            )}
-          </SidebarActiveKey>
+          <CommandPullHost top={top}>
+            <TabSlot detachInactiveScreens={false} style={frame.fill} />
+          </CommandPullHost>
+          {activeToast === undefined ? null : (
+            <View
+              pointerEvents="box-none"
+              style={[
+                frame.toastHost,
+                {
+                  top: top + sizes.target + space.slot,
+                  left: space.gutter + insets.left,
+                  right: space.gutter + insets.right,
+                },
+              ]}
+            >
+              <NoticeCard
+                key={activeToast.id}
+                edge="top"
+                leading={<StatusGlyph status={activeToast.status} size="activity" />}
+                title={activeToast.title}
+                body={activeToast.body}
+                shownFor={TOAST_SHOWN_MS}
+                accessibilityHint="Opens the chat"
+                onPress={() => {
+                  dismissChatNotification();
+                  router.push(`/chat/${activeToast.chat}`);
+                }}
+                onDismissed={dismissChatNotification}
+              />
+            </View>
+          )}
         </BottomChrome>
       </View>
       <View
@@ -173,7 +169,7 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
             anchor={{
               tab: menuTab.name,
               label: menuTab.section.label,
-              centerX: trayMenuCenter(menu.index, INBOX_TABS.length, paneWidth),
+              centerX: trayMenuCenter(menu.index, INBOX_TABS.length, windowWidth),
             }}
             items={buildTabContextItems({
               tab: menuTab.name,

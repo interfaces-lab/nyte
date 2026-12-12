@@ -384,27 +384,6 @@ export function useAttachments({
     );
   };
 
-  const reset = () => {
-    clearCloseFallback();
-    closings.current += 1;
-    afterClose.current = undefined;
-    progress.set(0);
-    extend.set(0);
-    setInitialMode(undefined);
-    setPhase("closed");
-    tray.close();
-    for (const item of pending) dropped.current.add(item.key);
-    for (const id of activeExports.current) {
-      dropped.current.add(id);
-      cancelVideoExport(id);
-    }
-    activeExports.current.clear();
-    setPending([]);
-    setExporting([]);
-    setLeaving(new Set());
-    setDropHover(false);
-  };
-
   const removePhoto = (id: string) => {
     if (pending.some((item) => item.key === id)) {
       dropped.current.add(id);
@@ -453,7 +432,6 @@ export function useAttachments({
       close();
       tray.close();
     },
-    reset,
     loadRecent,
     requestRecent: async () => setRecent(await requestPhotoAccess(RECENT_PHOTOS)),
     manageRecent: async () => {

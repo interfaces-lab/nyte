@@ -248,7 +248,7 @@ const styles = css.create({
   centered: {
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
+    height: "100%",
     justifyContent: "center",
     alignItems: "stretch",
   },

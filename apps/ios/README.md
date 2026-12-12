@@ -387,14 +387,7 @@ stack, so its toolbar and compact chat and new-agent pages stay above the tray.
 Settings opens as a sheet. Markup uses a full-screen modal. Route files parse
 params and render the owning feature's screen.
 
-On an iPad, `src/workspace/` gives the root stack its `layout`, `screenLayout`, and
-router. A window 700pt or wider shows the Inbox in a sidebar of 320 to 400pt, and every
-page above it in a detail pane beside it. A narrower window, as on an iPhone, in Slide
-Over, or in half of a Split View, stays one stack. Both panes draw the one navigation
-state, so resizing or rotating the window keeps the open chat and its draft. Opening a
-chat from a row, the palette, an alert, or a link, or opening New Agent, replaces the
-page in the detail and highlights its row; a subagent still pushes onto its parent's
-chat. Sheets and full-screen pages cover the whole window. In a wide pane,
+An iPad runs the same single stack as an iPhone. In a wide window,
 `ReadingColumn` and `DockColumn` in `src/ui/layout.tsx` keep the transcript and the
 composer to a 768pt column.
 
@@ -413,7 +406,6 @@ composer to a 768pt column.
 | `src/annotate/` | Photo markup with numbered points, drawn marks, and comments |
 | `src/media/` | Recent photos, the Files picker, local JPEG preparation, attachment limits, staged photos and files, and annotation notes |
 | `src/development/` | Developer menu shortcuts |
-| `src/workspace/` | The iPad workspace: when the window splits, which routes go to the sidebar and the detail, what a navigation selects, and which pane a screen is in |
 | `src/ui/` | Theme tokens, edge insets and the reading column, shared glass buttons, groups, toasts, skeletons, and empty states |
 | `modules/nyte-photo-access/` | Local Expo module for the limited-library picker and the photo grid's long-press preview |
 | `modules/nyte-quick-look/` | Local Expo module for Quick Look and the Files picker, which copies any picked file into the app |
@@ -658,7 +650,6 @@ it to matte with the instant settle.
 
 The named host selector stays in the native bar. Chats adds a folder filter and
 a one-tap eye. Both scopes share the root route. `?active=0` shows all chats.
-The older `/agents` and `/active` links select the corresponding scope.
 
 Pull down at the top of a page to open the command panel. After subtracting the
 native scroll inset, the toolbar tracks the first 40pt and eases to a 52pt stop.
