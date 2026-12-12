@@ -49,6 +49,7 @@ type run struct {
 	ID      string `json:"id"`
 	Status  string `json:"status"`
 	Error   string `json:"error"`
+	Failure string `json:"failure"`
 	EndedAt string `json:"ended_at"`
 	Before  string `json:"before"`
 	After   string `json:"after"`

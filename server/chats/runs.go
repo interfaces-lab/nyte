@@ -47,8 +47,9 @@ type (
 	}
 	finishParams struct {
 		api.Object
-		Run   id.Run `json:"run"`
-		Error string `json:"error,omitzero"`
+		Run     id.Run        `json:"run"`
+		Error   string        `json:"error,omitzero"`
+		Failure store.Failure `json:"failure,omitzero" jsonschema:"what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"`
 	}
 	runResult struct {
 		api.Object
@@ -163,6 +164,7 @@ func (w *working) record(entry Entry) {
 type conclusion struct {
 	outcome store.RunStatus
 	reason  string
+	failure store.Failure
 	read    shown
 	after   string
 	net     trees
@@ -260,7 +262,7 @@ func (c *Chats) Recover(ctx context.Context) error {
 
 	return c.store.Write(ctx, func(tx *store.Tx) error {
 		for _, run := range requeued {
-			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunQueued, ""); statusErr != nil {
+			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunQueued, "", ""); statusErr != nil {
 				return statusErr
 			}
 		}
@@ -296,7 +298,7 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 			if pickErr != nil || !found {
 				return store.Run{}, store.Chat{}, pickErr
 			}
-			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunRunning, ""); statusErr != nil {
+			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunRunning, "", ""); statusErr != nil {
 				return store.Run{}, store.Chat{}, statusErr
 			}
 			run.Status = store.RunRunning
@@ -527,7 +529,7 @@ func (c *Chats) dropped(ctx context.Context, run id.Run, work *working, cause er
 	if kept, err := c.keepOnDrop(ctx, run, work); kept || err != nil {
 		return errors.Join(cause, err)
 	}
-	return errors.Join(cause, c.end(ctx, run, store.RunFailed, "interrupted: the engine let go of the run before finishing it"))
+	return errors.Join(cause, c.end(ctx, run, store.RunFailed, "interrupted: the engine let go of the run before finishing it", ""))
 }
 
 func (c *Chats) compactRun(ctx context.Context, engine api.Engine, p compactParams) (entryResult, error) {
@@ -722,9 +724,9 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 		return runResult{}, err
 	}
 
-	outcome := store.RunFailed
+	outcome, failure := store.RunFailed, p.Failure
 	if p.Error == "" {
-		outcome = store.RunCompleted
+		outcome, failure = store.RunCompleted, ""
 		work.writeMu.RLock()
 		syncErr := c.ensureSynced(ctx, c.store, run.ID, work)
 		var openID string
@@ -743,7 +745,7 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 			return runResult{}, apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", run.ID, openID)
 		}
 	}
-	if endErr := c.end(ctx, run.ID, outcome, p.Error); endErr != nil {
+	if endErr := c.end(ctx, run.ID, outcome, p.Error, failure); endErr != nil {
 		return runResult{}, endErr
 	}
 	run, err = requireRun(context.WithoutCancel(ctx), c.store, p.Run)
@@ -1014,7 +1016,7 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 		if now.Status.Stopping() {
 			return nil
 		}
-		return store.SetRunStatus(ctx, tx, now, store.RunStopping, "")
+		return store.SetRunStatus(ctx, tx, now, store.RunStopping, "", "")
 	}); err != nil {
 		return nil, err
 	}
@@ -1041,7 +1043,7 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 		first = append(first, halted)
 	}
 
-	s := c.settle(ctx, run.ID, store.RunStopped, "", first)
+	s := c.settle(ctx, run.ID, store.RunStopped, "", "", first)
 	s.timed.Do(func() { go c.confirm(ctx, run.ID, s) })
 	return s, errors.Join(errs...)
 }
@@ -1064,12 +1066,12 @@ func (c *Chats) confirm(ctx context.Context, run id.Run, s *settling) {
 		if err != nil || now.Status != store.RunStopping {
 			return err
 		}
-		return store.SetRunStatus(ctx, tx, now, store.RunUnresponsive, unresponsiveReason)
+		return store.SetRunStatus(ctx, tx, now, store.RunUnresponsive, unresponsiveReason, "")
 	})
 }
 
-func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string) error {
-	s := c.settle(ctx, run, outcome, reason, nil)
+func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, failure store.Failure) error {
+	s := c.settle(ctx, run, outcome, reason, failure, nil)
 	<-s.done
 	return s.err
 }
@@ -1078,7 +1080,7 @@ func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, re
 // it once they have let go and the runs in first have settled. A run that
 // was stopped reads stopped before its after snapshot is taken. A run
 // already settling keeps the settling it has.
-func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, first []*settling) *settling {
+func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, failure store.Failure, first []*settling) *settling {
 	ctx = context.WithoutCancel(ctx)
 	c.mu.Lock()
 	work := c.working[run]
@@ -1103,7 +1105,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 		}
 		select {
 		case <-s.forced:
-			reason = forcedReason
+			reason, failure = forcedReason, ""
 		default:
 		}
 
@@ -1138,7 +1140,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 			if err != nil || !saved.Status.Live() {
 				return err
 			}
-			return c.conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, read: read, after: after, net: net, work: work})
+			return c.conclude(ctx, tx, saved, conclusion{outcome: outcome, reason: reason, failure: failure, read: read, after: after, net: net, work: work})
 		})
 		if work != nil {
 			work.writeMu.Unlock()
@@ -1171,7 +1173,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 
 func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end conclusion) error {
 	if run.Status.Stopping() && end.outcome != store.RunStopped {
-		end.outcome, end.reason = store.RunStopped, ""
+		end.outcome, end.reason, end.failure = store.RunStopped, "", ""
 	}
 	chat, err := requireChat(ctx, tx, run.Chat)
 	if err != nil {
@@ -1214,7 +1216,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 			return appendErr
 		}
 	}
-	if statusErr := store.SetRunStatus(ctx, tx, run, end.outcome, end.reason); statusErr != nil {
+	if statusErr := store.SetRunStatus(ctx, tx, run, end.outcome, end.reason, end.failure); statusErr != nil {
 		return statusErr
 	}
 	if afterErr := store.SetRunAfter(ctx, tx, run, end.after); afterErr != nil {
@@ -1224,7 +1226,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		return cardErr
 	}
 
-	run.Status, run.Error = end.outcome, end.reason
+	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure
 	if reportErr := reportToParent(ctx, tx, chat, run); reportErr != nil {
 		return reportErr
 	}

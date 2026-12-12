@@ -163,9 +163,9 @@ INSERT INTO runs (id, chat, input, status, created_at, sequence, compact)
 VALUES (sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), 'queued', sqlc.arg(created_at), sqlc.arg(sequence), sqlc.arg(compact));
 
 -- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
+INSERT INTO runs (id, chat, input, status, error, failure, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
 SELECT
-	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.created_at, runs.ended_at,
+	sqlc.arg(id), sqlc.arg(chat), sqlc.arg(input), runs.status, runs.error, runs.failure, runs.created_at, runs.ended_at,
 	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, sqlc.arg(sequence)
 FROM runs
 WHERE runs.id = sqlc.arg(original);
@@ -193,7 +193,7 @@ SELECT * FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
 SELECT * FROM runs WHERE status IN ('running', 'stopping') ORDER BY id;
 
 -- name: SetRunStatus :exec
-UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
+UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), failure = sqlc.arg(failure), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
 WHERE id = sqlc.arg(id);
 
 -- name: SetRunBefore :exec

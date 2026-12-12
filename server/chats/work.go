@@ -32,6 +32,7 @@ func (StepKind) JSONSchema() *jsonschema.Schema {
 type Step struct {
 	Child     *id.Chat       `json:"child,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
+	Sequence  store.Sequence `json:"sequence,omitzero" jsonschema:"the sequence the step's entry was written at: it is unread while it is past the chat's read_through"`
 	Key       string         `json:"key"`
 	Entry     id.Entry       `json:"entry"`
 	Kind      StepKind       `json:"kind"`
@@ -326,7 +327,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 			for _, group := range batch {
 				for _, entry := range group {
 					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
-						s.CreatedAt = bodies[s.Entry].At
+						s.CreatedAt, s.Sequence = bodies[s.Entry].At, bodies[s.Entry].Sequence
 						if idx, ok := byKey[s.Key]; ok {
 							merged[idx] = s
 							continue

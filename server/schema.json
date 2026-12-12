@@ -2055,7 +2055,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "run": { "$ref": "#/$defs/id.Run" }, "error": { "type": "string" } },
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "error": { "type": "string" },
+            "failure": {
+              "$ref": "#/$defs/store.Failure",
+              "description": "what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"
+            }
+          },
           "required": ["run"],
           "additionalProperties": false
         },
@@ -3519,6 +3526,10 @@
       "type": "object",
       "properties": {
         "created_at": { "type": "string" },
+        "sequence": {
+          "$ref": "#/$defs/store.Sequence",
+          "description": "the sequence the reply was written at: it is unread while it is past the chat's read_through"
+        },
         "id": { "$ref": "#/$defs/id.Entry" },
         "text": { "type": "string" },
         "clipped": { "type": "integer" }
@@ -3550,6 +3561,7 @@
         "id": { "$ref": "#/$defs/id.Run" },
         "status": { "$ref": "#/$defs/store.RunStatus" },
         "error": { "type": "string" },
+        "failure": { "$ref": "#/$defs/store.Failure" },
         "created_at": { "type": "string" },
         "ended_at": { "type": "string" },
         "before": { "type": "string" },
@@ -3565,6 +3577,10 @@
       "properties": {
         "child": { "$ref": "#/$defs/id.Chat" },
         "created_at": { "type": "string" },
+        "sequence": {
+          "$ref": "#/$defs/store.Sequence",
+          "description": "the sequence the step's entry was written at: it is unread while it is past the chat's read_through"
+        },
         "key": { "type": "string" },
         "entry": { "$ref": "#/$defs/id.Entry" },
         "kind": { "$ref": "#/$defs/chats.StepKind" },
@@ -4320,6 +4336,20 @@
       }
     },
     "store.Delivery": { "type": "string", "enum": ["steer", "queue"] },
+    "store.Failure": {
+      "type": "string",
+      "enum": [
+        "rate_limit",
+        "auth",
+        "quota",
+        "context_window",
+        "overloaded",
+        "network",
+        "aborted",
+        "provider",
+        "runner"
+      ]
+    },
     "store.File": {
       "type": "object",
       "properties": {
@@ -4380,6 +4410,7 @@
         "input": { "$ref": "#/$defs/id.Entry" },
         "status": { "$ref": "#/$defs/store.RunStatus" },
         "error": { "type": "string" },
+        "failure": { "$ref": "#/$defs/store.Failure" },
         "created_at": { "type": "string" },
         "ended_at": { "type": "string" },
         "before": { "type": "string" },
@@ -4987,7 +5018,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "ecb0d63e04ee",
+  "hash": "50e2dfe5fb19",
   "services": {
     "type": "object",
     "properties": {

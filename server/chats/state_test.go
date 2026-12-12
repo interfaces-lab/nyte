@@ -1,7 +1,9 @@
 package chats_test
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -459,6 +461,57 @@ func TestTheReadMarker(t *testing.T) {
 
 	if !listed().Unread {
 		t.Errorf("marking read up to a row from before the second run left the chat read, want what came after the row unread")
+	}
+}
+
+func TestRepliesAndStepsSayWhetherTheyArePastTheReadMark(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	sent := s.say("hi", "steer")
+	s.claims()
+	s.held.Reply("first look")
+	s.Owner().Call("chats.mark_read", params{"chat": s.chat}).AssertOK()
+	s.held.Reply("the answer")
+	s.held.Finish()
+
+	type sequenced struct {
+		Text     string `json:"text"`
+		Sequence string `json:"sequence"`
+	}
+	read := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[struct {
+		ReadThrough string `json:"read_through"`
+		Turns       []struct {
+			Answer sequenced `json:"answer"`
+		} `json:"turns"`
+	}]("")
+	steps := s.Owner().Call("work.list", params{"chat": s.chat, "turn": sent}).Decode[[]sequenced]("steps")
+
+	past := func(seq string) bool {
+		t.Helper()
+
+		at, err := strconv.ParseInt(seq, 10, 64)
+		if err != nil {
+			t.Fatalf("sequence %q isn't a number: %v", seq, err)
+		}
+		through, err := strconv.ParseInt(read.ReadThrough, 10, 64)
+		if err != nil {
+			t.Fatalf("read_through %q isn't a number: %v", read.ReadThrough, err)
+		}
+
+		return at > through
+	}
+
+	if len(read.Turns) != 1 || read.Turns[0].Answer.Text != "the answer" || !past(read.Turns[0].Answer.Sequence) {
+		t.Errorf("turns.watch sent %+v with read_through %s, want the answer past it", read.Turns, read.ReadThrough)
+	}
+
+	var got []string
+	for _, step := range steps {
+		got = append(got, fmt.Sprintf("%s %t", step.Text, past(step.Sequence)))
+	}
+	if want := []string{"first look false", "the answer true"}; !slices.Equal(got, want) {
+		t.Errorf("work.list sent steps past the read mark %q, want %q", got, want)
 	}
 }
 

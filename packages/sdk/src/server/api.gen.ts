@@ -231,6 +231,7 @@ export interface ChatsPart {
 export type ChatsPartType = "text" | "thinking" | "tool_call" | "file";
 export interface ChatsReply {
   created_at: string;
+  sequence?: StoreSequence;
   id: IdEntry;
   text: string;
   clipped?: number;
@@ -254,6 +255,7 @@ export interface ChatsRunView {
   id: IdRun;
   status?: StoreRunStatus;
   error?: string;
+  failure?: StoreFailure;
   created_at: string;
   ended_at?: string;
   before?: string;
@@ -265,6 +267,7 @@ export interface ChatsRunView {
 export interface ChatsStep {
   child?: IdChat;
   created_at: string;
+  sequence?: StoreSequence;
   key: string;
   entry: IdEntry;
   kind: ChatsStepKind;
@@ -617,6 +620,7 @@ export interface StoreDefault {
   thinking?: StoreThinking;
 }
 export type StoreDelivery = "steer" | "queue";
+export type StoreFailure = "rate_limit" | "auth" | "quota" | "context_window" | "overloaded" | "network" | "aborted" | "provider" | "runner";
 export interface StoreFile {
   path: string;
   name: string;
@@ -657,6 +661,7 @@ export interface StoreRun {
   input: IdEntry;
   status: StoreRunStatus;
   error?: string;
+  failure?: StoreFailure;
   created_at: string;
   ended_at?: string;
   before?: string;
@@ -1735,6 +1740,7 @@ export interface Methods {
     params: {
       run: IdRun;
       error?: string;
+      failure?: StoreFailure;
     };
     result: {
       run: StoreRun;
@@ -2640,4 +2646,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "ecb0d63e04ee";
+export const schemaHash = "50e2dfe5fb19";

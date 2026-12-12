@@ -32,6 +32,26 @@ func (RunStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{RunQueued, RunRunning, RunStopping, RunUnresponsive, RunCompleted, RunFailed, RunStopped}}
 }
 
+// Failure is the kind of error that ended a failed run, as the engine that
+// ran it classed the error, so a client can offer the recovery that fits.
+type Failure string
+
+const (
+	FailureRateLimit     Failure = "rate_limit"
+	FailureAuth          Failure = "auth"
+	FailureQuota         Failure = "quota"
+	FailureContextWindow Failure = "context_window"
+	FailureOverloaded    Failure = "overloaded"
+	FailureNetwork       Failure = "network"
+	FailureAborted       Failure = "aborted"
+	FailureProvider      Failure = "provider"
+	FailureRunner        Failure = "runner"
+)
+
+func (Failure) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{FailureRateLimit, FailureAuth, FailureQuota, FailureContextWindow, FailureOverloaded, FailureNetwork, FailureAborted, FailureProvider, FailureRunner}}
+}
+
 func (s RunStatus) Live() bool {
 	return s == RunQueued || s == RunRunning || s.Stopping()
 }
@@ -47,6 +67,7 @@ type Run struct {
 	Input     id.Entry   `json:"input"`
 	Status    RunStatus  `json:"status"`
 	Error     string     `json:"error,omitzero"`
+	Failure   Failure    `json:"failure,omitzero"`
 	CreatedAt time.Time  `json:"created_at"`
 	EndedAt   *time.Time `json:"ended_at,omitzero"`
 	Before    string     `json:"before,omitzero"`
@@ -149,7 +170,7 @@ func UnfinishedRuns(ctx context.Context, from Reader) ([]Run, error) {
 	return runsFrom(from.queries().UnfinishedRuns(ctx))
 }
 
-func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason string) error {
+func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason string, failure Failure) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
 		return err
@@ -161,7 +182,7 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if status == RunUnresponsive {
 		status = RunStopping
 	}
-	return tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, EndedAt: ended, Sequence: sequence})
+	return tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, Failure: string(failure), EndedAt: ended, Sequence: sequence})
 }
 
 func SetRunBefore(ctx context.Context, tx *Tx, run Run, before string) error {
@@ -235,7 +256,7 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 
 	run := Run{
 		ID: row.ID, Chat: row.Chat, Input: row.Input, Status: RunStatus(row.Status),
-		Error: row.Error, Before: row.Before, After: row.After, External: row.External,
+		Error: row.Error, Failure: Failure(row.Failure), Before: row.Before, After: row.After, External: row.External,
 	}
 	if run.Status == RunStopping && run.Error != "" {
 		run.Status = RunUnresponsive

@@ -112,7 +112,7 @@ func (c *Chats) Resume(ctx context.Context) error {
 				return err
 			}
 
-			return store.SetRunStatus(ctx, tx, saved, store.RunQueued, "")
+			return store.SetRunStatus(ctx, tx, saved, store.RunQueued, "", "")
 		})
 		if err != nil {
 			errs = append(errs, err)

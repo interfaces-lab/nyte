@@ -1035,6 +1035,45 @@ func TestClaimHoldsTheRun(t *testing.T) {
 	}
 }
 
+func TestAFailedRunKeepsTheClassItsEngineGave(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		finish  params
+		status  string
+		failure string
+	}{
+		{name: "a class with the error", finish: params{"error": "prompt is too long", "failure": "context_window"}, status: "failed", failure: "context_window"},
+		{name: "an error without a class", finish: params{"error": "the model refused"}, status: "failed"},
+		{name: "a class without an error completes", finish: params{"failure": "auth"}, status: "completed"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := play(t)
+			s.say("hello", "steer")
+			s.claims()
+			s.held.Call("runs.finish", c.finish).AssertOK()
+
+			if saved := s.read(s.chat).Runs[0]; saved.Status != c.status || saved.Failure != c.failure {
+				t.Errorf("turns.watch shows the run %s with failure %q, want %s with %q", saved.Status, saved.Failure, c.status, c.failure)
+			}
+		})
+	}
+
+	t.Run("a class the server doesn't know is refused", func(t *testing.T) {
+		t.Parallel()
+
+		s := play(t)
+		s.say("hello", "steer")
+		s.claims()
+		s.held.Call("runs.finish", params{"error": "odd", "failure": "cosmic_rays"}).AssertCode(api.CodeBadRequest)
+	})
+}
+
 func TestOnlyTheClaimingConnectionWritesTheRun(t *testing.T) {
 	t.Parallel()
 

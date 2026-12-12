@@ -123,6 +123,7 @@ type Run struct {
 	Provider  string
 	Model     string
 	Copied    bool
+	Failure   string
 }
 
 type Server struct {

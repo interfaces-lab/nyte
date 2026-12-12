@@ -74,16 +74,18 @@ type Work struct {
 }
 
 type Reply struct {
-	CreatedAt time.Time `json:"created_at"`
-	ID        id.Entry  `json:"id"`
-	Text      string    `json:"text"`
-	Clipped   int       `json:"clipped,omitzero"`
+	CreatedAt time.Time      `json:"created_at"`
+	Sequence  store.Sequence `json:"sequence,omitzero" jsonschema:"the sequence the reply was written at: it is unread while it is past the chat's read_through"`
+	ID        id.Entry       `json:"id"`
+	Text      string         `json:"text"`
+	Clipped   int            `json:"clipped,omitzero"`
 }
 
 type RunView struct {
 	ID        id.Run          `json:"id"`
 	Status    store.RunStatus `json:"status,omitzero"`
 	Error     string          `json:"error,omitzero"`
+	Failure   store.Failure   `json:"failure,omitzero"`
 	CreatedAt time.Time       `json:"created_at"`
 	EndedAt   *time.Time      `json:"ended_at,omitzero"`
 	Before    string          `json:"before,omitzero"`
@@ -323,7 +325,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 						} else {
 							t.Work.Last = ""
 							text, whole := clip(spoken(msg), answerLimit)
-							t.Answer = &Reply{ID: entry.ID, CreatedAt: node.At, Text: text, Clipped: whole}
+							t.Answer = &Reply{ID: entry.ID, CreatedAt: node.At, Sequence: node.Sequence, Text: text, Clipped: whole}
 						}
 					}
 				case RoleTool:
@@ -437,6 +439,7 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 
 		view.Status = run.Status
 		view.Error, _ = clip(run.Error, errorLimit)
+		view.Failure = run.Failure
 		view.EndedAt, view.Before, view.After, view.Usage = run.EndedAt, run.Before, run.After, run.Usage
 
 		if run.Changes != nil {
