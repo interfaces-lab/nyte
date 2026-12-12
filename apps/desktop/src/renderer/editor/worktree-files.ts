@@ -1,6 +1,6 @@
 import type { WorkspaceChange } from "@nyte-ai/sdk/server";
-import type { WorktreeFile } from "../workbench/change-scopes.ts";
-import { fileStatus } from "../workbench/git.ts";
+import { fileStatus } from "@nyte-ai/sdk/view";
+import type { WorktreeFile } from "@nyte-ai/sdk/view";
 
 /**
  * The folder's changed files from a `git.watch` snapshot, by path in `folder`. git names paths from

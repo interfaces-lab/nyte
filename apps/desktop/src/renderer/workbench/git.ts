@@ -4,64 +4,14 @@ import type {
   WorkspaceChange,
   WorkspaceChanged,
   WorkspaceCommit,
-  WorkspaceFile,
 } from "@nyte-ai/sdk/server";
+import type { GitComparison } from "@nyte-ai/sdk/view";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGitFeed } from "@nyte-ai/sdk/react";
 import { listenerSet } from "../lib/listener-set.ts";
 
-/** How a file differs, in the words `git.watch`, `git.status` and `git.changes` use. */
-export type FileStatus = "added" | "deleted" | "modified" | "renamed" | "untracked" | "conflicted";
-
-/** A file's line counts as a row shows them; the old SDK's `LineStat`. */
-export type LineStat =
-  | { readonly kind: "text"; readonly added: number; readonly removed: number }
-  | { readonly kind: "binary" }
-  | { readonly kind: "unknown" };
-
-/** The two states a Changes scope compares, as `git.changes`, `git.patches` and `git.file` take them. */
-export interface GitComparison {
-  readonly old: string;
-  readonly new: string;
-}
-
 /** A folder's repository as `git.watch` sends it: the old SDK's `GitStatus`. */
 export type GitStatus = WorkspaceChange;
-
-/** What a commit with no parent is compared against. */
-export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
-const STATUSES: readonly FileStatus[] = [
-  "added",
-  "deleted",
-  "modified",
-  "renamed",
-  "untracked",
-  "conflicted",
-];
-
-/** A status word as the rows know it; one a newer server sends reads as modified. */
-export function fileStatus(status: string): FileStatus {
-  return STATUSES.find((known) => known === status) ?? "modified";
-}
-
-/** A changed file's status from `git.changes`, which calls an untracked file added. */
-export function changedStatus(change: Pick<WorkspaceChanged, "status" | "untracked">): FileStatus {
-  return change.untracked === true ? "untracked" : fileStatus(change.status);
-}
-
-export function changedStat(change: WorkspaceChanged): LineStat {
-  if (change.binary === true) return { kind: "binary" };
-
-  if (change.status === "conflicted" || change.limit !== undefined) return { kind: "unknown" };
-
-  return { kind: "text", added: change.added, removed: change.removed };
-}
-
-/** Whether some of a file's changes are in the index, which `git.watch` says in its index part. */
-export function hasStagedChanges(file: WorkspaceFile): boolean {
-  return file.index !== undefined && file.index !== "";
-}
 
 const refreshes = new Map<string, number>();
 

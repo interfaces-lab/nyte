@@ -1,8 +1,8 @@
 import { parsePatchFiles } from "@nyte-ai/ui/diffs";
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { WorkspaceChanged as HostPatch } from "@nyte-ai/sdk/server";
-import { changedStatus } from "./git.ts";
-import type { FileStatus } from "./git.ts";
+import { changedStatus, patchContent } from "@nyte-ai/sdk/view";
+import type { FileStatus } from "@nyte-ai/sdk/view";
 
 export const PATCH_READ_MAX = 50;
 
@@ -59,15 +59,25 @@ const FAILED: PatchEntry = { kind: "failed" };
 const CONFLICTED: PatchEntry = { kind: "conflicted" };
 
 function entryFrom(diff: HostPatch, earlier: PatchEntry | undefined, lineage: string): PatchEntry {
-  if (diff.binary === true) return { kind: "binary", digest: diff.id };
+  const content = patchContent(diff);
 
-  if (diff.patch === undefined) {
-    if (diff.limit !== undefined) return { kind: "too_large", limit: diff.limit };
+  switch (content.kind) {
+    case "binary":
+      return { kind: "binary", digest: diff.id };
+    case "too_large":
+      return { kind: "too_large", limit: content.limit };
+    case "conflicted":
+      return CONFLICTED;
+    case "empty":
+      return EMPTY;
+    case "text":
+      break;
+    default: {
+      const _exhaustive: never = content;
 
-    return diff.status === "conflicted" ? CONFLICTED : EMPTY;
+      return _exhaustive;
+    }
   }
-
-  if (diff.patch === "") return EMPTY;
 
   if (earlier?.kind === "ready" && earlier.digest === diff.id) return earlier;
 
@@ -75,9 +85,9 @@ function entryFrom(diff: HostPatch, earlier: PatchEntry | undefined, lineage: st
 
   return {
     kind: "ready",
-    patch: diff.patch,
+    patch: content.patch,
     digest: diff.id,
-    files: parsePatchFiles(diff.patch, {
+    files: parsePatchFiles(content.patch, {
       cacheKeyPrefix: `${lineage}\u0000${diff.id}`,
     }).flatMap((parsed) => parsed.files.map((file) => withStatus(file, status))),
     added: diff.added,

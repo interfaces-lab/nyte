@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { CodeViewItem } from "@nyte-ai/ui/diffs/react";
-import type { LineStat } from "./git.ts";
+import type { LineStat } from "@nyte-ai/sdk/view";
 import { patchDigest } from "./changes-viewed.ts";
 import type { ChangeStackSection } from "./stacked-diff.ts";
 

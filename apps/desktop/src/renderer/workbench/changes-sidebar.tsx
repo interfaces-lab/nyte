@@ -21,7 +21,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { changeSelectionSummary, filesChangedLabel, filterChangePaths } from "./change-tree.ts";
 import type { ChangeStatus } from "./change-tree.ts";
 import type { ViewedState } from "./changes-viewed.ts";
-import type { LineStat } from "./git.ts";
+import type { LineStat } from "@nyte-ai/sdk/view";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { syncTreePaths } from "./tree-paths.ts";
 import { treeItemHeight, treeStatus, useTreeStatusTheme } from "./tree-theme.ts";

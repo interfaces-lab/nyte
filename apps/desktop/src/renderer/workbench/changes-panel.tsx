@@ -9,14 +9,15 @@ import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { createDiffFilesLoader } from "./diff-expansion.ts";
 import type { DiffFilesLoader } from "./diff-expansion.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { readGitPatches, refreshVcs, useVcsChanges, useVcsSnapshot } from "./git.ts";
 import {
+  discardFile,
   hasStagedChanges,
-  readGitPatches,
-  refreshVcs,
-  useVcsChanges,
-  useVcsSnapshot,
-} from "./git.ts";
-import type { GitComparison } from "./git.ts";
+  revertConfirmation,
+  revertPaths,
+  threadComparison,
+} from "@nyte-ai/sdk/view";
+import type { GitComparison, RevertTarget } from "@nyte-ai/sdk/view";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
@@ -24,7 +25,6 @@ import {
   changesRepository,
   changesScopeLabel,
   sessionScopeOption,
-  threadComparison,
   turnChangeOptions,
   vcsRequestForScope,
 } from "./change-scopes.ts";
@@ -46,18 +46,16 @@ import {
   changeRows,
   changeTotals,
   changesEmptyState,
-  discardFile,
   patchIdentity,
   preparationOrder,
   resolveChangesScope,
-  revertConfirmation,
   sidebarFiles,
   stackSections,
   viewedDigest,
   viewedStates,
   workingRows,
 } from "./changes-model.ts";
-import type { ChangeRow, PatchSnapshot, RevertTarget, VcsChangeRow } from "./changes-model.ts";
+import type { ChangeRow, PatchSnapshot, VcsChangeRow } from "./changes-model.ts";
 import type { ChangesStackItem } from "./changes-stack-code-view.ts";
 
 type ChangeSet = Result<"git.changes">;
@@ -178,8 +176,7 @@ async function revertFile(
   folder: string | undefined,
   target: RevertTarget,
 ): Promise<string | undefined> {
-  const paths = target.from === undefined ? [target.path] : [target.path, target.from];
-  const outcome = await discardFile(connection, folder, paths, target.staged);
+  const outcome = await discardFile(connection, folder, revertPaths(target), target.staged);
 
   return outcome.kind === "failed" ? outcome.reason : undefined;
 }

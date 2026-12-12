@@ -1,17 +1,10 @@
 import type { ChatsRunView, IdRun, WorkspaceCommit } from "@nyte-ai/sdk/server";
-import { EMPTY_TREE, fileStatus, hasStagedChanges } from "./git.ts";
-import type { FileStatus, GitComparison, GitStatus } from "./git.ts";
+import { EMPTY_TREE, runComparison, scopeFiles, worktreeComparison } from "@nyte-ai/sdk/view";
+import type { GitComparison, WorktreeFile } from "@nyte-ai/sdk/view";
+import type { GitStatus } from "./git.ts";
 import type { WorkbenchChangesScope } from "./model.ts";
 
 type TurnChangesScope = Extract<WorkbenchChangesScope, { kind: "turn" }>;
-
-/** A changed file of the working tree, the old `editor/worktree-files.ts` row. */
-export interface WorktreeFile {
-  readonly path: string;
-  readonly kind: FileStatus;
-  /** Where a renamed file came from. */
-  readonly from?: string;
-}
 
 export interface ChangeScopeStats {
   readonly added: number;
@@ -48,13 +41,6 @@ export interface TurnChangeOption {
   readonly comparison: GitComparison | undefined;
 }
 
-function runComparison(run: ChatsRunView): GitComparison | undefined {
-  const before = run.changes?.before ?? run.before;
-  const after = run.changes?.after ?? run.after;
-
-  return before === undefined || after === undefined ? undefined : { old: before, new: after };
-}
-
 /** One option per run of the chat, newest first: the new server records changes per run, not per turn. */
 export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnChangeOption[] {
   const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
@@ -68,15 +54,6 @@ export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnC
       comparison: runComparison(run),
     }))
     .reverse();
-}
-
-/** What the whole chat changed: from the first run's snapshot before it to the last one's after. */
-export function threadComparison(runs: readonly ChatsRunView[]): GitComparison | undefined {
-  const ordered = runs.toSorted((left, right) => left.created_at.localeCompare(right.created_at));
-  const first = ordered.map(runComparison).find((comparison) => comparison !== undefined);
-  const last = ordered.map(runComparison).findLast((comparison) => comparison !== undefined);
-
-  return first === undefined || last === undefined ? undefined : { old: first.old, new: last.new };
 }
 
 export function sameTurnOptions(
@@ -114,10 +91,6 @@ export function visibleTurnOptions(
   );
 }
 
-function headState(snapshot: GitStatus | undefined): string {
-  return snapshot?.repository?.head === undefined ? EMPTY_TREE : "HEAD";
-}
-
 /** The two states a working-tree or commit scope compares, the old `GitScope` request. */
 export function vcsRequestForScope(
   scope: WorkbenchChangesScope,
@@ -125,11 +98,9 @@ export function vcsRequestForScope(
 ): GitComparison | undefined {
   switch (scope.kind) {
     case "uncommitted":
-      return { old: headState(snapshot), new: "worktree" };
     case "staged":
-      return { old: headState(snapshot), new: "index" };
     case "unstaged":
-      return { old: "index", new: "worktree" };
+      return worktreeComparison(snapshot, scope.kind);
     case "commit":
       return { old: scope.base, new: scope.oid };
     case "thread":
@@ -152,47 +123,6 @@ export function changesRepository(snapshot: GitStatus | undefined): ChangesRepos
   return snapshot?.repository === undefined
     ? undefined
     : { root: snapshot.repository.root, revision: snapshot.cursor };
-}
-
-function worktreeFiles(snapshot: GitStatus): readonly WorktreeFile[] {
-  return snapshot.files.map((file) => ({
-    path: file.path,
-    kind: fileStatus(file.status),
-    ...(file.from === undefined ? {} : { from: file.from }),
-  }));
-}
-
-export function scopeFiles(
-  snapshot: GitStatus | undefined,
-  scope: "uncommitted" | "staged" | "unstaged",
-): readonly WorktreeFile[] | undefined {
-  if (snapshot?.repository === undefined) return undefined;
-
-  switch (scope) {
-    case "uncommitted":
-      return worktreeFiles(snapshot);
-    case "staged":
-      return snapshot.files
-        .filter(hasStagedChanges)
-        .map((file) => ({ path: file.path, kind: fileStatus(file.index ?? file.status) }));
-    case "unstaged":
-      return snapshot.files
-        .filter(
-          (file) =>
-            (file.worktree !== undefined && file.worktree !== "") || file.conflict !== undefined,
-        )
-        .map((file) => ({
-          path: file.path,
-          kind: fileStatus(
-            file.conflict === undefined ? (file.worktree ?? file.status) : "conflicted",
-          ),
-        }));
-    default: {
-      const _exhaustive: never = scope;
-
-      return _exhaustive;
-    }
-  }
 }
 
 function workingTreeOption(

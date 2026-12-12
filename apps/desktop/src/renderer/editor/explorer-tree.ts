@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import type { WorktreeFile } from "../workbench/change-scopes.ts";
+import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { treeItemHeight } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 

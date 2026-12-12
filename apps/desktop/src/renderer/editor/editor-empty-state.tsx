@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import type { WorktreeFile } from "../workbench/change-scopes.ts";
+import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Input, InputGroup } from "@nyte-ai/ui/input";

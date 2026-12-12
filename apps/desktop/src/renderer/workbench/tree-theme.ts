@@ -4,7 +4,7 @@ import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useLayoutEffect, useState } from "react";
-import type { FileStatus } from "./git.ts";
+import type { FileStatus } from "@nyte-ai/sdk/view";
 import { workbenchStyles } from "./workbench.stylex.ts";
 
 const styles = create({ status: { color: role.contentAccent } });

@@ -4,14 +4,12 @@ import type { ChatsRunView, WorkspaceChange } from "@nyte-ai/sdk/server";
 import {
   branchReadout,
   commitScopeOptions,
-  scopeFiles,
-  threadComparison,
   turnChangeOptions,
   vcsRequestForScope,
 } from "./change-scopes.ts";
 import { changeRows, changesEmptyState, resolveChangesScope } from "./changes-model.ts";
 import { openChanges, repositoryPath, togglesWorkbench, toggleWorkbench } from "./commands.ts";
-import { EMPTY_TREE } from "./git.ts";
+import { EMPTY_TREE, scopeFiles, threadComparison } from "@nyte-ai/sdk/view";
 import { changesScopeValue } from "./model.ts";
 import { createWorkbenchStore, workbench } from "./store.ts";
 

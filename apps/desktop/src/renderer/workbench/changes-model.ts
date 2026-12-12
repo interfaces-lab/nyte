@@ -1,15 +1,14 @@
-import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Result } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { createPatchLoader, PatchEntry } from "./changes-patches.ts";
-import { changedStat, changedStatus } from "./git.ts";
-import type { FileStatus, GitComparison, GitStatus, LineStat } from "./git.ts";
+import { changedStat, changedStatus, scopeFiles } from "@nyte-ai/sdk/view";
+import type { FileStatus, GitComparison, LineStat } from "@nyte-ai/sdk/view";
+import type { GitStatus } from "./git.ts";
 import { patchDigest } from "./changes-viewed.ts";
 import type { ViewedState } from "./changes-viewed.ts";
 import { EMPTY_PATCH, patchStackSection } from "./stacked-diff.ts";
 import { changesScopeValue } from "./model.ts";
 import type { WorkbenchChangesScope } from "./model.ts";
-import { scopeFiles } from "./change-scopes.ts";
 import type { ChangesRepository, ChangeTotals, TurnChangeOption } from "./change-scopes.ts";
 import type { ChangesSidebarFile } from "./changes-sidebar.tsx";
 import type { ChangesStackItem } from "./changes-stack-code-view.ts";
@@ -413,63 +412,5 @@ export function changesEmptyState(input: {
       input.snapshot === undefined || input.manifest.isLoading
         ? "Loading changes…"
         : emptyScopeText(input.resolved.scope),
-  };
-}
-
-type DiscardOutcome =
-  | { readonly kind: "done" }
-  | { readonly kind: "failed"; readonly reason: string };
-
-/**
- * Throws away a file's changes: unstages it first when it is staged, so a file new in the index
- * becomes untracked and is removed with the rest. The new server has no revision to expect, so a
- * file that changed since it was shown is discarded as it is now.
- */
-export async function discardFile(
-  connection: Connection,
-  folder: string | undefined,
-  paths: readonly string[],
-  staged: boolean,
-): Promise<DiscardOutcome> {
-  try {
-    if (folder === undefined) throw new Error("Open a folder to read its repository");
-    if (staged) await connection.call("git.unstage", { folder, paths: [...paths] });
-    await connection.call("git.discard", { folder, paths: [...paths] });
-
-    return { kind: "done" };
-  } catch (error) {
-    return {
-      kind: "failed",
-      reason: error instanceof Error ? error.message : "Couldn’t discard this file.",
-    };
-  }
-}
-
-export interface RevertTarget {
-  readonly path: string;
-  readonly untracked: boolean;
-  /** The file is new in the index; reverting it deletes it too. */
-  readonly added?: boolean;
-  /** Some of its changes are staged, so reverting unstages it first. */
-  readonly staged: boolean;
-  /** Where a renamed file came from; reverting restores it there. */
-  readonly from?: string;
-}
-
-export function revertConfirmation(target: RevertTarget) {
-  if (target.untracked || target.added === true) {
-    return {
-      title: "Delete File",
-      description: `${target.path} ${target.untracked ? "is untracked" : "is new since the last commit"}, so reverting it deletes the file permanently. This can’t be undone.`,
-      confirmLabel: "Delete File",
-      pendingLabel: "Deleting…",
-    };
-  }
-
-  return {
-    title: "Revert Changes",
-    description: `${target.path} goes back to the last commit, and its changes are lost. This can’t be undone.`,
-    confirmLabel: "Revert Changes",
-    pendingLabel: "Reverting…",
   };
 }

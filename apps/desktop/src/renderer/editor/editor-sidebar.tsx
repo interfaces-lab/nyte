@@ -4,7 +4,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { WorktreeFile } from "../workbench/change-scopes.ts";
+import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { WORKBENCH_KINDS } from "../workbench/model.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";

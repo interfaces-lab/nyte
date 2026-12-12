@@ -12,7 +12,7 @@ import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import type { WorktreeFile } from "../workbench/change-scopes.ts";
+import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
