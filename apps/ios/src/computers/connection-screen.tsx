@@ -19,45 +19,42 @@ import {
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import { formatActivity } from "../inbox/sessions.ts";
-import { inboxRecord } from "../store/records.ts";
+import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { FormSheet } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
 import { blockedFix } from "./connect-copy.ts";
 import { displayAddress } from "./connection.ts";
 import { openHost } from "./host-actions.ts";
-import { useHost, useHostStatus } from "./host-context.tsx";
+import { lastSeen, useHost, useHostStatus } from "./host-context.tsx";
 import type { StatusCopy } from "./host-status.ts";
-import { useSecondClock } from "./second-clock.ts";
-import { useTailnet } from "./tailnet.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
 import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
 
 /** Host diagnostics and setup, available from the host menu and Settings. */
 export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const open = fromSettings ? router.replace : router.push;
-  const { client, host, hosts, store } = useHost();
+  const { connection, host, hosts, store } = useHost();
   const { status, copy } = useHostStatus();
   const now = useSecondClock(status.kind === "away");
-  const lastSeen = inboxRecord.read(store.records)?.savedAt;
+  const seen = lastSeen(store);
   const answering = status.kind === "live" || status.kind === "syncing";
   const others = hosts.filter((saved) => saved.id !== host.id);
-  const route = useTailnet().route ?? "builtIn";
   const signInTitle = tailnetSignInLabel(status);
+  const pairAgain =
+    status.kind === "blocked" && (status.reason === "unpaired" || status.reason === "other-server");
 
   return (
     <FormSheet title={host.name}>
       <StatusHeader copy={copy} />
-      {status.kind === "blocked" ? (
-        <FixSection fix={blockedFix(status.reason, host.name, route)} />
-      ) : null}
+      {status.kind === "blocked" ? <FixSection fix={blockedFix(status.reason, host.name)} /> : null}
       <Section>
         <LabeledContent label="Address">
           <Text>{displayAddress(host)}</Text>
         </LabeledContent>
-        {answering || lastSeen === undefined ? null : (
+        {answering || seen === undefined ? null : (
           <LabeledContent label="Last seen">
-            <Text modifiers={[monospacedDigit()]}>{lastSeenLabel(lastSeen, now)}</Text>
+            <Text modifiers={[monospacedDigit()]}>{lastSeenLabel(seen, now)}</Text>
           </LabeledContent>
         )}
         {status.kind === "away" ? (
@@ -71,10 +68,17 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
           <Button
             label={signInTitle}
             systemImage="person.badge.key"
-            onPress={() => void signInToTailnet(() => client.retry())}
+            onPress={() => void signInToTailnet(() => connection.wake())}
           />
         )}
-        <Button label="Edit Host" systemImage="pencil" onPress={() => open(`/hosts/${host.id}`)} />
+        {pairAgain ? (
+          <Button
+            label="Pair Again"
+            systemImage="qrcode.viewfinder"
+            onPress={() => open("/scan")}
+          />
+        ) : null}
+        <Button label="Rename" systemImage="pencil" onPress={() => open(`/hosts/${host.id}`)} />
         <Menu
           label={<Label title="Switch Host" systemImage="arrow.left.arrow.right" />}
           modifiers={[menuIndicator("visible")]}
@@ -88,7 +92,11 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             />
           ))}
           <Section>
-            <Button label="Add Host" systemImage="plus" onPress={() => open("/connect")} />
+            <Button
+              label="Paste Pairing Link"
+              systemImage="doc.on.clipboard"
+              onPress={() => open("/connect")}
+            />
             <Button
               label="Scan Pairing Code"
               systemImage="qrcode.viewfinder"
@@ -164,9 +172,9 @@ function statusGlyph(
 }
 
 function lastSeenLabel(at: number, now: number): string {
-  const ago = formatActivity(at, now);
+  const ago = formatTimeAgo(at, Math.max(at, now));
 
-  if (ago === "Now") return "Just now";
+  if (ago === "now") return "Just now";
 
   return /^\d/u.test(ago) ? `${ago} ago` : ago;
 }

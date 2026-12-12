@@ -1,8 +1,9 @@
 import { Stack } from "expo-router/stack";
+import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { useTheme } from "../ui/theme.ts";
 import { HostMenu } from "./host-menu.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
-import type { Inbox, WorkspaceId } from "./inbox-data.ts";
+import type { Inbox } from "./inbox-data.ts";
 import type { InboxSearch } from "./inbox-search.ts";
 
 /** Folder selection narrows either scope. The eye changes scope with one tap. */
@@ -19,7 +20,7 @@ export function InboxToolbar({
   search?: InboxSearch;
   primary: boolean;
   chatScope?: "all" | "active";
-  workspace?: WorkspaceId;
+  workspace?: IdWorkspace;
 }) {
   const theme = useTheme();
   const active = chatScope === "active";
@@ -42,18 +43,25 @@ export function InboxToolbar({
       <Stack.Toolbar placement="right">
         {chatScope === undefined ? null : (
           <Stack.Toolbar.Menu
-            icon="line.3.horizontal.decrease"
-            disabled={inbox.projects.length === 0}
+            icon={
+              workspace === undefined
+                ? "line.3.horizontal.decrease"
+                : "line.3.horizontal.decrease.circle.fill"
+            }
             tintColor={workspace === undefined ? theme.label : theme.link}
-            accessibilityLabel={`Filter by folder, ${selected?.name ?? "All folders"}`}
+            accessibilityLabel={`Filter chats, ${selected?.name ?? "All folders"}`}
+            accessibilityHint="Choose a folder or open archived chats"
           >
-            <Stack.Toolbar.MenuAction
-              isOn={workspace === undefined}
-              onPress={() => actions.chooseProject(undefined)}
-            >
-              All folders
+            <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => actions.show("archived")}>
+              Archived chats
             </Stack.Toolbar.MenuAction>
             <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction
+                isOn={workspace === undefined}
+                onPress={() => actions.chooseProject(undefined)}
+              >
+                All folders
+              </Stack.Toolbar.MenuAction>
               {inbox.projects.map((project) => (
                 <Stack.Toolbar.MenuAction
                   key={project.workspace}

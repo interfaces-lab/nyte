@@ -2,14 +2,14 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
-import { useSessions } from "../computers/live.ts";
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle } from "@nyte-ai/sdk/view";
 import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
-import { INBOX_WINDOW, needsYou } from "../activity/attention.ts";
+import { needsYou } from "../activity/attention.ts";
+import { useWatchedChats } from "./inbox-data.ts";
 
 const SHOWN_MS = 5000;
 
@@ -18,14 +18,14 @@ const SHOWN_MS = 5000;
  * and offer a shortcut to the waiting chat when the person is elsewhere.
  */
 export function WaitingAlert() {
-  const sessions = useSessions(useHost().client, INBOX_WINDOW)?.sessions;
+  const { chats, marks, ready } = useWatchedChats();
   const path = usePathname();
   const open = /^\/chat\/([^/]+)/u.exec(path)?.[1];
   const onList =
     path === "/" || path === "/projects" || path === "/search" || path.startsWith("/project/");
-  const [alert, setAlert] = useState<{ serial: number; session: SessionInfo }>();
-  const seen = useRef<ReadonlySet<SessionId>>(undefined);
-  const waiting = sessions?.filter(needsYou);
+  const [alert, setAlert] = useState<{ serial: number; session: ChatsRow }>();
+  const seen = useRef<ReadonlySet<IdChat>>(undefined);
+  const waiting = ready ? chats.filter((row) => needsYou(row, marks)) : undefined;
   const waitingIds = waiting?.map((session) => session.id).join();
 
   const noteArrivals = useEffectEvent(() => {
@@ -60,11 +60,11 @@ export function WaitingAlert() {
   );
 }
 
-function requestTitle(session: SessionInfo) {
-  return `${session.name || "New chat"} needs you`;
+function requestTitle(session: ChatsRow) {
+  return `${chatDisplayTitle(session)} needs you`;
 }
 
-function WaitingBanner({ session, onDone }: { session: SessionInfo; onDone: () => void }) {
+function WaitingBanner({ session, onDone }: { session: ChatsRow; onDone: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[host.banner, { top: insets.top + space.control }]}>

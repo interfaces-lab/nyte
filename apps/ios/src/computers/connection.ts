@@ -1,180 +1,112 @@
-import { SdkError } from "@nyte-ai/sdk";
-import type { HostId } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-import { SHARE_LOCATION } from "./connect-copy.ts";
-import { pointsAtThisDevice } from "./tailnet-gate.ts";
-import { DEVICE } from "../ui/device.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
 
-/** Where a host answers and what this iPhone calls it. */
-export interface HostAddress {
+/**
+ * A server this iPhone paired with. `id` is the id the server gave itself, which keys everything
+ * the app keeps for it; a different server answering at `address` is refused. `address` is its
+ * tailnet address, such as `https://studio.tail1234.ts.net`.
+ */
+export interface SavedHost {
+  readonly id: string;
   readonly name: string;
-  readonly url: string;
+  readonly address: string;
 }
 
 /**
- * A host this iPhone has paired with. `id` is this iPhone's own name for it: it keys everything
- * the app keeps for the host and survives an address edit. `hostId` is the id the host gave
- * itself at pairing; a different host answering at `url` is refused.
+ * A pairing link from Settings › Remote Access on the Mac: the server to save, and the one-time
+ * token that asks it to pair. The token is never logged or saved.
  */
-export interface SavedHost extends HostAddress {
-  readonly id: string;
-  readonly hostId: HostId;
+export interface PairingLink {
+  readonly host: SavedHost;
+  readonly token: string;
 }
 
-export interface SavedHosts {
-  readonly hosts: readonly SavedHost[];
-  readonly active: SavedHost;
+const PAIR_LINK = /^nyte:\/\/pair\/?(?:\?(?<query>[^#]*))?(?:#.*)?$/iu;
+
+/** Reads `nyte://pair?address=…&server=…&name=…&token=…`. Throws with words for the person otherwise. */
+export function parsePairingLink(text: string): PairingLink {
+  const query = PAIR_LINK.exec(text.trim())?.groups?.query;
+
+  if (query === undefined) throw new Error("That isn’t a Nyte pairing link.");
+
+  return pairingLink(queryValues(query));
 }
 
-const FORMAT = 2;
+/** The link as a route's params carry it, such as when the system camera opens `nyte://pair`. */
+export function pairingLink(values: Readonly<Record<string, string | undefined>>): PairingLink {
+  const { address, server, name, token } = values;
 
-const SavedHostSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  name: Type.String({ minLength: 1 }),
-  url: Type.String({ minLength: 1 }),
-  hostId: Type.String({ minLength: 1 }),
-});
-
-const SavedHostsSchema = Type.Object({
-  v: Type.Literal(FORMAT),
-  hosts: Type.Array(SavedHostSchema, { minItems: 1 }),
-  active: Type.String({ minLength: 1 }),
-});
-
-/** Reads the Keychain's saved hosts. Throws on anything else, including the format before host ids, which has to be paired again. */
-export function parseStoredHosts(text: string): SavedHosts {
-  const value: unknown = JSON.parse(text);
-
-  if (!Value.Check(SavedHostsSchema, value)) throw new Error("The saved hosts are unreadable.");
-
-  const hosts = value.hosts.map((host) => ({
-    id: host.id,
-    ...parseHostAddress(host),
-    hostId: asId<"host">(host.hostId),
-  }));
-
-  const active = hosts.find((host) => host.id === value.active);
-
-  if (active === undefined) throw new Error("The saved hosts are unreadable.");
-
-  return { hosts, active };
-}
-
-export function storedHosts(saved: SavedHosts): string {
-  const hosts = saved.hosts.map((host) => ({
-    id: host.id,
-    name: host.name,
-    url: host.url,
-    hostId: host.hostId,
-  }));
-
-  return JSON.stringify({ v: FORMAT, hosts, active: saved.active.id });
-}
-
-export function parseHostAddress(value: HostAddress): HostAddress {
-  const rawUrl = pairedAddress(value.url.trim());
-
-  if (rawUrl === "") {
-    throw new Error("Enter the Mac's Tailscale address.");
+  if (address === undefined || server === undefined || server === "" || !token) {
+    throw new Error("That pairing link is incomplete. Show a new one on your Mac.");
   }
 
-  const normalized = /^[a-z][a-z0-9+.-]*:\/\//iu.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-  let url: URL;
+  const url = parseUrl(address);
 
+  if (url?.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("That pairing link has no Tailscale address. Show a new one on your Mac.");
+  }
+
+  const host = url.host;
+
+  return {
+    host: { id: server, name: name?.trim() || host.split(".")[0] || host, address: url.origin },
+    token,
+  };
+}
+
+/** The link as the `/pair` route's params, the way a `nyte://pair` link opens it. */
+export function pairingParams(link: PairingLink): Record<string, string> {
+  return {
+    address: link.host.address,
+    server: link.host.id,
+    name: link.host.name,
+    token: link.token,
+  };
+}
+
+/** The host's address without its scheme, such as `studio.tail1234.ts.net`. */
+export function displayAddress(host: Pick<SavedHost, "address">): string {
+  return parseUrl(host.address)?.host ?? host.address;
+}
+
+/** The control socket at `address`, such as `wss://studio.tail1234.ts.net/api/control`. */
+export function controlUrl(address: string): string {
+  return `${address.replace(/^http/u, "ws").replace(/\/$/u, "")}/api/control`;
+}
+
+/** What a failed call says to the person. The server words its own errors; a lost connection is ours to word. */
+export function describeError(cause: unknown): string {
+  if (cause instanceof ServerError && cause.code === "unavailable") {
+    return "Couldn’t reach your Mac. Check that Tailscale is on and the Mac is awake.";
+  }
+
+  return cause instanceof Error && cause.message !== "" ? cause.message : "Something went wrong.";
+}
+
+function queryValues(query: string): Record<string, string> {
+  const values: Record<string, string> = {};
+
+  for (const pair of query.split("&")) {
+    const at = pair.indexOf("=");
+    const key = decode(at === -1 ? pair : pair.slice(0, at));
+
+    if (key !== undefined && at !== -1) values[key] = decode(pair.slice(at + 1)) ?? "";
+  }
+
+  return values;
+}
+
+function decode(text: string): string | undefined {
   try {
-    url = new URL(normalized);
+    return decodeURIComponent(text.replaceAll("+", " "));
   } catch {
-    throw new Error("Enter a valid address, such as my-mac.tailnet.ts.net.");
+    return undefined;
   }
-
-  if (
-    url.protocol !== "https:" &&
-    !(url.protocol === "http:" && pointsAtThisDevice(url.hostname))
-  ) {
-    throw new Error("Use the HTTPS Tailscale address Nyte shows on your Mac.");
-  }
-
-  if (url.username || url.password || url.search || url.hash) {
-    throw new Error("Enter only the Mac's address.");
-  }
-  url.search = "";
-  url.hash = "";
-
-  return { name: value.name.trim() || defaultHostName(url), url: url.href.replace(/\/$/, "") };
 }
 
-export function parseScannedCode(text: string): HostAddress {
-  if (!/^[a-z][a-z0-9+.-]*:/iu.test(text.trim())) {
-    throw new Error("That code isn't a Nyte address.");
-  }
-
-  return parseHostAddress({ name: "", url: text });
-}
-
-function pairedAddress(text: string): string {
-  if (!/^nyte:\/\/connect(?:[/?#]|$)/iu.test(text)) {
-    if (/^nyte:/iu.test(text)) throw new Error("That link isn't a Nyte connection.");
-
-    return text;
-  }
-
-  const url = new URL(text).searchParams.get("url");
-
-  if (url === null) throw new Error("That link is missing the Mac's address.");
-
-  return url.trim();
-}
-
-function defaultHostName(url: URL): string {
-  const host = url.hostname;
-
-  if (host === "localhost" || host === "[::1]" || /^\d+(?:\.\d+){3}$/u.test(host)) {
-    return "My Mac";
-  }
-
-  return host.split(".")[0] || "My Mac";
-}
-
-export function displayAddress(host: HostAddress): string {
-  return new URL(host.url).host;
-}
-
-/** A plain `Error`'s own message, or what `describeHostError` says of anything else. */
-export function describeError(cause: unknown, newerHost: boolean): string {
-  return cause instanceof Error && !(cause instanceof SdkError)
-    ? cause.message
-    : describeHostError(cause, newerHost);
-}
-
-export function describeHostError(cause: unknown, newerHost: boolean): string {
-  if (!(cause instanceof SdkError)) return "Couldn't reach the host. Check that Nyte is running.";
-
-  switch (cause.code) {
-    case "unauthenticated":
-    case "denied":
-      return `Access refused by the host. Check Tailscale in ${SHARE_LOCATION} on your Mac.`;
-    case "unknown":
-      return "Your Mac couldn't find that.";
-    case "unavailable":
-      return "Couldn't reach the host. Check the address and that Tailscale is on.";
-    case "stale":
-      return "Another device changed this first. Try again.";
-    case "invalid":
-      return newerHost
-        ? `Nyte on your Mac is newer than this app. Update Nyte on this ${DEVICE}.`
-        : "The host couldn't complete the request.";
-    case "internal":
-      return "The host couldn't complete the request.";
-    case "not_supported":
-      return "The other device can't do that.";
-    case "timeout":
-      return "The other device didn't answer in time. Try again.";
-    default: {
-      const exhaustive: never = cause.code;
-
-      return exhaustive;
-    }
+function parseUrl(text: string): URL | undefined {
+  try {
+    return new URL(text);
+  } catch {
+    return undefined;
   }
 }

@@ -1,74 +1,80 @@
 import { Alert } from "react-native";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
+import { useConnection, useHost } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus } from "../computers/host-status.ts";
 import { toast } from "../ui/toast.tsx";
 
-const BUSY = "Stop the agent first.";
-
-interface SessionPatch {
-  readonly name?: string;
-  readonly pinned?: boolean;
-  readonly archived?: boolean;
-}
-
-/** What a swipe or a long press on an Inbox row can do to its chat. Each needs the host, and says why not while it can't be reached. */
+/** What a swipe or a long press on a row can do to its chat. Each says why not while the server is out of reach. */
 export interface SessionActions {
-  readonly togglePin: (session: SessionInfo) => void;
-  readonly rename: (session: SessionInfo) => void;
-  /** Archives the chat, or brings an archived one back to the Inbox. */
-  readonly toggleArchived: (session: SessionInfo) => void;
+  readonly togglePin: (row: ChatsRow) => void;
+  readonly rename: (row: ChatsRow) => void;
+  /** Archives the chat, or brings an archived one back. */
+  readonly toggleArchived: (row: ChatsRow) => void;
+  readonly markRead: (row: ChatsRow) => void;
+  readonly remove: (row: ChatsRow) => void;
 }
 
 export function useSessionActions(status: HostStatus): SessionActions {
-  const { client, host, newerHost } = useHost();
-  const refusal = hostUnavailableReason(status, host.name);
+  const connection = useConnection();
+  const refusal = hostUnavailableReason(status, useHost().host.name);
 
-  const update = (session: SessionInfo, failure: string, patch: SessionPatch) => {
-    if (refusal !== undefined) {
-      toast.error(failure, refusal);
+  const refused = (failure: string) => {
+    if (refusal !== undefined) toast.error(failure, refusal);
 
-      return;
-    }
+    return refusal !== undefined;
+  };
 
-    client
-      .session(session.id)
-      .update(patch)
-      .then((outcome) => {
-        if (outcome.kind === "busy") toast.error(failure, BUSY);
-      })
-      .catch((cause: unknown) => toast.error(failure, describeHostError(cause, newerHost)));
+  const run = (failure: string, call: () => Promise<unknown>) => {
+    if (refused(failure)) return;
+
+    call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
   };
 
   return {
-    togglePin: (session) =>
-      update(session, session.pinned ? "Couldn't unpin" : "Couldn't pin", {
-        pinned: !session.pinned,
-      }),
-    rename: (session) => {
-      if (refusal !== undefined) {
-        toast.error("Couldn't rename", refusal);
-
-        return;
-      }
+    togglePin: (row) =>
+      run(row.pinned === true ? "Couldn't unpin" : "Couldn't pin", () =>
+        connection.call("chats.update", { chat: row.id, pinned: row.pinned !== true }),
+      ),
+    rename: (row) => {
+      if (refused("Couldn't rename")) return;
 
       Alert.prompt(
         "Rename Chat",
         undefined,
         (entered) => {
-          const name = entered?.trim() ?? "";
+          const title = entered?.trim() ?? "";
 
-          if (name !== "") update(session, "Couldn't rename", { name });
+          if (title !== "") {
+            run("Couldn't rename", () => connection.call("chats.update", { chat: row.id, title }));
+          }
         },
         "plain-text",
-        session.name ?? "",
+        row.title,
       );
     },
-    toggleArchived: (session) =>
-      update(session, session.archived ? "Couldn't unarchive" : "Couldn't archive", {
-        archived: !session.archived,
-      }),
+    toggleArchived: (row) =>
+      run(row.archived === true ? "Couldn't unarchive" : "Couldn't archive", () =>
+        connection.call("chats.archive", { chat: row.id, archived: row.archived !== true }),
+      ),
+    markRead: (row) =>
+      run("Couldn't mark as read", () =>
+        connection.call("chats.mark_read", { chat: row.id, sequence: row.sequence }),
+      ),
+    remove: (row) => {
+      if (refused("Couldn't delete")) return;
+
+      Alert.alert(`Delete “${chatDisplayTitle(row)}”?`, "This chat and its history are deleted.", [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () =>
+            run("Couldn't delete", () => connection.call("chats.delete", { chat: row.id })),
+        },
+      ]);
+    },
   };
 }

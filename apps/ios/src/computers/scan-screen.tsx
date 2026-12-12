@@ -16,66 +16,39 @@ import { iconSizes, sizes, space, textStyles, textTones, tokens, useTheme } from
 import { toast } from "../ui/toast.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { CAMERA_OFF, INVALID_CODE, NO_CAMERA, SCAN_HINT } from "./connect-copy.ts";
-import { parseScannedCode } from "./connection.ts";
-import type { HostAddress } from "./connection.ts";
-import { pairWithin } from "./pairing.ts";
+import { pairingParams, parsePairingLink } from "./connection.ts";
 import { CameraFeed } from "./scan-camera.tsx";
 
 type ScanPhase = "looking" | "invalid" | "connecting";
 
 /**
- * The pairing-code scanner, full screen over the camera in the dark scheme. A code that names a
- * host pairs with it; if that host doesn't answer, Add Host opens with the address and the reason.
+ * The pairing-code scanner, full screen over the camera in the dark scheme. A code that holds a
+ * pairing link opens pairing with its server, which shows the code to confirm on the Mac.
  */
 export function ScanScreen() {
   const insets = useSafeAreaInsets();
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
   const [phase, setPhase] = useState<ScanPhase>("looking");
-  const attempt = useRef<AbortController>(undefined);
+  const opened = useRef(false);
   const cameraReady = device !== undefined && permission.hasPermission;
 
   useMountEffect(() => {
     if (!permission.hasPermission && permission.canRequestPermission) {
       void permission.requestPermission();
     }
-
-    return () => attempt.current?.abort();
   });
-
-  async function pair(address: HostAddress) {
-    const controller = new AbortController();
-    attempt.current = controller;
-    setPhase("connecting");
-    const outcome = await pairWithin(address, controller, undefined);
-
-    if (attempt.current !== controller) return;
-    attempt.current = undefined;
-
-    switch (outcome.kind) {
-      case "paired":
-        closeSheet();
-
-        return;
-      case "cancelled":
-        setPhase("looking");
-
-        return;
-      default:
-        router.replace({
-          pathname: "/connect",
-          params: { url: address.url, failure: outcome.kind },
-        });
-    }
-  }
 
   function readCodes(objects: ScannedObject[]) {
     const code = objects.find(isScannedCode)?.value;
 
-    if (attempt.current !== undefined || code === undefined) return;
+    if (opened.current || code === undefined) return;
 
     try {
-      void pair(parseScannedCode(code));
+      const link = parsePairingLink(code);
+      opened.current = true;
+      setPhase("connecting");
+      router.replace({ pathname: "/pair", params: pairingParams(link) });
     } catch {
       setPhase("invalid");
     }
@@ -91,7 +64,7 @@ export function ScanScreen() {
     void Linking.openSettings().catch(() => toast.error("Couldn’t open Settings."));
   }
 
-  const connectManually = () => router.replace("/connect");
+  const pasteLink = () => router.replace("/connect");
 
   return (
     <View style={fill}>
@@ -118,9 +91,9 @@ export function ScanScreen() {
                 <ScanStatus phase={phase} />
                 <html.div style={styles.manual}>
                   <GlassButton
-                    label="Connect Manually"
-                    systemImage="keyboard"
-                    onPress={connectManually}
+                    label="Paste Link"
+                    systemImage="doc.on.clipboard"
+                    onPress={pasteLink}
                   />
                 </html.div>
               </html.div>
@@ -128,7 +101,7 @@ export function ScanScreen() {
               <CameraNotice
                 hasCamera={device !== undefined}
                 onAllow={allowCamera}
-                onManual={connectManually}
+                onManual={pasteLink}
               />
             )}
           </Inset>
@@ -195,7 +168,7 @@ function CameraNotice({
       </html.p>
       <html.div style={styles.noticeActions}>
         {hasCamera ? <Button label="Allow Camera" onPress={onAllow} /> : null}
-        <Button label="Connect Manually" variant="secondary" onPress={onManual} />
+        <Button label="Paste Pairing Link" variant="secondary" onPress={onManual} />
       </html.div>
     </html.div>
   );

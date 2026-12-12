@@ -1,13 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { createMMKV } from "react-native-mmkv";
-import type { OpenWireSocket } from "@nyte-ai/sdk/client";
 import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
-import { nativeSocket } from "./live.ts";
 import { settledRoute, tailnetGate, usesTailnet } from "./tailnet-gate.ts";
 import type { TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
-import { wireSocket } from "./tailnet-socket.ts";
+import { tailnetSocket } from "./tailnet-socket.ts";
+import type { HostSocket } from "./tailnet-socket.ts";
 
 export type { TailnetStatus };
 
@@ -96,11 +95,15 @@ export const tailnet = {
   probe: (url: string): Promise<number | null> => nyteTailscale.probe(url),
 };
 
-/** Opens a host's sockets on the route this iPhone uses: through Nyte's own node, or the phone's network. */
-export const hostSocket: OpenWireSocket = (url, protocol) =>
-  usesTailnet(state.route ?? "builtIn", url)
-    ? wireSocket(new nyteTailscale.TailnetSocket(url, protocol))
-    : nativeSocket(url, protocol);
+/**
+ * Opens a socket on a server on the route this iPhone uses: through Nyte's own node, or the
+ * phone's network. It fits `webSocketDial`'s `create` for `/api/control`, and a terminal's lane.
+ */
+export function hostSocket(url: string, protocol?: string): HostSocket {
+  return usesTailnet(state.route ?? "builtIn", url)
+    ? tailnetSocket(new nyteTailscale.TailnetSocket(url, protocol ?? null))
+    : new WebSocket(url, protocol);
+}
 
 export function useTailnet(): TailnetState {
   return useSyncExternalStore(tailnet.subscribe, tailnet.snapshot);

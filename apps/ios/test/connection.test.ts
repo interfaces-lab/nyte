@@ -1,84 +1,121 @@
 import { describe, expect, it } from "vitest";
-import { displayAddress, parseHostAddress, parseScannedCode } from "../src/computers/connection.ts";
+import {
+  controlUrl,
+  displayAddress,
+  pairingLink,
+  pairingParams,
+  parsePairingLink,
+} from "../src/computers/connection.ts";
+import { createSavedHostStore, parseStoredHosts } from "../src/computers/connection-store.ts";
+import type { SavedHostStorage } from "../src/computers/connection-store.ts";
 
-describe("parseHostAddress", () => {
-  it("accepts the loopback address the desktop simulator connection shows", () => {
-    const connection = parseHostAddress({ name: " My Mac ", url: " http://127.0.0.1:53211/ " });
-    expect(connection).toEqual({ name: "My Mac", url: "http://127.0.0.1:53211" });
-    expect(displayAddress(connection)).toBe("127.0.0.1:53211");
-  });
+const ADDRESS = "https://studio.tail1234.ts.net";
 
-  it("normalizes bare Tailscale hostnames to HTTPS and derives a default computer name", () => {
-    const connection = parseHostAddress({ name: "", url: " my-mac.tail1234.ts.net " });
-    expect(connection).toEqual({ name: "my-mac", url: "https://my-mac.tail1234.ts.net" });
-    expect(displayAddress(connection)).toBe("my-mac.tail1234.ts.net");
-  });
+function serverLink(values: Record<string, string>): string {
+  const query = Object.keys(values)
+    .toSorted()
+    .map((key) => `${key}=${encodeURIComponent(values[key] ?? "").replaceAll("%20", "+")}`)
+    .join("&");
+  return `nyte://pair?${query}`;
+}
 
-  it("allows plain HTTP only to loopback, not to LAN or Tailscale addresses", () => {
-    expect(parseHostAddress({ name: "m", url: "http://localhost:8787" }).url).toBe(
-      "http://localhost:8787",
+describe("parsePairingLink", () => {
+  it("reads the server, its name, its address and the token", () => {
+    const link = parsePairingLink(
+      serverLink({ address: ADDRESS, server: "server_1", name: "Kim's Mac", token: "T0K3N" }),
     );
-    expect(parseHostAddress({ name: "m", url: "http://[::1]:8787" }).url).toBe("http://[::1]:8787");
-    for (const url of [
-      "http://192.168.1.20:8787",
-      "http://10.0.0.2",
-      "http://172.16.0.1",
-      "http://mac.local:8787",
-      "http://100.126.254.2:8787",
-      "http://mac.tail1234.ts.net",
-      "http://127.example.com",
-    ]) {
-      expect(() => parseHostAddress({ name: "m", url })).toThrow(/HTTPS/);
-    }
-    expect(parseHostAddress({ name: "m", url: "https://mac.tail1234.ts.net" }).url).toBe(
-      "https://mac.tail1234.ts.net",
+
+    expect(link).toEqual({
+      host: { id: "server_1", name: "Kim's Mac", address: ADDRESS },
+      token: "T0K3N",
+    });
+    expect(displayAddress(link.host)).toBe("studio.tail1234.ts.net");
+    expect(controlUrl(link.host.address)).toBe("wss://studio.tail1234.ts.net/api/control");
+  });
+
+  it("names the server after its host when the link has no name", () => {
+    const link = parsePairingLink(serverLink({ address: ADDRESS, server: "s", token: "t" }));
+    expect(link.host.name).toBe("studio");
+  });
+
+  it("round-trips through the /pair route's params", () => {
+    const link = parsePairingLink(
+      serverLink({ address: ADDRESS, server: "s", name: "Studio", token: "t" }),
     );
+    expect(pairingLink(pairingParams(link))).toEqual(link);
   });
 
-  it("rejects credentials, queries, and fragments in the address", () => {
-    for (const url of [
-      "http://user:secret@127.0.0.1:1",
-      "http://127.0.0.1:1/?token=t",
-      "https://mac.example/#token=t",
-    ]) {
-      expect(() => parseHostAddress({ name: "m", url })).toThrow(/only the Mac's address/);
-    }
-  });
-
-  it("removes empty query and fragment delimiters before the sdk appends its routes", () => {
-    for (const suffix of ["?", "#", "?#"]) {
-      const connection = parseHostAddress({
-        name: "My Mac",
-        url: `https://mac.example/nyte/${suffix}`,
-      });
-      expect(connection.url).toBe("https://mac.example/nyte");
-    }
+  it.each([
+    { code: "https://studio.tail1234.ts.net", refusal: /isn’t a Nyte pairing link/ },
+    { code: "nyte://connect?url=https://studio.tail1234.ts.net", refusal: /isn’t a Nyte pairing/ },
+    { code: "not a link", refusal: /isn’t a Nyte pairing link/ },
+    { code: serverLink({ address: ADDRESS, server: "s" }), refusal: /incomplete/ },
+    { code: serverLink({ address: ADDRESS, token: "t" }), refusal: /incomplete/ },
+    {
+      code: serverLink({ address: "http://studio.tail1234.ts.net", server: "s", token: "t" }),
+      refusal: /no Tailscale address/,
+    },
+    {
+      code: serverLink({ address: `${ADDRESS}/?x=1`, server: "s", token: "t" }),
+      refusal: /no Tailscale address/,
+    },
+  ])("refuses $code", ({ code, refusal }) => {
+    expect(() => parsePairingLink(code)).toThrow(refusal);
   });
 });
 
-const ADDRESS = "https://mac.tail1234.ts.net";
-
-describe("parseScannedCode", () => {
-  it.each([
-    { code: " https://mac.tail1234.ts.net/ ", reads: ADDRESS },
-    { code: `nyte://connect?url=${encodeURIComponent(ADDRESS)}`, reads: ADDRESS },
-    { code: "nyte://connect?url=mac.tail1234.ts.net", reads: ADDRESS },
-    {
-      code: `nyte://connect?name=${encodeURIComponent("Kim's Mac")}&url=${encodeURIComponent(ADDRESS)}&code=123456&token=t`,
-      reads: ADDRESS,
+function memoryStorage(): SavedHostStorage & { text: string | null } {
+  const storage: SavedHostStorage & { text: string | null } = {
+    text: null,
+    read: async () => storage.text,
+    write: async (text: string) => {
+      storage.text = text;
     },
-  ])("reads $code as the address alone", ({ code, reads }) => {
-    expect(parseScannedCode(code)).toEqual({ name: "mac", url: reads });
+    remove: async () => {
+      storage.text = null;
+    },
+  };
+  return storage;
+}
+
+describe("saved hosts", () => {
+  const studio = { id: "server_1", name: "Studio", address: ADDRESS };
+  const laptop = { id: "server_2", name: "Laptop", address: "https://laptop.tail1234.ts.net" };
+
+  it("saves a paired host as active, renames it in place and forgets it", async () => {
+    const storage = memoryStorage();
+    const store = createSavedHostStore(storage);
+    await store.load();
+    expect(store.getSnapshot()).toEqual({ kind: "none" });
+
+    await store.save(studio);
+    await store.save(laptop);
+    await store.select(studio.id);
+    await store.rename(studio.id, "Desk");
+    expect(store.getSnapshot()).toEqual({
+      kind: "saved",
+      hosts: [{ ...studio, name: "Desk" }, laptop],
+      active: { ...studio, name: "Desk" },
+    });
+    expect(parseStoredHosts(storage.text ?? "")).toEqual(store.getSnapshot());
+
+    await store.save({ ...studio, name: "Studio again" });
+    await store.remove(studio.id);
+    expect(store.getSnapshot()).toEqual({ kind: "saved", hosts: [laptop], active: laptop });
+    await store.remove(laptop.id);
+    expect(store.getSnapshot()).toEqual({ kind: "none" });
+    expect(storage.text).toBeNull();
   });
 
-  it.each([
-    { code: "nyte://chat/session_1", refusal: /isn't a Nyte connection/ },
-    { code: "not a url", refusal: /isn't a Nyte address/ },
-    { code: "", refusal: /isn't a Nyte address/ },
-    { code: "nyte://connect?name=Mac", refusal: /missing the Mac's address/ },
-    { code: "nyte://connect?url=http://93.184.216.34", refusal: /HTTPS/ },
-    { code: "http://93.184.216.34", refusal: /HTTPS/ },
-  ])("refuses $code", ({ code, refusal }) => {
-    expect(() => parseScannedCode(code)).toThrow(refusal);
+  it("reads hosts an older build saved as unreadable, so the person pairs again", async () => {
+    const storage = memoryStorage();
+    storage.text = JSON.stringify({
+      v: 2,
+      hosts: [{ id: "a", name: "Mac", url: ADDRESS, hostId: "h" }],
+      active: "a",
+    });
+    const store = createSavedHostStore(storage);
+    await store.load();
+    expect(store.getSnapshot()).toEqual({ kind: "unreadable" });
   });
 });

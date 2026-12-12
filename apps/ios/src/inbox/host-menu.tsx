@@ -1,5 +1,4 @@
 import { use } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
@@ -12,8 +11,8 @@ import {
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { useHost } from "../computers/host-context.tsx";
+import { useConnectionState } from "@nyte-ai/sdk/react";
+import { useConnection, useHost } from "../computers/host-context.tsx";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { PaneWidth } from "../ui/layout.tsx";
@@ -34,8 +33,8 @@ const MAC_MODELS = [
 ] as const satisfies readonly (readonly [string, SFSymbol])[];
 
 /**
- * The header's host chip: the host's kind of computer, its name, opening the
- * host menu. The chip is React Native, so the bar sizes its glass from the first layout. A
+ * The header's host chip: the host's kind of computer, guessed from the name the server gives, and
+ * its name, opening the host menu. The chip is React Native, so the bar sizes its glass from the first layout. A
  * SwiftUI menu with an empty label lies over it to open the native menu, since a native bar item
  * can't show a symbol and a title together.
  */
@@ -50,24 +49,21 @@ export function HostMenu({
   actions: InboxActions;
   hasFilter: boolean;
 }) {
-  const { client, host, hosts } = useHost();
+  const { host, hosts } = useHost();
+  const connection = useConnectionState(useConnection());
   const windowWidth = useWindowDimensions().width;
   const pane = use(PaneWidth) ?? windowWidth;
   const trailing = hasFilter ? sizes.target * 2 + BUTTON_GAP : sizes.target;
   const reserve = BAR_MARGINS + space.turn + trailing;
   const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, pane - reserve));
-  const machine = useQuery({
-    queryKey: ["host-machine", host.id],
-    staleTime: Infinity,
-    queryFn: () => machineSymbol(client),
-  });
+  const machine = connection.kind === "open" ? machineSymbol(connection.server.name) : undefined;
   const live = status.kind === "live" || status.kind === "syncing";
   const spoken = copy.shown ? `, ${copy.label}` : "";
 
   return (
     <html.div style={[styles.chip, styles.maxWidth(maxWidth)]}>
       <html.div style={styles.glyph} aria-hidden>
-        <Glyph name={machine.data ?? FALLBACK_MACHINE} size="status" tone="label" />
+        <Glyph name={machine ?? FALLBACK_MACHINE} size="status" tone="label" />
       </html.div>
       <html.span aria-hidden style={[textStyles.hostName, styles.name]}>
         {host.name}
@@ -121,15 +117,10 @@ export function HostMenu({
   );
 }
 
-async function machineSymbol(client: HostClient): Promise<SFSymbol> {
-  for await (const { name, platform } of client.watch()) {
-    if (platform === "linux") return "server.rack";
-    if (platform === "win32") return "pc";
-    if (platform !== "darwin") return FALLBACK_MACHINE;
-    const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
-    return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
-  }
-  return FALLBACK_MACHINE;
+function machineSymbol(name: string): SFSymbol {
+  const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
+
+  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
 }
 
 const styles = css.create({

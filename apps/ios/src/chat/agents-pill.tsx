@@ -4,7 +4,7 @@ import { Button, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
 import { sessionMark, sessionTitle } from "@nyte-ai/plugin/client/presentation";
 import type { SessionInfo } from "@nyte-ai/sdk";
-import { useSecondClock } from "../computers/second-clock.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { runState, runStateSymbols } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";

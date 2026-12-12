@@ -1,5 +1,3 @@
-import type { WireSocket } from "@nyte-ai/sdk/client";
-
 /** What a native tailnet socket says: binary messages arrive as `Uint8Array`, and a connection that ended without a close code closes with 1006. */
 export interface TailnetSocketEvents {
   open(): void;
@@ -7,7 +5,7 @@ export interface TailnetSocketEvents {
   close(event: { readonly code: number; readonly reason: string }): void;
 }
 
-/** The native socket's surface the SDK's wire needs. `TailnetSocket` of the nyte-tailscale module has it. */
+/** The native socket's surface. `TailnetSocket` of the nyte-tailscale module has it. */
 export interface TailnetSocketLike {
   ready?(): void;
   sendText(text: string): void;
@@ -19,70 +17,85 @@ export interface TailnetSocketLike {
   ): unknown;
 }
 
-interface WireEvents {
-  open: void;
-  message: { readonly data: unknown };
-  close: { readonly code: number; readonly reason: string };
-  error: void;
+/**
+ * A socket to the host as the SDK reads one: `webSocketDial`'s `WebSocketLike`, a terminal's
+ * `LaneSocket` and a `ServerSocket` all fit it. React Native's `WebSocket` fits it too.
+ */
+export interface HostSocket {
+  readonly readyState: number;
+  binaryType: string;
+  send(data: string | Uint8Array): void;
+  close(): void;
+  addEventListener(type: "open", listener: () => void): void;
+  addEventListener(type: "close", listener: (event: { readonly code?: number }) => void): void;
+  addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
-type WireListener<Type extends keyof WireEvents> = (event: WireEvents[Type]) => void;
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSED = 3;
 
 /**
- * A native tailnet socket as the SDK's wire reads one: a browser `WebSocket`'s events, with binary
- * messages as `ArrayBuffer`. A connection that fails says `error` and then `close`, as a browser's
- * does. `TailnetSocket.ready()` flushes buffered native events on a microtask after callers bind listeners.
+ * A native tailnet socket as a {@link HostSocket}: binary messages arrive as `ArrayBuffer`, and
+ * nothing is sent or heard after it closes. `ready()` flushes the events the native side buffered,
+ * on a microtask, once the caller has added its listeners.
  */
-export function wireSocket(native: TailnetSocketLike): WireSocket {
-  const listeners: { readonly [Type in keyof WireEvents]: Set<WireListener<Type>> } = {
-    open: new Set(),
-    message: new Set(),
-    close: new Set(),
-    error: new Set(),
-  };
-  let closed = false;
-
-  function emit<Type extends keyof WireEvents>(type: Type, event: WireEvents[Type]): void {
-    for (const listener of listeners[type]) listener(event);
-  }
+export function tailnetSocket(native: TailnetSocketLike): HostSocket {
+  const opens = new Set<() => void>();
+  const messages = new Set<(event: { readonly data: unknown }) => void>();
+  const closes = new Set<(event: { readonly code?: number }) => void>();
+  let readyState = CONNECTING;
 
   native.addListener("open", () => {
-    if (!closed) emit("open", undefined);
+    if (readyState !== CONNECTING) return;
+    readyState = OPEN;
+    for (const listener of opens) listener();
   });
   native.addListener("message", (event) => {
-    if (closed) return;
-
-    emit("message", {
-      data: typeof event.data === "string" ? event.data : arrayBuffer(event.data),
-    });
+    if (readyState !== OPEN) return;
+    const data = typeof event.data === "string" ? event.data : arrayBuffer(event.data);
+    for (const listener of messages) listener({ data });
   });
   native.addListener("close", (event) => {
-    if (closed) return;
-    closed = true;
-
-    if (event.code === 1006) emit("error", undefined);
-    emit("close", { code: event.code, reason: event.reason });
+    if (readyState === CLOSED) return;
+    readyState = CLOSED;
+    for (const listener of closes) listener({ code: event.code });
   });
 
-  if (native.ready !== undefined) {
-    queueMicrotask(() => native.ready?.());
+  if (native.ready !== undefined) queueMicrotask(() => native.ready?.());
+
+  function addEventListener(type: "open", listener: () => void): void;
+  function addEventListener(
+    type: "close",
+    listener: (event: { readonly code?: number }) => void,
+  ): void;
+  function addEventListener(
+    type: "message",
+    listener: (event: { readonly data: unknown }) => void,
+  ): void;
+  function addEventListener(
+    type: "open" | "close" | "message",
+    listener: (event: { readonly data: unknown; readonly code?: number }) => void,
+  ): void {
+    if (type === "open") opens.add(() => listener({ data: undefined }));
+    else if (type === "close") closes.add((event) => listener({ data: undefined, ...event }));
+    else messages.add(listener);
   }
 
   return {
+    get readyState() {
+      return readyState;
+    },
     binaryType: "arraybuffer",
     send(data) {
-      if (closed) return;
-
+      if (readyState !== OPEN) return;
       if (typeof data === "string") native.sendText(data);
       else native.sendBytes(data);
     },
-    close(code = 1000, reason = "") {
-      if (closed) return;
-      native.close(code, reason);
+    close() {
+      if (readyState !== CLOSED) native.close(1000, "");
     },
-    addEventListener<Type extends keyof WireEvents>(type: Type, listener: WireListener<Type>) {
-      listeners[type].add(listener);
-    },
+    addEventListener,
   };
 }
 

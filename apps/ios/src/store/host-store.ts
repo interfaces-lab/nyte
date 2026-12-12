@@ -1,21 +1,22 @@
 import { createMMKV, deleteMMKV, existsMMKV } from "react-native-mmkv";
 import type { MMKV } from "react-native-mmkv";
-import type { JournalStorage } from "@nyte-ai/sdk/client";
+import type { OutboxStore } from "@nyte-ai/sdk/connect";
+import { outboxStore } from "./saved.ts";
 import type { KeyValue } from "./saved.ts";
 
 /**
- * What this iPhone keeps for one saved host, in two encrypted MMKV instances named by the host's
- * local id. `data` holds the saved Inbox, folders, models and chats, and the drafts, defaults and
- * folder choice. `journal` is the SDK's send journal of unsent messages, which deletes any key it can't
- * read and so has an instance of its own.
+ * What this iPhone keeps for one paired server, in one encrypted MMKV instance named by the
+ * server's id: the snapshots it draws while away, drafts and choices, and the outbox of messages
+ * still to send.
  */
 export interface HostStore {
   readonly id: string;
-  /** The host's records. Writes stop once the host is forgotten. */
+  /** The server's records. Writes stop once the server is forgotten. */
   readonly records: KeyValue;
   /** The same instance, for the MMKV hooks that follow one key. */
   readonly data: MMKV;
-  readonly journal: JournalStorage;
+  /** Where the connection keeps its outbox across restarts. */
+  readonly outbox: OutboxStore;
 }
 
 const LEGACY_INSTANCES = ["nyte.inbox", "nyte.drafts", "nyte.workspaces", "nyte.agent-defaults"];
@@ -23,45 +24,28 @@ const LEGACY_INSTANCES = ["nyte.inbox", "nyte.drafts", "nyte.workspaces", "nyte.
 const forgotten = new Set<string>();
 
 export function openHostStore(id: string, encryptionKey: string): HostStore {
-  const data = openInstance(`nyte.host.${id}`, encryptionKey);
-  const journal = openInstance(`nyte.journal.${id}`, encryptionKey);
-
-  return {
-    id,
-    data,
-    records: {
-      getString: (key) => data.getString(key),
-      set(key, value) {
-        if (!forgotten.has(id)) data.set(key, value);
-      },
-      remove: (key) => data.remove(key),
+  const data = openInstance(id, encryptionKey);
+  const records: KeyValue = {
+    getString: (key) => data.getString(key),
+    set(key, value) {
+      if (!forgotten.has(id)) data.set(key, value);
     },
-    journal: {
-      keys: () => journal.getAllKeys(),
-      get: (key) => journal.getString(key),
-      set(key, text) {
-        if (!forgotten.has(id)) journal.set(key, text);
-      },
-      delete(key) {
-        journal.remove(key);
-      },
-    },
+    remove: (key) => data.remove(key),
   };
+
+  return { id, data, records, outbox: outboxStore(records) };
 }
 
 /**
- * Wipes everything this iPhone kept for the host: its saved data, drafts, defaults, folder choice
- * and unsent messages. Writes that arrive later, such as a closing screen's save, are dropped. The
- * emptied files stay, because deleting an instance that is open would leave its handle dangling.
+ * Wipes everything this iPhone kept for the server. Writes that arrive later, such as a closing
+ * screen's save, are dropped. The emptied file stays, because deleting an instance that is open
+ * would leave its handle dangling.
  */
 export function wipeHostStore(id: string, encryptionKey: string): void {
   forgotten.add(id);
-
-  for (const instance of [`nyte.host.${id}`, `nyte.journal.${id}`]) {
-    const opened = openInstance(instance, encryptionKey);
-    opened.clearAll();
-    opened.trim();
-  }
+  const opened = openInstance(id, encryptionKey);
+  opened.clearAll();
+  opened.trim();
 }
 
 /** Deletes the plain-text instances older builds wrote. Nothing in this build opens them. */
@@ -71,6 +55,6 @@ export function deleteLegacyStores(): void {
   }
 }
 
-function openInstance(instance: string, encryptionKey: string): MMKV {
-  return createMMKV({ id: instance, encryptionKey, encryptionType: "AES-256" });
+function openInstance(id: string, encryptionKey: string): MMKV {
+  return createMMKV({ id: `nyte.server.${id}`, encryptionKey, encryptionType: "AES-256" });
 }

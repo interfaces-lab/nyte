@@ -1,14 +1,12 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
-
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { InboxContent } from "./inbox-data.ts";
 import { SessionRowsSkeleton } from "./session-rows-skeleton.tsx";
 
-/** What the Inbox shows in place of rows: placeholders while the first page loads, or why there are none. */
 export function InboxEmpty({
   content,
   actions,
@@ -16,7 +14,8 @@ export function InboxEmpty({
   content: Exclude<InboxContent, { kind: "rows" }>;
   actions: InboxActions;
 }) {
-  const hostName = useHost().host.name;
+  const { host } = useHost();
+  let message: ComponentProps<typeof Unavailable>;
 
   switch (content.kind) {
     case "loading":
@@ -24,73 +23,47 @@ export function InboxEmpty({
     case "unreachable":
       return <OfflineEmptyState resource="chats" />;
     case "empty":
-      return (
-        <Centered>
-          <Unavailable
-            title={`No agents on ${hostName}`}
-            description="Start one and it shows up here."
-            systemImage="tray.fill"
-            actions={[{ label: "New Agent", prominent: true, onPress: () => actions.startAgent() }]}
-          />
-        </Centered>
-      );
+      message = {
+        title: `No chats on ${host.name}`,
+        systemImage: "tray.fill",
+        actions: [{ label: "New chat", prominent: true, onPress: () => actions.startAgent() }],
+      };
+      break;
     case "noMatches":
-      return (
-        <Centered>
-          <Unavailable
-            title="No matching agents"
-            description="Try another name."
-            systemImage="magnifyingglass"
-          />
-        </Centered>
-      );
+      message = {
+        title: "No matching chats",
+        description: "Try another name.",
+        systemImage: "magnifyingglass",
+      };
+      break;
     case "nothingShown":
-      return (
-        <Centered>
-          <Unavailable
-            {...NOTHING_SHOWN[content.show]}
-            actions={[{ label: "Show all chats", onPress: () => actions.show("all") }]}
-          />
-        </Centered>
-      );
+      message =
+        content.show === "archived"
+          ? { title: "Hold a chat to archive it", systemImage: "archivebox" }
+          : {
+              title: "No active chats",
+              description:
+                "Chats appear here while an agent is working, waiting for you or stopped by an error.",
+              systemImage: "eye",
+              actions: [{ label: "Show all chats", onPress: () => actions.show("all") }],
+            };
+      break;
     case "emptyProject":
-      return (
-        <Centered>
-          <Unavailable
-            title={
-              content.active ? `No active chats in ${content.name}` : `No chats in ${content.name}`
-            }
-            systemImage="folder.fill"
-            actions={[
-              { label: "Show All Folders", onPress: () => actions.chooseProject(undefined) },
-            ]}
-          />
-        </Centered>
-      );
-    default: {
-      const exhaustive: never = content;
-
-      return exhaustive;
-    }
+      message = {
+        title: content.active
+          ? `No active chats in ${content.name}`
+          : `No chats in ${content.name}`,
+        systemImage: "folder.fill",
+        actions: [{ label: "Show all folders", onPress: () => actions.chooseProject(undefined) }],
+      };
+      break;
   }
-}
 
-const NOTHING_SHOWN = {
-  active: {
-    title: "No active chats",
-    description:
-      "Chats appear here while an agent is working, waiting for you or stopped by an error.",
-    systemImage: "eye",
-  },
-  archived: {
-    title: "No archived agents",
-    description: "Touch and hold a chat to archive it.",
-    systemImage: "archivebox",
-  },
-} as const;
-
-function Centered({ children }: { children: ReactNode }) {
-  return <html.div style={styles.centered}>{children}</html.div>;
+  return (
+    <html.div style={styles.centered}>
+      <Unavailable {...message} />
+    </html.div>
+  );
 }
 
 const styles = css.create({

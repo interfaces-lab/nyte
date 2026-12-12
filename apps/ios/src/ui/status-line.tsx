@@ -5,7 +5,7 @@ import { useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import { useHost } from "../computers/host-context.tsx";
 import type { StatusCopy, StatusIcon } from "../computers/host-status.ts";
-import { useClockValue } from "../computers/second-clock.ts";
+import { useClockValue } from "./second-clock.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { Glyph } from "./glyph.tsx";
 import type { Tone } from "./theme.ts";

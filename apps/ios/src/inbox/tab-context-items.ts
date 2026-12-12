@@ -1,14 +1,16 @@
-import type { SessionId, SessionInfo, WorkspaceId, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { formatTimeAgo } from "@nyte-ai/sdk/view";
+import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { projectName } from "../composer/projects.ts";
 import type { RunState } from "../ui/run-state.ts";
-import { foldersByActivity, formatActivity, sessionSummary } from "./sessions.ts";
+import { activityAt, foldersByActivity, sessionSummary } from "./sessions.ts";
 import { prioritizeContextItems, TAB_CONTEXT_LIMIT } from "./tab-context-rank.ts";
 
 export type InboxTabName = "home" | "agents" | "projects";
 
 export type TabContextTarget =
-  | { readonly kind: "chat"; readonly sessionId: SessionId }
-  | { readonly kind: "project"; readonly workspaceId: WorkspaceId; readonly unavailable: boolean };
+  | { readonly kind: "chat"; readonly sessionId: IdChat }
+  | { readonly kind: "project"; readonly workspaceId: IdWorkspace; readonly unavailable: boolean };
 
 export interface TabContextItem {
   readonly id: string;
@@ -28,44 +30,46 @@ export interface TabContextItem {
 export function buildTabContextItems({
   tab,
   sessions,
+  marks,
   workspaces,
   now,
   stale = false,
 }: {
   tab: InboxTabName;
-  sessions: readonly SessionInfo[];
-  workspaces: readonly WorkspaceInfo[];
+  sessions: readonly ChatsRow[];
+  marks: ChatMarks;
+  workspaces: readonly WorkspacesWorkspace[];
   now: number;
   stale?: boolean;
 }): readonly TabContextItem[] {
   if (tab === "projects") {
-    return foldersByActivity(workspaces, sessions, stale)
+    return foldersByActivity(workspaces, sessions, marks, stale)
       .slice(0, TAB_CONTEXT_LIMIT)
       .map(({ project, status, label, latest }): TabContextItem => ({
         id: project.id,
         title: projectName(project),
         status,
         statusLabel: label,
-        timestamp: latest > 0 ? formatActivity(latest, now) : undefined,
+        timestamp: latest > 0 ? formatTimeAgo(latest, now) : undefined,
         target: {
           kind: "project",
           workspaceId: project.id,
-          unavailable: project.availability.kind !== "available",
+          unavailable: !project.exists,
         },
       }));
   }
 
   const chats = sessions
-    .filter((session) => !session.archived)
-    .map((session) => {
-      const { title, state, label } = sessionSummary(session, stale);
+    .filter((row) => row.archived !== true && row.parent === undefined)
+    .map((row) => {
+      const { title, state, label } = sessionSummary(row, marks(row), stale);
       return {
-        id: session.id,
+        id: row.id,
         title,
         state,
         label,
-        lastActivityAt: session.lastActivityAt,
-        active: state !== "finished" && state !== "neutral",
+        lastActivityAt: activityAt(row),
+        active: state !== "finished",
       };
     });
   return prioritizeContextItems(chats).map(({ id, title, state, label, lastActivityAt }) => ({
@@ -73,7 +77,7 @@ export function buildTabContextItems({
     title,
     status: state,
     statusLabel: label,
-    timestamp: formatActivity(lastActivityAt, now),
+    timestamp: formatTimeAgo(lastActivityAt, now),
     target: { kind: "chat", sessionId: id },
   }));
 }

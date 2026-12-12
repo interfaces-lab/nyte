@@ -46,7 +46,7 @@ export function HostsSection() {
               onPress={() => confirmForget(host)}
             />
             <Button
-              label="Edit"
+              label="Rename"
               systemImage="pencil"
               onPress={() => router.push(`/hosts/${host.id}`)}
               modifiers={[tint(tileTints.gray)]}
@@ -58,7 +58,11 @@ export function HostsSection() {
         label={<TileLabel title="Add Host" symbol="plus" tile="green" />}
         modifiers={[menuIndicator("visible")]}
       >
-        <Button label="Add by Address" systemImage="link" onPress={() => router.push("/connect")} />
+        <Button
+          label="Paste Pairing Link"
+          systemImage="doc.on.clipboard"
+          onPress={() => router.push("/connect")}
+        />
         <Button
           label="Scan Pairing Code"
           systemImage="qrcode.viewfinder"

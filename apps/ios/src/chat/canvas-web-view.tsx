@@ -13,8 +13,8 @@ import {
   libraryResult,
   openLinkResult,
   renderNotification,
-} from "@nyte-ai/plugin/canvas/protocol";
-import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
+} from "@nyte-ai/canvas/protocol";
+import type { CanvasModule } from "@nyte-ai/canvas/protocol";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import {
@@ -53,12 +53,10 @@ export function CanvasWebView({
   canvas,
   size,
   onResize,
-  onReport,
 }: {
-  canvas: Pick<CanvasState, "runtime" | "title" | "code" | "error">;
+  canvas: CanvasModule;
   size: CanvasFit;
   onResize: (fit: CanvasFit) => void;
-  onReport: (message: string) => void;
 }) {
   const theme = useTheme();
   const openWebLink = useOpenWebLink();
@@ -66,7 +64,6 @@ export function CanvasWebView({
   const scheme = useForcedScheme() ?? system;
   const webView = useRef<WebView<unknown>>(null);
   const crashed = useRef(false);
-  const reported = useRef<string>(undefined);
   const [generation, setGeneration] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -95,14 +92,6 @@ export function CanvasWebView({
     if (ready) inject(webView.current, hostContextChangedNotification({ theme: scheme }));
   }, [ready, scheme]);
 
-  const fail = (message: string) => {
-    setFailure({ code: canvas.code, message, fatal: false });
-
-    if (reported.current === message || canvas.error === message) return;
-    reported.current = message;
-    onReport(message);
-  };
-
   const onMessage = (event: WebViewMessageEvent) => {
     const effect = shellEffect(event.nativeEvent.data);
 
@@ -127,7 +116,7 @@ export function CanvasWebView({
         inject(webView.current, libraryResult(effect.name, shell.libraries[effect.name]));
         break;
       case "error":
-        fail(effect.message);
+        setFailure({ code: canvas.code, message: effect.message, fatal: false });
         break;
       default: {
         const exhaustive: never = effect;

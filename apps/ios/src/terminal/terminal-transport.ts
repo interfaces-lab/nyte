@@ -1,18 +1,12 @@
 import { createMMKV } from "react-native-mmkv";
-import { open } from "@nyte-ai/sdk/connect";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ServerSocket } from "@nyte-ai/sdk/server";
 import type { LaneSocket } from "@nyte-ai/sdk/server/terminal";
 import { hostSocket } from "../computers/tailnet.ts";
 
-interface HostSocket extends LaneSocket {
-  send(data: string | Uint8Array): void;
-}
-
 export interface TerminalTransport {
-  /** The control socket terminals are started, typed into and rerun on. */
+  /** The app's connection, which starts, types into, reruns and lists terminals. */
   readonly connection: Connection;
-  /** Opens a socket on the host at a path, such as the terminal's lane on `/api/data`. */
+  /** Opens a socket on the server at a path, such as the terminal's lane on `/api/data`. */
   readonly open: (path: string, protocol: string) => LaneSocket;
 }
 
@@ -33,48 +27,12 @@ export function terminalClient(): string {
   return made;
 }
 
-export function terminalTransport(url: string): TerminalTransport {
-  const base = url.replace(/^http/u, "ws").replace(/\/$/u, "");
-  const socket = (path: string, protocol?: string): HostSocket =>
-    hostSocket(`${base}${path}`, protocol);
+/**
+ * Terminals on the server at `address` (such as `https://studio.tailnet.ts.net`), over the app's
+ * one connection. Only the data lanes open sockets of their own.
+ */
+export function terminalTransport(connection: Connection, address: string): TerminalTransport {
+  const base = address.replace(/^http/u, "ws").replace(/\/$/u, "");
 
-  return {
-    connection: open(() => withReadyState(socket("/api/control"))),
-    open: (path, protocol) => socket(path, protocol),
-  };
-}
-
-function withReadyState(socket: HostSocket): ServerSocket {
-  let readyState = 0;
-  socket.addEventListener("open", () => {
-    readyState = 1;
-  });
-  socket.addEventListener("close", () => {
-    readyState = 3;
-  });
-
-  function addEventListener(type: "open" | "close", listener: () => void): void;
-  function addEventListener(
-    type: "message",
-    listener: (event: { readonly data: unknown }) => void,
-  ): void;
-  function addEventListener(
-    type: "open" | "close" | "message",
-    listener: (event: { readonly data: unknown }) => void,
-  ): void {
-    const bare = (): void => listener({ data: undefined });
-    if (type === "message") socket.addEventListener("message", listener);
-    if (type === "open") socket.addEventListener("open", bare);
-    if (type === "close") socket.addEventListener("close", bare);
-  }
-
-  return {
-    get readyState() {
-      return readyState;
-    },
-    binaryType: "arraybuffer",
-    send: (data) => socket.send(data),
-    close: () => socket.close(),
-    addEventListener,
-  };
+  return { connection, open: (path, protocol) => hostSocket(`${base}${path}`, protocol) };
 }

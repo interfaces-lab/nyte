@@ -1,23 +1,11 @@
 import type { ReactNode } from "react";
-import { Pressable } from "react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { BottomFade } from "../ui/bottom-fade.tsx";
-import { Glyph } from "../ui/glyph.tsx";
+import { Button } from "../ui/button.tsx";
 import { Inset, ReadingColumn, useScrollLayout } from "../ui/layout.tsx";
-import { Loader } from "../ui/loader.tsx";
-import { Disclosure, rowHeights } from "../ui/row.tsx";
-import {
-  iconSizes,
-  radii,
-  sizes,
-  space,
-  textStyles,
-  textTones,
-  tokens,
-  useTheme,
-} from "../ui/theme.ts";
+import { rowHeights } from "../ui/row.tsx";
+import { space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import { inboxItems } from "./inbox-data.ts";
 import type { Inbox } from "./inbox-data.ts";
@@ -63,11 +51,14 @@ export function InboxList({
             </Inset>
           ) : (
             <SessionRow
-              session={item.session}
+              row={item.row}
+              mark={inbox.marks(item.row)}
               actions={sessionActions}
               now={inbox.now}
               staleSince={inbox.staleSince}
-              project={filter.search ? inbox.nameProject(item.session.workspace) : undefined}
+              project={
+                filter.search || filter.show === "archived" ? inbox.folderName(item.row) : undefined
+              }
               last={item.last}
             />
           )
@@ -77,26 +68,14 @@ export function InboxList({
           content.kind === "rows" ? undefined : <InboxEmpty content={content} actions={actions} />
         }
         ListFooterComponent={
-          content.kind === "rows" ? (
+          content.kind === "rows" && paging !== "complete" ? (
             <Inset>
-              <html.div style={styles.utilities}>
-                {paging === "complete" ? null : (
-                  <UtilityRow
-                    label={paging === "loading" ? "Loading more chats" : "Show more"}
-                    icon="ellipsis.circle"
-                    busy={paging === "loading"}
-                    onPress={inbox.showMore}
-                  />
-                )}
-                {filter.show === "all" ? (
-                  <UtilityRow
-                    label="Archived"
-                    icon="archivebox"
-                    disclosure
-                    onPress={() => actions.show("archived")}
-                  />
-                ) : null}
-              </html.div>
+              <Button
+                variant="plain"
+                label={paging === "loading" ? "Loading more chats" : "Show more"}
+                busy={paging === "loading"}
+                onPress={inbox.showMore}
+              />
             </Inset>
           ) : undefined
         }
@@ -118,50 +97,6 @@ export function InboxList({
   );
 }
 
-function UtilityRow({
-  label,
-  icon,
-  busy,
-  disclosure,
-  onPress,
-}: {
-  label: string;
-  icon: SFSymbol;
-  busy?: boolean;
-  disclosure?: boolean;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ busy, disabled: busy }}
-      disabled={busy}
-      onPress={onPress}
-    >
-      {({ pressed }) => (
-        <html.div style={[styles.utility, pressed && styles.utilityPressed]}>
-          <html.div style={styles.utilityGlyph} aria-hidden>
-            {busy ? (
-              <Loader size={iconSizes.row} color={theme.secondaryLabel} />
-            ) : (
-              <Glyph name={icon} size="row" />
-            )}
-          </html.div>
-          <html.span style={[textStyles.rowLabel, textTones.secondaryLabel, styles.utilityLabel]}>
-            {label}
-          </html.span>
-          <html.div style={styles.utilityGlyph} aria-hidden>
-            {disclosure ? <Disclosure /> : null}
-          </html.div>
-        </html.div>
-      )}
-    </Pressable>
-  );
-}
-
 const layout = { fill: { flex: 1 } } as const;
 
 const styles = css.create({
@@ -174,25 +109,4 @@ const styles = css.create({
   },
   nextSection: { paddingTop: space.turn },
   headerName: { margin: 0, flexShrink: 1, minWidth: 0, textAlign: "start" },
-  utilities: { display: "flex", flexDirection: "column", paddingTop: space.slot },
-  utility: {
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.slot,
-    minHeight: sizes.target,
-    paddingBlock: space.control,
-    paddingInline: space.gutter,
-    borderRadius: radii.code,
-  },
-  utilityGlyph: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: sizes.glyphSlot,
-    flexShrink: 0,
-  },
-  utilityLabel: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 2, textAlign: "start" },
-  utilityPressed: { backgroundColor: tokens.translucentCard },
 });

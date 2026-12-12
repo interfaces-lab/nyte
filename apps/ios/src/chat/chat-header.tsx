@@ -2,7 +2,6 @@ import { use } from "react";
 import { useWindowDimensions } from "react-native";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import { openOnMacMenuAction, useOpenOnMac } from "../remote/open-on-mac.tsx";
 import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
 import { PaneWidth } from "../ui/layout.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
@@ -16,7 +15,6 @@ import { useActiveChat } from "./active-chat.tsx";
 export function ChatHeader() {
   const active = useActiveChat();
   const actions = active.actions;
-  const mac = useOpenOnMac("chat.open");
   const pinned = active.row?.pinned === true;
 
   return (
@@ -50,7 +48,6 @@ export function ChatHeader() {
             >
               {pinned ? "Unpin Chat" : "Pin Chat"}
             </Stack.Toolbar.MenuAction>
-            {openOnMacMenuAction(mac, () => ({ session: active.session }))}
           </Stack.Toolbar.Menu>
           <Stack.Toolbar.MenuAction icon="trash" destructive onPress={actions.remove}>
             Delete Chat

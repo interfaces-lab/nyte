@@ -10,7 +10,7 @@ import { Button } from "./button.tsx";
 import { space, textStyles, textTones, useTheme } from "./theme.ts";
 
 export function OfflineEmptyState({ resource }: { resource: MissingContent }) {
-  const { host, client } = useHost();
+  const { host, connection } = useHost();
   const { status, copy } = useHostStatus();
   const { title, detail } = missingContentCopy(resource, status, host.name, copy);
   const signIn = tailnetSignInLabel(status);
@@ -32,7 +32,7 @@ export function OfflineEmptyState({ resource }: { resource: MissingContent }) {
           <Button
             size="regular"
             label={signIn}
-            onPress={() => void signInToTailnet(() => client.retry())}
+            onPress={() => void signInToTailnet(() => connection.wake())}
           />
         </html.div>
       )}

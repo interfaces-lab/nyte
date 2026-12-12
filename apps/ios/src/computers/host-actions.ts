@@ -3,7 +3,7 @@ import { Alert } from "react-native";
 import { toast } from "../ui/toast.tsx";
 import { forgetConfirm } from "./connect-copy.ts";
 import type { SavedHost } from "./connection.ts";
-import { forgetHost, savedHosts, switchHost } from "./host-runtime.ts";
+import { activeHostId, forgetHost, switchHost } from "./host-context.tsx";
 
 /** Closes every sheet, then makes `host` the active host. The stack mounts again for it at the Inbox. */
 export function openHost(host: SavedHost): void {
@@ -25,9 +25,6 @@ export function confirmForget(host: SavedHost): void {
 }
 
 function forget(host: SavedHost): void {
-  const saved = savedHosts.getSnapshot();
-
-  if (saved.kind === "saved" && saved.active.id === host.id) router.dismissTo("/");
-
+  if (activeHostId() === host.id) router.dismissTo("/");
   void forgetHost(host).catch(() => toast.error(`Couldn’t forget ${host.name}`, "Try again."));
 }

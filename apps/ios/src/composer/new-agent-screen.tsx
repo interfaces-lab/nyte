@@ -121,7 +121,6 @@ export function NewAgentState({ projects, idle }: { projects: Projects; idle: Re
           title="Couldn't load folders"
           description={projects.message}
           systemImage="exclamationmark.triangle"
-          actions={[{ label: "Retry", prominent: true, onPress: projects.retry }]}
         />
       );
     case "ready":

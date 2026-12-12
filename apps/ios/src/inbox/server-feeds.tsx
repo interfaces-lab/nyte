@@ -1,0 +1,69 @@
+import { createContext, use } from "react";
+import type { ReactNode } from "react";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import {
+  useActivityFeed,
+  useChatsFeed,
+  useConnectionState,
+  useWatchLimit,
+  useWorkspacesFeed,
+} from "@nyte-ai/sdk/react";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import type { ActivityListed, ChatsListChange, WorkspacesWorkspaceList } from "@nyte-ai/sdk/server";
+import { useHost } from "../computers/host-context.tsx";
+
+/**
+ * The server's chat list, what waits on the owner and the folders, each watched once for every
+ * screen, the sidebar, the tray and the banner.
+ */
+export interface ServerFeeds {
+  readonly connection: Connection;
+  readonly chats: FeedState<ChatsListChange & { readonly limit: number }>;
+  readonly activity: FeedState<ActivityListed>;
+  readonly workspaces: FeedState<WorkspacesWorkspaceList>;
+  /** How many root chats the watch asks for; the snapshot's own `limit` trails it while more load. */
+  readonly limit: number;
+  /** Watches more of the older chats once the current page is in. */
+  readonly loadMore: () => void;
+  /** When the connection lost the server, while it isn't open. */
+  readonly awaySince: number | undefined;
+}
+
+const Feeds = createContext<ServerFeeds | undefined>(undefined);
+
+/**
+ * Watches the feeds for everything under it. The root layout mounts it just inside `HostProvider`,
+ * around the surfaces, the stack and the waiting banner, so they share one watch of each.
+ */
+export function ServerFeedsProvider({ children }: { children: ReactNode }) {
+  const { connection, since } = useHost();
+  const open = useConnectionState(connection).kind === "open";
+  const watch = useWatchLimit();
+  const chats = useChatsFeed(connection, watch.limit);
+  const activity = useActivityFeed(connection);
+  const workspaces = useWorkspacesFeed(connection);
+
+  return (
+    <Feeds
+      value={{
+        connection,
+        chats,
+        activity,
+        workspaces,
+        limit: watch.limit,
+        loadMore: () => watch.loadMore(chats),
+        awaySince: open ? undefined : since(),
+      }}
+    >
+      {children}
+    </Feeds>
+  );
+}
+
+export function useServerFeeds(): ServerFeeds {
+  const feeds = use(Feeds);
+
+  if (feeds === undefined) throw new Error("The server's feeds are not available.");
+
+  return feeds;
+}

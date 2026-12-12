@@ -11,7 +11,8 @@ import { AppMark } from "./nyte-mark.tsx";
 
 /**
  * The first screen with no host saved: the app mark, how to pair, and the two ways in. A notice
- * explains when saved hosts couldn't be read from the Keychain.
+ * explains when saved hosts couldn't be read, such as
+ * hosts an older Nyte paired with.
  */
 export function WelcomeScreen() {
   const insets = useSafeAreaInsets();
@@ -48,7 +49,7 @@ export function WelcomeScreen() {
             )}
             <Button label="Scan Pairing Code" onPress={() => router.push("/scan")} />
             <Button
-              label="Connect Manually"
+              label="Paste Pairing Link"
               variant="secondary"
               onPress={() => router.push("/connect")}
             />

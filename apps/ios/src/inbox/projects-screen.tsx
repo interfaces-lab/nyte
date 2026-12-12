@@ -3,7 +3,8 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { useCommandPull } from "./command-pull-view.tsx";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import type { WorkspaceId } from "@nyte-ai/sdk";
+import type { IdWorkspace } from "@nyte-ai/sdk/server";
+import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { projectName, projectPath } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { folderLabel } from "../composer/project-workspaces.ts";
@@ -25,11 +26,11 @@ import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { openProject, useInboxActions } from "./inbox-actions.ts";
 import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
-import { foldersByActivity, formatActivity } from "./sessions.ts";
+import { foldersByActivity } from "./sessions.ts";
 import type { FolderRow } from "./sessions.ts";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 
-function useProjectPage(workspace?: WorkspaceId) {
+function useProjectPage(workspace?: IdWorkspace) {
   const shown = useShown();
   const palette = useCommandPalette(shown);
   const filter = { search: "", project: workspace, show: "all", seekMatches: shown } as const;
@@ -56,8 +57,9 @@ export function ProjectsScreen() {
   const rows =
     projects.kind === "ready"
       ? foldersByActivity(
-          projects.workspaces,
-          page.inbox.sessions,
+          projects.all,
+          page.inbox.chats,
+          page.inbox.marks,
           page.inbox.staleSince !== undefined,
         )
       : [];
@@ -117,10 +119,10 @@ function ProjectRow({
 }) {
   const path = projectPath(project);
   const { name, location } = folderLabel(path);
-  const unavailable = project.availability.kind !== "available";
+  const unavailable = !project.exists;
   const quiet = status === "finished" || status === "neutral";
   const detail = unavailable ? "Unavailable" : quiet ? undefined : label;
-  const time = latest > 0 ? formatActivity(latest, now) : undefined;
+  const time = latest > 0 ? formatTimeAgo(latest, now) : undefined;
 
   return (
     <Row
@@ -182,7 +184,6 @@ function ProjectListState({ projects }: { projects: Projects }) {
         title="Couldn’t load folders"
         description={projects.message}
         systemImage="exclamationmark.triangle"
-        actions={[{ label: "Try Again", onPress: projects.retry }]}
       />
     );
   }
@@ -196,7 +197,7 @@ function ProjectListState({ projects }: { projects: Projects }) {
   );
 }
 
-export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
+export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
   const page = useProjectPage(workspace);
   const projects = page.inbox.folders;
   const project =
@@ -241,7 +242,7 @@ export function ProjectScreen({ workspace }: { workspace: WorkspaceId }) {
                   <Glyph name="folder.fill" size="activity" tone="link" />
                   <html.p style={[textStyles.meta, styles.fullPath]}>{projectPath(project)}</html.p>
                 </html.div>
-                {project.availability.kind === "available" ? null : (
+                {project.exists ? null : (
                   <html.p style={[textStyles.meta, styles.fullPath]}>
                     This folder cannot start a chat right now.
                   </html.p>

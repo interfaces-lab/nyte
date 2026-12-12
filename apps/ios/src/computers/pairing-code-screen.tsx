@@ -1,0 +1,179 @@
+import { useRef, useState } from "react";
+import { AccessibilityInfo } from "react-native";
+import { router } from "expo-router";
+import { Button, HStack, ProgressView, Section, Text, VStack } from "@expo/ui/swift-ui";
+import {
+  accessibilityLabel,
+  font,
+  foregroundStyle,
+  frame,
+  listRowBackground,
+  monospacedDigit,
+} from "@expo/ui/swift-ui/modifiers";
+import { connect } from "@nyte-ai/sdk/server";
+import { FormSheet } from "../ui/form-sheet.tsx";
+import { space, useTheme } from "../ui/theme.ts";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { CONFIRM_ON_MAC, pairFailure } from "./connect-copy.ts";
+import type { ConnectCopy } from "./connect-copy.ts";
+import { displayAddress } from "./connection.ts";
+import type { PairingLink } from "./connection.ts";
+import { controlDial, DEVICE_NAME, savePairedHost } from "./host-context.tsx";
+import { requestPairing } from "./pairing.ts";
+import type { AskToPair, PairResult } from "./pairing.ts";
+import { tailnet } from "./tailnet.ts";
+import { usesTailnet } from "./tailnet-gate.ts";
+
+type Stage =
+  | { readonly kind: "connecting" }
+  | { readonly kind: "waiting"; readonly code: string }
+  | { readonly kind: "failed"; readonly result: PairResult; readonly copy: ConnectCopy };
+
+/**
+ * Pairs with the server a link names: dials it on the tailnet, shows the code the Mac shows, and
+ * saves the server once the owner confirms it there. The app then opens on it. Closing the sheet
+ * gives up.
+ */
+export function PairingCodeScreen({ link }: { link: PairingLink }) {
+  const theme = useTheme();
+  const name = link.host.name;
+  const [stage, setStage] = useState<Stage>({ kind: "connecting" });
+  const attempt = useRef<AbortController>(undefined);
+
+  async function start() {
+    attempt.current?.abort();
+    const controller = new AbortController();
+    attempt.current = controller;
+    setStage({ kind: "connecting" });
+    const result = await pairWith(link, controller.signal, (code) => {
+      setStage({ kind: "waiting", code });
+      AccessibilityInfo.announceForAccessibility(`${CONFIRM_ON_MAC}: ${code.split("").join(" ")}`);
+    });
+
+    if (attempt.current !== controller) return;
+    const copy = pairFailure(result, name);
+    if (copy === undefined) return;
+    setStage({ kind: "failed", result, copy });
+    AccessibilityInfo.announceForAccessibility(copy.title);
+  }
+
+  useMountEffect(() => {
+    void start();
+    return () => attempt.current?.abort();
+  });
+
+  return (
+    <FormSheet title={`Pair with ${name}`}>
+      {stage.kind === "waiting" ? (
+        <Section modifiers={[listRowBackground("clear")]}>
+          <VStack spacing={space.control} modifiers={[frame({ maxWidth: Infinity })]}>
+            <Text
+              modifiers={[
+                font({ textStyle: "largeTitle", weight: "bold", design: "monospaced" }),
+                monospacedDigit(),
+                accessibilityLabel(stage.code.split("").join(" ")),
+              ]}
+            >
+              {stage.code}
+            </Text>
+            <Text modifiers={[font({ textStyle: "headline" })]}>{CONFIRM_ON_MAC}</Text>
+            <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>
+              {`Pair only if ${name} shows the same code.`}
+            </Text>
+          </VStack>
+        </Section>
+      ) : null}
+      {stage.kind === "failed" ? (
+        <Section title={stage.copy.title}>
+          <Text>{stage.copy.body}</Text>
+        </Section>
+      ) : (
+        <Section footer={<Text>{displayAddress(link.host)}</Text>}>
+          <HStack spacing={space.control}>
+            <ProgressView />
+            <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>
+              {stage.kind === "waiting"
+                ? `Waiting for ${name}\u2026`
+                : `Connecting to ${name}\u2026`}
+            </Text>
+          </HStack>
+        </Section>
+      )}
+      {stage.kind === "failed" ? (
+        <Section>
+          <Button label={retryLabel(stage.result)} onPress={() => retry(stage.result, start)} />
+        </Section>
+      ) : null}
+    </FormSheet>
+  );
+}
+
+async function pairWith(
+  link: PairingLink,
+  signal: AbortSignal,
+  onCode: (code: string) => void,
+): Promise<PairResult> {
+  const blocked = await readyTailnet(link.host.address, signal);
+  if (blocked !== undefined) return blocked;
+
+  const server = connect(controlDial(link.host.address)());
+  const ask: AskToPair = (params, signal) =>
+    server.watch("server.pairing.request", params, { signal });
+  const outcome = await requestPairing(ask, {
+    token: link.token,
+    name: DEVICE_NAME,
+    signal,
+    onCode,
+  }).finally(() => server.close());
+
+  if (outcome.kind !== "paired") return outcome;
+
+  try {
+    await savePairedHost(link.host);
+    return outcome;
+  } catch {
+    return { kind: "notSaved" };
+  }
+}
+
+async function readyTailnet(address: string, signal: AbortSignal): Promise<PairResult | undefined> {
+  if (!usesTailnet(tailnet.snapshot().route ?? "builtIn", address)) return undefined;
+  await tailnet.settled(signal);
+  if (signal.aborted) return { kind: "cancelled" };
+
+  const gate = tailnet.gate(address);
+  switch (gate.kind) {
+    case "ready":
+    case "starting":
+      return undefined;
+    case "approval":
+      return { kind: "approval" };
+    case "stopped":
+    case "signIn": {
+      const signedIn = await tailnet.signIn();
+      if (signal.aborted) return { kind: "cancelled" };
+      if (signedIn.kind === "failed") return { kind: "tailnetStopped", message: signedIn.message };
+      if (signedIn.kind === "cancelled") return { kind: "signIn" };
+      await tailnet.settled(signal);
+      return tailnet.gate(address).kind === "approval" ? { kind: "approval" } : undefined;
+    }
+    default: {
+      const exhaustive: never = gate;
+      return exhaustive;
+    }
+  }
+}
+
+function needsNewCode(result: PairResult): boolean {
+  return result.kind === "closed" || result.kind === "denied" || result.kind === "rejected";
+}
+
+function retryLabel(result: PairResult): string {
+  if (result.kind === "signIn") return "Sign In to Tailscale";
+  return needsNewCode(result) ? "Scan a New Code" : "Try Again";
+}
+
+function retry(result: PairResult, start: () => Promise<void>): void {
+  if (needsNewCode(result)) router.replace("/scan");
+  else void start();
+}

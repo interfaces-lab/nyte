@@ -28,7 +28,8 @@ import type { LayoutAnimation } from "react-native-reanimated";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { css, html } from "react-strict-dom";
-import type { SessionInfo } from "@nyte-ai/sdk";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
 import { useHost } from "../computers/host-context.tsx";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
@@ -60,12 +61,11 @@ import type { Inbox } from "./inbox-data.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useInboxSearch } from "./inbox-search.ts";
-import { sessionSummary, unsettled } from "./sessions.ts";
-import { sessionProvider } from "./session-provider.ts";
+import { sessionSummary } from "./sessions.ts";
 
 const PLACEHOLDER = "Search chats and commands";
 
-const QUIET_STATES: ReadonlySet<RunState> = new Set(["finished", "neutral", "stale"]);
+const QUIET_STATES: ReadonlySet<RunState> = new Set(["finished", "stale"]);
 
 const DROP = {
   offset: space.slot,
@@ -149,7 +149,8 @@ export function CommandPalette({
               searchInput={searchInput}
               open={open}
               closing={closing}
-              sessions={inbox.sessions}
+              sessions={inbox.chats}
+              marks={inbox.marks}
               commands={paletteCommands({ inbox, actions, host, hosts, show })}
               staleSince={inbox.staleSince}
               onClose={close}
@@ -167,6 +168,7 @@ function PaletteContent({
   open,
   closing,
   sessions,
+  marks,
   commands,
   staleSince,
   onClose,
@@ -175,7 +177,8 @@ function PaletteContent({
   searchInput: RefObject<TextInputInstance | null>;
   open: boolean;
   closing: boolean;
-  sessions: readonly SessionInfo[];
+  sessions: readonly ChatsRow[];
+  marks: ChatMarks;
   commands: readonly PaletteCommand[];
   staleSince: number | undefined;
   onClose: () => void;
@@ -201,7 +204,13 @@ function PaletteContent({
   const paging = needle === "" || unavailable ? "complete" : debouncing ? "loading" : inbox.paging;
   const items = paletteItems({
     query,
-    sessions: needle === "" ? sessions.filter(unsettled) : debouncing ? sessions : inbox.sessions,
+    sessions:
+      needle === ""
+        ? sessions.filter((row) => marks(row) !== "done")
+        : debouncing || inbox.content.kind !== "rows"
+          ? sessions
+          : inbox.content.rows,
+    marks,
     commands,
     paging,
   });
@@ -222,7 +231,7 @@ function PaletteContent({
     if (!open || closing) return;
     switch (item.kind) {
       case "chat":
-        onChoose(() => router.navigate(`/chat/${item.session.id}`));
+        onChoose(() => router.navigate(`/chat/${item.row.id}`));
         return;
       case "command":
         onChoose(item.command.run);
@@ -471,7 +480,8 @@ function PaletteResults({
           case "chat":
             return (
               <ChatChoice
-                session={item.session}
+                row={item.row}
+                mark={item.mark}
                 needle={needle}
                 highlighted={item.key === selected}
                 staleSince={staleSince}
@@ -526,13 +536,15 @@ function PaletteResults({
 }
 
 function ChatChoice({
-  session,
+  row,
+  mark,
   needle,
   highlighted,
   staleSince,
   onPress,
 }: {
-  session: SessionInfo;
+  row: ChatsRow;
+  mark: TaskState;
   needle: string;
   highlighted: boolean;
   staleSince: number | undefined;
@@ -540,9 +552,7 @@ function ChatChoice({
 }) {
   const theme = useTheme();
   const large = useWindowDimensions().fontScale >= ACCESSIBILITY_FONT_SCALE;
-  const { client, store } = useHost();
-  const provider = sessionProvider({ session, client, store });
-  const { title: name, state, label: status } = sessionSummary(session, staleSince !== undefined);
+  const { title: name, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
   const quiet = QUIET_STATES.has(state);
 
   return (
@@ -550,7 +560,7 @@ function ChatChoice({
       accessibilityLabel={`${name}, ${status}`}
       leading={
         <ProviderTile
-          provider={provider}
+          provider={undefined}
           status={state}
           ring={highlighted ? theme.buttonFill : theme.elevated}
         />

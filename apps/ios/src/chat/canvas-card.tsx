@@ -2,27 +2,30 @@ import { useState } from "react";
 import { Keyboard, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { CANVAS_RUNTIME, canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
+import { CANVAS_RUNTIME, canvasStartHeight } from "@nyte-ai/canvas/protocol";
+import type { CanvasView } from "@nyte-ai/sdk/server";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { opacities, radii, sizes, space, textStyles, tokens } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { opacities, radii, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
+import { useDrawnCanvas } from "./canvas-reads.ts";
+import type { ChatCanvases } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
-import type { TranscriptRow } from "./transcript.ts";
 
 /**
- * A canvas the agent drew, live inside the transcript. While its full screen covers the chat, the
- * card keeps its height and lets its web view go.
+ * A canvas the agent drew, live inside the transcript, read from the server at the revision the
+ * chat's `canvas.watch` names. While its full screen covers the chat, the card keeps its height
+ * and lets its web view go.
  */
-export function CanvasCard({ row }: { row: Extract<TranscriptRow, { kind: "canvas" }> }) {
-  const active = useActiveChat();
+export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: ChatCanvases }) {
+  const read = useDrawnCanvas(canvases, view);
   const focused = useIsFocused();
   const [expanded, setExpanded] = useState(false);
   const windowWidth = useWindowDimensions().width;
   const [width, setWidth] = useState<number>();
   const [fit, setFit] = useState<CanvasFit>();
-  const height = fit?.height ?? canvasStartHeight(row, width ?? windowWidth);
+  const height =
+    fit?.height ?? canvasStartHeight({ height: view.height ?? null }, width ?? windowWidth);
 
   useFocusEffect(() => setExpanded(false));
 
@@ -31,7 +34,7 @@ export function CanvasCard({ row }: { row: Extract<TranscriptRow, { kind: "canva
     setExpanded(true);
     router.push({
       pathname: "/canvas/[id]",
-      params: { id: active.session, part: row.part, head: active.head },
+      params: { id: canvases.chat, canvas: view.canvas },
     });
   };
 
@@ -40,8 +43,8 @@ export function CanvasCard({ row }: { row: Extract<TranscriptRow, { kind: "canva
       <html.div style={styles.card}>
         <html.div style={styles.header}>
           <Glyph name="rectangle.3.group.fill" size="chip" />
-          <html.span style={[textStyles.meta, styles.title]}>{row.title}</html.span>
-          {row.runtime > CANVAS_RUNTIME ? null : (
+          <html.span style={[textStyles.meta, styles.title]}>{view.title}</html.span>
+          {view.runtime > CANVAS_RUNTIME ? null : (
             <html.button
               aria-label="Open Full Screen"
               onClick={openFullScreen}
@@ -52,14 +55,17 @@ export function CanvasCard({ row }: { row: Extract<TranscriptRow, { kind: "canva
           )}
         </html.div>
         <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-          {expanded && !focused ? (
+          {read.kind === "failed" ? (
+            <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.missing]}>
+              This canvas couldn’t be loaded.
+            </html.span>
+          ) : (expanded && !focused) || read.kind === "loading" ? (
             <View style={{ height }} />
           ) : (
             <CanvasWebView
-              canvas={row}
+              canvas={read.drawn}
               size={{ height, scrolls: fit?.scrolls ?? false }}
               onResize={setFit}
-              onReport={(message) => active.actions.report(row.part, message)}
             />
           )}
         </View>
@@ -88,6 +94,7 @@ const styles = css.create({
     minHeight: sizes.target,
     paddingInlineStart: space.slot,
   },
+  missing: { paddingInline: space.slot, paddingBottom: space.slot },
   title: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   expand: {
     display: "flex",

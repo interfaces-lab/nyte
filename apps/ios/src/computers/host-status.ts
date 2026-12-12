@@ -1,16 +1,14 @@
-import type { LinkState } from "@nyte-ai/sdk/client";
+import type { ConnectionState, RefusedReason } from "@nyte-ai/sdk/connect";
 import type { Reachability } from "./network.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
 import { DEVICE } from "../ui/device.ts";
 
-export type AwayReason = Extract<LinkState, { readonly kind: "away" }>["reason"];
-
 /**
- * Why a host won't connect until someone acts: what the host refused, or this iPhone's own node on
- * the tailnet, which needs a sign-in, an admin's approval, or a fresh start after it stopped.
+ * Why a host won't connect until someone acts: the server refused this iPhone, or this iPhone's
+ * own node on the tailnet needs a sign-in, an admin's approval, or a fresh start after it stopped.
  */
 export type BlockedReason =
-  | Extract<LinkState, { readonly kind: "refused" }>["reason"]
+  | RefusedReason
   | "tailscale-sign-in"
   | "tailscale-approval"
   | "tailscale-stopped";
@@ -19,42 +17,37 @@ export type BlockedReason =
  * How the active host stands, the one answer every connection indicator draws. `live` and
  * `syncing` have the host's answer; `syncing` is still loading what the screen shows. `connecting`
  * is the first dial since launch or a host switch. `offline` is this iPhone without a network.
- * `away` is a host that stopped answering, which the SDK keeps redialling. `blocked` needs the
- * person: nothing retries it on its own.
+ * `away` is a host that stopped answering, which the connection keeps redialling. `blocked` needs
+ * the person: nothing retries it on its own.
  */
 export type HostStatus =
   | { readonly kind: "live" }
   | { readonly kind: "syncing" }
   | { readonly kind: "connecting"; readonly since: number }
   | { readonly kind: "offline"; readonly since: number }
-  | {
-      readonly kind: "away";
-      readonly since: number;
-      readonly retryAt: number;
-      readonly reason: AwayReason;
-    }
+  | { readonly kind: "away"; readonly since: number; readonly retryAt: number }
   | { readonly kind: "blocked"; readonly reason: BlockedReason };
 
 export interface StatusInput {
-  readonly link: LinkState;
+  readonly state: ConnectionState;
   readonly path: Reachability;
   /** Whether what the screen shows is current with the host. */
   readonly fresh: boolean;
-  /** When this host's client started dialling. */
-  readonly startedAt: number;
+  /** When the connection started dialling, or last lost the host. */
+  readonly since: number;
   /** What the route to the host waits on. A host that answers is live whatever it says. */
   readonly tailnet: TailnetGate;
 }
 
-export function hostStatus({ link, path, fresh, startedAt, tailnet }: StatusInput): HostStatus {
+export function hostStatus({ state, path, fresh, since, tailnet }: StatusInput): HostStatus {
   if (path.kind === "offline") return { kind: "offline", since: path.since };
 
-  if (link.kind !== "open") {
+  if (state.kind !== "open") {
     switch (tailnet.kind) {
       case "ready":
         break;
       case "starting":
-        return { kind: "connecting", since: startedAt };
+        return { kind: "connecting", since };
       case "signIn":
         return { kind: "blocked", reason: "tailscale-sign-in" };
       case "approval":
@@ -69,18 +62,18 @@ export function hostStatus({ link, path, fresh, startedAt, tailnet }: StatusInpu
     }
   }
 
-  switch (link.kind) {
+  switch (state.kind) {
     case "open":
       return fresh ? { kind: "live" } : { kind: "syncing" };
     case "away":
-      return { kind: "away", since: link.since, retryAt: link.retryAt, reason: link.reason };
+      return { kind: "away", since, retryAt: state.retryAt };
     case "refused":
-      return { kind: "blocked", reason: link.reason };
+      return { kind: "blocked", reason: state.reason };
     case "connecting":
     case "closed":
-      return { kind: "connecting", since: startedAt };
+      return { kind: "connecting", since };
     default: {
-      const exhaustive: never = link;
+      const exhaustive: never = state;
 
       return exhaustive;
     }
@@ -111,7 +104,7 @@ export const UNREACHABLE_MS = 10_000;
 
 const SAVED_STAY = "Your saved chats stay readable.";
 
-/** The wording of `status` for the host named `host`, at `now`, as Paper's Connection status table has it. */
+/** The wording of `status` for the host named `host`, at `now`. */
 export function statusCopy(status: HostStatus, host: string, now: number): StatusCopy {
   switch (status.kind) {
     case "live":
@@ -133,8 +126,23 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         detail: `This ${DEVICE} has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
         glyph: "offline",
       };
-    case "away":
-      return awayCopy(status, host, now);
+    case "away": {
+      const away = now - status.since;
+      const shown = away >= STATUS_GRACE_MS;
+
+      return away < UNREACHABLE_MS
+        ? {
+            ...quiet(`Reconnecting to ${host}\u2026`, "Reconnecting\u2026"),
+            shown,
+            glyph: "progress",
+          }
+        : {
+            ...quiet(`Can\u2019t reach ${host}`, "Can\u2019t reach"),
+            shown,
+            detail: `${host} didn\u2019t answer. Check that Tailscale is on here and ${host} is awake with Nyte running. ${SAVED_STAY}`,
+            glyph: "warning",
+          };
+    }
     case "blocked":
       return blockedCopy(status.reason, host);
     default: {
@@ -165,104 +173,34 @@ export function hostUnavailableReason(status: HostStatus, host: string): string 
   }
 }
 
-/** What a message waiting in the send journal says until the host has it. */
+/** What a message waiting in the outbox says until the host has it. */
 export function queuedSendCopy(host: string): string {
   return `Will send when ${host} is back`;
 }
 
-/** What a new chat waiting in the send journal says until the host starts it. */
-export function queuedStartCopy(host: string): string {
-  return `Will start when ${host} is back`;
-}
-
 function quiet(title: string, label: string): StatusCopy {
-  return {
-    shown: false,
-    title,
-    headline: title,
-    label,
-    detail: undefined,
-    glyph: undefined,
-  };
-}
-
-function awayCopy(
-  status: Extract<HostStatus, { readonly kind: "away" }>,
-  host: string,
-  now: number,
-): StatusCopy {
-  const away = now - status.since;
-  const shown = away >= STATUS_GRACE_MS;
-  const working = (title: string, label: string): StatusCopy => ({
-    ...quiet(title, label),
-    shown,
-    glyph: "progress",
-  });
-
-  switch (status.reason) {
-    case "lost":
-      return away < UNREACHABLE_MS
-        ? working(`Reconnecting to ${host}\u2026`, "Reconnecting\u2026")
-        : {
-            ...quiet(`Can\u2019t reach ${host}`, "Can\u2019t reach"),
-            shown,
-            detail: `${host} didn\u2019t answer. Check that Tailscale is on here and ${host} is awake. ${SAVED_STAY}`,
-            glyph: "warning",
-          };
-    case "restarting":
-      return working(`Nyte is restarting on ${host}\u2026`, "Restarting\u2026");
-    case "replacing":
-      return working(`Nyte is updating on ${host}\u2026`, "Updating Nyte\u2026");
-    case "stopping":
-      return {
-        ...quiet(`Nyte stopped on ${host}`, "Stopped"),
-        shown,
-        detail: `Open Nyte on ${host}. ${SAVED_STAY}`,
-        glyph: "warning",
-      };
-    default: {
-      const exhaustive: never = status.reason;
-
-      return exhaustive;
-    }
-  }
+  return { shown: false, title, headline: title, label, detail: undefined, glyph: undefined };
 }
 
 function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
   const blocked = { shown: true, glyph: "blocked" } as const;
 
   switch (reason) {
-    case "auth":
+    case "unpaired":
       return {
         ...blocked,
-        title: `Sign in to Tailscale to reach ${host}`,
-        headline: "Not allowed",
-        label: "Not allowed",
-        detail: `${host} turned this ${DEVICE} away.`,
+        title: `Pair with ${host} again to reconnect`,
+        headline: "Not paired",
+        label: "Not paired",
+        detail: `${host} doesn\u2019t know this ${DEVICE} anymore. It was removed on ${host}, or this ${DEVICE} signed in to Tailscale again. ${SAVED_STAY}`,
       };
-    case "other-host":
+    case "other-server":
       return {
         ...blocked,
         title: `Pair with ${host} again to reconnect`,
         headline: "Another Nyte answered",
-        label: "Another host",
+        label: "Another server",
         detail: `A different Nyte answers at ${host}\u2019s address.`,
-      };
-    case "update-host":
-      return {
-        ...blocked,
-        title: `Update Nyte on ${host} to reconnect`,
-        headline: `${host} needs a newer Nyte`,
-        label: "Update needed",
-        detail: `${host} answered, but its Nyte is older than this app.`,
-      };
-    case "update-client":
-      return {
-        ...blocked,
-        title: `Update Nyte on this ${DEVICE} to reconnect`,
-        headline: `This ${DEVICE} needs a newer Nyte`,
-        label: "Update needed",
-        detail: `${host} answered, but its Nyte is newer than this app.`,
       };
     case "tailscale-sign-in":
       return {
@@ -298,14 +236,13 @@ function blockedCopy(reason: BlockedReason, host: string): StatusCopy {
 
 export type MissingContent = "chats" | "chat" | "folders";
 
-/** Only shown when there is no usable local copy. Setup issues need different guidance
- * from a temporary loss of contact with the Mac. */
+/** What an empty screen says when there is no usable local copy. Setup issues need different guidance from a temporary loss of contact with the Mac. */
 export function missingContentCopy(
   resource: MissingContent,
   status: HostStatus,
   host: string,
   copy: StatusCopy,
-) {
+): { readonly title: string; readonly detail: string | undefined } {
   if (status.kind === "blocked") {
     if (status.reason === "tailscale-approval") {
       return {
@@ -332,17 +269,11 @@ export function missingContentCopy(
       : resource === "chats"
         ? `No chats saved on this ${DEVICE}`
         : `No folders saved on this ${DEVICE}`;
-  if (status.kind === "offline") {
-    return {
-      title,
-      detail: `Connect to Wi-Fi or cellular data. Nyte will reconnect to ${host} automatically.`,
-    };
-  }
-  return {
-    title,
-    detail:
-      status.kind === "away" && status.reason === "stopping"
-        ? `Open Nyte on ${host}. It will reconnect automatically.`
-        : `Nyte will reconnect when ${host} is back on Tailscale.`,
-  };
+
+  return status.kind === "offline"
+    ? {
+        title,
+        detail: `Connect to Wi-Fi or cellular data. Nyte will reconnect to ${host} automatically.`,
+      }
+    : { title, detail: `Nyte will reconnect when ${host} is back on Tailscale.` };
 }

@@ -1,8 +1,8 @@
-import { WorkspaceIdSchema } from "@nyte-ai/schema";
-import type { WorkspaceId } from "@nyte-ai/sdk";
+import type { IdWorkspace } from "@nyte-ai/sdk/server";
 
-export function parseWorkspaceId(raw: string | undefined): WorkspaceId | undefined {
-  const result = WorkspaceIdSchema["~standard"].validate(raw);
+/** A folder route's id, or `undefined` when the route has none. */
+export function parseWorkspaceId(raw: string | undefined): IdWorkspace | undefined {
+  const id = raw?.trim();
 
-  return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
+  return id === undefined || id === "" ? undefined : id;
 }

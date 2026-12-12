@@ -4,15 +4,11 @@ import {
   clampCanvasHeight,
   hostContextChangedNotification,
   readShellMessage,
-} from "@nyte-ai/plugin/canvas/protocol";
-import type {
-  CanvasHostContext,
-  CanvasLibrary,
-  JsonRpcId,
-  renderNotification,
-} from "@nyte-ai/plugin/canvas/protocol";
+} from "@nyte-ai/canvas/protocol";
+import type { CanvasHostContext, CanvasLibrary, Json, JsonRpcId } from "@nyte-ai/canvas/protocol";
 
-export type ShellBound = ReturnType<typeof renderNotification>;
+/** A message for the shell inside the web view. */
+export type ShellBound = Json;
 
 export type CanvasEffect =
   | { readonly kind: "initialize"; readonly id: JsonRpcId }

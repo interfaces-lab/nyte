@@ -1,4 +1,6 @@
-import type { SessionInfo } from "@nyte-ai/sdk";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
 import type { SFSymbol } from "expo-symbols";
 import type { IconTint } from "../ui/icon-tints.ts";
 import type { SavedHost } from "../computers/connection.ts";
@@ -124,7 +126,12 @@ export type PaletteItem =
       readonly title: string;
       readonly first: boolean;
     }
-  | { readonly kind: "chat"; readonly key: string; readonly session: SessionInfo }
+  | {
+      readonly kind: "chat";
+      readonly key: string;
+      readonly row: ChatsRow;
+      readonly mark: TaskState;
+    }
   | { readonly kind: "command"; readonly key: string; readonly command: PaletteCommand }
   | { readonly kind: "more"; readonly key: string; readonly loading: boolean };
 
@@ -137,11 +144,13 @@ export function commandLabel(command: PaletteCommand): string {
 export function paletteItems({
   query,
   sessions,
+  marks,
   commands,
   paging,
 }: {
   query: string;
-  sessions: readonly SessionInfo[];
+  sessions: readonly ChatsRow[];
+  marks: ChatMarks;
   commands: readonly PaletteCommand[];
   paging: Paging;
 }): readonly PaletteItem[] {
@@ -149,7 +158,7 @@ export function paletteItems({
   const chats =
     needle === ""
       ? sessions.slice(0, 5)
-      : sessions.filter((session) => (session.name ?? "").toLowerCase().includes(needle));
+      : sessions.filter((row) => chatDisplayTitle(row).toLowerCase().includes(needle));
   const items: PaletteItem[] = [];
   const header = (title: string) => {
     items.push({ kind: "header", key: `header/${title}`, title, first: items.length === 0 });
@@ -177,7 +186,9 @@ export function paletteItems({
   }
   if (chats.length > 0) {
     header(needle === "" ? "Active chats" : "Chats");
-    for (const session of chats) items.push({ kind: "chat", key: `chat/${session.id}`, session });
+    for (const row of chats) {
+      items.push({ kind: "chat", key: `chat/${row.id}`, row, mark: marks(row) });
+    }
   }
   const loading = paging === "loading" && (chats.length > 0 || groups.size === 0);
   if (needle !== "" && (loading || paging === "more")) {

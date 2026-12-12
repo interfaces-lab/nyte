@@ -1,35 +1,29 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
-import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
-import { INBOX_WINDOW } from "../activity/attention.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { useSessions, warmChat } from "../computers/live.ts";
+import type { ChatsRow, IdWorkspace } from "@nyte-ai/sdk/server";
+import { useArchivedChats } from "@nyte-ai/sdk/react";
+import { chatDisplayTitle, findWorkspace, folderBasename } from "@nyte-ai/sdk/view";
+import type { ChatMarks } from "@nyte-ai/sdk/view";
+import { useHostStatus } from "../computers/host-context.tsx";
 import { projectName, useProjects } from "../composer/projects.ts";
-import { workspaceProject } from "../composer/project-workspaces.ts";
-import { useSaveWhenQuiet } from "../store/quiet.ts";
-import { INBOX_ROWS, inboxRecord } from "../store/records.ts";
 import { useShown } from "../workspace/pane.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
+import { daySectionTitles, groupByDay } from "./inbox-sections.ts";
+import { useChatMatches } from "./inbox-search.ts";
 import type { InboxShow } from "./inbox-show.ts";
-import { groupByDay, daySectionTitles } from "./inbox-sections.ts";
-import { sessionState, unsettled, updatedLabel } from "./sessions.ts";
+import { useServerFeeds } from "./server-feeds.tsx";
+import { activityAt, chatMarks, updatedLabel } from "./sessions.ts";
 
-const PAGE_SIZE = INBOX_WINDOW.limit;
-
-const ROOTS = INBOX_WINDOW.parents;
-
-const OTHER_PROJECT = "No folder";
-
-export type WorkspaceId = SessionInfo["workspace"];
+const NO_FOLDER = "No folder";
 
 export interface InboxFilter {
   readonly search: string;
-  readonly project: WorkspaceId | undefined;
+  readonly project: IdWorkspace | undefined;
   readonly show: InboxShow;
   readonly seekMatches?: boolean;
 }
 
-/** Whether the host has more chats than the list shows: none, more to ask for, or a page on its way. */
+/** Whether the server has more chats than the list shows: none, more to ask for, or a page on its way. */
 export type Paging = "complete" | "more" | "loading";
 
 /** What the Inbox shows under its status line. */
@@ -40,54 +34,98 @@ export type InboxContent =
   | { readonly kind: "noMatches" }
   | { readonly kind: "nothingShown"; readonly show: Exclude<InboxShow, "all"> }
   | { readonly kind: "emptyProject"; readonly name: string; readonly active: boolean }
-  | { readonly kind: "rows"; readonly sessions: readonly SessionInfo[] };
+  | { readonly kind: "rows"; readonly rows: readonly ChatsRow[] };
 
 export type Inbox = ReturnType<typeof useInbox>;
 
-/** The Inbox's chats and connection status, read from the host while it answers and from what this iPhone saved while it doesn't. */
+/**
+ * The Inbox's chats as `chats.watch` follows them, marked the way the desktop sidebar marks them;
+ * the archived ones and search matches come a page of `chats.list` at a time.
+ */
 export function useInbox(filter: InboxFilter) {
   const { search, project, show } = filter;
+  const feeds = useServerFeeds();
   const folders = useProjects();
-  const workspaces = folders.kind === "ready" ? folders.workspaces : undefined;
-  const list = useSessionList(search, workspaces);
-  const { status, copy } = useHostStatus(list.fresh);
-  const now = useInboxClock();
-  const names = projectNames(workspaces, list.savedNames);
-  const projectWorkspace = (workspace: WorkspaceId) =>
-    workspaceProject(workspace, workspaces ?? []);
-  const nameProject = (workspace: WorkspaceId) =>
-    names.get(projectWorkspace(workspace)) ?? names.get(workspace) ?? OTHER_PROJECT;
-  const all = list.rows ?? [];
-  const sessions = all.filter((session) => !session.archived);
-  const candidates = show === "archived" ? all.filter((session) => session.archived) : sessions;
-  const visible = candidates.filter(
-    (session) =>
-      (project === undefined || projectWorkspace(session.workspace) === project) &&
-      (show !== "active" || unsettled(session)),
+  const workspaces = folders.kind === "ready" ? folders.all : [];
+  const watched = feeds.chats.status === "ready" ? feeds.chats.data : undefined;
+  const { chats, marks } = useWatchedChats();
+  const archived = useArchivedChats(
+    feeds.connection,
+    show === "archived",
+    chats.map((row) => row.id).join(" "),
   );
-  const live = status.kind === "live" || status.kind === "syncing";
+  const matches = useChatMatches(feeds.connection, search);
+  const { status, copy } = useHostStatus(watched !== undefined);
+  const now = useInboxClock();
+  const findChatWorkspace = (row: ChatsRow) => findWorkspace(row.folder, workspaces)?.id;
+  const nameProject = (workspace: IdWorkspace | null) => {
+    const found = workspaces.find((candidate) => candidate.id === workspace);
+
+    return found === undefined ? NO_FOLDER : projectName(found);
+  };
+  const folderName = (row: ChatsRow) => {
+    const found = findWorkspace(row.folder, workspaces);
+
+    return found === undefined ? (folderBasename(row.folder) ?? NO_FOLDER) : projectName(found);
+  };
+
+  const needle = search.toLowerCase();
+  const source =
+    search !== ""
+      ? (matches.rows ??
+        chats.filter((row) => chatDisplayTitle(row).toLowerCase().includes(needle)))
+      : show === "archived"
+        ? archived.rows
+        : watched === undefined
+          ? undefined
+          : chats;
+  const paging: Paging =
+    search !== ""
+      ? matches.loading
+        ? "loading"
+        : matches.more
+          ? "more"
+          : "complete"
+      : show === "archived"
+        ? archived.rows === undefined
+          ? "loading"
+          : archived.more
+            ? "more"
+            : "complete"
+        : watched === undefined || watched.limit < feeds.limit
+          ? "loading"
+          : watched.more === true
+            ? "more"
+            : "complete";
+  const loadMore =
+    search !== "" ? matches.loadMore : show === "archived" ? archived.loadMore : feeds.loadMore;
+
+  const visible = (source ?? []).filter(
+    (row) =>
+      (project === undefined || findChatWorkspace(row) === project) &&
+      (show !== "active" || marks(row) !== "done"),
+  );
   const view = JSON.stringify([show, project, search]);
   const [pressed, setPressed] = useState<{ view: string; shown: number }>();
-
   const pageAddedNoVisibleRow = pressed?.view === view && visible.length <= pressed.shown;
-
   const seekingMatch =
-    filter.seekMatches && !visible.length && (show !== "all" || project !== undefined);
-  if (list.fresh && list.paging === "more" && (pageAddedNoVisibleRow || seekingMatch)) {
-    list.showMore();
-  }
+    filter.seekMatches === true &&
+    visible.length === 0 &&
+    (show !== "all" || project !== undefined);
+  const seek = paging === "more" && (pageAddedNoVisibleRow || seekingMatch);
+  const seekMore = useEffectEvent(loadMore);
 
-  const projects = new Set(folders.kind === "ready" ? folders.all.map((row) => row.id) : []);
-  for (const row of all) projects.add(projectWorkspace(row.workspace));
-  if (project !== undefined) projects.add(project);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a filter that shows nothing yet keeps asking the server for older chats until a row matches or none are left
+  useEffect(() => {
+    if (seek) seekMore();
+  }, [seek, source?.length]);
 
   let content: InboxContent;
-  if (copy.shown && !all.length) content = { kind: "unreachable" };
-  else if (!list.rows) content = { kind: "loading" };
-  else if (visible.length) content = { kind: "rows", sessions: visible };
-  else if (!copy.shown && (list.paging === "loading" || (seekingMatch && list.paging === "more"))) {
-    content = { kind: "loading" };
-  } else if (search) content = { kind: "noMatches" };
+  if (copy.shown && !source?.length) content = { kind: "unreachable" };
+  else if (source === undefined) content = { kind: "loading" };
+  else if (visible.length) content = { kind: "rows", rows: visible };
+  else if (!copy.shown && (paging === "loading" || seek)) content = { kind: "loading" };
+  else if (search) content = { kind: "noMatches" };
   else if (project !== undefined) {
     content = { kind: "emptyProject", name: nameProject(project), active: show === "active" };
   } else if (show !== "all") content = { kind: "nothingShown", show };
@@ -96,111 +134,28 @@ export function useInbox(filter: InboxFilter) {
   return {
     filter,
     content,
-    paging: list.paging,
+    paging,
+    chats,
+    marks,
     nameProject,
-    projects: [...projects].map((workspace) => ({ workspace, name: nameProject(workspace) })),
-    projectWorkspace,
-    sessions,
+    folderName,
+    projects: workspaces.map((workspace) => ({
+      workspace: workspace.id,
+      name: projectName(workspace),
+    })),
     folders,
     status,
     copy,
-    staleSince: live ? undefined : (list.updatedAt ?? now),
+    staleSince: feeds.awaySince,
     updated:
-      status.kind === "offline" && list.updatedAt !== undefined
-        ? updatedLabel(list.updatedAt, now)
+      status.kind === "offline" && feeds.awaySince !== undefined
+        ? updatedLabel(feeds.awaySince, now)
         : undefined,
     now,
     showMore: () => {
       setPressed({ view, shown: visible.length });
-      list.showMore();
+      loadMore();
     },
-  };
-}
-
-function useSessionList(search: string, workspaces: readonly WorkspaceInfo[] | undefined) {
-  const { client, store } = useHost();
-  const [limit, setLimit] = useState<number>(PAGE_SIZE);
-  const saved = inboxRecord.read(store.records);
-  const needle = search.trim();
-
-  const requested = useSessions(
-    client,
-    needle === "" ? { parents: ROOTS, limit } : { parents: ROOTS, query: needle, limit },
-  );
-
-  const smallerPage = useSessions(client, {
-    parents: ROOTS,
-    limit: Math.max(PAGE_SIZE, limit - PAGE_SIZE),
-  });
-
-  const pinned =
-    useSessions(client, { parents: ROOTS, pinned: true, limit: Number.MAX_SAFE_INTEGER })
-      ?.sessions ?? [];
-
-  const requestedRows = requested?.sessions;
-  const shown = requestedRows === undefined ? smallerPage : requested;
-  const hostRows = requestedRows ?? smallerPage?.sessions;
-  const fallback = hostRows ?? saved?.value.sessions;
-  const query = needle.toLowerCase();
-  const rows =
-    requestedRows ??
-    (query ? fallback?.filter((session) => session.name?.toLowerCase().includes(query)) : fallback);
-  const topIds =
-    needle === "" && requestedRows !== undefined
-      ? requestedRows
-          .filter((session) => !session.archived)
-          .slice(0, 3)
-          .map((session) => session.id)
-      : [];
-  const topKey = topIds.join(",");
-
-  const warmTop = useEffectEvent(() => {
-    for (const id of topIds) warmChat(client, id);
-  });
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- warms the top recent chats over the live socket so opening them renders immediately
-  useEffect(() => {
-    if (topKey === "") return;
-    warmTop();
-  }, [client, topKey]);
-
-  useSaveWhenQuiet(() => {
-    if (needle || !requested?.sessions) return;
-    const savedAt = requested.freshness.kind === "fresh" ? Date.now() : requested.freshness.since;
-
-    if (saved !== undefined && savedAt <= saved.savedAt) return;
-
-    inboxRecord.write(store.records, {
-      savedAt,
-      value: {
-        sessions: withPinned(requested.sessions, pinned).slice(0, INBOX_ROWS),
-        names:
-          workspaces === undefined
-            ? (saved?.value.names ?? {})
-            : Object.fromEntries(projectNames(workspaces, saved?.value.names)),
-      },
-    });
-  });
-
-  const paging: Paging = requestedRows
-    ? requestedRows.length >= limit
-      ? "more"
-      : "complete"
-    : needle || limit > PAGE_SIZE
-      ? "loading"
-      : "complete";
-
-  return {
-    rows: rows && !needle ? withPinned(rows, pinned) : rows,
-    paging,
-    fresh: shown?.freshness.kind === "fresh",
-    updatedAt: !hostRows
-      ? saved?.savedAt
-      : shown?.freshness.kind === "stale"
-        ? shown.freshness.since
-        : undefined,
-    savedNames: saved?.value.names,
-    showMore: () => setLimit(limit + PAGE_SIZE),
   };
 }
 
@@ -219,64 +174,62 @@ function useInboxClock(): number {
   return now;
 }
 
-function projectNames(
-  workspaces: readonly WorkspaceInfo[] | undefined,
-  savedNames: Readonly<Record<string, string>> | undefined,
-): ReadonlyMap<string, string> {
-  const names = new Map(Object.entries(savedNames ?? {}));
+/**
+ * The unarchived root chats `chats.watch` follows, pinned ones included, and the mark each row
+ * shows, counting the subagents and jobs it started and what waits on the owner.
+ */
+export function useWatchedChats(): {
+  readonly chats: readonly ChatsRow[];
+  readonly marks: ChatMarks;
+  readonly ready: boolean;
+} {
+  const { chats, activity } = useServerFeeds();
+  const all = chats.status === "ready" ? withPinned(chats.data.chats, chats.data.pinned) : [];
+  const records = activity.status === "ready" ? activity.data.records : [];
 
-  if (workspaces !== undefined) {
-    for (const row of workspaces) {
-      const owner = workspaceProject(row.id, workspaces);
-      const project = workspaces.find((candidate) => candidate.id === owner);
-      const name =
-        project === undefined ? (names.get(owner) ?? projectName(row)) : projectName(project);
-
-      names.set(row.id, name);
-      names.set(owner, name);
-    }
-  }
-
-  return names;
+  return {
+    chats: all.filter((row) => row.parent === undefined && row.archived !== true),
+    marks: chatMarks(all, records),
+    ready: chats.status === "ready",
+  };
 }
 
 function withPinned(
-  rows: readonly SessionInfo[],
-  pinned: readonly SessionInfo[],
-): readonly SessionInfo[] {
-  const listed = new Set(rows.map((session) => session.id));
+  rows: readonly ChatsRow[],
+  pinned: readonly ChatsRow[] | undefined,
+): readonly ChatsRow[] {
+  const listed = new Set(rows.map((row) => row.id));
 
-  return [...rows, ...pinned.filter((session) => !listed.has(session.id))];
+  return [...rows, ...(pinned ?? []).filter((row) => !listed.has(row.id))];
 }
 
 type InboxItem =
   | { kind: "section"; key: string; title: string; count: number }
-  | { kind: "session"; key: string; session: SessionInfo; last: boolean };
+  | { kind: "session"; key: string; row: ChatsRow; last: boolean };
 
-export function inboxItems({ content, filter, now }: Inbox) {
+export function inboxItems({ content, filter, now, marks }: Inbox) {
   if (content.kind !== "rows") return [];
-  const { sessions } = content;
   const items: InboxItem[] = [];
-  const section = (title: string, rows: readonly SessionInfo[]) => {
+  const section = (title: string, rows: readonly ChatsRow[]) => {
     if (!rows.length) return;
     items.push({ kind: "section", key: `section/${title}`, title, count: rows.length });
-    rows.forEach((session, index) => {
-      items.push({ kind: "session", key: session.id, session, last: index === rows.length - 1 });
+    rows.forEach((row, index) => {
+      items.push({ kind: "session", key: row.id, row, last: index === rows.length - 1 });
     });
   };
 
   if (filter.show === "active") {
-    const waiting: SessionInfo[] = [];
-    const running: SessionInfo[] = [];
-    for (const session of [...sessions].sort((a, b) => b.lastActivityAt - a.lastActivityAt)) {
-      const state = sessionState(session);
-      if (state === "needsYou" || state === "failed") waiting.push(session);
-      else running.push(session);
+    const waiting: ChatsRow[] = [];
+    const running: ChatsRow[] = [];
+    for (const row of content.rows.toSorted((a, b) => activityAt(b) - activityAt(a))) {
+      const mark = marks(row);
+      if (mark === "waiting" || mark === "failed") waiting.push(row);
+      else running.push(row);
     }
     section("Needs you", waiting);
     section("Running", running);
   } else {
-    for (const group of groupByDay(sessions, now)) {
+    for (const group of groupByDay(content.rows, now)) {
       section(daySectionTitles[group.section], group.items);
     }
   }

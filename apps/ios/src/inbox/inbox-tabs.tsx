@@ -3,11 +3,6 @@ import { Keyboard, StyleSheet, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { INBOX_WINDOW } from "../activity/attention.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { useSessions, warmChat } from "../computers/live.ts";
-import { useProjects } from "../composer/projects.ts";
-import { inboxRecord } from "../store/records.ts";
 import { Drawer, useDrawer } from "../ui/drawer.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { BottomChrome, PaneWidth } from "../ui/layout.tsx";
@@ -25,6 +20,8 @@ import { CommandPullHost } from "./command-pull-view.tsx";
 import { CHATS_TAB_INDEX, INBOX_TABS } from "./inbox-navigation.ts";
 import { HomeSidebar } from "./home-sidebar.tsx";
 import { openProject } from "./inbox-actions.ts";
+import { useInbox } from "./inbox-data.ts";
+import type { InboxFilter } from "./inbox-data.ts";
 import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
 import { trayMenuCenter } from "./tray-geometry.ts";
 import { HomeTray, TRAY_HEIGHT } from "./home-tray.tsx";
@@ -34,6 +31,8 @@ import type { TabContextItem } from "./tab-context-items.ts";
 import { TabContextMenu } from "./tab-context-menu.tsx";
 
 const TOAST_SHOWN_MS = 5000;
+
+const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
 
 /**
  * The app's primary sections: Chats, Home, and Folders, picked with the tray at the bottom of
@@ -67,30 +66,25 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
   const paneWidth = use(PaneWidth) ?? windowWidth;
   const navigation = useInboxTabNavigation();
   const drawer = useDrawer();
-  const { client, store } = useHost();
   const [menu, setMenu] = useState<{ index: number; openedAt: number }>();
   const preview = useChatNotificationPreview();
-  const sessionList = useSessions(client, INBOX_WINDOW);
-  const folders = useProjects();
-  const fresh = sessionList?.freshness.kind === "fresh";
-  const { status, copy } = useHostStatus(fresh);
+  const inbox = useInbox(EVERY_CHAT);
+  const { status, copy } = inbox;
   const live = status.kind === "live" || status.kind === "syncing";
   const top = copy.shown ? 0 : insets.top;
-  const saved = sessionList?.sessions === undefined ? inboxRecord.read(store.records) : undefined;
-  const sessions = sessionList?.sessions ?? saved?.value.sessions ?? [];
-  const workspaces = folders.kind === "ready" ? folders.workspaces : [];
+  const sessions = inbox.chats;
+  const workspaces = inbox.folders.kind === "ready" ? inbox.folders.all : [];
 
   const activity =
     preview.notification === undefined
-      ? live && fresh
-        ? trayActivity(sessions)
+      ? status.kind === "live"
+        ? trayActivity(sessions, inbox.marks)
         : undefined
       : {
           status: preview.notification.status,
           waiting: preview.notification.status === "needsYou" ? 1 : 0,
         };
-  const savedAt =
-    sessionList?.freshness.kind === "stale" ? sessionList.freshness.since : saved?.savedAt;
+  const savedAt = inbox.staleSince;
 
   const activeToast =
     shown && !drawer?.open && preview.toastVisible ? preview.notification : undefined;
@@ -106,7 +100,6 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
     setMenu(undefined);
     if (item.target.kind === "chat") {
       Keyboard.dismiss();
-      warmChat(client, item.target.sessionId);
       router.push(`/chat/${item.target.sessionId}`);
 
       return;
@@ -198,6 +191,7 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
             items={buildTabContextItems({
               tab: menuTab.name,
               sessions,
+              marks: inbox.marks,
               workspaces,
               now: menu.openedAt,
               stale: !live,

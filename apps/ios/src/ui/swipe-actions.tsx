@@ -1,6 +1,6 @@
 import { use, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions } from "react-native";
 import type { ColorValue } from "react-native";
 import ReanimatedSwipeable, {
   SwipeDirection,
@@ -84,8 +84,6 @@ function SwipeableRow({ leading, trailing, children }: SwipeActionsProps) {
       ref={row}
       friction={1}
       overshootFriction={1}
-      leftThreshold={ACTION_WIDTH / 2}
-      rightThreshold={ACTION_WIDTH / 2}
       overshootLeft={leading !== undefined}
       overshootRight={trailing !== undefined}
       renderLeftActions={panel("leading", leading)}
@@ -128,6 +126,7 @@ function ActionPanel({
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const width = ACTION_WIDTH * Math.max(1, Math.min(2, useWindowDimensions().fontScale));
   const [revealed, setRevealed] = useState(false);
   const direction = side === "leading" ? 1 : -1;
   const ink = action.ink ?? theme.inkOnSolid;
@@ -153,7 +152,7 @@ function ActionPanel({
 
   const follow = useAnimatedStyle(() => {
     const distance = Math.max(translation.get() * direction, 0);
-    const offset = distance - ACTION_WIDTH;
+    const offset = distance - width;
 
     return { transform: [{ translateX: (offset < 0 ? offset / 2 : offset) * direction }] };
   });
@@ -166,7 +165,7 @@ function ActionPanel({
       accessibilityElementsHidden={!revealed}
       importantForAccessibility={revealed ? "yes" : "no-hide-descendants"}
       onPress={onPress}
-      style={panel.button}
+      style={[panel.button, { width }]}
     >
       <Animated.View
         style={[
@@ -177,10 +176,15 @@ function ActionPanel({
         ]}
       >
         <Animated.View
-          style={[panel.content, side === "leading" ? panel.leading : panel.trailing, follow]}
+          style={[
+            panel.content,
+            { width },
+            side === "leading" ? panel.leading : panel.trailing,
+            follow,
+          ]}
         >
           <SymbolView name={action.icon} size={iconSizes.button} tintColor={ink} />
-          <Text numberOfLines={2} style={[panel.label, { color: ink }]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[panel.label, { color: ink }]}>
             {action.label}
           </Text>
         </Animated.View>
@@ -190,7 +194,7 @@ function ActionPanel({
 }
 
 const panel = StyleSheet.create({
-  button: { width: ACTION_WIDTH, height: "100%", minHeight: sizes.target, overflow: "visible" },
+  button: { height: "100%", minHeight: sizes.target, overflow: "visible" },
   strip: { position: "absolute", top: 0, bottom: 0, overflow: "hidden" },
   leading: { left: 0 },
   trailing: { right: 0 },
@@ -198,14 +202,12 @@ const panel = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
-    width: ACTION_WIDTH,
     alignItems: "center",
     justifyContent: "center",
     gap: space.tight,
   },
   label: {
     ...typeScale.meta,
-    maxWidth: ACTION_WIDTH,
     paddingHorizontal: space.control,
     textAlign: "center",
   },

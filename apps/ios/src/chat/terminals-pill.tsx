@@ -1,7 +1,7 @@
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
 import { formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
 import type { JobView, SessionId } from "@nyte-ai/sdk";
-import { useSecondClock } from "../computers/second-clock.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { useActiveChat } from "./active-chat.tsx";
 import { spelledStatus } from "./agent-status.ts";

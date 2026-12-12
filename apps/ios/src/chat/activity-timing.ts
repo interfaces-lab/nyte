@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { useClockValue } from "../computers/second-clock.ts";
+import { useClockValue } from "../ui/second-clock.ts";
 
 const MIN_DWELL = 800;
 const MINUTE = 60_000;

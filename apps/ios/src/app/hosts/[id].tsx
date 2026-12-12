@@ -5,7 +5,7 @@ import { NotFound } from "../../ui/not-found.tsx";
 import { firstParam } from "../../ui/route-params.ts";
 import { DEVICE } from "../../ui/device.ts";
 
-export default function EditHost() {
+export default function RenameHost() {
   const id = firstParam(useLocalSearchParams().id);
   const host = useHost().hosts.find((saved) => saved.id === id);
 
@@ -18,5 +18,5 @@ export default function EditHost() {
     );
   }
 
-  return <HostFormScreen mode={{ kind: "edit", host }} />;
+  return <HostFormScreen mode={{ kind: "rename", host }} />;
 }

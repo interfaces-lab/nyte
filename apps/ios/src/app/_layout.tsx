@@ -14,7 +14,8 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-naviga
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
 import { HostProvider, useActiveHost } from "../computers/host-context.tsx";
-import type { ActiveHostState, HostRuntime } from "../computers/host-runtime.ts";
+import { ServerFeedsProvider } from "../inbox/server-feeds.tsx";
+import type { ActiveHostState, HostRuntime } from "../computers/host-context.tsx";
 import type { SavedHost } from "../computers/connection.ts";
 import { network } from "../computers/network.ts";
 import { useAppliedAppearance } from "../settings/preferences.ts";
@@ -47,9 +48,9 @@ onlineManager.setEventListener((setOnline) =>
 );
 
 /**
- * Startup, providers and the gate. The gate asks only whether a host is saved: with one, the app
- * draws at once from what it saved and the host's client dials in the background. Whether the
- * host answers is status, never a reason to leave the app.
+ * Startup, providers and the gate. The gate asks only whether a server is paired: with one, the
+ * app draws at once from what it saved and its connection dials in the background. Whether the
+ * server answers is status, never a reason to leave the app.
  */
 export default function RootLayout() {
   useAppliedAppearance();
@@ -78,7 +79,7 @@ export default function RootLayout() {
             <ThemeProvider value={navigationTheme}>
               {__DEV__ ? (
                 <DevelopmentMenu
-                  client={active.kind === "ready" ? active.runtime.client : undefined}
+                  connection={active.kind === "ready" ? active.runtime.connection : undefined}
                 />
               ) : null}
               <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
@@ -100,7 +101,11 @@ function Gate({ active }: { active: ActiveHostState }) {
       return <PairingStack />;
     case "ready":
       return (
-        <HostTree key={active.runtime.host.id} runtime={active.runtime} hosts={active.hosts} />
+        <HostTree
+          key={`${active.runtime.host.id}:${String(active.runtime.epoch)}`}
+          runtime={active.runtime}
+          hosts={active.hosts}
+        />
       );
     default: {
       const exhaustive: never = active;
@@ -117,50 +122,53 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
   return (
     <QueryClientProvider client={queryClient}>
       <HostProvider runtime={runtime} hosts={hosts}>
-        <HostSurfaces />
-        <Stack
-          layout={workspaceStackLayout}
-          screenLayout={workspaceScreenLayout}
-          UNSTABLE_router={workspaceRouter}
-          screenOptions={stackScreenOptions(theme)}
-        >
-          <Stack.Screen name="(inbox)" options={{ headerShown: false, gestureEnabled: false }} />
-          <Stack.Screen name="new" options={{ title: "New Agent" }} />
-          <Stack.Screen name="settings" options={formSheet(theme, [1])} />
-          <Stack.Screen
-            name="model"
-            options={{
-              ...formSheet(theme, [0.5, 1]),
-              headerShown: true,
-              contentStyle: { backgroundColor: theme.elevated },
-            }}
-          />
-          <Stack.Screen name="connection" options={formSheet(theme, [0.5, 1])} />
-          <Stack.Screen name="connect" options={formSheet(theme, [1])} />
-          <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.5, 1])} />
-          <Stack.Screen name="scan" options={SCANNER} />
-          <Stack.Protected guard={false} redirectTo="/">
-            <Stack.Screen name="welcome" />
-          </Stack.Protected>
-          <Stack.Screen
-            name="canvas/[id]"
-            options={{ presentation: "fullScreenModal", gestureEnabled: true }}
-          />
-          <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
-          <Stack.Screen
-            name="annotate"
-            options={{
-              presentation: "fullScreenModal",
-              gestureEnabled: true,
-              title: "Markup",
-              headerTintColor: themes.dark.label,
-              headerTitleStyle: { color: themes.dark.label },
-              contentStyle: { backgroundColor: themes.dark.paper },
-            }}
-          />
-        </Stack>
+        <ServerFeedsProvider>
+          <HostSurfaces />
+          <Stack
+            layout={workspaceStackLayout}
+            screenLayout={workspaceScreenLayout}
+            UNSTABLE_router={workspaceRouter}
+            screenOptions={stackScreenOptions(theme)}
+          >
+            <Stack.Screen name="(inbox)" options={{ headerShown: false, gestureEnabled: false }} />
+            <Stack.Screen name="new" options={{ title: "New Agent" }} />
+            <Stack.Screen name="settings" options={formSheet(theme, [1])} />
+            <Stack.Screen
+              name="model"
+              options={{
+                ...formSheet(theme, [0.5, 1]),
+                headerShown: true,
+                contentStyle: { backgroundColor: theme.elevated },
+              }}
+            />
+            <Stack.Screen name="connection" options={formSheet(theme, [0.5, 1])} />
+            <Stack.Screen name="connect" options={formSheet(theme, [1])} />
+            <Stack.Screen name="pair" options={formSheet(theme, [0.5, 1])} />
+            <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.5, 1])} />
+            <Stack.Screen name="scan" options={SCANNER} />
+            <Stack.Protected guard={false} redirectTo="/">
+              <Stack.Screen name="welcome" />
+            </Stack.Protected>
+            <Stack.Screen
+              name="canvas/[id]"
+              options={{ presentation: "fullScreenModal", gestureEnabled: true }}
+            />
+            <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
+            <Stack.Screen
+              name="annotate"
+              options={{
+                presentation: "fullScreenModal",
+                gestureEnabled: true,
+                title: "Markup",
+                headerTintColor: themes.dark.label,
+                headerTitleStyle: { color: themes.dark.label },
+                contentStyle: { backgroundColor: themes.dark.paper },
+              }}
+            />
+          </Stack>
 
-        <WaitingAlert />
+          <WaitingAlert />
+        </ServerFeedsProvider>
       </HostProvider>
     </QueryClientProvider>
   );
@@ -174,6 +182,7 @@ function PairingStack() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.paper } }}>
       <Stack.Screen name="welcome" />
       <Stack.Screen name="connect" options={formSheet(theme, [1])} />
+      <Stack.Screen name="pair" options={formSheet(theme, [0.5, 1])} />
       <Stack.Screen name="scan" options={SCANNER} />
       <Stack.Protected guard={false} redirectTo="/welcome">
         <Stack.Screen name="(inbox)" />

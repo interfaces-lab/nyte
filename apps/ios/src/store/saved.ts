@@ -1,4 +1,4 @@
-import type { Schema } from "@nyte-ai/schema";
+import type { OutboxStore, Saved as Unsent } from "@nyte-ai/sdk/connect";
 
 /** The part of an MMKV instance the host store reads and writes. */
 export interface KeyValue {
@@ -70,28 +70,65 @@ export function savedRecord<T>(key: string, decode: Decode<T>): SavedRecord<T> {
   };
 }
 
-/** `value` when `schema` accepts it. */
-export function parsed<T>(schema: Schema<T>, value: unknown): T | undefined {
-  const result = schema["~standard"].validate(value);
-
-  return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
-}
-
-/** The rows of `value` that `schema` accepts, or undefined when `value` isn't an array. */
-export function parsedRows<T>(schema: Schema<T>, value: unknown): readonly T[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-
-  return value.flatMap((row: unknown) => {
-    const parsedRow = parsed(schema, row);
-
-    return parsedRow === undefined ? [] : [parsedRow];
-  });
-}
-
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
     return undefined;
   }
+}
+
+const OUTBOX_KEY = "outbox";
+
+/**
+ * An {@link OutboxStore} on one key: the messages as a list, oldest first. A saved message keeps
+ * its place when it is saved again, such as after one of its uploads lands.
+ */
+export function outboxStore(records: KeyValue): OutboxStore {
+  let saved: readonly Unsent[] | undefined;
+
+  const load = (): readonly Unsent[] => (saved ??= readOutbox(records.getString(OUTBOX_KEY)));
+  const write = (next: readonly Unsent[]): void => {
+    saved = next;
+    if (next.length === 0) records.remove(OUTBOX_KEY);
+    else records.set(OUTBOX_KEY, JSON.stringify(next));
+  };
+
+  return {
+    load,
+    save(message) {
+      const now = load();
+      write(
+        now.some((one) => one.id === message.id)
+          ? now.map((one) => (one.id === message.id ? message : one))
+          : [...now, message],
+      );
+    },
+    remove(id) {
+      const now = load();
+      if (now.some((one) => one.id === id)) write(now.filter((one) => one.id !== id));
+    },
+  };
+}
+
+function readOutbox(text: string | undefined): readonly Unsent[] {
+  const value = text === undefined ? [] : parseJson(text);
+
+  return Array.isArray(value)
+    ? value.filter(
+        (one: unknown): one is Unsent =>
+          typeof one === "object" &&
+          one !== null &&
+          "id" in one &&
+          typeof one.id === "string" &&
+          "chat" in one &&
+          typeof one.chat === "string" &&
+          "text" in one &&
+          typeof one.text === "string" &&
+          (!("files" in one) || Array.isArray(one.files)) &&
+          "kind" in one &&
+          (one.kind === "send" ||
+            (one.kind === "edit" && "entry" in one && typeof one.entry === "string")),
+      )
+    : [];
 }

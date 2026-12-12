@@ -7,24 +7,30 @@ import { css, html } from "react-strict-dom";
 import { Terminal } from "../../modules/nyte-terminal/src/terminal.tsx";
 import { TerminalConnection } from "../../modules/nyte-terminal/src/terminal-connection.ts";
 import type { TerminalStatus } from "../../modules/nyte-terminal/src/terminal-connection.ts";
-import { useHost } from "../computers/host-context.tsx";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "../ui/button.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { terminalClient, terminalTransport } from "./terminal-transport.ts";
 import type { TerminalTransport } from "./terminal-transport.ts";
 
 const OUTPUT_LINES = 200;
 
 /**
- * A terminal on the host. While another device owns its size it is drawn at that size, scaled to
- * fit; Type on this phone takes the size, and Give back returns it. Once the program exits the
- * screen stays, with Rerun and Send output to chat.
+ * A terminal on the server at `address`, over the app's `connection`. While another device owns
+ * its size it is drawn at that size, scaled to fit; Type on this phone takes the size, and Give
+ * back returns it. Once the program exits the screen stays, with Rerun and Send output to chat.
  */
-export function TerminalScreen({ id }: { id: string }) {
-  const { host } = useHost();
-  const [transport] = useState(() => terminalTransport(host.url));
+export function TerminalScreen({
+  id,
+  connection,
+  address,
+}: {
+  id: string;
+  connection: Connection;
+  address: string;
+}) {
+  const [transport] = useState(() => terminalTransport(connection, address));
   const [terminal] = useState(
     () =>
       new TerminalConnection({
@@ -37,15 +43,13 @@ export function TerminalScreen({ id }: { id: string }) {
   );
   const status = useSyncExternalStore(terminal.subscribe, terminal.snapshot);
   const record = useQuery({
-    queryKey: ["terminal", host.id, id],
+    queryKey: ["terminal", address, id],
     queryFn: async () => {
       const listed = await transport.connection.call("terminals.list", {});
 
       return listed.terminals.find((candidate) => candidate.id === id) ?? null;
     },
   });
-
-  useMountEffect(() => () => transport.connection.close());
 
   const command = record.data?.command ?? "";
 

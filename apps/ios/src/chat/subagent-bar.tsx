@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { css, html } from "react-strict-dom";
 import { sessionMark } from "@nyte-ai/plugin/client/presentation";
-import { useSecondClock } from "../computers/second-clock.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Bar } from "../ui/layout.tsx";
 import { runState, runStateTones } from "../ui/run-state.ts";

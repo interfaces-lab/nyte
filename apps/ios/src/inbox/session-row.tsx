@@ -1,100 +1,74 @@
-import { useMMKVString } from "react-native-mmkv";
 import { Link } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { formatWholeDuration, mainHead } from "@nyte-ai/plugin/client/presentation";
-import { MAIN_HEAD } from "../chat/use-chat-view.ts";
-import { liveRun } from "../chat/view-helpers.ts";
-import { useHost } from "../computers/host-context.tsx";
-import { cachedChatView, warmChat } from "../computers/live.ts";
-import { transcriptKey } from "../store/transcripts.ts";
-import { Glyph } from "../ui/glyph.tsx";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { formatTimeAgo } from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import { Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { ProviderTile } from "../ui/provider-tile.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
 import { useSelectedChat } from "../workspace/pane.ts";
-import { space, swipeTints, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import { swipeTints, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import type { SessionActions } from "./session-actions.ts";
-import { formatActivity, sessionSummary } from "./sessions.ts";
-import { sessionProvider } from "./session-provider.ts";
+import { activityAt, sessionSummary } from "./sessions.ts";
 
 const SUBTITLE_GAP = 2;
 
 const STATUS_WEIGHT = 500;
 
 /**
- * A live or saved chat. Hold for Pin, Rename and Archive. On detail screens, where the
- * drawer does not own the horizontal gesture, row swipes also expose Pin and Archive.
- * Beside the chat it opened, in a wide window, it shows as selected. Its status line ends with
- * `project` when given. A waiting chat keeps its status text and marks the provider icon.
+ * A chat in the list, marked by `mark`. Hold for Pin, Rename, Mark as Read, Archive and Delete. On
+ * detail screens, where the drawer does not own the horizontal gesture, row swipes also expose Pin
+ * and Archive. Beside the chat it opened, in a wide window, it shows as selected. Its status line
+ * ends with `project` when given. A waiting chat keeps its status text and marks the tile.
  */
 export function SessionRow({
-  session,
+  row,
+  mark,
   project,
   last,
   now,
   staleSince,
   actions,
 }: {
+  row: ChatsRow;
+  mark: TaskState;
   now: number;
   staleSince: number | undefined;
   actions: SessionActions;
-  session: SessionInfo;
   project?: string;
   last: boolean;
 }) {
-  const { client, store } = useHost();
   const theme = useTheme();
-  const selected = useSelectedChat() === session.id;
-  const savedText = useMMKVString(transcriptKey(session.id, MAIN_HEAD), store.data)[0];
-
-  const hostOnly =
-    staleSince !== undefined &&
-    savedText === undefined &&
-    cachedChatView(client, session.id, MAIN_HEAD) === undefined;
-  const provider = sessionProvider({ session, client, store });
-  const { title, state, label: status } = sessionSummary(session, staleSince !== undefined);
-  const quiet = state === "finished" || state === "neutral";
-  const run = state === "working" || state === "retrying" ? liveRun(session) : undefined;
-  const time = run && formatWholeDuration(now - run.startedAt);
-  const execution = mainHead(session)?.execution;
-  let detail: string | undefined;
-  if (state === "neutral") detail = "No messages yet";
-  else if (state === "stale" && staleSince !== undefined) {
-    const ago = formatActivity(staleSince, now);
-    if (ago !== "Now") detail = ago;
-  } else if (execution?.kind === "retrying") detail = execution.reason;
-  else if (
-    state === "failed" &&
-    execution?.kind === "idle" &&
-    execution.lastRun?.end.kind === "failed"
-  ) {
-    detail = execution.lastRun.end.failure.message.replaceAll(/\s+/g, " ").trim();
-  }
+  const selected = useSelectedChat() === row.id;
+  const { title, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
+  const quiet = state === "finished";
+  const ago =
+    state === "stale" && staleSince !== undefined ? formatTimeAgo(staleSince, now) : undefined;
+  const detail = ago === undefined || ago === "now" ? undefined : ago;
   const trail = [detail, project].filter(Boolean).join(" \u00B7 ");
+  const time = formatTimeAgo(activityAt(row), now);
 
   return (
     <SwipeActions
       leading={{
-        label: session.pinned ? "Unpin" : "Pin",
-        icon: session.pinned ? "pin.slash.fill" : "pin.fill",
+        label: row.pinned === true ? "Unpin" : "Pin",
+        icon: row.pinned === true ? "pin.slash.fill" : "pin.fill",
         tint: swipeTints.pin,
         ink: swipeTints.pinInk,
-        run: () => actions.togglePin(session),
+        run: () => actions.togglePin(row),
       }}
       trailing={{
-        label: session.archived ? "Unarchive" : "Archive",
-        icon: session.archived ? "tray.and.arrow.up.fill" : "archivebox.fill",
+        label: row.archived === true ? "Unarchive" : "Archive",
+        icon: row.archived === true ? "tray.and.arrow.up.fill" : "archivebox.fill",
         tint: swipeTints.archive,
         ink: swipeTints.archiveInk,
-        run: () => actions.toggleArchived(session),
+        run: () => actions.toggleArchived(row),
       }}
     >
       <Row
-        href={`/chat/${session.id}`}
-        onPressIn={() => warmChat(client, session.id)}
-        menu={sessionMenu(session, actions)}
+        href={`/chat/${row.id}`}
+        menu={sessionMenu(row, actions)}
         accessibilityLabel={[title, status, detail, time, project]
           .filter((part) => part !== undefined)
           .join(", ")}
@@ -103,14 +77,18 @@ export function SessionRow({
         selected={selected}
         leading={
           <ProviderTile
-            provider={provider}
-            status={session.archived ? undefined : state}
+            provider={undefined}
+            status={row.archived === true ? undefined : state}
             ring={selected ? theme.buttonFill : undefined}
           />
         }
         title={
           <html.span
-            style={[textStyles.listTitle, !session.name && textTones.secondaryLabel, styles.line]}
+            style={[
+              textStyles.listTitle,
+              row.title.trim() === "" && textTones.secondaryLabel,
+              styles.line,
+            ]}
           >
             {title}
           </html.span>
@@ -128,42 +106,38 @@ export function SessionRow({
             {trail === "" ? null : ` \u00B7 ${trail}`}
           </html.span>
         }
-        meta={
-          <html.div style={styles.meta}>
-            <html.span style={textStyles.stamp}>
-              {time ?? formatActivity(session.lastActivityAt, now)}
-            </html.span>
-            {hostOnly ? (
-              <html.div style={styles.hostTag}>
-                <Glyph name="icloud.slash" size="chevron" tone="tertiaryLabel" />
-                <html.span style={textStyles.stamp}>On Mac</html.span>
-              </html.div>
-            ) : null}
-          </html.div>
-        }
+        meta={<html.span style={[textStyles.stamp, styles.meta]}>{time}</html.span>}
       />
     </SwipeActions>
   );
 }
 
 // WARNING: a function, not a component: `Link` keeps only a child whose type is exactly `Link.Menu`.
-function sessionMenu(session: SessionInfo, actions: SessionActions) {
+function sessionMenu(row: ChatsRow, actions: SessionActions) {
+  const pinned = row.pinned === true;
+  const archived = row.archived === true;
+
   return (
     <Link.Menu>
-      <Link.MenuAction
-        icon={session.pinned ? "pin.slash" : "pin"}
-        onPress={() => actions.togglePin(session)}
-      >
-        {session.pinned ? "Unpin" : "Pin"}
+      <Link.MenuAction icon={pinned ? "pin.slash" : "pin"} onPress={() => actions.togglePin(row)}>
+        {pinned ? "Unpin" : "Pin"}
       </Link.MenuAction>
-      <Link.MenuAction icon="pencil" onPress={() => actions.rename(session)}>
+      <Link.MenuAction icon="pencil" onPress={() => actions.rename(row)}>
         Rename…
       </Link.MenuAction>
+      {row.unread === true ? (
+        <Link.MenuAction icon="envelope.open" onPress={() => actions.markRead(row)}>
+          Mark as Read
+        </Link.MenuAction>
+      ) : null}
       <Link.MenuAction
-        icon={session.archived ? "tray.and.arrow.up" : "archivebox"}
-        onPress={() => actions.toggleArchived(session)}
+        icon={archived ? "tray.and.arrow.up" : "archivebox"}
+        onPress={() => actions.toggleArchived(row)}
       >
-        {session.archived ? "Unarchive" : "Archive"}
+        {archived ? "Unarchive" : "Archive"}
+      </Link.MenuAction>
+      <Link.MenuAction icon="trash" destructive onPress={() => actions.remove(row)}>
+        Delete…
       </Link.MenuAction>
     </Link.Menu>
   );
@@ -173,12 +147,5 @@ const styles = css.create({
   line: { lineClamp: 1, textAlign: "start" },
   subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
   status: { fontWeight: STATUS_WEIGHT },
-  meta: {
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    alignItems: "flex-end",
-    gap: SUBTITLE_GAP,
-  },
-  hostTag: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.tight },
+  meta: { flexShrink: 0, textAlign: "end" },
 });

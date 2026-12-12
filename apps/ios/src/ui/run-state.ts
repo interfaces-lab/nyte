@@ -1,4 +1,4 @@
-import type { TaskState } from "@nyte-ai/plugin/client/presentation";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import type { SFSymbol } from "expo-symbols";
 import type { Tone } from "./theme.ts";
 

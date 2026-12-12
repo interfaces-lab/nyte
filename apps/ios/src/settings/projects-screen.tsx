@@ -22,15 +22,15 @@ import {
   lineLimit,
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
-import type { WorkspaceInfo } from "@nyte-ai/sdk";
+import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { PROJECTS_FOOTER } from "../computers/connect-copy.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { useSecondClock } from "../computers/second-clock.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
 import { folderLabel } from "../composer/project-workspaces.ts";
 import { projectPath } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
-import { workspacesRecord } from "../store/records.ts";
+import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { sizes, space, useTheme } from "../ui/theme.ts";
 import { pageModifiers } from "./setting-rows.tsx";
 
@@ -40,11 +40,11 @@ import { pageModifiers } from "./setting-rows.tsx";
  */
 export function ProjectsPage({ projects }: { projects: Projects }) {
   const theme = useTheme();
-  const { host, store } = useHost();
+  const { host } = useHost();
   const status = useHostStatus().status;
   const now = useSecondClock(false);
   const hasFolders = projects.kind === "ready" && projects.all.length > 0;
-  const savedAt = workspacesRecord.read(store.records)?.savedAt;
+  const savedAt = useServerFeeds().awaySince;
   const answering = status.kind === "live" || status.kind === "syncing";
   const footer =
     answering || savedAt === undefined
@@ -78,7 +78,6 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
               title="Can’t load folders"
               description={projects.message}
               systemImage="desktopcomputer.trianglebadge.exclamationmark"
-              actions={<Button label="Try Again" onPress={projects.retry} />}
             />
           ) : (
             <ContentUnavailableView title={`No folders on ${host.name}`} systemImage="folder" />
@@ -89,10 +88,10 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
   );
 }
 
-function ProjectRow({ project, onPress }: { project: WorkspaceInfo; onPress: () => void }) {
+function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPress: () => void }) {
   const theme = useTheme();
   const { name, location } = folderLabel(projectPath(project));
-  const available = project.availability.kind === "available";
+  const available = project.exists;
 
   return (
     <Button

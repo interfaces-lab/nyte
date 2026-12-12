@@ -8,7 +8,14 @@ import {
   tag,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
-import { nodeStatusLabel, routeFooter, SIGN_OUT_CONFIRM } from "../computers/connect-copy.ts";
+import { useSnapshotFeed } from "@nyte-ai/sdk/react";
+import type { TailscaleStatus } from "@nyte-ai/sdk/server";
+import {
+  nodeStatusLabel,
+  routeFooter,
+  SHARE_LOCATION,
+  SIGN_OUT_CONFIRM,
+} from "../computers/connect-copy.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { displayAddress } from "../computers/connection.ts";
 import { tailnet, useTailnet } from "../computers/tailnet.ts";
@@ -19,10 +26,18 @@ import { useTheme } from "../ui/theme.ts";
 import { ActiveHostStatus } from "./host-status.tsx";
 import { pageModifiers } from "./setting-rows.tsx";
 
-/** The phone's route, Tailscale account and host reachability share one detail page. */
+/**
+ * The phone's route, Tailscale account and host reachability share one detail page. The Mac's
+ * Tailscale shows read-only: Remote Access is managed on the Mac.
+ */
 export function TailscalePage() {
   const theme = useTheme();
-  const { host } = useHost();
+  const { host, connection } = useHost();
+  const server = useSnapshotFeed(
+    `${host.id}:tailscale`,
+    (signal) => connection.watch("server.tailscale.watch", {}, { signal }),
+    [connection],
+  );
   const tailnetState = useTailnet();
   const route = tailnetState.route ?? "builtIn";
   const status = tailnetState.status;
@@ -77,13 +92,17 @@ export function TailscalePage() {
           ) : null}
         </Section>
       ) : null}
-      <Section title="Active Host">
+      <Section
+        title="Active Host"
+        footer={<Text>{`Manage Remote Access on ${host.name} in Nyte › ${SHARE_LOCATION}.`}</Text>}
+      >
         <LabeledContent label={host.name}>
           <ActiveHostStatus />
         </LabeledContent>
         <LabeledContent label="Address">
           <Text modifiers={[textSelection(true)]}>{displayAddress(host)}</Text>
         </LabeledContent>
+        {server.status === "ready" ? <ServerTailscale status={server.data} /> : null}
       </Section>
       {signedIn ? (
         <Section>
@@ -96,6 +115,27 @@ export function TailscalePage() {
     </Form>
   );
 }
+
+function ServerTailscale({ status }: { status: TailscaleStatus }) {
+  return (
+    <>
+      {status.login_name === undefined ? null : (
+        <LabeledContent label="Mac Account">
+          <Text modifiers={[textSelection(true)]}>{status.login_name}</Text>
+        </LabeledContent>
+      )}
+      <LabeledContent label="Secure Address">
+        <Text>{HTTPS_LABELS[status.https]}</Text>
+      </LabeledContent>
+    </>
+  );
+}
+
+const HTTPS_LABELS: Readonly<Record<TailscaleStatus["https"], string>> = {
+  available: "Ready",
+  pending: "Getting ready\u2026",
+  unavailable: "Off",
+};
 
 async function signIn(): Promise<void> {
   const result = await tailnet.signIn();

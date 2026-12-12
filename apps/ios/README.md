@@ -41,11 +41,13 @@ Connect a host from the welcome screen. For a connected iPhone, see
   top left changes it. Everything else targets the active host.
 - The app opens on Chats. The eye is on by default. Chats that need you appear
   above running work. Tap the eye for all chats, with pins first and recent
-  days below. The filter next to it selects a folder in either view. Isolated
-  worktrees belong to their source folder.
+  days below. The filter next to it selects a folder in either view. Its
+  separate Archived chats action opens the host's archive. Back restores
+  the same folder and eye setting.
 - Chats, Home, and Folders share the bottom tray. Home has a greeting and the
-  same new-agent composer as Chats. Folders shows each project's name, path,
-  and availability. Opening one scopes its chats and new-agent action to it.
+  same new-agent composer as Chats. Folders puts work awaiting a reply first,
+  then shows failures, running work and recent folders. Open a folder to see
+  its full path and chats. Unavailable folders cannot start a chat.
 - Pull down from the top of a list or Home to search chats and commands. New
   Agent and Settings are the first two actions. A rightward swipe anywhere in
   the body of a primary screen opens the sidebar. The gear at its foot opens
@@ -125,12 +127,13 @@ Connect a host from the welcome screen. For a connected iPhone, see
   second tap starts no second download.
 - Working and waiting sessions mirror to a Lock Screen Live Activity and the Dynamic
   Island.
-- Settings holds the saved hosts, the model, thinking level and delivery new agents
-  start with, appearance, message font, the active host's projects, and Forget.
+- Settings puts hosts, agent defaults and display preferences on the first
+  page. Tailscale and Folders open directly from there. Swipe a host to edit
+  or forget it. Forget requires confirmation.
 - The subagents a chat starts show in its transcript where they were started, each with
   its state and elapsed minutes. Two or more that finished fold
   into one line that opens. While any runs, a pill above the composer counts them, as
-  "1 needs you · 2 working", and turns orange while one waits on you. Its menu lists
+  "1 needs you · 2 working", and turns blue while one waits on you. Its menu lists
   them and folds the finished ones into a submenu. Every row opens that agent's chat.
   A subagent's own chat shows its state and run time where the composer would be.
 
@@ -558,11 +561,9 @@ and activity line. Command-panel choices have a 44pt minimum.
 
 Chat lists scroll inside the available page height. The final row can scroll clear
 of the measured composer dock, with 16pt of visible clearance in the end-of-list
-scene. Show more and Archived belong to the list footer after the loaded sections.
-That footer begins 12pt after the last row. Each neutral icon-and-label row has a
-44pt minimum, 16pt internal horizontal insets, a 28pt glyph slot, and a 12pt gap to
-its 17 / 24 regular label. The glyph draws at 20pt. Archived ends with a 12pt
-disclosure chevron.
+scene. The footer only shows Show more when another page is available.
+Archived chats is also available under Chat views in the command panel.
+The archive shows the source folder on each chat.
 
 ### Color and materials
 
@@ -574,9 +575,9 @@ bare symbols or their actual profile images.
 
 Content cards use the flat `opaqueCard` fill, #F3F3F5 in light appearance and
 #202020 in dark, with a continuous 20pt radius. They have no gradient, outline,
-shine, drop shadow, or native blur. A needs-you row retains its faint status wash.
-Chat rows keep their 80pt minimum. These surfaces are Nyte choices from the
-supplied reference.
+shine, drop shadow, or native blur. A waiting chat keeps its status text and
+an 8pt blue dot with a 2pt ring on the upper corner of its provider tile.
+Folders and the Chats tab use the same mark. Chat rows keep their 80pt minimum.
 
 Body and control text require at least 4.5:1 rendered contrast. Large text requires
 3:1, as do meaningful control boundaries and icons. Check alpha colors against their
@@ -658,15 +659,13 @@ opens its recent items without changing the selected page. Drag horizontally to
 preview a tab and release to switch. A small reversal near a boundary keeps the
 current preview. A vertical swipe cancels selection.
 
-Chats and the sidebar share the SDK's live session windows. TanStack Query caches
-the folder catalog per host for 30 seconds across the tray, composer, sidebar
-and filter. The sidebar keeps project groups and pins. Chats virtualizes each
+Chats, the tray, composer, sidebar and filter share the SDK's live feeds for
+the active host. The sidebar keeps folder groups and pins. Chats virtualizes each
 heading and session independently, with activity groups or pins and dates.
 Rows keep a full accessible title when the visible title is truncated.
 Activity and stale-state wording come from the shared presentation helpers.
-New and a chat selection close the sidebar before navigating. The Projects index
-shows the host's workspace names, paths, and availability. A project opens its own
-scoped workspace.
+New and a chat selection close the sidebar before navigating. The Folders tab
+and its long-press menu share the same order and activity summaries.
 
 Conversation messages use `humanBubble` and its text role for the person's messages.
 Assistant replies use the themed canvas and reading role. One status line follows
@@ -706,9 +705,10 @@ the opening drag would cancel the original touch on iOS. A drag beyond 88pt
 or a quick rightward flick opens the sidebar. Swipe left, tap Close or use
 accessibility Escape to dismiss it. A new drag can catch a settling sidebar.
 
-Hold a chat on a primary screen for its native action menu. On folder details
-and in Archived, row swipes are also available. Native Back owns the leading
-edge on detail screens. Sheets retain their vertical dismissal gesture.
+Hold a chat on a primary screen for its native action menu. In a folder or
+Archived chats, swipe left to archive or unarchive. The action grows with
+Dynamic Type. Native Back owns the leading edge on detail screens. Sheets
+retain their vertical dismissal gesture.
 
 ### Composer, keyboard, and safe areas
 
@@ -799,6 +799,7 @@ a target until comparable measurements establish it.
 | [T3's native header items](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/features/layout/native-glass-header-items.ts) and [native layout metrics](https://github.com/pingdotgg/t3code/blob/8657eecb28bc8c767510cc6b9d852b628047c604/apps/mobile/src/native/native-layout-metrics.tsx), MIT | Native controls own their glass and screen geometry. Nyte uses Expo Router's measured header and sheet-local safe areas. No T3 source is copied. |
 | [T3's native sidebar host](https://github.com/pingdotgg/t3code/blob/5860bfcc94085d5f1496f85ad251960f8606aa6e/apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx#L337-L395), MIT | A stationary host owns the sidebar gesture while its panel moves. Nyte keeps its custom material and UI-thread motion, with the recognizer on a stationary full-window view. No T3 source is copied. |
 | [T3 mobile thread filters](https://github.com/pingdotgg/t3code/blob/f0b0b976f49aab99f18af5fcf761963a45796f99/apps/mobile/src/features/home/ThreadListFilters.tsx) | Host selection and folder filtering are independent of which chats count as active. |
+| [Rex on iOS](https://apps.apple.com/us/app/rex-by-superlogical/id6813649254) and the supplied mobile reference | Host and session navigation. The requested notification mark uses Nyte's own blue and icon geometry. |
 | [Margelo React Native skills](https://github.com/margelo/react-native-skills), [Vercel React Native skills](https://github.com/vercel-labs/agent-skills/tree/main/skills/react-native-skills), [Expo skills](https://github.com/expo/skills) | MMKV, VisionCamera v5, list item types, native UI, routing, and animation guidance |
 | [Bluesky's source organization](https://github.com/bluesky-social/social-app/tree/main/src) | Separating startup, screens, and feature components. None of its code or styling is copied. |
 

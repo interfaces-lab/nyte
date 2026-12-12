@@ -9,7 +9,9 @@ import {
 } from "../src/computers/host-status.ts";
 import type { HostStatus } from "../src/computers/host-status.ts";
 
-const lost: HostStatus = { kind: "away", reason: "lost", since: 0, retryAt: 12_000 };
+const lost: HostStatus = { kind: "away", since: 0, retryAt: 12_000 };
+
+const SERVER = { version: "1", build: "b", schema: "s", id: "server_1", name: "Studio" };
 
 function missing(status: HostStatus, now = UNREACHABLE_MS) {
   return missingContentCopy("chats", status, "Studio", statusCopy(status, "Studio", now));
@@ -26,9 +28,9 @@ describe("connection presentation", () => {
   it("keeps a disconnected phone distinct from a sleeping Mac", () => {
     const status = hostStatus({
       path: { kind: "offline", since: 0 },
-      link: { kind: "connecting" },
+      state: { kind: "connecting" },
       fresh: false,
-      startedAt: 0,
+      since: 0,
       tailnet: { kind: "ready" },
     });
     expect(statusCopy(status, "Studio", 0).title).toBe("This iPhone is offline");
@@ -46,10 +48,42 @@ describe("connection presentation", () => {
       "No folders saved on this iPhone",
     ]);
   });
-  it("distinguishes sign-in, approval and stopped Nyte from transient loss", () => {
+  it("distinguishes sign-in and approval from transient loss", () => {
     expect(missing({ kind: "blocked", reason: "tailscale-sign-in" }).detail).toContain("Sign in");
     expect(missing({ kind: "blocked", reason: "tailscale-approval" }).detail).toContain("admin");
-    expect(missing({ ...lost, reason: "stopping" }).detail).toContain("Open Nyte");
+  });
+  it("asks to pair again once the server no longer knows this iPhone", () => {
+    const status = hostStatus({
+      path: { kind: "online" },
+      state: { kind: "refused", reason: "unpaired", message: "denied" },
+      fresh: true,
+      since: 0,
+      tailnet: { kind: "ready" },
+    });
+    expect(status).toEqual({ kind: "blocked", reason: "unpaired" });
+    expect(statusCopy(status, "Studio", 0).title).toBe("Pair with Studio again to reconnect");
+    expect(missing(status).title).toBe("Not paired");
+  });
+  it("waits on this iPhone's Tailscale before the server, and on nothing once it answers", () => {
+    const input = {
+      path: { kind: "online" },
+      fresh: true,
+      since: 5,
+      tailnet: { kind: "signIn" },
+    } as const;
+    expect(hostStatus({ ...input, state: { kind: "away", reason: "x", retryAt: 9 } })).toEqual({
+      kind: "blocked",
+      reason: "tailscale-sign-in",
+    });
+    const open = { kind: "open", server: SERVER, sameSchema: true } as const;
+    expect(hostStatus({ ...input, state: open })).toEqual({ kind: "live" });
+    expect(
+      hostStatus({
+        ...input,
+        tailnet: { kind: "ready" },
+        state: { kind: "away", reason: "x", retryAt: 9 },
+      }),
+    ).toEqual({ kind: "away", since: 5, retryAt: 9 });
   });
   it("clears the banner as soon as the host answers", () => {
     expect(statusCopy({ kind: "syncing" }, "Studio", 0).shown).toBe(false);

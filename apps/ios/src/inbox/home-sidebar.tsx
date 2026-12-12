@@ -4,9 +4,9 @@ import { router } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { useHost } from "../computers/host-context.tsx";
-import { warmChat } from "../computers/live.ts";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { formatTimeAgo, groupByWorkspace } from "@nyte-ai/sdk/view";
+import type { TaskState } from "@nyte-ai/sdk/view";
 import { useDrawer } from "../ui/drawer.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Glyph } from "../ui/glyph.tsx";
@@ -27,10 +27,11 @@ import type { InboxFilter } from "./inbox-data.ts";
 import { useInbox } from "./inbox-data.ts";
 import { INBOX_TABS } from "./inbox-navigation.ts";
 import { useInboxTabNavigation } from "./inbox-tab-navigation.ts";
-import { groupWithPinned } from "./inbox-sections.ts";
-import { formatActivity, sessionSummary } from "./sessions.ts";
+import { activityAt, sessionSummary } from "./sessions.ts";
 
 const PAGE = 5;
+
+const HOME = "home";
 
 const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
 
@@ -40,9 +41,16 @@ export function HomeSidebar() {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<ReadonlyMap<string, number>>(new Map());
 
-  const { pinned, workspaces } = groupWithPinned(inbox.sessions, {
-    resolveWorkspace: (session) => inbox.projectWorkspace(session.workspace),
-  });
+  const recent = inbox.chats.toSorted((left, right) => activityAt(right) - activityAt(left));
+  const pinned = recent.filter((row) => row.pinned === true);
+  const workspaces = groupByWorkspace(
+    recent.filter((row) => row.pinned !== true),
+    inbox.folders.kind === "ready" ? inbox.folders.all : [],
+  ).map((group) => ({
+    key: group.workspace ?? HOME,
+    workspace: group.workspace,
+    rows: group.sessions,
+  }));
 
   const fold = (workspace: string) => {
     const next = new Set(folded);
@@ -67,10 +75,11 @@ export function HomeSidebar() {
               {pinned.length === 0 ? null : (
                 <html.section>
                   <SectionHeader symbol="pin.fill" name="Pinned" pinned />
-                  {pinned.map((session) => (
+                  {pinned.map((row) => (
                     <SidebarRow
-                      key={session.id}
-                      session={session}
+                      key={row.id}
+                      row={row}
+                      mark={inbox.marks(row)}
                       now={inbox.now}
                       staleSince={inbox.staleSince}
                     />
@@ -79,24 +88,25 @@ export function HomeSidebar() {
               )}
               {workspaces.map((group) => {
                 const name = inbox.nameProject(group.workspace);
-                const open = !folded.has(group.workspace);
-                const limit = shown.get(group.workspace) ?? PAGE;
-                const hidden = group.items.length - limit;
+                const open = !folded.has(group.key);
+                const limit = shown.get(group.key) ?? PAGE;
+                const hidden = group.rows.length - limit;
 
                 return (
-                  <html.section key={group.workspace}>
+                  <html.section key={group.key}>
                     <SectionHeader
                       symbol="folder"
                       name={name}
-                      fold={{ open, toggle: () => fold(group.workspace) }}
+                      fold={{ open, toggle: () => fold(group.key) }}
                     />
                     {open
-                      ? group.items
+                      ? group.rows
                           .slice(0, limit)
-                          .map((session) => (
+                          .map((row) => (
                             <SidebarRow
-                              key={session.id}
-                              session={session}
+                              key={row.id}
+                              row={row}
+                              mark={inbox.marks(row)}
                               now={inbox.now}
                               staleSince={inbox.staleSince}
                             />
@@ -105,7 +115,7 @@ export function HomeSidebar() {
                     {open && hidden > 0 ? (
                       <ShowMore
                         count={hidden}
-                        onPress={() => setShown(new Map(shown).set(group.workspace, limit + PAGE))}
+                        onPress={() => setShown(new Map(shown).set(group.key, limit + PAGE))}
                       />
                     ) : null}
                   </html.section>
@@ -257,26 +267,26 @@ function SectionHeader({
 }
 
 function SidebarRow({
-  session,
+  row,
+  mark,
   now,
   staleSince,
 }: {
-  session: SessionInfo;
+  row: ChatsRow;
+  mark: TaskState;
   now: number;
   staleSince: number | undefined;
 }) {
-  const { client } = useHost();
   const drawer = useDrawer();
-  const { title, state, label } = sessionSummary(session, staleSince !== undefined);
-  const time = formatActivity(session.lastActivityAt, now);
-  const status = state === "finished" || state === "neutral" ? undefined : label;
+  const { title, state, label } = sessionSummary(row, mark, staleSince !== undefined);
+  const time = formatTimeAgo(activityAt(row), now);
+  const status = state === "finished" ? undefined : label;
 
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={[title, status, time].filter((part) => part !== undefined).join(", ")}
-      onPressIn={() => warmChat(client, session.id)}
-      onPress={() => drawer?.navigate(() => router.push(`/chat/${session.id}`))}
+      onPress={() => drawer?.navigate(() => router.push(`/chat/${row.id}`))}
     >
       {({ pressed }) => (
         <html.div

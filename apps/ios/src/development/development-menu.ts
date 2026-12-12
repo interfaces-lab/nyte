@@ -1,4 +1,4 @@
-import type { HostClient } from "@nyte-ai/sdk/client";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import { isLiveActivityActive, startLiveActivity, stopLiveActivity } from "@use-voltra/ios-client";
 import { registerDevMenuItems } from "expo-dev-client";
 import { router, useGlobalSearchParams } from "expo-router";
@@ -8,7 +8,6 @@ import { activityVariants } from "../activity/activity-content.tsx";
 import { previewAttention, tellStory } from "../activity/activity-story.ts";
 import type { StoryKind } from "../activity/activity-story.ts";
 import { appLink } from "../activity/app-links.ts";
-import { parseSessionId } from "../chat/view-helpers.ts";
 import { firstParam } from "../ui/route-params.ts";
 
 const PREVIEW_ACTIVITY = "nyte-dev-preview";
@@ -39,15 +38,15 @@ async function showActivityPreview(kind: StoryKind) {
   await startLiveActivity(variants, { activityName: PREVIEW_ACTIVITY, deepLinkUrl: appLink("") });
 }
 
-export function DevelopmentMenu({ client }: { client: HostClient | undefined }) {
+export function DevelopmentMenu({ connection }: { connection: Connection | undefined }) {
   const currentId = firstParam(useGlobalSearchParams<{ id?: string | string[] }>().id);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-registers native dev menu items per client and conversation
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-registers native dev menu items per connection and conversation
   useEffect(() => {
     if (!__DEV__) return;
 
     const openScreen = async (pathname: (typeof SCREENS)[number]["pathname"]) => {
-      if (client === undefined) throw new Error("Connect your Mac first.");
+      if (connection === undefined) throw new Error("Pair with your Mac first.");
 
       if (pathname === "/" || pathname === "/settings") {
         router.navigate(pathname);
@@ -55,10 +54,7 @@ export function DevelopmentMenu({ client }: { client: HostClient | undefined }) 
         return;
       }
 
-      const selected =
-        currentId === undefined
-          ? (await client.sessions.list({ parents: { kind: "roots" }, limit: 1 })).items[0]?.id
-          : parseSessionId(currentId);
+      const selected = currentId ?? (await connection.call("chats.list", {})).chats[0]?.id;
 
       if (selected === undefined) throw new Error("There are no conversations on your Mac.");
 
@@ -103,7 +99,7 @@ export function DevelopmentMenu({ client }: { client: HostClient | undefined }) 
     return () => {
       void registerDevMenuItems([]).catch(reportError);
     };
-  }, [client, currentId]);
+  }, [connection, currentId]);
 
   return null;
 }

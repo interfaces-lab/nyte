@@ -1,13 +1,3 @@
-import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
-
-/** The project owning a chat's workspace, including an isolated worktree. */
-export function workspaceProject(
-  workspace: SessionInfo["workspace"],
-  workspaces: readonly Pick<WorkspaceInfo, "id" | "isolation">[],
-): SessionInfo["workspace"] {
-  return workspaces.find((candidate) => candidate.id === workspace)?.isolation?.source ?? workspace;
-}
-
 /** Split a local folder label from its location without repeating the basename. */
 export function folderLabel(path: string) {
   const parts = path.replaceAll("\\", "/").split("/").filter(Boolean);

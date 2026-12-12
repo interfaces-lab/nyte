@@ -6,52 +6,64 @@ import { Stack } from "expo-router/stack";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
-import { canvas } from "@nyte-ai/plugin/canvas/schema";
-import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
-import { canvasStartHeight } from "@nyte-ai/plugin/canvas/protocol";
-import type { HeadName, PartId, SessionId } from "@nyte-ai/sdk";
-import type { HeadView } from "@nyte-ai/sdk/client";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
-import { useOpenOnMac } from "../remote/open-on-mac.tsx";
+import { canvasStartHeight } from "@nyte-ai/canvas/protocol";
+import type { CanvasModule } from "@nyte-ai/canvas/protocol";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { useCanvasesFeed, useConnectionState } from "@nyte-ai/sdk/react";
+import type { CanvasDrawn } from "@nyte-ai/sdk/server";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { iconSizes, radii, space, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { chatCanvases, useDrawnCanvas } from "./canvas-reads.ts";
+import type { DrawnRead } from "./canvas-reads.ts";
 import { CanvasWebView } from "./canvas-web-view.tsx";
 import type { CanvasFit } from "./canvas-web-view.tsx";
-import { useChatView } from "./use-chat-view.ts";
 
 type CanvasLoad =
-  | { kind: "content"; state: CanvasState }
+  | { kind: "content"; drawn: CanvasDrawn }
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/** A canvas on its own, dark, under a native header with close and Open on Mac. */
+/** Opens the chat on the owner's Mac, where the app can. */
+export interface OpenOnMac {
+  readonly name: string;
+  readonly open: () => void;
+}
+
+/**
+ * A canvas on its own, dark, under a native header with close and, when given, Open on Mac. It
+ * follows the chat's `canvas.watch`, so a canvas the agent draws again shows its new revision.
+ */
 export function CanvasScreen({
-  session,
-  part,
-  head,
+  connection,
+  chat,
+  canvas,
+  mac,
 }: {
-  session: SessionId;
-  part: PartId;
-  head: HeadName | undefined;
+  connection: Connection;
+  chat: string;
+  canvas: string;
+  mac?: OpenOnMac;
 }) {
-  const host = useHost();
-  const chat = useChatView(session, head);
-  const away = hostUnavailableReason(useHostStatus(chat.fresh).status, host.host.name);
-  const load = canvasLoad(chat.view, part, away);
-  const handle = host.client.session(session).part(part);
+  const canvases = chatCanvases(connection, chat);
+  const feed = useCanvasesFeed(connection, chat);
+  const state = useConnectionState(connection);
+  const view =
+    feed.status === "ready"
+      ? feed.data.canvases.find((candidate) => candidate.canvas === canvas)
+      : undefined;
+  const read = useDrawnCanvas(canvases, view);
+  const away =
+    state.kind === "away" ? state.reason : state.kind === "refused" ? state.message : undefined;
+  const load = canvasLoad(feed.status === "ready", view !== undefined, read, away);
 
   return (
     <DarkScheme>
-      <CanvasFrame title={load.kind === "content" ? load.state.title : "Canvas"} session={session}>
+      <CanvasFrame title={load.kind === "content" ? load.drawn.title : "Canvas"} mac={mac}>
         {load.kind === "content" ? (
-          <FullCanvas
-            state={load.state}
-            onReport={(message) => void handle.act("report", { message }).catch(() => undefined)}
-          />
+          <FullCanvas module={load.drawn} />
         ) : (
           <CanvasPlaceholder load={load} />
         )}
@@ -61,18 +73,18 @@ export function CanvasScreen({
 }
 
 function canvasLoad(
-  view: HeadView | undefined,
-  part: PartId,
+  listed: boolean,
+  found: boolean,
+  read: DrawnRead,
   away: string | undefined,
 ): CanvasLoad {
-  if (view === undefined && away !== undefined) {
+  if (read.kind === "drawn") return { kind: "content", drawn: read.drawn };
+
+  if (away !== undefined) {
     return { kind: "unavailable", title: "Couldn't load the canvas", description: away };
   }
 
-  if (view === undefined) return { kind: "loading" };
-  const found = view.parts.find((candidate) => candidate.id === part);
-
-  if (found === undefined) {
+  if (listed && !found) {
     return {
       kind: "unavailable",
       title: "Canvas not found",
@@ -80,9 +92,7 @@ function canvasLoad(
     };
   }
 
-  const checked = canvas.state["~standard"].validate(found.state);
-
-  if (checked instanceof Promise || checked.issues !== undefined) {
+  if (read.kind === "failed") {
     return {
       kind: "unavailable",
       title: "Canvas unavailable",
@@ -90,7 +100,7 @@ function canvasLoad(
     };
   }
 
-  return { kind: "content", state: checked.value };
+  return { kind: "loading" };
 }
 
 function CanvasPlaceholder({ load }: { load: Exclude<CanvasLoad, { kind: "content" }> }) {
@@ -103,17 +113,16 @@ function CanvasPlaceholder({ load }: { load: Exclude<CanvasLoad, { kind: "conten
 
 function CanvasFrame({
   title,
-  session,
+  mac,
   children,
 }: {
   title: string;
-  session: SessionId;
+  mac: OpenOnMac | undefined;
   children: ReactNode;
 }) {
   const theme = useTheme();
   const top = useHeaderHeight();
   const bottom = useSafeAreaInsets().bottom;
-  const mac = useOpenOnMac("chat.open");
 
   return (
     <html.div style={[styles.screen, styles.safeArea(top, bottom)]}>
@@ -137,7 +146,7 @@ function CanvasFrame({
           icon="laptopcomputer"
           accessibilityLabel={`Open on ${mac?.name ?? "Mac"}`}
           hidden={mac === undefined}
-          onPress={() => mac?.open(() => ({ session }))}
+          onPress={() => mac?.open()}
         />
       </Stack.Toolbar>
       <html.div style={styles.content}>{children}</html.div>
@@ -145,18 +154,12 @@ function CanvasFrame({
   );
 }
 
-function FullCanvas({
-  state,
-  onReport,
-}: {
-  state: CanvasState;
-  onReport: (message: string) => void;
-}) {
+function FullCanvas({ module }: { module: CanvasModule & Pick<CanvasDrawn, "height"> }) {
   const theme = useTheme();
   const [room, setRoom] = useState<number>();
   const [width, setWidth] = useState<number>();
   const [fit, setFit] = useState<CanvasFit>();
-  const natural = fit?.height ?? canvasStartHeight(state, width);
+  const natural = fit?.height ?? canvasStartHeight({ height: module.height ?? null }, width);
   const height = room === undefined ? natural : Math.min(natural, room);
 
   return (
@@ -176,10 +179,9 @@ function FullCanvas({
           }}
         >
           <CanvasWebView
-            canvas={state}
+            canvas={module}
             size={{ height, scrolls: (fit?.scrolls ?? false) || natural > height }}
             onResize={setFit}
-            onReport={onReport}
           />
         </View>
       </Inset>
