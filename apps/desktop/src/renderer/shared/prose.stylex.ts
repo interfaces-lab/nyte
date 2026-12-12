@@ -1,5 +1,5 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, radius, space, table } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -169,7 +169,6 @@ export const proseStyles = create({
     textDecorationThickness: "from-font",
     textUnderlinePosition: "from-font",
   },
-  linkLead: { whiteSpace: "nowrap" },
   linkIcon: {
     display: "inline-flex",
     alignItems: "center",
@@ -203,43 +202,7 @@ export const proseStyles = create({
     marginBlockStart: { default: space.s3, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
   },
-  tableWrap: {
-    marginBlockStart: { default: space.s3, ":first-child": 0 },
-    marginBlockEnd: { default: space.s4, ":last-child": 0 },
-    width: "100%",
-    maxWidth: "100%",
-    overflowX: "auto",
-    overflowY: "hidden",
-    borderRadius: radius.control,
-  },
-  table: {
-    width: "max-content",
-    minWidth: "100%",
-    maxWidth: "100%",
-    borderCollapse: "separate",
-    borderSpacing: 0,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-  },
-  cell: {
-    paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
-    paddingInline: space.s2_5,
-    textAlign: "start",
-    verticalAlign: "top",
-  },
-  headerCell: { backgroundColor: role.bgMutedTranslucent, fontWeight: type.weightSemibold },
   imageLabel: { color: role.contentSecondary },
-  imageSpacing: { display: "inline-flex", maxWidth: "100%", marginBlock: space.s2 },
-  image: {
-    display: "block",
-    maxWidth: "100%",
-    height: "auto",
-    borderRadius: radius.control,
-    outlineWidth: 1,
-    outlineStyle: "solid",
-    outlineColor: role.strokeTertiary,
-    outlineOffset: -1,
-  },
 });
 
 export const codeBlockStyles = create({

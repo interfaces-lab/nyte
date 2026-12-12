@@ -1,16 +1,5 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { expect, test } from "vitest";
 import { testRenderer } from "../../../test/renderer.ts";
-
-const Report = Type.Object({
-  cited: Type.Array(Type.String()),
-  icons: Type.Number(),
-  lostCitation: Type.Number(),
-  lostIcon: Type.Number(),
-  refaded: Type.Array(Type.String()),
-  recited: Type.Array(Type.String()),
-});
 
 test(
   "a cited path keeps its look while the rest of its paragraph streams",
@@ -18,13 +7,12 @@ test(
   async () => {
     const output = await testRenderer(
       new URL("./prose-citations.browser-test.tsx", import.meta.url),
-      "",
-      { motion: "no-preference" },
+      "no-preference",
     );
 
     expect(output.startsWith("{"), output).toBe(true);
 
-    expect(Value.Parse(Report, JSON.parse(output))).toEqual({
+    expect(JSON.parse(output)).toEqual({
       cited: ["file:src/app.ts", "folder:src/"],
       icons: 2,
       lostCitation: 0,

@@ -10,16 +10,13 @@ import { createContext, use, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MentionFile } from "../composer/mention-files.ts";
+import { fileFromUrl, referenceTitle } from "../composer/message-references.ts";
+import type { MessageReference } from "../composer/message-references.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { CodeBlock } from "../markdown/code-block.tsx";
 import { MarkdownTable } from "../markdown/markdown-table.tsx";
 import type { MarkdownCell, MarkdownRow } from "../markdown/markdown-table.tsx";
-import {
-  fileFromUrl,
-  inlineCodeReference,
-  referenceTitle,
-} from "../markdown/message-references.ts";
-import type { MessageReference } from "../markdown/message-references.ts";
+import { inlineCodeReference } from "../markdown/message-references.ts";
 import { MermaidDiagram } from "../markdown/mermaid-diagram.tsx";
 import { codeBlockStyles, proseStyles } from "./prose.stylex.ts";
 
@@ -40,10 +37,7 @@ export interface ProseProps {
   readonly onOpenUrl?: (url: string) => void;
 }
 
-export function linkReference(
-  href: string,
-  files: readonly MentionFile[],
-): MessageReference | undefined {
+function linkReference(href: string, files: readonly MentionFile[]): MessageReference | undefined {
   if (/^[a-z][a-z\d+-]*:/iu.test(href) && !href.startsWith("file:")) return undefined;
 
   if (href.startsWith("file:")) {
@@ -600,7 +594,7 @@ function codeHook(html: string, files: readonly MentionFile[]): string {
 }
 
 function citationAttributes(reference: FileReference): string {
-  const tip = referenceTitle(reference).replaceAll(HTML_ESCAPE, escapeHtmlAttr);
+  const tip = (referenceTitle(reference) ?? "").replaceAll(HTML_ESCAPE, escapeHtmlAttr);
   const path = reference.file.path.replace(/\/$/u, "").replaceAll(HTML_ESCAPE, escapeHtmlAttr);
   const lines =
     reference.lines === undefined

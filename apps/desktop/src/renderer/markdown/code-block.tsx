@@ -5,7 +5,7 @@ import type { ReactElement, RefObject } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Button } from "@nyte-ai/ui/button";
 import { loadDeferred, useDeferred } from "./deferred.tsx";
-import type { DeferredRuntimes } from "./deferred-entries.ts";
+import type { DeferredRuntimes } from "./deferred.tsx";
 import type { CodeStream } from "./highlight-code.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
@@ -149,17 +149,6 @@ function HighlightedCode({
       ))}
     </code>
   );
-}
-
-/** Highlighted code with no frame or copy button, for a code line set inside another surface. */
-export function CodeText({ code, lang }: { code: string; lang: string }): ReactElement {
-  const language = codeLanguage(lang);
-
-  useMountEffect(() => {
-    if (language !== "") void loadDeferred("highlight").catch(() => undefined);
-  });
-
-  return <HighlightedCode code={code} language={language} ready streaming={false} />;
 }
 
 export function CodeBlock({

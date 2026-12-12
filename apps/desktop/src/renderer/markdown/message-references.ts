@@ -1,47 +1,22 @@
-import { mentionFileAt } from "../composer/mention-files.ts";
 import type { MentionFile } from "../composer/mention-files.ts";
-import { parseCitation } from "./citation.ts";
+import type { MessageReference } from "../composer/message-references.ts";
 
-export interface MessageReference {
-  readonly kind: "file";
-  readonly file: MentionFile;
-  readonly lines?: { readonly start: number; readonly end: number };
-}
+const LOCATION =
+  /^(?<path>.+?)(?::(?<start>\d+)(?:-(?<end>\d+)|:\d+)?|#L(?<anchorStart>\d+)(?:-L(?<anchorEnd>\d+))?)$/u;
 
-function linesSuffix(lines: { readonly start: number; readonly end: number } | undefined): string {
-  if (lines === undefined) return "";
+function parseCitation(text: string): {
+  readonly path: string;
+  readonly lines: { readonly start: number; readonly end: number } | null;
+} {
+  const trimmed = text.trim().replace(/^\.\//u, "");
+  const located = LOCATION.exec(trimmed)?.groups;
+  const path = located?.path ?? trimmed;
+  const start = Number(located?.start ?? located?.anchorStart);
 
-  return lines.end === lines.start
-    ? `:${String(lines.start)}`
-    : `:${String(lines.start)}-${String(lines.end)}`;
-}
+  if (!Number.isSafeInteger(start) || start < 1) return { path, lines: null };
+  const end = Number(located?.end ?? located?.anchorEnd ?? start);
 
-export function referenceTitle(reference: MessageReference): string {
-  return `${reference.file.path}${linesSuffix(reference.lines)}`;
-}
-
-export function fileFromUrl(url: string): MentionFile | undefined {
-  let parsed: URL;
-
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
-
-  if (parsed.protocol !== "file:") return undefined;
-  let path: string;
-
-  try {
-    path = decodeURIComponent(parsed.pathname);
-  } catch {
-    return undefined;
-  }
-
-  return {
-    ...mentionFileAt(path.replace(/\/$/u, ""), path.endsWith("/") ? "folder" : "file"),
-    url,
-  };
+  return { path, lines: { start, end: Math.max(start, end) } };
 }
 
 interface WorkspaceFileIndex {
