@@ -1,0 +1,78 @@
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { create } from "@stylexjs/stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { settings } from "../theme/schema.stylex.ts";
+
+export const modelsSettingsStyles = create({
+  providers: { display: "flex", flexDirection: "column", gap: settings.sectionGap },
+  providerList: {
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: role.strokeQuaternary,
+  },
+  providerTitle: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: space.s2,
+    paddingBlock: space.s0_5,
+    whiteSpace: "normal",
+  },
+  providerBadge: {
+    display: "inline-flex",
+    alignItems: "center",
+    paddingInline: space.s1_5,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: role.strokeQuaternary,
+    borderRadius: radius.indicator,
+    backgroundColor: role.bgMutedTranslucent,
+    color: role.contentSecondary,
+    fontWeight: type.weightRegular,
+  },
+  controls: { display: "inline-flex", alignItems: "center", gap: space.s1 },
+  modelPanel: {
+    display: "flex",
+    flexDirection: "column",
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: role.strokeQuaternary,
+    backgroundColor: role.bgBase,
+  },
+  modelPanelHeader: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: space.s2,
+    paddingInline: space.s3,
+    paddingBlock: space.s2,
+    color: role.contentSecondary,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: role.strokeQuaternary,
+  },
+  modelList: { maxHeight: 360, overflowY: "auto" },
+  modelRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto auto",
+    alignItems: "center",
+    columnGap: space.s2,
+    paddingInlineStart: space.s3,
+    paddingInlineEnd: space.s2,
+    paddingBlock: space.s1,
+  },
+  modelName: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s2,
+    minWidth: 0,
+    color: role.contentPrimary,
+  },
+  modelHidden: { color: role.contentTertiary },
+  modelMeta: { flexShrink: 0, color: role.contentTertiary },
+  keyForm: { display: "flex", flexDirection: "column", gap: space.s1_5 },
+  keyHint: { color: role.contentSecondary },
+  alert: { color: role.contentSecondary },
+});
