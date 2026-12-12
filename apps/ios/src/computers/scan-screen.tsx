@@ -180,7 +180,8 @@ const styles = css.create({
   screen: {
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
+    width: "100%",
+    height: "100%",
     backgroundColor: tokens.paper,
   },
   safeArea: (top: number, bottom: number) => ({

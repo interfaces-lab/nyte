@@ -65,6 +65,11 @@ export interface QuestionDock {
   readonly settled: boolean;
   readonly error: string | undefined;
   readonly answered: readonly boolean[];
+  /**
+   * Why sending the answers waits, on the last step while a question has neither a choice nor a
+   * typed answer; `undefined` otherwise. {@linkcode advance} sends nothing while it is set.
+   */
+  readonly sendWaits: string | undefined;
   readonly isSelected: (label: string) => boolean;
   readonly select: (label: string) => void;
   readonly changeDocument: (document: ComposerDocumentState) => void;
@@ -146,6 +151,7 @@ export function useQuestionDock(
     settled: view.settled,
     error: view.error,
     answered: view.answered,
+    sendWaits: view.sendWaits,
     isSelected: (label) => view.chosen.includes(label),
     select: (label) => {
       if (!submitting.current) step({ kind: "select", label });

@@ -82,7 +82,7 @@ export function QuestionCard({
           label={dock.last ? "Send Answer" : "Next"}
           size="small"
           busy={dock.pending}
-          disabled={blocked && !dock.pending}
+          disabled={(blocked && !dock.pending) || dock.sendWaits !== undefined}
           onPress={() => answerFelt(dock.advance())}
         />
       </html.div>
@@ -91,7 +91,11 @@ export function QuestionCard({
           Answers sent.
         </html.p>
       ) : (
-        <AskNote error={dock.error} away={dock.pending ? undefined : away} done={false} />
+        <AskNote
+          error={dock.error}
+          away={dock.pending ? undefined : (away ?? dock.sendWaits)}
+          done={false}
+        />
       )}
     </AskCard>
   );

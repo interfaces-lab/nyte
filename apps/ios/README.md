@@ -178,17 +178,13 @@ two ways, chosen under Connect Through in Add Host and in Settings › Tailscale
 Sign in as the Tailscale user the Mac's server is signed in as. The server's gate admits
 an untagged device of that user, so an embedded device needs no server change.
 
-Tap Connect with Tailscale. Enter the Mac's Remote Address, paste a pairing link, or
-tap Scan QR code. The app accepts:
-
-- a bare address, such as `my-mac.tail1234.ts.net`, which it reads as HTTPS
-- an `https://` address
-- a pairing link, `nyte://connect?url=<address>`, which may carry other query
-  parameters that the app ignores
-
-A scanned code must be an address or a pairing link, never bare text. The app sends
-no token and holds no account. The server admits this iPhone by its tailnet identity,
-owner-only unless the Mac turns off Restrict to your account.
+Tap Connect with Tailscale, then scan the pairing QR code or paste the pairing link
+from Settings › Remote Access on the Mac. The link reads
+`nyte://pair?address=<address>&server=<id>&name=<name>&token=<token>`. The app
+refuses anything else, including a bare address, so a scanned code must be a pairing
+link. The token is one-time, and the app never saves or logs it. The server admits this
+iPhone by its tailnet identity, owner-only unless the Mac turns off Restrict to your
+account.
 
 The connect form checks the host before it saves anything. You can cancel each
 attempt. When the app resumes a saved host that doesn't answer within ten seconds,
@@ -255,11 +251,11 @@ cd modules/nyte-tailscale/go && GOWORK=off go test -race ./...
 
 ### Address policy
 
-Every address must be HTTPS. For development and the Simulator, plain HTTP is allowed
-only to the loopback addresses `localhost`, `127.0.0.0/8`, and `[::1]`. The app
-refuses LAN, `.local`, and Tailscale addresses over plain HTTP.
+A pairing link's `address` must be HTTPS and carry no username, password, query, or
+fragment. The app refuses plain HTTP to every host, loopback included, and says the
+link has no Tailscale address.
 
-`parseConnection` enforces this policy, and App Transport Security backs it up. Only
+`parsePairingLink` enforces this policy, and App Transport Security backs it up. Only
 the development variant sets `NSAllowsArbitraryLoads` in `app.config.ts`. Preview and
 production builds refuse plain HTTP natively.
 
@@ -404,7 +400,8 @@ composer to a 768pt column.
 
 | Location | Owns |
 | --- | --- |
-| `src/app/` | Expo Router routes, the root layout, thin route files, and the runtime polyfills |
+| `src/app/` | Expo Router routes, the root layout, and thin route files. Nothing else: Expo Router reads every module here as a route |
+| `src/runtime/` | The runtime polyfills the root layout imports first |
 | `src/computers/` | Welcome screen, connect form, pairing scanner, host sheets, address and pairing-link policy, the saved hosts and which one is active, live host stores, and the gate's host context |
 | `src/inbox/` | The Inbox: host switcher, project groups, session rows, search, filters and the session list |
 | `src/chat/` | Conversation screen, transcript projection, messages, Markdown, tool sheets, canvases, and view helpers |

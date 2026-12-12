@@ -83,6 +83,7 @@ interface DockView {
   readonly blocked: boolean;
   readonly error: string | undefined;
   readonly answered: readonly boolean[];
+  readonly sendWaits: string | undefined;
 }
 
 /** What the owner does in the question dock, for {@linkcode stepDock}. */
@@ -161,7 +162,16 @@ export function dockView(
     blocked: pending || settled,
     error: reply.kind === "failed" && reply.id === ask.id ? reply.message : undefined,
     answered: draft.fields.map((value) => fieldAnswers(value).length > 0),
+    sendWaits: draft.current === draft.fields.length - 1 ? answersWait(draft.fields) : undefined,
   };
+}
+
+function answersWait(fields: readonly FieldDraft[]): string | undefined {
+  if (fields.every((field) => fieldAnswers(field).length > 0)) return undefined;
+
+  return fields.length === 1
+    ? "Choose or type an answer first."
+    : "Choose or type an answer to every question first.";
 }
 
 /** Steps the question dock by one {@linkcode DockEvent}. */
@@ -219,7 +229,10 @@ export function stepDock(
 
       return {
         drafts: saveDraft(view, drafts, { ...draft, fields }),
-        outcome: { kind: "send", answers: fields.map(fieldAnswers) },
+        outcome:
+          answersWait(fields) === undefined
+            ? { kind: "send", answers: fields.map(fieldAnswers) }
+            : { kind: "blocked" },
       };
     }
 

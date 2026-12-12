@@ -721,6 +721,7 @@ export function ChatScreen({
                 }
               : {
                   answering: true,
+                  answerWaits: answering.sendWaits,
                   document: answering.document,
                   onDocumentChange: answering.changeDocument,
                   onSubmit: async () => {

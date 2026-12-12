@@ -529,6 +529,24 @@ describe("QuestionCard", () => {
     expect(html).toContain("Submit");
   });
 
+  it("disables Submit, with the reason, until the question has an answer", () => {
+    const record: ActivityRecord = {
+      id: "q_unanswered",
+      app: "nyte",
+      state: "blocked",
+      kind: "question",
+      questions: [
+        { question: "Which?", options: [{ label: "A" }, { label: "B" }], multiple: false },
+      ],
+    };
+
+    const html = renderToStaticMarkup(<AskedQuestion record={record} />);
+    const submit = html.match(/<button[^>]*data-testid="activity-submit"[^>]*>/)?.[0] ?? "";
+
+    expect(submit).toContain("disabled");
+    expect(submit).toContain('title="Choose or type an answer first."');
+  });
+
   it("renders multi-question progress and Next button on first step", () => {
     const record: ActivityRecord = {
       id: "q_multi",

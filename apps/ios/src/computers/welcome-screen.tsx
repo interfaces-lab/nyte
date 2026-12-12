@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { ScrollView } from "react-native";
+import { ScrollView, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
 import { Button } from "../ui/button.tsx";
@@ -16,12 +16,13 @@ import { AppMark } from "./nyte-mark.tsx";
  */
 export function WelcomeScreen() {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const active = useActiveHost();
   const notice = active.kind === "pairing" ? active.notice : undefined;
 
   return (
     <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={scrollContent}>
-      <html.div style={[styles.page, styles.safeArea(insets.top, insets.bottom)]}>
+      <html.div style={[styles.page(height), styles.safeArea(insets.top, insets.bottom)]}>
         <html.div style={styles.middle}>
           <Inset>
             <html.div style={styles.intro}>
@@ -63,12 +64,12 @@ export function WelcomeScreen() {
 const scrollContent = { flexGrow: 1 } as const;
 
 const styles = css.create({
-  page: {
+  page: (minHeight: number) => ({
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
+    minHeight,
     backgroundColor: tokens.paper,
-  },
+  }),
   safeArea: (top: number, bottom: number) => ({
     paddingTop: top,
     paddingBottom: bottom + space.control,

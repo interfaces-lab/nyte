@@ -37,6 +37,8 @@ export interface Answering {
   readonly last: boolean;
   /** The answers are on their way or in, or the server can't take them now. */
   readonly blocked: boolean;
+  /** Why Send can't answer yet, while a question has neither a choice nor a typed answer. */
+  readonly waits: string | undefined;
   readonly change: (text: string) => void;
   readonly submit: () => void;
 }

@@ -137,6 +137,7 @@ function answeringFrom(
     text: dock.document.text,
     last: dock.last,
     blocked: dock.pending || dock.settled || away !== undefined,
+    waits: dock.sendWaits,
     change: (text) =>
       dock.changeDocument({ text, selectionStart: text.length, selectionEnd: text.length }),
     submit: () => answerFelt(dock.advance()),

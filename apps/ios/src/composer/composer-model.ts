@@ -165,7 +165,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     attachments.dismiss();
 
     if (answering === undefined) send();
-    else if (!answering.blocked) answering.submit();
+    else if (!answering.blocked && answering.waits === undefined) answering.submit();
   };
 
   const attached = photos.length + files.length;
@@ -182,11 +182,16 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     away !== undefined &&
     edit === undefined &&
     answering === undefined;
+  const answerWaits = hasContent ? answering?.waits : undefined;
   const trailing = trailingAction({
     phase,
     hasContent,
     preparing,
-    blocked: blocked !== undefined || edit?.saving === true || answering?.blocked === true,
+    blocked:
+      blocked !== undefined ||
+      edit?.saving === true ||
+      answering?.blocked === true ||
+      answerWaits !== undefined,
     running,
     stop: stopControl,
     delivery,
@@ -220,7 +225,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     answering: answering !== undefined,
     status: composerStatus({
       state,
-      blocked,
+      blocked: blocked ?? answerWaits,
       queued: queued ? queuedSendCopy(host.name) : undefined,
       atLimit: attachments.remaining <= 0,
     }),

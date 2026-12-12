@@ -120,6 +120,8 @@ export interface ComposerProps {
   readonly inputRef?: Ref<ComposerFocus>;
   /** The composer is the answer field of the question above it: Enter sends the answer. */
   readonly answering?: boolean;
+  /** Why the answer can't be sent yet, while the composer answers a question. */
+  readonly answerWaits?: string;
   /** A tray above the composer that Escape closes. */
   readonly tray?: { readonly open: boolean; readonly close: () => void };
   /** The chat's own composer takes what other panels add to the chat, such as a page's pick. */
@@ -158,6 +160,7 @@ export function Composer({
   editing,
   inputRef,
   answering = false,
+  answerWaits,
   tray,
   receivesExcerpts = false,
   scope,
@@ -212,9 +215,11 @@ export function Composer({
     ? undefined
     : attachmentBusy
       ? "Wait for the attachments to finish reading"
-      : hasSubmission
-        ? undefined
-        : "Write a message first";
+      : answering && answerWaits !== undefined
+        ? answerWaits
+        : hasSubmission
+          ? undefined
+          : "Write a message first";
   const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
   const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
   const compact = !newChat && !expanded;
@@ -292,6 +297,9 @@ export function Composer({
     const area = areaRef.current;
 
     if (disabled || claimed.current || attachmentBusy || area === null) return;
+
+    if (answering && answerWaits !== undefined) return;
+
     const submission = area.read();
 
     if (!holdsSubmission(submission.text, submission.references)) return;

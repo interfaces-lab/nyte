@@ -1,4 +1,4 @@
-import "./runtime.ts";
+import "../runtime/polyfills.ts";
 import { useState } from "react";
 import { AppState, StatusBar, StyleSheet, useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";

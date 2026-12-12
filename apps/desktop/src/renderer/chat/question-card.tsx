@@ -186,7 +186,8 @@ export function QuestionCard({
             variant={dock.last ? "solid" : "outline"}
             type="button"
             onClick={() => void dock.advance()}
-            disabled={blocked}
+            disabled={blocked || dock.sendWaits !== undefined}
+            disabledReason={blocked ? undefined : dock.sendWaits}
             aria-keyshortcuts="Meta+Enter Control+Enter"
             data-testid="activity-submit"
           >
