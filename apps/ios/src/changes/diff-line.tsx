@@ -1,6 +1,6 @@
 import { css, html } from "react-strict-dom";
 import { sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
-import type { DiffLine } from "./diff-lines.ts";
+import type { DiffLine } from "@nyte-ai/sdk/view";
 
 const LINE_NUMBER = 36;
 

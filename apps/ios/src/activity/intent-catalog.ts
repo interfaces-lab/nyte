@@ -2,9 +2,11 @@ import { Settings } from "react-native";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import type { SessionInfo, WorkspaceInfo } from "@nyte-ai/sdk";
+import type { ChatsRow, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { displayAddress } from "../computers/connection.ts";
-import type { HostAddress } from "../computers/connection.ts";
+import type { SavedHost } from "../computers/connection.ts";
+import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+import { activityAt } from "../inbox/sessions.ts";
 import { projectName } from "../composer/projects.ts";
 
 const CATALOG_KEY = "NyteIntentCatalog";
@@ -34,22 +36,21 @@ let written: string | undefined;
 export function publishIntentCatalog({
   connection,
   hosts,
-  sessions,
+  chats,
   projects,
 }: {
-  connection: HostAddress;
-  hosts: readonly HostAddress[];
-  sessions: readonly SessionInfo[];
-  projects: readonly WorkspaceInfo[];
+  connection: SavedHost;
+  hosts: readonly SavedHost[];
+  chats: readonly ChatsRow[];
+  projects: readonly WorkspacesWorkspace[];
 }): void {
   const current: CatalogHost = {
     address: displayAddress(connection),
     name: connection.name,
-    chats: sessions
-      .filter((session) => !session.archived)
-      .toSorted((left, right) => right.lastActivityAt - left.lastActivityAt)
+    chats: chats
+      .toSorted((left, right) => activityAt(right) - activityAt(left))
       .slice(0, RECENT_CHATS)
-      .map((session) => ({ id: session.id, title: session.name || "New chat" })),
+      .map((chat) => ({ id: chat.id, title: chatDisplayTitle(chat) })),
     projects: projects.map((project) => ({ id: project.id, name: projectName(project) })),
   };
 

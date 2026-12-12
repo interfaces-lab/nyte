@@ -1,192 +1,103 @@
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 import { css, html } from "react-strict-dom";
-import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type { ActOutcome } from "@nyte-ai/sdk";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
 import { Button } from "../ui/button.tsx";
-import { haptic } from "../ui/haptics.ts";
-import { Inset } from "../ui/layout.tsx";
-import { cards, radii, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
-import { answeredState } from "./answer-outcome.ts";
-import { QuestionChoices } from "./question-choices.tsx";
-import type { Draft } from "./question-choices.tsx";
-import type { AnswerState } from "./answer-outcome.ts";
-import type { OpenQuestion } from "./open-question.ts";
+import { space, textStyles, textTones } from "../ui/theme.ts";
+import { AskCard, AskNote, askStyles } from "./ask-card.tsx";
+import { answerFelt } from "./chat-asks.tsx";
+import { OwnAnswerField, QuestionChoices } from "./question-choices.tsx";
 
 /**
- * The questions an agent waits on, one step at a time: pick options or type an answer, then
- * Submit Answer. The caller keys it by question, so a new question starts a fresh card.
+ * The questions an agent waits on, one step at a time: pick options, or type an answer in the
+ * chat's composer, then Send Answer, or Dismiss them. Where no composer shows, as in a subagent's
+ * chat, the card takes the typed answer itself. The caller keys it by record.
  */
 export function QuestionCard({
-  question,
+  dock,
   origin,
-  onReply,
+  typedInCard,
+  away,
 }: {
-  question: OpenQuestion;
+  dock: QuestionDock;
   /** The subagent that asks, or undefined for this chat's own question. */
   origin: string | undefined;
-  onReply: (answers: QuestionAnswers) => Promise<ActOutcome<unknown> | undefined>;
+  /** Whether the owner types their own answer here instead of in the composer. */
+  typedInCard: boolean;
+  /** Why the server can't take answers now. */
+  away: string | undefined;
 }) {
   const titleId = useId();
-  const [step, setStep] = useState(0);
-  const [drafts, setDrafts] = useState<readonly Draft[]>(() =>
-    question.questions.map(() => ({ choices: [], custom: "" })),
-  );
-  const [answer, setAnswer] = useState<AnswerState>({ kind: "editing" });
-  const sending = useRef(false);
-  const item = question.questions[step];
-  const draft = drafts[step];
-  const steps = question.questions.length;
-  const last = step === steps - 1;
-  const blocked = answer.kind === "sending" || answer.kind === "sent" || answer.kind === "closed";
-
-  const editDraft = (next: Draft) => {
-    setDrafts((current) => current.map((value, index) => (index === step ? next : value)));
-  };
-
-  const submit = async () => {
-    if (blocked || sending.current) return;
-    sending.current = true;
-    setAnswer({ kind: "sending" });
-    const outcome = await onReply(answersFrom(question, drafts)).catch(() => undefined);
-    const next = answeredState(outcome);
-
-    if (next.kind === "sent") haptic("success");
-
-    if (next.kind === "failed") haptic("error");
-    setAnswer(next);
-    sending.current = false;
-  };
-
-  const advance = () => {
-    if (blocked) return;
-
-    if (last) {
-      void submit();
-
-      return;
-    }
-
-    setStep(step + 1);
-  };
+  const field = dock.field;
+  const blocked = dock.pending || dock.settled || away !== undefined;
+  const steps = dock.total;
 
   return (
-    <Inset>
-      <html.div aria-labelledby={titleId} style={styles.card}>
-        <html.div style={styles.heading}>
-          <html.div style={styles.asker}>
-            <html.span style={[textStyles.meta, styles.header]}>
-              {origin === undefined ? item.header : `${origin} asks`}
+    <AskCard labelledBy={titleId}>
+      <html.div style={askStyles.heading}>
+        <html.div style={styles.asker}>
+          <html.span style={[textStyles.meta, styles.header]}>
+            {origin === undefined ? field.header : `${origin} asks`}
+          </html.span>
+          {steps > 1 ? (
+            <html.span style={[textStyles.meta, textTones.tertiaryLabel]}>
+              {`${String(dock.current + 1)} of ${String(steps)}`}
             </html.span>
-            {steps > 1 ? (
-              <html.span
-                style={[textStyles.meta, textTones.tertiaryLabel]}
-              >{`${String(step + 1)} of ${String(steps)}`}</html.span>
-            ) : null}
-          </html.div>
-          <html.h2 id={titleId} style={[textStyles.title, styles.flush]}>
-            {item.question}
-          </html.h2>
-          {item.multiple ? (
-            <html.p style={[textStyles.meta, styles.flush]}>Choose any that apply.</html.p>
           ) : null}
         </html.div>
-        <QuestionChoices
-          item={item}
-          draft={draft}
-          labelledBy={titleId}
-          blocked={blocked}
-          busy={answer.kind === "sending"}
-          last={last}
-          onChange={editDraft}
-          onSubmit={advance}
-        />
-        <html.div style={styles.actions}>
-          {step === 0 ? null : (
-            <Button
-              label="Back"
-              variant="secondary"
-              size="small"
-              disabled={blocked}
-              onPress={() => setStep(step - 1)}
-            />
-          )}
-          <Button
-            label={submitLabel(answer, last)}
-            size="small"
-            busy={answer.kind === "sending"}
-            disabled={blocked && answer.kind !== "sending"}
-            onPress={advance}
-          />
-        </html.div>
-        <AnswerNote answer={answer} />
+        <html.h2 id={titleId} style={[textStyles.title, askStyles.flush]}>
+          {field.question}
+        </html.h2>
+        {field.multiple ? (
+          <html.p style={[textStyles.meta, askStyles.flush]}>Choose any that apply.</html.p>
+        ) : null}
+        {dock.record.late === true ? (
+          <html.p style={[textStyles.meta, askStyles.flush]}>
+            This chat kept going. You can still answer.
+          </html.p>
+        ) : null}
       </html.div>
-    </Inset>
-  );
-}
-
-function AnswerNote({ answer }: { answer: AnswerState }) {
-  switch (answer.kind) {
-    case "sent":
-      return (
-        <html.p role="status" style={[textStyles.meta, styles.flush]}>
+      <QuestionChoices dock={dock} labelledBy={titleId} blocked={blocked} />
+      {typedInCard && dock.ownWords ? (
+        <OwnAnswerField dock={dock} blocked={blocked} onSubmit={() => answerFelt(dock.advance())} />
+      ) : null}
+      <html.div style={askStyles.actions}>
+        <Button
+          label="Dismiss"
+          variant="plain"
+          size="small"
+          disabled={blocked}
+          onPress={() => answerFelt(dock.dismiss())}
+        />
+        <html.div style={askStyles.spacer} />
+        {dock.current === 0 ? null : (
+          <Button
+            label="Back"
+            variant="secondary"
+            size="small"
+            disabled={blocked}
+            onPress={() => dock.jump(dock.current - 1)}
+          />
+        )}
+        <Button
+          label={dock.last ? "Send Answer" : "Next"}
+          size="small"
+          busy={dock.pending}
+          disabled={blocked && !dock.pending}
+          onPress={() => answerFelt(dock.advance())}
+        />
+      </html.div>
+      {dock.settled ? (
+        <html.p role="status" style={[textStyles.meta, askStyles.flush]}>
           Answers sent.
         </html.p>
-      );
-    case "closed":
-      return (
-        <html.p role="status" style={[textStyles.meta, styles.flush]}>
-          These questions are no longer waiting.
-        </html.p>
-      );
-    case "failed":
-      return (
-        <html.p role="alert" style={[textStyles.meta, textTones.errorInk, styles.flush]}>
-          {answer.message}
-        </html.p>
-      );
-    default:
-      return null;
-  }
-}
-
-function submitLabel(answer: AnswerState, last: boolean): string {
-  if (answer.kind === "sending") return "Sending answers…";
-
-  return last ? "Submit Answer" : "Next";
-}
-
-function answersFrom(question: OpenQuestion, drafts: readonly Draft[]): QuestionAnswers {
-  return drafts.map((draft, index) => {
-    const custom = draft.custom.trim();
-
-    if (custom === "" || draft.choices.includes(custom)) return draft.choices;
-
-    return question.questions[index].multiple ? [...draft.choices, custom] : [custom];
-  });
+      ) : (
+        <AskNote error={dock.error} away={dock.pending ? undefined : away} done={false} />
+      )}
+    </AskCard>
+  );
 }
 
 const styles = css.create({
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.control,
-    padding: cards.questionInset,
-    borderWidth: sizes.hairline,
-    borderStyle: "solid",
-    borderColor: tokens.divider,
-    borderRadius: radii.group,
-    borderCurve: "continuous",
-    backgroundColor: tokens.buttonFill,
-  },
-  heading: { display: "flex", flexDirection: "column", gap: cards.headerGap },
   asker: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.control },
   header: { flexGrow: 1, flexShrink: 1, minWidth: 0, fontWeight: 500 },
-  flush: { margin: 0 },
-  actions: {
-    display: "flex",
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: space.control,
-    paddingTop: cards.headerGap,
-  },
 });

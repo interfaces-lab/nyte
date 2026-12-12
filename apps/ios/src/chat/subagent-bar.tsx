@@ -4,6 +4,7 @@ import { css, html } from "react-strict-dom";
 import { useConnectionState } from "@nyte-ai/sdk/react";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runIsActive, runSpan } from "@nyte-ai/sdk/view";
+import type { StopControl } from "@nyte-ai/sdk/view";
 import { useConnection } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
@@ -38,7 +39,7 @@ export function SubagentBar({
   });
   const stop = useStopRun();
   const going = run !== undefined && runIsActive(run);
-  const stopping = going && (stop.stopping === run.id || run.status === "stopping");
+  const control = going ? stop.control(run) : "stop";
 
   return (
     <Bar>
@@ -53,10 +54,10 @@ export function SubagentBar({
       </View>
       {going ? (
         <GlassButton
-          label={stopping ? "Stopping…" : "Stop"}
+          label={stopLabel(control)}
           systemImage="stop.fill"
-          disabled={stopping}
-          onPress={() => stop.stop(chat, run.id)}
+          disabled={control === "stopping"}
+          onPress={() => stop.stop(chat, run)}
         />
       ) : null}
       <GlassButton
@@ -66,6 +67,22 @@ export function SubagentBar({
       />
     </Bar>
   );
+}
+
+function stopLabel(control: StopControl): string {
+  switch (control) {
+    case "stop":
+      return "Stop";
+    case "stopping":
+      return "Stopping…";
+    case "force":
+      return "Force Stop";
+    default: {
+      const exhaustive: never = control;
+
+      return exhaustive;
+    }
+  }
 }
 
 const styles = css.create({

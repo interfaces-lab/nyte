@@ -8,6 +8,7 @@ import type { ChatsRunView, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sd
 import {
   failureNotice,
   retryLabel,
+  runComparison,
   runFailure,
   runIsActive,
   runSpan,
@@ -38,6 +39,8 @@ const STEP_ESTIMATE = 48;
 
 const NOTHING_WAITS: ReadonlySet<string> = new Set();
 
+const UNRESPONSIVE_NOTE = "Not responding. Stop again to force it.";
+
 type RunSheetLoad =
   | { kind: "content"; messages: readonly Message[] }
   | { kind: "loading" }
@@ -63,19 +66,25 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
   const load = runSheetLoad(work, run, info?.answer?.id, away);
   const live = run !== undefined && runIsActive(run) && !frozen;
   const stop = useStopRun();
-  const scope: RunSheetScope = { chat, folder: snapshot?.chat.folder, agents, frozen };
+  const scope: RunSheetScope = {
+    chat,
+    folder: snapshot?.chat.folder,
+    comparison: run === undefined ? undefined : runComparison(run),
+    agents,
+    frozen,
+  };
 
   const stopFooter =
     load.kind === "content" && live ? (
       <Inset>
         <html.div style={styles.footer}>
           <Button
-            label="Stop agent"
+            label={stop.control(run) === "force" ? "Force stop" : "Stop agent"}
             systemImage="stop.fill"
             variant="secondary"
             destructive
-            busy={stop.stopping === run.id || run.status === "stopping"}
-            onPress={() => stop.stop(chat, run.id)}
+            busy={stop.control(run) === "stopping"}
+            onPress={() => stop.stop(chat, run)}
           />
         </html.div>
       </Inset>
@@ -186,9 +195,13 @@ function RunStatus({ run, frozen }: { run: ChatsRunView; frozen: boolean }) {
       ? retryLabel(retry, secondsUntil(retry.until, now))
       : failure !== undefined
         ? failureNotice(failure).text
-        : runIsActive(run)
-          ? waitingLabel(run.waiting, NOTHING_WAITS)
-          : undefined;
+        : run.status === "unresponsive"
+          ? UNRESPONSIVE_NOTE
+          : runIsActive(run)
+            ? waitingLabel(run.waiting, NOTHING_WAITS)
+            : run.status === "stopped"
+              ? run.error
+              : undefined;
 
   return (
     <html.div

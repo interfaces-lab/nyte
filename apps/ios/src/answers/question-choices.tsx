@@ -1,7 +1,7 @@
 import { TextInput } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
 import {
   cards,
   iconSizes,
@@ -13,77 +13,47 @@ import {
   typeScale,
   useTheme,
 } from "../ui/theme.ts";
-import type { OpenQuestion } from "./open-question.ts";
 
-/** One question step's answer as the person builds it: the options chosen and the text typed. */
-export interface Draft {
-  readonly choices: QuestionAnswers[number];
-  readonly custom: string;
-}
-
-/** A question step's options, one or several to pick, and a field for the person's own answer. */
+/** A question step's options, one or several to pick. */
 export function QuestionChoices({
-  item,
-  draft,
+  dock,
   labelledBy,
   blocked,
-  busy,
-  last,
-  onChange,
-  onSubmit,
 }: {
-  item: OpenQuestion["questions"][number];
-  draft: Draft;
+  dock: QuestionDock;
   labelledBy: string;
   blocked: boolean;
-  busy: boolean;
-  last: boolean;
-  onChange: (draft: Draft) => void;
-  onSubmit: () => void;
 }) {
   const theme = useTheme();
+  const field = dock.field;
 
-  const choose = (label: string) => {
-    if (blocked) return;
-
-    if (!item.multiple) {
-      onChange({ choices: [label], custom: "" });
-
-      return;
-    }
-
-    onChange({
-      ...draft,
-      choices: draft.choices.includes(label)
-        ? draft.choices.filter((choice) => choice !== label)
-        : [...draft.choices, label],
-    });
-  };
+  if (field.options.length === 0) return null;
 
   return (
     <html.div
-      role={item.multiple ? "group" : "radiogroup"}
+      role={field.multiple ? "group" : "radiogroup"}
       aria-labelledby={labelledBy}
-      aria-busy={busy}
+      aria-busy={dock.pending}
       style={styles.choices}
     >
-      {item.options.map((option) => {
-        const chosen = draft.choices.includes(option.label);
+      {field.options.map((option) => {
+        const chosen = dock.isSelected(option.label);
+        const description = option.description ?? "";
 
         return (
           <html.button
             key={option.label}
-            role={item.multiple ? "checkbox" : "radio"}
+            role={field.multiple ? "checkbox" : "radio"}
             aria-label={option.label}
             aria-checked={chosen}
             disabled={blocked}
-            onClick={() => choose(option.label)}
+            onClick={() => dock.select(option.label)}
             style={[styles.choice, chosen && styles.chosen, blocked && styles.disabled]}
           >
             <html.div style={styles.choiceText}>
               <html.span style={textStyles.listTitle}>{option.label}</html.span>
-              {option.description === "" ? null : (
-                <html.span style={textStyles.meta}>{option.description}</html.span>
+              {description === "" ? null : (
+                <html.span style={textStyles.meta}>{description}</html.span>
               )}
             </html.div>
             {chosen ? (
@@ -96,36 +66,49 @@ export function QuestionChoices({
           </html.button>
         );
       })}
-      <TextInput
-        accessibilityLabel={`Type your own answer for ${item.header}`}
-        placeholder="Type your own answer"
-        placeholderTextColor={theme.secondaryLabel}
-        selectionColor={theme.link}
-        value={draft.custom}
-        editable={!blocked}
-        onChangeText={(custom) =>
-          onChange({
-            choices: !item.multiple && custom.trim() !== "" ? [] : draft.choices,
-            custom,
-          })
-        }
-        returnKeyType={last ? "send" : "next"}
-        onSubmitEditing={onSubmit}
-        style={{
-          ...typeScale.content,
-          fontWeight: "400",
-          color: theme.label,
-          backgroundColor: theme.groupedCard,
-          minHeight: sizes.target,
-          paddingVertical: cards.insetBlock - sizes.hairline,
-          paddingHorizontal: cards.optionInline - sizes.hairline,
-          borderWidth: sizes.hairline,
-          borderColor: theme.divider,
-          borderRadius: cards.optionRadius,
-          borderCurve: "continuous",
-        }}
-      />
     </html.div>
+  );
+}
+
+/** The owner's own answer to a question step, where no composer takes it. */
+export function OwnAnswerField({
+  dock,
+  blocked,
+  onSubmit,
+}: {
+  dock: QuestionDock;
+  blocked: boolean;
+  onSubmit: () => void;
+}) {
+  const theme = useTheme();
+
+  return (
+    <TextInput
+      accessibilityLabel={`Your own answer to ${dock.field.header}`}
+      placeholder="Answer in your own words"
+      placeholderTextColor={theme.secondaryLabel}
+      selectionColor={theme.link}
+      value={dock.document.text}
+      editable={!blocked}
+      onChangeText={(text) =>
+        dock.changeDocument({ text, selectionStart: text.length, selectionEnd: text.length })
+      }
+      returnKeyType={dock.last ? "send" : "next"}
+      onSubmitEditing={onSubmit}
+      style={{
+        ...typeScale.content,
+        fontWeight: "400",
+        color: theme.label,
+        backgroundColor: theme.groupedCard,
+        minHeight: sizes.target,
+        paddingVertical: cards.insetBlock - sizes.hairline,
+        paddingHorizontal: cards.optionInline - sizes.hairline,
+        borderWidth: sizes.hairline,
+        borderColor: theme.divider,
+        borderRadius: cards.optionRadius,
+        borderCurve: "continuous",
+      }}
+    />
   );
 }
 

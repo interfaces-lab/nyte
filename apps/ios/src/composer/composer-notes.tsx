@@ -28,11 +28,14 @@ const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 export function ComposerNotes() {
   const composer = useComposerContext();
   const status = composer.status;
+  const unresponsive = composer.running && composer.stopControl === "force";
+  const steering = composer.steering && !unresponsive;
 
   if (
     !composer.showsContext &&
     composer.edit === undefined &&
-    !composer.steering &&
+    !steering &&
+    !unresponsive &&
     status === undefined
   ) {
     return null;
@@ -43,7 +46,8 @@ export function ComposerNotes() {
       <html.div style={styles.notes}>
         {composer.showsContext ? <ChatContext /> : null}
         {composer.edit === undefined ? null : <EditingLine />}
-        {composer.steering ? <SteeringLine /> : null}
+        {steering ? <SteeringLine /> : null}
+        {unresponsive ? <UnresponsiveLine /> : null}
         {status === undefined ? null : <StatusLine status={status} />}
       </html.div>
     </Inset>
@@ -98,6 +102,21 @@ function LineAction({
         </html.span>
       )}
     </Pressable>
+  );
+}
+
+function UnresponsiveLine() {
+  const composer = useComposerContext();
+
+  return (
+    <html.div style={styles.row}>
+      <Glyph name="exclamationmark.triangle" size="chip" />
+      <html.span style={[textStyles.meta, styles.steering]}>
+        <html.span style={textTones.label}>Not responding</html.span>
+        {" · stop again to force it"}
+      </html.span>
+      <LineAction label="Force stop" accessibilityLabel="Force stop" onPress={composer.stop} />
+    </html.div>
   );
 }
 

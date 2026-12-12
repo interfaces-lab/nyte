@@ -288,6 +288,7 @@ export const tileTints = {
   orange: PlatformColor("systemOrange"),
   gray: PlatformColor("systemGray"),
   green: PlatformColor("systemGreen"),
+  red: PlatformColor("systemRed"),
   /** Black in both appearances, as iOS Settings' black tiles stay. */
   black: PlatformColor("darkText"),
 };
@@ -300,6 +301,8 @@ export const swipeTints = {
   pinInk: PlatformColor("darkText"),
   archive: "#5856D6",
   archiveInk: "#FFFFFF",
+  destructive: PlatformColor("systemRed"),
+  destructiveInk: "#FFFFFF",
 } as const;
 
 /** Photo markup's inks, iOS's dark system colours, since markup always draws on a dark canvas. */

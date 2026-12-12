@@ -2,39 +2,42 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
-import { chatDisplayTitle } from "@nyte-ai/sdk/view";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { chatAlert, chatAsks, chatDisplayTitle } from "@nyte-ai/sdk/view";
 import { haptic } from "../ui/haptics.ts";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space } from "../ui/theme.ts";
 import { needsYou } from "../activity/attention.ts";
 import { useWatchedChats } from "./inbox-data.ts";
+import { useServerFeeds } from "./server-feeds.tsx";
 
 const SHOWN_MS = 5000;
 
 /**
- * Chats and Folders already show persistent request dots. Announce arrivals once there,
- * and offer a shortcut to the waiting chat when the person is elsewhere.
+ * Chats and Folders already show persistent request dots. Announce each new ask once there, a
+ * second question in a chat that already waited included, and offer a shortcut to the waiting
+ * chat when the person is elsewhere.
  */
 export function WaitingAlert() {
   const { chats, marks, ready } = useWatchedChats();
+  const asked = useAskKeys();
   const path = usePathname();
   const open = /^\/chat\/([^/]+)/u.exec(path)?.[1];
   const onList =
     path === "/" || path === "/projects" || path === "/search" || path.startsWith("/project/");
   const [alert, setAlert] = useState<{ serial: number; session: ChatsRow }>();
-  const seen = useRef<ReadonlySet<IdChat>>(undefined);
+  const seen = useRef<ReadonlySet<string>>(undefined);
   const waiting = ready ? chats.filter((row) => needsYou(row, marks)) : undefined;
-  const waitingIds = waiting?.map((session) => session.id).join();
+  const waitingKeys = waiting?.map(asked).join();
 
   const noteArrivals = useEffectEvent(() => {
     if (waiting === undefined) return;
     const before = seen.current;
-    seen.current = new Set(waiting.map((session) => session.id));
+    seen.current = new Set(waiting.map(asked));
 
     if (before === undefined || AppState.currentState !== "active") return;
-    const arrived = waiting.find((session) => !before.has(session.id) && session.id !== open);
+    const arrived = waiting.find((session) => !before.has(asked(session)) && session.id !== open);
 
     if (arrived === undefined) return;
     haptic("warning");
@@ -44,7 +47,7 @@ export function WaitingAlert() {
   });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reacts to the host's list: a chat that newly waits raises the banner once
-  useEffect(() => noteArrivals(), [waitingIds]);
+  useEffect(() => noteArrivals(), [waitingKeys]);
 
   const stillWaiting =
     waiting === undefined || waiting.some((session) => session.id === alert?.session.id);
@@ -58,6 +61,17 @@ export function WaitingAlert() {
   return (
     <WaitingBanner key={alert.serial} session={alert.session} onDone={() => setAlert(undefined)} />
   );
+}
+
+function useAskKeys(): (row: ChatsRow) => string {
+  const { chats, activity } = useServerFeeds();
+  const rows = chats.status === "ready" ? [...chats.data.chats, ...(chats.data.pinned ?? [])] : [];
+  const asks = chatAsks(activity.status === "ready" ? activity.data.records : []);
+  const asksBelow = new Set(
+    rows.flatMap((row) => (row.parent !== undefined && asks.has(row.id) ? [row.parent] : [])),
+  );
+
+  return (row) => `${row.id}:${chatAlert(row, asks, asksBelow).key}`;
 }
 
 function requestTitle(session: ChatsRow) {

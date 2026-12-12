@@ -6,8 +6,9 @@ import { Button } from "../ui/button.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { space, textStyles, tokens, useTheme } from "../ui/theme.ts";
 import { DiffLineView } from "./diff-line.tsx";
-import { diffLines } from "./diff-lines.ts";
-import type { DiffLine, FileChange, FileGroup } from "./diff-lines.ts";
+import { diffLines } from "@nyte-ai/sdk/view";
+import type { DiffLine } from "@nyte-ai/sdk/view";
+import type { FileChange, FileGroup } from "./diff-lines.ts";
 import { FileRow } from "./file-row.tsx";
 
 const LINE_LIMIT = 400;

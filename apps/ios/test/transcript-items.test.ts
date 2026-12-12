@@ -163,6 +163,44 @@ describe("transcript rows", () => {
     });
   });
 
+  it("says a run that didn't answer Stop isn't responding, and why a forced one stopped", () => {
+    const unresponsive = transcriptRows(
+      source({ turns: [turn("entry_1", "run_1")], runs: [run("run_1", "unresponsive")] }),
+    );
+    const forced = transcriptRows(
+      source({
+        turns: [turn("entry_1", "run_1")],
+        runs: [run("run_1", "stopped", { error: "Force stopped" })],
+      }),
+    );
+
+    expect(unresponsive.at(-1)).toMatchObject({
+      words: { tone: "failed", lead: "Not responding", note: "Stop again to force it" },
+      startedAt: undefined,
+    });
+    expect(forced.at(-1)).toMatchObject({
+      words: { tone: "stopped", lead: "Stopped", note: "Force stopped" },
+    });
+  });
+
+  it("counts down a provider retry, and offers what gets a failed run going again", () => {
+    const retry = { attempt: 2, until: "2026-01-01T00:00:10Z", reason: "Overloaded" };
+    const retrying = transcriptRows(
+      source({ turns: [turn("entry_1", "run_1")], runs: [run("run_1", "running", { retry })] }),
+    );
+    const full = transcriptRows(
+      source({
+        turns: [turn("entry_1", "run_1")],
+        runs: [run("run_1", "failed", { failure: "context_window", error: "too long" })],
+      }),
+    );
+
+    expect(retrying.at(-1)).toMatchObject({ words: { tone: "retrying", retry } });
+    expect(full.at(-1)).toMatchObject({
+      words: { tone: "failed", recovery: "compact", note: undefined },
+    });
+  });
+
   it("shows a subagent's messages as its parent's, and a report as its sender's", () => {
     const child = transcriptRows(
       source(

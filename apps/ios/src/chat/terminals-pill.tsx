@@ -1,3 +1,5 @@
+import { Keyboard } from "react-native";
+import { router } from "expo-router";
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
 import { formatWholeDuration } from "@nyte-ai/sdk/view";
 import type { JobTask } from "@nyte-ai/sdk/view";
@@ -6,6 +8,8 @@ import { useConnection } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { toast } from "../ui/toast.tsx";
+import { terminalsHref } from "../terminal/terminal-list.ts";
+import { useActiveChat } from "./active-chat.tsx";
 import { spelledStatus } from "./agent-status.ts";
 import { useChatTasks } from "./chat-tasks.tsx";
 
@@ -14,11 +18,14 @@ const MINUTE = 60_000;
 /**
  * The dock's pill while jobs the chat's agent started run in its terminals, as "2 terminals". Its
  * menu lists each by its command and how long it has run, in whole minutes; choosing one stops
- * it, and Stop All ends every one. Hidden while none runs.
+ * it, Stop All ends every one, and Show Terminals opens the chat's terminals. Hidden while none
+ * runs.
  */
 export function TerminalsPill() {
   const connection = useConnection();
-  const jobs = useChatTasks().jobs.filter((job) => job.live);
+  const active = useActiveChat();
+  const tasks = useChatTasks();
+  const jobs = tasks.jobs.filter((job) => job.live);
   const now = useSecondClock(jobs.length > 0);
 
   if (jobs.length === 0) return null;
@@ -67,6 +74,14 @@ export function TerminalsPill() {
               onPress={() => stop(jobs)}
             />
           )}
+          <Button
+            label="Show Terminals"
+            systemImage="apple.terminal"
+            onPress={() => {
+              Keyboard.dismiss();
+              router.push(terminalsHref({ kind: "chat", chat: tasks.chat }, active.folder));
+            }}
+          />
         </>
       }
     />

@@ -1,6 +1,7 @@
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
+import { ChatAsksProvider } from "../answers/chat-asks.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { ReadingColumn, Screen } from "../ui/layout.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
@@ -28,8 +29,10 @@ export function ChatScreen({ chat }: { chat: IdChat }) {
   return (
     <ChatProvider key={chat} chat={chat}>
       <ChatTasksProvider chat={chat}>
-        <ChatHeader />
-        <ChatBody />
+        <ChatAsksProvider chat={chat}>
+          <ChatHeader />
+          <ChatBody />
+        </ChatAsksProvider>
       </ChatTasksProvider>
     </ChatProvider>
   );

@@ -54,15 +54,13 @@ import type { ModelsRead } from "./remote-models.ts";
 
 /** Whose model the picker sets: the server's default for new chats, or one chat's. */
 export type ModelPickerTarget =
-  | { readonly kind: "defaults"; readonly fromSettings?: boolean }
+  | { readonly kind: "defaults"; readonly effort?: boolean }
   | { readonly kind: "chat"; readonly chat: IdChat };
 
 type Choosing =
   | { readonly kind: "idle" }
   | { readonly kind: "saving"; readonly model: string }
   | { readonly kind: "failed"; readonly message: string };
-
-type Page = "models" | "effort";
 
 const PAGE_SLIDE = { duration: 320, easing: Easing.out(Easing.cubic) } as const;
 
@@ -86,11 +84,15 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const models = useModels();
   const current = useCurrent(target, models);
   const choose = useChooseModel(target, current);
-  const [page, setPage] = useState<Page>("models");
+  const [fromWheel, setFromWheel] = useState(false);
+  const direct = target.kind === "defaults" && target.effort;
+  const model = choose.picked ?? current.option;
+  const levels = thinkingLevelsFor(model);
+  const effort = (direct || fromWheel) && levels.length > 1;
+  const back = fromWheel ? () => setFromWheel(false) : router.back;
   const [width, setWidth] = useState(0);
   const [pinnedOnPick, setPinnedOnPick] = useState<ModelOption>();
-  const pageProgress = useSharedValue(0);
-  const effort = page === "effort";
+  const pageProgress = useSharedValue(effort ? 1 : 0);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- drives page slide independently of container width so rotation/resizing snaps instead of sliding
   useEffect(() => {
@@ -98,9 +100,7 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
     pageProgress.set(reduced ? goal : withTiming(goal, PAGE_SLIDE));
   }, [effort, reduced, pageProgress]);
 
-  const model = choose.picked ?? current.option;
   const pinned = pinnedOnPick ?? model;
-  const levels = target.kind === "defaults" && target.fromSettings ? [] : thinkingLevelsFor(model);
   const thinking = supportedThinkingLevel(model, choose.thinking ?? current.thinking);
 
   const pages = useAnimatedStyle(() => {
@@ -116,23 +116,23 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
     <View
       style={[sheet.window, { paddingTop: insets.top }]}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onAccessibilityEscape={effort ? () => setPage("models") : () => router.back()}
+      onAccessibilityEscape={back}
     >
       <Stack.Screen options={{ title: effort ? "Effort" : "Model" }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
-          icon={effort ? "arrow.left" : "xmark"}
-          accessibilityLabel={effort ? "Back to models" : "Close"}
-          onPress={effort ? () => setPage("models") : () => router.back()}
+          icon={fromWheel ? "arrow.left" : "xmark"}
+          accessibilityLabel={fromWheel ? "Back to models" : "Close"}
+          onPress={back}
         />
       </Stack.Toolbar>
+      {notice === undefined ? null : <Notice text={notice} />}
       <Animated.View style={[sheet.pages, { width: width * 2 }, pages]}>
         <View
           style={[sheet.page, { width }]}
           accessibilityElementsHidden={effort}
           importantForAccessibility={effort ? "no-hide-descendants" : "auto"}
         >
-          {notice === undefined ? null : <Notice text={notice} />}
           <ModelsPage
             models={models}
             pinned={pinned}
@@ -149,7 +149,7 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
             }}
             onOpenEffort={() => {
               haptic("selection");
-              setPage("effort");
+              setFromWheel(true);
             }}
           />
         </View>
@@ -258,7 +258,7 @@ function ModelsPage({
         <Inset>
           <html.p style={[textStyles.meta, styles.caption]}>
             {search.trim() === ""
-              ? "Every model is hidden. Show some in Settings › Providers on your Mac."
+              ? "Every model is hidden. Show some in Settings › Models."
               : "No models match that."}
           </html.p>
         </Inset>
@@ -398,13 +398,14 @@ function WheelItem({
   onLayout: (layout: LayoutRectangle) => void;
   children: ReactNode;
 }) {
+  const reduced = useReducedMotion();
   const top = useSharedValue(0);
   const tall = useSharedValue(0);
 
   const fade = useAnimatedStyle(() => {
     const half = viewport.get() / 2;
 
-    if (half === 0 || tall.get() === 0) return {};
+    if (reduced || half === 0 || tall.get() === 0) return {};
 
     const distance = Math.abs(top.get() + tall.get() / 2 - scroll.get() - half) / half;
     return {
@@ -606,7 +607,7 @@ const styles = css.create({
     backgroundColor: tokens.chipOnFill,
     boxShadow: tokens.cardShadow,
   },
-  caption: { margin: 0, paddingTop: space.section, textAlign: "center" },
+  caption: { margin: 0, paddingTop: space.slot, textAlign: "center" },
   effort: {
     display: "flex",
     flexDirection: "column",

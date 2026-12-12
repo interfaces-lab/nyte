@@ -1,11 +1,10 @@
 import { Voltra } from "@use-voltra/ios";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import { liveRun } from "../chat/view-helpers.ts";
-import { rowStatus, statusLabels } from "../inbox/sessions.ts";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle, parseTimestampMs } from "@nyte-ai/sdk/view";
+import { statusLabels } from "../inbox/sessions.ts";
 import { themes } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
 import { appLink, hostLink } from "./app-links.ts";
-import { chatTitle } from "./activity-story.ts";
 import type { Story, StoryKind } from "./activity-story.ts";
 
 const ACTIVITY_TYPE = {
@@ -46,7 +45,7 @@ export function activityVariants({ story, scheme }: { story: Story; scheme: Colo
           alignItems: "flex-start",
         }}
       >
-        <Headline story={story} theme={lock} />
+        <Headline story={story} theme={lock} trailing />
         <ChatRows story={story} theme={lock} />
       </Voltra.VStack>
     ),
@@ -64,7 +63,7 @@ export function activityVariants({ story, scheme }: { story: Story; scheme: Colo
           ),
       },
       expanded: {
-        leading: <Headline story={story} theme={island} trailing={false} />,
+        leading: <Headline story={story} theme={island} />,
         trailing: <HeadlineTrailing story={story} theme={island} />,
         bottom: <ChatRows story={story} theme={island} />,
       },
@@ -76,21 +75,13 @@ function accent(kind: StoryKind, theme: Theme): string {
   return kind === "needsYou" ? theme.needsYou : theme.link;
 }
 
-function chatLink(story: Story, session: SessionInfo): string {
+function chatLink(story: Story, session: ChatsRow): string {
   const path = `chat/${session.id}`;
 
   return story.host === undefined ? appLink(path) : hostLink(story.host, path);
 }
 
-function Headline({
-  story,
-  theme,
-  trailing = true,
-}: {
-  story: Story;
-  theme: Theme;
-  trailing?: boolean;
-}) {
+function Headline({ story, theme, trailing }: { story: Story; theme: Theme; trailing?: boolean }) {
   return (
     <Voltra.HStack style={{ gap: ACTIVITY_SPACE.glyph, alignItems: "center" }}>
       <StoryGlyph kind={story.kind} theme={theme} />
@@ -130,7 +121,7 @@ function ChatRows({ story, theme }: { story: Story; theme: Theme }) {
               style={{ color: LABEL, fontSize: ACTIVITY_TYPE.title, fontWeight: "600" }}
               numberOfLines={1}
             >
-              {chatTitle(only)}
+              {chatDisplayTitle(only)}
             </Voltra.Text>
             <ChatStatus story={story} session={only} size={ACTIVITY_TYPE.row} />
           </Voltra.VStack>
@@ -143,7 +134,7 @@ function ChatRows({ story, theme }: { story: Story; theme: Theme }) {
   return (
     <Voltra.VStack style={{ gap: ACTIVITY_SPACE.rows, alignItems: "flex-start" }}>
       {story.chats.map((session) => {
-        const run = story.kind === "working" ? liveRun(session) : undefined;
+        const start = story.kind === "working" ? session.started_at : undefined;
 
         return (
           <Voltra.Link key={session.id} destination={chatLink(story, session)}>
@@ -153,12 +144,16 @@ function ChatRows({ story, theme }: { story: Story; theme: Theme }) {
                   style={{ color: LABEL, fontSize: ACTIVITY_TYPE.row, fontWeight: "600" }}
                   numberOfLines={1}
                 >
-                  {chatTitle(session)}
+                  {chatDisplayTitle(session)}
                 </Voltra.Text>
                 <ChatStatus story={story} session={session} size={ACTIVITY_TYPE.detail} />
               </Voltra.VStack>
-              {run === undefined ? null : (
-                <Clock startAt={run.startedAt} stopAt={story.staleAt} color={theme.link} />
+              {start === undefined ? null : (
+                <Clock
+                  startAt={parseTimestampMs(start)}
+                  stopAt={story.staleAt}
+                  color={theme.link}
+                />
               )}
             </Voltra.HStack>
           </Voltra.Link>
@@ -168,23 +163,12 @@ function ChatRows({ story, theme }: { story: Story; theme: Theme }) {
   );
 }
 
-function ChatStatus({
-  story,
-  session,
-  size,
-}: {
-  story: Story;
-  session: SessionInfo;
-  size: number;
-}) {
-  const status = rowStatus(session);
-  const said = story.kind === "needsYou" ? statusLabels.waiting : statusLabels.working;
-
-  if (status === said) return null;
+function ChatStatus({ story, session, size }: { story: Story; session: ChatsRow; size: number }) {
+  if (story.kind !== "working" || !session.retrying) return null;
 
   return (
     <Voltra.Text style={{ color: SECONDARY, fontSize: size }} numberOfLines={1}>
-      {status}
+      {statusLabels.retrying}
     </Voltra.Text>
   );
 }

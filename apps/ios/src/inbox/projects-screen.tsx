@@ -21,6 +21,7 @@ import { runStateTones } from "../ui/run-state.ts";
 import { Disclosure, Row, rowHeights } from "../ui/row.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { FolderTerminalsRow } from "../terminal/folder-terminals-row.tsx";
 import { useShown } from "../workspace/pane.ts";
 import { CommandPalette, useCommandPalette } from "./command-palette.tsx";
 import { openProject, useInboxActions } from "./inbox-actions.ts";
@@ -236,19 +237,27 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
           inbox={page.inbox}
           actions={page.actions}
           header={
-            <Inset>
-              <html.div style={styles.summary}>
-                <html.div style={styles.location}>
-                  <Glyph name="folder.fill" size="activity" tone="link" />
-                  <html.p style={[textStyles.meta, styles.fullPath]}>{projectPath(project)}</html.p>
+            <>
+              <Inset>
+                <html.div style={styles.summary}>
+                  <html.div style={styles.location}>
+                    <Glyph name="folder.fill" size="activity" tone="link" />
+                    <html.p style={[textStyles.meta, styles.fullPath]}>
+                      {projectPath(project)}
+                    </html.p>
+                  </html.div>
+                  {project.exists ? null : (
+                    <html.p style={[textStyles.meta, styles.fullPath]}>
+                      This folder cannot start a chat right now.
+                    </html.p>
+                  )}
                 </html.div>
-                {project.exists ? null : (
-                  <html.p style={[textStyles.meta, styles.fullPath]}>
-                    This folder cannot start a chat right now.
-                  </html.p>
-                )}
-              </html.div>
-            </Inset>
+              </Inset>
+              <FolderTerminalsRow
+                workspace={project}
+                workspaces={projects.kind === "ready" ? projects.all : []}
+              />
+            </>
           }
         />
       )}

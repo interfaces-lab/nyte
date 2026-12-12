@@ -5,26 +5,31 @@ import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
 import { Picker, Text } from "@expo/ui/swift-ui";
 import { controlSize, pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
-import type { SessionId } from "@nyte-ai/sdk";
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { tidyPath } from "@nyte-ai/sdk/view";
+import { useOpenWebLink } from "../chat/reply-links.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
+import type { ChangesScope } from "./changes-scope.ts";
 import { FileActionsContext, useFileActions } from "./file-actions.ts";
 import { FileDiffList } from "./file-diff-list.tsx";
 import type { MergeAction } from "./merge-request.ts";
+import { usePullRequest } from "./pull-request.ts";
+import type { PullRequestAction } from "./pull-request.ts";
 import { useChangedFiles } from "./use-changed-files.ts";
 import type { ChangesSource, ChangesView } from "./use-changed-files.ts";
 
 const SOURCES: readonly {
   readonly source: ChangesSource;
   readonly label: string;
-  readonly caption: (host: string) => string;
+  readonly caption: (host: string, scope: ChangesScope) => string;
 }[] = [
   {
     source: "agent",
     label: "Agent Edits",
-    caption: () => "Files each agent run changed, by edit tools and commands alike.",
+    caption: (_host, scope) => AGENT_CAPTIONS[scope.kind],
   },
   {
     source: "mac",
@@ -39,23 +44,51 @@ const SOURCES: readonly {
   },
 ];
 
-/** A chat's changed files with their diffs, from the agent's runs or from the Mac now. */
+const AGENT_CAPTIONS: Record<ChangesScope["kind"], string> = {
+  chat: "Files each agent run changed, by edit tools and commands alike.",
+  turn: "Files this turn changed, by edit tools and commands alike.",
+  edit: "What this edit changed in the file.",
+};
+
+/**
+ * A chat's changed files with their diffs: the agent's edits in `scope`, those files on the Mac
+ * now, or every uncommitted change in its folder. The file at `path`, as a tool named it, starts
+ * open and scrolled to.
+ */
 export function ChangedFilesScreen({
-  sessionId,
-  initialPath,
+  chat,
+  scope,
+  path,
 }: {
-  sessionId: SessionId;
-  initialPath: string | undefined;
+  chat: IdChat;
+  scope: ChangesScope;
+  path: string | undefined;
 }) {
   const [source, setSource] = useState<ChangesSource>("agent");
-  const changes = useChangedFiles(sessionId, source);
-  const actions = useFileActions(changes.workspace);
+  const changes = useChangedFiles(chat, scope, source);
+  const repository = changes.git?.repository;
+  const actions = useFileActions({
+    folder: changes.folder,
+    root: repository?.root,
+    away: changes.away,
+  });
+  const openWebLink = useOpenWebLink();
+  const pullRequest = usePullRequest({
+    connection: changes.connection,
+    folder: changes.folder,
+    repository,
+    refusal: changes.away,
+    openUrl: (url) => void openWebLink(url),
+  });
   const view = changes.view;
+  const base = repository?.root ?? changes.folder;
+  const initialPath =
+    path === undefined || base === undefined ? path : tidyPath(path, base.replace(/\/+$/u, ""));
 
   const header = (
     <ChangesHeader
       source={source}
-      caption={captionFor(source, changes.host)}
+      caption={captionFor(source, changes.host, scope)}
       updated={view.kind === "files" ? view.updated : undefined}
       onSource={setSource}
     />
@@ -63,7 +96,11 @@ export function ChangedFilesScreen({
 
   return (
     <FileActionsContext value={actions}>
-      <MergeButton merge={changes.merge} />
+      <ChangesToolbar
+        merge={changes.merge}
+        pullRequest={pullRequest}
+        openUrl={(url) => void openWebLink(url)}
+      />
       {view.kind === "files" ? (
         <FileDiffList
           key={source}
@@ -87,15 +124,30 @@ export function ChangedFilesScreen({
   );
 }
 
-function captionFor(source: ChangesSource, host: string): string {
-  return SOURCES.find((entry) => entry.source === source)?.caption(host) ?? "";
+function captionFor(source: ChangesSource, host: string, scope: ChangesScope): string {
+  return SOURCES.find((entry) => entry.source === source)?.caption(host, scope) ?? "";
 }
 
-function MergeButton({ merge }: { merge: MergeAction }) {
+function ChangesToolbar({
+  merge,
+  pullRequest,
+  openUrl,
+}: {
+  merge: MergeAction;
+  pullRequest: PullRequestAction;
+  openUrl: (url: string) => void;
+}) {
   const theme = useTheme();
 
   return (
     <Stack.Toolbar placement="right">
+      <Stack.Toolbar.Menu
+        icon="ellipsis"
+        accessibilityLabel="More"
+        hidden={pullRequest.kind === "hidden"}
+      >
+        <PullRequestItem pullRequest={pullRequest} openUrl={openUrl} />
+      </Stack.Toolbar.Menu>
       <Stack.Toolbar.Button
         variant="prominent"
         tintColor={theme.mergeAction}
@@ -108,6 +160,51 @@ function MergeButton({ merge }: { merge: MergeAction }) {
       </Stack.Toolbar.Button>
     </Stack.Toolbar>
   );
+}
+
+function PullRequestItem({
+  pullRequest,
+  openUrl,
+}: {
+  pullRequest: PullRequestAction;
+  openUrl: (url: string) => void;
+}) {
+  switch (pullRequest.kind) {
+    case "hidden":
+      return null;
+    case "open":
+      return (
+        <Stack.Toolbar.MenuAction
+          icon="arrow.up.right.square"
+          onPress={() => openUrl(pullRequest.url)}
+        >
+          {pullRequest.label}
+        </Stack.Toolbar.MenuAction>
+      );
+    case "busy":
+      return (
+        <Stack.Toolbar.MenuAction icon="arrow.triangle.pull" disabled subtitle={"Opening\u2026"}>
+          Create Pull Request
+        </Stack.Toolbar.MenuAction>
+      );
+    case "blocked":
+      return (
+        <Stack.Toolbar.MenuAction icon="arrow.triangle.pull" disabled subtitle={pullRequest.reason}>
+          Create Pull Request
+        </Stack.Toolbar.MenuAction>
+      );
+    case "ready":
+      return (
+        <Stack.Toolbar.MenuAction icon="arrow.triangle.pull" onPress={pullRequest.create}>
+          Create Pull Request…
+        </Stack.Toolbar.MenuAction>
+      );
+    default: {
+      const exhaustive: never = pullRequest;
+
+      return exhaustive;
+    }
+  }
 }
 
 function ChangesHeader({

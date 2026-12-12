@@ -1,4 +1,5 @@
 import type { StoreDelivery as Delivery } from "@nyte-ai/sdk/server";
+import type { StopControl } from "@nyte-ai/sdk/view";
 
 /**
  * What the composer is doing: waiting for input, taking dictation over `base`, or handing a
@@ -60,7 +61,7 @@ export type Trailing =
   | { readonly kind: "stop-dictation" }
   | { readonly kind: "busy"; readonly label: string }
   | { readonly kind: "send"; readonly label: string; readonly blocked: boolean }
-  | { readonly kind: "stop"; readonly stopping: boolean }
+  | { readonly kind: "stop"; readonly control: StopControl }
   | { readonly kind: "dictate"; readonly disabled: boolean };
 
 export function trailingAction(input: {
@@ -70,12 +71,18 @@ export function trailingAction(input: {
   preparing: boolean;
   blocked: boolean;
   running: boolean;
-  stopping: boolean;
+  stop: StopControl;
   delivery: Delivery;
   /** Whether Send saves a message open for editing instead of sending the draft. */
   editing: boolean;
+  /** The question Send answers instead, with whether this is its last step. */
+  answer?: { readonly last: boolean };
 }): Trailing {
-  const label = input.editing ? "Save message" : sendLabel(input.running, input.delivery);
+  const label = input.editing
+    ? "Save message"
+    : input.answer !== undefined
+      ? answerLabel(input.answer.last)
+      : sendLabel(input.running, input.delivery);
 
   switch (input.phase.kind) {
     case "dictating":
@@ -95,9 +102,13 @@ export function trailingAction(input: {
     return { kind: "send", label, blocked: input.blocked || input.preparing };
   }
 
-  if (input.running) return { kind: "stop", stopping: input.stopping };
+  if (input.running) return { kind: "stop", control: input.stop };
 
   return { kind: "dictate", disabled: input.preparing };
+}
+
+function answerLabel(last: boolean): string {
+  return last ? "Send answer" : "Next question";
 }
 
 function sendLabel(running: boolean, delivery: Delivery): string {

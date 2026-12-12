@@ -1,9 +1,16 @@
 import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 import { useChildRows, useConnectionState, useTerminalsFeed } from "@nyte-ai/sdk/react";
-import type { ActivityRecord, ChatsRow, IdChat, IdRun } from "@nyte-ai/sdk/server";
-import { describeChildren, describeJobs, taskEnded } from "@nyte-ai/sdk/view";
-import type { ChildTask, JobTask } from "@nyte-ai/sdk/view";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, ChatsRow, ChatsRunView, IdChat, IdRun } from "@nyte-ai/sdk/server";
+import {
+  describeChildren,
+  describeJobs,
+  stopControl,
+  stopParams,
+  taskEnded,
+} from "@nyte-ai/sdk/view";
+import type { ChildTask, JobTask, StopAsked, StopControl } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useConnection, useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
@@ -95,21 +102,32 @@ export function tasksGoing(tasks: ChatTasks): boolean {
   );
 }
 
+/** Stop for one run, as the composer, the run sheet and the subagent bar offer it. */
+export interface RunStop {
+  /** What Stop does for `run` now. */
+  readonly control: (run: Pick<ChatsRunView, "id" | "status">) => StopControl;
+  readonly stop: (chat: IdChat, run: Pick<ChatsRunView, "id" | "status">) => void;
+}
+
 /**
- * Stops a chat's run with `runs.stop`, or says why it can't while the server is out of reach.
- * `stopping` names the run asked to stop until its chat's next render shows it ended.
+ * Stops a chat's run with `runs.stop`, or says why it can't while the server is out of reach. A
+ * run still stopping after 10 seconds reads unresponsive and the server answers conflict; the next
+ * Stop forces it.
  */
-export function useStopRun(): {
-  readonly stopping: IdRun | undefined;
-  readonly stop: (chat: IdChat, run: IdRun) => void;
-} {
+export function useStopRun(): RunStop {
   const connection = useConnection();
   const away = hostUnavailableReason(useHostStatus().status, useHost().host.name);
-  const [stopping, setStopping] = useState<IdRun>();
+  const [asked, setAsked] = useState<{ readonly run: IdRun; readonly kind: StopAsked }>();
+  const control = (run: Pick<ChatsRunView, "id" | "status">) =>
+    stopControl(run, asked?.run === run.id ? asked.kind : undefined);
 
   return {
-    stopping,
+    control,
     stop: (chat, run) => {
+      const kind = control(run);
+
+      if (kind === "stopping") return;
+
       if (away !== undefined) {
         haptic("error");
         toast.error("Couldn't stop", away);
@@ -117,11 +135,17 @@ export function useStopRun(): {
         return;
       }
 
-      haptic("medium");
-      setStopping(run);
-      connection.call("runs.stop", { chat, run }).catch((cause: unknown) => {
-        setStopping(undefined);
-        toast.error("Couldn't stop", describeError(cause));
+      haptic(kind === "force" ? "rigid" : "medium");
+      setAsked({ run: run.id, kind });
+      connection.call("runs.stop", stopParams(chat, run)).catch((cause: unknown) => {
+        setAsked(undefined);
+
+        if (kind === "stop" && cause instanceof ServerError && cause.code === "conflict") return;
+
+        toast.error(
+          kind === "force" ? "Couldn't force stop" : "Couldn't stop",
+          describeError(cause),
+        );
       });
     },
   };

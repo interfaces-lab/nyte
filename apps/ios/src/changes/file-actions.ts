@@ -1,23 +1,29 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useId, useSyncExternalStore } from "react";
+import { AccessibilityInfo, Alert } from "react-native";
+import { setStringAsync } from "expo-clipboard";
 import type { SFSymbol } from "expo-symbols";
-import type { WorkspaceId } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
+import { discardFile, pathLeaf, revertConfirmation, revertPaths } from "@nyte-ai/sdk/view";
+import type { RevertTarget } from "@nyte-ai/sdk/view";
+import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.ts";
+import { folderFileUrl, quickLookServerFile } from "../chat/server-files.ts";
 import { describeError } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
-import { useOpenOnMac } from "../remote/open-on-mac.tsx";
+import { useHost } from "../computers/host-context.tsx";
+import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 import type { FileChange } from "./diff-lines.ts";
-import { quickLookHostFile } from "./quick-look.ts";
+import { currentQuickLookJob, subscribeQuickLookJob } from "./quick-look-job.ts";
 
 /** One item of a file row's context menu. */
 export interface FileAction {
   readonly title: string;
   readonly systemImage: SFSymbol;
+  readonly destructive: boolean;
+  /** Whether it reads or changes the host, so it waits while the host is out of reach. */
+  readonly needsHost: boolean;
   readonly run: () => void;
 }
 
-/** A file row's context menu: its items, and why they can't run now when the host is out of reach. */
+/** A file row's context menu: its items, and why those that need the host can't run now. */
 export interface FileMenu {
   readonly actions: readonly FileAction[];
   readonly refusal: string | undefined;
@@ -40,79 +46,115 @@ export function useFileActionsContext(): FileActions {
   return actions;
 }
 
-/** Quick Look and Open on Mac for the files in `workspace`. Both need the host, so they refuse while it is out of reach. */
-export function useFileActions(workspace: WorkspaceId | undefined): FileActions {
-  const { client, host, newerHost } = useHost();
-  const status = useHostStatus().status;
-  const mac = useOpenOnMac("file.open");
-  const [previewing, setPreviewing] = useState<string>();
-
+/**
+ * Quick Look, Copy Path and, for a file the working tree changed, Discard Changes, for the files of
+ * the repository at `root` that the chat's `folder` sits in. Quick Look and Discard need the host,
+ * so they refuse while it is out of reach.
+ */
+export function useFileActions({
+  folder,
+  root,
+  away,
+}: {
+  folder: string | undefined;
+  /** The repository's root, which the listed paths start from. */
+  root: string | undefined;
+  away: string | undefined;
+}): FileActions {
+  const { connection, host } = useHost();
+  const owner = useId();
+  const job = useSyncExternalStore(subscribeQuickLookJob, currentQuickLookJob);
+  const base = root ?? folder;
   const refusal =
-    hostUnavailableReason(status, host.name) ??
-    (workspace === undefined ? "This chat\u2019s folder isn\u2019t known yet." : undefined);
+    away ?? (base === undefined ? "This chat\u2019s folder isn\u2019t known yet." : undefined);
 
-  const preview = (folder: WorkspaceId, path: string) => {
-    if (previewing !== undefined) return;
-    setPreviewing(path);
-    void quickLookHostFile(client, folder, path)
-      .catch((cause: unknown) =>
-        toast.error(`Couldn\u2019t preview ${fileName(path)}`, describeError(cause, newerHost)),
-      )
-      .finally(() => setPreviewing(undefined));
+  const preview = (place: string, path: string) => {
+    const name = pathLeaf(path);
+
+    AccessibilityInfo.announceForAccessibility(`Loading ${name}`);
+    void quickLookServerFile({ url: folderFileUrl(host, place, path), name, path, owner }).catch(
+      (cause: unknown) => {
+        haptic("error");
+        toast.error(`Couldn\u2019t preview ${name}`, describeFileError(cause, host.name));
+      },
+    );
   };
 
-  const inWorkspace = (run: (folder: WorkspaceId) => void) => () => {
-    if (workspace !== undefined) run(workspace);
+  const discard = (target: RevertTarget) => {
+    const words = revertConfirmation(target);
+
+    Alert.alert(words.title, words.description, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: words.confirmLabel,
+        style: "destructive",
+        onPress: () =>
+          void discardFile(connection, folder, revertPaths(target), target.staged).then(
+            (outcome) => {
+              if (outcome.kind === "done") {
+                haptic("success");
+
+                return;
+              }
+
+              haptic("error");
+              toast.error(`Couldn\u2019t discard ${pathLeaf(target.path)}`, outcome.reason);
+            },
+          ),
+      },
+    ]);
   };
 
   const menu = (file: FileChange): FileMenu => {
-    if (file.status === "deleted") return { actions: [], refusal };
+    const actions: FileAction[] = [];
 
-    const quickLook: FileAction = {
-      title: "Quick Look",
-      systemImage: "eye",
-      run: inWorkspace((folder) => preview(folder, file.path)),
-    };
+    if (base !== undefined && file.status !== "deleted") {
+      actions.push({
+        title: "Quick Look",
+        systemImage: "eye",
+        destructive: false,
+        needsHost: true,
+        run: () => preview(base, file.path),
+      });
+    }
 
-    const openOnMac: FileAction[] =
-      mac === undefined
-        ? []
-        : [
-            {
-              title: `Open on ${mac.name}`,
-              systemImage: "laptopcomputer",
-              run: inWorkspace((folder) =>
-                mac.open(() =>
-                  macFilePath({ client, workspace: folder, path: file.path, mac: mac.name }),
-                ),
-              ),
-            },
-          ];
+    if (base !== undefined) {
+      actions.push({
+        title: "Copy Path",
+        systemImage: "doc.on.doc",
+        destructive: false,
+        needsHost: false,
+        run: () => void setStringAsync(`${base.replace(/\/+$/u, "")}/${file.path}`),
+      });
+    }
 
-    return { actions: [quickLook, ...openOnMac], refusal };
+    const { revert } = file;
+
+    if (revert !== undefined) {
+      const words = revertConfirmation(revert);
+
+      actions.push({
+        title: words.title === "Delete File" ? "Delete File" : "Discard Changes",
+        systemImage: words.title === "Delete File" ? "trash" : "arrow.uturn.backward",
+        destructive: true,
+        needsHost: true,
+        run: () => discard(revert),
+      });
+    }
+
+    return { actions, refusal };
   };
 
-  return { menu, previewing };
+  return {
+    menu,
+    previewing: job?.owner === owner && job.phase === "loading" ? job.path : undefined,
+  };
 }
 
-export function fileName(path: string): string {
-  return path.split("/").findLast(Boolean) ?? path;
-}
+function describeFileError(cause: unknown, host: string): string {
+  if (cause instanceof TailnetHttpError && cause.status === 404) {
+    return `It isn\u2019t on ${host} anymore.`;
+  }
 
-async function macFilePath({
-  client,
-  workspace,
-  path,
-  mac,
-}: {
-  client: HostClient;
-  workspace: WorkspaceId;
-  path: string;
-  mac: string;
-}): Promise<{ path: string }> {
-  const target = (await client.workspace(workspace).info()).target;
-
-  if (!("path" in target)) throw new Error(`This folder isn\u2019t on ${mac}.`);
-
-  return { path: `${target.path.replace(/\/+$/u, "")}/${path}` };
+  return describeError(cause);
 }

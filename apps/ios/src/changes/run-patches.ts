@@ -1,10 +1,9 @@
-import { PatchEntrySchema } from "@nyte-ai/schema";
-import type { PatchEntry, RunId, WorkspaceId } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { encodeSaved, decodeSaved, parsedRows, savedRecord } from "../store/saved.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { WorkspaceChanged } from "@nyte-ai/sdk/server";
+import type { GitComparison } from "@nyte-ai/sdk/view";
+import { decodeSaved, encodeSaved, savedRecord } from "../store/saved.ts";
 import type { KeyValue } from "../store/saved.ts";
-import { lastPatches } from "./diff-lines.ts";
-import type { ChangingRun } from "./turn-changes.ts";
+import { changedPaths } from "./diff-lines.ts";
 
 /** The most one run's saved patches may take, in UTF-8 bytes. A larger run is fetched each time. */
 export const RUN_PATCH_BYTES = 512 * 1024;
@@ -13,125 +12,161 @@ export const RUN_PATCH_BYTES = 512 * 1024;
 export const HOST_PATCH_BYTES = 4 * 1024 * 1024;
 
 interface SavedRun {
-  readonly run: string;
+  readonly key: string;
   readonly bytes: number;
   readonly savedAt: number;
 }
 
 const encoder = new TextEncoder();
 
-const runIndex = savedRecord<readonly SavedRun[]>("run-patches", (value) =>
-  Array.isArray(value) ? value.filter(savedRun) : undefined,
+const runIndex = savedRecord<readonly SavedRun[]>("comparison-patches", (value) =>
+  Array.isArray(value) ? value.flatMap((entry) => savedRun(entry) ?? []) : undefined,
 );
 
-function readRunPatches(storage: KeyValue, run: RunId): readonly PatchEntry[] | undefined {
-  return decodeSaved(storage.getString(runKey(run)), (value) => parsedRows(PatchEntrySchema, value))
-    ?.value;
-}
-
 /**
- * The patches each run made, oldest run first: saved ones from the host store, the rest from the
- * host in parallel. A finished run's patches are saved for next time. While the host is out of
- * reach, `refusal` says why a run that isn't saved can't load.
+ * The patches between each pair of run snapshots, in order: saved ones from the host store, the
+ * rest from the host in parallel, then saved for next time. Snapshots never change, so a saved
+ * comparison stays right. While the host is out of reach, `refusal` says why one that isn't saved
+ * can't load.
  */
 export async function loadRunPatches({
-  client,
+  connection,
   storage,
-  workspace,
-  runs,
+  folder,
+  comparisons,
   refusal,
 }: {
-  client: HostClient;
+  connection: Connection;
   storage: KeyValue;
-  workspace: WorkspaceId;
-  runs: readonly ChangingRun[];
+  folder: string;
+  comparisons: readonly GitComparison[];
   refusal: string | undefined;
-}): Promise<(readonly PatchEntry[])[]> {
-  const saved = runs.map((entry) => readRunPatches(storage, entry.run));
-  const missing = runs.filter((_, index) => saved[index] === undefined);
+}): Promise<(readonly WorkspaceChanged[])[]> {
+  const saved = comparisons.map((comparison) => readPatches(storage, comparison));
 
-  if (missing.length === 0) return saved.filter((entries) => entries !== undefined);
+  if (saved.every((entries) => entries !== undefined)) return saved;
 
   if (refusal !== undefined) throw new Error(refusal);
 
-  const fetched = await fetchRunPatches(
-    client,
-    workspace,
-    missing.map((entry) => entry.run),
-  );
-
-  const savedAt = Date.now();
-
-  for (const [index, entry] of missing.entries()) {
-    const entries = fetched[index];
-
-    if (entry.ended && entries !== undefined) saveRunPatches(storage, entry.run, entries, savedAt);
-  }
-
-  return runs.map((entry, index) => saved[index] ?? fetched[missing.indexOf(entry)] ?? []);
-}
-
-function fetchRunPatches(
-  client: HostClient,
-  workspaceId: WorkspaceId,
-  runs: readonly RunId[],
-): Promise<PatchEntry[][]> {
-  const workspace = client.workspace(workspaceId);
-
   return Promise.all(
-    runs.map(async (run) => {
-      const changed = await workspace.changes({ kind: "run", run });
-      const paths = changed.files.map((file) => file.path);
+    comparisons.map(async (comparison, index) => {
+      const kept = saved[index];
 
-      return lastPatches(workspace.patches({ kind: "run", run }, paths));
+      if (kept !== undefined) return kept;
+      const entries = await comparisonPatches(connection, folder, comparison);
+
+      savePatches(storage, comparison, entries, Date.now());
+
+      return entries;
     }),
   );
 }
 
-function saveRunPatches(
+/** Every file that changed between the comparison's two states, each with its patch. */
+export async function comparisonPatches(
+  connection: Connection,
+  folder: string,
+  comparison: GitComparison,
+  paths?: readonly string[],
+): Promise<readonly WorkspaceChanged[]> {
+  const wanted =
+    paths ??
+    changedPaths(
+      (await connection.call("git.changes", { folder, old: comparison.old, new: comparison.new }))
+        .files,
+    );
+
+  if (wanted.length === 0) return [];
+
+  return (
+    await connection.call("git.patches", {
+      folder,
+      old: comparison.old,
+      new: comparison.new,
+      paths: [...wanted],
+    })
+  ).patches;
+}
+
+function readPatches(
   storage: KeyValue,
-  run: RunId,
-  entries: readonly PatchEntry[],
+  comparison: GitComparison,
+): readonly WorkspaceChanged[] | undefined {
+  return decodeSaved(storage.getString(comparisonKey(comparison)), (value) => {
+    if (!Array.isArray(value)) return undefined;
+    const entries = value.map(savedPatch);
+
+    return entries.every((entry) => entry !== undefined) ? entries : undefined;
+  })?.value;
+}
+
+function savePatches(
+  storage: KeyValue,
+  comparison: GitComparison,
+  entries: readonly WorkspaceChanged[],
   savedAt: number,
 ): void {
+  const key = comparisonKey(comparison);
   const text = encodeSaved({ savedAt, value: entries });
   const bytes = encoder.encode(text).byteLength;
 
   if (bytes > RUN_PATCH_BYTES) return;
 
-  storage.set(runKey(run), text);
+  storage.set(key, text);
 
   const saved = [
-    { run, bytes, savedAt },
-    ...(runIndex.read(storage)?.value ?? []).filter((entry) => entry.run !== run),
+    { key, bytes, savedAt },
+    ...(runIndex.read(storage)?.value ?? []).filter((entry) => entry.key !== key),
   ];
 
-  const kept = saved.filter(
-    (_, index) =>
-      saved.slice(0, index + 1).reduce((total, entry) => total + entry.bytes, 0) <=
-      HOST_PATCH_BYTES,
-  );
+  let total = 0;
+  const kept = saved.filter((entry) => {
+    total += entry.bytes;
+
+    return total <= HOST_PATCH_BYTES;
+  });
 
   for (const entry of saved) {
-    if (!kept.includes(entry)) storage.remove(runKey(entry.run));
+    if (!kept.includes(entry)) storage.remove(entry.key);
   }
 
   runIndex.write(storage, { savedAt, value: kept });
 }
 
-function runKey(run: string): string {
-  return JSON.stringify(["run-patches", run]);
+function comparisonKey(comparison: GitComparison): string {
+  return JSON.stringify(["comparison-patches", comparison.old, comparison.new]);
 }
 
-function savedRun(value: unknown): value is SavedRun {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "run" in value &&
-    typeof value.run === "string" &&
-    "bytes" in value &&
-    typeof value.bytes === "number" &&
-    "savedAt" in value &&
-    typeof value.savedAt === "number"
-  );
+function savedRun(value: unknown): SavedRun | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (!("key" in value) || typeof value.key !== "string") return undefined;
+  if (!("bytes" in value) || typeof value.bytes !== "number") return undefined;
+  if (!("savedAt" in value) || typeof value.savedAt !== "number") return undefined;
+
+  return { key: value.key, bytes: value.bytes, savedAt: value.savedAt };
+}
+
+function savedPatch(value: unknown): WorkspaceChanged | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (!("path" in value) || typeof value.path !== "string") return undefined;
+  if (!("status" in value) || typeof value.status !== "string") return undefined;
+  if (!("id" in value) || typeof value.id !== "string") return undefined;
+  if (!("added" in value) || typeof value.added !== "number") return undefined;
+  if (!("removed" in value) || typeof value.removed !== "number") return undefined;
+  const patch = "patch" in value && typeof value.patch === "string" ? value.patch : undefined;
+  const from = "from" in value && typeof value.from === "string" ? value.from : undefined;
+  const limit = "limit" in value && typeof value.limit === "number" ? value.limit : undefined;
+
+  return {
+    path: value.path,
+    status: value.status,
+    id: value.id,
+    added: value.added,
+    removed: value.removed,
+    ...(patch === undefined ? {} : { patch }),
+    ...(from === undefined ? {} : { from }),
+    ...(limit === undefined ? {} : { limit }),
+    ...("binary" in value && value.binary === true ? { binary: true } : {}),
+    ...("untracked" in value && value.untracked === true ? { untracked: true } : {}),
+  };
 }

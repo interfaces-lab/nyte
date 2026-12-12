@@ -1,12 +1,10 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { router } from "expo-router";
-import type { SessionId } from "@nyte-ai/sdk";
-import type { HeadView } from "@nyte-ai/sdk/client";
-import { returnedDraft } from "../answers/send-answer.ts";
-import { openQuestions } from "@nyte-ai/plugin/question/schema";
-import type { SendOutcome } from "../chat/use-send.ts";
-import { useChatDraft } from "../composer/drafts.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+import { runIsActive } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 
@@ -14,8 +12,8 @@ export const MERGE_PROMPT =
   "Squash these changes into one commit and merge the branch into its base. If this work isn't on a branch, ask me first. Report the result.";
 
 /**
- * Changed Files' Ask to Merge: hidden while there is nothing to merge or the agent waits on a
- * question, and busy while the agent runs or the request is being sent.
+ * Changed Files' Ask to Merge: hidden while there is nothing to merge or the agent waits on the
+ * person, and busy while the agent runs or a message to it is still on its way.
  */
 export type MergeAction =
   | { readonly kind: "hidden" }
@@ -23,52 +21,47 @@ export type MergeAction =
   | { readonly kind: "ready"; readonly ask: () => void };
 
 /**
- * Asks the chat's agent to squash and merge its changes, after a confirmation. Once the host has
- * the message the screen goes back to the chat; a message the host later refuses returns to the
- * chat's draft so nothing is lost.
+ * Asks the chat's agent to squash and merge its changes, after a confirmation, then goes back to
+ * the chat. The outbox keeps the message until the server takes it; one the server refuses stays
+ * in the chat with why.
  */
 export function useMergeAction({
-  sessionId,
-  view,
+  connection,
+  chat,
+  runs,
   host,
-  send,
 }: {
-  sessionId: SessionId;
-  view: HeadView | undefined;
+  connection: Connection;
+  chat: IdChat;
+  /** The chat's runs as `turns.watch` sends them, or undefined before it does. */
+  runs: readonly ChatsRunView[] | undefined;
   host: string;
-  send: (text: string) => Promise<SendOutcome>;
 }): MergeAction {
-  const setDraft = useChatDraft(sessionId)[1];
-  const [sending, setSending] = useState(false);
+  const unsent = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
+  const active = runs?.find((run) => runIsActive(run));
+  const changed = runs?.some((run) => (run.changes?.files.length ?? 0) > 0) === true;
 
-  if (view === undefined || view.changes.length === 0 || openQuestions(view).length > 0) {
-    return { kind: "hidden" };
+  if (!changed || active?.waiting !== undefined) return { kind: "hidden" };
+
+  if (
+    active !== undefined ||
+    unsent.some((message) => message.chat === chat && message.state === "sending")
+  ) {
+    return { kind: "busy" };
   }
 
-  if (sending || view.execution.kind !== "idle") return { kind: "busy" };
-
-  const merge = async () => {
-    setSending(true);
-    const outcome = await send(MERGE_PROMPT).catch((cause: unknown): SendOutcome => ({
-      kind: "failed",
-      error: cause instanceof Error ? cause.message : String(cause),
-    }));
-    setSending(false);
-
-    if (outcome.kind === "failed") {
+  const merge = () => {
+    try {
+      connection.outbox.send({ chat, text: MERGE_PROMPT });
+    } catch (cause: unknown) {
       haptic("error");
-      toast.error("Couldn\u2019t ask to merge", outcome.error);
+      toast.error("Couldn\u2019t ask to merge", describeError(cause));
 
       return;
     }
 
-    if (outcome.kind === "ignored") return;
-
     haptic("success");
-    void outcome.answer.then((answer) => {
-      if (answer.kind === "refused") setDraft((draft) => returnedDraft(draft, MERGE_PROMPT));
-    });
-    router.dismissTo({ pathname: "/chat/[id]", params: { id: sessionId } });
+    router.dismissTo({ pathname: "/chat/[id]", params: { id: chat } });
   };
 
   return {
@@ -79,7 +72,7 @@ export function useMergeAction({
         `The agent on ${host} squashes these changes and merges the branch into its base.`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Ask to Merge", isPreferred: true, onPress: () => void merge() },
+          { text: "Ask to Merge", isPreferred: true, onPress: merge },
         ],
       ),
   };

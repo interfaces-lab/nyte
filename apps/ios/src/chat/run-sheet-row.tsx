@@ -16,12 +16,14 @@ import {
 } from "@nyte-ai/sdk/view";
 import type {
   ChildTask,
+  GitComparison,
   Message,
   ToolLineWords,
   ToolMessage,
   ToolPartState,
   ToolTone,
 } from "@nyte-ai/sdk/view";
+import { changesHref } from "../changes/changes-scope.ts";
 import { DiffStat } from "../changes/diff-stat.tsx";
 import { useConnection, useHost } from "../computers/host-context.tsx";
 import { ActivityIcon } from "../ui/activity-icon.tsx";
@@ -36,10 +38,12 @@ import { ToolOutput } from "./tool-output.tsx";
 
 const LINE = 36;
 
-/** What every row of one run sheet shares: its chat, folder, subagents and whether it is live. */
+/** What every row of one run sheet shares: its chat, folder, run snapshots, subagents and whether it is live. */
 export interface RunSheetScope {
   readonly chat: IdChat;
   readonly folder: string | undefined;
+  /** The run's snapshots, once it ended with both. */
+  readonly comparison: GitComparison | undefined;
   readonly agents: readonly ChildTask[];
   /** The server isn't live, so running steps are only as last seen. */
   readonly frozen: boolean;
@@ -137,9 +141,16 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
   const line = <ToolWords words={words} detail={detail} />;
 
   if (tool.phase === "settled" && tool.changes !== null && toolClass.kind === "edit") {
+    const [edit] = tool.edits;
+
     return (
       <OpeningLine
-        href={{ pathname: "/changes/[id]", params: { id: scope.chat, path: toolClass.path } }}
+        href={changesHref({
+          chat: scope.chat,
+          path: edit?.path ?? toolClass.path,
+          comparison: scope.comparison,
+          edit,
+        })}
         label={`${toolLineText(words)}. View changes`}
       >
         {icon}

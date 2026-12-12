@@ -1,7 +1,11 @@
 import { View } from "react-native";
 import { useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
+import type { QuestionDock } from "@nyte-ai/sdk/react";
+import { useAsking } from "../answers/ask-cards.tsx";
+import { answerFelt, useChatAsks } from "../answers/chat-asks.tsx";
 import { Composer } from "../composer/composer.tsx";
+import type { Answering } from "../composer/composer-target.ts";
 import { BottomFade } from "../ui/bottom-fade.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
@@ -67,7 +71,7 @@ export function ChatDock() {
 function JumpToLatest() {
   const theme = useTheme();
   const scroller = useScrollerContext();
-  const asking = useActiveChat().activeRun?.waiting?.on === "owner";
+  const asking = useAsking();
 
   if (!scroller.away) return null;
 
@@ -87,12 +91,13 @@ function ChatComposer() {
   const active = useActiveChat();
   const scroller = useScrollerContext();
   const stop = useStopRun();
+  const asks = useChatAsks();
   const run = active.activeRun;
   const latest = active.runs.at(-1);
-  const asking = run?.waiting?.on === "owner";
   const failed = run === undefined && latest?.status === "failed";
   const detached = active.host.copy.shown && active.host.copy.glyph !== undefined;
   const connecting = detached && active.host.copy.glyph === "progress";
+  const answering = answeringFrom(asks.dock, asks.away);
 
   return (
     <Composer
@@ -101,35 +106,58 @@ function ChatComposer() {
         chat: active.id,
         folder: active.folder,
         running: run !== undefined,
-        stopping: run !== undefined && (stop.stopping === run.id || run.status === "stopping"),
+        stop: run === undefined ? "stop" : stop.control(run),
         inbox: active.snapshot?.inbox,
         onSent: () => {
           if (scroller.away) scroller.scrollToEnd();
         },
         onStop: () => {
-          if (run !== undefined) stop.stop(active.id, run.id);
+          if (run !== undefined) stop.stop(active.id, run);
         },
+        answering,
       }}
-      placeholder={composerPlaceholder({ asking, failed, detached, connecting })}
-      options={<ChatModelChip />}
+      placeholder={composerPlaceholder({
+        answering: answering !== undefined,
+        failed,
+        detached,
+        connecting,
+      })}
+      options={answering === undefined ? <ChatModelChip /> : undefined}
     />
   );
 }
 
+function answeringFrom(
+  dock: QuestionDock | undefined,
+  away: string | undefined,
+): Answering | undefined {
+  if (dock?.ownWords !== true) return undefined;
+
+  return {
+    text: dock.document.text,
+    last: dock.last,
+    blocked: dock.pending || dock.settled || away !== undefined,
+    change: (text) =>
+      dock.changeDocument({ text, selectionStart: text.length, selectionEnd: text.length }),
+    submit: () => answerFelt(dock.advance()),
+  };
+}
+
 function composerPlaceholder({
-  asking,
+  answering,
   failed,
   detached,
   connecting,
 }: {
-  asking: boolean;
+  answering: boolean;
   failed: boolean;
   detached: boolean;
   connecting: boolean;
 }): string {
   if (connecting) return "Connecting\u2026";
   if (detached) return "Offline";
-  if (failed && !asking) return "Reply to retry";
+  if (answering) return "Answer in your own words";
+  if (failed) return "Reply to retry";
 
   return "Reply to agent\u2026";
 }

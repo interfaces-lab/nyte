@@ -5,7 +5,7 @@ import { TerminalScreen } from "../../terminal/terminal-screen.tsx";
 import { useHost } from "../../computers/host-context.tsx";
 
 export default function TerminalRoute() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; take?: string }>();
   const id = firstParam(params.id);
   const { connection, host } = useHost();
 
@@ -13,5 +13,13 @@ export default function TerminalRoute() {
     return <NotFound title="Terminal not found" description="This terminal doesn’t exist." />;
   }
 
-  return <TerminalScreen key={id} id={id} connection={connection} address={host.address} />;
+  return (
+    <TerminalScreen
+      key={id}
+      id={id}
+      connection={connection}
+      address={host.address}
+      take={firstParam(params.take) === "1"}
+    />
+  );
 }

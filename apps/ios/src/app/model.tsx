@@ -5,14 +5,12 @@ import { NotFound } from "../ui/not-found.tsx";
 
 /** `/model` picks the default for new chats; `/model?chat=…` picks that chat's model. */
 export default function Model() {
-  const params = useLocalSearchParams<{ chat?: string; from?: string }>();
+  const params = useLocalSearchParams<{ chat?: string; effort?: string }>();
   const chat = firstParam(params.chat);
 
   if (chat === undefined) {
     return (
-      <ModelPickerScreen
-        target={{ kind: "defaults", fromSettings: firstParam(params.from) === "settings" }}
-      />
+      <ModelPickerScreen target={{ kind: "defaults", effort: firstParam(params.effort) === "1" }} />
     );
   }
 

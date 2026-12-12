@@ -92,8 +92,6 @@ export const NO_CAMERA: ConnectCopy = {
   body: "Paste the pairing link from your Mac instead.",
 };
 
-export const PROJECTS_FOOTER = "Tap an available folder to start a new agent there.";
-
 export function forgetConfirm(name: string): ConnectCopy {
   return {
     title: `Forget ${name}?`,

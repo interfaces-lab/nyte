@@ -136,7 +136,7 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
             <Stack.Screen
               name="model"
               options={{
-                ...formSheet(theme, [0.4, 1]),
+                ...formSheet(theme, [0.5, 1]),
                 headerShown: true,
                 contentStyle: { backgroundColor: theme.elevated },
               }}
@@ -154,6 +154,8 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
               options={{ presentation: "fullScreenModal", gestureEnabled: true }}
             />
             <Stack.Screen name="changes/[id]" options={{ title: "Changed Files" }} />
+            <Stack.Screen name="terminals" options={{ title: "Terminals" }} />
+            <Stack.Screen name="terminal/[id]" options={{ title: "Terminal" }} />
             <Stack.Screen
               name="annotate"
               options={{
@@ -193,6 +195,8 @@ function PairingStack() {
         <Stack.Screen name="hosts/[id]" />
         <Stack.Screen name="canvas/[id]" />
         <Stack.Screen name="changes/[id]" />
+        <Stack.Screen name="terminals" />
+        <Stack.Screen name="terminal/[id]" />
         <Stack.Screen name="annotate" />
         <Stack.Screen name="host/[host]/index" />
         <Stack.Screen name="host/[host]/[...rest]" />

@@ -9,71 +9,121 @@ import {
   ProgressView,
   Section,
   Spacer,
+  SwipeActions,
   Text,
   VStack,
 } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityHint,
+  accessibilityLabel,
   disabled,
   font,
   foregroundStyle,
   frame,
   lineLimit,
+  tint,
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
 import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
-import { PROJECTS_FOOTER } from "../computers/connect-copy.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { folderLabel } from "../composer/project-workspaces.ts";
-import { projectPath } from "../composer/projects.ts";
+import { projectName, projectPath } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
-import { sizes, space, useTheme } from "../ui/theme.ts";
+import { sizes, space, swipeTints, tileTints, useTheme } from "../ui/theme.ts";
 import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
+import {
+  changeFolderTrust,
+  confirmRemoveFolder,
+  promptAddFolder,
+  promptRenameFolder,
+  setFolderPinned,
+} from "./folder-actions.ts";
+
+const PROJECTS_FOOTER =
+  "Tap an available folder to start a new agent there. Swipe one to pin, trust, rename or remove it.";
 
 /**
- * Settings › Projects: the active host's projects, each starting a new agent in it. While the host
- * isn't answering it lists the saved projects and says how old they are.
+ * Settings › Folders: the server's folders, each starting a new agent in it. A swipe pins, trusts,
+ * renames or removes one, and Add Folder adds one by its path. While the host isn't answering it
+ * lists the saved folders and says how old they are.
  */
 export function ProjectsPage({ projects }: { projects: Projects }) {
   const theme = useTheme();
-  const { host } = useHost();
+  const { host, connection } = useHost();
   const status = useHostStatus().status;
   const now = useSecondClock(false);
-  const hasFolders = projects.kind === "ready" && projects.all.length > 0;
+  const folders = projects.kind === "ready" ? projects.all : [];
   const savedAt = useServerFeeds().awaySince;
   const answering = status.kind === "live" || status.kind === "syncing";
   const footer =
     answering || savedAt === undefined
       ? PROJECTS_FOOTER
       : `${PROJECTS_FOOTER} ${updatedLabel(savedAt, now)}.`;
+  const addFolder = () =>
+    promptAddFolder({
+      connection,
+      host: host.name,
+      known: folders.map((folder) => folder.path),
+    });
 
   return (
     <Overlay>
       <Form modifiers={formModifiers("Folders", theme)}>
-        {hasFolders ? (
+        {folders.length > 0 ? (
           <Section
             title={`Folders on ${host.name}`}
             modifiers={[firstSectionMargin]}
             footer={<Text>{footer}</Text>}
           >
-            {projects.all.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                onPress={() => {
-                  projects.choose(project.id);
-                  router.replace("/new");
-                }}
-              />
+            {folders.map((folder) => (
+              <SwipeActions key={folder.id}>
+                <ProjectRow
+                  project={folder}
+                  onPress={() => {
+                    if (projects.kind === "ready") projects.choose(folder.id);
+                    router.replace("/new");
+                  }}
+                />
+                <SwipeActions.Actions edge="leading">
+                  <Button
+                    label={folder.pinned === true ? "Unpin" : "Pin"}
+                    systemImage={folder.pinned === true ? "pin.slash" : "pin"}
+                    onPress={() => setFolderPinned(connection, folder, folder.pinned !== true)}
+                    modifiers={[tint(swipeTints.pin)]}
+                  />
+                  <Button
+                    label={folder.trusted ? "Untrust" : "Trust"}
+                    systemImage={folder.trusted ? "shield.slash" : "checkmark.shield"}
+                    onPress={() => changeFolderTrust(connection, folder, !folder.trusted)}
+                    modifiers={[tint(tileTints.blue)]}
+                  />
+                </SwipeActions.Actions>
+                <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
+                  <Button
+                    // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
+                    role="destructive"
+                    label="Remove"
+                    systemImage="trash"
+                    onPress={() => confirmRemoveFolder(connection, folder)}
+                  />
+                  <Button
+                    label="Rename"
+                    systemImage="pencil"
+                    onPress={() => promptRenameFolder(connection, folder)}
+                    modifiers={[tint(tileTints.gray)]}
+                  />
+                </SwipeActions.Actions>
+              </SwipeActions>
             ))}
+            <Button label="Add Folder…" systemImage="folder.badge.plus" onPress={addFolder} />
           </Section>
         ) : null}
       </Form>
-      {hasFolders ? null : (
+      {folders.length > 0 ? null : (
         <Overlay.Content>
           {projects.kind === "loading" ? (
             <ProgressView />
@@ -84,7 +134,11 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
               systemImage="desktopcomputer.trianglebadge.exclamationmark"
             />
           ) : (
-            <ContentUnavailableView title={`No folders on ${host.name}`} systemImage="folder" />
+            <ContentUnavailableView
+              title={`No folders on ${host.name}`}
+              systemImage="folder"
+              actions={<Button label="Add Folder…" onPress={addFolder} />}
+            />
           )}
         </Overlay.Content>
       )}
@@ -94,7 +148,10 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
 
 function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPress: () => void }) {
   const theme = useTheme();
-  const { name, location } = folderLabel(projectPath(project));
+  const { location } = folderLabel(projectPath(project));
+  const detail = [location, project.trusted ? "Trusted" : undefined].filter(
+    (part) => part !== undefined,
+  );
   const available = project.exists;
 
   return (
@@ -115,8 +172,17 @@ function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPres
           ]}
         />
         <VStack alignment="leading">
-          <Text modifiers={[foregroundStyle(theme.label)]}>{name}</Text>
-          {location === undefined ? null : (
+          <HStack spacing={space.glyphLabel}>
+            <Text modifiers={[foregroundStyle(theme.label)]}>{projectName(project)}</Text>
+            {project.pinned === true ? (
+              <Image
+                systemName="pin.fill"
+                color={theme.secondaryLabel}
+                modifiers={[font({ textStyle: "caption" }), accessibilityLabel("Pinned")]}
+              />
+            ) : null}
+          </HStack>
+          {detail.length === 0 ? null : (
             <Text
               modifiers={[
                 font({ textStyle: "footnote" }),
@@ -125,7 +191,7 @@ function ProjectRow({ project, onPress }: { project: WorkspacesWorkspace; onPres
                 truncationMode("middle"),
               ]}
             >
-              {location}
+              {detail.join(" · ")}
             </Text>
           )}
         </VStack>

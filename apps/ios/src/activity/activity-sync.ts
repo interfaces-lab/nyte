@@ -6,17 +6,15 @@ import {
   stopLiveActivity,
   updateLiveActivity,
 } from "@use-voltra/ios-client";
-import type { HostAddress } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { activeHost } from "../computers/host-runtime.ts";
-import { useSessions } from "../computers/live.ts";
+import type { SavedHost } from "../computers/connection.ts";
+import { activeHostId, useHost, useHostStatus } from "../computers/host-context.tsx";
 import type { KeyValue } from "../store/saved.ts";
 import type { ColorScheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { activityVariants } from "./activity-content.tsx";
 import { attentionKey, tellStory } from "./activity-story.ts";
 import { hostLink } from "./app-links.ts";
-import { INBOX_WINDOW, splitAttention, leadingChat } from "./attention.ts";
+import { leadingChat } from "./attention.ts";
 import type { Attention } from "./attention.ts";
 
 const ACTIVITY = "nyte-work";
@@ -33,9 +31,11 @@ export const LEADING_CHAT_PATH = "leading-chat";
 
 const LEADING_CHAT_KEY = "activity.leading-chat";
 
-let shown: { readonly url: string; readonly content: string; readonly renewal: number } | undefined;
+let shown:
+  | { readonly address: string; readonly content: string; readonly renewal: number }
+  | undefined;
 
-let lastLive: { readonly host: HostAddress; readonly attention: Attention } | undefined;
+let lastLive: { readonly host: SavedHost; readonly attention: Attention } | undefined;
 
 let queue: Promise<void> = Promise.resolve();
 
@@ -44,10 +44,9 @@ let queue: Promise<void> = Promise.resolve();
  * runs. When the host stops answering, the activity keeps its last chats and goes stale, which
  * dims it and stops its clocks. It ends when nothing runs or waits, or when no host is saved.
  */
-export function useLiveActivitySync(): void {
-  const { client, host, store } = useHost();
+export function useLiveActivitySync(attention: Attention | undefined): void {
+  const { host, store } = useHost();
   const status = useHostStatus().status;
-  const sessions = useSessions(client, INBOX_WINDOW)?.sessions;
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const [renewal, setRenewal] = useState(0);
   const unreachable =
@@ -68,7 +67,7 @@ export function useLiveActivitySync(): void {
       clearInterval(timer);
       subscription.remove();
 
-      if (activeHost.getSnapshot().kind === "pairing") {
+      if (activeHostId() === undefined) {
         endActivity();
 
         return;
@@ -86,16 +85,16 @@ export function useLiveActivitySync(): void {
       return;
     }
 
-    if (sessions === undefined) return;
+    if (attention === undefined) return;
 
     showAttention({
-      attention: splitAttention(sessions),
+      attention,
       host,
       scheme,
       renewal,
       storage: store.records,
     });
-  }, [unreachable, sessions, host, scheme, renewal, store]);
+  }, [unreachable, attention, host, scheme, renewal, store]);
 }
 
 /** The chat the activity last led with on this host, which its island and its Lock Screen headline open. */
@@ -111,7 +110,7 @@ function showAttention({
   storage,
 }: {
   attention: Attention;
-  host: HostAddress;
+  host: SavedHost;
   scheme: ColorScheme;
   renewal: number;
   storage: KeyValue;
@@ -127,11 +126,11 @@ function showAttention({
   if (readLeadingChat(storage) !== lead.id) storage.set(LEADING_CHAT_KEY, lead.id);
   lastLive = { host, attention };
 
-  const content = JSON.stringify([host.url, scheme, attentionKey(attention)]);
+  const content = JSON.stringify([host.address, scheme, attentionKey(attention)]);
   const previous = shown;
 
   if (previous?.content === content && previous.renewal === renewal) return;
-  shown = { url: host.url, content, renewal };
+  shown = { address: host.address, content, renewal };
 
   enqueue(async () => {
     const active = isLiveActivityActive(ACTIVITY);
@@ -143,7 +142,7 @@ function showAttention({
     if (story === undefined) return;
     const variants = activityVariants({ story, scheme });
 
-    if (active && previous?.url === host.url) {
+    if (active && previous?.address === host.address) {
       await updateLiveActivity(ACTIVITY, variants, { staleDate: staleAt });
 
       return;
@@ -161,10 +160,15 @@ function dimActivity(scheme: ColorScheme): void {
   const last = lastLive;
 
   if (last === undefined) return;
-  const content = JSON.stringify([last.host.url, scheme, "stale", attentionKey(last.attention)]);
+  const content = JSON.stringify([
+    last.host.address,
+    scheme,
+    "stale",
+    attentionKey(last.attention),
+  ]);
 
   if (shown?.content === content) return;
-  shown = { url: last.host.url, content, renewal: -1 };
+  shown = { address: last.host.address, content, renewal: -1 };
 
   enqueue(async () => {
     if (!isLiveActivityActive(ACTIVITY)) return;

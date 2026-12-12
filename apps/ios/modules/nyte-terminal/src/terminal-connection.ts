@@ -48,6 +48,11 @@ export interface ConnectionOptions {
   readonly client: string;
   /** This device's name for people. */
   readonly name: string;
+  /**
+   * Ask for the size once the view has measured, as for a shell this phone started: it becomes
+   * the owner unless another device has claimed the size.
+   */
+  readonly claim?: boolean;
 }
 
 const RETRY_FIRST_MS = 250;
@@ -79,6 +84,7 @@ export class TerminalConnection {
 
   constructor(options: ConnectionOptions) {
     this.options = options;
+    this.claimed = options.claim === true;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {

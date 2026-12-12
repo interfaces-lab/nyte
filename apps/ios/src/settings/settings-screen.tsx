@@ -12,15 +12,25 @@ import {
   Toolbar,
   ToolbarItem,
 } from "@expo/ui/swift-ui";
+import type { SFSymbol } from "expo-symbols";
+import { useSettingsFeed } from "@nyte-ai/sdk/react";
 import { tailnetRowLabel } from "../computers/connect-copy.ts";
+import { useHost } from "../computers/host-context.tsx";
 import { useTailnet } from "../computers/tailnet.ts";
 import { useProjects } from "../composer/projects.ts";
+import { useModels } from "../composer/remote-models.ts";
 import { closeSheet, formModifiers } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
+import type { TileTint } from "../ui/theme.ts";
 import { AgentDefaultsSection } from "./agent-defaults-screen.tsx";
 import { HostsSection } from "./hosts-screen.tsx";
+import { listingLabel, providerModels } from "./model-listing.ts";
+import { ModelsPage } from "./models-page.tsx";
 import { useAppearance, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
+import { ServerSettingsPage } from "./server-settings-page.tsx";
+import { NOTIFICATIONS_PAGE, pageSummary, settingPages } from "./server-settings.ts";
+import type { SettingsPage } from "./server-settings.ts";
 import { ChoicePicker, TileLabel } from "./setting-rows.tsx";
 import { TailscalePage } from "./tailscale-screen.tsx";
 
@@ -34,6 +44,7 @@ export function SettingsScreen() {
   const transcriptFont = useTranscriptFont();
   const route = useTailnet();
   const version = Constants.expoConfig?.version ?? "0.0.0";
+  const server = useServerPages();
 
   return (
     <Host style={fill}>
@@ -56,6 +67,7 @@ export function SettingsScreen() {
               </NavigationLink>
             </Section>
             <AgentDefaultsSection />
+            <ServerSection server={server} />
             <Section title="Display" footer={<Text>{`Nyte ${version}`}</Text>}>
               <ChoicePicker
                 label={
@@ -82,7 +94,91 @@ export function SettingsScreen() {
         <NavigationDestination value="projects">
           <ProjectsPage projects={projects} />
         </NavigationDestination>
+        <NavigationDestination value="models">
+          <ModelsPage />
+        </NavigationDestination>
+        {server.pages.map((page) => (
+          <NavigationDestination key={page.title} value={pageValue(page)}>
+            <ServerSettingsPage page={page} />
+          </NavigationDestination>
+        ))}
       </NavigationStack>
     </Host>
   );
+}
+
+interface ServerPages {
+  readonly host: string;
+  readonly pages: readonly SettingsPage[];
+  readonly problem: string | undefined;
+}
+
+function useServerPages(): ServerPages {
+  const { host, connection } = useHost();
+  const feed = useSettingsFeed(connection);
+  const pages = feed.status === "ready" ? settingPages(feed.data.settings) : [];
+
+  return {
+    host: host.name,
+    pages: [
+      ...pages.filter((page) => page.title === NOTIFICATIONS_PAGE),
+      ...pages.filter((page) => page.title !== NOTIFICATIONS_PAGE),
+    ],
+    problem: feed.status === "error" ? feed.message : undefined,
+  };
+}
+
+function ServerSection({ server }: { server: ServerPages }) {
+  const models = useModels();
+  const providers = models.kind === "ready" ? providerModels(models.catalog) : [];
+
+  return (
+    <Section
+      title={`On ${server.host}`}
+      footer={
+        server.problem === undefined ? undefined : (
+          <Text>{`Can’t load the settings: ${server.problem}`}</Text>
+        )
+      }
+    >
+      <NavigationLink value="models">
+        <LabeledContent label={<TileLabel title="Models" symbol="cube.fill" tile="orange" />}>
+          <Text>{models.kind === "ready" ? listingLabel(providers) : ""}</Text>
+        </LabeledContent>
+      </NavigationLink>
+      {server.pages.map((page) => {
+        const look = pageLook(page.title);
+
+        return (
+          <NavigationLink key={page.title} value={pageValue(page)}>
+            <LabeledContent
+              label={<TileLabel title={page.title} symbol={look.symbol} tile={look.tile} />}
+            >
+              <Text>{pageSummary(page)}</Text>
+            </LabeledContent>
+          </NavigationLink>
+        );
+      })}
+    </Section>
+  );
+}
+
+function pageValue(page: SettingsPage): string {
+  return `page:${page.title}`;
+}
+
+interface PageLook {
+  readonly symbol: SFSymbol;
+  readonly tile: TileTint;
+}
+
+const PAGE_LOOKS: ReadonlyMap<string, PageLook> = new Map([
+  [NOTIFICATIONS_PAGE, { symbol: "bell.badge.fill", tile: "red" }],
+  ["Agents", { symbol: "cpu", tile: "indigo" }],
+  ["Storage", { symbol: "internaldrive.fill", tile: "gray" }],
+  ["General", { symbol: "gearshape.fill", tile: "gray" }],
+]);
+
+function pageLook(title: string): PageLook {
+  return PAGE_LOOKS.get(title) ?? { symbol: "puzzlepiece.extension.fill", tile: "gray" };
 }

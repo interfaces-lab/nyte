@@ -39,11 +39,13 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const status = useHostStatus().status;
   const drawer = useDrawer();
   const chat = targetChat(target);
+  const answering = target.kind === "chat" ? target.answering : undefined;
   const [savedDraft, setDraft] = useChatDraft(chat);
   const [edit, setEdit] = useTextEdit(chat);
-  const draft = edit?.text ?? savedDraft;
+  const draft = answering?.text ?? edit?.text ?? savedDraft;
   const setText = (text: string) => {
-    if (edit === undefined) setDraft(text);
+    if (answering !== undefined) answering.change(text);
+    else if (edit === undefined) setDraft(text);
     else setEdit({ ...edit, text });
   };
   const staged = useStagedPhotos(chat);
@@ -60,7 +62,8 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const photos = staged.photos;
   const files = stagedFiles.files;
   const running = target.kind === "chat" && target.running;
-  const stopping = target.kind === "chat" && target.stopping;
+  const stopControl = target.kind === "chat" ? target.stop : "stop";
+  const stopping = stopControl === "stopping";
   const phase = state.phase;
 
   const activeFocus = focused && routeFocused;
@@ -70,7 +73,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     { folder: completionFolder(target) },
     draft,
     caret,
-    activeFocus && screenFocused,
+    activeFocus && screenFocused && answering === undefined,
   );
 
   const dictation = useDictation({
@@ -92,7 +95,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     files,
     updatePhotos: staged.update,
     updateFiles: stagedFiles.update,
-    idle: phase.kind === "idle",
+    idle: phase.kind === "idle" && answering === undefined,
     dispatch,
     card,
   });
@@ -160,24 +163,35 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
   const submit = () => {
     attachments.dismiss();
-    send();
+
+    if (answering === undefined) send();
+    else if (!answering.blocked) answering.submit();
   };
 
   const attached = photos.length + files.length;
   const preparing = attachments.preparing;
-  const hasContent = draft.trim() !== "" || attached > 0 || preparing || edit !== undefined;
+  const hasContent =
+    answering === undefined
+      ? draft.trim() !== "" || attached > 0 || preparing || edit !== undefined
+      : draft.trim() !== "";
   const blocked =
     hasContent && target.kind === "new" ? projectBlock(target.projects, host.name) : undefined;
-  const queued = hasContent && blocked === undefined && away !== undefined && edit === undefined;
+  const queued =
+    hasContent &&
+    blocked === undefined &&
+    away !== undefined &&
+    edit === undefined &&
+    answering === undefined;
   const trailing = trailingAction({
     phase,
     hasContent,
     preparing,
-    blocked: blocked !== undefined || edit?.saving === true,
+    blocked: blocked !== undefined || edit?.saving === true || answering?.blocked === true,
     running,
-    stopping,
+    stop: stopControl,
     delivery,
-    editing: edit !== undefined,
+    editing: edit !== undefined && answering === undefined,
+    ...(answering === undefined ? {} : { answer: { last: answering.last } }),
   });
 
   const stop = () => {
@@ -202,17 +216,19 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     dictation,
     running,
     stopping,
+    stopControl,
+    answering: answering !== undefined,
     status: composerStatus({
       state,
       blocked,
       queued: queued ? queuedSendCopy(host.name) : undefined,
       atLimit: attachments.remaining <= 0,
     }),
-    edit,
+    edit: answering === undefined ? edit : undefined,
     cancelEdit: () => {
       if (chat !== undefined) closeTextEdit(store.records, chat);
     },
-    steering: running && hasContent && edit === undefined,
+    steering: running && hasContent && edit === undefined && answering === undefined,
     expanded: activeFocus || hasContent || phase.kind !== "idle",
     showsContext: (activeFocus || phase.kind === "dictating") && target.kind === "chat",
     field: {

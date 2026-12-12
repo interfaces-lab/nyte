@@ -1,8 +1,6 @@
-import { asId } from "@nyte-ai/schema";
-import type { SessionInfo } from "@nyte-ai/sdk";
-import type { HostAddress } from "../computers/connection.ts";
-import { liveRun } from "../chat/view-helpers.ts";
-import { rowStatus } from "../inbox/sessions.ts";
+import { chatDisplayTitle, parseTimestampMs } from "@nyte-ai/sdk/view";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import type { SavedHost } from "../computers/connection.ts";
 import type { Attention } from "./attention.ts";
 
 /** How many chats the activity lists under its headline. */
@@ -20,10 +18,10 @@ export interface Story {
   readonly compact: string;
   /** What follows the headline, such as "+1 more · +2 working". */
   readonly rest: string;
-  readonly chats: readonly SessionInfo[];
+  readonly chats: readonly ChatsRow[];
   /** When the one working chat's run started, for a running clock. */
   readonly clock: number | undefined;
-  readonly host: HostAddress | undefined;
+  readonly host: SavedHost | undefined;
   /** When the content stops being live; clocks end there. */
   readonly staleAt: number | undefined;
 }
@@ -31,7 +29,7 @@ export interface Story {
 /** The story of `attention` on `host`, or undefined when nothing runs or waits. */
 export function tellStory(
   attention: Attention,
-  host: HostAddress | undefined,
+  host: SavedHost | undefined,
   staleAt: number | undefined,
 ): Story | undefined {
   const { waiting, running } = attention;
@@ -64,7 +62,7 @@ export function tellStory(
     compact: String(running.length),
     rest: overflowLabel(running.length),
     chats: running.slice(0, STORY_ROWS),
-    clock: solo === undefined ? undefined : liveRun(solo)?.startedAt,
+    clock: solo?.started_at ? parseTimestampMs(solo.started_at) : undefined,
     host,
     staleAt,
   };
@@ -78,56 +76,19 @@ export function attentionKey(attention: Attention): string {
   ].join(",");
 }
 
-export function chatTitle(session: SessionInfo): string {
-  return session.name || "New chat";
-}
-
 /** One made-up chat, working or waiting, for the development menu's activity previews. */
 export function previewAttention(kind: StoryKind): Attention {
-  const startedAt = Date.now() - 60_000;
-  const main = asId<"head">("main");
-
-  const run = {
-    id: asId<"run">("preview"),
-    head: main,
-    startedAt,
-    attempt: 1,
-    configuration: {
-      kind: "exact",
-      model: { provider: "preview", id: "preview" },
-      thinking: "off",
-      agent: null,
-      settings: {},
-      settingsVersion: "preview",
-    },
-    origin: { kind: "continuation", from: "wake" },
-  } as const;
-
-  const session = {
-    id: asId<"session">("preview"),
-    name: "Live Activity preview",
-    parent: null,
-    call: null,
-    workspace: asId<"workspace">("preview"),
-    activation: { kind: "active" },
-    createdAt: startedAt,
-    lastActivityAt: startedAt,
-    pinned: false,
-    archived: false,
-    heads: [
-      {
-        name: main,
-        tip: { kind: "start" },
-        stack: null,
-        unread: false,
-        background: { working: 0, waiting: 0 },
-        execution:
-          kind === "working"
-            ? { kind: "live", run, phase: "responding", stopping: false }
-            : { kind: "waiting", run, on: { kind: "part", part: asId<"part">("preview") } },
-      },
-    ],
-  } satisfies SessionInfo;
+  const start = new Date(Date.now() - 60_000).toISOString();
+  const session: ChatsRow = {
+    id: "preview",
+    title: "Live Activity preview",
+    created_at: start,
+    updated_at: start,
+    started_at: start,
+    sequence: "0",
+    status: "running",
+    waiting: kind === "working" ? 0 : 1,
+  };
 
   return kind === "working"
     ? { waiting: [], running: [session] }
@@ -138,6 +99,11 @@ function overflowLabel(count: number): string {
   return count > STORY_ROWS ? `+${String(count - STORY_ROWS)} more` : "";
 }
 
-function sessionKey(session: SessionInfo): string {
-  return `${session.id}:${chatTitle(session)}:${rowStatus(session)}:${String(liveRun(session)?.startedAt)}`;
+function sessionKey(session: ChatsRow): string {
+  return JSON.stringify([
+    session.id,
+    chatDisplayTitle(session),
+    session.retrying,
+    session.started_at,
+  ]);
 }

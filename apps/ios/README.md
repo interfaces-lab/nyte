@@ -48,6 +48,13 @@ Connect a host from the welcome screen. For a connected iPhone, see
   same new-agent composer as Chats. Folders puts work awaiting a reply first,
   then shows failures, running work and recent folders. Open a folder to see
   its full path and chats. Unavailable folders cannot start a chat.
+- A folder's Terminals row and a chat's ··· menu open their terminals, live from
+  `terminals.watch`. New Terminal starts a shell in the folder, or the chat's folder,
+  and opens it sized for the phone. Hold or swipe a terminal to stop it, rerun an
+  exited shell or close it. A shell another device sized shows at that size until
+  Type on this phone takes the size; Give back returns it. A job an agent started
+  is read-only, with Stop; its report line in the chat opens it, and the
+  terminals pill's Show Terminals opens the chat's list.
 - Pull down from the top of a list or Home to search chats and commands. New
   Agent and Settings are the first two actions. A rightward swipe anywhere in
   the body of a primary screen opens the sidebar. The gear at its foot opens
@@ -56,6 +63,13 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - Tap the live status to see the run's steps. When the answer is complete, select
   text in the final reply and choose **View Activity**. Approvals, questions, stopped
   runs, failures, and runs without a reply keep a visible outcome in the chat.
+- A question, a secret request or an approval waits as a card at the end of the chat,
+  a subagent's included. Pick a question's options on the card, or type your own answer
+  in the composer, which answers in place of a message until the question is gone. A
+  secret goes into a secure field with how long the Mac keeps it.
+- Stop asks the run to stop. One that hasn't stopped after 10 seconds reads Not
+  responding, and the next Stop forces it. A run waiting out a provider error counts
+  down to its next attempt, and a failed one offers what gets it going again.
 - Long-press a message to copy it. While a message waits to run, the same sheet offers
   Edit and Remove. Queued messages also show Send Now.
 - While a response runs, the composer offers Steer current response or Queue after
@@ -96,9 +110,14 @@ Connect a host from the welcome screen. For a connected iPhone, see
 - Drop images, videos or files from another app, such as Files, Photos or Safari, on
   the composer. A ring lights it while the drop hovers. It takes as many as the strip
   has room for and says how many it left out.
-- The review page shows status, change totals, and the agent summary. The purple
-  Merge button in a finished chat's header sends a merge instruction to the host agent. There is no merge, pull request, or
-  deploy API. Changed Files switches between Agent edits, On Mac, and Uncommitted.
+- Changed Files opens from a chat's menu for the whole chat, from the latest turn's change row for
+  that turn, and from an edit in the run sheet for that one edit. Agent Edits compares each run's
+  snapshots before and after it; an edit compares the two blobs it kept. On Mac shows those files
+  in the folder now, and All Changes every uncommitted change as Staged, Unstaged and Untracked,
+  current as `git.watch` reports them. Hold a file for Quick Look, Copy Path, or Discard Changes on
+  a working-tree change. The purple Ask to Merge button sends a merge instruction to the chat's
+  agent. The ⋯ menu creates a pull request with `gh`, pushing the branch first, or opens the one
+  already open; when `gh` can't, it says why, as the desktop does.
   Long patches show their first 400 lines until you ask for the rest.
 - A canvas from a session opens on its own screen in a web view.
 - Tap a photo in a message to open the message's photos full screen. It expands out of its

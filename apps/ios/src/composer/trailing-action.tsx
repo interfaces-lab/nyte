@@ -54,17 +54,20 @@ export function TrailingAction() {
           </html.div>
         </html.button>
       );
-    case "stop":
+    case "stop": {
+      const stopping = trailing.control === "stopping";
+      const force = trailing.control === "force";
+
       return (
         <html.button
-          aria-label="Stop response"
-          aria-busy={trailing.stopping}
-          disabled={trailing.stopping}
+          aria-label={force ? "Force stop" : "Stop response"}
+          aria-busy={stopping}
+          disabled={stopping}
           onClick={composer.stop}
           style={styles.slot}
         >
-          <html.div style={[styles.disc, styles.strong, trailing.stopping && styles.busy]}>
-            {trailing.stopping ? (
+          <html.div style={[styles.disc, styles.strong, stopping && styles.busy]}>
+            {stopping ? (
               <Loader size={iconSizes.activity} color={theme.inkOnStrong} />
             ) : (
               <SymbolView name="stop.fill" size={FIELD.stopMark} tintColor={theme.inkOnStrong} />
@@ -72,6 +75,7 @@ export function TrailingAction() {
           </html.div>
         </html.button>
       );
+    }
     case "dictate":
       return (
         <html.button

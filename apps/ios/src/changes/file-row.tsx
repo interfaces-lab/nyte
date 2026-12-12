@@ -5,14 +5,15 @@ import { css, html } from "react-strict-dom";
 import { Host } from "@expo/ui";
 import { Button, ContextMenu, RNHostView, Section } from "@expo/ui/swift-ui";
 import { disabled } from "@expo/ui/swift-ui/modifiers";
-import type { FileStatus } from "@nyte-ai/sdk";
+import { pathLeaf } from "@nyte-ai/sdk/view";
+import type { FileStatus } from "@nyte-ai/sdk/view";
 import { Glyph } from "../ui/glyph.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { Row } from "../ui/row.tsx";
 import { iconSizes, textStyles, textTones, tokens, useTheme } from "../ui/theme.ts";
 import type { Tone } from "../ui/theme.ts";
 import type { FileChange } from "./diff-lines.ts";
-import { fileName, useFileActionsContext } from "./file-actions.ts";
+import { useFileActionsContext } from "./file-actions.ts";
 import type { FileMenu } from "./file-actions.ts";
 import { DiffStat } from "./diff-stat.tsx";
 
@@ -29,7 +30,7 @@ const ACTIVATE = "activate";
 
 /**
  * A changed file: name, folder and status, and its diff stat. A file with a diff expands and
- * collapses on tap; a long press opens Quick Look and Open on Mac.
+ * collapses on tap; a long press opens Quick Look, Copy Path and, for a working-tree change, Discard.
  */
 export function FileRow({
   file,
@@ -54,7 +55,7 @@ export function FileRow({
   const deleted = file.status === "deleted";
 
   const label = [
-    fileName(file.path),
+    pathLeaf(file.path),
     context,
     status.word ?? "",
     `${String(file.added)} added, ${String(file.removed)} removed`,
@@ -73,7 +74,7 @@ export function FileRow({
       leading={<Glyph name="doc.fill" tone={status.tone} />}
       title={
         <html.span style={[textStyles.rowLabel, styles.clamp, deleted && styles.deleted]}>
-          {fileName(file.path)}
+          {pathLeaf(file.path)}
         </html.span>
       }
       subtitle={<FileSubtitle context={context} word={status.word} tone={status.tone} />}
@@ -147,7 +148,7 @@ function FileContextMenu({
   children: ReactElement;
 }) {
   const refused = menu.refusal !== undefined;
-  const offered = refused ? [] : menu.actions;
+  const offered = menu.actions.filter((action) => !(refused && action.needsHost));
 
   const onAccessibilityAction = (event: AccessibilityActionEvent) => {
     const name = event.nativeEvent.actionName;
@@ -188,8 +189,9 @@ function FileContextMenu({
                 key={action.title}
                 label={action.title}
                 systemImage={action.systemImage}
+                role={action.destructive ? "destructive" : undefined}
                 onPress={action.run}
-                modifiers={refused ? [disabled()] : undefined}
+                modifiers={refused && action.needsHost ? [disabled()] : undefined}
               />
             ))}
           </Section>

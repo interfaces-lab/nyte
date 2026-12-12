@@ -1,95 +1,118 @@
-import type { FileStatus, PatchEntry, WorkspaceId } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { fileChange, lastPatches } from "./diff-lines.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { WorkspaceChange, WorkspaceChanged } from "@nyte-ai/sdk/server";
+import { fileStatus, hasStagedChanges, scopeFiles, worktreeComparison } from "@nyte-ai/sdk/view";
+import type { RevertTarget, WorktreeFile, WorktreeScope } from "@nyte-ai/sdk/view";
+import { fileChange } from "./diff-lines.ts";
 import type { FileChange, FileGroup } from "./diff-lines.ts";
-
-type GitApi = Extract<
-  Awaited<ReturnType<ReturnType<HostClient["workspace"]>["git"]>>,
-  { kind: "available" }
->["api"];
-
-type GitScope = Parameters<GitApi["patches"]>[0];
-
-interface StatusRow {
-  readonly path: string;
-  readonly status: FileStatus;
-  readonly added: number;
-  readonly removed: number;
-}
+import { comparisonPatches } from "./run-patches.ts";
 
 /** What the files the chat changed look like on the Mac now, whoever changed them since. */
-export async function loadChatFiles(
-  client: HostClient,
-  workspace: WorkspaceId,
-  paths: readonly string[],
-): Promise<FileGroup[]> {
-  const git = await openGit(client, workspace);
-  const entries = await lastPatches(git.patches({ kind: "worktree" }, [...paths]));
+export async function loadChatFiles({
+  connection,
+  folder,
+  snapshot,
+  paths,
+}: {
+  connection: Connection;
+  folder: string;
+  snapshot: WorkspaceChange;
+  paths: readonly string[];
+}): Promise<FileGroup[]> {
+  if (paths.length === 0) return [];
+  const comparison = worktreeComparison(snapshot, "uncommitted");
+  const entries = await comparisonPatches(connection, folder, comparison, paths);
 
   if (entries.length === 0) return [];
 
-  return [{ title: undefined, files: entries.map((entry) => fileChange(entry)) }];
+  return [
+    {
+      title: undefined,
+      files: entries.map((entry) =>
+        fileChange({ entry, key: entry.path, revert: revertTarget(snapshot, entry.path) }),
+      ),
+    },
+  ];
 }
 
+const GROUPS = [
+  { title: "Staged", scope: "staged" },
+  { title: "Unstaged", scope: "unstaged" },
+  { title: "Untracked", scope: "unstaged" },
+] as const satisfies readonly { title: string; scope: WorktreeScope }[];
+
 /** Every change on the Mac since the last commit, as Staged, Unstaged and Untracked. */
-export async function loadAllChanges(
-  client: HostClient,
-  workspace: WorkspaceId,
-): Promise<FileGroup[]> {
-  const git = await openGit(client, workspace);
-  const status = await git.status();
-
-  if (status.kind !== "repository") return [];
-
-  const untracked = status.untracked.map((path): StatusRow => ({
-    path,
-    status: "untracked",
-    added: 0,
-    removed: 0,
-  }));
-
-  const groups = [
-    { title: "Staged", scope: { kind: "staged" }, rows: status.staged },
-    { title: "Unstaged", scope: { kind: "unstaged" }, rows: status.unstaged },
-    { title: "Untracked", scope: { kind: "worktree" }, rows: untracked },
-  ] satisfies { title: string; scope: GitScope; rows: readonly StatusRow[] }[];
+export async function loadAllChanges({
+  connection,
+  folder,
+  snapshot,
+}: {
+  connection: Connection;
+  folder: string;
+  snapshot: WorkspaceChange;
+}): Promise<FileGroup[]> {
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    rows: (scopeFiles(snapshot, group.scope) ?? []).filter(
+      (row) => (row.kind === "untracked") === (group.title === "Untracked"),
+    ),
+  })).filter((group) => group.rows.length > 0);
 
   return Promise.all(
-    groups
-      .filter((group) => group.rows.length > 0)
-      .map(async (group) => {
-        const paths = group.rows.map((row) => row.path);
-        const entries = await lastPatches(git.patches(group.scope, paths));
+    groups.map(async (group) => {
+      const paths = group.rows.flatMap((row) =>
+        row.from === undefined ? [row.path] : [row.path, row.from],
+      );
+      const entries = await comparisonPatches(
+        connection,
+        folder,
+        worktreeComparison(snapshot, group.scope),
+        paths,
+      );
 
-        return {
-          title: group.title,
-          files: group.rows.map((row) => groupFile(group.title, row, entries)),
-        };
-      }),
+      return {
+        title: group.title,
+        files: group.rows.map((row) => groupFile(group.title, row, entries, snapshot)),
+      };
+    }),
   );
 }
 
-async function openGit(client: HostClient, workspace: WorkspaceId): Promise<GitApi> {
-  const capability = await client.workspace(workspace).git();
-
-  if (capability.kind !== "available") throw new Error(capability.reason);
-
-  return capability.api;
-}
-
-function groupFile(title: string, row: StatusRow, entries: readonly PatchEntry[]): FileChange {
+function groupFile(
+  title: string,
+  row: WorktreeFile,
+  entries: readonly WorkspaceChanged[],
+  snapshot: WorkspaceChange,
+): FileChange {
+  const key = `${title}\u0000${row.path}`;
+  const revert = revertTarget(snapshot, row.path);
   const entry = entries.find((candidate) => candidate.path === row.path);
-  const counted = entry?.kind === "text" ? entry : row;
-  const diff = entry === undefined ? undefined : fileChange(entry);
+
+  if (entry !== undefined) return { ...fileChange({ entry, key, revert }), status: row.kind };
 
   return {
-    key: `${title}\u0000${row.path}`,
+    key,
     path: row.path,
-    status: row.status,
-    added: counted.added,
-    removed: counted.removed,
-    detail: diff?.detail,
-    hunks: diff?.hunks ?? [],
-    lineCount: diff?.lineCount ?? 0,
+    status: row.kind,
+    added: 0,
+    removed: 0,
+    detail: undefined,
+    hunks: [],
+    lineCount: 0,
+    revert,
+  };
+}
+
+function revertTarget(snapshot: WorkspaceChange, path: string): RevertTarget | undefined {
+  const file = snapshot.files.find((candidate) => candidate.path === path);
+
+  if (file === undefined) return undefined;
+  const status = fileStatus(file.status);
+
+  return {
+    path,
+    untracked: status === "untracked",
+    added: status === "added",
+    staged: hasStagedChanges(file),
+    ...(file.from === undefined ? {} : { from: file.from }),
   };
 }

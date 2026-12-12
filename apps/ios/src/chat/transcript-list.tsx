@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useIsFocused } from "expo-router";
+import { css, html } from "react-strict-dom";
 import type { IdRun } from "@nyte-ai/sdk/server";
 import { firstUnread, taskEnded, visitBoundary } from "@nyte-ai/sdk/view";
+import { AskCards, useAsking } from "../answers/ask-cards.tsx";
 import { ChangesStrip } from "../changes/changes-strip.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space } from "../ui/theme.ts";
@@ -73,8 +75,17 @@ function endedJobRuns(jobs: ReturnType<typeof useChatTasks>["jobs"]): ReadonlySe
 
 function TranscriptFooter() {
   const active = useActiveChat();
+  const asking = useAsking();
   const latest = active.turns.at(-1);
   const card = latest?.run?.changes;
+
+  if (asking) {
+    return (
+      <html.div style={styles.asks}>
+        <AskCards />
+      </html.div>
+    );
+  }
 
   if (latest === undefined || latest.working || card === undefined || card.files.length === 0) {
     return null;
@@ -122,3 +133,7 @@ function useMarkRead(active: ActiveChat, looking: boolean) {
     return () => subscription.remove();
   }, [connection, id, mark]);
 }
+
+const styles = css.create({
+  asks: { display: "flex", flexDirection: "column", gap: space.slot },
+});

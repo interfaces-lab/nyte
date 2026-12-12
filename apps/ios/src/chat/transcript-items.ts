@@ -1,5 +1,13 @@
 import type { Unsent } from "@nyte-ai/sdk/connect";
-import type { CanvasView, IdChat, IdEntry, IdRun, StoreFile, StoreItem } from "@nyte-ai/sdk/server";
+import type {
+  CanvasView,
+  ChatsRetry,
+  IdChat,
+  IdEntry,
+  IdRun,
+  StoreFile,
+  StoreItem,
+} from "@nyte-ai/sdk/server";
 import {
   earlierQueued,
   failureNotice,
@@ -10,7 +18,7 @@ import {
   toolStatus,
   transcriptPartKey,
 } from "@nyte-ai/sdk/view";
-import type { ToolMessage, TurnView } from "@nyte-ai/sdk/view";
+import type { Recovery, ToolMessage, TurnView } from "@nyte-ai/sdk/view";
 
 /** How a message of the person's stands: landed, on its way, refused, or waiting in the inbox. */
 export type UserDelivery =
@@ -39,6 +47,10 @@ export interface WorkWords {
   readonly lead: string;
   readonly detail: string | undefined;
   readonly note: string | undefined;
+  /** What gets a failed run going again, when a reply alone won't. */
+  readonly recovery?: Recovery;
+  /** The provider error a working run waits out, which the line counts down. */
+  readonly retry?: ChatsRetry;
 }
 
 export type TranscriptRow =
@@ -129,9 +141,14 @@ function cutOff(message: ToolMessage): boolean {
 function workingWords(view: TurnView, fresh: boolean): WorkWords {
   if (!fresh) return words("stale", "Last seen working");
   if (view.run?.status === "stopping") return words("working", "Stopping…");
+  if (view.run?.status === "unresponsive") {
+    return words("failed", "Not responding", undefined, "Stop again to force it");
+  }
   if (view.run?.waiting?.on === "owner") return words("needsYou", "Waiting for your answer");
   if (view.live.waiting !== undefined) return words("working", view.live.waiting);
-  if (view.retry !== undefined) return words("retrying", "Retrying", view.retry.reason);
+  if (view.retry !== undefined) {
+    return { ...words("retrying", "Retrying", view.retry.reason), retry: view.retry };
+  }
 
   const last = view.parts.at(-1);
   if (last?.kind === "step" && view.live.state === "grouped") {
@@ -148,12 +165,15 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
   const failure = view.lastOfRun ? runFailure(view.run) : undefined;
   if (failure !== undefined && failure.class !== "aborted") {
     const notice = failureNotice(failure);
-    return words(
-      "failed",
-      "Failed",
-      notice.text,
-      notice.recovery === undefined ? "Reply to retry" : undefined,
-    );
+    return {
+      ...words(
+        "failed",
+        "Failed",
+        notice.text,
+        notice.recovery === undefined ? "Reply to retry" : undefined,
+      ),
+      recovery: notice.recovery,
+    };
   }
   if (view.lastOfRun && view.state === "stopped") {
     const unfinished = view.messages.filter(
@@ -165,6 +185,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
       unfinished === 0
         ? undefined
         : `${String(unfinished)} ${unfinished === 1 ? "tool" : "tools"} didn't finish`,
+      view.run?.error,
     );
   }
   const worked =

@@ -21,6 +21,8 @@ export interface TerminalProps extends ViewProps {
   readonly terminal: TerminalConnection;
   /** Point size of the terminal's text. */
   readonly fontSize?: number;
+  /** Shows the terminal without taking typing, as for a job an agent started. */
+  readonly readOnly?: boolean;
 }
 
 /**
@@ -28,15 +30,16 @@ export interface TerminalProps extends ViewProps {
  * `/api/data`. While another device owns the size it is drawn at that size, scaled to fit, with
  * pinch and pan; once this phone takes the size it reflows to the phone's grid and takes typing.
  */
-export function Terminal({ terminal, fontSize, ...view }: TerminalProps) {
+export function Terminal({ terminal, fontSize, readOnly = false, ...view }: TerminalProps) {
   const status = useSyncExternalStore(terminal.subscribe, terminal.snapshot);
+  const live = status.phase === "live" && !readOnly;
 
   return (
     <NativeTerminal
       {...view}
       ref={terminal.mount}
-      typing={status.phase === "live" && status.size.yours}
-      accepting={status.phase === "live"}
+      typing={live && status.size.yours}
+      accepting={live}
       {...(fontSize === undefined ? {} : { fontSize })}
       onInput={(event: NativeSyntheticEvent<{ readonly parts: InputParts }>) =>
         terminal.type(event.nativeEvent.parts)

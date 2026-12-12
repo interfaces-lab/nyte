@@ -32,7 +32,7 @@ export function EffortSlider({
   count,
   index,
   label,
-  disabled = false,
+  disabled,
   onPreview,
   onChange,
 }: {
@@ -40,7 +40,7 @@ export function EffortSlider({
   index: number;
   /** What VoiceOver reads for the chosen level. */
   label: string;
-  disabled?: boolean;
+  disabled: boolean;
   onPreview: (index: number) => void;
   onChange: (index: number) => void;
 }) {
@@ -48,7 +48,7 @@ export function EffortSlider({
   const reduced = useReducedMotion();
   const [width, setWidth] = useState(0);
   const dragX = useSharedValue(NOT_DRAGGING);
-  const segment = width / Math.max(count, 1);
+  const segment = width / count;
 
   const levelAt = (x: number) => {
     "worklet";
@@ -57,7 +57,7 @@ export function EffortSlider({
   };
 
   const pan = usePanGesture({
-    enabled: !disabled && width > 0 && count > 1,
+    enabled: !disabled && width > 0,
     minDistance: 0,
     onActivate: (event) => {
       "worklet";

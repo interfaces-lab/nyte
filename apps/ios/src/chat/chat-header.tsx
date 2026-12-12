@@ -8,6 +8,7 @@ import { useSessionActions } from "../inbox/session-actions.ts";
 import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
 import { PaneWidth } from "../ui/layout.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
+import { terminalsHref } from "../terminal/terminal-list.ts";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import type { ActiveChat } from "./active-chat.tsx";
@@ -42,6 +43,11 @@ export function ChatHeader() {
               href: `/changes/${active.id}`,
               icon: "doc.on.doc",
               children: "Changed Files",
+            })}
+            {pushMenuAction({
+              href: terminalsHref({ kind: "chat", chat: active.id }, active.folder),
+              icon: "apple.terminal",
+              children: "Terminals",
             })}
             <Stack.Toolbar.MenuAction
               icon="cpu"
