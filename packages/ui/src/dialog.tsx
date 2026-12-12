@@ -60,9 +60,10 @@ const styles = create({
     textWrap: "pretty",
   },
   footer: {
-    display: "flex",
-    flexDirection: { default: "row", "@container (max-width: 320px)": "column-reverse" },
-    justifyContent: "flex-end",
+    display: "grid",
+    gridAutoFlow: { default: "column", "@container (max-width: 320px)": "row" },
+    gridAutoColumns: "1fr",
+    justifyContent: "end",
     gap: space.s2,
   },
 });

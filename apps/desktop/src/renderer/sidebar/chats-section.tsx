@@ -1,4 +1,4 @@
-import type { IdChat, IdWorkspace } from "@nyte-ai/sdk/server";
+import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -101,11 +101,6 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
   const folders = entries.filter((entry) => entry.kind === "workspace");
 
-  const [archivingAll, setArchivingAll] = useState<{
-    readonly workspaceName: string;
-    readonly sessionIds: readonly IdChat[];
-  }>();
-
   const [removing, setRemoving] = useState<{
     readonly workspace: IdWorkspace;
     readonly name: string;
@@ -173,10 +168,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
               sessions === undefined
                 ? undefined
                 : () =>
-                    setArchivingAll({
-                      workspaceName: name,
-                      sessionIds: sessionsForNavigation(sessions).map((session) => session.id),
-                    })
+                    list.onArchiveAll(sessionsForNavigation(sessions).map((session) => session.id))
             }
             onRemove={
               entry.kind === "home"
@@ -211,22 +203,6 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           </WorkspaceRow>
         );
       })}
-      {archivingAll !== undefined && (
-        <ConfirmDialog
-          open
-          pending={false}
-          error={undefined}
-          finalFocus={confirmationReturnRef}
-          title={`Archive All Chats in ${archivingAll.workspaceName}`}
-          description="Open chats move to the archive. You can restore any of them later."
-          confirmLabel={`Archive All Chats in ${archivingAll.workspaceName}`}
-          onClose={() => setArchivingAll(undefined)}
-          onConfirm={() => {
-            setArchivingAll(undefined);
-            list.onArchiveAll(archivingAll.sessionIds);
-          }}
-        />
-      )}
       {removing !== undefined && (
         <ConfirmDialog
           open

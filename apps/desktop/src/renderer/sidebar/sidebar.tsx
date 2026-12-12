@@ -47,12 +47,7 @@ const CONFIRMATIONS = {
   delete: {
     title: "Delete Chat",
     confirmLabel: "Delete Chat",
-    description: "The chat disappears now. Undo from the notification before it closes.",
-  },
-  archive: {
-    title: "Archive Working Chat",
-    confirmLabel: "Archive Chat",
-    description: "It keeps working in the archive. Restore it from the Archived filter.",
+    description: "The chat and its history are deleted. This can't be undone.",
   },
 } as const;
 
@@ -349,13 +344,7 @@ function ChatRow({
     );
   }
 
-  const handleArchive = (): void => {
-    if (archived || mark !== "working") {
-      onArchive(chat.id, !archived);
-    } else {
-      confirmDialog.openWithPayload("archive");
-    }
-  };
+  const handleArchive = (): void => onArchive(chat.id, !archived);
 
   const titleLine = (
     <>
@@ -458,8 +447,7 @@ function ChatRow({
           ...CONFIRMATIONS[kind],
           onConfirm: () => {
             confirmDialog.close();
-            if (kind === "delete") onDelete(chat.id);
-            else onArchive(chat.id, true);
+            onDelete(chat.id);
           },
         })}
       </ConfirmDialog>
