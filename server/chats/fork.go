@@ -3,6 +3,7 @@ package chats
 import (
 	"cmp"
 	"context"
+	"reflect"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -26,7 +27,7 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 		if made, exists, getErr := store.GetChat(ctx, tx, p.ID); getErr != nil {
 			return getErr
 		} else if exists {
-			if made.Fork == nil || made.Fork.Chat != p.Chat || !samePlace(made.Fork.Entry, p.Entry) {
+			if made.Fork == nil || made.Fork.Chat != p.Chat || !reflect.DeepEqual(made.Fork.Entry, p.Entry) {
 				return apiErrf(api.CodeConflict, "the ID %s is already used for another chat; make a new ID for each chat", p.ID)
 			}
 			return nil

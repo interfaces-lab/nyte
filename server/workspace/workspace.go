@@ -134,9 +134,6 @@ func (w *Workspace) repository(ctx context.Context, folder string) (*repository,
 		}
 		w.folders[folder] = repo
 	}
-	if repo.release == nil {
-		repo.release = w.letGo(&repo.lease, func() { w.unfollow(repo) })
-	}
 	repo.hold()
 	return repo, repo.release, nil
 }
@@ -266,10 +263,7 @@ func joinRoot(root, rel string) string {
 	return root + "/" + rel
 }
 
-func wakeChan(ch *chan struct{}, waiting *bool) {
-	if *waiting && *ch != nil {
-		close(*ch)
-		*ch = make(chan struct{})
-		*waiting = false
-	}
+func wakeChan(ch *chan struct{}) {
+	close(*ch)
+	*ch = make(chan struct{})
 }

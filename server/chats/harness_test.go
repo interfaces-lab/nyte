@@ -5,25 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/extensiontest"
 )
 
-// The benchmarks call the registry in-process as these callers.
-var (
-	owner  = api.Owner{}
-	engine = api.Engine{}
-)
-
 type params = nytetest.Params
-
-type claimed struct {
-	Run struct {
-		ID string `json:"id"`
-	} `json:"run"`
-}
 
 func newID(kind string) string { return nytetest.NewID(kind) }
 
@@ -73,7 +60,6 @@ type item struct {
 	Delivery string `json:"delivery"`
 	Text     string `json:"text"`
 	From     string `json:"from"`
-	Held     bool   `json:"held"`
 }
 
 type change struct {

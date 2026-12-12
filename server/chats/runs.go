@@ -253,7 +253,7 @@ func (c *Chats) Recover(ctx context.Context) error {
 		if chatErr != nil {
 			return chatErr
 		}
-		after[i], net[i] = c.snapshot(ctx, chat.Folder), c.writeTreesFrom(ctx, chat.Folder, failedEdits[i])
+		after[i], net[i] = c.folders.Snapshot(ctx, chat.Folder), c.writeTreesFrom(ctx, chat.Folder, failedEdits[i])
 	}
 
 	return c.store.Write(ctx, func(tx *store.Tx) error {
@@ -423,19 +423,17 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, emit func(claimed) error) (claimResult, error) {
 	if taken.Run.Before == "" {
-		if taken.Run.Before = c.snapshot(ctx, work.folder); taken.Run.Before != "" {
+		if taken.Run.Before = c.folders.Snapshot(ctx, work.folder); taken.Run.Before != "" {
 			if err := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); err != nil {
 				return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
 			}
 		}
 	}
-	if c.resources != nil {
-		var err error
-		if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
-			return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
-		}
+	var err error
+	if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
+		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
 	}
-	if err := emit(*taken); err != nil {
+	if err = emit(*taken); err != nil {
 		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
 	}
 
@@ -1110,7 +1108,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 			if saved, err := requireRun(ctx, c.store, run); err == nil && saved.Status.Stopping() {
 				later = true
 			} else {
-				after = c.snapshot(ctx, work.folder)
+				after = c.folders.Snapshot(ctx, work.folder)
 			}
 
 			work.writeMu.RLock()
@@ -1150,7 +1148,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 		if s.err != nil || !later {
 			return
 		}
-		if after = c.snapshot(ctx, work.folder); after == "" {
+		if after = c.folders.Snapshot(ctx, work.folder); after == "" {
 			return
 		}
 		_ = c.store.Write(ctx, func(tx *store.Tx) error {
@@ -1234,7 +1232,7 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 
 func hasSteers(waiting []store.Item) bool {
 	for _, item := range waiting {
-		if !item.Held && item.Delivery == store.DeliverySteer {
+		if item.Delivery == store.DeliverySteer {
 			return true
 		}
 	}
@@ -1253,7 +1251,7 @@ func landSteers(ctx context.Context, tx *store.Tx, run store.Run) error {
 	if err != nil {
 		return err
 	}
-	_, err = land(ctx, tx, run.Chat, chat.Head, run.ID, steers(released(waiting)))
+	_, err = land(ctx, tx, run.Chat, chat.Head, run.ID, steers(waiting))
 	return err
 }
 

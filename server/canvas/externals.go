@@ -11,10 +11,9 @@ type externalModule struct {
 }
 
 type externalSpec struct {
-	init           string
-	exports        string
-	includeDefault bool
-	runtime2       bool
+	init     string
+	exports  string
+	runtime2 bool
 }
 
 const (
@@ -48,24 +47,21 @@ var externalModules = buildExternalModules()
 func buildExternalModules() map[string]externalModule {
 	specs := map[string]externalSpec{
 		"react": {
-			init:           "globalThis.__nyteCanvas.react",
-			exports:        reactExports,
-			includeDefault: true,
+			init:    "globalThis.__nyteCanvas.react",
+			exports: reactExports,
 		},
 		"react/jsx-runtime": {
 			init:    "globalThis.__nyteCanvas.jsxRuntime",
 			exports: jsxRuntimeExports,
 		},
 		"react-dom": {
-			init:           "globalThis.__nyteCanvas.reactDom",
-			exports:        reactDomExports,
-			includeDefault: true,
-			runtime2:       true,
+			init:     "globalThis.__nyteCanvas.reactDom",
+			exports:  reactDomExports,
+			runtime2: true,
 		},
 		"nyte/canvas": {
-			init:           "globalThis.__nyteCanvas.kit",
-			exports:        kitExports,
-			includeDefault: true,
+			init:    "globalThis.__nyteCanvas.kit",
+			exports: kitExports,
 		},
 	}
 
@@ -109,40 +105,20 @@ func buildExternalModules() map[string]externalModule {
 
 	for name, exports := range libraries {
 		specs[name] = externalSpec{
-			init:           "await globalThis.__nyteCanvas.library(" + strconv.Quote(name) + ")",
-			exports:        exports,
-			includeDefault: true,
-			runtime2:       true,
+			init:     "await globalThis.__nyteCanvas.library(" + strconv.Quote(name) + ")",
+			exports:  exports,
+			runtime2: true,
 		}
 	}
 
 	modules := make(map[string]externalModule, len(specs))
 	for name, spec := range specs {
-		modules[name] = externalModule{
-			code:     renderExternalModule(spec),
-			runtime2: spec.runtime2,
+		var code strings.Builder
+		code.WriteString("const m = " + spec.init + ";\nconst g = (k) => m[k];\nexport default m;\n")
+		for export := range strings.FieldsSeq(spec.exports) {
+			code.WriteString("export const " + export + " = /* @__PURE__ */ g(" + strconv.Quote(export) + ");\n")
 		}
+		modules[name] = externalModule{code: code.String(), runtime2: spec.runtime2}
 	}
-
 	return modules
-}
-
-func renderExternalModule(spec externalSpec) string {
-	var b strings.Builder
-	b.Grow(len(spec.init) + len(spec.exports)*4 + 96)
-	b.WriteString("const m = ")
-	b.WriteString(spec.init)
-	b.WriteString(";\nconst g = (k) => m[k];\n")
-	if spec.includeDefault {
-		b.WriteString("export default m;\n")
-	}
-	for name := range strings.FieldsSeq(spec.exports) {
-		b.WriteString("export const ")
-		b.WriteString(name)
-		b.WriteString(" = /* @__PURE__ */ g(")
-		b.WriteString(strconv.Quote(name))
-		b.WriteString(");\n")
-	}
-
-	return b.String()
 }

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,8 +17,9 @@ import (
 )
 
 const (
-	listLimit = 200_000
-	restFor   = 4
+	listLimit    = 200_000
+	restFor      = 4
+	pendingLimit = 64
 )
 
 type FilesChange struct {
@@ -41,16 +40,15 @@ type Listed struct {
 
 type tree struct {
 	lease
-	root                   string
-	stream                 *fsevents.Stream
-	reading, mu            sync.Mutex
-	rested                 time.Time
-	listing                *listing
-	cursor                 Cursor
-	woken, listed          chan struct{}
-	waiting, listedWaiting bool
-	full                   bool
-	pending, spare         map[string]struct{}
+	root          string
+	stream        *fsevents.Stream
+	reading, mu   sync.Mutex
+	rested        time.Time
+	listing       *listing
+	cursor        Cursor
+	woken, listed chan struct{}
+	full          bool
+	pending       map[string]struct{}
 }
 
 type listing struct {
@@ -62,8 +60,6 @@ type seenPath struct {
 	path string
 	mode fs.FileMode
 }
-
-type span struct{ lo, hi int }
 
 func (w *Workspace) tree(folder string) (*tree, func(), error) {
 	folder, err := absFolder(folder)
@@ -78,14 +74,12 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 			return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
 		}
 		t = &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
-		t.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}, Latency: gather}, t.changed)
+		t.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, t.changed)
 		if err != nil {
 			return nil, nil, err
 		}
-		w.trees[folder] = t
-	}
-	if t.release == nil {
 		t.release = w.letGo(&t.lease, func() { w.unwatch(t) })
+		w.trees[folder] = t
 	}
 	t.hold()
 	return t, t.release, nil
@@ -169,7 +163,7 @@ func changedFolders(before, after *listing) []string {
 }
 
 func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-chan struct{}, error) {
-	wake := t.waitOn(&t.listed, &t.listedWaiting)
+	wake := t.waitOn(&t.listed)
 	now, cursor, err := t.current(ctx)
 	if errors.Is(err, fs.ErrNotExist) {
 		w.mu.Lock()
@@ -185,14 +179,11 @@ func (t *tree) changed(events []fsevents.Event) {
 	defer t.mu.Unlock()
 	wakeListing, wakeDisk := false, false
 	for _, event := range events {
-		if t.full && wakeListing && wakeDisk {
-			break
-		}
 		changed, ok := relPath(t.root, event.Path)
 		if !ok {
 			continue
 		}
-		isIgnore := len(changed) >= 10 && changed[len(changed)-1] == 'e' && strings.HasSuffix(changed, ".gitignore") && (len(changed) == 10 || changed[len(changed)-11] == '/')
+		isIgnore := changed == ".gitignore" || strings.HasSuffix(changed, "/.gitignore")
 		switch {
 		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", isIgnore:
 			t.full, wakeListing, wakeDisk = true, true, true
@@ -202,37 +193,30 @@ func (t *tree) changed(events []fsevents.Event) {
 		case len(t.pending) >= pendingLimit:
 			t.full, wakeListing, wakeDisk = true, true, true
 		default:
-			if t.pending == nil {
-				t.pending = map[string]struct{}{}
-			}
 			t.pending[changed] = struct{}{}
 			wakeListing, wakeDisk = true, true
 		}
 	}
 	if wakeListing {
-		wakeChan(&t.listed, &t.listedWaiting)
+		wakeChan(&t.listed)
 	}
 	if wakeDisk {
-		wakeChan(&t.woken, &t.waiting)
+		wakeChan(&t.woken)
 	}
 }
 
 func (t *tree) stir() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	wakeChan(&t.woken, &t.waiting)
-	wakeChan(&t.listed, &t.listedWaiting)
+	wakeChan(&t.woken)
+	wakeChan(&t.listed)
 }
 
-func (t *tree) wait() <-chan struct{} { return t.waitOn(&t.woken, &t.waiting) }
+func (t *tree) wait() <-chan struct{} { return t.waitOn(&t.woken) }
 
-func (t *tree) waitOn(ch *chan struct{}, waiting *bool) <-chan struct{} {
+func (t *tree) waitOn(ch *chan struct{}) <-chan struct{} {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	*waiting = true
-	if *ch == nil {
-		*ch = make(chan struct{})
-	}
 	return *ch
 }
 
@@ -243,12 +227,7 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	held, cursor, full := t.listing, t.cursor, t.full || t.listing == nil
 	var paths map[string]struct{}
 	if len(t.pending) > 0 {
-		paths = t.pending
-		if t.spare != nil {
-			t.pending, t.spare = t.spare, nil
-		} else {
-			t.pending = map[string]struct{}{}
-		}
+		paths, t.pending = t.pending, map[string]struct{}{}
 	}
 	t.full = false
 	t.mu.Unlock()
@@ -287,10 +266,6 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if paths != nil {
-		clear(paths)
-		t.spare = paths
-	}
 	if err != nil {
 		t.full = true
 		return nil, 0, err
@@ -359,64 +334,17 @@ func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]
 	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
 }
 
+// mergeListing drops what held has at or under the changed paths and adds
+// what is there now.
 func mergeListing(held []string, paths map[string]struct{}, added []string) ([]string, bool) {
-	var skipsBuf [4]span
-	skips := skipsBuf[:0]
-	for p := range paths {
-		if i, ok := slices.BinarySearch(held, p); ok {
-			skips = append(skips, span{i, i + 1})
-		}
-		lo := sort.Search(len(held), func(i int) bool {
-			s := held[i]
-			if c := strings.Compare(s[:min(len(s), len(p))], p); c != 0 {
-				return c > 0
-			}
-			return len(s) > len(p) && s[len(p)] >= '/'
-		})
-		hi := lo
-		for hi < len(held) && len(held[hi]) > len(p) && held[hi][len(p)] == '/' && strings.HasPrefix(held[hi], p) {
-			hi++
-		}
-		if hi > lo {
-			skips = append(skips, span{lo, hi})
-		}
-	}
-	if len(added) > 1 {
-		slices.Sort(added)
-		added = slices.Compact(added)
-	}
-	if len(skips) == 0 && len(added) == 0 {
+	merged := slices.DeleteFunc(slices.Clone(held), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })
+	merged = append(merged, added...)
+	slices.Sort(merged)
+	merged = slices.Compact(merged)
+	if slices.Equal(held, merged) {
 		return held, false
 	}
-	slices.SortFunc(skips, func(a, b span) int { return cmp.Compare(a.lo, b.lo) })
-	out := make([]string, 0, len(held)+len(added))
-	pos, j := 0, 0
-	for _, sp := range append(skips, span{len(held), len(held)}) {
-		if sp.lo > pos {
-			for j < len(added) && added[j] < held[sp.lo-1] {
-				k, exact := slices.BinarySearch(held[pos:sp.lo], added[j])
-				out = append(out, held[pos:pos+k]...)
-				pos += k
-				if exact {
-					out = append(out, held[pos])
-					pos++
-				} else {
-					out = append(out, added[j])
-				}
-				j++
-			}
-			out = append(out, held[pos:sp.lo]...)
-			for j < len(added) && added[j] == held[sp.lo-1] {
-				j++
-			}
-		}
-		pos = max(pos, sp.hi)
-	}
-	out = append(out, added[j:]...)
-	if slices.Equal(held, out) {
-		return held, false
-	}
-	return out, true
+	return merged, true
 }
 
 func (t *tree) settle(ctx context.Context) (Cursor, error) {

@@ -1,13 +1,11 @@
 package connections
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math/bits"
-	"sync"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
@@ -24,7 +22,6 @@ const (
 
 	maxMethodName = 128
 	maxSlots      = 256
-	maxPooledBuf  = 64 << 10
 )
 
 var (
@@ -34,9 +31,6 @@ var (
 	errLongMethod   = fmt.Errorf("a method name is at most %d bytes", maxMethodName)
 	errManySlots    = fmt.Errorf("a connection defines at most %d method slots", maxSlots)
 	binaryEmptyJSON = jsontext.Value("{}")
-
-	wirePool = sync.Pool{New: func() any { b := make([]byte, 0, 256); return &b }}
-	textPool = sync.Pool{New: func() any { return bytes.NewBuffer(make([]byte, 0, 256)) }}
 )
 
 type BinaryFrame struct {

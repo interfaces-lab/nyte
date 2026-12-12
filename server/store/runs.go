@@ -149,10 +149,6 @@ func UnfinishedRuns(ctx context.Context, from Reader) ([]Run, error) {
 	return runsFrom(from.queries().UnfinishedRuns(ctx))
 }
 
-func ChangedRuns(ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Run, error) {
-	return runsFrom(from.queries().ChangedRuns(ctx, db.ChangedRunsParams{Chat: chat, After: int64(after)}))
-}
-
 func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason string) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {

@@ -38,7 +38,10 @@ func serve(t *testing.T) (string, <-chan string) {
 				}
 			}
 			<-ctx.Done()
-			canceled <- p.Text
+			select {
+			case canceled <- p.Text:
+			default:
+			}
 
 			return text{}, ctx.Err()
 		}),
@@ -110,6 +113,25 @@ func TestClient(t *testing.T) {
 		}
 		if said := <-canceled; said != "open" {
 			t.Fatalf("server canceled %q, want open", said)
+		}
+	})
+
+	t.Run("canceling a stream as it starts leaves the connection open", func(t *testing.T) {
+		t.Parallel()
+
+		socket, _ := serve(t)
+		c := dial(t, socket)
+
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 64 {
+			if err := c.Stream(canceled, "test.hold", text{Text: "never"}, nil, nil); !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled stream = %v, want context.Canceled", err)
+			}
+		}
+		var got text
+		if err := c.Call(t.Context(), "test.echo", text{Text: "still here"}, &got); err != nil || got.Text != "still here" {
+			t.Fatalf("test.echo after canceled streams = %q, %v; want still here", got.Text, err)
 		}
 	})
 

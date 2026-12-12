@@ -1,8 +1,8 @@
 package chats
 
 import (
+	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -28,18 +28,6 @@ type Change struct {
 	Waiting    int          `json:"waiting,omitzero"`
 	WaitingIDs []id.Entry   `json:"waiting_ids,omitzero"`
 	Live       *Live        `json:"live,omitzero"`
-
-	raw jsontext.Value
-}
-
-func (c Change) EncodedJSON() jsontext.Value { return c.raw }
-
-func (c Change) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if len(c.raw) > 0 {
-		return enc.WriteValue(c.raw)
-	}
-	type plain Change
-	return json.MarshalEncode(enc, plain(c))
 }
 
 type ChatHeader struct {
@@ -55,40 +43,40 @@ type ChatHeader struct {
 }
 
 func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change, error) {
-	if p.FullInbox {
-		entry, err := c.buildTurnsBase(ctx, p, id.Entry{})
-		if err != nil {
-			return Change{}, err
-		}
-		raw := entry.baseRaw
-		if entry.liveRun != nil {
-			live := c.snapshotLive(*entry.liveRun, entry.liveHead, liveBrief)
-			raw, err = spliceLive(raw, live)
-		}
-		return Change{raw: raw}, err
-	}
-	raw, _, err := c.turnsSnapshot(ctx, turnsKey{chat: p.Chat})
-	if err != nil {
-		return Change{}, err
-	}
-	return Change{raw: raw}, nil
+	return c.turnsSnapshot(ctx, p, id.Entry{})
 }
 
 func (c *Chats) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(Change) error) (api.None, error) {
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
-	key := turnsKey{chat: p.Chat}
-	var last jsontext.Value
+	var keep id.Entry
+	return follow(ctx, changed, func(ctx context.Context) (Change, error) {
+		change, err := c.turnsSnapshot(ctx, readChatParams{Chat: p.Chat}, keep)
+		keep = id.Entry{}
+		if len(change.Turns) > 0 {
+			keep = change.Turns[0].ID
+		}
+		return change, err
+	}, emit)
+}
+
+// follow emits build's snapshot, and again after each change unless it
+// encodes the same as the one sent last.
+func follow[E any](ctx context.Context, changed <-chan struct{}, build func(context.Context) (E, error), emit func(E) error) (api.None, error) {
+	var last []byte
 	for {
-		raw, start, err := c.turnsSnapshot(ctx, key)
+		event, err := build(ctx)
 		if err != nil {
 			return api.None{}, err
 		}
-		key.keep = start
-		if !sameBytes(raw, last) {
+		raw, err := json.Marshal(event)
+		if err != nil {
+			return api.None{}, err
+		}
+		if !bytes.Equal(raw, last) {
 			last = raw
-			if err := emit(Change{raw: raw}); err != nil {
+			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
 		}
@@ -100,27 +88,11 @@ func (c *Chats) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(
 	}
 }
 
-func (c *Chats) turnsSnapshot(ctx context.Context, key turnsKey) (jsontext.Value, id.Entry, error) {
-	raw, entry, err := c.snapshots.turns.get(ctx, c, key, func(ctx context.Context) (*liveEntry, error) {
-		return c.buildTurnsBase(ctx, readChatParams{Chat: key.chat}, key.keep)
-	})
-	if err != nil {
-		return nil, id.Entry{}, err
-	}
-	return raw, entry.start, nil
-}
-
-func (c *Chats) buildTurnsBase(ctx context.Context, p readChatParams, keep id.Entry) (*liveEntry, error) {
-	var cursor store.Sequence
+func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Entry) (Change, error) {
 	var change Change
 	var liveID *id.Run
-	var liveHead *id.Entry
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, err := requireChat(ctx, from, p.Chat)
-		if err != nil {
-			return err
-		}
-		cursor, err = from.Position(ctx)
 		if err != nil {
 			return err
 		}
@@ -192,22 +164,15 @@ func (c *Chats) buildTurnsBase(ctx context.Context, p readChatParams, keep id.En
 				change.WaitingIDs[i] = item.ID
 			}
 		}
-
-		liveHead = chat.Head
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return Change{}, err
 	}
-	raw, err := json.Marshal(change)
-	if err != nil {
-		return nil, err
+	if liveID != nil {
+		change.Live = c.snapshotLive(*liveID, change.Head, liveBrief)
 	}
-	entry := &liveEntry{seq: cursor, baseRaw: raw, liveRun: liveID, liveHead: liveHead}
-	if len(change.Turns) > 0 {
-		entry.start = change.Turns[0].ID
-	}
-	return entry, nil
+	return change, nil
 }
 
 func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named []id.Run) ([]RunView, error) {
@@ -231,8 +196,4 @@ func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named
 		}
 	}
 	return views(ctx, from, runs, ends)
-}
-
-func samePlace(a, b *id.Entry) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }

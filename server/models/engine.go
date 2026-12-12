@@ -1,11 +1,8 @@
 package models
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -144,33 +141,9 @@ func (m *Models) forgetLater(id string, unfollowed *signIn) {
 }
 
 func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {
-	for _, provider := range p.Providers {
-		if written(provider.ID) > idLimit {
-			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %.40q… has an id over %d bytes written out", provider.ID, idLimit)}
-		}
-		for _, model := range provider.Models {
-			if written(model.ID) > idLimit {
-				return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("engine.publish: provider %s has a model whose id is over %d bytes written out", provider.ID, idLimit)}
-			}
-		}
-	}
-
-	providers := p.Providers
-	if providers == nil {
-		providers = []Provider{}
-	}
-
-	encoded, err := json.Marshal(providers)
-	if err != nil {
-		return api.None{}, err
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.published && bytes.Equal(encoded, m.publishedJSON) {
-		return api.None{}, nil
-	}
-	m.providers, m.publishedJSON, m.published = providers, encoded, true
+	m.providers, m.published = p.Providers, true
 	m.wake()
 	return api.None{}, nil
 }

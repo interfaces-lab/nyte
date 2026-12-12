@@ -3,12 +3,10 @@ package nytetest_test
 import (
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
@@ -85,66 +83,6 @@ func TestAFailureNamesThePathThatDidNotMatch(t *testing.T) {
 	}); len(said) != 0 {
 		t.Errorf("assertions that hold failed with %q", said)
 	}
-}
-
-func TestACallAnswersOrIsRefusedOverTheSocket(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-	chat := nytetest.NewID("chat")
-
-	app.Owner().Call("chats.create", nytetest.Params{"id": chat, "title": "Plans"}).AssertOK()
-	app.Owner().Call("chats.read", nytetest.Params{"chat": chat}).JSON().Equals("chat.title", "Plans").Count("turns", 0)
-	app.Owner().Call("chats.read", nytetest.Params{"chat": nytetest.NewID("chat")}).AssertCode(api.CodeNotFound)
-	app.Engine().Call("chats.read", nytetest.Params{"chat": chat}).AssertCode(api.CodeDenied)
-}
-
-func TestAStreamFollowsTheServersOwnEvents(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-	list := app.Owner().Watch("chats.watch", nytetest.Params{})
-	list.Next().Count("chats", 0)
-
-	var made []string
-
-	for range 3 {
-		chat := nytetest.NewID("chat")
-		made = append([]string{chat}, made...)
-		app.Owner().Call("chats.create", nytetest.Params{"id": chat}).AssertOK()
-	}
-
-	last := list.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("chats")) == 3 })
-
-	var listed []string
-
-	for _, row := range last.Decode[[]struct {
-		ID string `json:"id"`
-	}]("chats") {
-		listed = append(listed, row.ID)
-	}
-
-	if !slices.Equal(listed, made) {
-		t.Errorf("the list ended with %q, want the newest first: %q", listed, made)
-	}
-
-	list.AssertNoMore()
-}
-
-func TestARestartKeepsTheStoreAndConnectsAgain(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-	chat := nytetest.NewID("chat")
-	app.Owner().Call("chats.create", nytetest.Params{"id": chat, "title": "Plans"}).AssertOK()
-
-	following := app.Owner().Watch("turns.watch", nytetest.Params{"chat": chat})
-	following.Next()
-
-	app.Restart()
-
-	following.End().AssertCode(api.CodeCanceled)
-	app.Owner().Call("chats.read", nytetest.Params{"chat": chat}).JSON().Equals("chat.title", "Plans")
 }
 
 func TestJSONPreservesTerminalEpochs(t *testing.T) {

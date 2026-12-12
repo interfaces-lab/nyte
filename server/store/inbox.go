@@ -133,13 +133,6 @@ func EditWaiting(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	return tx.touch(ctx, chat)
 }
 
-func HoldWaiting(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry, held bool) error {
-	if err := tx.write.HoldWaiting(ctx, db.HoldWaitingParams{Chat: chat, ID: message, Held: held}); err != nil {
-		return err
-	}
-	return tx.touch(ctx, chat)
-}
-
 func MoveWaiting(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry, before *id.Entry) error {
 	waiting, err := Inbox(ctx, tx, chat)
 	if err != nil {

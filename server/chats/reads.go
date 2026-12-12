@@ -23,21 +23,12 @@ type readResult struct {
 }
 
 func (c *Chats) readFile(ctx context.Context, engine api.Engine, p readParams) (readResult, error) {
-	if p.Path == "" {
-		return readResult{}, apiErr(api.CodeBadRequest, "runs.read: path is empty")
-	}
-	if p.Line < 0 || p.Limit < 0 {
-		return readResult{}, apiErr(api.CodeBadRequest, "runs.read: line and limit must be non-negative")
-	}
 	run, work, err := c.requireClaimed(ctx, c.store, p.Run, engine)
 	if err != nil {
 		return readResult{}, err
 	}
 	if work.folder == "" {
 		return readResult{}, apiErrf(api.CodeBadRequest, "runs.read: chat %s has no folder", run.Chat)
-	}
-	if c.folders == nil {
-		return readResult{}, apiErrf(api.CodeNotFound, "runs.read: %s isn't available", p.Path)
 	}
 
 	target := p.Path

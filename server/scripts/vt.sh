@@ -57,7 +57,7 @@ build_library() {
   fetch_tarball "libghostty-vt-${VERSION}.tar.gz" "${SOURCE_SHA}"
   fetch_tarball "libghostty-vt-${VERSION}-deps.tar.gz" "${DEPS_SHA}"
 
-  work_dir="${CACHE_DIR}/${VERSION}/work-${GOOS_TARGET}-${GOARCH_TARGET}"
+  work_dir="${CACHE_DIR}/${VERSION}/work-${SLICE}"
   rm -rf "${work_dir}" "${PREFIX}"
   mkdir -p "${work_dir}"
   tar -xzf "${CACHE_DIR}/${VERSION}/libghostty-vt-${VERSION}.tar.gz" \
@@ -119,6 +119,58 @@ ensure_built() {
   trap - EXIT INT TERM
 }
 
+# use_slice <name> <zig triple> picks the build ensure_built makes and where
+# the cache keeps it.
+use_slice() {
+  SLICE="$1"
+  TRIPLE="$2"
+  PREFIX="${CACHE_DIR}/${VERSION}/${SLICE}"
+  STAMP="${SOURCE_SHA} ${DEPS_SHA} ${TRIPLE} ${RECIPE}"
+  LOCK_DIR="${PREFIX}.lock"
+}
+
+# The iPhone app links libghostty-vt statically. --xcframework builds it for
+# the iPhone and for the Simulator on Apple silicon, wraps both in one
+# xcframework whose headers carry the GhosttyVt module map, the layout
+# upstream's -Demit-xcframework makes, and prints the xcframework's path.
+build_xcframework() {
+  if [ "$(uname -s)" != 'Darwin' ]; then
+    die 'the iOS xcframework needs a Mac with Xcode'
+  fi
+
+  use_slice ios-arm64 aarch64-ios
+  ensure_built
+  device="${PREFIX}"
+
+  use_slice ios-arm64-simulator aarch64-ios-simulator
+  ensure_built
+  simulator="${PREFIX}"
+
+  out="${CACHE_DIR}/${VERSION}/GhosttyVt.xcframework"
+  stamp="${SOURCE_SHA} ${DEPS_SHA} xcframework ${RECIPE}"
+  if [ -d "${out}" ] && [ "$(cat "${out}.stamp" 2>/dev/null || true)" = "${stamp}" ]; then
+    printf '%s\n' "${out}"
+    return
+  fi
+
+  headers="${CACHE_DIR}/${VERSION}/xcframework-headers-$$"
+  part="${out%.xcframework}-$$.xcframework"
+  rm -rf "${headers}" "${part}"
+  mkdir -p "${headers}"
+  cp -R "${device}/include/ghostty" "${headers}/ghostty"
+  printf '%s\n' 'module GhosttyVt {' '    umbrella header "ghostty/vt.h"' '    export *' '}' \
+    >"${headers}/module.modulemap"
+
+  xcodebuild -create-xcframework \
+    -library "${device}/lib/libghostty-vt.a" -headers "${headers}" \
+    -library "${simulator}/lib/libghostty-vt.a" -headers "${headers}" \
+    -output "${part}" >&2
+  rm -rf "${headers}" "${out}"
+  mv "${part}" "${out}"
+  printf '%s\n' "${stamp}" >"${out}.stamp"
+  printf '%s\n' "${out}"
+}
+
 needs_zig_cc() {
   if [ -n "${CC:-}" ]; then
     return 1
@@ -150,30 +202,32 @@ main() {
     die "${PIN_FILE} needs a vt-X.Y.Z tag, a sourceSha256 and a depsSha256"
   fi
 
+  ZIG_BIN="${ZIG:-$(mise which zig 2>/dev/null || command -v zig || true)}"
+  default_cache="${XDG_CACHE_HOME:-${HOME}/.cache}/nyte/libghostty-vt"
+  CACHE_DIR="${NYTE_VT_CACHE:-${default_cache}}"
+  readonly ZIG_BIN CACHE_DIR
+
+  if [ "${1:-}" = '--xcframework' ]; then
+    build_xcframework
+    exit 0
+  fi
+
   GOOS_TARGET=$(go env GOOS)
   GOARCH_TARGET=$(go env GOARCH)
   readonly GOOS_TARGET GOARCH_TARGET
 
   case "${GOOS_TARGET}/${GOARCH_TARGET}" in
-    darwin/arm64) TRIPLE='aarch64-macos' ;;
-    darwin/amd64) TRIPLE='x86_64-macos' ;;
-    linux/amd64) TRIPLE='x86_64-linux-gnu' ;;
-    linux/arm64) TRIPLE='aarch64-linux-gnu' ;;
-    windows/amd64) TRIPLE='x86_64-windows-gnu' ;;
+    darwin/arm64) triple='aarch64-macos' ;;
+    darwin/amd64) triple='x86_64-macos' ;;
+    linux/amd64) triple='x86_64-linux-gnu' ;;
+    linux/arm64) triple='aarch64-linux-gnu' ;;
+    windows/amd64) triple='x86_64-windows-gnu' ;;
     *)
       die "no libghostty-vt build for ${GOOS_TARGET}/${GOARCH_TARGET}"
       ;;
   esac
-  readonly TRIPLE
 
-  ZIG_BIN="${ZIG:-$(mise which zig 2>/dev/null || command -v zig || true)}"
-  default_cache="${XDG_CACHE_HOME:-${HOME}/.cache}/nyte/libghostty-vt"
-  CACHE_DIR="${NYTE_VT_CACHE:-${default_cache}}"
-  PREFIX="${CACHE_DIR}/${VERSION}/${GOOS_TARGET}-${GOARCH_TARGET}"
-  STAMP="${SOURCE_SHA} ${DEPS_SHA} ${TRIPLE} ${RECIPE}"
-  LOCK_DIR="${PREFIX}.lock"
-  readonly ZIG_BIN CACHE_DIR PREFIX STAMP LOCK_DIR
-
+  use_slice "${GOOS_TARGET}-${GOARCH_TARGET}" "${triple}"
   ensure_built
 
   if [ "$#" -eq 0 ]; then

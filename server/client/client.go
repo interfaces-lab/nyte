@@ -90,14 +90,9 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 
 // Stream invokes method, delivering each event to onEvent until the final result arrives.
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {
-	var encoded jsontext.Value
-	if raw, ok := params.(jsontext.Value); ok {
-		encoded = raw
-	} else if params != nil {
-		var err error
-		if encoded, err = json.Marshal(params); err != nil {
-			return fmt.Errorf("%s: encode params: %w", method, err)
-		}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return fmt.Errorf("%s: encode params: %w", method, err)
 	}
 
 	c.mu.Lock()
@@ -124,7 +119,8 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 	if define {
 		slot = uint64(len(c.slots) + 1)
 	}
-	writeErr := c.conn.Write(ctx, websocket.MessageBinary, connections.EncodeBinaryRequest(id, slot, method, encoded, define))
+	// The write outlives ctx: websocket closes the whole connection when a write's context ends partway.
+	writeErr := c.conn.Write(context.Background(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, slot, method, encoded, define))
 	if writeErr == nil && define {
 		c.slots[method] = slot
 	}
@@ -183,10 +179,6 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 			return reply.Error
 		}
 		if result == nil {
-			return nil
-		}
-		if raw, ok := result.(*jsontext.Value); ok {
-			*raw = reply.Payload
 			return nil
 		}
 		if err := json.Unmarshal(reply.Payload, result); err != nil {

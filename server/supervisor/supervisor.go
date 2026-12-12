@@ -207,17 +207,10 @@ func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if over := len(t.kept) + len(p) - outputLimit; over > 0 {
-		t.dropped = true
-		if len(p) >= outputLimit {
-			t.kept = append(t.kept[:0], p[len(p)-outputLimit:]...)
-			return len(p), nil
-		}
-		keep := len(t.kept) - over
-		copy(t.kept, t.kept[over:])
-		t.kept = append(t.kept[:keep], p...)
-		return len(p), nil
-	}
 	t.kept = append(t.kept, p...)
+	if over := len(t.kept) - outputLimit; over > 0 {
+		t.dropped = true
+		t.kept = t.kept[over:]
+	}
 	return len(p), nil
 }

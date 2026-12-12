@@ -53,7 +53,6 @@ type progressParams struct {
 
 type draft struct {
 	after id.Entry
-	gen   uint64
 	reply []*draftItem
 	tools []*draftItem
 }
@@ -114,7 +113,6 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) b
 		items = &d.reply
 		if d.after != head {
 			d.after, d.reply = head, nil
-			d.gen++
 		} else if n := len(d.reply); n > 0 && d.reply[n-1].kind == LiveRetry {
 			// Keep the draft available to Stop during backoff. The next
 			// attempt replaces the draft as soon as it starts streaming.
@@ -134,16 +132,11 @@ func (d *draft) append(head id.Entry, item string, kind LiveKind, text string) b
 		at = len(*items) - 1
 	}
 	(*items)[at].text = append((*items)[at].text, text...)
-	d.gen++
 	return true
 }
 
 func (d *draft) forget(call string) {
-	before := len(d.tools)
 	d.tools = slices.DeleteFunc(d.tools, func(item *draftItem) bool { return item.id == call })
-	if len(d.tools) != before {
-		d.gen++
-	}
 }
 
 func (d *draft) read() shown {
@@ -156,32 +149,13 @@ func (d *draft) read() shown {
 	return read
 }
 
-func (c *Chats) liveVersion(run id.Run, head *id.Entry) (uint64, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	work := c.working[run]
-	if work == nil {
-		return 0, false
-	}
-	if (head != nil && work.draft.after == *head && len(work.draft.reply) > 0) || len(work.draft.tools) > 0 {
-		return work.draft.gen, true
-	}
-	return 0, false
-}
-
 func (c *Chats) snapshotLive(run id.Run, head *id.Entry, detail liveDetail) *Live {
-	live, _ := c.snapshotLiveAt(run, head, detail)
-	return live
-}
-
-func (c *Chats) snapshotLiveAt(run id.Run, head *id.Entry, detail liveDetail) (*Live, uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	work := c.working[run]
 	if work == nil {
-		return nil, 0
+		return nil
 	}
 	var items []*draftItem
 	if head != nil && work.draft.after == *head && len(work.draft.reply) > 0 {
@@ -190,7 +164,7 @@ func (c *Chats) snapshotLiveAt(run id.Run, head *id.Entry, detail liveDetail) (*
 		items = work.draft.tools
 	}
 	if len(items) == 0 {
-		return nil, 0
+		return nil
 	}
 
 	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
@@ -204,5 +178,5 @@ func (c *Chats) snapshotLiveAt(run id.Run, head *id.Entry, detail liveDetail) (*
 		budget = max(budget-used, 0)
 		live.Items[i] = LiveItem{ID: item.id, Kind: item.kind, Offset: offset, Text: string(item.text[offset:])}
 	}
-	return live, work.draft.gen
+	return live
 }

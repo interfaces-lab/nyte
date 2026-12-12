@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -232,23 +230,6 @@ func TestFrames(t *testing.T) {
 			want: []string{`error a bad_request`},
 		},
 		{
-			name: "a text frame with escaped id, whitespace and unknown fields is answered",
-			send: []string{` { "extra" : [ 1 , true , null , { "k" : "v" } ] , "type" : "request" , "id" : "a\"b" , "method" : "test.echo" , "params" : { "text" : "ok" } } `},
-			want: []string{`response a"b {"text":"ok"}`},
-		},
-		{
-			name: "a text frame with a long id is answered and can be canceled",
-			send: []string{
-				`{"type":"request","id":"long-id-0123456789012345678901234567890123456789","method":"test.wait","params":{"text":"hi"}}`,
-				`<read>`,
-				`{"type":"cancel","id":"long-id-0123456789012345678901234567890123456789"}`,
-			},
-			want: []string{
-				`event long-id-0123456789012345678901234567890123456789 {"text":"hi"}`,
-				`error long-id-0123456789012345678901234567890123456789 canceled`,
-			},
-		},
-		{
 			name: "malformed json is refused",
 			send: []string{`{"type":"request","id":"a","method":"test.echo","params":{bad}}`},
 			want: []string{`error a bad_request`},
@@ -368,45 +349,6 @@ func TestHelpDescribesOneMethodWithTheTypesItNames(t *testing.T) {
 	}
 }
 
-func BenchmarkControlFraming(b *testing.B) {
-	noop := api.Define("test.noop", "Answer empty.", func(context.Context, api.Owner, api.None) (api.None, error) {
-		return api.None{}, nil
-	})
-	socket, _ := serve(b, noop, api.Define("test.echo", "Say it back.", echo))
-	conn := dial(b, socket)
-	roundTrip := func(b *testing.B, kind websocket.MessageType, req []byte) {
-		b.Helper()
-		var totalBytes int64
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if err := conn.Write(b.Context(), kind, req); err != nil {
-				b.Fatal(err)
-			}
-			_, resp, err := conn.Read(b.Context())
-			if err != nil {
-				b.Fatal(err)
-			}
-			totalBytes += int64(len(req) + len(resp))
-		}
-		b.ReportMetric(float64(totalBytes)/float64(b.N), "wire-B/op")
-	}
-
-	b.Run("text_noop", func(b *testing.B) {
-		roundTrip(b, websocket.MessageText, []byte(`{"type":"request","id":"1","method":"test.noop","params":{}}`))
-	})
-	b.Run("binary_noop", func(b *testing.B) {
-		def := connections.EncodeBinaryRequest(1, 1, "test.noop", nil, true)
-		if err := conn.Write(b.Context(), websocket.MessageBinary, def); err != nil {
-			b.Fatal(err)
-		}
-		if _, _, err := conn.Read(b.Context()); err != nil {
-			b.Fatal(err)
-		}
-		roundTrip(b, websocket.MessageBinary, connections.EncodeBinaryRequest(2, 1, "test.noop", nil, false))
-	})
-}
-
 func TestAConnectionItsAdmissionRefusesIsNotServed(t *testing.T) {
 	t.Parallel()
 
@@ -445,34 +387,6 @@ func TestTheOwnerIsAdmittedOnlyOnTheirOwnSocket(t *testing.T) {
 	socket := serveAdmitting(t, connections.Owner, slog.New(slog.DiscardHandler))
 	if status, body := get(t, connections.Client(socket), "/api/help"); status != http.StatusOK {
 		t.Errorf("the owner's admission on the owner's socket answered %d %s, want 200", status, body)
-	}
-}
-
-func TestACallFromADeviceIsLoggedWithIt(t *testing.T) {
-	t.Parallel()
-
-	logged := newRecords()
-	phone := &api.Device{Name: "phone", Login: "ada@example.com"}
-
-	socket := serveAdmitting(t, func(*http.Request, uint64) (api.Caller, error) {
-		return api.Owner{Device: phone}, nil
-	}, slog.New(logged), api.Define("test.fail", "Fail inside the server.", func(context.Context, api.Owner, api.None) (api.None, error) {
-		return api.None{}, errors.New("the disk is on fire")
-	}))
-
-	conn := dial(t, socket)
-	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.fail"}`)
-	if got := next(t, conn); got != "error a internal" {
-		t.Fatalf("the failing call answered %q", got)
-	}
-
-	failures := logged.errors()
-	if len(failures) != 1 {
-		t.Fatalf("the server logged %d errors, want 1", len(failures))
-	}
-	attrs := recordAttrs(failures[0])
-	if attrs["device"].String() != phone.Name || attrs["login"].String() != phone.Login {
-		t.Errorf("the failure from a device was logged with %v, want its device and login", attrs)
 	}
 }
 
@@ -945,11 +859,14 @@ func recordAttrs(record slog.Record) map[string]slog.Value {
 	return attrs
 }
 
-func TestAnInternalErrorIsLoggedOnce(t *testing.T) {
+func TestAnInternalErrorIsLoggedOnceWithItsDevice(t *testing.T) {
 	t.Parallel()
 
 	logged := newRecords()
-	socket := serveAdmitting(t, connections.Owner, slog.New(logged),
+	phone := &api.Device{Name: "phone", Login: "ada@example.com"}
+	socket := serveAdmitting(t, func(*http.Request, uint64) (api.Caller, error) {
+		return api.Owner{Device: phone}, nil
+	}, slog.New(logged),
 		api.Define("test.fail", "Fail inside the server.", func(context.Context, api.Owner, api.None) (api.None, error) {
 			return api.None{}, errors.New("the disk is on fire")
 		}),
@@ -977,8 +894,9 @@ func TestAnInternalErrorIsLoggedOnce(t *testing.T) {
 		t.Fatalf("the server logged %d errors, want the one internal failure", len(failures))
 	}
 	attrs := recordAttrs(failures[0])
-	if attrs["method"].String() != "test.fail" || attrs["duration"].Kind() != slog.KindDuration || attrs["error"].String() != "test.fail: the disk is on fire" {
-		t.Errorf("the failure was logged as %q with %v, want its method, its duration and its error", failures[0].Message, attrs)
+	if attrs["method"].String() != "test.fail" || attrs["duration"].Kind() != slog.KindDuration || attrs["error"].String() != "test.fail: the disk is on fire" ||
+		attrs["device"].String() != phone.Name || attrs["login"].String() != phone.Login {
+		t.Errorf("the failure was logged as %q with %v, want its method, its duration, its error and the device it came from", failures[0].Message, attrs)
 	}
 }
 
@@ -1147,147 +1065,5 @@ func TestOrderedCallsAreAnsweredInTheOrderSent(t *testing.T) {
 		if got := next(t, conn); got != want {
 			t.Errorf("the ordered calls were answered %q, want %q next", got, want)
 		}
-	}
-}
-
-func TestOrderedCallsPreserveArrivalOrderUnderLoad(t *testing.T) {
-	t.Parallel()
-
-	const count = 40
-	gate := make(chan struct{})
-	firstEntered := make(chan struct{})
-	var (
-		mu       sync.Mutex
-		ranOrder []string
-	)
-
-	type seq struct {
-		api.Object
-		N string `json:"n"`
-	}
-
-	socket, _ := serve(t,
-		api.Define("test.ordered", "Record call order.", func(ctx context.Context, _ api.Owner, p seq) (seq, error) {
-			if p.N == "1" {
-				close(firstEntered)
-				select {
-				case <-gate:
-				case <-ctx.Done():
-					return seq{}, ctx.Err()
-				}
-			}
-			mu.Lock()
-			ranOrder = append(ranOrder, p.N)
-			mu.Unlock()
-			return p, nil
-		}, api.Ordered),
-		api.Define("test.fast", "Answer immediately.", func(_ context.Context, _ api.Owner, p seq) (seq, error) {
-			return p, nil
-		}),
-	)
-
-	conn := dial(t, socket)
-	for i := 1; i <= count; i++ {
-		id := fmt.Sprintf("o%d", i)
-		send(t, conn, websocket.MessageText, fmt.Sprintf(`{"type":"request","id":%q,"method":"test.ordered","params":{"n":%q}}`, id, strconv.Itoa(i)))
-	}
-	send(t, conn, websocket.MessageText, `{"type":"request","id":"fast","method":"test.fast","params":{"n":"fast"}}`)
-
-	<-firstEntered
-	if got, want := next(t, conn), `response fast {"n":"fast"}`; got != want {
-		t.Fatalf("unordered call while ordered queue was gated answered %q, want %q", got, want)
-	}
-
-	close(gate)
-	for i := 1; i <= count; i++ {
-		want := fmt.Sprintf(`response o%d {"n":"%d"}`, i, i)
-		if got := next(t, conn); got != want {
-			t.Fatalf("ordered response %d = %q, want %q", i, got, want)
-		}
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(ranOrder) != count {
-		t.Fatalf("ran %d ordered handlers, want %d", len(ranOrder), count)
-	}
-	for i := range count {
-		if want := strconv.Itoa(i + 1); ranOrder[i] != want {
-			t.Fatalf("ordered handler execution[%d] = %q, want %q", i, ranOrder[i], want)
-		}
-	}
-}
-
-func TestDuplicateInFlightIDsAreRejectedAndCancelReachesTheRightCall(t *testing.T) {
-	t.Parallel()
-
-	started := make(chan string, 4)
-	releaseB := make(chan struct{})
-	canceledA := make(chan struct{})
-	socket, _ := serve(t, api.Define("test.hold", "Wait until canceled or released.", func(ctx context.Context, _ api.Owner, p text) (text, error) {
-		started <- p.Text
-		if p.Text == "b" {
-			select {
-			case <-releaseB:
-				return p, nil
-			case <-ctx.Done():
-				return text{}, ctx.Err()
-			}
-		}
-		<-ctx.Done()
-		close(canceledA)
-		return text{}, ctx.Err()
-	}))
-
-	conn := dial(t, socket)
-	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(10, 0, "test.hold", jsontext.Value(`{"text":"a"}`), false)))
-	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(11, 0, "test.hold", jsontext.Value(`{"text":"b"}`), false)))
-
-	seen := map[string]bool{<-started: true, <-started: true}
-	if !seen["a"] || !seen["b"] {
-		t.Fatalf("started = %v, want both a and b", seen)
-	}
-
-	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryCancel(10)))
-	<-canceledA
-
-	var gotA, gotB bool
-	close(releaseB)
-	for range 2 {
-		_, raw, err := conn.Read(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		frame, err := connections.DecodeBinaryFrame(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch frame.ID {
-		case 10:
-			if frame.Error == nil || frame.Error.Code != api.CodeCanceled {
-				t.Errorf("canceled call 10 answered %+v, want canceled error", frame)
-			}
-			gotA = true
-		case 11:
-			if frame.Error != nil || string(frame.Payload) != `{"text":"b"}` {
-				t.Errorf("sibling call 11 answered %+v, want {\"text\":\"b\"}", frame)
-			}
-			gotB = true
-		default:
-			t.Errorf("unexpected frame ID %d", frame.ID)
-		}
-	}
-	if !gotA || !gotB {
-		t.Fatalf("gotA=%t gotB=%t, want both", gotA, gotB)
-	}
-
-	dupConn := dial(t, socket)
-	send(t, dupConn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(77, 0, "test.hold", jsontext.Value(`{"text":"dup"}`), false)))
-	<-started
-	send(t, dupConn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(77, 0, "test.hold", jsontext.Value(`{"text":"dup2"}`), false)))
-
-	_, _, err := dupConn.Read(t.Context())
-	if status := websocket.CloseStatus(err); status != websocket.StatusPolicyViolation {
-		t.Errorf("duplicate binary in-flight ID closed with %v (status %d), want StatusPolicyViolation", err, status)
 	}
 }

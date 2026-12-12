@@ -136,7 +136,7 @@ func newPairs(dir string) *pairs {
 
 func (p *pairs) load() error {
 	var devices []PairedDevice
-	if err := readJSONFile(filepath.Dir(p.path), filepath.Base(p.path), &devices); err != nil {
+	if err := readJSONFile(p.path, &devices); err != nil {
 		return err
 	}
 	p.mu.Lock()

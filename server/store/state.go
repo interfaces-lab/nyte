@@ -105,7 +105,3 @@ func Deleted(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
 
 	return count > 0, err
 }
-
-func DeletedSince(ctx context.Context, from Reader, after Sequence) ([]id.Chat, error) {
-	return from.queries().DeletedSince(ctx, int64(after))
-}

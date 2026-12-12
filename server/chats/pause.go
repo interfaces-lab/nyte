@@ -231,8 +231,8 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 			return err
 		}
 
-		_, open, err := toolCalls(ctx, tx, run)
-		if err != nil || len(open) > 0 {
+		written, err := store.RunEntries[Message](ctx, tx, run)
+		if _, open := calls(written); err != nil || len(open) > 0 {
 			return err
 		}
 
@@ -247,7 +247,7 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 		}
 
 		work.ending = true
-		work.draft = draft{after: work.draft.after, gen: work.draft.gen + 1}
+		work.draft = draft{after: work.draft.after}
 		work.end()
 		c.sleep.letGo[run] = work
 		chat = &work.chat

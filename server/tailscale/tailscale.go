@@ -148,7 +148,7 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	if err := t.pairs.load(); err != nil {
 		return err
 	}
-	if err := readJSONFile(t.opts.Dir, "setting.json", &t.saved); err != nil {
+	if err := readJSONFile(filepath.Join(t.opts.Dir, "setting.json"), &t.saved); err != nil {
 		return err
 	}
 
@@ -264,17 +264,8 @@ func (t *Node) save(next setting) error {
 	return nil
 }
 
-func readJSONFile(dir, name string, dst any) error {
-	root, err := os.OpenRoot(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-
-	saved, err := root.ReadFile(name)
+func readJSONFile(path string, dst any) error {
+	saved, err := os.ReadFile(path) //nolint:gosec // The server's own files.
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -282,7 +273,7 @@ func readJSONFile(dir, name string, dst any) error {
 		return err
 	}
 	if err := json.Unmarshal(saved, dst); err != nil {
-		return fmt.Errorf("%s: %w", filepath.Join(dir, name), err)
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
@@ -395,7 +386,6 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server, name string) erro
 	server := &http.Server{
 		Handler:           admit,
 		BaseContext:       func(net.Listener) context.Context { return joined },
-		ConnContext:       admit.identify,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
@@ -505,39 +495,6 @@ type gate struct {
 	open  sync.WaitGroup
 }
 
-type peer struct {
-	address string
-	mu      sync.Mutex
-	who     *apitype.WhoIsResponse
-}
-
-type peerKey struct{}
-
-func (g *gate) identify(ctx context.Context, conn net.Conn) context.Context {
-	return context.WithValue(ctx, peerKey{}, &peer{address: conn.RemoteAddr().String()})
-}
-
-func (g *gate) lookup(r *http.Request) (*apitype.WhoIsResponse, error) {
-	p, ok := r.Context().Value(peerKey{}).(*peer)
-	if !ok {
-		return nil, errors.New("connection address missing")
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.who != nil {
-		return p.who, nil
-	}
-
-	within, cancel := context.WithTimeout(r.Context(), whoisWithin)
-	defer cancel()
-	who, err := g.whois(within, p.address)
-	if err != nil {
-		return nil, err
-	}
-	p.who = who
-	return who, nil
-}
-
 type callerKey struct{}
 
 // Admit returns the fail-closed tailnet caller attached to r by the gate.
@@ -562,7 +519,9 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.open.Add(1)
 	defer g.open.Done()
 
-	who, err := g.lookup(r)
+	within, stopLooking := context.WithTimeout(r.Context(), whoisWithin)
+	who, err := g.whois(within, r.RemoteAddr)
+	stopLooking()
 	if err != nil {
 		g.log.Warn("the tailnet couldn't say which device is calling", "address", r.RemoteAddr, "error", err)
 	}

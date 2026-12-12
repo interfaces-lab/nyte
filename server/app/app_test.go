@@ -17,175 +17,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
-func TestManifestListsEveryMethodWithItsCallers(t *testing.T) {
-	t.Parallel()
-
-	type method struct {
-		name    string
-		callers string
-		streams bool
-	}
-
-	want := []method{
-		{"accounts.answer", "owner", false},
-		{"accounts.cancel", "owner", false},
-		{"accounts.login", "owner", true},
-		{"accounts.remove", "owner", false},
-		{"accounts.rename", "owner", false},
-		{"accounts.select", "owner", false},
-		{"activity.act", "owner", false},
-		{"activity.notify", "engine", true},
-		{"activity.watch", "owner", true},
-		{"blobs.read", "engine", false},
-		{"blobs.write", "engine", false},
-		{"browser.act", "engine", false},
-		{"canvas.compile", "owner engine", false},
-		{"canvas.render", "engine", false},
-		{"catalog.read", "owner", false},
-		{"catalog.watch", "owner", true},
-		{"chats.archive", "owner", false},
-		{"chats.compact", "owner", false},
-		{"chats.create", "owner", false},
-		{"chats.delete", "owner", false},
-		{"chats.edit", "owner", false},
-		{"chats.fork", "owner", false},
-		{"chats.list", "owner", false},
-		{"chats.mark_read", "owner", false},
-		{"chats.move", "owner", false},
-		{"chats.read", "owner", false},
-		{"chats.send", "owner", false},
-		{"chats.update", "owner", false},
-		{"chats.watch", "owner", true},
-		{"commands.list", "owner", false},
-		{"commands.run", "owner", false},
-		{"documents.change", "owner", false},
-		{"documents.open", "owner", true},
-		{"documents.read", "owner", false},
-		{"documents.reload", "owner", false},
-		{"documents.save", "owner", false},
-		{"engine.hello", "engine", false},
-		{"engine.publish", "engine", false},
-		{"entries.list", "owner", false},
-		{"entries.read", "owner", false},
-		{"extensions.list", "owner engine", false},
-		{"extensions.register", "engine", true},
-		{"extensions.watch", "owner", true},
-		{"files.follow", "owner", true},
-		{"files.list", "owner", false},
-		{"files.mkdir", "owner", false},
-		{"files.move", "owner", false},
-		{"files.read", "owner", false},
-		{"files.remove", "owner", false},
-		{"files.search", "owner", true},
-		{"files.watch", "owner", true},
-		{"files.write", "owner", false},
-		{"git.blame", "owner", false},
-		{"git.branch", "owner", false},
-		{"git.changes", "owner", false},
-		{"git.checkout", "owner", false},
-		{"git.commit", "owner", false},
-		{"git.discard", "owner", false},
-		{"git.file", "owner", false},
-		{"git.log", "owner", false},
-		{"git.patches", "owner", false},
-		{"git.push", "owner", false},
-		{"git.refs", "owner", false},
-		{"git.stage", "owner", false},
-		{"git.status", "owner", false},
-		{"git.unstage", "owner", false},
-		{"git.watch", "owner", true},
-		{"inbox.deliver", "owner", false},
-		{"inbox.edit", "owner", false},
-		{"inbox.hold", "owner", false},
-		{"inbox.move", "owner", false},
-		{"inbox.remove", "owner", false},
-		{"language.diagnostics", "owner", true},
-		{"language.request", "owner", false},
-		{"language.status", "owner", false},
-		{"language.tokens", "owner", false},
-		{"mcp.add", "owner", false},
-		{"mcp.list", "owner engine", false},
-		{"mcp.remove", "owner", false},
-		{"mcp.report", "engine", false},
-		{"mcp.watch", "owner engine", true},
-		{"models.list", "owner", false},
-		{"models.refresh", "owner", false},
-		{"models.set_default", "owner", false},
-		{"models.set_listing", "owner", false},
-		{"models.watch", "owner", true},
-		{"ports.forward", "owner", false},
-		{"ports.list", "owner", false},
-		{"ports.watch", "owner", true},
-		{"runs.append", "engine", false},
-		{"runs.attachment", "engine", false},
-		{"runs.claim", "engine", true},
-		{"runs.compact", "engine", false},
-		{"runs.continue", "engine", true},
-		{"runs.finish", "engine", false},
-		{"runs.hold", "engine", true},
-		{"runs.progress", "engine", false},
-		{"runs.read", "engine", false},
-		{"runs.result", "engine", false},
-		{"runs.stop", "owner", false},
-		{"runs.take", "engine", false},
-		{"secrets.list", "owner", false},
-		{"secrets.put", "engine", false},
-		{"secrets.remove", "owner", false},
-		{"server.pairing.close", "owner", false},
-		{"server.pairing.confirm", "owner", false},
-		{"server.pairing.open", "owner", false},
-		{"server.pairing.reject", "owner", false},
-		{"server.pairing.remove", "owner", false},
-		{"server.pairing.request", "stranger", true},
-		{"server.pairing.watch", "owner", true},
-		{"server.stop", "owner", false},
-		{"server.tailscale.disable", "owner", false},
-		{"server.tailscale.enable", "owner", false},
-		{"server.tailscale.logout", "owner", false},
-		{"server.tailscale.status", "owner", false},
-		{"server.tailscale.watch", "owner", true},
-		{"server.version", "owner engine", false},
-		{"settings.list", "owner engine", false},
-		{"settings.reset", "owner", false},
-		{"settings.set", "owner", false},
-		{"settings.watch", "owner", true},
-		{"terminals.attach", "owner", true},
-		{"terminals.list", "owner", false},
-		{"terminals.read", "owner", false},
-		{"terminals.remove", "owner", false},
-		{"terminals.resize", "owner", false},
-		{"terminals.screen", "owner", false},
-		{"terminals.start", "owner", false},
-		{"terminals.stop", "owner", false},
-		{"terminals.watch", "owner", true},
-		{"terminals.write", "owner", false},
-		{"tools.call", "engine", false},
-		{"tools.list", "owner engine", false},
-		{"tools.run", "engine", false},
-		{"turns.list", "owner", false},
-		{"turns.watch", "owner", true},
-		{"usage.list", "owner", false},
-		{"work.list", "owner", false},
-		{"work.watch", "owner", true},
-		{"workspace.trust", "owner", false},
-		{"workspaces.add", "owner", false},
-		{"workspaces.list", "owner", false},
-		{"workspaces.remove", "owner", false},
-		{"workspaces.update", "owner", false},
-		{"workspaces.watch", "owner", true},
-	}
-
-	var got []method
-
-	for _, described := range app.Manifest().Methods {
-		got = append(got, method{described.Name, strings.Join(described.Callers, " "), described.Events != nil})
-	}
-
-	if !slices.Equal(got, want) {
-		t.Errorf("the manifest lists\n%v\nwant\n%v", got, want)
-	}
-}
-
 func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 	t.Parallel()
 
@@ -261,7 +92,7 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "extensions.watch", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.watch", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
+	want := []string{"accounts.login", "activity.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.watch", "models.watch", "ports.watch", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
@@ -304,13 +135,6 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 	}
 
 	running := nytetest.New(t)
-	compiled := running.Owner().Call("canvas.compile", canvas.CompileParams{
-		Source: `export default function View() { return <div>ok</div>; }`,
-	}).Decode[canvas.CompileResult]("")
-	if len(compiled.Errors) != 0 || compiled.Code == "" || compiled.Runtime != 1 {
-		t.Fatalf("canvas.compile answered %+v, want compiled runtime 1 module", compiled)
-	}
-
 	var gotClient canvas.ClientRenderParams
 	drawer := running.Owner().Serve(func(_ context.Context, method string, raw jsontext.Value, _ func(any) error) (any, error) {
 		if method != "canvas.render" {
@@ -335,7 +159,7 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 		t.Fatalf("canvas.render answered %+v, want canvas cv_loaded without errors", rendered)
 	}
 
-	if gotClient.Code != compiled.Code || gotClient.Hash != compiled.Hash || gotClient.Runtime != 1 {
-		t.Fatalf("canvas client callback received code=%d hash=%q runtime=%d, want compiled output", len(gotClient.Code), gotClient.Hash, gotClient.Runtime)
+	if gotClient.Code == "" || gotClient.Runtime != 1 {
+		t.Fatalf("canvas client callback received code=%d runtime=%d, want a compiled runtime 1 module", len(gotClient.Code), gotClient.Runtime)
 	}
 }

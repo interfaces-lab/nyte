@@ -23,7 +23,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -433,7 +432,7 @@ func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate, identify := tailscale.Gate(whois, host, []string{phoneKey.String()}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gate := tailscale.Gate(whois, host, []string{phoneKey.String()}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := tailscale.Admit(r, 1)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
@@ -443,7 +442,7 @@ func gatedHost(t *testing.T, host string, whois func(context.Context, string) (*
 			_, _ = fmt.Fprintf(w, "%s %s", owner.Device.Name, owner.Device.Login)
 		}
 	}))
-	server := &http.Server{Handler: gate, ConnContext: identify, ReadHeaderTimeout: time.Second}
+	server := &http.Server{Handler: gate, ReadHeaderTimeout: time.Second}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return listener.Addr().String()
@@ -480,19 +479,14 @@ func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
 	t.Parallel()
 
 	looking, release := make(chan struct{}), make(chan struct{})
-	var (
-		first   sync.Once
-		lookups atomic.Int32
-	)
+	var first sync.Once
 	address := gatedHost(t, "nyte.test", func(context.Context, string) (*apitype.WhoIsResponse, error) {
 		slow := false
 		first.Do(func() { slow = true })
 		if slow {
 			close(looking)
 			<-release
-			return phone, nil
 		}
-		lookups.Add(1)
 		return phone, nil
 	})
 	t.Cleanup(func() { close(release) })
@@ -503,14 +497,8 @@ func TestASlowLookupHoldsUpNoOtherDevice(t *testing.T) {
 	<-looking
 
 	httpClient := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
-	for range 2 {
-		status, body, err := ask(t, httpClient, address, "")
-		if err != nil || status != http.StatusOK || body != "phone ada@example.com" {
-			t.Fatalf("got %d %q (%v), want 200 phone ada@example.com", status, body, err)
-		}
-	}
-	if n := lookups.Load(); n != 1 {
-		t.Errorf("WhoIs called %d times for two requests on one connection, want 1", n)
+	if status, body, err := ask(t, httpClient, address, ""); err != nil || status != http.StatusOK || body != "phone ada@example.com" {
+		t.Fatalf("got %d %q (%v), want 200 phone ada@example.com", status, body, err)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -22,8 +21,8 @@ import (
 //		Count("turns", 1).
 //		Each("runs", func(run *nytetest.JSON) { run.Equals("status", "completed") })
 //
-// Paths use dots, such as "runs.0.status", with lists counted from 0, and a
-// backslash before a dot that is part of a key; "" is the value itself. Inside Scope and Each, paths start at the scoped value. A
+// Paths use dots, such as "runs.0.status", with lists counted from 0; "" is
+// the value itself. Inside Scope and Each, paths start at the scoped value. A
 // failure names the path that didn't match and what was there.
 type JSON struct {
 	t    testing.TB
@@ -244,7 +243,7 @@ func at(value any, path string) (any, bool) {
 		return value, true
 	}
 
-	for key := range keys(path) {
+	for key := range strings.SplitSeq(path, ".") {
 		switch held := value.(type) {
 		case map[string]any:
 			next, ok := held[key]
@@ -266,32 +265,6 @@ func at(value any, path string) (any, bool) {
 	}
 
 	return value, true
-}
-
-// keys splits path at its dots, where a dot a backslash escapes is part of a
-// key, as in "methods.chats\\.read".
-func keys(path string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		var key strings.Builder
-
-		for i := 0; i < len(path); i++ {
-			switch {
-			case path[i] == '\\' && i+1 < len(path) && path[i+1] == '.':
-				key.WriteByte('.')
-				i++
-			case path[i] == '.':
-				if !yield(key.String()) {
-					return
-				}
-
-				key.Reset()
-			default:
-				key.WriteByte(path[i])
-			}
-		}
-
-		yield(key.String())
-	}
 }
 
 func join(path, key string) string {

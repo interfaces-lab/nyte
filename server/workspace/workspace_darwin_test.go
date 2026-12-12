@@ -745,28 +745,6 @@ func TestAPushCutShortIsSettledAfterARestart(t *testing.T) {
 	}
 }
 
-func TestAPushStillWorksAfterOneThatSaidMoreThanALineCanHold(t *testing.T) {
-	t.Parallel()
-
-	local, bare, _ := remote(t)
-	app := nytetest.New(t)
-	if err := os.MkdirAll(filepath.Join(app.Home(), "workspace"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	earlier := fmt.Sprintf(`{"id":%q,"root":%q,"branch":"main","remote":"origin","ref":"refs/heads/main","new":"%s","outcome":"failed","detail":%q}`+"\n", newPush(), local.Dir, head(local, "HEAD"), strings.Repeat("the remote said a lot ", 4<<10))
-
-	if err := os.WriteFile(filepath.Join(app.Home(), "workspace", "pushes.jsonl"), []byte(earlier), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	local.Write("a.txt", "second\n")
-	local.Commit("second")
-
-	if pushed := app.Owner().Call("git.push", params{"folder": local.Dir, "id": newPush()}).Decode[workspace.Push](""); pushed.Outcome != workspace.OutcomePushed || head(bare, "main") != head(local, "HEAD") {
-		t.Errorf("git.push answered %+v with the remote at %s, want the commit pushed", pushed, head(bare, "main"))
-	}
-}
-
 func TestGitWatchBoundsTheDirtyWindowAndStatusListsEveryFile(t *testing.T) {
 	t.Parallel()
 	for _, prefix := range []string{"a", strings.Repeat("long", 40)} {

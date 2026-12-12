@@ -37,7 +37,6 @@ var migrations embed.FS
 const (
 	applicationID         = 0x4e595441
 	autoVacuumIncremental = 2
-	maxCachedStmts        = 128
 	maxWriteBatch         = 64
 	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 )
@@ -46,10 +45,8 @@ type Store struct {
 	lock          *os.File
 	writer        *sql.DB
 	wconn         *sql.Conn
-	writeStmts    *stmtCache
 	writeQueries  *db.Queries
 	reader        *sql.DB
-	readStmts     *stmtCache
 	read          *db.Queries
 	id            string
 	seq           atomic.Int64
@@ -57,11 +54,12 @@ type Store struct {
 	listWatchers  waiters[struct{}]
 	queueWatchers waiters[struct{}]
 
-	writeMu      sync.Mutex
-	writeActive  bool
-	writeClosed  bool
-	writeQueue   []*writeReq
-	writeDrained chan struct{}
+	// Writes queue for the one goroutine that commits them; see writeLoop.
+	writeMu     sync.Mutex
+	writeQueued *sync.Cond
+	writeClosed bool
+	writeQueue  []*writeReq
+	written     chan struct{}
 
 	deleteMu        sync.Mutex
 	deleteNext      uint64
@@ -70,26 +68,18 @@ type Store struct {
 	rebuilt error
 }
 
+// A writeReq is a write waiting for the writer: a transaction's part in fn,
+// or raw work that needs the writer idle and outside any transaction.
 type writeReq struct {
-	ctx      context.Context
-	fn       func(*Tx) error
-	raw      func(context.Context) error
-	done     chan writeResult
-	canceled bool
-	claimed  bool
-}
+	ctx context.Context
+	fn  func(*Tx) error
+	raw func(context.Context) error
 
-type writeResult struct {
-	promote  bool
+	tx       Tx
 	err      error
 	panicked bool
 	panicVal any
-}
-
-type batchOutcome struct {
-	tx       Tx
-	res      writeResult
-	executed bool
+	done     chan struct{}
 }
 
 type Tx struct {
@@ -156,19 +146,18 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), reader.Close(), writer.Close(), unlock(held))
 	}
 
-	wstmts := newStmtCache(wconn)
-	rstmts := newStmtCache(reader)
 	s := &Store{
 		lock:         held,
 		writer:       writer,
 		wconn:        wconn,
-		writeStmts:   wstmts,
-		writeQueries: db.New(writeDBTX{inner: wstmts}),
+		writeQueries: db.New(writeDBTX{wconn}),
 		reader:       reader,
-		readStmts:    rstmts,
-		read:         db.New(rstmts),
+		read:         db.New(reader),
+		written:      make(chan struct{}),
 		rebuilt:      rebuilt,
 	}
+	s.writeQueued = sync.NewCond(&s.writeMu)
+	go s.writeLoop()
 
 	saved, idErr := s.writeQueries.ServerID(ctx)
 	if errors.Is(idErr, sql.ErrNoRows) {
@@ -232,437 +221,39 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.writeClosed = true
-	var drained chan struct{}
-	if s.writeActive {
-		drained = make(chan struct{})
-		s.writeDrained = drained
-	}
+	s.writeQueued.Signal()
 	s.writeMu.Unlock()
-
-	if drained != nil {
-		<-drained
-	}
+	<-s.written
 
 	_, ckptErr := s.wconn.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)")
 
 	return errors.Join(
 		ckptErr,
-		s.writeStmts.close(),
 		s.wconn.Close(),
 		s.writer.Close(),
-		s.readStmts.close(),
 		s.reader.Close(),
 		unlock(s.lock),
 	)
 }
 
+// Write runs write in a transaction and returns once it is committed to disk,
+// waking the watchers of what it changed first. Writes queued while another
+// commits share the next transaction, each in a savepoint of its own: a write
+// that fails or panics undoes only its own changes, and every write in the
+// transaction returns only after their shared COMMIT. A panic in write panics
+// in the caller.
 func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
-	return s.submit(ctx, write, nil)
-}
-
-func (s *Store) execRaw(ctx context.Context, raw func(context.Context) error) error {
-	return s.submit(ctx, nil, raw)
-}
-
-func (s *Store) submit(ctx context.Context, write func(*Tx) error, raw func(context.Context) error) error {
-	if err := ctx.Err(); err != nil {
+	req := &writeReq{ctx: ctx, fn: write}
+	if err := s.submit(req); err != nil {
 		return err
 	}
-
-	s.writeMu.Lock()
-	if s.writeClosed {
-		s.writeMu.Unlock()
-		return sql.ErrConnDone
+	if req.panicked {
+		panic(req.panicVal)
 	}
-	if !s.writeActive {
-		s.writeActive = true
-		s.writeMu.Unlock()
-		if raw != nil {
-			defer s.releaseOrPromote()
-			return raw(ctx)
-		}
-		return s.runSingle(ctx, write)
+	if req.err != nil {
+		return req.err
 	}
-
-	req := &writeReq{ctx: ctx, fn: write, raw: raw, done: make(chan writeResult, 1)}
-	s.writeQueue = append(s.writeQueue, req)
-	s.writeMu.Unlock()
-
-	select {
-	case res := <-req.done:
-		return s.finishWait(req, res)
-	case <-ctx.Done():
-		s.writeMu.Lock()
-		if !req.claimed {
-			req.canceled = true
-			s.writeMu.Unlock()
-			return ctx.Err()
-		}
-		s.writeMu.Unlock()
-		return s.finishWait(req, <-req.done)
-	}
-}
-
-func (s *Store) finishWait(req *writeReq, res writeResult) error {
-	if res.promote {
-		return s.runLeader(req)
-	}
-	if res.panicked {
-		panic(res.panicVal)
-	}
-	return res.err
-}
-
-func (s *Store) releaseOrPromote() {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	for len(s.writeQueue) > 0 {
-		next := s.writeQueue[0]
-		s.writeQueue[0] = nil
-		s.writeQueue = s.writeQueue[1:]
-		if next.canceled {
-			continue
-		}
-		next.claimed = true
-		next.done <- writeResult{promote: true}
-		return
-	}
-
-	s.writeQueue = nil
-	s.writeActive = false
-	if s.writeDrained != nil {
-		close(s.writeDrained)
-		s.writeDrained = nil
-	}
-}
-
-func (s *Store) runLeader(first *writeReq) error {
-	if first.raw != nil {
-		defer s.releaseOrPromote()
-		if err := first.ctx.Err(); err != nil {
-			return err
-		}
-		return first.raw(first.ctx)
-	}
-
-	more := s.claimQueued(maxWriteBatch - 1)
-	if len(more) == 0 {
-		if err := first.ctx.Err(); err != nil {
-			s.releaseOrPromote()
-			return err
-		}
-		return s.runSingle(first.ctx, first.fn)
-	}
-
-	batch := make([]*writeReq, 1+len(more))
-	batch[0] = first
-	copy(batch[1:], more)
-	return s.runBatch(batch)
-}
-
-func (s *Store) claimQueued(limit int) []*writeReq {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	if len(s.writeQueue) == 0 || limit <= 0 {
-		return nil
-	}
-
-	var batch []*writeReq
-	i := 0
-	for i < len(s.writeQueue) && len(batch) < limit {
-		r := s.writeQueue[i]
-		if r.canceled {
-			s.writeQueue[i] = nil
-			i++
-			continue
-		}
-		if r.raw != nil {
-			break
-		}
-		if batch == nil {
-			batch = make([]*writeReq, 0, min(len(s.writeQueue)-i, limit))
-		}
-		r.claimed = true
-		batch = append(batch, r)
-		s.writeQueue[i] = nil
-		i++
-	}
-
-	if i == len(s.writeQueue) {
-		s.writeQueue = nil
-	} else {
-		s.writeQueue = s.writeQueue[i:]
-	}
-	return batch
-}
-
-func (s *Store) runSingle(ctx context.Context, write func(*Tx) error) error {
-	if err := ctx.Err(); err != nil {
-		s.releaseOrPromote()
-		return err
-	}
-	if _, err := s.wconn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
-		s.releaseOrPromote()
-		return err
-	}
-
-	txOpen := true
-	released := false
-	var pendingFollowers []*writeReq
-
-	defer func() {
-		if txOpen {
-			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
-		}
-		for _, req := range pendingFollowers {
-			req.done <- writeResult{err: sql.ErrTxDone}
-		}
-		if !released {
-			s.releaseOrPromote()
-		}
-	}()
-
-	writing := Tx{write: s.writeQueries}
-	if err := write(&writing); err != nil {
-		return err
-	}
-	if writing.hasTouched {
-		if err := writing.touchAll(ctx, timestamp(time.Now())); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	more := s.claimQueued(maxWriteBatch - 1)
-	if len(more) == 0 {
-		if _, err := s.wconn.ExecContext(context.Background(), "COMMIT"); err != nil {
-			return err
-		}
-		txOpen = false
-		s.advanceSeq(writing.sequence)
-		s.releaseOrPromote()
-		released = true
-		s.notify(&writing)
-		return nil
-	}
-
-	pendingFollowers = more
-	now := timestamp(time.Now())
-	outcomes := make([]batchOutcome, 1+len(more))
-	outcomes[0] = batchOutcome{tx: writing, executed: true}
-	var abortErr error
-	for i, req := range more {
-		if abortErr != nil {
-			outcomes[i+1] = batchOutcome{res: writeResult{err: abortErr}}
-			continue
-		}
-		tx, res, fatal := s.execSavepoint(req, now)
-		if fatal != nil {
-			abortErr = fatal
-			outcomes[i+1] = batchOutcome{res: res}
-			continue
-		}
-		outcomes[i+1] = batchOutcome{tx: tx, res: res, executed: res.err == nil && !res.panicked}
-	}
-
-	pendingFollowers = nil
-	return s.commitBatch(outcomes, more, abortErr == nil, abortErr, &txOpen, &released)
-}
-
-func (s *Store) runBatch(batch []*writeReq) error {
-	txOpen := false
-	released := false
-	pendingFollowers := batch[1:]
-
-	defer func() {
-		if txOpen {
-			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
-		}
-		for _, req := range pendingFollowers {
-			req.done <- writeResult{err: sql.ErrTxDone}
-		}
-		if !released {
-			s.releaseOrPromote()
-		}
-	}()
-
-	if _, err := s.wconn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
-		pendingFollowers = nil
-		s.releaseOrPromote()
-		released = true
-		for _, req := range batch[1:] {
-			req.done <- writeResult{err: err}
-		}
-		return err
-	}
-	txOpen = true
-
-	now := timestamp(time.Now())
-	outcomes := make([]batchOutcome, 0, len(batch))
-	anyOK := false
-	var abortErr error
-	execAll := func(reqs []*writeReq) {
-		for _, req := range reqs {
-			if abortErr != nil {
-				outcomes = append(outcomes, batchOutcome{res: writeResult{err: abortErr}})
-				continue
-			}
-			tx, res, fatal := s.execSavepoint(req, now)
-			if fatal != nil {
-				abortErr = fatal
-				outcomes = append(outcomes, batchOutcome{res: res})
-				continue
-			}
-			ok := res.err == nil && !res.panicked
-			outcomes = append(outcomes, batchOutcome{tx: tx, res: res, executed: ok})
-			anyOK = anyOK || ok
-		}
-	}
-
-	execAll(batch)
-	if abortErr == nil && len(batch) < maxWriteBatch {
-		if more := s.claimQueued(maxWriteBatch - len(batch)); len(more) > 0 {
-			batch = append(batch, more...)
-			pendingFollowers = batch[1:]
-			execAll(more)
-		}
-	}
-
-	pendingFollowers = nil
-	return s.commitBatch(outcomes, batch[1:], abortErr == nil && anyOK, abortErr, &txOpen, &released)
-}
-
-func (s *Store) commitBatch(outcomes []batchOutcome, followers []*writeReq, shouldCommit bool, abortErr error, txOpen, released *bool) error {
-	commitErr := abortErr
-	if shouldCommit {
-		if _, err := s.wconn.ExecContext(context.Background(), "COMMIT"); err != nil {
-			commitErr = err
-			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
-		}
-	} else {
-		_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
-	}
-	*txOpen = false
-
-	if commitErr != nil {
-		s.releaseOrPromote()
-		*released = true
-		for i := range outcomes {
-			if outcomes[i].executed {
-				outcomes[i].res.err = commitErr
-			}
-		}
-		for i, req := range followers {
-			req.done <- outcomes[i+1].res
-		}
-	} else {
-		var maxSeq Sequence
-		hasDeletes := false
-		for i := range outcomes {
-			if !outcomes[i].executed {
-				continue
-			}
-			if outcomes[i].tx.sequence > maxSeq {
-				maxSeq = outcomes[i].tx.sequence
-			}
-			hasDeletes = hasDeletes || len(outcomes[i].tx.deleted) > 0
-		}
-		s.advanceSeq(maxSeq)
-
-		if hasDeletes {
-			s.releaseOrPromote()
-			*released = true
-		}
-
-		listWake, queueWake := false, false
-		for i := range outcomes {
-			if !outcomes[i].executed {
-				continue
-			}
-			tx := &outcomes[i].tx
-			tx.wakeChats(&s.chatWatchers)
-			listWake = listWake || tx.hasTouched || tx.listed
-			queueWake = queueWake || tx.queuedRun
-			if len(tx.deleted) > 0 {
-				s.notifyDelete(tx.deleted)
-			}
-		}
-		if listWake {
-			s.listWatchers.wake(struct{}{})
-		}
-		if queueWake {
-			s.queueWatchers.wake(struct{}{})
-		}
-
-		for i, req := range followers {
-			req.done <- outcomes[i+1].res
-		}
-
-		if !hasDeletes {
-			s.releaseOrPromote()
-			*released = true
-		}
-	}
-
-	if outcomes[0].res.panicked {
-		panic(outcomes[0].res.panicVal)
-	}
-	return outcomes[0].res.err
-}
-
-func (s *Store) execSavepoint(req *writeReq, now string) (tx Tx, res writeResult, fatal error) {
-	if err := req.ctx.Err(); err != nil {
-		return Tx{}, writeResult{err: err}, nil
-	}
-	if _, err := s.wconn.ExecContext(context.Background(), "SAVEPOINT w"); err != nil {
-		return Tx{}, writeResult{err: err}, err
-	}
-
-	tx = Tx{write: s.writeQueries}
-	completed := false
-
-	defer func() {
-		if !completed {
-			res = writeResult{panicked: true, panicVal: recover()}
-			tx = Tx{}
-			fatal = s.rollbackSavepoint()
-		}
-	}()
-
-	err := req.fn(&tx)
-	if err == nil && tx.hasTouched {
-		err = tx.touchAll(req.ctx, now)
-	}
-	if err == nil {
-		err = req.ctx.Err()
-	}
-	completed = true
-
-	if err != nil {
-		return Tx{}, writeResult{err: err}, s.rollbackSavepoint()
-	}
-	if _, relErr := s.wconn.ExecContext(context.Background(), "RELEASE SAVEPOINT w"); relErr != nil {
-		return Tx{}, writeResult{err: relErr}, errors.Join(relErr, s.rollbackSavepoint())
-	}
-	return tx, writeResult{}, nil
-}
-
-func (s *Store) rollbackSavepoint() error {
-	_, rbErr := s.wconn.ExecContext(context.Background(), "ROLLBACK TO SAVEPOINT w")
-	_, relErr := s.wconn.ExecContext(context.Background(), "RELEASE SAVEPOINT w")
-	return errors.Join(rbErr, relErr)
-}
-
-func (s *Store) advanceSeq(seq Sequence) {
-	for seen := s.seq.Load(); int64(seq) > seen && !s.seq.CompareAndSwap(seen, int64(seq)); seen = s.seq.Load() {
-	}
-}
-
-func (s *Store) notify(tx *Tx) {
+	tx := &req.tx
 	tx.wakeChats(&s.chatWatchers)
 	if tx.hasTouched || tx.listed {
 		s.listWatchers.wake(struct{}{})
@@ -673,6 +264,144 @@ func (s *Store) notify(tx *Tx) {
 	if len(tx.deleted) > 0 {
 		s.notifyDelete(tx.deleted)
 	}
+	return nil
+}
+
+// execRaw runs raw on the writer while no transaction is open.
+func (s *Store) execRaw(ctx context.Context, raw func(context.Context) error) error {
+	req := &writeReq{ctx: ctx, raw: raw}
+	if err := s.submit(req); err != nil {
+		return err
+	}
+	return req.err
+}
+
+func (s *Store) submit(req *writeReq) error {
+	if err := req.ctx.Err(); err != nil {
+		return err
+	}
+	req.done = make(chan struct{})
+	s.writeMu.Lock()
+	if s.writeClosed {
+		s.writeMu.Unlock()
+		return sql.ErrConnDone
+	}
+	s.writeQueue = append(s.writeQueue, req)
+	s.writeQueued.Signal()
+	s.writeMu.Unlock()
+	<-req.done
+	return nil
+}
+
+// writeLoop is the store's one writer. It commits what is queued until the
+// store closes and nothing is left.
+func (s *Store) writeLoop() {
+	defer close(s.written)
+	for {
+		s.writeMu.Lock()
+		for len(s.writeQueue) == 0 && !s.writeClosed {
+			s.writeQueued.Wait()
+		}
+		if len(s.writeQueue) == 0 {
+			s.writeMu.Unlock()
+			return
+		}
+		first := s.writeQueue[0]
+		s.writeQueue = s.writeQueue[1:]
+		s.writeMu.Unlock()
+
+		if first.raw == nil {
+			s.commit(first)
+			continue
+		}
+		if first.err = first.ctx.Err(); first.err == nil {
+			first.err = first.raw(first.ctx)
+		}
+		close(first.done)
+	}
+}
+
+// join takes the next queued write when it can join the open transaction.
+func (s *Store) join() *writeReq {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if len(s.writeQueue) == 0 || s.writeQueue[0].raw != nil {
+		return nil
+	}
+	next := s.writeQueue[0]
+	s.writeQueue = s.writeQueue[1:]
+	return next
+}
+
+// commit runs first, and the writes queued while it ran, in one transaction.
+func (s *Store) commit(first *writeReq) {
+	batch := []*writeReq{first}
+	_, failed := s.wconn.ExecContext(context.Background(), "BEGIN IMMEDIATE")
+	if failed == nil {
+		now := timestamp(time.Now())
+		failed = s.savepoint(first, now)
+		for len(batch) < maxWriteBatch && failed == nil {
+			next := s.join()
+			if next == nil {
+				break
+			}
+			batch = append(batch, next)
+			failed = s.savepoint(next, now)
+		}
+		if failed == nil {
+			_, failed = s.wconn.ExecContext(context.Background(), "COMMIT")
+		}
+		if failed != nil {
+			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}
+
+	for _, req := range batch {
+		switch {
+		case req.err != nil || req.panicked:
+		case failed != nil:
+			req.err = failed
+		case int64(req.tx.sequence) > s.seq.Load():
+			s.seq.Store(int64(req.tx.sequence))
+		}
+		close(req.done)
+	}
+}
+
+// savepoint runs one write in a savepoint of the open transaction, keeping its
+// changes when it succeeds and undoing them when it fails or panics. It answers
+// an error only when the transaction itself can't go on.
+func (s *Store) savepoint(req *writeReq, now string) error {
+	if req.err = req.ctx.Err(); req.err != nil {
+		return nil
+	}
+	if _, err := s.wconn.ExecContext(context.Background(), "SAVEPOINT w"); err != nil {
+		req.err = err
+		return err
+	}
+	req.tx = Tx{write: s.writeQueries}
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				req.panicked, req.panicVal = true, recovered
+			}
+		}()
+		req.err = req.fn(&req.tx)
+		if req.err == nil && req.tx.hasTouched {
+			req.err = req.tx.touchAll(req.ctx, now)
+		}
+		if req.err == nil {
+			req.err = req.ctx.Err()
+		}
+	}()
+	if req.err == nil && !req.panicked {
+		if _, req.err = s.wconn.ExecContext(context.Background(), "RELEASE SAVEPOINT w"); req.err == nil {
+			return nil
+		}
+	}
+	_, rolledBack := s.wconn.ExecContext(context.Background(), "ROLLBACK TO SAVEPOINT w")
+	_, released := s.wconn.ExecContext(context.Background(), "RELEASE SAVEPOINT w")
+	return errors.Join(rolledBack, released)
 }
 
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
@@ -682,7 +411,7 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	return read(&Snapshot{read: db.New(&txStmts{tx: tx, cache: s.readStmts})})
+	return read(&Snapshot{read: db.New(tx)})
 }
 
 func (s *Store) WatchChat(chat id.Chat) (<-chan struct{}, func()) {
@@ -874,157 +603,33 @@ func (w *waiters[K]) wake(key K) {
 	}
 }
 
+// writeDBTX runs the writer's statements unaffected by a write's context, which
+// would otherwise interrupt a statement of the transaction other writes share.
+// A write whose context ends fails before its next statement instead.
 type writeDBTX struct {
-	inner db.DBTX
+	conn *sql.Conn
 }
 
 func (w writeDBTX) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return w.inner.ExecContext(context.Background(), query, args...)
+	return w.conn.ExecContext(context.Background(), query, args...)
 }
 
 func (w writeDBTX) PrepareContext(_ context.Context, query string) (*sql.Stmt, error) {
-	return w.inner.PrepareContext(context.Background(), query)
+	return w.conn.PrepareContext(context.Background(), query)
 }
 
 func (w writeDBTX) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return w.inner.QueryContext(context.Background(), query, args...)
+	return w.conn.QueryContext(context.Background(), query, args...)
 }
 
 func (w writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
-	return w.inner.QueryRowContext(context.Background(), query, args...)
-}
-
-type stmtCache struct {
-	db     db.DBTX
-	mu     sync.RWMutex
-	closed bool
-	stmts  map[string]*sql.Stmt
-}
-
-func newStmtCache(raw db.DBTX) *stmtCache {
-	return &stmtCache{db: raw, stmts: make(map[string]*sql.Stmt, 32)}
-}
-
-func cacheable(query string) bool {
-	return !strings.Contains(query, ",?") && !strings.Contains(query, "/*SLICE:")
-}
-
-func (c *stmtCache) get(query string) (*sql.Stmt, error) {
-	c.mu.RLock()
-	s, ok := c.stmts[query]
-	closed := c.closed
-	c.mu.RUnlock()
-	if ok || closed || !cacheable(query) {
-		return s, nil
-	}
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return nil, nil
-	}
-	if existing, found := c.stmts[query]; found {
-		return existing, nil
-	}
-	if len(c.stmts) >= maxCachedStmts {
-		return nil, nil
-	}
-	prepared, err := c.db.PrepareContext(context.Background(), query)
-	if err != nil {
-		return nil, err
-	}
-	c.stmts[query] = prepared
-	return prepared, nil
-}
-
-func (c *stmtCache) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	s, err := c.get(query)
-	if err != nil {
-		return nil, err
-	}
-	if s != nil {
-		return s.ExecContext(ctx, args...)
-	}
-	return c.db.ExecContext(ctx, query, args...)
-}
-
-func (c *stmtCache) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	return c.db.PrepareContext(ctx, query)
-}
-
-func (c *stmtCache) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	s, err := c.get(query)
-	if err != nil {
-		return nil, err
-	}
-	if s != nil {
-		return s.QueryContext(ctx, args...)
-	}
-	return c.db.QueryContext(ctx, query, args...)
-}
-
-func (c *stmtCache) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	if s, err := c.get(query); err == nil && s != nil {
-		return s.QueryRowContext(ctx, args...)
-	}
-	return c.db.QueryRowContext(ctx, query, args...)
-}
-
-func (c *stmtCache) close() error {
-	c.mu.Lock()
-	c.closed = true
-	stmts := c.stmts
-	c.stmts = nil
-	c.mu.Unlock()
-
-	var errs []error
-	for _, s := range stmts {
-		errs = append(errs, s.Close())
-	}
-	return errors.Join(errs...)
-}
-
-type txStmts struct {
-	tx    *sql.Tx
-	cache *stmtCache
-}
-
-func (t *txStmts) stmt(ctx context.Context, query string) *sql.Stmt {
-	if s, err := t.cache.get(query); err == nil && s != nil {
-		return t.tx.StmtContext(ctx, s)
-	}
-	return nil
-}
-
-func (t *txStmts) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if s := t.stmt(ctx, query); s != nil {
-		return s.ExecContext(ctx, args...)
-	}
-	return t.tx.ExecContext(ctx, query, args...)
-}
-
-func (t *txStmts) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	return t.tx.PrepareContext(ctx, query)
-}
-
-func (t *txStmts) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if s := t.stmt(ctx, query); s != nil {
-		return s.QueryContext(ctx, args...)
-	}
-	return t.tx.QueryContext(ctx, query, args...)
-}
-
-func (t *txStmts) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	if s := t.stmt(ctx, query); s != nil {
-		return s.QueryRowContext(ctx, args...)
-	}
-	return t.tx.QueryRowContext(ctx, query, args...)
+	return w.conn.QueryRowContext(context.Background(), query, args...)
 }
 
 // vacuumIncrementally rebuilds a database made before auto_vacuum was set, so

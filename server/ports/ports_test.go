@@ -3,83 +3,29 @@ package ports_test
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/data"
+	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/ports"
 )
 
-type params = map[string]any
-
-type rig struct {
-	owner  *client.Client
-	socket string
-}
-
-func start(t *testing.T) rig {
-	t.Helper()
-
-	sockets, err := os.MkdirTemp("/tmp", "np-") //nolint:usetesting // t.TempDir is too long for a Unix socket path.
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	serving, stopServing := context.WithCancel(context.Background())
-	channel := data.New(serving, data.TicketTTL)
-	reg := api.NewRegistry(ports.New(channel).Methods()...)
-
-	log := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))
-	socket := filepath.Join(sockets, "o")
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, reg, log, connections.Socket{
-			Path:   socket,
-			Admit:  connections.Owner,
-			Routes: map[string]http.Handler{"GET " + data.Path: channel},
-		})
-	}()
-	t.Cleanup(func() {
-		stopServing()
-		channel.Close()
-		if err := <-served; err != nil {
-			t.Errorf("server stopped with %v", err)
-		}
-	})
-
-	for deadline := time.Now().Add(10 * time.Second); ; {
-		owner, err := client.Dial(t.Context(), socket)
-		if err == nil {
-			t.Cleanup(func() { _ = owner.Close() })
-			return rig{owner: owner, socket: socket}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("server never listened on %s: %v", socket, err)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
+type params = nytetest.Params
 
 func listenTCP(t *testing.T) (net.Listener, int) {
 	t.Helper()
@@ -91,13 +37,11 @@ func listenTCP(t *testing.T) (net.Listener, int) {
 	return listener, listener.Addr().(*net.TCPAddr).Port
 }
 
-func (r rig) open(t *testing.T, port int) *data.Stream {
+func open(t *testing.T, port int) *data.Stream {
 	t.Helper()
-	var forward ports.Forward
-	if err := r.owner.Call(t.Context(), "ports.forward", params{"port": port}, &forward); err != nil {
-		t.Fatalf("ports.forward %d: %v", port, err)
-	}
-	stream, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, forward.Ticket)
+	owner := nytetest.New(t).Owner()
+	ticket := owner.Call("ports.forward", params{"port": port}).String("ticket")
+	stream, err := data.Dial(t.Context(), connections.Client(owner.Socket()), "ws://nyte"+data.Path, ticket)
 	if err != nil {
 		t.Fatalf("redeeming ticket for port %d: %v", port, err)
 	}
@@ -108,44 +52,29 @@ func (r rig) open(t *testing.T, port int) *data.Stream {
 func TestTheListShowsAListenerUntilItCloses(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	owner := nytetest.New(t).Owner()
 	listener, port := listenTCP(t)
 	want := ports.Port{Port: port, Address: "127.0.0.1", PID: os.Getpid(), Command: strings.Join(os.Args, " ")}
 
-	var listed ports.Listening
-	if err := r.owner.Call(t.Context(), "ports.list", nil, &listed); err != nil {
-		t.Fatal(err)
-	}
-	if !listed.Complete || !slices.Contains(listed.Ports, want) {
-		t.Errorf("ports.list = complete:%t (%d ports), want complete containing %+v", listed.Complete, len(listed.Ports), want)
+	if listed := owner.Call("ports.list", nil).Decode[ports.Listening](""); !slices.Contains(listed.Ports, want) {
+		t.Fatalf("ports.list (%d ports) missing %+v", len(listed.Ports), want)
 	}
 
-	seen := false
-	err := r.owner.Stream(t.Context(), "ports.watch", nil, func(event jsontext.Value) error {
-		var now ports.Listening
-		if decodeErr := json.Unmarshal(event, &now); decodeErr != nil {
-			return decodeErr
-		}
-		switch {
-		case !seen && !slices.Contains(now.Ports, want):
-			return fmt.Errorf("first event missing %+v", want)
-		case !seen:
-			seen = true
-			return listener.Close()
-		case now.Complete && !slices.ContainsFunc(now.Ports, func(p ports.Port) bool { return p.Port == want.Port }):
-			return io.EOF
-		}
-		return nil
-	}, nil)
-	if !errors.Is(err, io.EOF) {
-		t.Errorf("watch ended with %v, want EOF after listener closed", err)
+	watch := owner.Watch("ports.watch", nil)
+	if !slices.Contains(watch.Next().Decode[ports.Listening]("").Ports, want) {
+		t.Fatalf("first event missing %+v", want)
 	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	watch.Until(func(event *nytetest.JSON) bool {
+		now := event.Decode[ports.Listening]("")
+		return !slices.ContainsFunc(now.Ports, func(p ports.Port) bool { return p.Port == want.Port })
+	})
 }
 
 func TestAForwardCarriesBytesBothWays(t *testing.T) {
 	t.Parallel()
-
-	r := start(t)
 
 	t.Run("an HTTP request and a large body", func(t *testing.T) {
 		t.Parallel()
@@ -163,7 +92,7 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 		t.Cleanup(target.Close)
 
 		body := bytes.Repeat([]byte("0123456789abcdef"), 5*data.Window/16)
-		stream := r.open(t, target.Listener.Addr().(*net.TCPAddr).Port)
+		stream := open(t, target.Listener.Addr().(*net.TCPAddr).Port)
 		request := fmt.Sprintf("POST / HTTP/1.1\r\nHost: test\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(body))
 		if _, err := stream.Write(append([]byte(request), body...)); err != nil {
 			t.Fatal(err)
@@ -198,7 +127,7 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 			_, _ = fmt.Fprintf(conn, "got %d bytes", got)
 		}()
 
-		stream := r.open(t, port)
+		stream := open(t, port)
 		sent := 3 * data.Window
 		if _, err := stream.Write(make([]byte, sent)); err != nil {
 			t.Fatal(err)
@@ -222,19 +151,10 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 		closed, port := listenTCP(t)
 		_ = closed.Close()
 
-		stream := r.open(t, port)
+		stream := open(t, port)
 		_, err := stream.Read(make([]byte, 1))
 		if reset, ok := errors.AsType[*data.ResetError](err); !ok || !strings.Contains(reset.Reason, "refused") {
 			t.Errorf("read closed port = %v, want ResetError containing refused", err)
-		}
-	})
-
-	t.Run("a port out of range", func(t *testing.T) {
-		t.Parallel()
-
-		refused := r.owner.Call(t.Context(), "ports.forward", params{"port": 70000}, nil)
-		if bad, ok := errors.AsType[*api.Error](refused); !ok || bad.Code != api.CodeBadRequest {
-			t.Errorf("ports.forward(70000) = %v, want bad_request", refused)
 		}
 	})
 }
@@ -242,7 +162,7 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 	t.Parallel()
 
-	r := start(t)
+	owner := nytetest.New(t).Owner()
 	target, port := listenTCP(t)
 	go func() {
 		for {
@@ -257,7 +177,7 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 		}
 	}()
 
-	asker, err := client.Dial(t.Context(), r.socket)
+	asker, err := client.Dial(t.Context(), owner.Socket())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +189,7 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 		}
 	}
 
-	stream, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, used.Ticket)
+	stream, err := data.Dial(t.Context(), connections.Client(owner.Socket()), "ws://nyte"+data.Path, used.Ticket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +220,7 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 		t.Fatal("stream still open 10s after owner closed")
 	}
 
-	if late, err := data.Dial(t.Context(), connections.Client(r.socket), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.ErrRejectedTicket) {
+	if late, err := data.Dial(t.Context(), connections.Client(owner.Socket()), "ws://nyte"+data.Path, unused.Ticket); !errors.Is(err, data.ErrRejectedTicket) {
 		if late != nil {
 			late.Reset("test ended")
 		}

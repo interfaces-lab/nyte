@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,8 +14,6 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
-
-const gapMinGrow = 4096
 
 type changeParams struct {
 	pathParams
@@ -69,9 +66,7 @@ type document struct {
 	key, path          string
 	tree               *tree
 	mu                 sync.Mutex
-	buf                textBuf
-	cached, base, disk string
-	sameHead, sameTail int
+	text, base, disk   string
 	dirty, conflict    bool
 	version, followers int
 	origin             string
@@ -98,10 +93,9 @@ func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), 
 			return nil, nil, nil, diskErr
 		}
 		doc = &document{
-			key: file, path: path, tree: t, cached: text, base: text, disk: ver,
-			sameHead: len(text), sameTail: len(text), version: 1, seen: seen, woken: make(chan struct{}),
+			key: file, path: path, tree: t, text: text, base: text, disk: ver,
+			version: 1, seen: seen, woken: make(chan struct{}),
 		}
-		doc.buf.reset(text)
 		w.documents[file] = doc
 		t.hold()
 		t.stir()
@@ -141,27 +135,13 @@ func withDoc[T any](w *Workspace, folder, path string, fn func(*document, *os.Ro
 	return fn(doc, root)
 }
 
-func (w *Workspace) lookupLocked(folder, path string) *document {
+func (w *Workspace) loaded(folder, path string) *document {
 	if !filepath.IsLocal(path) {
 		return nil
 	}
-	if filepath.Separator == '/' && len(folder)+1+len(path) <= 256 && len(folder) > 1 && folder[0] == '/' &&
-		folder[len(folder)-1] != '/' && path[0] != '.' && path[len(path)-1] != '/' &&
-		!strings.Contains(folder, "//") && !strings.Contains(folder, "/.") &&
-		!strings.Contains(path, "//") && !strings.Contains(path, "/.") {
-		var buf [256]byte
-		n := copy(buf[:], folder)
-		buf[n] = '/'
-		n += 1 + copy(buf[n+1:], path)
-		return w.documents[string(buf[:n])]
-	}
-	return w.documents[filepath.Join(filepath.Clean(folder), path)]
-}
-
-func (w *Workspace) loaded(folder, path string) *document {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.lookupLocked(folder, path)
+	return w.documents[filepath.Join(folder, path)]
 }
 
 func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (Revision, error) {
@@ -205,7 +185,7 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 						doc.wake()
 					default:
 						if lookErr = doc.apply([]Edit{{Text: text}}, "disk"); lookErr == nil {
-							doc.base, doc.disk, doc.sameHead, doc.sameTail, doc.dirty = text, ver, len(text), len(text), false
+							doc.base, doc.disk, doc.dirty = text, ver, false
 						}
 					}
 				}
@@ -237,33 +217,15 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 }
 
 func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParams) (revised, error) {
-	var doc *document
-	if filepath.IsAbs(p.Folder) && filepath.IsLocal(p.Path) {
-		w.mu.Lock()
-		if doc = w.lookupLocked(p.Folder, p.Path); doc != nil {
-			doc.followers++
+	return withDoc(w, p.Folder, p.Path, func(doc *document, _ *os.Root) (revised, error) {
+		if p.Version != doc.version {
+			return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; apply the changes you were sent and make the change again", p.Path, doc.version, p.Version)}
 		}
-		w.mu.Unlock()
-	}
-	if doc != nil {
-		defer w.release(doc)
-	} else {
-		var done func()
-		var err error
-		if doc, _, done, err = w.document(p.Folder, p.Path); err != nil {
+		if err := doc.apply(p.Changes, p.Origin); err != nil {
 			return revised{}, err
 		}
-		defer done()
-	}
-	doc.mu.Lock()
-	defer doc.mu.Unlock()
-	if p.Version != doc.version {
-		return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; apply the changes you were sent and make the change again", p.Path, doc.version, p.Version)}
-	}
-	if err := doc.apply(p.Changes, p.Origin); err != nil {
-		return revised{}, err
-	}
-	return revised{Version: doc.version}, nil
+		return revised{Version: doc.version}, nil
+	})
 }
 
 func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams) (wrote, error) {
@@ -272,7 +234,7 @@ func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams)
 		if p.Overwrite {
 			expect = ""
 		}
-		text := doc.text()
+		text := doc.text
 		saved, err := w.store(ctx, doc.tree, root, doc.path, expect, strings.NewReader(text))
 		if err != nil {
 			if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeConflict {
@@ -281,8 +243,7 @@ func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams)
 			}
 			return wrote{}, err
 		}
-		doc.base, doc.disk, doc.seen, doc.conflict = text, saved.Version, nil, false
-		doc.sameHead, doc.sameTail, doc.dirty = len(text), len(text), false
+		doc.base, doc.disk, doc.seen, doc.conflict, doc.dirty = text, saved.Version, nil, false, false
 		doc.wake()
 		return saved, nil
 	})
@@ -301,7 +262,7 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 				return revised{}, tmpErr
 			}
 			defer os.RemoveAll(dir)
-			for name, body := range map[string]string{"unsaved": doc.text(), "base": doc.base, "disk": theirs} {
+			for name, body := range map[string]string{"unsaved": doc.text, "base": doc.base, "disk": theirs} {
 				if writeErr := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); writeErr != nil {
 					return revised{}, writeErr
 				}
@@ -320,7 +281,7 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 		}
 		doc.conflict = false
 		if origin == "disk" {
-			doc.base, doc.disk, doc.seen, doc.sameHead, doc.sameTail, doc.dirty = theirs, ver, info, len(theirs), len(theirs), false
+			doc.base, doc.disk, doc.seen, doc.dirty = theirs, ver, info, false
 		} else {
 			doc.setBase(theirs, ver, info)
 		}
@@ -346,88 +307,59 @@ func onDisk(root *os.Root, path string) (string, string, fs.FileInfo, error) {
 	return read.Text, read.Version, info, err
 }
 
-type undoOp struct {
-	start, inserted int
-	removed         string
-}
-
 func (d *document) apply(edits []Edit, origin string) error {
-	oldHead, oldTail, oldDirty := d.sameHead, d.sameTail, d.dirty
-	var undo []undoOp
-	rollback := func(err error) error {
-		for _, u := range slices.Backward(undo) {
-			d.buf.replace(u.start, u.start+u.inserted, u.removed)
-		}
-		d.sameHead, d.sameTail, d.dirty = oldHead, oldTail, oldDirty
-		if len(undo) > 0 {
-			d.cached = ""
-		}
-		return err
-	}
-	cached := d.cached
+	text := d.text
 	for _, edit := range edits {
-		if edit.Range == nil {
-			if len(edit.Text) > contentLimit {
-				return rollback(&api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)})
+		start, end := 0, len(text)
+		if edit.Range != nil {
+			start, end = offset(text, edit.Range.Start), offset(text, edit.Range.End)
+			if start < 0 || end < start {
+				return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has no span from line %d to line %d at version %d", d.path, edit.Range.Start.Line, edit.Range.End.Line, d.version)}
 			}
-			if len(edits) > 1 {
-				undo = append(undo, undoOp{inserted: len(edit.Text), removed: d.buf.slice(0, d.buf.len())})
-			}
-			d.buf.reset(edit.Text)
-			d.sameHead, d.sameTail, cached = 0, 0, edit.Text
-			continue
 		}
-		start, end := d.buf.offset(edit.Range.Start), d.buf.offset(edit.Range.End)
-		if start < 0 || end < start {
-			return rollback(&api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has no span from line %d to line %d at version %d", d.path, edit.Range.Start.Line, edit.Range.End.Line, d.version)})
+		if len(text)-(end-start)+len(edit.Text) > contentLimit {
+			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)}
 		}
-		oldLen := d.buf.len()
-		if oldLen-(end-start)+len(edit.Text) > contentLimit {
-			return rollback(&api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)})
-		}
-		if len(edits) > 1 {
-			undo = append(undo, undoOp{start: start, inserted: len(edit.Text), removed: d.buf.slice(start, end)})
-		}
-		d.buf.replace(start, end, edit.Text)
-		d.sameHead, d.sameTail, cached = min(d.sameHead, start), min(d.sameTail, oldLen-end), ""
+		text = text[:start] + edit.Text + text[end:]
 	}
-	d.cached = cached
-	d.updateDirty()
+	d.text, d.dirty = text, text != d.base
 	d.version++
 	d.origin = origin
 	d.wake()
 	return nil
 }
 
+// offset is where a position falls in text: a line counted from 0 and a
+// character counted in UTF-16 units, held to the end of its line.
+func offset(text string, at Position) int {
+	if at.Line < 0 {
+		return -1
+	}
+	start := 0
+	for range at.Line {
+		next := strings.IndexByte(text[start:], '\n')
+		if next < 0 {
+			return -1
+		}
+		start += next + 1
+	}
+	line := text[start:]
+	if end := strings.IndexByte(line, '\n'); end >= 0 {
+		line = line[:end]
+	}
+	i := 0
+	for counted := 0; counted < at.Character && i < len(line); counted++ {
+		r, size := utf8.DecodeRuneInString(line[i:])
+		i += size
+		if r > 0xFFFF {
+			counted++
+		}
+	}
+	return start + i
+}
+
 func (d *document) setBase(base, disk string, seen fs.FileInfo) {
-	d.base, d.disk, d.seen, d.sameHead, d.sameTail = base, disk, seen, 0, 0
-	d.updateDirty()
-}
-
-func (d *document) updateDirty() {
-	n := d.buf.len()
-	if n != len(d.base) {
-		d.dirty = true
-		return
-	}
-	if d.sameHead+d.sameTail >= n {
-		d.dirty = false
-		return
-	}
-	lo, hi := d.sameHead, n-d.sameTail
-	a, c := d.buf.parts(lo, hi)
-	if s := d.base[lo:hi]; string(a) == s[:len(a)] && string(c) == s[len(a):] {
-		d.sameHead, d.sameTail, d.dirty = n, n, false
-		return
-	}
-	d.dirty = true
-}
-
-func (d *document) text() string {
-	if d.cached == "" && d.buf.len() > 0 {
-		d.cached = d.buf.slice(0, d.buf.len())
-	}
-	return d.cached
+	d.base, d.disk, d.seen, d.dirty = base, disk, seen, d.text != base
 }
 
 func (d *document) wake() {
@@ -457,7 +389,7 @@ func (w *Workspace) Text(folder, path string) (string, string, <-chan struct{}, 
 	if doc := w.loaded(t.root, path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		return doc.text(), "document " + strconv.Itoa(doc.version), doc.woken, nil
+		return doc.text, "document " + strconv.Itoa(doc.version), doc.woken, nil
 	}
 	text, ver, _, err := onDisk(root, path)
 	return text, ver, changed, err
@@ -476,180 +408,5 @@ func (w *Workspace) ReadText(folder, path string) (string, error) {
 func (d *document) snapshot() (Revision, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return Revision{Version: d.version, Text: d.text(), Origin: d.origin, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}, d.woken
-}
-
-type textBuf struct {
-	buf              []byte
-	gapStart, gapEnd int
-	newlines         []int
-}
-
-func (b *textBuf) len() int { return len(b.buf) - (b.gapEnd - b.gapStart) }
-
-func (b *textBuf) logical(phys int) int {
-	if phys < b.gapStart {
-		return phys
-	}
-	return phys - (b.gapEnd - b.gapStart)
-}
-
-func (b *textBuf) parts(lo, hi int) ([]byte, []byte) {
-	if hi <= b.gapStart {
-		return b.buf[lo:hi], nil
-	}
-	gap := b.gapEnd - b.gapStart
-	if lo >= b.gapStart {
-		return b.buf[lo+gap : hi+gap], nil
-	}
-	return b.buf[lo:b.gapStart], b.buf[b.gapEnd : hi+gap]
-}
-
-func (b *textBuf) reset(s string) {
-	if cap(b.buf) >= len(s) {
-		b.buf = b.buf[:len(s)]
-	} else {
-		b.buf = make([]byte, len(s))
-	}
-	copy(b.buf, s)
-	b.gapStart, b.gapEnd = len(s), len(s)
-	b.newlines = appendNewlines(b.newlines[:0], 0, s)
-}
-
-func (b *textBuf) moveGap(pos int) {
-	if pos == b.gapStart {
-		return
-	}
-	gap := b.gapEnd - b.gapStart
-	if gap == 0 {
-		b.gapStart, b.gapEnd = pos, pos
-		return
-	}
-	if pos < b.gapStart {
-		n := b.gapStart - pos
-		copy(b.buf[b.gapEnd-n:b.gapEnd], b.buf[pos:b.gapStart])
-		for i, _ := slices.BinarySearch(b.newlines, pos); i < len(b.newlines) && b.newlines[i] < b.gapStart; i++ {
-			b.newlines[i] += gap
-		}
-		b.gapStart, b.gapEnd = pos, b.gapEnd-n
-		return
-	}
-	n := pos - b.gapStart
-	copy(b.buf[b.gapStart:pos], b.buf[b.gapEnd:b.gapEnd+n])
-	end := b.gapEnd + n
-	for i, _ := slices.BinarySearch(b.newlines, b.gapEnd); i < len(b.newlines) && b.newlines[i] < end; i++ {
-		b.newlines[i] -= gap
-	}
-	b.gapStart, b.gapEnd = pos, end
-}
-
-func (b *textBuf) ensureGap(need int) {
-	gap := b.gapEnd - b.gapStart
-	if gap >= need {
-		return
-	}
-	grow, oldEnd := max(need-gap, gapMinGrow, len(b.buf)/4), b.gapEnd
-	if cap(b.buf) >= len(b.buf)+grow {
-		tail := len(b.buf) - oldEnd
-		b.buf = b.buf[:len(b.buf)+grow]
-		copy(b.buf[oldEnd+grow:], b.buf[oldEnd:oldEnd+tail])
-	} else {
-		next := make([]byte, len(b.buf)+grow)
-		copy(next, b.buf[:b.gapStart])
-		copy(next[oldEnd+grow:], b.buf[oldEnd:])
-		b.buf = next
-	}
-	b.gapEnd = oldEnd + grow
-	for i, _ := slices.BinarySearch(b.newlines, oldEnd); i < len(b.newlines); i++ {
-		b.newlines[i] += grow
-	}
-}
-
-func (b *textBuf) replace(start, end int, ins string) {
-	b.moveGap(start)
-	delEnd := b.gapEnd + (end - start)
-	lo, _ := slices.BinarySearch(b.newlines, b.gapEnd)
-	hi := lo
-	for hi < len(b.newlines) && b.newlines[hi] < delEnd {
-		hi++
-	}
-	b.gapEnd = delEnd
-	if hi > lo {
-		b.newlines = slices.Delete(b.newlines, lo, hi)
-	}
-	if len(ins) == 0 {
-		return
-	}
-	b.ensureGap(len(ins))
-	copy(b.buf[b.gapStart:], ins)
-	if strings.IndexByte(ins, '\n') >= 0 {
-		var stack [8]int
-		b.newlines = slices.Insert(b.newlines, lo, appendNewlines(stack[:0], b.gapStart, ins)...)
-	}
-	b.gapStart += len(ins)
-}
-
-func (b *textBuf) slice(lo, hi int) string {
-	a, c := b.parts(lo, hi)
-	if len(c) == 0 {
-		return string(a)
-	}
-	var out strings.Builder
-	out.Grow(hi - lo)
-	out.Write(a)
-	out.Write(c)
-	return out.String()
-}
-
-func (b *textBuf) offset(at Position) int {
-	if at.Line < 0 || at.Line > len(b.newlines) {
-		return -1
-	}
-	lineStart, lineEnd := 0, b.len()
-	if at.Line > 0 {
-		lineStart = b.logical(b.newlines[at.Line-1]) + 1
-	}
-	if at.Character <= 0 {
-		return lineStart
-	}
-	if at.Line < len(b.newlines) {
-		lineEnd = b.logical(b.newlines[at.Line])
-	}
-	a, c := b.parts(lineStart, lineEnd)
-	n, used := advanceUTF16(a, at.Character)
-	if used < at.Character && len(c) > 0 {
-		n2, _ := advanceUTF16(c, at.Character-used)
-		n += n2
-	}
-	return lineStart + n
-}
-
-func appendNewlines(dst []int, base int, s string) []int {
-	for i := 0; i < len(s); {
-		n := strings.IndexByte(s[i:], '\n')
-		if n < 0 {
-			break
-		}
-		dst = append(dst, base+i+n)
-		i += n + 1
-	}
-	return dst
-}
-
-func advanceUTF16(s []byte, units int) (int, int) {
-	i, counted := 0, 0
-	for counted < units && i < len(s) {
-		if s[i] < utf8.RuneSelf {
-			i++
-			counted++
-			continue
-		}
-		r, size := utf8.DecodeRune(s[i:])
-		i += size
-		counted++
-		if r > 0xFFFF {
-			counted++
-		}
-	}
-	return i, counted
+	return Revision{Version: d.version, Text: d.text, Origin: d.origin, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}, d.woken
 }

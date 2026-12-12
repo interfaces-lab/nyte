@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,12 +23,8 @@ import (
 )
 
 const (
-	nameLimit        = 40
-	toolNameLimit    = 64
-	descriptionLimit = 4 << 10
-	promptLimit      = 32 << 10
-	manifestTools    = 128
-	commandOptions   = 128
+	nameLimit     = 40
+	toolNameLimit = 64
 )
 
 var errWithdrawn = errors.New("the extension's registration ended")
@@ -49,7 +44,7 @@ type Command struct {
 	Description string          `json:"description"`
 	Hint        string          `json:"hint,omitzero" jsonschema:"what to type after the name, such as [instructions]"`
 	TakesText   bool            `json:"takes_text,omitzero" jsonschema:"wait for text after the name before running; a hint or options imply this"`
-	Options     []CommandOption `json:"options,omitzero" jsonschema:"up to 128 suggested arguments in display order; clients filter by value or label prefix"`
+	Options     []CommandOption `json:"options,omitzero" jsonschema:"suggested arguments in display order; clients filter by value or label prefix"`
 }
 
 type CommandOption struct {
@@ -82,18 +77,6 @@ type Registered struct {
 	Settings map[string]api.JSON `json:"settings" jsonschema:"every setting the extension declared, by ID, with its value now, secrets included; a secret nobody has set is left out"`
 }
 
-type Extension struct {
-	Name        string    `json:"name"`
-	Title       string    `json:"title,omitzero"`
-	Version     string    `json:"version,omitzero"`
-	Description string    `json:"description,omitzero"`
-	Tools       []Tool    `json:"tools"`
-	Commands    []Command `json:"commands"`
-	Settings    []string  `json:"settings" jsonschema:"the IDs of its settings, in settings.list"`
-	Prompts     []string  `json:"prompts" jsonschema:"the IDs of the sections it adds to the system prompt"`
-	Skills      []string  `json:"skills" jsonschema:"the names of its skills"`
-}
-
 type Call struct {
 	Tool   string         `json:"tool"`
 	Input  api.JSONObject `json:"input"`
@@ -101,11 +84,6 @@ type Call struct {
 	Run    id.Run         `json:"run"`
 	Call   string         `json:"call"`
 	Folder string         `json:"folder,omitzero"`
-}
-
-type listResult struct {
-	api.Object
-	Extensions []Extension `json:"extensions"`
 }
 
 type toolParams struct {
@@ -147,7 +125,9 @@ type commandResult struct {
 }
 
 type registration struct {
-	view     Extension
+	name     string
+	tools    []Tool
+	commands []Command
 	accepts  map[string]*jsonschema.Resolved
 	sections []resources.Section
 	skills   []resources.Skill
@@ -157,7 +137,6 @@ type registration struct {
 }
 
 type snapshot struct {
-	listed   []Extension
 	tools    []Tool
 	commands []Listed
 	added    resources.Added
@@ -190,7 +169,7 @@ func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
 		byCommand: map[string]*registration{},
-		snap:      snapshot{listed: []Extension{}, commands: []Listed{{Command: compact, Source: "server"}}},
+		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
 		reports:   map[string]mcpReportParams{},
 		changed:   make(chan struct{}),
 	}
@@ -205,10 +184,8 @@ func (e *Extensions) Reserve(names ...string) {
 func (e *Extensions) Methods() []api.Method {
 	return []api.Method{
 		e.service.Method(),
-		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.list, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.", e.register),
-		api.Define("extensions.list", "Read the extensions registered now: each one's name, title, version and description, its tools with how clients show them, its commands, the IDs of its settings and prompt sections, and the names of its skills.", e.list, api.Repeatable),
-		api.Stream("extensions.watch", "Follow the extensions registered: the first event lists them as extensions.list does, and the call sends the whole list again whenever one registers or goes; replace what you hold. Cancel the request to stop.", e.watch, api.Repeatable),
-		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text. extensions.watch says when an extension's commands come or go.", e.commands, api.Repeatable),
+		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.", e.register),
+		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
 		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
 		api.Define("mcp.list", "Read the MCP servers the owner added, each with how it is started, whether it is disabled, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's.", e.mcpList, api.Repeatable),
 		api.Stream("mcp.watch", "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
@@ -229,28 +206,23 @@ func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emi
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q; give lowercase letters, digits and underscores, starting with a letter, at most %d bytes", m.Name, nameLimit)
 	case m.Name == settings.Server:
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q, which the server's own settings use", m.Name)
-	case len(m.Tools) > manifestTools:
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %s has %d tools; at most %d", m.Name, len(m.Tools), manifestTools)
+	}
+	if err := settings.Check(m.Name, m.Settings); err != nil {
+		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 	}
 
 	mine := &registration{
-		view: Extension{
-			Name: m.Name, Title: m.Title, Version: m.Version, Description: m.Description,
-			Tools: make([]Tool, len(m.Tools)), Commands: append([]Command{}, m.Commands...),
-			Settings: make([]string, len(m.Settings)), Prompts: make([]string, len(m.Prompts)), Skills: []string{},
-		},
+		name:     m.Name,
+		tools:    make([]Tool, len(m.Tools)),
+		commands: slices.Clone(m.Commands),
 		accepts:  make(map[string]*jsonschema.Resolved, len(m.Tools)),
-		sections: make([]resources.Section, len(m.Prompts)),
 		answerer: answerer,
 	}
-
 	for i, tool := range m.Tools {
 		var schema jsonschema.Schema
 		switch {
 		case !validName(tool.Name, toolNameLimit, ""):
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q isn't lowercase letters, digits and underscores, starting with a letter, at most %d bytes", tool.Name, toolNameLimit)
-		case tool.Description == "" || len(tool.Description) > descriptionLimit:
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q needs a description of at most %d bytes", tool.Name, descriptionLimit)
 		case json.Unmarshal(tool.Input, &schema) != nil || schema.Type != "object":
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that isn't an object's", tool.Name)
 		case mine.accepts[tool.Name] != nil:
@@ -261,81 +233,35 @@ func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emi
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that doesn't resolve: %v", tool.Name, err)
 		}
 		tool.Extension, tool.Kind = m.Name, cmp.Or(tool.Kind, chats.ToolOther)
-		mine.view.Tools[i], mine.accepts[tool.Name] = tool, resolved
+		mine.tools[i], mine.accepts[tool.Name] = tool, resolved
 	}
-
 	for i, cmd := range m.Commands {
-		switch {
-		case len(cmd.Options) > commandOptions:
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q has more than %d options", cmd.Name, commandOptions)
-		case !validName(cmd.Name, nameLimit, "-"):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q isn't lowercase letters, digits, underscores and dashes, starting with a letter", cmd.Name)
-		case slices.ContainsFunc(m.Commands[:i], func(prev Command) bool { return prev.Name == cmd.Name }):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q is declared twice", cmd.Name)
-		}
-		seen := make(map[string]bool, len(cmd.Options))
-		for _, option := range cmd.Options {
-			if option.Value == "" || strings.TrimSpace(option.Value) != option.Value || strings.ContainsAny(option.Value, "\r\n") || strings.TrimSpace(option.Label) == "" || len(option.Value)+len(option.Label)+len(option.Description) > descriptionLimit {
-				return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q needs a single-line value without surrounding spaces and a label for each option, at most %d bytes per option", cmd.Name, descriptionLimit)
-			}
-			if seen[option.Value] {
-				return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: command %q repeats an option value", cmd.Name)
-			}
-			seen[option.Value] = true
-		}
-		mine.view.Commands[i].TakesText = cmd.TakesText || cmd.Hint != "" || len(cmd.Options) > 0
+		mine.commands[i].TakesText = cmd.TakesText || cmd.Hint != "" || len(cmd.Options) > 0
 	}
-
-	for i, p := range m.Prompts {
-		switch {
-		case p.ID == "" || strings.ContainsAny(p.ID, "/ "):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: prompt %q needs an ID without slashes or spaces", p.ID)
-		case len(p.Text) > promptLimit:
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: prompt %q is over %d bytes", p.ID, promptLimit)
-		case slices.Contains(mine.view.Prompts[:i], p.ID):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: prompt %q is declared twice", p.ID)
-		}
-		mine.view.Prompts[i] = p.ID
-		mine.sections[i] = resources.Section{ID: m.Name + "/" + p.ID, Order: p.Order, Text: p.Text}
+	for _, p := range m.Prompts {
+		mine.sections = append(mine.sections, resources.Section{ID: m.Name + "/" + p.ID, Order: p.Order, Text: p.Text})
 	}
-
-	if err := settings.Check(m.Name, m.Settings); err != nil {
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
-	}
-	for i, s := range m.Settings {
-		mine.view.Settings[i] = s.ID
-	}
-
 	for _, dir := range m.Skills {
-		if !filepath.IsAbs(dir) {
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: skill folder %q isn't an absolute path", dir)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: skill folder %s holds no SKILL.md", dir)
-		}
-		for _, s := range resources.SkillsAt(filepath.Clean(dir)) {
-			mine.skills = append(mine.skills, s)
-			mine.view.Skills = append(mine.view.Skills, s.Name)
-		}
+		mine.skills = append(mine.skills, resources.SkillsAt(filepath.Clean(dir))...)
 	}
 
 	if err := func() error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		for _, t := range mine.view.Tools {
+		for _, t := range mine.tools {
 			if slices.Contains(e.reserved, t.Name) {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own tool %s", t.Name)
 			}
-			if other := e.byTool[t.Name]; other != nil && other.view.Name != m.Name {
-				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a tool named %s", other.view.Name, t.Name)
+			if other := e.byTool[t.Name]; other != nil && other.name != m.Name {
+				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a tool named %s", other.name, t.Name)
 			}
 		}
-		for _, c := range mine.view.Commands {
+		for _, c := range mine.commands {
 			if c.Name == compact.Name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own command %s", c.Name)
 			}
-			if other := e.byCommand[c.Name]; other != nil && other.view.Name != m.Name {
-				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a command named %s", other.view.Name, c.Name)
+			if other := e.byCommand[c.Name]; other != nil && other.name != m.Name {
+				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a command named %s", other.name, c.Name)
 			}
 		}
 		if old := e.byName[m.Name]; old != nil {
@@ -346,7 +272,7 @@ func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emi
 		for name := range mine.accepts {
 			e.byTool[name] = mine
 		}
-		for _, c := range mine.view.Commands {
+		for _, c := range mine.commands {
 			e.byCommand[c.Name] = mine
 		}
 		e.refreshLocked()
@@ -405,29 +331,26 @@ func (e *Extensions) detachLocked(r *registration) {
 	for name := range r.accepts {
 		delete(e.byTool, name)
 	}
-	for _, c := range r.view.Commands {
+	for _, c := range r.commands {
 		delete(e.byCommand, c.Name)
 	}
 	r.cancel()
 }
 
 func (e *Extensions) refreshLocked() {
-	listed := make([]Extension, 0, len(e.byName))
-	tools := make([]Tool, 0, len(e.byTool))
-	cmds := make([]Listed, 1, 1+len(e.byCommand))
-	cmds[0] = Listed{Command: compact, Source: "server"}
+	var tools []Tool
+	cmds := []Listed{{Command: compact, Source: "server"}}
 	var added resources.Added
 	for _, name := range slices.Sorted(maps.Keys(e.byName)) {
 		r := e.byName[name]
-		listed = append(listed, r.view)
-		tools = append(tools, r.view.Tools...)
-		for _, cmd := range r.view.Commands {
+		tools = append(tools, r.tools...)
+		for _, cmd := range r.commands {
 			cmds = append(cmds, Listed{Command: cmd, Source: name, Completes: len(cmd.Options) > 0})
 		}
 		added.Sections = append(added.Sections, r.sections...)
 		added.Skills = append(added.Skills, r.skills...)
 	}
-	e.snap = snapshot{listed: listed, tools: tools, commands: cmds, added: added}
+	e.snap = snapshot{tools: tools, commands: cmds, added: added}
 }
 
 func (e *Extensions) open(ctx context.Context, table map[string]*registration, name string) (*registration, context.Context, func()) {
@@ -444,24 +367,6 @@ func (e *Extensions) open(ctx context.Context, table map[string]*registration, n
 		stop()
 		cancel(nil)
 	}
-}
-
-func (e *Extensions) listed() ([]Extension, <-chan struct{}) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.snap.listed, e.changed
-}
-
-func (e *Extensions) list(context.Context, api.Caller, api.None) (listResult, error) {
-	listed, _ := e.listed()
-	return listResult{Extensions: listed}, nil
-}
-
-func (e *Extensions) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(listResult) error) (api.None, error) {
-	return watch(ctx, emit, func(context.Context) (listResult, <-chan struct{}, error) {
-		listed, changed := e.listed()
-		return listResult{Extensions: listed}, changed, nil
-	})
 }
 
 func (e *Extensions) Tools() []Tool {
@@ -490,7 +395,7 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 		return "The input doesn't fit " + c.Tool + ": " + err.Error(), chats.OutcomeError, nil, true
 	}
 	answer, err := e.toolCall.CallOn(calling, owner.answerer, toolParams{
-		Extension: owner.view.Name,
+		Extension: owner.name,
 		Tool:      c.Tool,
 		Input:     c.Input,
 		Chat:      c.Chat,
@@ -505,32 +410,15 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 
 	switch {
 	case errors.Is(context.Cause(calling), errWithdrawn) && ctx.Err() == nil:
-		return fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.view.Name, c.Tool), chats.OutcomeUnknown, nil, true
+		return fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.name, c.Tool), chats.OutcomeUnknown, nil, true
 	case err == nil:
 		return answer.Output, cmp.Or(answer.Outcome, chats.OutcomeOK), answer.Edits, true
 	case errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):
-		return fmt.Sprintf("The extension %s went away before %s finished, so whether it took effect is unknown.", owner.view.Name, c.Tool), chats.OutcomeUnknown, nil, true
+		return fmt.Sprintf("The extension %s went away before %s finished, so whether it took effect is unknown.", owner.name, c.Tool), chats.OutcomeUnknown, nil, true
 	case ctx.Err() != nil:
 		return "Stopped before it finished.", chats.OutcomeStopped, nil, true
 	default:
 		return err.Error(), chats.OutcomeError, nil, true
-	}
-}
-
-func watch[T any](ctx context.Context, emit func(T) error, next func(context.Context) (T, <-chan struct{}, error)) (api.None, error) {
-	for {
-		value, changed, err := next(ctx)
-		if err != nil {
-			return api.None{}, err
-		}
-		if err := emit(value); err != nil {
-			return api.None{}, err
-		}
-		select {
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		case <-changed:
-		}
 	}
 }
 

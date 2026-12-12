@@ -51,8 +51,16 @@ type terminal struct {
 
 	resumeDir string
 
-	viewers map[*viewer]bool
-	viewed  chan struct{}
+	// Clients attached over /api/data, in the order they attached. The
+	// terminal takes the size of the one that owns it: see owner.
+	lanes  []*lane
+	claims []string
+	base   size
+
+	exitedAt time.Time
+
+	// resized is the output offset where the last change of size fell.
+	resized int64
 }
 
 type viewer struct {
@@ -86,8 +94,6 @@ func (t *Terminals) run(term *terminal) {
 	buf := make([]byte, 32<<10)
 
 	for {
-		t.pace(term)
-
 		n, err := term.master.Read(buf)
 		if n > 0 {
 			t.mu.Lock()
@@ -149,39 +155,12 @@ func (t *Terminals) wait(term *terminal) {
 	}
 
 	t.mu.Lock()
-	term.Exit = &Exit{Code: &code}
+	term.Exit, term.exitedAt = &Exit{Code: &code}, time.Now()
 	term.Busy, term.Resume, term.resumeDir = false, nil, ""
 	term.changed = t.advance()
 	t.mu.Unlock()
 
 	close(term.exited)
-}
-
-func (t *Terminals) pace(term *terminal) {
-	for {
-		t.mu.Lock()
-
-		behind := len(term.viewers) > 0
-
-		for watching := range term.viewers {
-			if term.end-watching.at <= logLimit/2 {
-				behind = false
-			}
-		}
-
-		viewed := term.viewed
-		t.mu.Unlock()
-
-		if !behind {
-			return
-		}
-
-		select {
-		case <-viewed:
-		case <-term.exited:
-			return
-		}
-	}
 }
 
 func (term *terminal) record(output []byte) {
@@ -257,19 +236,6 @@ func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emi
 	if err != nil {
 		return api.None{}, err
 	}
-
-	t.mu.Lock()
-	term.viewers[watching] = true
-	t.mu.Unlock()
-
-	defer func() {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-
-		delete(term.viewers, watching)
-		close(term.viewed)
-		term.viewed = make(chan struct{})
-	}()
 
 	for {
 		t.mu.Lock()
@@ -348,7 +314,7 @@ func partial(output []byte) int {
 
 func (term *terminal) next(watching *viewer) (Output, error) {
 	kept := term.log[max(0, len(term.log)-logLimit):]
-	first, from := term.end-int64(len(kept)), watching.at
+	first := term.end - int64(len(kept))
 
 	output := Output{Epoch: term.Epoch}
 
@@ -367,11 +333,6 @@ func (term *terminal) next(watching *viewer) (Output, error) {
 		at := term.end - int64(len(term.held))
 		output.Reset, output.Offset, watching.at = true, at, at
 
-		if watching.at != from {
-			close(term.viewed)
-			term.viewed = make(chan struct{})
-		}
-
 		return output, nil
 	}
 
@@ -385,11 +346,6 @@ func (term *terminal) next(watching *viewer) (Output, error) {
 	watching.at += int64(len(chunk))
 	output.Offset = watching.at
 	output.Data = strings.ToValidUTF8(string(chunk), "\uFFFD")
-
-	if watching.at != from {
-		close(term.viewed)
-		term.viewed = make(chan struct{})
-	}
 
 	return output, nil
 }

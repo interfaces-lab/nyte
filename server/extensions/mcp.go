@@ -2,9 +2,7 @@ package extensions
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -78,14 +76,13 @@ func (e *Extensions) mcpViews(ctx context.Context) (mcpResult, <-chan struct{}, 
 	defer e.mu.Unlock()
 	views := make([]MCPView, len(kept))
 	for i, s := range kept {
-		view := MCPView{MCPServer: s, State: MCPStarting, Tools: []string{}}
+		view := MCPView{MCPServer: s, State: MCPStarting}
 		if s.Disabled {
 			view.State = MCPOff
 		} else if r := e.byName[MCPPrefix+s.Name]; r != nil {
 			view.State = MCPConnected
-			view.Tools = make([]string, len(r.view.Tools))
-			for j, tool := range r.view.Tools {
-				view.Tools[j] = tool.Name
+			for _, tool := range r.tools {
+				view.Tools = append(view.Tools, tool.Name)
 			}
 		} else if report, ok := e.reports[s.Name]; ok {
 			view.State, view.Error = report.State, report.Error
@@ -101,7 +98,20 @@ func (e *Extensions) mcpList(ctx context.Context, _ api.Caller, _ api.None) (mcp
 }
 
 func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emit func(mcpResult) error) (api.None, error) {
-	return watch(ctx, emit, e.mcpViews)
+	for {
+		servers, changed, err := e.mcpViews(ctx)
+		if err != nil {
+			return api.None{}, err
+		}
+		if err := emit(servers); err != nil {
+			return api.None{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		case <-changed:
+		}
+	}
 }
 
 func (e *Extensions) mcpAdd(ctx context.Context, _ api.Owner, s MCPServer) (api.None, error) {
@@ -110,14 +120,6 @@ func (e *Extensions) mcpAdd(ctx context.Context, _ api.Owner, s MCPServer) (api.
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: name is %q; give lowercase letters, digits and underscores, starting with a letter, at most %d bytes", s.Name, nameLimit-len(MCPPrefix))
 	case (s.Command == "") == (s.URL == ""):
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
-	case s.URL != "" && !strings.HasPrefix(s.URL, "http://") && !strings.HasPrefix(s.URL, "https://"):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: url is %q; give an http or https address", s.URL)
-	case s.Dir != "" && !filepath.IsAbs(s.Dir):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: cwd is %q; give an absolute path", s.Dir)
-	case s.URL != "" && (len(s.Args) > 0 || len(s.Env) > 0 || s.Dir != ""):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: args, env and cwd are for a command, not a url")
-	case s.Command != "" && len(s.Headers) > 0:
-		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: headers are for a url, not a command")
 	}
 	return api.None{}, e.keepMCP(ctx, s.Name, func(kept []MCPServer) []MCPServer {
 		if at := slices.IndexFunc(kept, func(old MCPServer) bool { return old.Name == s.Name }); at >= 0 {

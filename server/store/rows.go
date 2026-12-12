@@ -52,11 +52,6 @@ func BusyChildRows(ctx context.Context, from Reader) ([]Row, error) {
 	return rowsFrom(ctx, from, rows, err)
 }
 
-func ChangedRows(ctx context.Context, from Reader, after Sequence) ([]Row, error) {
-	rows, err := from.queries().ChangedRows(ctx, int64(after))
-	return rowsFrom(ctx, from, rows, err)
-}
-
 // rowsFrom reads the live run of a row that is stopping, which says whether
 // it is unresponsive.
 func rowsFrom(ctx context.Context, from Reader, rows []db.ChatRow, err error) ([]Row, error) {

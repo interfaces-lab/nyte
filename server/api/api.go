@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -10,7 +9,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -28,10 +26,7 @@ const (
 	control = `GET /api/control on a caller's socket opens a WebSocket. Send {"type":"request","id":"…","method":"…","params":{…}}; the id is yours to choose and must not be in use by a request still running on the connection. A method with events answers with any number of {"type":"event","id":"…","event":{…}} frames first. Every request ends with one {"type":"response","id":"…"} frame carrying either "result" or "error":{"code":"…","message":"…"}. Send {"type":"cancel","id":"…"} to end a running request; it answers with the error canceled. Closing the connection cancels its requests. A connection serves the services it names with a serve query param, one for each, such as GET /api/control?serve=models: the server then calls their callbacks on it with {"type":"request","id":"…","method":"…","params":{…}}, ids of its own, and may end one with {"type":"cancel","id":"…"}. The server sends these as text frames, and takes the answers as text frames too: {"type":"event","id":"…","event":{…}} frames for a callback with events, then one {"type":"response","id":"…"} frame with "result" or "error". A call with no answer yet fails when the connection closes, and the latest connection to name a service is the one called.`
 )
 
-var (
-	emptyObject = jsontext.Value("{}")
-	noneType    = reflect.TypeFor[None]()
-)
+var emptyObject = jsontext.Value("{}")
 
 type Caller interface {
 	schema() CallerSchema
@@ -73,34 +68,17 @@ func (Stranger) schema() CallerSchema {
 	return CallerSchema{Name: "stranger", Socket: "the tailnet", Description: "a device on the tailnet that isn't paired with the server"}
 }
 
-type callerSet struct {
-	schemas []CallerSchema
-	names   []string
-}
-
-var (
-	ownerCallers    = callerSet{schemas: []CallerSchema{Owner{}.schema()}, names: []string{"owner"}}
-	engineCallers   = callerSet{schemas: []CallerSchema{Engine{}.schema()}, names: []string{"engine"}}
-	strangerCallers = callerSet{schemas: []CallerSchema{Stranger{}.schema()}, names: []string{"stranger"}}
-	bothCallers     = callerSet{schemas: []CallerSchema{Owner{}.schema(), Engine{}.schema()}, names: []string{"owner", "engine"}}
-	allCallers      = []CallerSchema{Owner{}.schema(), Engine{}.schema(), Stranger{}.schema()}
-
-	ownerType    = reflect.TypeFor[Owner]()
-	engineType   = reflect.TypeFor[Engine]()
-	strangerType = reflect.TypeFor[Stranger]()
-)
-
-func callersFor(t reflect.Type) callerSet {
-	switch t {
-	case ownerType:
-		return ownerCallers
-	case engineType:
-		return engineCallers
-	case strangerType:
-		return strangerCallers
-	default:
-		return bothCallers
+// callersFor lists who may call a method that takes t: the caller it names,
+// or the owner and the engine for any Caller.
+func callersFor(t reflect.Type) (schemas []CallerSchema, names []string) {
+	schemas = []CallerSchema{Owner{}.schema(), Engine{}.schema()}
+	if t.Kind() != reflect.Interface {
+		schemas = []CallerSchema{reflect.Zero(t).Interface().(Caller).schema()}
 	}
+	for _, s := range schemas {
+		names = append(names, s.Name)
+	}
+	return schemas, names
 }
 
 type Code string
@@ -115,23 +93,17 @@ const (
 	CodeInternal   Code = "internal"
 )
 
+// Wire is the code's byte on the binary wire: its place in codes, from 1. A
+// code not there is internal's, the last.
 func (c Code) Wire() uint8 {
-	switch c {
-	case CodeBadRequest:
-		return 1
-	case CodeDenied:
-		return 2
-	case CodeNotFound:
-		return 3
-	case CodeConflict:
-		return 4
-	case CodeEnded:
-		return 5
-	case CodeCanceled:
-		return 6
-	default:
-		return 7
+	var wire uint8
+	for _, s := range codes {
+		wire++
+		if s.Code == c {
+			break
+		}
 	}
+	return wire
 }
 
 func CodeFromWire(b uint8) Code {
@@ -219,20 +191,15 @@ var (
 type methodCore struct {
 	meta       MethodSchema
 	callerType reflect.Type
-	callers    callerSet
-	paramsType reflect.Type
+	callers    []CallerSchema
 	eventsType reflect.Type
 	resultType reflect.Type
-	noneParams bool
-	noneResult bool
-	valOnce    sync.Once
-	val        *valueCheck
+	params     validator
 	invoke     func(context.Context, Caller, *methodCore, jsontext.Value, func(jsontext.Value) error) (any, error)
 }
 
 func (mc *methodCore) decode(raw jsontext.Value, dst any) error {
-	mc.valOnce.Do(func() { mc.val = checkerFor(mc.paramsType) })
-	return decodeParamsWith(mc.meta.Name, mc.paramsType, mc.val, raw, dst)
+	return decodeParams(mc.meta.Name, &mc.params, raw, dst)
 }
 
 type Method struct {
@@ -244,10 +211,8 @@ func Define[C Caller, P, R object](name, description string, handle func(context
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), nil, reflect.TypeFor[R](), options,
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, _ func(jsontext.Value) error) (any, error) {
 			var input P
-			if mc != nil {
-				if err := mc.decode(raw, &input); err != nil {
-					return nil, err
-				}
+			if err := mc.decode(raw, &input); err != nil {
+				return nil, err
 			}
 			return handle(ctx, caller.(C), input)
 		})
@@ -257,36 +222,17 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), options,
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, emit func(jsontext.Value) error) (any, error) {
 			var input P
-			if mc != nil {
-				if err := mc.decode(raw, &input); err != nil {
-					return nil, err
-				}
+			if err := mc.decode(raw, &input); err != nil {
+				return nil, err
 			}
 			return handle(ctx, caller.(C), input, func(event E) error {
-				return emitEvent(emit, event)
+				encoded, err := json.Marshal(event)
+				if err != nil {
+					return err
+				}
+				return emit(encoded)
 			})
 		})
-}
-
-type preencoded interface {
-	EncodedJSON() jsontext.Value
-}
-
-func marshalPayload(v any) (jsontext.Value, error) {
-	if p, ok := v.(preencoded); ok {
-		if raw := p.EncodedJSON(); len(raw) > 0 {
-			return raw, nil
-		}
-	}
-	return json.Marshal(v)
-}
-
-func emitEvent(emit func(jsontext.Value) error, event any) error {
-	encoded, err := marshalPayload(event)
-	if err != nil {
-		return err
-	}
-	return emit(encoded)
 }
 
 func validPart(s string) bool {
@@ -315,22 +261,10 @@ func defineMethod(
 	options []Option,
 	invoke func(context.Context, Caller, *methodCore, jsontext.Value, func(jsontext.Value) error) (any, error),
 ) Method {
-	checkName("method", name, description)
+	checkTypes("method", name, description, paramsType, eventsType, resultType)
 
-	if eventsType != nil {
-		if err := checkType(eventsType); err != nil {
-			panic(fmt.Sprintf("api: method %q: events: %v", name, err))
-		}
-	}
-	if err := checkType(paramsType); err != nil {
-		panic(fmt.Sprintf("api: method %q: params: %v", name, err))
-	}
-	if err := checkType(resultType); err != nil {
-		panic(fmt.Sprintf("api: method %q: result: %v", name, err))
-	}
-
-	callers := callersFor(callerType)
-	meta := MethodSchema{Name: name, Description: description, Callers: callers.names}
+	callers, names := callersFor(callerType)
+	meta := MethodSchema{Name: name, Description: description, Callers: names}
 	for _, option := range options {
 		option(&meta)
 	}
@@ -342,98 +276,63 @@ func defineMethod(
 		meta:       meta,
 		callerType: callerType,
 		callers:    callers,
-		paramsType: paramsType,
 		eventsType: eventsType,
 		resultType: resultType,
-		noneParams: paramsType == noneType,
-		noneResult: resultType == noneType,
+		params:     validator{t: paramsType},
 		invoke:     invoke,
 	}}
 }
 
-func (mc *methodCore) schemaAndDefs() (MethodSchema, map[string]*jsonschema.Schema) {
-	given, err := closedShapeFor(mc.paramsType)
-	if err != nil {
-		panic(fmt.Sprintf("api: method %q: params: %v", mc.meta.Name, err))
-	}
-	result, err := openShapeFor(mc.resultType)
-	if err != nil {
-		panic(fmt.Sprintf("api: method %q: result: %v", mc.meta.Name, err))
-	}
-
-	schema := mc.meta
-	schema.Params, schema.Result = given.listed, result.listed
-
-	defs := maps.Clone(given.defs)
-	maps.Copy(defs, result.defs)
-	if mc.eventsType != nil {
-		events, err := openShapeFor(mc.eventsType)
-		if err != nil {
-			panic(fmt.Sprintf("api: method %q: events: %v", mc.meta.Name, err))
+// checkTypes panics when a method or callback's name, description or types can't be described.
+func checkTypes(kind, name, description string, paramsType, eventsType, resultType reflect.Type) {
+	checkName(kind, name, description)
+	for part, t := range map[string]reflect.Type{"params": paramsType, "events": eventsType, "result": resultType} {
+		if t == nil {
+			continue
 		}
-		schema.Events = events.listed
-		maps.Copy(defs, events.defs)
+		if err := checkType(t); err != nil {
+			panic(fmt.Sprintf("api: %s %q: %s: %v", kind, name, part, err))
+		}
 	}
-	return schema, defs
+}
+
+// describeTypes fills in the schemas of a method or callback, adding the types they name to defs.
+func describeTypes(schema MethodSchema, params func(reflect.Type, map[string]*jsonschema.Schema) (*jsonschema.Schema, error), paramsType, eventsType, resultType reflect.Type, defs map[string]*jsonschema.Schema) MethodSchema {
+	var err error
+	if schema.Params, err = params(paramsType, defs); err == nil {
+		schema.Result, err = openShapeFor(resultType, defs)
+	}
+	if err == nil && eventsType != nil {
+		schema.Events, err = openShapeFor(eventsType, defs)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("api: %s: %v", schema.Name, err))
+	}
+	return schema
 }
 
 func (mc *methodCore) call(ctx context.Context, caller Caller, raw jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
 	if !mc.allows(caller) {
-		first := mc.callers.schemas[0]
+		first := mc.callers[0]
 		return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s is only for %s: call it on %s, not %s", mc.meta.Name, first.Description, first.Socket, caller.schema().Socket)}
 	}
 	if owner, remote := caller.(Owner); mc.meta.Local && remote && owner.Device != nil {
-		return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s works only on the server's own machine: call it on %s there, not from %s", mc.meta.Name, mc.callers.schemas[0].Socket, owner.Device.Name)}
+		return nil, &Error{Code: CodeDenied, Message: fmt.Sprintf("%s works only on the server's own machine: call it on %s there, not from %s", mc.meta.Name, mc.callers[0].Socket, owner.Device.Name)}
 	}
 
-	decodeTarget := mc
-	if mc.noneParams && isEmptyObject(raw) {
-		decodeTarget = nil
-	}
-
-	output, err := mc.invoke(ctx, caller, decodeTarget, raw, emit)
+	output, err := mc.invoke(ctx, caller, mc, raw, emit)
 	if err != nil {
 		return nil, err
 	}
-	if mc.noneResult {
-		return emptyObject, nil
-	}
-	return marshalPayload(output)
+	return json.Marshal(output)
 }
 
 func (mc *methodCore) allows(caller Caller) bool {
-	switch mc.callerType {
-	case ownerType:
-		_, ok := caller.(Owner)
-		return ok
-	case engineType:
-		_, ok := caller.(Engine)
-		return ok
-	case strangerType:
-		_, ok := caller.(Stranger)
-		return ok
-	default:
-		switch caller.(type) {
-		case Owner, Engine:
-			return true
-		default:
-			return false
-		}
+	if mc.callerType.Kind() == reflect.Interface {
+		_, stranger := caller.(Stranger)
+		return !stranger
 	}
-}
-
-func isEmptyObject(raw jsontext.Value) bool {
-	trimmed := bytes.Trim(raw, " \t\r\n")
-	return len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' &&
-		len(bytes.Trim(trimmed[1:len(trimmed)-1], " \t\r\n")) == 0
-}
-
-type manifestCache struct {
-	hashOnce    sync.Once
-	hash        string
-	marshalOnce sync.Once
-	encoded     []byte
-	marshalErr  error
+	return reflect.TypeOf(caller) == mc.callerType
 }
 
 type Manifest struct {
@@ -443,22 +342,10 @@ type Manifest struct {
 	Methods  []MethodSchema
 	Services []ServiceSchema
 	Defs     map[string]*jsonschema.Schema
-
-	cache *manifestCache
 }
 
 func (m Manifest) Hash() string {
-	if m.cache != nil {
-		m.cache.hashOnce.Do(func() {
-			m.cache.hash = hashSchema(m.schema())
-		})
-		return m.cache.hash
-	}
-	return hashSchema(m.schema())
-}
-
-func hashSchema(root *jsonschema.Schema) string {
-	unhashed, err := root.MarshalJSON()
+	unhashed, err := m.schema().MarshalJSON()
 	if err != nil {
 		panic(fmt.Sprintf("api: the manifest doesn't encode: %v", err))
 	}
@@ -467,16 +354,8 @@ func hashSchema(root *jsonschema.Schema) string {
 }
 
 func (m Manifest) MarshalJSON() ([]byte, error) {
-	if m.cache != nil {
-		m.cache.marshalOnce.Do(func() {
-			root := m.schema()
-			root.Extra["hash"] = m.Hash()
-			m.cache.encoded, m.cache.marshalErr = root.MarshalJSON()
-		})
-		return bytes.Clone(m.cache.encoded), m.cache.marshalErr
-	}
 	root := m.schema()
-	root.Extra["hash"] = hashSchema(root)
+	root.Extra["hash"] = m.Hash()
 	return root.MarshalJSON()
 }
 
@@ -544,19 +423,12 @@ func describe(method MethodSchema) *jsonschema.Schema {
 	return described
 }
 
-type serviceSnapshot struct {
-	service   *Service
-	callbacks []*callbackCore
-}
-
 type Registry struct {
-	methods          map[string]*methodCore
-	services         map[string]*Service
-	serviceSnapshots []serviceSnapshot
+	methods  map[string]*methodCore
+	services map[string]*Service
 
-	manifestOnce  sync.Once
-	manifest      Manifest
-	manifestCache manifestCache
+	manifestOnce sync.Once
+	manifest     Manifest
 }
 
 func NewRegistry(methods ...Method) *Registry {
@@ -571,10 +443,6 @@ func NewRegistry(methods ...Method) *Registry {
 				panic(fmt.Sprintf("api: service %q: declared more than once", m.service.name))
 			}
 			r.services[m.service.name] = m.service
-			r.serviceSnapshots = append(r.serviceSnapshots, serviceSnapshot{
-				service:   m.service,
-				callbacks: slices.Clone(m.service.callbacks),
-			})
 			continue
 		}
 
@@ -589,23 +457,20 @@ func NewRegistry(methods ...Method) *Registry {
 func (r *Registry) Manifest() Manifest {
 	r.manifestOnce.Do(func() {
 		m := Manifest{
-			Control:  control,
-			Callers:  allCallers,
-			Errors:   codes,
-			Methods:  make([]MethodSchema, 0, len(r.methods)),
-			Services: make([]ServiceSchema, 0, len(r.serviceSnapshots)),
-			Defs:     map[string]*jsonschema.Schema{},
-			cache:    &r.manifestCache,
+			Control: control,
+			Callers: []CallerSchema{Owner{}.schema(), Engine{}.schema(), Stranger{}.schema()},
+			Errors:  codes,
+			Defs:    map[string]*jsonschema.Schema{},
 		}
 		for _, mc := range r.methods {
-			ms, defs := mc.schemaAndDefs()
-			m.Methods = append(m.Methods, ms)
-			maps.Copy(m.Defs, defs)
+			m.Methods = append(m.Methods, describeTypes(mc.meta, closedShapeFor, mc.params.t, mc.eventsType, mc.resultType, m.Defs))
 		}
-		for _, snap := range r.serviceSnapshots {
-			ss, defs := snap.service.schemaAndDefs(snap.callbacks)
+		for _, service := range r.services {
+			ss := ServiceSchema{Name: service.name, Description: service.description, Callers: service.callers, Callbacks: []MethodSchema{}}
+			for _, cb := range service.callbacks {
+				ss.Callbacks = append(ss.Callbacks, describeTypes(MethodSchema{Name: cb.name, Description: cb.description, Callers: service.callers}, openShapeFor, cb.paramsType, cb.events.t, cb.result.t, m.Defs))
+			}
 			m.Services = append(m.Services, ss)
-			maps.Copy(m.Defs, defs)
 		}
 		slices.SortFunc(m.Methods, func(a, b MethodSchema) int { return cmp.Compare(a.Name, b.Name) })
 		slices.SortFunc(m.Services, func(a, b ServiceSchema) int { return cmp.Compare(a.Name, b.Name) })

@@ -244,18 +244,6 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
-    "canvas.compile": {
-      "type": "object",
-      "properties": {
-        "params": { "$ref": "#/$defs/canvas.CompileParams" },
-        "result": { "$ref": "#/$defs/canvas.CompileResult" }
-      },
-      "description": "Compile canvas TSX source and optional supporting modules into a browser-ready ES module bound to globalThis.__nyteCanvas, cached by content hash.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner", "engine"],
-      "repeatable": true
-    },
     "canvas.render": {
       "type": "object",
       "properties": {
@@ -384,7 +372,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat, and its usage leaves usage.list. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.",
+      "description": "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -538,7 +526,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold, though a message inbox.hold holds stays held. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -597,7 +585,7 @@
           "required": ["commands"]
         }
       },
-      "description": "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text. extensions.watch says when an extension's commands come or go.",
+      "description": "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -831,24 +819,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "extensions.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "extensions": { "type": "array", "items": { "$ref": "#/$defs/extensions.Extension" } }
-          },
-          "required": ["extensions"]
-        }
-      },
-      "description": "Read the extensions registered now: each one's name, title, version and description, its tools with how clients show them, its commands, the IDs of its settings and prompt sections, and the names of its skills.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner", "engine"],
-      "repeatable": true
-    },
     "extensions.register": {
       "type": "object",
       "properties": {
@@ -856,29 +826,10 @@
         "events": { "$ref": "#/$defs/extensions.Registered" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.list, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.",
+      "description": "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
-    },
-    "extensions.watch": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "events": {
-          "type": "object",
-          "properties": {
-            "extensions": { "type": "array", "items": { "$ref": "#/$defs/extensions.Extension" } }
-          },
-          "required": ["extensions"]
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Follow the extensions registered: the first event lists them as extensions.list does, and the call sends the whole list again whenever one registers or goes; replace what you hold. Cancel the request to stop.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
     },
     "files.follow": {
       "type": "object",
@@ -1437,7 +1388,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Deliver a held inbox: start the next run from it, as the end of a run would. Messages inbox.hold holds stay. Nothing starts when a run is live or nothing waits, so calling it again is safe.",
+      "description": "Deliver a held inbox: start the next run from it, as the end of a run would. Nothing starts when a run is live or nothing waits, so calling it again is safe.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1460,32 +1411,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end. It keeps its ID, its place and its hold. A message that has already landed is refused as a conflict; change it with chats.edit.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "inbox.hold": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "item": { "$ref": "#/$defs/id.Entry" },
-            "held": {
-              "type": "boolean",
-              "description": "true to hold the message, false to release it"
-            }
-          },
-          "required": ["chat", "item", "held"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Hold one waiting message so no run takes it, or release it with held false. A held message keeps its place and waits until it is released or removed, and the messages behind it are delivered past it. Releasing one on an idle chat whose inbox isn't held starts a run from it, as chats.send would. Holding a message already held, or releasing one that isn't, changes nothing. A message that has already landed is refused as a conflict.",
+      "description": "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end. It keeps its ID and its place. A message that has already landed is refused as a conflict; change it with chats.edit.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1510,7 +1436,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one. The inbox is delivered in its order: the steers that aren't held together, or else the first message that isn't held. A message that has already landed is refused as a conflict.",
+      "description": "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one. The inbox is delivered in its order: the steers together, or else the first message. A message that has already landed is refused as a conflict.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2427,41 +2353,6 @@
       "callers": ["owner", "engine"],
       "repeatable": true
     },
-    "settings.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Setting" } },
-            "form": { "$ref": "#/$defs/settings.Form" }
-          },
-          "required": ["settings", "form"]
-        }
-      },
-      "description": "Read every setting declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source, along with a form grouping them into sections with field kinds, options, current values and validation for generic rendering. A secret setting's value is never sent, only whether it is set. settings.watch follows them.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner", "engine"],
-      "repeatable": true
-    },
-    "settings.reset": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "id": { "type": "string" } },
-          "required": ["id"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Put a setting back to its default, forgetting the value the owner set. Resetting one that has no value set changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "settings.set": {
       "type": "object",
       "properties": {
@@ -2473,7 +2364,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Set a setting declared now to a value of its type that fits its validation: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer. A choice must be one of its choices. The value is kept until it is set again or reset, also while its extension is away, and an extension is sent its new values as they change. Setting it to the value it has changes nothing.",
+      "description": "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default puts it back. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2485,14 +2376,13 @@
         "events": {
           "type": "object",
           "properties": {
-            "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Setting" } },
-            "form": { "$ref": "#/$defs/settings.Form" }
+            "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Setting" } }
           },
-          "required": ["settings", "form"]
+          "required": ["settings"]
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the settings and their generated form: the first event carries every setting and the form describing its sections, fields, kinds, options, values and validation, as settings.list reads them, and the call sends them all again whenever a value changes or an extension that declares some connects or goes; replace what you hold. Cancel the request to stop.",
+      "description": "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes; replace what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2514,8 +2404,38 @@
         "events": { "$ref": "#/$defs/terminals.Output" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. While every attached call is more than 1 MiB behind, the program waits for them to read, so read promptly; a call that falls behind what is kept gets a reset.",
+      "description": "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. The program never waits for a call to read: a call that falls behind what is kept gets a reset. terminals.connect follows the same output as raw bytes on /api/data.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.connect": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/terminals.Ticket" }
+      },
+      "description": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start or terminals.resize gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "terminals.input": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "$ref": "#/$defs/id.Terminal" },
+            "parts": { "type": "array", "items": { "$ref": "#/$defs/terminals.InputPart" } }
+          },
+          "required": ["id", "parts"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/terminals.Typed" }
+      },
+      "description": "Type into a terminal, one part after another in a single write. Each part has exactly one of text, paste, key or wheel. text is typed as it is, as an input method commits it. paste is pasted: wrapped in bracketed paste when the program asked for it, and with its newlines as carriage returns. key is a key pressed with mods held, encoded the way the program asked for, as legacy escape sequences, application cursor keys or the kitty keyboard protocol. Its name is libghostty's, such as enter, backspace, tab, escape, arrow_up, page_down, f1 or key_c, and text is what the key types with those mods, such as \"A\" for key_a with shift, when it types anything. wheel scrolls lines over a cell: a program that tracks the mouse gets wheel events there, a full-screen program on the alternate screen gets that many arrow keys, and otherwise nothing is written, so scroll your own history. The answer says how many bytes were written. A terminal that has exited is a conflict.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
     },
@@ -2576,6 +2496,26 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "terminals.rerun": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "id": { "$ref": "#/$defs/id.Terminal" } },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen. One that is still running is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "terminals.resize": {
       "type": "object",
       "properties": {
@@ -2595,31 +2535,10 @@
           "required": ["cursor"]
         }
       },
-      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. A terminal that has exited is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
+      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. While a client attached through terminals.connect owns the terminal's size, the size is kept for when no client owns it. A terminal that has exited is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
-    },
-    "terminals.screen": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "id": { "$ref": "#/$defs/id.Terminal" },
-            "scrollback_offset": { "type": "integer" },
-            "scrollback_limit": { "type": "integer" }
-          },
-          "required": ["id"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/terminals.Screen" }
-      },
-      "description": "Read a terminal's parsed screen, cursor, colors, active input modes, and a window of its scrollback, ready to paint and drive input without client-side terminal emulation. offset is the byte offset reflected in the screen, matching terminals.attach so a caller can follow live output from there. styles is a deduplicated style table whose index 0 is the default style. lines holds the active viewport rows with trailing default-styled blank cells trimmed; a terminal an earlier server ran has empty lines. Each row in lines and scrollback has runs in column order. Advance by columns for every run, including blank runs with no text and spacer cells. Text has one Unicode code point per column, except that a single column may contain a whole grapheme. A glyph with width 2 has a separate tail spacer for its second column. A head spacer fills the last column before wrapping a wide glyph. Each run shares one style (default 0) and hyperlink. colors.palette carries only indices overridden via OSC 4. modes omits default-off flags so plain terminals omit it. scrollback_offset is a 0-based index from the oldest scrollback row (omitted returns the newest scrollback_limit rows immediately above the active viewport). scrollback_limit defaults to 200, is capped at 1000, and 0 returns no scrollback rows while still reporting scrollback.total.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
     },
     "terminals.start": {
       "type": "object",
@@ -2800,40 +2719,8 @@
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB and held when inbox.hold holds it, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "usage.list": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "from": { "type": "string", "description": "the first day, such as 2026-05-01" },
-            "to": { "type": "string", "description": "the last day, counted whole" },
-            "offset": {
-              "type": "integer",
-              "description": "the minutes east of UTC days begin at midnight in, such as -420 for UTC-7; without it days are UTC's"
-            },
-            "chat": { "$ref": "#/$defs/id.Chat" },
-            "folder": { "type": "string" }
-          },
-          "required": ["from", "to"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": {
-            "days": { "type": "array", "items": { "$ref": "#/$defs/chats.DayUsage" } }
-          },
-          "required": ["days"]
-        }
-      },
-      "description": "Read what runs took, added up a day and a model at a time: for each day from from to to, both counted whole, and each model that answered that day, by its provider and ID, how many runs started and their tokens and cost as turns.watch has a run's usage, oldest day first. A run counts on the day it started, and under the model it was claimed with; a run whose model nobody named has none. With chat only that chat's runs count, without the chats its agents started, and with folder only the runs of chats in that folder. A fork's copies of runs aren't counted again, and a deleted chat's runs are gone. A range of more than 366 days is refused.",
-      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -3089,55 +2976,10 @@
           "type": "integer",
           "description": "minimum canvas shell runtime version required"
         },
-        "hash": { "type": "string", "description": "SHA-256 hash of the normalized source inputs" },
         "height": { "type": "integer", "description": "the height to start at, in pixels" },
         "canvas": { "type": "string", "description": "a canvas drawn before, to replace in place" }
       },
-      "required": ["chat", "run", "call", "title", "code", "runtime", "hash"]
-    },
-    "canvas.CompileError": {
-      "type": "object",
-      "properties": {
-        "file": { "type": "string" },
-        "line": { "type": "integer" },
-        "column": { "type": "integer" },
-        "text": { "type": "string" }
-      },
-      "required": ["text"]
-    },
-    "canvas.CompileParams": {
-      "type": "object",
-      "properties": {
-        "source": {
-          "type": "string",
-          "description": "the entry module, TSX whose default export is a React component"
-        },
-        "files": {
-          "type": "object",
-          "description": "other modules by path, imported as ./path",
-          "additionalProperties": { "type": "string" }
-        }
-      },
-      "required": ["source"]
-    },
-    "canvas.CompileResult": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string",
-          "description": "compiled ES module JavaScript ready for the canvas shell"
-        },
-        "runtime": {
-          "type": "integer",
-          "description": "minimum canvas shell runtime version required"
-        },
-        "hash": { "type": "string", "description": "SHA-256 hash of the normalized inputs" },
-        "errors": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/canvas.CompileError" },
-          "description": "compilation errors to fix"
-        }
-      }
+      "required": ["chat", "run", "call", "title", "code", "runtime"]
     },
     "canvas.RenderParams": {
       "type": "object",
@@ -3247,16 +3089,6 @@
         "context": { "type": "integer" }
       },
       "required": ["id", "title", "held"]
-    },
-    "chats.DayUsage": {
-      "type": "object",
-      "properties": {
-        "day": { "type": "string" },
-        "model": { "$ref": "#/$defs/store.Model" },
-        "runs": { "type": "integer" },
-        "usage": { "$ref": "#/$defs/store.Usage" }
-      },
-      "required": ["day", "runs", "usage"]
     },
     "chats.Edit": {
       "type": "object",
@@ -3547,7 +3379,7 @@
         "options": {
           "type": "array",
           "items": { "$ref": "#/$defs/extensions.CommandOption" },
-          "description": "up to 128 suggested arguments in display order; clients filter by value or label prefix"
+          "description": "suggested arguments in display order; clients filter by value or label prefix"
         }
       },
       "required": ["name", "description"]
@@ -3563,33 +3395,6 @@
         "description": { "type": "string" }
       },
       "required": ["value", "label"]
-    },
-    "extensions.Extension": {
-      "type": "object",
-      "properties": {
-        "name": { "type": "string" },
-        "title": { "type": "string" },
-        "version": { "type": "string" },
-        "description": { "type": "string" },
-        "tools": { "type": "array", "items": { "$ref": "#/$defs/extensions.Tool" } },
-        "commands": { "type": "array", "items": { "$ref": "#/$defs/extensions.Command" } },
-        "settings": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "the IDs of its settings, in settings.list"
-        },
-        "prompts": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "the IDs of the sections it adds to the system prompt"
-        },
-        "skills": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "the names of its skills"
-        }
-      },
-      "required": ["name", "tools", "commands", "settings", "prompts", "skills"]
     },
     "extensions.Listed": {
       "type": "object",
@@ -3610,7 +3415,7 @@
         "options": {
           "type": "array",
           "items": { "$ref": "#/$defs/extensions.CommandOption" },
-          "description": "up to 128 suggested arguments in display order; clients filter by value or label prefix"
+          "description": "suggested arguments in display order; clients filter by value or label prefix"
         },
         "completes": {
           "type": "boolean",
@@ -4062,65 +3867,9 @@
           "description": "the values a choice can take, the first being the default when none is given"
         },
         "min": { "type": "number" },
-        "max": { "type": "number" },
-        "step": { "type": "number" },
-        "min_length": { "type": "integer" },
-        "max_length": { "type": "integer" },
-        "pattern": { "type": "string" },
-        "placeholder": { "type": "string" }
+        "max": { "type": "number" }
       },
       "required": ["id", "title", "type"]
-    },
-    "settings.FieldKind": {
-      "type": "string",
-      "enum": ["toggle", "text", "number", "integer", "select", "secret"]
-    },
-    "settings.FieldValidation": {
-      "type": "object",
-      "properties": {
-        "required": { "type": "boolean" },
-        "integer": { "type": "boolean" },
-        "min": { "type": "number" },
-        "max": { "type": "number" },
-        "step": { "type": "number" },
-        "min_length": { "type": "integer" },
-        "max_length": { "type": "integer" },
-        "pattern": { "type": "string" }
-      }
-    },
-    "settings.Form": {
-      "type": "object",
-      "properties": {
-        "sections": { "type": "array", "items": { "$ref": "#/$defs/settings.FormSection" } }
-      },
-      "required": ["sections"]
-    },
-    "settings.FormField": {
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "kind": { "$ref": "#/$defs/settings.FieldKind" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/settings.Choice" } },
-        "value": { "$ref": "#/$defs/api.JSON" },
-        "default": { "$ref": "#/$defs/api.JSON" },
-        "set": { "type": "boolean" },
-        "resettable": { "type": "boolean" },
-        "placeholder": { "type": "string" },
-        "validation": { "$ref": "#/$defs/settings.FieldValidation" }
-      },
-      "required": ["id", "title", "kind", "validation"]
-    },
-    "settings.FormSection": {
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "source": { "type": "string" },
-        "fields": { "type": "array", "items": { "$ref": "#/$defs/settings.FormField" } }
-      },
-      "required": ["id", "title", "source", "fields"]
     },
     "settings.Setting": {
       "type": "object",
@@ -4144,11 +3893,6 @@
         },
         "min": { "type": "number" },
         "max": { "type": "number" },
-        "step": { "type": "number" },
-        "min_length": { "type": "integer" },
-        "max_length": { "type": "integer" },
-        "pattern": { "type": "string" },
-        "placeholder": { "type": "string" },
         "source": {
           "type": "string",
           "description": "server, or the name of the extension that declared it"
@@ -4374,35 +4118,35 @@
       },
       "required": ["until", "requests"]
     },
-    "terminals.CellColor": {
-      "type": "object",
-      "properties": {
-        "palette": { "type": "integer", "minimum": 0, "maximum": 255 },
-        "rgb": { "type": "string" }
-      }
-    },
-    "terminals.CellStyle": {
-      "type": "object",
-      "properties": {
-        "fg": { "$ref": "#/$defs/terminals.CellColor" },
-        "bg": { "$ref": "#/$defs/terminals.CellColor" },
-        "underline_color": { "$ref": "#/$defs/terminals.CellColor" },
-        "bold": { "type": "boolean" },
-        "italic": { "type": "boolean" },
-        "faint": { "type": "boolean" },
-        "blink": { "type": "boolean" },
-        "inverse": { "type": "boolean" },
-        "invisible": { "type": "boolean" },
-        "strikethrough": { "type": "boolean" },
-        "overline": { "type": "boolean" },
-        "underline": { "$ref": "#/$defs/terminals.UnderlineStyle" }
-      }
-    },
-    "terminals.CursorShape": {
-      "type": "string",
-      "enum": ["block", "bar", "underline", "block-hollow"]
-    },
     "terminals.Exit": { "type": "object", "properties": { "code": { "type": "integer" } } },
+    "terminals.InputPart": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "description": "typed as it is" },
+        "paste": { "type": "string", "description": "pasted, as the program asked for pastes" },
+        "key": { "$ref": "#/$defs/terminals.Key", "description": "one key press" },
+        "wheel": { "$ref": "#/$defs/terminals.Wheel", "description": "a scroll over the screen" }
+      }
+    },
+    "terminals.Key": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "libghostty's name for the key, such as enter, arrow_up or key_c"
+        },
+        "mods": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/terminals.Mod" },
+          "description": "the modifiers held"
+        },
+        "text": {
+          "type": "string",
+          "description": "what the key types with those modifiers, if anything"
+        }
+      },
+      "required": ["name"]
+    },
     "terminals.Listed": {
       "type": "object",
       "properties": {
@@ -4411,8 +4155,7 @@
       },
       "required": ["cursor", "terminals"]
     },
-    "terminals.MouseFormat": { "type": "string", "enum": ["utf8", "sgr", "urxvt", "sgr-pixels"] },
-    "terminals.MouseTracking": { "type": "string", "enum": ["x10", "normal", "button", "any"] },
+    "terminals.Mod": { "type": "string", "enum": ["shift", "ctrl", "alt", "super"] },
     "terminals.Output": {
       "type": "object",
       "properties": {
@@ -4424,101 +4167,6 @@
       },
       "required": ["offset", "data"]
     },
-    "terminals.Screen": {
-      "type": "object",
-      "properties": {
-        "id": { "$ref": "#/$defs/id.Terminal" },
-        "epoch": { "type": "integer" },
-        "offset": { "type": "integer" },
-        "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
-        "rows": { "type": "integer", "minimum": 0, "maximum": 65535 },
-        "alt_screen": { "type": "boolean" },
-        "title": { "type": "string" },
-        "cursor": { "$ref": "#/$defs/terminals.ScreenCursor" },
-        "colors": { "$ref": "#/$defs/terminals.ScreenColors" },
-        "modes": { "$ref": "#/$defs/terminals.ScreenModes" },
-        "styles": { "type": "array", "items": { "$ref": "#/$defs/terminals.CellStyle" } },
-        "lines": { "type": "array", "items": { "$ref": "#/$defs/terminals.ScreenRow" } },
-        "scrollback": { "$ref": "#/$defs/terminals.Scrollback" }
-      },
-      "required": [
-        "id",
-        "offset",
-        "columns",
-        "rows",
-        "cursor",
-        "colors",
-        "styles",
-        "lines",
-        "scrollback"
-      ]
-    },
-    "terminals.ScreenColors": {
-      "type": "object",
-      "properties": {
-        "foreground": { "type": "string" },
-        "background": { "type": "string" },
-        "cursor": { "type": "string" },
-        "palette": { "type": "object", "additionalProperties": { "type": "string" } }
-      }
-    },
-    "terminals.ScreenCursor": {
-      "type": "object",
-      "properties": {
-        "x": { "type": "integer", "minimum": 0, "maximum": 65535 },
-        "y": { "type": "integer", "minimum": 0, "maximum": 65535 },
-        "visible": { "type": "boolean" },
-        "blinking": { "type": "boolean" },
-        "style": { "$ref": "#/$defs/terminals.CursorShape" },
-        "wide_tail": { "type": "boolean" }
-      },
-      "required": ["x", "y", "visible", "style"]
-    },
-    "terminals.ScreenModes": {
-      "type": "object",
-      "properties": {
-        "application_cursor_keys": { "type": "boolean" },
-        "application_keypad": { "type": "boolean" },
-        "bracketed_paste": { "type": "boolean" },
-        "focus_events": { "type": "boolean" },
-        "alternate_scroll": { "type": "boolean" },
-        "color_scheme_report": { "type": "boolean" },
-        "synchronized_output": { "type": "boolean" },
-        "mouse_tracking": { "$ref": "#/$defs/terminals.MouseTracking" },
-        "mouse_format": { "$ref": "#/$defs/terminals.MouseFormat" },
-        "kitty_keyboard": { "type": "integer", "minimum": 0, "maximum": 255 }
-      }
-    },
-    "terminals.ScreenRow": {
-      "type": "object",
-      "properties": {
-        "runs": { "type": "array", "items": { "$ref": "#/$defs/terminals.ScreenRun" } },
-        "wrapped": { "type": "boolean" }
-      },
-      "required": ["runs"]
-    },
-    "terminals.ScreenRun": {
-      "type": "object",
-      "properties": {
-        "columns": { "type": "integer" },
-        "text": { "type": "string" },
-        "width": { "type": "integer", "minimum": 0, "maximum": 255 },
-        "spacer": { "$ref": "#/$defs/terminals.SpacerKind" },
-        "style": { "type": "integer" },
-        "hyperlink": { "type": "string" }
-      },
-      "required": ["columns"]
-    },
-    "terminals.Scrollback": {
-      "type": "object",
-      "properties": {
-        "total": { "type": "integer" },
-        "offset": { "type": "integer" },
-        "rows": { "type": "array", "items": { "$ref": "#/$defs/terminals.ScreenRow" } }
-      },
-      "required": ["total", "offset", "rows"]
-    },
-    "terminals.SpacerKind": { "type": "string", "enum": ["tail", "head"] },
     "terminals.Terminal": {
       "type": "object",
       "properties": {
@@ -4537,9 +4185,39 @@
       },
       "required": ["id", "folder", "columns", "rows", "pid", "busy", "started_at"]
     },
-    "terminals.UnderlineStyle": {
-      "type": "string",
-      "enum": ["single", "double", "curly", "dotted", "dashed"]
+    "terminals.Ticket": {
+      "type": "object",
+      "properties": {
+        "ticket": { "type": "string", "description": "redeem it once on /api/data" },
+        "expires": { "type": "string", "description": "when the ticket can no longer be redeemed" }
+      },
+      "required": ["ticket", "expires"]
+    },
+    "terminals.Typed": {
+      "type": "object",
+      "properties": {
+        "bytes": { "type": "integer", "description": "how many bytes reached the terminal" }
+      },
+      "required": ["bytes"]
+    },
+    "terminals.Wheel": {
+      "type": "object",
+      "properties": {
+        "lines": { "type": "integer", "description": "how far, negative up and positive down" },
+        "column": {
+          "type": "integer",
+          "description": "the column under the finger, from 0",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "row": {
+          "type": "integer",
+          "description": "the row under the finger, from 0",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": ["lines"]
     },
     "workspace.Branch": {
       "type": "object",
@@ -4775,7 +4453,6 @@
     "blobs.read",
     "blobs.write",
     "browser.act",
-    "canvas.compile",
     "canvas.render",
     "catalog.read",
     "catalog.watch",
@@ -4803,9 +4480,7 @@
     "engine.publish",
     "entries.list",
     "entries.read",
-    "extensions.list",
     "extensions.register",
-    "extensions.watch",
     "files.follow",
     "files.list",
     "files.mkdir",
@@ -4832,7 +4507,6 @@
     "git.watch",
     "inbox.deliver",
     "inbox.edit",
-    "inbox.hold",
     "inbox.move",
     "inbox.remove",
     "language.diagnostics",
@@ -4881,16 +4555,16 @@
     "server.tailscale.status",
     "server.tailscale.watch",
     "server.version",
-    "settings.list",
-    "settings.reset",
     "settings.set",
     "settings.watch",
     "terminals.attach",
+    "terminals.connect",
+    "terminals.input",
     "terminals.list",
     "terminals.read",
     "terminals.remove",
+    "terminals.rerun",
     "terminals.resize",
-    "terminals.screen",
     "terminals.start",
     "terminals.stop",
     "terminals.watch",
@@ -4900,7 +4574,6 @@
     "tools.run",
     "turns.list",
     "turns.watch",
-    "usage.list",
     "work.list",
     "work.watch",
     "workspace.trust",
@@ -4951,7 +4624,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "258cfc1a9565",
+  "hash": "187535c636c3",
   "services": {
     "type": "object",
     "properties": {

@@ -27,8 +27,8 @@ const (
 	eventUnmount         = 0x80
 	sinceNow             = ^uint64(0)
 	utf8Encoding         = 0x08000100
-	maxExclude           = 8
 	maxQueued            = 1 << 16
+	latency              = 0.02
 )
 
 var (
@@ -103,12 +103,6 @@ type Stream struct {
 }
 
 func Watch(opts Options, handle func([]Event)) (*Stream, error) {
-	if len(opts.Paths) == 0 {
-		return nil, errors.New("fsevents: no folder to watch")
-	}
-	if len(opts.Exclude) > maxExclude {
-		return nil, fmt.Errorf("fsevents: %d folders to exclude, but FSEvents takes at most %d", len(opts.Exclude), maxExclude)
-	}
 	if err := load(); err != nil {
 		return nil, fmt.Errorf("fsevents: %w", err)
 	}
@@ -152,7 +146,7 @@ func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.ref = streamCreate(0, callback, &streamContext{info: s.id}, paths, sinceNow, opts.Latency.Seconds(), createNoDefer|createWatchRoot|createFileEvents)
+	s.ref = streamCreate(0, callback, &streamContext{info: s.id}, paths, sinceNow, latency, createNoDefer|createWatchRoot|createFileEvents)
 	cfRelease(paths)
 	if s.ref == 0 {
 		return nil, errors.New("fsevents: the system refused the stream")

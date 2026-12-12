@@ -186,15 +186,13 @@ func TestPollerStopsAndForgetsItsWakeWhenTheLastWatcherLeaves(t *testing.T) {
 	}
 }
 
-func TestEqualSkipsUnchangedTicksAndDeliversToLateJoiner(t *testing.T) {
+func TestUnchangedLooksSendNothingAndALateJoinerGetsTheValue(t *testing.T) {
 	t.Parallel()
 
 	var (
-		mu       sync.Mutex
-		current  = []string{"a"}
-		looks    atomic.Int64
-		compared atomic.Int64
-		looked   = make(chan struct{}, 16)
+		mu      sync.Mutex
+		current = []string{"a"}
+		looked  = make(chan struct{}, 16)
 	)
 
 	group := poll.New(func(context.Context, string) ([]string, error) {
@@ -202,19 +200,13 @@ func TestEqualSkipsUnchangedTicksAndDeliversToLateJoiner(t *testing.T) {
 		out := slices.Clone(current)
 		mu.Unlock()
 
-		looks.Add(1)
-
 		select {
 		case looked <- struct{}{}:
 		default:
 		}
 
 		return out, nil
-	}, func(bool, time.Duration) time.Duration { return time.Hour }).Equal(func(a, b []string) bool {
-		compared.Add(1)
-
-		return slices.Equal(a, b)
-	})
+	}, func(bool, time.Duration) time.Duration { return time.Hour })
 
 	open := func() (<-chan []string, func()) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -267,8 +259,10 @@ func TestEqualSkipsUnchangedTicksAndDeliversToLateJoiner(t *testing.T) {
 		<-looked
 	}
 
-	if compared.Load() < 3 {
-		t.Fatalf("Equal was called %d times across unchanged kicks, want >= 3", compared.Load())
+	select {
+	case got := <-v1:
+		t.Fatalf("an unchanged look sent %v again", got)
+	default:
 	}
 
 	v2, stop2 := open()

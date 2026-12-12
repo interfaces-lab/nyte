@@ -67,7 +67,7 @@ func TestADeletedChatsTerminalsBelongToNoChat(t *testing.T) {
 	}
 }
 
-func TestUpgradingKeepsChatsReadAndCountsAForksCopiesOnce(t *testing.T) {
+func TestUpgradingKeepsChatsReadAndTheirInboxInOrder(t *testing.T) {
 	t.Parallel()
 
 	database := filepath.Join(t.TempDir(), "nyte.db")
@@ -142,16 +142,6 @@ func TestUpgradingKeepsChatsReadAndCountsAForksCopiesOnce(t *testing.T) {
 
 	if len(rows) != 2 || rows[0].Unread || rows[1].Unread {
 		t.Errorf("after the upgrade the chats are %+v, want both read", rows)
-	}
-
-	spent, err := store.SpentByDay(t.Context(), records, store.Spending{Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), End: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []store.Spent{{Day: "2026-01-01", Model: store.Model{Provider: "p", ID: "a"}, Runs: 1, Usage: store.Usage{Input: 10, Cost: 1}}}
-	if !slices.Equal(spent, want) {
-		t.Errorf("after the upgrade the usage is %+v, want the original run's alone, under its chat's model: %+v", spent, want)
 	}
 
 	waiting, err := store.Inbox(t.Context(), records, original)

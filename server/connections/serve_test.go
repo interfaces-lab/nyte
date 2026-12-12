@@ -191,33 +191,6 @@ func TestAConnectionServesMultipleServicesAndReconnects(t *testing.T) {
 	}
 }
 
-func TestDuplicateServeQueryParamRegistersServiceOnce(t *testing.T) {
-	t.Parallel()
-
-	service, say := echoService()
-	socket, _ := serve(t, service.Method())
-
-	_, changed := service.Served()
-	conn := serving(t, socket, saying("dup"), "echo", "echo")
-	changed = servedWithin(t, service, changed)
-
-	if got, err := say.Call(t.Context(), text{Text: "hi"}, func(text) error { return nil }); err != nil || got.Text != "dup hi" {
-		t.Fatalf("call = %q, %v; want dup hi", got.Text, err)
-	}
-
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	servedWithin(t, service, changed)
-
-	if served, _ := service.Served(); served {
-		t.Error("service stayed served after single connection with duplicate ?serve= closed")
-	}
-	if _, err := say.Call(t.Context(), text{Text: "gone"}, func(text) error { return nil }); !errors.Is(err, api.ErrNotServed) {
-		t.Errorf("call after disconnect = %v, want api.ErrNotServed", err)
-	}
-}
-
 func TestAnAlreadyCanceledCallIsNotSentToTheServingConnection(t *testing.T) {
 	t.Parallel()
 

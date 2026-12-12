@@ -1,20 +1,17 @@
 package connections
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -44,10 +41,6 @@ var (
 
 	errReused        = errors.New("a request id was reused while its request was still running")
 	errMalformedText = errors.New(`a frame is {"type":"request","id":"…","method":"…","params":{…}} or {"type":"cancel","id":"…"}, or an event or response frame answering a call the server made`)
-
-	outgoingPool = sync.Pool{New: func() any {
-		return &outgoing{arrived: make(chan struct{}, 1), frames: make([]inbound, 0, 2)}
-	}}
 )
 
 type Socket struct {
@@ -254,13 +247,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		defer h.open.Done()
 
 		caller := r.Context().Value(callerKey{}).(api.Caller)
-		var services []string
-		for _, name := range r.URL.Query()["serve"] {
-			if !slices.Contains(services, name) {
-				services = append(services, name)
-			}
-		}
-		offer, err := registry.Offer(caller, services)
+		offer, err := registry.Offer(caller, r.URL.Query()["serve"])
 		if refused, ok := errors.AsType[*api.Error](err); ok {
 			writeAPIError(w, http.StatusBadRequest, refused)
 			return
@@ -309,29 +296,6 @@ func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.MarshalWrite(w, err)
-}
-
-func readMessage(conn *websocket.Conn, dst []byte) (websocket.MessageType, []byte, error) {
-	kind, r, err := conn.Reader(context.Background())
-	if err != nil {
-		return 0, dst[:0], err
-	}
-	buf := dst[:0]
-	for {
-		if len(buf) == cap(buf) {
-			grown := make([]byte, len(buf), max(cap(buf)*2, 512))
-			copy(grown, buf)
-			buf = grown
-		}
-		n, readErr := r.Read(buf[len(buf):cap(buf)])
-		buf = buf[:len(buf)+n]
-		if readErr == io.EOF {
-			return kind, buf, nil
-		}
-		if readErr != nil {
-			return 0, buf[:0], readErr
-		}
-	}
 }
 
 func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
@@ -400,27 +364,21 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 
 	slots := map[uint64]string{}
 	var lastOrdered chan struct{}
-	readBuf := make([]byte, 0, 512)
 
 	for {
-		var (
-			msgType websocket.MessageType
-			readErr error
-		)
-		msgType, readBuf, readErr = readMessage(s.conn, readBuf)
-		if readErr != nil {
+		msgType, message, err := s.conn.Read(context.Background())
+		if err != nil {
 			return
 		}
 
 		var (
 			key  callID
 			call inbound
-			err  error
 		)
 		if msgType == websocket.MessageBinary {
-			key, call, err = decodeBinaryClientFrame(readBuf, slots)
+			key, call, err = decodeBinaryClientFrame(message, slots)
 		} else {
-			err = json.Unmarshal(readBuf, &call)
+			err = json.Unmarshal(message, &call)
 			if err == nil && (call.Type == FrameEvent || call.Type == FrameResponse) {
 				s.mu.Lock()
 				if pending := s.calls[call.ID]; pending != nil {
@@ -431,9 +389,6 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 					}
 				}
 				s.mu.Unlock()
-				if cap(readBuf) > maxPooledBuf {
-					readBuf = make([]byte, 0, 512)
-				}
 				continue
 			}
 			key = callID{text: call.ID}
@@ -451,9 +406,6 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 				return
 			}
 			s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
-			if cap(readBuf) > maxPooledBuf {
-				readBuf = make([]byte, 0, 512)
-			}
 			continue
 		}
 		if call.Type == FrameCancel {
@@ -489,25 +441,11 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 
 		if refused, ok := errors.AsType[*api.Error](err); ok {
 			s.sendResponse(key, nil, refused)
-			if cap(readBuf) > maxPooledBuf {
-				readBuf = make([]byte, 0, 512)
-			}
 			continue
 		}
 		if err != nil {
 			_ = s.conn.Close(websocket.StatusPolicyViolation, err.Error())
 			return
-		}
-
-		var paramsBuf *[]byte
-		params := call.Params
-		if isEmptyParams(params) {
-			params = binaryEmptyJSON
-		} else if key.binary {
-			bp := wirePool.Get().(*[]byte)
-			*bp = append((*bp)[:0], params...)
-			params = jsontext.Value(*bp)
-			paramsBuf = bp
 		}
 
 		var before, answered chan struct{}
@@ -523,12 +461,9 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 			if before != nil {
 				<-before
 			}
-			result, refused := s.invoke(running, method, params, func(event jsontext.Value) error {
+			result, refused := s.invoke(running, method, call.Params, func(event jsontext.Value) error {
 				return s.writeReply(key, TagEvent, event, nil)
 			})
-			if paramsBuf != nil && cap(*paramsBuf) <= maxPooledBuf {
-				wirePool.Put(paramsBuf)
-			}
 			s.mu.Lock()
 			delete(cancels, key)
 			s.mu.Unlock()
@@ -543,36 +478,21 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 			}
 			s.mu.Unlock()
 		}()
-
-		if cap(readBuf) > maxPooledBuf {
-			readBuf = make([]byte, 0, 512)
-		}
 	}
 }
 
 func (s *session) invoke(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (result jsontext.Value, refused *api.Error) {
-	var began time.Time
-	if s.log.Enabled(ctx, slog.LevelError) {
-		began = time.Now()
-	}
+	began := time.Now()
 	defer func() {
-		if recovered := recover(); recovered != nil {
+		switch recovered := recover(); {
+		case recovered != nil:
 			s.log.Error("a method panicked", "method", method, "duration", time.Since(began), "panic", recovered, "stack", string(debug.Stack()))
 			result, refused = nil, &api.Error{Code: api.CodeInternal, Message: method + " failed inside the server"}
-			return
-		}
-		if refused != nil && refused.Code == api.CodeInternal {
-			if s.log.Enabled(ctx, slog.LevelError) {
-				s.log.Error("a method failed", "method", method, "duration", time.Since(began), "error", refused.Message)
-			}
-			return
-		}
-		if !s.log.Enabled(ctx, slog.LevelDebug) {
-			return
-		}
-		if refused != nil {
+		case refused != nil && refused.Code == api.CodeInternal:
+			s.log.Error("a method failed", "method", method, "duration", time.Since(began), "error", refused.Message)
+		case refused != nil:
 			s.log.Debug("a call was refused", "method", method, "duration", time.Since(began), "code", refused.Code)
-		} else {
+		default:
 			s.log.Debug("a call", "method", method, "duration", time.Since(began))
 		}
 	}()
@@ -581,23 +501,14 @@ func (s *session) invoke(ctx context.Context, method string, params jsontext.Val
 
 func (s *session) sendResponse(id callID, result jsontext.Value, refused *api.Error) {
 	if err := s.writeReply(id, TagResponse, result, refused); err != nil {
-		if s.log.Enabled(context.Background(), slog.LevelDebug) {
-			s.log.Debug("send a frame", "id", id, "error", err)
-		}
+		s.log.Debug("send a frame", "id", id, "error", err)
 		_ = s.conn.CloseNow()
 	}
 }
 
 func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refused *api.Error) error {
 	if id.binary {
-		bp := wirePool.Get().(*[]byte)
-		buf := appendBinaryReply((*bp)[:0], tag, id.number, payload, refused)
-		err := keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, buf)
-		if cap(buf) <= maxPooledBuf {
-			*bp = buf
-			wirePool.Put(bp)
-		}
-		return err
+		return keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, appendBinaryReply(nil, tag, id.number, payload, refused))
 	}
 	frame := Frame{Type: FrameResponse, ID: id.text, Result: payload, Error: refused}
 	if tag == TagEvent {
@@ -607,21 +518,12 @@ func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refuse
 }
 
 func (s *session) writeText(message any) error {
-	buf := textPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	err := json.MarshalWrite(buf, message)
+	encoded, err := json.Marshal(message)
 	if err != nil {
-		if buf.Cap() <= maxPooledBuf {
-			textPool.Put(buf)
-		}
 		s.log.Error("encode a frame", "error", err)
 		return err
 	}
-	err = keepalive.Write(context.Background(), s.conn, websocket.MessageText, buf.Bytes())
-	if buf.Cap() <= maxPooledBuf {
-		textPool.Put(buf)
-	}
-	return err
+	return keepalive.Write(context.Background(), s.conn, websocket.MessageText, encoded)
 }
 
 func (s *session) Answer(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error) {
@@ -636,7 +538,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 	}
 	s.nextCall++
 	id := strconv.FormatUint(s.nextCall, 10)
-	call := outgoingPool.Get().(*outgoing)
+	call := &outgoing{arrived: make(chan struct{}, 1)}
 	s.calls[id] = call
 	s.mu.Unlock()
 
@@ -648,15 +550,6 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 		s.mu.Lock()
 		delete(s.calls, id)
 		s.mu.Unlock()
-		clear(call.frames)
-		call.frames = call.frames[:0]
-		select {
-		case <-call.arrived:
-		default:
-		}
-		if cap(call.frames) <= 16 {
-			outgoingPool.Put(call)
-		}
 	}()
 
 	if err := s.writeText(Request{Type: FrameRequest, ID: id, Method: method, Params: params}); err != nil {
@@ -674,15 +567,7 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 		var frame inbound
 		s.mu.Lock()
 		if len(call.frames) > 0 {
-			frame = call.frames[0]
-			if len(call.frames) == 1 {
-				call.frames[0] = inbound{}
-				call.frames = call.frames[:0]
-			} else {
-				copy(call.frames, call.frames[1:])
-				call.frames[len(call.frames)-1] = inbound{}
-				call.frames = call.frames[:len(call.frames)-1]
-			}
+			frame, call.frames = call.frames[0], call.frames[1:]
 		}
 		s.mu.Unlock()
 
@@ -730,13 +615,9 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 	}
 }
 
+// listen takes the socket at path, replacing whatever a server before left
+// there: the store's lock already keeps a second server from starting.
 func listen(path string, log *slog.Logger) (net.Listener, error) {
-	probe, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-
-	if live, err := (&net.Dialer{}).DialContext(probe, "unix", path); err == nil {
-		return nil, errors.Join(fmt.Errorf("another process is already listening on %s", path), live.Close())
-	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}

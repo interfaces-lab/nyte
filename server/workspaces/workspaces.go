@@ -22,35 +22,23 @@ import (
 
 const (
 	workspacesSetting = "workspaces"
-	nameSize          = 200
-	pathSize          = 1 << 10
 	workspaceLimit    = 200
 	lookEvery         = time.Second
 )
 
-type fileStamp struct {
-	exists bool
-	size   int64
-	mode   os.FileMode
-	mod    int64
-}
-
-type worktreeStamp struct {
-	path  string
-	stamp fileStamp
-}
-
+// gitProbe is what git worktree list said for a repository, kept while the
+// stamps of the files git reads for it stay the same.
 type gitProbe struct {
-	entryStat fileStamp
-	cfgPath   string
-	cfgStat   fileStamp
-	wtDirPath string
-	wtDirStat fileStamp
-	wtFiles   []worktreeStamp
-
+	stamps []fileStamp
 	git    bool
 	main   string
 	linked []string
+}
+
+type fileStamp struct {
+	size int64
+	mode os.FileMode
+	mod  int64
 }
 
 type Workspaces struct {
@@ -67,7 +55,7 @@ func New(s *store.Store, home string) *Workspaces {
 	w.watching = poll.New(
 		func(ctx context.Context, _ struct{}) (WorkspaceList, error) { return w.workspaces(ctx) },
 		func(bool, time.Duration) time.Duration { return lookEvery },
-	).Equal(func(a, b WorkspaceList) bool { return slices.Equal(a.Workspaces, b.Workspaces) })
+	)
 
 	if s != nil {
 		w.watching.Wake(s.WatchList)
@@ -252,148 +240,89 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 }
 
 func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, []string, error) {
-	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_CEILING_DIRECTORIES") != "" {
-		return runGitWorktrees(ctx, realPath)
-	}
-
-	entry, entryStat := findGitEntry(realPath)
-	if entry == "" {
+	stamps := gitStamps(realPath)
+	if stamps == nil {
 		return false, "", nil, nil
 	}
 
 	w.gitMu.Lock()
-	cached, ok := w.gitCache[entry]
+	cached, ok := w.gitCache[realPath]
 	w.gitMu.Unlock()
 
-	if ok && cached.entryStat == entryStat &&
-		(cached.cfgPath == "" || statStamp(cached.cfgPath) == cached.cfgStat) &&
-		(cached.wtDirPath == "" || statStamp(cached.wtDirPath) == cached.wtDirStat) {
-		fresh := true
-		for _, wt := range cached.wtFiles {
-			if statStamp(wt.path) != wt.stamp {
-				fresh = false
-				break
-			}
-		}
-
-		if fresh {
-			return cached.git, cached.main, cached.linked, nil
-		}
+	if ok && slices.Equal(cached.stamps, stamps) {
+		return cached.git, cached.main, cached.linked, nil
 	}
-
-	probe := snapshotGitStamps(entry, entryStat)
 
 	isGit, main, linked, err := runGitWorktrees(ctx, realPath)
 	if err != nil {
 		return false, "", nil, err
 	}
 
-	probe.git, probe.main, probe.linked = isGit, main, linked
-
 	w.gitMu.Lock()
 	if len(w.gitCache) >= workspaceLimit*2 {
 		clear(w.gitCache)
 	}
 
-	w.gitCache[entry] = probe
+	w.gitCache[realPath] = gitProbe{stamps: stamps, git: isGit, main: main, linked: linked}
 	w.gitMu.Unlock()
 
 	return isGit, main, linked, nil
 }
 
-func stampFrom(info os.FileInfo) fileStamp {
-	return fileStamp{
-		exists: true,
-		size:   info.Size(),
-		mode:   info.Mode(),
-		mod:    info.ModTime().UnixNano(),
-	}
-}
-
-func statStamp(path string) fileStamp {
-	info, err := os.Stat(path) //nolint:gosec // G703: path is a discovered git metadata path under an owner workspace.
-	if err != nil {
-		return fileStamp{}
-	}
-
-	return stampFrom(info)
-}
-
-func findGitEntry(dir string) (string, fileStamp) {
-	for at := dir; ; {
-		dotGit := filepath.Join(at, ".git")
-		if info, err := os.Stat(dotGit); err == nil {
-			return dotGit, stampFrom(info)
-		}
-
-		if _, err := os.Stat(filepath.Join(at, "HEAD")); err == nil {
-			if obj, objErr := os.Stat(filepath.Join(at, "objects")); objErr == nil && obj.IsDir() {
-				if info, dirErr := os.Stat(at); dirErr == nil {
-					return at, stampFrom(info)
-				}
+// gitStamps stamps what git reads to list a folder's worktrees: the nearest
+// .git or bare repository above it, its config, its worktrees folder and each
+// linked worktree's gitdir file. It is nil when no repository is above.
+func gitStamps(dir string) []fileStamp {
+	entry := ""
+	for at := dir; entry == ""; {
+		if _, err := os.Stat(filepath.Join(at, ".git")); err == nil {
+			entry = filepath.Join(at, ".git")
+		} else if obj, objErr := os.Stat(filepath.Join(at, "objects")); objErr == nil && obj.IsDir() {
+			if _, headErr := os.Stat(filepath.Join(at, "HEAD")); headErr == nil {
+				entry = at
 			}
 		}
 
 		parent := filepath.Dir(at)
-		if parent == at {
-			return "", fileStamp{}
+		if entry == "" && parent == at {
+			return nil
 		}
 
 		at = parent
 	}
-}
 
-func snapshotGitStamps(entry string, entryStat fileStamp) gitProbe {
-	probe := gitProbe{entryStat: entryStat}
-	gitDir := entry
-
-	if !entryStat.mode.IsDir() {
-		raw, err := os.ReadFile(entry) //nolint:gosec // G304: entry is a discovered .git pointer file in an owner workspace.
-		if err != nil {
-			return probe
-		}
-
-		target, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
-		if !ok {
-			return probe
-		}
-
-		target = strings.TrimSpace(target)
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(entry), target)
-		}
-
-		gitDir = filepath.Clean(target)
-	}
-
-	commonDir := gitDir
-	if raw, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil { //nolint:gosec // G304: gitDir comes from a workspace's .git metadata.
-		if common := strings.TrimSpace(string(raw)); common != "" {
-			if !filepath.IsAbs(common) {
-				common = filepath.Join(gitDir, common)
-			}
-
-			commonDir = filepath.Clean(common)
-		}
-	}
-
-	probe.cfgPath = filepath.Join(commonDir, "config")
-	probe.cfgStat = statStamp(probe.cfgPath)
-	probe.wtDirPath = filepath.Join(commonDir, "worktrees")
-	probe.wtDirStat = statStamp(probe.wtDirPath)
-
-	if probe.wtDirStat.exists {
-		if entries, err := os.ReadDir(probe.wtDirPath); err == nil {
-			for _, e := range entries {
-				if e.IsDir() {
-					gitdirPath := filepath.Join(probe.wtDirPath, e.Name(), "gitdir")
-					probe.wtFiles = append(probe.wtFiles, worktreeStamp{path: gitdirPath, stamp: statStamp(gitdirPath)})
-				}
+	common := entry
+	if raw, err := os.ReadFile(entry); err == nil { //nolint:gosec // G304: entry is a .git pointer file in an owner workspace.
+		if target, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:"); ok {
+			if common = strings.TrimSpace(target); !filepath.IsAbs(common) {
+				common = filepath.Join(filepath.Dir(entry), common)
 			}
 		}
 	}
 
-	return probe
+	if raw, err := os.ReadFile(filepath.Join(common, "commondir")); err == nil { //nolint:gosec // G304: common comes from a workspace's .git metadata.
+		if dir := strings.TrimSpace(string(raw)); filepath.IsAbs(dir) {
+			common = dir
+		} else if dir != "" {
+			common = filepath.Join(common, dir)
+		}
+	}
+
+	paths := []string{entry, filepath.Join(common, "config"), filepath.Join(common, "worktrees")}
+	if linked, err := os.ReadDir(paths[2]); err == nil {
+		for _, e := range linked {
+			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
+		}
+	}
+
+	stamps := make([]fileStamp, len(paths))
+	for i, path := range paths {
+		if info, err := os.Stat(path); err == nil { //nolint:gosec // G703: path is git metadata under an owner workspace.
+			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
+		}
+	}
+
+	return stamps
 }
 
 func runGitWorktrees(ctx context.Context, dir string) (bool, string, []string, error) {
@@ -452,14 +381,8 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: path is %q; give an absolute path", params.Path)}
 	}
 
-	if len(params.Path) > pathSize {
-		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: path takes %d bytes; a path takes at most %d", len(params.Path), pathSize)}
-	}
-
-	if params.Name != "" {
-		if err := checkName("workspaces.add", params.Name); err != nil {
-			return workspaceResult{}, err
-		}
+	if params.Name != "" && strings.TrimSpace(params.Name) == "" {
+		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.add: give a name"}
 	}
 
 	path := filepath.Clean(params.Path)
@@ -514,10 +437,8 @@ func (w *Workspaces) updateWorkspace(ctx context.Context, _ api.Owner, params ch
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.update: give a name, pinned or a position to change"}
 	}
 
-	if params.Name != "" {
-		if err := checkName("workspaces.update", params.Name); err != nil {
-			return api.None{}, err
-		}
+	if params.Name != "" && strings.TrimSpace(params.Name) == "" {
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.update: give a name"}
 	}
 
 	return api.None{}, w.write(ctx, func(tx *store.Tx) error {
@@ -592,25 +513,5 @@ func (w *Workspaces) removeWorkspace(ctx context.Context, _ api.Owner, params re
 		}
 		return store.PutSetting(ctx, tx, workspacesSetting, slices.Delete(records, at, at+1))
 	})
-	if err != nil || result.Kind == busy {
-		return result, err
-	}
-
-	w.gitMu.Lock()
-	clear(w.gitCache)
-	w.gitMu.Unlock()
-
-	return result, nil
-}
-
-func checkName(method, name string) error {
-	if strings.TrimSpace(name) == "" {
-		return &api.Error{Code: api.CodeBadRequest, Message: method + ": give a name"}
-	}
-
-	if len(name) > nameSize {
-		return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s: name takes %d bytes; a name takes at most %d", method, len(name), nameSize)}
-	}
-
-	return nil
+	return result, err
 }

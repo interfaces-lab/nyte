@@ -41,3 +41,23 @@ func TestTemporarySecretsExpireAcrossRestarts(t *testing.T) {
 	}
 	a.Owner().Call("secrets.list", nytetest.Params{}).JSON().Count("secrets", 0)
 }
+
+func TestASecretIsKeptInAFileOnlyTheOwnerReads(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	path := app.Engine().Call("secrets.put", nytetest.Params{"name": "GITHUB_TOKEN", "value": "ghp_x"}).String("path")
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the secret's file is %v, %v; want one only the owner reads", info, err)
+	}
+	if held, _ := os.ReadFile(path); string(held) != "ghp_x" {
+		t.Errorf("the file holds %q", held)
+	}
+	app.Engine().Call("secrets.put", nytetest.Params{"name": "../escape", "value": "x"}).AssertCode(api.CodeBadRequest)
+	for range 2 {
+		app.Owner().Call("secrets.remove", nytetest.Params{"name": "GITHUB_TOKEN"}).AssertOK()
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the secret's file is still there: %v", err)
+	}
+}

@@ -120,10 +120,8 @@ func TestGitBlameBoundsItsArgumentsAndOutput(t *testing.T) {
 
 	for what, bad := range map[string]string{
 		"empty":         "",
-		"dot":           ".",
 		"absolute":      filepath.Join(r.Dir, "-flag.txt"),
 		"parent escape": "../secret.txt",
-		"nested ..":     "sub/../-flag.txt",
 		"nul byte":      "a\x00b",
 		"oversized":     strings.Repeat("a", 4097),
 		"symlink dir":   "escape/secret.txt",
@@ -136,6 +134,8 @@ func TestGitBlameBoundsItsArgumentsAndOutput(t *testing.T) {
 		"missing flag-like path": "--porcelain",
 		"missing file":           "does-not-exist.txt",
 		"directory":              "dir",
+		"dot":                    ".",
+		"nested ..":              "sub/../-flag.txt",
 	} {
 		t.Log(what)
 		server.Call("git.blame", params{"folder": r.Dir, "path": missing}).AssertCode(api.CodeNotFound)

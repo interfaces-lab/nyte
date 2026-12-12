@@ -71,13 +71,11 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edi
 			before, after = *w.OldText, *w.NewText
 		}
 		edit.Added, edit.Removed = changedLines(before, after)
-		if c.folders != nil {
-			if w.OldText != nil {
-				edit.Old = c.folders.Keep(ctx, folder, edit.Path, []byte(*w.OldText))
-			}
-			if w.NewText != nil {
-				edit.New = c.folders.Keep(ctx, folder, edit.Path, []byte(*w.NewText))
-			}
+		if w.OldText != nil {
+			edit.Old = c.folders.Keep(ctx, folder, edit.Path, []byte(*w.OldText))
+		}
+		if w.NewText != nil {
+			edit.New = c.folders.Keep(ctx, folder, edit.Path, []byte(*w.NewText))
 		}
 		edits = append(edits, edit)
 	}
@@ -93,7 +91,7 @@ func collectEdits(entries []store.Node[Message]) []Edit {
 }
 
 func (c *Chats) writeTreesFrom(ctx context.Context, folder string, edits []Edit) trees {
-	if c.folders == nil || len(edits) == 0 {
+	if len(edits) == 0 {
 		return trees{}
 	}
 	first, last := make(map[string]Edit, len(edits)), make(map[string]Edit, len(edits))

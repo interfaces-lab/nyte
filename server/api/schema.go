@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -78,11 +77,6 @@ func (JSON) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{}
 }
 
-type shape struct {
-	listed *jsonschema.Schema
-	defs   map[string]*jsonschema.Schema
-}
-
 type typeInfo struct {
 	scalars map[reflect.Type]*jsonschema.Schema
 	refs    map[reflect.Type]*jsonschema.Schema
@@ -90,36 +84,7 @@ type typeInfo struct {
 	err     error
 }
 
-type typeEntry struct {
-	infoOnce sync.Once
-	info     typeInfo
-
-	closedOnce  sync.Once
-	closedShape shape
-	closedErr   error
-
-	openOnce  sync.Once
-	openShape shape
-	openErr   error
-
-	wholeClosedOnce sync.Once
-	wholeClosed     *jsonschema.Schema
-	resolvedClosed  *jsonschema.Resolved
-	wholeClosedErr  error
-
-	wholeOpenOnce sync.Once
-	resolvedOpen  *jsonschema.Resolved
-	wholeOpenErr  error
-
-	checkOnce sync.Once
-	checker   *valueCheck
-}
-
 var (
-	typeCache sync.Map // reflect.Type -> *typeEntry
-	defCache  sync.Map // reflect.Type -> *jsonschema.Schema
-
-	nullToken           = []byte("null")
 	disallowedTagPrefix = regexp.MustCompile(`^[^ \t\n]*=`)
 	textMarshalerType   = reflect.TypeFor[encoding.TextMarshaler]()
 	stdStringTypes      = map[reflect.Type]bool{
@@ -131,21 +96,7 @@ var (
 	}
 )
 
-func entryFor(t reflect.Type) *typeEntry {
-	if cached, ok := typeCache.Load(t); ok {
-		return cached.(*typeEntry)
-	}
-	actual, _ := typeCache.LoadOrStore(t, &typeEntry{})
-	return actual.(*typeEntry)
-}
-
-func infoFor(root reflect.Type) typeInfo {
-	e := entryFor(root)
-	e.infoOnce.Do(func() { e.info = inspectType(root) })
-	return e.info
-}
-
-func checkType(root reflect.Type) error { return infoFor(root).err }
+func checkType(root reflect.Type) error { return inspectType(root).err }
 
 func inspectType(root reflect.Type) typeInfo {
 	scalars := map[reflect.Type]*jsonschema.Schema{}
@@ -264,85 +215,68 @@ func buildListed(t reflect.Type, info typeInfo) (*jsonschema.Schema, error) {
 	return s, nil
 }
 
-func closedShapeFor(root reflect.Type) (shape, error) {
-	e := entryFor(root)
-	e.closedOnce.Do(func() {
-		info := infoFor(root)
-		if info.err != nil {
-			e.closedErr = info.err
-			return
+func closedShapeFor(root reflect.Type, defs map[string]*jsonschema.Schema) (*jsonschema.Schema, error) {
+	info := inspectType(root)
+	if info.err != nil {
+		return nil, info.err
+	}
+	listed := info.refs[root]
+	if listed == nil {
+		var err error
+		if listed, err = buildListed(root, info); err != nil {
+			return nil, err
 		}
-		listed := info.refs[root]
-		if listed == nil {
-			var err error
-			if listed, err = buildListed(root, info); err != nil {
-				e.closedErr = err
-				return
-			}
+	}
+	for t, name := range info.names {
+		if defs[name] != nil {
+			continue
 		}
-		defs := make(map[string]*jsonschema.Schema, len(info.names))
-		for t, name := range info.names {
-			if cached, ok := defCache.Load(t); ok {
-				defs[name] = cached.(*jsonschema.Schema)
-				continue
-			}
-			s, err := buildListed(t, info)
-			if err != nil {
-				e.closedErr = err
-				return
-			}
-			allowMoreFields(s)
-			actual, _ := defCache.LoadOrStore(t, s)
-			defs[name] = actual.(*jsonschema.Schema)
+		s, err := buildListed(t, info)
+		if err != nil {
+			return nil, err
 		}
-		e.closedShape = shape{listed: listed, defs: defs}
-	})
-	return e.closedShape, e.closedErr
+		allowMoreFields(s)
+		defs[name] = s
+	}
+	return listed, nil
 }
 
-func openShapeFor(root reflect.Type) (shape, error) {
-	e := entryFor(root)
-	e.openOnce.Do(func() {
-		base, err := closedShapeFor(root)
-		if err != nil {
-			e.openErr = err
-			return
-		}
-		listed := base.listed.CloneSchemas()
-		allowMoreFields(listed)
-		e.openShape = shape{listed: listed, defs: base.defs}
-	})
-	return e.openShape, e.openErr
+func openShapeFor(root reflect.Type, defs map[string]*jsonschema.Schema) (*jsonschema.Schema, error) {
+	listed, err := closedShapeFor(root, defs)
+	if err != nil {
+		return nil, err
+	}
+	listed = listed.CloneSchemas()
+	allowMoreFields(listed)
+	return listed, nil
 }
 
-func resolvedClosedFor(root reflect.Type) (*jsonschema.Schema, *jsonschema.Resolved, error) {
-	e := entryFor(root)
-	e.wholeClosedOnce.Do(func() {
-		whole, err := jsonschema.ForType(root, &jsonschema.ForOptions{TypeSchemas: infoFor(root).scalars})
-		if err != nil {
-			e.wholeClosedErr = err
-			return
-		}
-		withoutNull(whole)
-		e.wholeClosed = whole
-		e.resolvedClosed, e.wholeClosedErr = whole.Resolve(nil)
-	})
-	return e.wholeClosed, e.resolvedClosed, e.wholeClosedErr
+// A validator checks JSON against a type's whole schema, resolved the first time it's needed.
+type validator struct {
+	t    reflect.Type
+	open bool
+
+	once    sync.Once
+	schema  *jsonschema.Schema
+	accepts *jsonschema.Resolved
 }
 
-func resolvedOpenFor(root reflect.Type) (*jsonschema.Resolved, error) {
-	e := entryFor(root)
-	e.wholeOpenOnce.Do(func() {
-		whole, err := jsonschema.ForType(root, &jsonschema.ForOptions{TypeSchemas: infoFor(root).scalars})
-		if err != nil {
-			e.wholeOpenErr = err
-			return
+func (v *validator) resolve() (*jsonschema.Schema, *jsonschema.Resolved) {
+	v.once.Do(func() {
+		whole, err := jsonschema.ForType(v.t, &jsonschema.ForOptions{TypeSchemas: inspectType(v.t).scalars})
+		if err == nil {
+			withoutNull(whole)
+			if v.open {
+				allowMoreFields(whole)
+			}
+			v.accepts, err = whole.Resolve(nil)
 		}
-		withoutNull(whole)
-		allowMoreFields(whole)
-		e.resolvedOpen, e.wholeOpenErr = whole.Resolve(nil)
+		if err != nil {
+			panic(fmt.Sprintf("api: %v: %v", v.t, err))
+		}
+		v.schema = whole
 	})
-	return e.resolvedOpen, e.wholeOpenErr
+	return v.schema, v.accepts
 }
 
 func withoutNull(schema *jsonschema.Schema) {
@@ -380,283 +314,8 @@ func eachSchema(schema *jsonschema.Schema, visit func(*jsonschema.Schema)) {
 	eachSchema(schema.AdditionalProperties, visit)
 }
 
-type checkKind uint8
-
-const (
-	checkFallback checkKind = iota
-	checkNone
-	checkJSONObject
-	checkString
-	checkPointer
-	checkSlice
-	checkMap
-	checkStruct
-)
-
-type fieldCheck struct {
-	index    []int
-	required bool
-	nonNil   bool
-	val      *valueCheck
-}
-
-type valueCheck struct {
-	kind    checkKind
-	enum    []string
-	pattern *regexp.Regexp
-	elem    *valueCheck
-	fields  []fieldCheck
-}
-
-var (
-	fallbackCheck = &valueCheck{kind: checkFallback}
-	noopCheck     = &valueCheck{kind: checkNone}
-)
-
-func checkerFor(t reflect.Type) *valueCheck {
-	e := entryFor(t)
-	e.checkOnce.Do(func() { e.checker = compileCheck(t, map[reflect.Type]bool{}) })
-	return e.checker
-}
-
-func compileCheck(t reflect.Type, seen map[reflect.Type]bool) *valueCheck {
-	if t.Kind() == reflect.Pointer {
-		elem := compileCheck(t.Elem(), seen)
-		if elem.kind == checkFallback || elem.kind == checkNone {
-			return elem
-		}
-		return &valueCheck{kind: checkPointer, elem: elem}
-	}
-	if s, ok := reflect.TypeAssert[scalar](reflect.Zero(t)); ok {
-		return compileScalarCheck(t, s.JSONSchema())
-	}
-	if stdStringTypes[t] {
-		return noopCheck
-	}
-
-	switch t.Kind() {
-	case reflect.Bool, reflect.String, reflect.Interface,
-		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Float32, reflect.Float64:
-		return noopCheck
-	case reflect.Slice:
-		if t.Elem().Kind() == reflect.Uint8 {
-			return fallbackCheck
-		}
-		elem := compileCheck(t.Elem(), seen)
-		if elem.kind == checkFallback || elem.kind == checkNone {
-			return elem
-		}
-		return &valueCheck{kind: checkSlice, elem: elem}
-	case reflect.Array:
-		elem := compileCheck(t.Elem(), seen)
-		if elem.kind == checkFallback || elem.kind == checkNone {
-			return elem
-		}
-		return &valueCheck{kind: checkSlice, elem: elem}
-	case reflect.Map:
-		if t.Key().Kind() != reflect.String {
-			return fallbackCheck
-		}
-		elem := compileCheck(t.Elem(), seen)
-		if elem.kind == checkFallback || elem.kind == checkNone {
-			return elem
-		}
-		return &valueCheck{kind: checkMap, elem: elem}
-	case reflect.Struct:
-		if seen[t] {
-			return fallbackCheck
-		}
-		seen[t] = true
-		defer delete(seen, t)
-		return compileStructCheck(t, seen)
-	default:
-		return fallbackCheck
-	}
-}
-
-func compileStructCheck(t reflect.Type, seen map[reflect.Type]bool) *valueCheck {
-	var fields []fieldCheck
-	for _, field := range reflect.VisibleFields(t) {
-		if field.Anonymous {
-			if field.Type.Kind() != reflect.Struct {
-				return fallbackCheck
-			}
-			if _, isScalar := reflect.TypeAssert[scalar](reflect.Zero(field.Type)); isScalar {
-				return fallbackCheck
-			}
-			continue
-		}
-		tag := field.Tag.Get("json")
-		if !field.IsExported() || tag == "-" {
-			continue
-		}
-		_, opts, _ := strings.Cut(tag, ",")
-		optional := false
-		for opt := range strings.SplitSeq(opts, ",") {
-			switch opt {
-			case "omitempty", "omitzero":
-				optional = true
-			case "string":
-				return fallbackCheck
-			}
-		}
-		fv := compileCheck(field.Type, seen)
-		if fv.kind == checkFallback {
-			return fallbackCheck
-		}
-		required := !optional
-		if !required && fv.kind == checkNone {
-			continue
-		}
-		k := field.Type.Kind()
-		fields = append(fields, fieldCheck{
-			index:    field.Index,
-			required: required,
-			nonNil:   k == reflect.Slice || k == reflect.Map,
-			val:      fv,
-		})
-	}
-	if len(fields) == 0 {
-		return noopCheck
-	}
-	return &valueCheck{kind: checkStruct, fields: fields}
-}
-
-func compileScalarCheck(t reflect.Type, s *jsonschema.Schema) *valueCheck {
-	if s == nil {
-		return fallbackCheck
-	}
-	rem := *s
-	rem.Title, rem.Description, rem.Format = "", "", ""
-	if reflect.ValueOf(rem).IsZero() {
-		return noopCheck
-	}
-	if rem.Type == "object" && rem.AdditionalProperties != nil && reflect.ValueOf(*rem.AdditionalProperties).IsZero() {
-		rem.Type, rem.AdditionalProperties = "", nil
-		if reflect.ValueOf(rem).IsZero() && t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
-			return &valueCheck{kind: checkJSONObject}
-		}
-		return fallbackCheck
-	}
-	if rem.Type != "string" {
-		return fallbackCheck
-	}
-	var enum []string
-	if len(rem.Enum) > 0 {
-		if t.Kind() != reflect.String {
-			return fallbackCheck
-		}
-		enum = make([]string, len(rem.Enum))
-		for i, item := range rem.Enum {
-			rv := reflect.ValueOf(item)
-			if !rv.IsValid() || rv.Kind() != reflect.String {
-				return fallbackCheck
-			}
-			enum[i] = rv.String()
-		}
-	}
-	var pattern *regexp.Regexp
-	if rem.Pattern != "" {
-		if t.Kind() != reflect.String {
-			return fallbackCheck
-		}
-		var err error
-		if pattern, err = regexp.Compile(rem.Pattern); err != nil {
-			return fallbackCheck
-		}
-	}
-	rem.Type, rem.Enum, rem.Pattern = "", nil, ""
-	if !reflect.ValueOf(rem).IsZero() {
-		return fallbackCheck
-	}
-	if len(enum) == 0 && pattern == nil {
-		return noopCheck
-	}
-	return &valueCheck{kind: checkString, enum: enum, pattern: pattern}
-}
-
-func (c *valueCheck) ok(rv reflect.Value) bool {
-	switch c.kind {
-	case checkNone:
-		return true
-	case checkJSONObject:
-		b := rv.Bytes()
-		return len(b) == 0 || b[0] == '{'
-	case checkString:
-		s := rv.String()
-		if len(c.enum) > 0 && !slices.Contains(c.enum, s) {
-			return false
-		}
-		return c.pattern == nil || c.pattern.MatchString(s)
-	case checkPointer:
-		return rv.IsNil() || c.elem.ok(rv.Elem())
-	case checkSlice:
-		for i := range rv.Len() {
-			if !c.elem.ok(rv.Index(i)) {
-				return false
-			}
-		}
-		return true
-	case checkMap:
-		iter := rv.MapRange()
-		for iter.Next() {
-			if !c.elem.ok(iter.Value()) {
-				return false
-			}
-		}
-		return true
-	case checkStruct:
-		for _, f := range c.fields {
-			var fv reflect.Value
-			if len(f.index) == 1 {
-				fv = rv.Field(f.index[0])
-			} else {
-				fv = rv.FieldByIndex(f.index)
-			}
-			if f.required {
-				if f.nonNil {
-					if fv.IsNil() {
-						return false
-					}
-				} else if fv.IsZero() {
-					return false
-				}
-			}
-			if f.val.kind != checkNone && !f.val.ok(fv) {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
-	}
-}
-
-func fastUnmarshal(c *valueCheck, raw jsontext.Value, dst any, opts ...json.Options) bool {
-	if c.kind == checkFallback || bytes.Contains(raw, nullToken) {
-		return false
-	}
-	if err := json.Unmarshal(raw, dst, opts...); err != nil {
-		return false
-	}
-	if c.kind == checkNone || c.ok(reflect.ValueOf(dst).Elem()) {
-		return true
-	}
-	reflect.ValueOf(dst).Elem().SetZero()
-	return false
-}
-
-func decodeParamsWith(name string, paramsType reflect.Type, check *valueCheck, raw jsontext.Value, dst any) error {
-	if fastUnmarshal(check, raw, dst, json.RejectUnknownMembers(true)) {
-		return nil
-	}
-
-	params, accepts, err := resolvedClosedFor(paramsType)
-	if err != nil {
-		panic(fmt.Sprintf("api: method %q: params: %v", name, err))
-	}
+func decodeParams(name string, v *validator, raw jsontext.Value, dst any) error {
+	params, accepts := v.resolve()
 
 	var instance any
 	if err := json.Unmarshal(raw, &instance); err != nil {
@@ -695,15 +354,8 @@ func decodeParamsWith(name string, paramsType reflect.Type, check *valueCheck, r
 	return nil
 }
 
-func decodeAnswer(what string, answerType reflect.Type, raw jsontext.Value, dst any) error {
-	if fastUnmarshal(checkerFor(answerType), raw, dst) {
-		return nil
-	}
-
-	accepts, err := resolvedOpenFor(answerType)
-	if err != nil {
-		panic(fmt.Sprintf("api: %s: %v", what, err))
-	}
+func decodeAnswer(what string, v *validator, raw jsontext.Value, dst any) error {
+	_, accepts := v.resolve()
 	var instance any
 	if err := json.Unmarshal(raw, &instance); err != nil {
 		return &Error{Code: CodeBadRequest, Message: fmt.Sprintf("%s isn't JSON: %v", what, err)}

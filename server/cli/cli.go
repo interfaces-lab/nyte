@@ -349,21 +349,15 @@ See every command:
     nyte --help{{end}}
 `
 
+// printable escapes the control characters in text from the server, so it can't drive the terminal.
 func printable(text string) string {
 	var out strings.Builder
-	for i, r := range text {
+	for _, r := range text {
 		if r < 0x20 || r == 0x7f {
-			if out.Len() == 0 {
-				out.Grow(len(text) + 4)
-				out.WriteString(text[:i])
-			}
 			_, _ = fmt.Fprintf(&out, `\x%02x`, r)
-		} else if out.Len() > 0 {
+		} else {
 			out.WriteRune(r)
 		}
-	}
-	if out.Len() == 0 {
-		return text
 	}
 	return out.String()
 }

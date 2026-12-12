@@ -19,17 +19,16 @@ import (
 type Models struct {
 	store *store.Store
 
-	mu            sync.Mutex
-	providers     []Provider
-	publishedJSON []byte
-	published     bool
-	changed       chan struct{}
-	engine        engine
-	signIns       map[string]*signIn
+	mu        sync.Mutex
+	providers []Provider
+	published bool
+	changed   chan struct{}
+	engine    engine
+	signIns   map[string]*signIn
 }
 
 func New(s *store.Store) *Models {
-	return &Models{store: s, providers: []Provider{}, changed: make(chan struct{}), engine: newEngine(), signIns: map[string]*signIn{}}
+	return &Models{store: s, changed: make(chan struct{}), engine: newEngine(), signIns: map[string]*signIn{}}
 }
 
 type Mode string
@@ -157,14 +156,13 @@ func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error
 	providers := m.providers
 	m.mu.Unlock()
 
-	view := View{Connected: connected, Providers: providers, Listings: []store.Listing{}}
+	view := View{Connected: connected, Providers: providers}
 	err := m.store.Read(ctx, func(from *store.Snapshot) error {
 		var readErr error
 		if view.Default, readErr = store.GetDefault(ctx, from); readErr != nil {
 			return readErr
 		}
-		listings, readErr := store.GetListings(ctx, from)
-		view.Listings = append(view.Listings, listings...)
+		view.Listings, readErr = store.GetListings(ctx, from)
 		return readErr
 	})
 	return view, err
@@ -236,9 +234,6 @@ func (m *Models) Check(model store.Model) error {
 }
 
 func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams) (defaultResult, error) {
-	if p.Model == nil && p.Thinking == "" {
-		return defaultResult{}, &api.Error{Code: api.CodeBadRequest, Message: "models.set_default: give a model or a thinking level to choose"}
-	}
 	if p.Model != nil {
 		if err := m.Check(*p.Model); err != nil {
 			return defaultResult{}, err
@@ -269,10 +264,6 @@ func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams
 }
 
 func (m *Models) setListing(ctx context.Context, _ api.Owner, p setListingParams) (api.None, error) {
-	if p.Hidden == nil && p.Starred == nil {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "models.set_listing: give hidden or starred to change"}
-	}
-
 	err := m.store.Write(ctx, func(tx *store.Tx) error {
 		listings, err := store.GetListings(ctx, tx)
 		if err != nil {

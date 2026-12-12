@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/nytetest"
@@ -59,7 +60,7 @@ func TestARunThatCompactedIsClaimedAgainWithWhatItWasAsked(t *testing.T) {
 
 	held.claim.End()
 
-	if err := r.Server().Resume(t.Context()); err != nil {
+	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 

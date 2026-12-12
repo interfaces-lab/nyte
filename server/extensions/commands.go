@@ -58,19 +58,19 @@ func (e *Extensions) run(ctx context.Context, _ api.Owner, p runParams) (ranResu
 		return ranResult{}, apiErrorf(api.CodeNotFound, "commands.run: no command is named %q; commands.list names them", p.Name)
 	}
 	defer finish()
-	ran, err := e.cmdCall.CallOn(calling, owner.answerer, commandParams{Extension: owner.view.Name, Command: p.Name, Text: p.Text, Chat: p.Chat, Folder: p.Folder}, nil)
+	ran, err := e.cmdCall.CallOn(calling, owner.answerer, commandParams{Extension: owner.name, Command: p.Name, Text: p.Text, Chat: p.Chat, Folder: p.Folder}, nil)
 	finish()
 
 	switch refused, isAPI := errors.AsType[*api.Error](err); {
 	case errors.Is(context.Cause(calling), errWithdrawn) && ctx.Err() == nil,
 		errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):
-		return ranResult{}, apiErrorf(api.CodeConflict, "commands.run: the extension %s went away before it answered", owner.view.Name)
+		return ranResult{}, apiErrorf(api.CodeConflict, "commands.run: the extension %s went away before it answered", owner.name)
 	case isAPI && refused.Code != api.CodeCanceled:
-		return ranResult{}, apiErrorf(api.CodeConflict, "commands.run: %s: %s", owner.view.Name, refused.Message)
+		return ranResult{}, apiErrorf(api.CodeConflict, "commands.run: %s: %s", owner.name, refused.Message)
 	case err != nil:
 		return ranResult{}, err
 	case ran.Send != "" && p.Chat == nil:
-		return ranResult{Notice: ran.Notice}, apiErrorf(api.CodeConflict, "commands.run: %s answered with a message to send, and no chat was given", owner.view.Name)
+		return ranResult{Notice: ran.Notice}, apiErrorf(api.CodeConflict, "commands.run: %s answered with a message to send, and no chat was given", owner.name)
 	case ran.Send != "":
 		return ranResult{Sent: true, Notice: ran.Notice}, e.chats.Send(ctx, *p.Chat, p.ID, ran.Send)
 	default:

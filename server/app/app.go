@@ -150,7 +150,8 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	serveFile := http.HandlerFunc(files.ServeFile)
 	uploads := attachments.New(opts.Attachments, conversations)
-	shells, servers := terminals.New(records, opts.Log), language.New(files)
+	channel := data.New(ctx, data.TicketTTL)
+	shells, servers := terminals.New(records, channel, opts.Log), language.New(files)
 
 	if err = shells.Recover(ctx); err != nil {
 		return nil, errors.Join(err, records.Close())
@@ -161,7 +162,6 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
 	}
 	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Log: opts.Log})
-	channel := data.New(ctx, data.TicketTTL)
 
 	return &App{
 		API:       registry(opts, records.ID(), activity.New(), conversations, choices, files, shells, servers, remote, folderResources, spaces, ports.New(channel), owned, added, kept),
@@ -249,7 +249,7 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 func Manifest() api.Manifest {
 	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn)
 
-	return registry(Options{}, "", activity.New(), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
+	return registry(Options{}, "", activity.New(), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {
@@ -263,13 +263,6 @@ func (a *App) Pause(ctx context.Context) error {
 	}
 
 	return a.chats.Pause(ctx)
-}
-
-func (a *App) Resume(ctx context.Context) error {
-	a.pausing.Lock()
-	defer a.pausing.Unlock()
-
-	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
 // Wake resumes the agents once online returns, waiting wakeGate at most, so
@@ -328,10 +321,9 @@ func registry(opts Options, serverID string, doing *activity.Activity, conversat
 		added.Methods(),
 		kept.Methods(),
 		capabilities.Methods(),
-		canvas.New().Methods(),
+		canvas.Methods(),
 		files.Methods(),
 		shells.Methods(),
-		shells.ScreenMethods(),
 		servers.Methods(),
 		remote.Methods(),
 		folderResources.Methods(),

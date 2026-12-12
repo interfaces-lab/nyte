@@ -45,10 +45,6 @@ func (t Tree) Kill(grace time.Duration) error {
 }
 
 func (t Tree) end(signal syscall.Signal, grace time.Duration) error {
-	if t.Session == 0 && t.Tag == "" {
-		return nil
-	}
-
 	deadline := time.Now().Add(grace)
 	signalled := map[int]bool{}
 

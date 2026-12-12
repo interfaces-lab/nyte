@@ -33,6 +33,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/tree"
 )
 
+// pollEvery is how often start and stop look for the server they wait on.
+const pollEvery = 10 * time.Millisecond
+
 type serverInfo struct {
 	Version string `json:"version"`
 	Build   string `json:"build"`
@@ -542,10 +545,9 @@ func startServer(p paths, opts *runOptions) error {
 		close(exited)
 	}()
 
-	started := time.Now()
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
-	poll := time.NewTimer(pollDelay(0))
+	poll := time.NewTicker(pollEvery)
 	defer poll.Stop()
 
 	for {
@@ -575,7 +577,6 @@ func startServer(p paths, opts *runOptions) error {
 					return nil
 				}
 			}
-			poll.Reset(pollDelay(time.Since(started)))
 		}
 	}
 }
@@ -584,29 +585,16 @@ func stopServer(p paths) error {
 	if _, err := call(context.Background(), p, "server.stop", nil, answerWithin, nil); err != nil {
 		return err
 	}
-	started := time.Now()
-	for deadline := started.Add(15 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(pollEvery) {
 		if !store.InUse(p.database) {
 			return nil
 		}
-		time.Sleep(pollDelay(time.Since(started)))
 	}
 	return &failure{
 		reason:   "unknown_outcome",
 		exit:     exitFailed,
 		headline: "Couldn't confirm the Nyte server stopped within 15 s; it may still be finishing calls",
 		next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
-	}
-}
-
-func pollDelay(elapsed time.Duration) time.Duration {
-	switch {
-	case elapsed < 500*time.Millisecond:
-		return 2 * time.Millisecond
-	case elapsed < 2*time.Second:
-		return 10 * time.Millisecond
-	default:
-		return 50 * time.Millisecond
 	}
 }
 

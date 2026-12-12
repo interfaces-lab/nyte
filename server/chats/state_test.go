@@ -1,11 +1,8 @@
 package chats_test
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
@@ -225,20 +222,6 @@ func TestDeletingAChat(t *testing.T) {
 	})
 }
 
-func describeInbox(inbox []item) []string {
-	said := make([]string, len(inbox))
-
-	for i, waiting := range inbox {
-		said[i] = waiting.Text
-
-		if waiting.Held {
-			said[i] += " (held)"
-		}
-	}
-
-	return said
-}
-
 func (s *scene) waitingID(text string) string {
 	s.t.Helper()
 
@@ -250,12 +233,6 @@ func (s *scene) waitingID(text string) string {
 	}
 
 	return inbox[at].ID
-}
-
-func (s *scene) hold(text string, held bool) {
-	s.t.Helper()
-
-	s.Owner().Call("inbox.hold", params{"chat": s.chat, "item": s.waitingID(text), "held": held}).AssertOK()
 }
 
 func (s *scene) moves(text, before string) {
@@ -285,7 +262,6 @@ func TestWaitingMessagesChangeBeforeTheyLand(t *testing.T) {
 		play    func(*scene)
 		turns   []string
 		waiting []string
-		held    bool
 	}{
 		{
 			name: "an edit replaces the text and keeps the message's place",
@@ -337,73 +313,6 @@ func TestWaitingMessagesChangeBeforeTheyLand(t *testing.T) {
 			turns:   []string{"running: first"},
 			waiting: []string{"b", "c", "a"},
 		},
-		{
-			name: "a held steer stays out of the run and out of the next",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("a", "steer")
-				s.hold("a", true)
-				s.takes()
-				s.held.Finish()
-			},
-			turns:   []string{"completed: first"},
-			waiting: []string{"a (held)"},
-		},
-		{
-			name: "the messages behind a held one are delivered past it",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("a", "queue")
-				s.say("b", "queue")
-				s.hold("a", true)
-				s.held.Finish()
-			},
-			turns:   []string{"completed: first", "queued: b"},
-			waiting: []string{"a (held)"},
-		},
-		{
-			name: "releasing a held message on an idle chat starts its run",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("a", "queue")
-				s.hold("a", true)
-				s.held.Finish()
-				s.hold("a", false)
-			},
-			turns: []string{"completed: first", "queued: a"},
-		},
-		{
-			name: "releasing a message keeps it waiting while a stop holds the inbox",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("a", "queue")
-				s.say("b", "queue")
-				s.hold("a", true)
-				s.stop()
-				s.hold("a", false)
-			},
-			turns:   []string{"stopped: first"},
-			waiting: []string{"a", "b"},
-			held:    true,
-		},
-		{
-			name: "inbox.deliver passes over a held message",
-			play: func(s *scene) {
-				s.say("first", "steer")
-				s.claims()
-				s.say("a", "queue")
-				s.say("b", "queue")
-				s.hold("a", true)
-				s.stop()
-				s.deliver()
-			},
-			turns:   []string{"stopped: first", "queued: b"},
-			waiting: []string{"a (held)"},
-		},
 	}
 
 	for _, c := range cases {
@@ -419,12 +328,8 @@ func TestWaitingMessagesChangeBeforeTheyLand(t *testing.T) {
 				t.Errorf("runs are %q, want %q", got, c.turns)
 			}
 
-			if got := describeInbox(seen.Inbox); !slices.Equal(got, c.waiting) {
+			if got := texts(seen.Inbox); !slices.Equal(got, c.waiting) {
 				t.Errorf("the inbox holds %q, want %q", got, c.waiting)
-			}
-
-			if seen.Chat.Held != c.held {
-				t.Errorf("the chat's inbox is held %t, want %t", seen.Chat.Held, c.held)
 			}
 		})
 	}
@@ -447,18 +352,16 @@ func TestTheInboxViewShowsEachChangeToIt(t *testing.T) {
 		want  []string
 		ids   []string
 	}{
-		{"b is held", func() { s.hold("b", true) }, []string{"a", "b (held)"}, []string{a, b}},
-		{"b moves first", func() { s.moves("b", "a") }, []string{"b (held)", "a"}, []string{b, a}},
-		{"a is reworded", func() { s.rewrites("a", params{"text": "a again"}) }, []string{"b (held)", "a again"}, []string{b, a}},
-		{"b is released", func() { s.hold("b", false) }, []string{"b", "a again"}, []string{b, a}},
+		{"b moves first", func() { s.moves("b", "a") }, []string{"b", "a"}, []string{b, a}},
+		{"a is reworded", func() { s.rewrites("a", params{"text": "a again"}) }, []string{"b", "a again"}, []string{b, a}},
 	}
 
 	for _, step := range steps {
 		step.write()
 
 		got := watching.Next().Decode[change]("")
-		if !slices.Equal(describeInbox(got.Inbox), step.want) || !slices.Equal(got.WaitingIDs, step.ids) {
-			t.Errorf("after %s the watch shows the inbox %q named %q, want %q named %q", step.name, describeInbox(got.Inbox), got.WaitingIDs, step.want, step.ids)
+		if !slices.Equal(texts(got.Inbox), step.want) || !slices.Equal(got.WaitingIDs, step.ids) {
+			t.Errorf("after %s the watch shows the inbox %q named %q, want %q named %q", step.name, texts(got.Inbox), got.WaitingIDs, step.want, step.ids)
 		}
 	}
 }
@@ -477,7 +380,6 @@ func TestOnlyAWaitingMessageChanges(t *testing.T) {
 	}{
 		{"inbox.edit", params{"text": "changed"}},
 		{"inbox.move", params{}},
-		{"inbox.hold", params{"held": true}},
 	} {
 		landing := params{"chat": s.chat, "item": landed}
 		missing := params{"chat": s.chat, "item": newID("entry")}
@@ -560,133 +462,11 @@ func TestTheReadMarker(t *testing.T) {
 	}
 }
 
-type spentDay struct {
-	Day   string `json:"day"`
-	Model *struct {
-		Provider string `json:"provider"`
-		ID       string `json:"id"`
-	} `json:"model"`
-	Runs  int `json:"runs"`
-	Usage struct {
-		Input      int64   `json:"input"`
-		Output     int64   `json:"output"`
-		CacheRead  int64   `json:"cache_read"`
-		CacheWrite int64   `json:"cache_write"`
-		Cost       float64 `json:"cost"`
-	} `json:"usage"`
-}
-
-func (d spentDay) line() string {
-	model := "no model"
-	if d.Model != nil {
-		model = d.Model.Provider + "/" + d.Model.ID
-	}
-
-	return fmt.Sprintf("%s %s: %d runs, %d in, %d out, %d cache read, %d cache write, $%g", d.Day, model, d.Runs, d.Usage.Input, d.Usage.Output, d.Usage.CacheRead, d.Usage.CacheWrite, d.Usage.Cost)
-}
-
-func TestUsageAddsUpADayAndAModelAtATime(t *testing.T) {
+func TestAClaimTakesTheChatsModelOrTheDefault(t *testing.T) {
 	t.Parallel()
 
 	s := start(t)
-	east := time.FixedZone("UTC+14", 14*60*60)
-	began := time.Now()
-	today, there := began.UTC().Format(time.DateOnly), began.In(east).Format(time.DateOnly)
-
-	spend := func(chat string, usages ...params) {
-		t.Helper()
-
-		s.send(chat, "go", "steer")
-		s.claims()
-
-		for _, usage := range usages {
-			s.held.Call("runs.append", params{"id": newID("entry"), "parts": said("ok"), "usage": usage}).AssertOK()
-		}
-
-		s.held.Finish()
-	}
-
-	first, second, bare := newID("chat"), newID("chat"), newID("chat")
-	s.Owner().Call("chats.create", params{"id": first, "folder": "/work/one", "model": params{"provider": "p", "id": "a"}}).AssertOK()
-	s.Owner().Call("chats.create", params{"id": second, "folder": "/work/two", "model": params{"provider": "p", "id": "b"}}).AssertOK()
-	s.Owner().Call("chats.create", params{"id": bare}).AssertOK()
-
-	spend(first, params{"input": 100, "output": 10, "cost": 0.5}, params{"input": 50, "cost": 0.25})
-	spend(second, params{"input": 7, "output": 3, "cache_read": 2, "cache_write": 1, "cost": 1})
-	spend(bare, params{"output": 1})
-
-	s.Owner().Call("chats.update", params{"chat": first, "model": params{"provider": "p", "id": "c"}}).AssertOK()
-	spend(first, params{"input": 1, "cost": 0.125})
-	s.Owner().Call("chats.fork", params{"chat": first, "id": newID("chat")}).AssertOK()
-
-	if ended := time.Now(); ended.UTC().Format(time.DateOnly) != today || ended.In(east).Format(time.DateOnly) != there {
-		t.Skip("the day changed while the runs were made")
-	}
-
-	lines := func(input params) []string {
-		t.Helper()
-
-		days := s.Owner().Call("usage.list", input).Decode[[]spentDay]("days")
-		described := make([]string, len(days))
-
-		for i, day := range days {
-			described[i] = day.line()
-		}
-
-		return described
-	}
-
-	whole := []string{
-		today + " no model: 1 runs, 0 in, 1 out, 0 cache read, 0 cache write, $0",
-		today + " p/a: 1 runs, 150 in, 10 out, 0 cache read, 0 cache write, $0.75",
-		today + " p/b: 1 runs, 7 in, 3 out, 2 cache read, 1 cache write, $1",
-		today + " p/c: 1 runs, 1 in, 0 out, 0 cache read, 0 cache write, $0.125",
-	}
-
-	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
-
-	for _, c := range []struct {
-		name  string
-		input params
-		want  []string
-	}{
-		{"today", params{"from": today, "to": today}, whole},
-		{"one chat", params{"from": yesterday, "to": today, "chat": first}, []string{whole[1], whole[3]}},
-		{"one folder", params{"from": today, "to": today, "folder": "/work/two"}, whole[2:3]},
-		{"yesterday", params{"from": yesterday, "to": yesterday}, []string{}},
-	} {
-		if got := lines(c.input); !slices.Equal(got, c.want) {
-			t.Errorf("usage.list for %s answered\n%q\nwant\n%q", c.name, got, c.want)
-		}
-	}
-
-	if got := lines(params{"from": there, "to": there, "offset": 14 * 60}); len(got) != len(whole) || !strings.HasPrefix(got[0], there+" ") {
-		t.Errorf("counted at UTC+14 the runs fall on %q, want every one on %s", got, there)
-	}
-
-	for _, refused := range []params{
-		{"from": today, "to": yesterday},
-		{"from": time.Now().UTC().AddDate(0, 0, -366).Format(time.DateOnly), "to": today},
-		{"from": "May 1", "to": today},
-		{"from": today, "to": today, "offset": 15 * 60},
-	} {
-		s.Owner().Call("usage.list", refused).AssertCode(api.CodeBadRequest)
-	}
-}
-
-func TestProjectsRemovedFromChatsAPI(t *testing.T) {
-	t.Parallel()
-
-	s := start(t)
-
-	s.Owner().Call("chats.create", params{"id": newID("chat"), "project": "proj_1"}).AssertCode(api.CodeBadRequest)
-
 	chat := s.create()
-	s.Owner().Call("chats.update", params{"chat": chat, "project": "proj_1"}).AssertCode(api.CodeBadRequest)
-
-	s.Owner().Call("chats.list", params{}).JSON().Count("chats", 1).Missing("chats.0.project")
-	s.Owner().Call("chats.read", params{"chat": chat}).JSON().Missing("chat.project")
-	s.Owner().Watch("chats.watch", params{}).Next().Count("chats", 1).Missing("chats.0.project")
 
 	fallback := params{"provider": "default-provider", "id": "default-model"}
 	s.Owner().Call("models.set_default", params{"model": fallback}).AssertOK()
@@ -697,19 +477,6 @@ func TestProjectsRemovedFromChatsAPI(t *testing.T) {
 		s.send(chat, "go", "")
 		s.claims()
 		s.held.Finish()
-		s.held.Missing("chat.project")
-
-		for _, section := range s.held.Decode[struct {
-			Instructions struct {
-				Sections []struct {
-					ID string `json:"id"`
-				} `json:"sections"`
-			} `json:"instructions"`
-		}]("").Instructions.Sections {
-			if section.ID == "project" {
-				t.Errorf("runs.claim emitted removed \"project\" instruction section: %s", s.held.Raw("instructions"))
-			}
-		}
 
 		return s.held
 	}

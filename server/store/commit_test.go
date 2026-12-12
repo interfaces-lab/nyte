@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,326 +19,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-type benchBody struct {
+type message struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
-}
-
-func openBenchStore(b *testing.B) *store.Store {
-	b.Helper()
-
-	s, err := store.Open(b.Context(), filepath.Join(b.TempDir(), "nyte.db"))
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			b.Errorf("close store: %v", err)
-		}
-	})
-
-	return s
-}
-
-func seedChats(b *testing.B, s *store.Store, n int) []id.Chat {
-	b.Helper()
-
-	chats := make([]id.Chat, n)
-	now := time.Now().UTC()
-
-	if err := s.Write(b.Context(), func(tx *store.Tx) error {
-		for i := range chats {
-			chats[i] = id.NewChat()
-			if err := store.InsertChat(b.Context(), tx, store.Chat{
-				ID:        chats[i],
-				Title:     "bench",
-				Folder:    "/bench",
-				CreatedAt: now,
-			}); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	}); err != nil {
-		b.Fatal(err)
-	}
-
-	return chats
-}
-
-func BenchmarkStoreWriteSingle(b *testing.B) {
-	ctx := b.Context()
-	s := openBenchStore(b)
-	chats := seedChats(b, s, b.N)
-	body := benchBody{Role: "user", Text: "hello world, please run the tests"}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for i := range b.N {
-		chat := chats[i]
-		entry := id.NewEntry()
-		run := id.NewRun()
-
-		if err := s.Write(ctx, func(tx *store.Tx) error {
-			if _, err := store.Append(ctx, tx, chat, entry, nil, run, body); err != nil {
-				return err
-			}
-			if err := store.MoveHead(ctx, tx, chat, entry); err != nil {
-				return err
-			}
-
-			return store.AdmitRun(ctx, tx, run, chat, entry)
-		}); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkStoreWriteConcurrent(b *testing.B) {
-	const workers = 16
-
-	ctx := b.Context()
-	s := openBenchStore(b)
-	chats := seedChats(b, s, b.N)
-	body := benchBody{Role: "user", Text: "hello world, please run the tests"}
-
-	var next atomic.Int64
-	var firstErr atomic.Pointer[error]
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	var wg sync.WaitGroup
-	wg.Add(workers)
-
-	for range workers {
-		go func() {
-			defer wg.Done()
-
-			for {
-				i := int(next.Add(1) - 1)
-				if i >= len(chats) {
-					return
-				}
-
-				chat := chats[i]
-				entry := id.NewEntry()
-				run := id.NewRun()
-
-				if err := s.Write(ctx, func(tx *store.Tx) error {
-					if _, err := store.Append(ctx, tx, chat, entry, nil, run, body); err != nil {
-						return err
-					}
-					if err := store.MoveHead(ctx, tx, chat, entry); err != nil {
-						return err
-					}
-
-					return store.AdmitRun(ctx, tx, run, chat, entry)
-				}); err != nil {
-					firstErr.CompareAndSwap(nil, &err)
-
-					return
-				}
-			}
-		}()
-	}
-
-	wg.Wait()
-
-	if errp := firstErr.Load(); errp != nil {
-		b.Fatal(*errp)
-	}
-}
-
-func BenchmarkLongChatOutline(b *testing.B) {
-	const (
-		totalEntries = 1000
-		totalRuns    = 200
-		perRun       = totalEntries / totalRuns
-	)
-
-	ctx := b.Context()
-	s := openBenchStore(b)
-	chat := seedChats(b, s, 1)[0]
-	payload := strings.Repeat("realistic assistant message content for benchmark ", 82)
-	runs := make([]id.Run, 0, totalRuns)
-	var tip id.Entry
-
-	if err := s.Write(ctx, func(tx *store.Tx) error {
-		var parent *id.Entry
-
-		for range totalRuns {
-			run := id.NewRun()
-			runs = append(runs, run)
-			input := id.NewEntry()
-
-			if _, err := store.Append(ctx, tx, chat, input, parent, run, benchBody{Role: "user", Text: payload}); err != nil {
-				return err
-			}
-			if err := store.AdmitRun(ctx, tx, run, chat, input); err != nil {
-				return err
-			}
-			if err := store.SetRunStatus(ctx, tx, store.Run{ID: run, Chat: chat}, store.RunCompleted, ""); err != nil {
-				return err
-			}
-
-			cur := input
-			parent = &cur
-
-			for range perRun - 1 {
-				entry := id.NewEntry()
-				if _, err := store.Append(ctx, tx, chat, entry, parent, run, benchBody{Role: "assistant", Text: payload}); err != nil {
-					return err
-				}
-				nextParent := entry
-				parent = &nextParent
-			}
-		}
-
-		tip = *parent
-
-		return store.MoveHead(ctx, tx, chat, tip)
-	}); err != nil {
-		b.Fatal(err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for range b.N {
-		outline, err := store.Outline(ctx, s, chat, tip)
-		if err != nil {
-			b.Fatal(err)
-		}
-		users, err := store.UserOutline(ctx, s, chat)
-		if err != nil {
-			b.Fatal(err)
-		}
-		tips, err := store.RunTips(ctx, s, runs)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if len(outline) != totalEntries || len(users) != totalRuns || len(tips) != totalRuns {
-			b.Fatalf("unexpected sizes: outline=%d users=%d tips=%d", len(outline), len(users), len(tips))
-		}
-	}
-}
-
-func BenchmarkLongChatRows(b *testing.B) {
-	const (
-		numChats     = 100
-		runsPerChat  = 20
-		entriesTotal = 50
-	)
-
-	ctx := b.Context()
-	s := openBenchStore(b)
-	chats := seedChats(b, s, numChats)
-
-	if err := s.Write(ctx, func(tx *store.Tx) error {
-		for _, chat := range chats {
-			var parent *id.Entry
-			written := 0
-
-			for r := range runsPerChat {
-				run := id.NewRun()
-				input := id.NewEntry()
-
-				if _, err := store.Append(ctx, tx, chat, input, parent, run, benchBody{Role: "user", Text: "prompt"}); err != nil {
-					return err
-				}
-				if err := store.AdmitRun(ctx, tx, run, chat, input); err != nil {
-					return err
-				}
-				if err := store.SetRunStatus(ctx, tx, store.Run{ID: run, Chat: chat}, store.RunCompleted, ""); err != nil {
-					return err
-				}
-
-				cur := input
-				parent = &cur
-				written++
-
-				target := (r + 1) * entriesTotal / runsPerChat
-				for written < target {
-					entry := id.NewEntry()
-					if _, err := store.Append(ctx, tx, chat, entry, parent, run, benchBody{Role: "assistant", Text: "reply"}); err != nil {
-						return err
-					}
-					nextParent := entry
-					parent = &nextParent
-					written++
-				}
-			}
-
-			if err := store.MoveHead(ctx, tx, chat, *parent); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	}); err != nil {
-		b.Fatal(err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for range b.N {
-		rows, err := store.RootRows(ctx, s, store.Top, numChats)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if len(rows) != numChats {
-			b.Fatalf("got %d rows, want %d", len(rows), numChats)
-		}
-	}
-}
-
-func BenchmarkStoreAppendStep(b *testing.B) {
-	ctx := b.Context()
-	s := openBenchStore(b)
-	chat := seedChats(b, s, 1)[0]
-	run := id.NewRun()
-	first := id.NewEntry()
-
-	if err := s.Write(ctx, func(tx *store.Tx) error {
-		if _, err := store.Append(ctx, tx, chat, first, nil, run, benchBody{Role: "user", Text: "start"}); err != nil {
-			return err
-		}
-		if err := store.MoveHead(ctx, tx, chat, first); err != nil {
-			return err
-		}
-
-		return store.AdmitRun(ctx, tx, run, chat, first)
-	}); err != nil {
-		b.Fatal(err)
-	}
-
-	body := benchBody{Role: "assistant", Text: "tool call step output"}
-	parent := first
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for range b.N {
-		entry := id.NewEntry()
-		p := parent
-
-		if err := s.Write(ctx, func(tx *store.Tx) error {
-			if _, err := store.Append(ctx, tx, chat, entry, &p, run, body); err != nil {
-				return err
-			}
-
-			return store.MoveHead(ctx, tx, chat, entry)
-		}); err != nil {
-			b.Fatal(err)
-		}
-
-		parent = entry
-	}
 }
 
 func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
@@ -431,7 +113,7 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 				}
 				// Insert an entry with an unsatisfied deferred FK before failing to prove
 				// savepoint rollback also clears deferred FK state for sibling writers.
-				if _, appendErr := store.Append(ctx, tx, chat, id.NewEntry(), nil, id.NewRun(), benchBody{Role: "user", Text: "orphan"}); appendErr != nil {
+				if _, appendErr := store.Append(ctx, tx, chat, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "orphan"}); appendErr != nil {
 					return appendErr
 				}
 				return errIntentional
@@ -457,7 +139,7 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 				}
 				entry := id.NewEntry()
 				run := id.NewRun()
-				if _, appendErr := store.Append(ctx, tx, chat, entry, nil, run, benchBody{Role: "user", Text: "committed"}); appendErr != nil {
+				if _, appendErr := store.Append(ctx, tx, chat, entry, nil, run, message{Role: "user", Text: "committed"}); appendErr != nil {
 					return appendErr
 				}
 				if moveErr := store.MoveHead(ctx, tx, chat, entry); moveErr != nil {
@@ -583,7 +265,7 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 				return insertErr
 			}
 			// Leave an unsatisfied DEFERRABLE INITIALLY DEFERRED FK so outer COMMIT fails.
-			_, appendErr := store.Append(ctx, tx, chatBadFK, id.NewEntry(), nil, id.NewRun(), benchBody{Role: "user", Text: "bad"})
+			_, appendErr := store.Append(ctx, tx, chatBadFK, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "bad"})
 			return appendErr
 		})
 	}()

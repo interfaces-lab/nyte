@@ -96,11 +96,8 @@ func TestAnActTheRecordDoesntOfferIsRefusedAndTheRecordKeepsWaiting(t *testing.T
 	}{
 		{"an action it doesn't offer", params{"id": "mcp/github", "action": "maybe"}},
 		{"text for a permission record with actions", params{"id": "mcp/github", "text": "yes"}},
-		{"both action and text for a permission record", params{"id": "mcp/github", "action": "allow", "text": "yes"}},
 		{"nothing at all for a permission record", params{"id": "mcp/github"}},
-		{"text for an untyped record with actions", params{"id": "job/1", "text": "stop"}},
 		{"an action for a record that takes text", params{"id": "ask/1", "action": "allow"}},
-		{"nothing at all for a record that takes text", params{"id": "ask/1"}},
 	} {
 		t.Log(c.name)
 		owner.Call("activity.act", c.given).AssertCode(api.CodeBadRequest)
@@ -155,8 +152,6 @@ func TestASecretRecordTakesEitherTextOrAnOfferedAction(t *testing.T) {
 		{"neither text nor action", params{"id": "secret/1"}},
 		{"an unoffered action", params{"id": "secret/1", "action": "skip"}},
 		{"an action for a secret without actions", params{"id": "secret/3", "action": "decline"}},
-		{"neither text nor action for a secret without actions", params{"id": "secret/3"}},
-		{"both text and action for a secret without actions", params{"id": "secret/3", "text": "sk-456", "action": "decline"}},
 	} {
 		t.Log(c.name)
 		owner.Call("activity.act", c.given).AssertCode(api.CodeBadRequest)

@@ -30,10 +30,6 @@ func scan() (Listening, error) {
 	}
 
 	found := Listening{Ports: []Port{}, Complete: true}
-	if len(sockets) == 0 {
-		return found, nil
-	}
-
 	pids, err := procinfo.Own()
 	if err != nil {
 		return Listening{}, err
@@ -92,12 +88,10 @@ func readTable(path string, uid []byte, sockets map[string]socket) error {
 
 	lines := bufio.NewScanner(file)
 	lines.Scan()
-	var (
-		fields [10][]byte
-		raw    [16]byte
-	)
+	var raw [16]byte
 	for lines.Scan() {
-		if splitFields(lines.Bytes(), &fields) < 10 || !bytes.Equal(fields[3], []byte("0A")) || !bytes.Equal(fields[7], uid) {
+		fields := bytes.Fields(lines.Bytes())
+		if len(fields) < 10 || !bytes.Equal(fields[3], []byte("0A")) || !bytes.Equal(fields[7], uid) {
 			continue
 		}
 		hexAddress, hexPort, ok := bytes.Cut(fields[1], []byte(":"))
@@ -124,22 +118,4 @@ func readTable(path string, uid []byte, sockets map[string]socket) error {
 		sockets[string(fields[9])] = socket{port: int(port), address: parsed}
 	}
 	return lines.Err()
-}
-
-func splitFields(line []byte, dst *[10][]byte) int {
-	n := 0
-	for i := 0; i < len(line) && n < len(dst); {
-		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-			i++
-		}
-		start := i
-		for i < len(line) && line[i] != ' ' && line[i] != '\t' {
-			i++
-		}
-		if i > start {
-			dst[n] = line[start:i]
-			n++
-		}
-	}
-	return n
 }

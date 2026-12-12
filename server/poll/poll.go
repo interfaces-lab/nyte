@@ -11,7 +11,6 @@ type Group[K comparable, V any] struct {
 	look  func(ctx context.Context, key K) (V, error)
 	pause func(changed bool, last time.Duration) time.Duration
 	wake  func() (<-chan struct{}, func())
-	equal func(a, b V) bool
 
 	mu    sync.Mutex
 	feeds map[K]*feed[V]
@@ -25,7 +24,6 @@ type feed[V any] struct {
 
 	looks    uint64
 	needLook uint64
-	rev      uint64
 	value    V
 	err      error
 	woken    chan struct{}
@@ -41,33 +39,18 @@ func (g *Group[K, V]) Wake(watch func() (<-chan struct{}, func())) *Group[K, V] 
 	return g
 }
 
-func (g *Group[K, V]) Equal(same func(a, b V) bool) *Group[K, V] {
-	g.equal = same
-
-	return g
-}
-
-func (g *Group[K, V]) same(a, b V) bool {
-	if g.equal != nil {
-		return g.equal(a, b)
-	}
-
-	return reflect.DeepEqual(a, b)
-}
-
 func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) error {
 	f, want := g.join(key)
 	defer g.leave(key, f)
 
 	var (
-		sent    V
-		sentRev uint64
-		have    bool
+		sent V
+		have bool
 	)
 
 	for {
 		g.mu.Lock()
-		looks, rev, value, err, woken := f.looks, f.rev, f.value, f.err, f.woken
+		looks, value, err, woken := f.looks, f.value, f.err, f.woken
 		g.mu.Unlock()
 
 		if looks >= want {
@@ -75,14 +58,12 @@ func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) erro
 				return err
 			}
 
-			if !have || rev == sentRev+1 || (rev != sentRev && !g.same(sent, value)) {
+			if !have || !reflect.DeepEqual(sent, value) {
 				if emitErr := emit(value); emitErr != nil {
 					return emitErr
 				}
 
-				sent, sentRev, have = value, rev, true
-			} else if rev != sentRev {
-				sentRev = rev
+				sent, have = value, true
 			}
 		}
 
@@ -179,7 +160,7 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 			return
 		}
 
-		changed := err != nil || !haveLast || !g.same(last, value)
+		changed := err != nil || !haveLast || !reflect.DeepEqual(last, value)
 		if err == nil {
 			last, haveLast = value, true
 		} else {
@@ -190,7 +171,6 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 		f.looks++
 
 		if changed {
-			f.rev++
 			f.value, f.err = value, err
 		}
 

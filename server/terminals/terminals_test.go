@@ -161,7 +161,7 @@ func recordsAt(tb testing.TB, path string) *store.Store {
 
 func serve(tb testing.TB, recorded *store.Store) *nytetest.Client {
 	tb.Helper()
-	return serveTerms(tb, recorded, terminals.New(recorded, nil))
+	return serveTerms(tb, recorded, terminals.New(recorded, nil, nil))
 }
 
 func serveTerms(tb testing.TB, recorded *store.Store, terms *terminals.Terminals) *nytetest.Client {
@@ -176,7 +176,7 @@ func serveTerms(tb testing.TB, recorded *store.Store, terms *terminals.Terminals
 		}
 	})
 	conversations := chats.New(recorded, nil, "test", nil, nil)
-	registry := api.NewRegistry(slices.Concat(terms.Methods(), terms.ScreenMethods(), conversations.Methods())...)
+	registry := api.NewRegistry(slices.Concat(terms.Methods(), conversations.Methods())...)
 	return nytetest.NewRegistry(tb, registry).Owner()
 }
 
@@ -381,7 +381,7 @@ func TestBusySaysAProgramHasTheForeground(t *testing.T) {
 	list.seen(t, "the exit", term, stopped.Cursor, func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil && !listed.Busy })
 }
 
-func TestAFloodGoesAtTheFastestViewersPace(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
+func TestAFloodNeverWaitsForASlowViewer(t *testing.T) { //nolint:paralleltest // It measures the heap, which other tests would grow.
 	const (
 		seconds = 5
 		growth  = 64 << 20
@@ -509,7 +509,7 @@ func TestAResizeCanCommitWithAChatDeletion(t *testing.T) {
 		"id": term, "folder": t.TempDir(), "chat": chat.String(), "columns": 80, "rows": 24,
 		"command": `until [ "$(stty size)" = "30 90" ]; do :; done; echo RESIZED; read line`,
 	}).AssertOK()
-	output := attachFromStart(t, owner, term)
+	output := attach(owner, term, 0, owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals[0].Epoch)
 
 	// Hold the writer until the PTY itself sees the resize. While the resize
 	// waits for its commit, readers and the deletion callback still need mu.
@@ -740,7 +740,7 @@ func TestATerminalReadsExitedOnlyOnceItsExitIsRecorded(t *testing.T) {
 	t.Parallel()
 
 	recorded := records(t)
-	terms := terminals.New(recorded, nil)
+	terms := terminals.New(recorded, nil, nil)
 	r := serveTerms(t, recorded, terms)
 	tid := id.NewTerminal()
 	term := tid.String()

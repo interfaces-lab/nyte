@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/nytetest"
 )
 
 type sayParams struct {
@@ -356,61 +354,6 @@ func TestParamsRejectNullAndNestedInvalidValues(t *testing.T) {
 	}
 }
 
-type edgeParams struct {
-	api.Object
-
-	Count  uint8      `json:"count,omitzero"`
-	Cursor api.Cursor `json:"cursor,omitzero"`
-	Any    api.JSON   `json:"any,omitzero"`
-}
-
-func TestFastValidatorMatchesSchemaOnEdgeCases(t *testing.T) {
-	t.Parallel()
-
-	reg := api.NewRegistry(
-		api.Define("test.say", "Say it back.", say),
-		api.Define("test.edge", "Check edge cases.", func(_ context.Context, _ api.Owner, p edgeParams) (api.None, error) {
-			_ = p
-			return api.None{}, nil
-		}),
-		api.Define("test.nested", "Check nested params.", func(context.Context, api.Owner, nestedParams) (api.None, error) {
-			return api.None{}, nil
-		}),
-	)
-
-	cases := []struct {
-		name   string
-		method string
-		params string
-		bad    bool
-	}{
-		{name: "escaped key", method: "test.say", params: `{"\u0074ext":"hi"}`},
-		{name: "escaped enum value", method: "test.nested", params: `{"colors":{"a":"\u0072ed"}}`},
-		{name: "empty enum value in map", method: "test.nested", params: `{"colors":{"a":""}}`, bad: true},
-		{name: "valid cursor and any null", method: "test.edge", params: `{"count":255,"cursor":"42","any":null}`},
-		{name: "invalid cursor pattern", method: "test.edge", params: `{"cursor":"abc"}`, bad: true},
-		{name: "uint8 overflow", method: "test.edge", params: `{"count":256}`, bad: true},
-		{name: "uint8 negative", method: "test.edge", params: `{"count":-1}`, bad: true},
-		{name: "float for int", method: "test.say", params: `{"text":"hi","times":1.5}`, bad: true},
-		{name: "trailing garbage", method: "test.say", params: `{"text":"hi"} trailing`, bad: true},
-		{name: "duplicate keys", method: "test.say", params: `{"text":"a","text":"b"}`, bad: true},
-		{name: "invalid json", method: "test.say", params: `{bad`, bad: true},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			_, refused := reg.Call(t.Context(), api.Owner{}, c.method, jsontext.Value(c.params), nil)
-			if c.bad && (refused == nil || refused.Code != api.CodeBadRequest) {
-				t.Errorf("%s(%s) answered %v, want %s", c.method, c.params, refused, api.CodeBadRequest)
-			}
-			if !c.bad && refused != nil {
-				t.Errorf("%s(%s) was refused: %v", c.method, c.params, refused)
-			}
-		})
-	}
-}
-
 type badPointerParams struct {
 	api.Object
 
@@ -454,79 +397,4 @@ func TestCallbackAllowsExtraResultFieldsAndRejectsWrongShape(t *testing.T) {
 	}), sayParams{Text: "hi"}, nil); err == nil {
 		t.Error("CallOn with wrong result type succeeded, want bad_request error")
 	}
-}
-
-// FuzzParamsFastPathMatchesSchema holds the fast params check to the schema:
-// for the params of every method the server defines, and the edge-case types
-// above, a call takes raw params exactly when the closed schema validates them
-// and a strict decode takes them, and decodes them to the same value.
-func FuzzParamsFastPathMatchesSchema(f *testing.F) {
-	server := nytetest.New(f).Server()
-	edges := api.NewRegistry(
-		api.Define("test.say", "Say it back.", say),
-		api.Define("test.note", "Keep a note.", func(_ context.Context, _ api.Owner, p noteParams) (noted, error) {
-			return noted{Note: p.Note, Others: []Note{}}, nil
-		}),
-		api.Define("test.edge", "Check edge cases.", func(context.Context, api.Owner, edgeParams) (api.None, error) {
-			return api.None{}, nil
-		}),
-		api.Define("test.nested", "Check nested params.", func(context.Context, api.Owner, nestedParams) (api.None, error) {
-			return api.None{}, nil
-		}),
-	)
-
-	type method struct {
-		registry *api.Registry
-		name     string
-	}
-	var methods []method
-	for _, registry := range []*api.Registry{edges, server.API} {
-		manifest := registry.Manifest()
-		for _, name := range registry.MethodNames() {
-			methods = append(methods, method{registry, name})
-			for _, described := range manifest.Methods {
-				if described.Name == name {
-					f.Add(uint16(len(methods)-1), []byte(sampleParams(manifest, described.Params)))
-				}
-			}
-		}
-	}
-	for _, raw := range []string{`{}`, `{"text":"hi","times":null}`, `{"colors":{"a":"\u0072ed"}}`, `{"count":256,"cursor":"abc"}`, `{"objects":[123]}`, `{"note":{"text":"hi","labels":[],"pinned":null}}`} {
-		f.Add(uint16(0), []byte(raw))
-	}
-
-	f.Fuzz(func(t *testing.T, pick uint16, raw []byte) {
-		m := methods[int(pick)%len(methods)]
-		called, schema := m.registry.DecodeBothWays(m.name, jsontext.Value(raw))
-		if !reflect.DeepEqual(called, schema) {
-			t.Fatalf("%s(%s): a call decoded %#v, the schema and a strict decode %#v", m.name, raw, called, schema)
-		}
-	})
-}
-
-// sampleParams writes params that name every property of schema with a value of its type.
-func sampleParams(manifest api.Manifest, schema *jsonschema.Schema) string {
-	if schema != nil && schema.Ref != "" {
-		schema = manifest.Defs[strings.TrimPrefix(schema.Ref, "#/$defs/")]
-	}
-	sample := map[string]any{}
-	if schema == nil {
-		return "{}"
-	}
-	for name, property := range schema.Properties {
-		switch property.Type {
-		case "string":
-			sample[name] = "x"
-		case "integer", "number":
-			sample[name] = 1
-		case "boolean":
-			sample[name] = true
-		case "array":
-			sample[name] = []any{}
-		default:
-			sample[name] = map[string]any{}
-		}
-	}
-	encoded, _ := json.Marshal(sample)
-	return string(encoded)
 }

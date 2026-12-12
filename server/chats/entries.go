@@ -130,9 +130,6 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, apiErr(api.CodeBadRequest, "chats.send: the message is empty; give text, files or both")
 	}
-	c.acquireSend(p.ID)
-	defer c.releaseSend(p.ID)
-
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
 		if err != nil {
@@ -166,9 +163,6 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	if p.Text == "" && len(p.Files) == 0 {
 		return api.None{}, apiErr(api.CodeBadRequest, "chats.edit: the message is empty; give text, files or both")
 	}
-	c.acquireSend(p.ID)
-	defer c.releaseSend(p.ID)
-
 	var paths []string
 	var again, running bool
 	var live store.Run
@@ -201,6 +195,9 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 	}
 
 	return c.write(ctx, func(tx *store.Tx) error {
+		if dup, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); err != nil || dup {
+			return err
+		}
 		target, err := editable(ctx, tx, p)
 		if err != nil {
 			return err
@@ -214,48 +211,6 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		}
 		return startRun(ctx, tx, p.Chat, target.Parent, []store.Item{{ID: p.ID, Text: p.Text, Files: files}})
 	})
-}
-
-func resolvePaths(folder string, files []Attachment) ([]string, error) {
-	if len(files) == 0 {
-		return nil, nil
-	}
-	return resolve(folder, files)
-}
-
-func describeFiles(paths []string) ([]store.File, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	return describe(paths)
-}
-
-func (c *Chats) acquireSend(message id.Entry) {
-	for {
-		c.mu.Lock()
-		other, busy := c.sending[message]
-		if !busy {
-			c.sending[message] = nil
-			c.mu.Unlock()
-			return
-		}
-		if other == nil {
-			other = make(chan struct{})
-			c.sending[message] = other
-		}
-		c.mu.Unlock()
-		<-other
-	}
-}
-
-func (c *Chats) releaseSend(message id.Entry) {
-	c.mu.Lock()
-	done := c.sending[message]
-	delete(c.sending, message)
-	c.mu.Unlock()
-	if done != nil {
-		close(done)
-	}
 }
 
 func editable(ctx context.Context, from store.Reader, p editParams) (store.Node[Message], error) {

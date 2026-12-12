@@ -2252,3 +2252,36 @@ func TestACreateSentAgainAnswersAsTheFirstDid(t *testing.T) {
 	s.Owner().Call("chats.create", params{"id": newID("chat"), "model": params{"provider": "p", "id": "m"}}).AssertCode(api.CodeBadRequest)
 	s.Owner().Call("chats.create", created).AssertOK()
 }
+
+func TestARetryNoticeReplacesTheLastAndKeepsTheDraftUntilTheNextAttempt(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("go", "steer")
+	s.claims()
+
+	watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	shown := func(want ...string) func(*nytetest.JSON) bool {
+		return func(j *nytetest.JSON) bool {
+			live := j.Decode[change]("").Live
+			if live == nil {
+				return false
+			}
+
+			var got []string
+			for _, item := range live.Items {
+				got = append(got, item.Kind+": "+item.Text)
+			}
+
+			return slices.Equal(got, want)
+		}
+	}
+
+	s.held.Progress("r1", "text", "partial")
+	s.held.Progress("retry_1", "retry", "overloaded")
+	s.held.Progress("retry_2", "retry", "rate limited")
+	watching.Until(shown("text: partial", "retry: rate limited"))
+
+	s.held.Progress("r1", "text", "again")
+	watching.Until(shown("text: again"))
+}

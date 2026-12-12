@@ -24,7 +24,6 @@ const (
 	logDefault       = 50
 	patchLimit       = 4 << 20
 	blameLimit       = snapshotFileLimit
-	blamePathLimit   = 4096
 	binaryWithin     = 8000
 	untrackedPatches = 4
 	commitFormat     = "--format=%H%x00%P%x00%an%x00%ae%x00%ct%x00%s"
@@ -510,9 +509,6 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 }
 
 func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blameResult, error) {
-	if p.Path == "." || len(p.Path) > blamePathLimit || strings.ContainsRune(p.Path, 0) || !fs.ValidPath(p.Path) {
-		return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not a relative file path", p.Path)}
-	}
 	return withRepo(ctx, w, p.Folder, func(r *repository) (blameResult, error) {
 		notFound := &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s has no file %q to blame", r.root, p.Path)}
 		root, err := os.OpenRoot(r.root)
@@ -547,7 +543,7 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 		seen := map[string]struct{}{}
 		for line := range strings.Lines(string(out)) {
 			commit, rest, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
-			if !ok || len(commit) < 40 || !isHex(commit) {
+			if !ok || len(commit) < 40 {
 				continue
 			}
 			_, rest, ok1 := strings.Cut(rest, " ")
@@ -593,13 +589,4 @@ func describeCommits(out []byte) []Commit {
 		commits = append(commits, Commit{ID: f[0], Parents: strings.Fields(f[1]), Author: f[2], Email: f[3], Time: committed, Subject: f[5]})
 	}
 	return commits
-}
-
-func isHex(s string) bool {
-	for i := range len(s) {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

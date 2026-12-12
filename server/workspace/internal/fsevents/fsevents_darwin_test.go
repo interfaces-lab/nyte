@@ -89,7 +89,7 @@ func TestBurstArrivesByFlush(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	got := newSeen()
-	stream := watch(t, fsevents.Options{Paths: []string{dir}, Latency: 50 * time.Millisecond}, got.handle)
+	stream := watch(t, fsevents.Options{Paths: []string{dir}}, got.handle)
 	paths := make([]string, 5000)
 	for i := range paths {
 		paths[i] = filepath.Join(dir, fmt.Sprintf("file-%d", i))
@@ -133,7 +133,7 @@ func TestExcludedFolderIsQuiet(t *testing.T) {
 func TestFlushWaitsForTheHandler(t *testing.T) { //nolint:paralleltest // Beside the other tests, Flush returned before a write was handled once in 10 runs.
 	dir := t.TempDir()
 	got := newSeen()
-	stream := watch(t, fsevents.Options{Paths: []string{dir}, Latency: 50 * time.Millisecond}, func(events []fsevents.Event) {
+	stream := watch(t, fsevents.Options{Paths: []string{dir}}, func(events []fsevents.Event) {
 		time.Sleep(5 * time.Millisecond)
 		got.handle(events)
 	})
@@ -156,7 +156,7 @@ func TestCloseDuringBurst(t *testing.T) {
 		closed bool
 		late   int
 	)
-	stream := watch(t, fsevents.Options{Paths: []string{dir}, Latency: 20 * time.Millisecond}, func(events []fsevents.Event) {
+	stream := watch(t, fsevents.Options{Paths: []string{dir}}, func(events []fsevents.Event) {
 		mu.Lock()
 		if closed {
 			late++

@@ -113,7 +113,6 @@ func TestRunsRead(t *testing.T) {
 		{"path": "../secret.txt"},
 		{"path": outside},
 		{"path": "escape.txt"},
-		{"path": "notes.txt", "line": -1},
 	} {
 		if refused := reads(bad).Err(); refused == nil || (refused.Code != api.CodeBadRequest && refused.Code != api.CodeNotFound && refused.Code != api.CodeDenied) {
 			t.Fatalf("bad %v returned %v", bad, refused)

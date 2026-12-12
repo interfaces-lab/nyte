@@ -20,39 +20,26 @@ type blob struct{ mode, hash string }
 func (b blob) absent() bool         { return b.mode == "" || b.mode == "000000" }
 func (b blob) same(other blob) bool { return b.absent() && other.absent() || b == other }
 
-func (r *repository) snapshot(ctx context.Context) (_ string, err error) {
+func (r *repository) snapshot(ctx context.Context) (string, error) {
 	r.stream.Flush()
 	r.taking.Lock()
 	defer r.taking.Unlock()
 	r.pruning.RLock()
 	defer r.pruning.RUnlock()
 	r.mu.Lock()
-	touched := r.touched
-	if r.touchedAll || r.taken == "" {
-		touched = nil
-	}
-	r.touched, r.touchedAll = map[string]struct{}{}, false
+	generation := r.generation
 	r.mu.Unlock()
-	if touched != nil && len(touched) == 0 {
+	if r.taken != "" && r.takenAt == generation {
 		return r.taken, nil
 	}
-	defer func() {
-		if err != nil {
-			r.mu.Lock()
-			r.touchedAll = true
-			r.mu.Unlock()
+	if data, readErr := os.ReadFile(filepath.Join(r.gitDir, "index")); errors.Is(readErr, fs.ErrNotExist) {
+		if rmErr := os.Remove(r.index); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
+			return "", rmErr
 		}
-	}()
-	if touched == nil {
-		if data, readErr := os.ReadFile(filepath.Join(r.gitDir, "index")); errors.Is(readErr, fs.ErrNotExist) {
-			if rmErr := os.Remove(r.index); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-				return "", rmErr
-			}
-		} else if readErr != nil {
-			return "", readErr
-		} else if writeErr := os.WriteFile(r.index, data, 0o600); writeErr != nil {
-			return "", writeErr
-		}
+	} else if readErr != nil {
+		return "", readErr
+	} else if writeErr := os.WriteFile(r.index, data, 0o600); writeErr != nil {
+		return "", writeErr
 	}
 	held, _, err := r.current(ctx)
 	if err != nil {
@@ -62,39 +49,22 @@ func (r *repository) snapshot(ctx context.Context) (_ string, err error) {
 	snap := func(args ...string) ([]byte, error) {
 		return ask(ctx, r.root, env, nil, slices.Concat(snapshotConfig, args)...)
 	}
-	var add, drop, left []string
+	add := []string{"add", "-A", "--"}
 	for _, file := range held.files {
 		if file.Worktree == "untracked" && (strings.HasSuffix(file.Path, "/") || file.stamp.size > snapshotFileLimit) {
-			left = append(left, ":(exclude,literal)"+file.Path)
-			if _, named := touched[file.Path]; named && file.stamp.size > snapshotFileLimit {
-				drop = append(drop, ":(literal)"+file.Path)
-			}
+			add = append(add, ":(exclude,literal)"+file.Path)
 		}
 	}
-	for changed := range touched {
-		if _, missing := os.Lstat(filepath.Join(r.root, changed)); missing != nil {
-			drop = append(drop, ":(literal)"+changed)
-		} else {
-			add = append(add, ":(literal)"+changed)
-		}
-	}
-	if len(drop) > 0 {
-		if _, err = snap(append([]string{"rm", "--cached", "-f", "-r", "-q", "--ignore-unmatch", "--"}, drop...)...); err != nil {
+	if _, err = snap(add...); err != nil {
+		if exit, ok := errors.AsType[*gitError](err); !ok || exit.code != 1 {
 			return "", err
-		}
-	}
-	if touched == nil || len(add) > 0 {
-		if _, err = snap(slices.Concat([]string{"add", "-A", "--"}, add, left)...); err != nil {
-			if exit, ok := errors.AsType[*gitError](err); !ok || exit.code != 1 {
-				return "", err
-			}
 		}
 	}
 	out, err := snap("write-tree")
 	if err != nil {
 		return "", err
 	}
-	r.taken = strings.TrimSpace(string(out))
+	r.taken, r.takenAt = strings.TrimSpace(string(out)), generation
 	return r.taken, nil
 }
 

@@ -31,13 +31,6 @@ type moveWaitingParams struct {
 	Before *id.Entry `json:"before,omitzero" jsonschema:"the waiting message to put it before; without one it goes last"`
 }
 
-type holdWaitingParams struct {
-	api.Object
-	Chat id.Chat  `json:"chat"`
-	Item id.Entry `json:"item"`
-	Held bool     `json:"held" jsonschema:"true to hold the message, false to release it"`
-}
-
 func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {
 		chat, err := requireChat(ctx, tx, p.Chat)
@@ -122,23 +115,6 @@ func (c *Chats) moveWaiting(ctx context.Context, _ api.Owner, p moveWaitingParam
 	})
 }
 
-func (c *Chats) holdWaiting(ctx context.Context, _ api.Owner, p holdWaitingParams) (api.None, error) {
-	return c.write(ctx, func(tx *store.Tx) error {
-		chat, err := requireChat(ctx, tx, p.Chat)
-		if err != nil {
-			return err
-		}
-		waiting, err := requireWaiting(ctx, tx, p.Chat, p.Item)
-		if err != nil || waiting.Held == p.Held {
-			return err
-		}
-		if err = store.HoldWaiting(ctx, tx, p.Chat, p.Item, p.Held); err != nil || p.Held {
-			return err
-		}
-		return dispatchChat(ctx, tx, chat)
-	})
-}
-
 func requireWaiting(ctx context.Context, from store.Reader, chat id.Chat, message id.Entry) (store.Item, error) {
 	if waiting, in, found, err := store.Waiting(ctx, from, message); err != nil || found && in == chat {
 		return waiting, err
@@ -167,8 +143,7 @@ func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.I
 	if err != nil {
 		return err
 	}
-	free := released(waiting)
-	if len(free) == 0 {
+	if len(waiting) == 0 {
 		run := id.NewRun()
 		input, appendErr := appendItem(ctx, tx, chat.ID, chat.Head, run, message)
 		if appendErr != nil {
@@ -182,7 +157,7 @@ func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.I
 	if enqueueErr := store.Enqueue(ctx, tx, chat.ID, message); enqueueErr != nil {
 		return enqueueErr
 	}
-	return dispatchFree(ctx, tx, chat, append(free, message))
+	return dispatchFree(ctx, tx, chat, append(waiting, message))
 }
 
 func dispatch(ctx context.Context, tx *store.Tx, chat id.Chat) error {
@@ -204,7 +179,7 @@ func dispatchChat(ctx context.Context, tx *store.Tx, chat store.Chat) error {
 	if err != nil {
 		return err
 	}
-	return dispatchFree(ctx, tx, chat, released(waiting))
+	return dispatchFree(ctx, tx, chat, waiting)
 }
 
 func dispatchFree(ctx context.Context, tx *store.Tx, chat store.Chat, free []store.Item) error {
@@ -231,16 +206,6 @@ func steers(waiting []store.Item) []store.Item {
 		}
 	}
 	return steering
-}
-
-func released(waiting []store.Item) []store.Item {
-	var free []store.Item
-	for _, message := range waiting {
-		if !message.Held {
-			free = append(free, message)
-		}
-	}
-	return free
 }
 
 func startRun(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, messages []store.Item) error {

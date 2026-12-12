@@ -11,6 +11,7 @@ import (
 const (
 	Path      = "/api/data"
 	Bytes     = "nyte.data.bytes.v1"
+	Terminal  = "nyte.data.terminal.v1"
 	TicketTTL = 60 * time.Second
 	Window    = 2 << 20
 	MaxChunk  = 64 << 10
@@ -25,6 +26,7 @@ const (
 	frameReject  byte = 0x82
 
 	helloLength = 17
+	helloLimit  = helloLength + 512
 	ackLength   = 9
 	maxReason   = 123
 )
@@ -45,7 +47,7 @@ func (r RejectError) Error() string {
 	case ErrRejectedMalformed:
 		return "the data handshake was malformed"
 	case ErrRejectedSubprotocol:
-		return "the data stream needs the subprotocol " + Bytes
+		return "the data stream needs the subprotocol its ticket was issued for"
 	default:
 		return fmt.Sprintf("the data handshake was refused (reason %d)", byte(r))
 	}

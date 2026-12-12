@@ -22,9 +22,11 @@ var liveness = keepalive.Limits{Quiet: 30 * time.Second, Answer: 15 * time.Secon
 type Handler func(ctx context.Context, stream *Stream)
 
 type issued struct {
-	owner   context.Context
-	handle  Handler
-	expires time.Time
+	owner       context.Context
+	subprotocol string
+	bytes       Handler
+	messages    MessageHandler
+	expires     time.Time
 }
 
 // Server issues single-use tickets and upgrades /api/data WebSockets into Streams.
@@ -49,8 +51,18 @@ func New(ctx context.Context, ttl time.Duration) *Server {
 	return s
 }
 
-// Issue mints a single-use ticket bound to owner's lifetime.
+// Issue mints a single-use ticket for a [Bytes] stream bound to owner's lifetime.
 func (s *Server) Issue(owner context.Context, handle Handler) (Ticket, time.Time) {
+	return s.issue(issued{owner: owner, subprotocol: Bytes, bytes: handle})
+}
+
+// IssueMessages mints a single-use ticket for a stream of subprotocol, such as
+// [Terminal], bound to owner's lifetime.
+func (s *Server) IssueMessages(owner context.Context, subprotocol string, handle MessageHandler) (Ticket, time.Time) {
+	return s.issue(issued{owner: owner, subprotocol: subprotocol, messages: handle})
+}
+
+func (s *Server) issue(ticketed issued) (Ticket, time.Time) {
 	var ticket Ticket
 	_, _ = rand.Read(ticket[:])
 
@@ -73,21 +85,22 @@ func (s *Server) Issue(owner context.Context, handle Handler) (Ticket, time.Time
 		s.issued = slices.Delete(s.issued, 0, drop)
 	}
 
-	s.open[ticket] = issued{owner: owner, handle: handle, expires: expires}
+	ticketed.expires = expires
+	s.open[ticket] = ticketed
 	s.issued = append(s.issued, ticket)
 	return ticket, expires
 }
 
-func (s *Server) redeem(ticket Ticket) (Handler, context.Context, bool) {
+func (s *Server) redeem(ticket Ticket) (issued, bool) {
 	s.ticketMu.Lock()
 	found, ok := s.open[ticket]
 	delete(s.open, ticket)
 	s.ticketMu.Unlock()
 
 	if !ok || time.Now().After(found.expires) || found.owner.Err() != nil {
-		return nil, nil, false
+		return issued{}, false
 	}
-	return found.handle, found.owner, true
+	return found, true
 }
 
 // Close rejects new streams, resets active ones, and waits for all handlers to finish.
@@ -112,25 +125,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.streams.Done()
 
 	ws, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
-		Subprotocols:    []string{Bytes},
+		Subprotocols:    []string{Bytes, Terminal},
 		CompressionMode: websocket.CompressionDisabled,
 	}, liveness)
 	if err != nil {
 		return
 	}
-	if ws.Subprotocol() != Bytes {
+	if ws.Subprotocol() == "" {
 		reject(ws, ErrRejectedSubprotocol)
 		return
 	}
 
-	handle, owner, ok := s.handshake(r.Context(), ws)
+	ticketed, hello, ok := s.handshake(r.Context(), ws)
 	if !ok {
 		return
 	}
 
-	stream := newStream(s.ctx, ws)
+	var (
+		stream interface{ Reset(reason string) }
+		serve  func()
+	)
+	if ticketed.bytes != nil {
+		bytes := newStream(s.ctx, ws)
+		stream, serve = bytes, func() {
+			ticketed.bytes(bytes.Context(), bytes)
+			_ = bytes.Close()
+		}
+	} else {
+		messages := newMessages(s.ctx, ws, helloLimit)
+		stream, serve = messages, func() {
+			ticketed.messages(messages.Context(), hello, messages)
+			_ = messages.Close()
+		}
+	}
+
 	defer context.AfterFunc(s.ctx, func() { stream.Reset("the Nyte server is stopping") })()
-	defer context.AfterFunc(owner, func() { stream.Reset("the connection that asked for the stream closed") })()
+	defer context.AfterFunc(ticketed.owner, func() { stream.Reset("the connection that asked for the stream closed") })()
 	defer context.AfterFunc(r.Context(), func() {
 		if cause := context.Cause(r.Context()); !errors.Is(cause, context.Canceled) {
 			stream.Reset(cause.Error())
@@ -139,36 +169,43 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stream.Reset("the server stopped listening where this stream came in")
 	})()
 
-	handle(stream.Context(), stream)
-	_ = stream.Close()
+	serve()
 }
 
-func (s *Server) handshake(reqCtx context.Context, ws *websocket.Conn) (Handler, context.Context, bool) {
+// handshake redeems the ticket in the client's HELLO. A HELLO for a message
+// subprotocol can carry more after the ticket, which is returned as hello.
+func (s *Server) handshake(reqCtx context.Context, ws *websocket.Conn) (issued, []byte, bool) {
 	ctx, cancel := context.WithTimeout(reqCtx, handshakeTimeout)
 	defer cancel()
 	defer context.AfterFunc(s.ctx, cancel)()
 
+	ws.SetReadLimit(helloLimit)
 	kind, hello, err := ws.Read(ctx)
 	if err != nil {
 		_ = ws.CloseNow()
-		return nil, nil, false
+		return issued{}, nil, false
 	}
-	if kind != websocket.MessageBinary || len(hello) != helloLength || hello[0] != frameHello {
+	plain := ws.Subprotocol() == Bytes
+	if kind != websocket.MessageBinary || len(hello) < helloLength || hello[0] != frameHello || plain && len(hello) != helloLength {
 		reject(ws, ErrRejectedMalformed)
-		return nil, nil, false
+		return issued{}, nil, false
 	}
 
-	handle, owner, ok := s.redeem(Ticket(hello[1:]))
+	ticketed, ok := s.redeem(Ticket(hello[1:helloLength]))
 	if !ok {
 		reject(ws, ErrRejectedTicket)
-		return nil, nil, false
+		return issued{}, nil, false
+	}
+	if ticketed.subprotocol != ws.Subprotocol() {
+		reject(ws, ErrRejectedSubprotocol)
+		return issued{}, nil, false
 	}
 
 	if err := ws.Write(ctx, websocket.MessageBinary, []byte{frameWelcome}); err != nil {
 		_ = ws.CloseNow()
-		return nil, nil, false
+		return issued{}, nil, false
 	}
-	return handle, owner, true
+	return ticketed, hello[helloLength:], true
 }
 
 func reject(ws *websocket.Conn, reason RejectError) {

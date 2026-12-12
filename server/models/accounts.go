@@ -76,10 +76,6 @@ func (m *Models) cancel(_ context.Context, _ api.Owner, p cancelParams) (api.Non
 }
 
 func (m *Models) login(ctx context.Context, _ api.Owner, p loginParams, emit func(Step) error) (api.None, error) {
-	if p.ID == "" || p.Provider == "" || p.Method == "" {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "accounts.login takes an id, a provider and a method"}
-	}
-
 	m.mu.Lock()
 	followed := m.signIns[p.ID]
 	if followed == nil {

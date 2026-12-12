@@ -172,15 +172,6 @@ func findCall(ctx context.Context, from store.Reader, run store.Run, call string
 	return made, nil, nil
 }
 
-func toolCalls(ctx context.Context, from store.Reader, run id.Run) (made, open []Part, err error) {
-	written, err := store.RunEntries[Message](ctx, from, run)
-	if err != nil {
-		return nil, nil, err
-	}
-	made, open = calls(written)
-	return made, open, nil
-}
-
 func calls(entries []store.Node[Message]) (made, open []Part) {
 	for _, node := range entries {
 		switch node.Body.Role {

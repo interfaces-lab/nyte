@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -59,7 +58,7 @@ func resolveShellEnv(ctx context.Context, log *slog.Logger, home string) {
 		}
 	}
 
-	shell := userShell(ctx)
+	shell := userShell()
 	probed, err := probeShell(ctx, shell, home)
 	if err != nil {
 		log.Warn("couldn't read the login shell environment; using fallback paths", "shell", shell, "error", err)
@@ -89,51 +88,15 @@ func hasOnlySystemPaths(pathEnv string) bool {
 	return true
 }
 
-func userShell(ctx context.Context) string {
+// userShell is the owner's login shell, which the system names in SHELL.
+func userShell() string {
 	if shell := os.Getenv("SHELL"); shell != "" {
 		return shell
 	}
-
-	defaultShell := "/bin/sh"
 	if runtime.GOOS == "darwin" {
-		defaultShell = "/bin/zsh"
+		return "/bin/zsh"
 	}
-
-	current, err := user.Current()
-	if err != nil || current.Username == "" {
-		return defaultShell
-	}
-
-	if runtime.GOOS == "darwin" {
-		lookupCtx, cancel := context.WithTimeout(ctx, shellProbeTimeout)
-		out, dsclErr := exec.CommandContext(lookupCtx, "dscl", ".", "-read", "/Users/"+current.Username, "UserShell").Output()
-		cancel()
-		if dsclErr == nil {
-			for line := range strings.SplitSeq(string(out), "\n") {
-				if shell, ok := strings.CutPrefix(line, "UserShell:"); ok {
-					if trimmed := strings.TrimSpace(shell); trimmed != "" {
-						return trimmed
-					}
-				}
-			}
-		}
-		return defaultShell
-	}
-
-	data, err := os.ReadFile("/etc/passwd")
-	if err == nil {
-		prefix := current.Username + ":"
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if strings.HasPrefix(line, prefix) {
-				if fields := strings.Split(line, ":"); len(fields) >= 7 {
-					if trimmed := strings.TrimSpace(fields[6]); trimmed != "" {
-						return trimmed
-					}
-				}
-			}
-		}
-	}
-	return defaultShell
+	return "/bin/sh"
 }
 
 func probeShell(ctx context.Context, shell, home string) (map[string]string, error) {

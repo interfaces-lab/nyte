@@ -44,30 +44,31 @@ func userMessage(text string, files []store.File) Message {
 	return msg
 }
 
-func resolve(folder string, files []Attachment) ([]string, error) {
-	paths := make([]string, len(files))
+func resolvePaths(folder string, files []Attachment) ([]string, error) {
+	var paths []string
 	for i, f := range files {
 		switch {
 		case f.Path == "":
 			return nil, apiErrf(api.CodeBadRequest, "files[%d] has no path", i)
 		case filepath.IsAbs(f.Path):
-			paths[i] = filepath.Clean(f.Path)
+			paths = append(paths, filepath.Clean(f.Path))
 		case folder == "":
 			return nil, apiErrf(api.CodeBadRequest, "the file %q is a relative path, and the chat has no folder to find it in; give an absolute path", f.Path)
 		default:
-			paths[i] = filepath.Join(folder, f.Path)
+			paths = append(paths, filepath.Join(folder, f.Path))
 		}
 	}
 	return paths, nil
 }
 
-func describe(paths []string) ([]store.File, error) {
-	files := make([]store.File, len(paths))
-	for i, path := range paths {
-		var err error
-		if files[i], err = Describe(path); err != nil {
+func describeFiles(paths []string) ([]store.File, error) {
+	var files []store.File
+	for _, path := range paths {
+		file, err := Describe(path)
+		if err != nil {
 			return nil, err
 		}
+		files = append(files, file)
 	}
 	return files, nil
 }

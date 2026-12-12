@@ -49,18 +49,12 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 		refuse(rw, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the upload ID %q isn't a lowercase UUID; make a new one for each file", upload)})
 		return
 	}
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || filepath.Base(name) != name {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 		refuse(rw, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the name %q isn't a file name; give the file's name without a folder", name)})
 		return
 	}
 	if r.ContentLength > uploadLimit {
 		tooLarge(rw)
-		return
-	}
-
-	folder := filepath.Join(a.dir, chat.String(), upload)
-	if landed, found, checkErr := uploaded(folder, name); checkErr != nil || found {
-		answer(rw, landed, checkErr)
 		return
 	}
 
@@ -96,8 +90,12 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	landed, err := a.land(tmp.Name(), folder, name)
-	answer(rw, landed, err)
+	landed, err := a.land(tmp.Name(), filepath.Join(a.dir, chat.String(), upload), name)
+	if err != nil {
+		refuse(rw, err)
+		return
+	}
+	reply(rw, http.StatusOK, landed)
 }
 
 func (a *Attachments) land(tmp, folder, name string) (store.File, error) {
@@ -177,14 +175,6 @@ func parseChat(r *http.Request) (id.Chat, error) {
 		return id.Chat{}, &api.Error{Code: api.CodeBadRequest, Message: err.Error()}
 	}
 	return chat, nil
-}
-
-func answer(rw http.ResponseWriter, landed store.File, err error) {
-	if err != nil {
-		refuse(rw, err)
-		return
-	}
-	reply(rw, http.StatusOK, landed)
 }
 
 func tooLarge(rw http.ResponseWriter) {

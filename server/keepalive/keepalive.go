@@ -121,9 +121,6 @@ func (c *watched) Read(p []byte) (int, error) {
 }
 
 func (c *watched) Write(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
 	c.mu.Lock()
 	c.writing = true
 	c.arm()

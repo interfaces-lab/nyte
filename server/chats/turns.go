@@ -35,6 +35,13 @@ const (
 	contextLook  = 64
 )
 
+type countWriter int
+
+func (w *countWriter) Write(p []byte) (int, error) {
+	*w += countWriter(len(p))
+	return len(p), nil
+}
+
 type Turn struct {
 	Files     []store.File   `json:"files,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`

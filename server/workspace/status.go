@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -61,43 +60,6 @@ func (r *repository) readAll(ctx context.Context) (*status, error) {
 	}
 	read.files = r.parseStatus(string(out), &read.repository)
 	return read, nil
-}
-
-func (r *repository) readPaths(ctx context.Context, held *status, paths map[string]struct{}) (*status, error) {
-	out, err := r.git(ctx, append([]string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--"}, slices.Collect(maps.Keys(paths))...)...)
-	if err != nil {
-		return nil, err
-	}
-	parsed := r.parseStatus(string(out), &Repository{})
-	read := make(map[string]File, len(parsed))
-	for _, file := range parsed {
-		read[file.Path] = file
-	}
-	merged := make([]File, 0, len(held.files)+len(read))
-	for _, file := range held.files {
-		if !under(file.Path, paths) {
-			merged = append(merged, file)
-			continue
-		}
-		now, listed := read[file.Path]
-		delete(read, file.Path)
-		if listed && (now.Index != "" || now.Conflict != "") && file.Index == "" && file.Conflict == "" {
-			return nil, nil
-		}
-		file.Worktree, file.stamp.size, file.stamp.modified, file.stamp.changed = now.Worktree, now.stamp.size, now.stamp.modified, now.stamp.changed
-		file.Status = file.fold()
-		if file.Worktree != "" || file.Index != "" || file.Conflict != "" {
-			merged = append(merged, file)
-		}
-	}
-	for _, file := range read {
-		if file.Index != "" || file.Conflict != "" {
-			return nil, nil
-		}
-		merged = append(merged, file)
-	}
-	slices.SortFunc(merged, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	return &status{repository: held.repository, files: merged}, nil
 }
 
 func under(p string, paths map[string]struct{}) bool {

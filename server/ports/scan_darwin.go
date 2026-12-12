@@ -4,25 +4,23 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
-	"os"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
+
+	"github.com/interfaces-lab/nyte/server/procinfo"
 )
 
 const (
-	procUIDOnly          = 4
 	procPIDListFDs       = 1
 	procPIDFDSocketInfo  = 3
 	fdTypeSocket         = 2
 	sockInfoTCP          = 2
 	tcpListen            = 1
 	fdInfoSize           = 8
-	pidSize              = 4
 	socketInfoSize       = 792
 	offsetFamily         = 184
 	offsetKind           = 256
@@ -39,7 +37,6 @@ type fdInfo struct {
 }
 
 var (
-	procListPIDs  func(kind, info uint32, buffer *int32, size int32) int32
 	procPIDInfo   func(pid, flavor int32, arg uint64, buffer *fdInfo, size int32) int32
 	procPIDFDInfo func(pid, fd, flavor int32, buffer *byte, size int32) int32
 )
@@ -50,21 +47,18 @@ var libproc = sync.OnceValue(func() error {
 		return err
 	}
 
-	purego.RegisterLibFunc(&procListPIDs, system, "proc_listpids")
 	purego.RegisterLibFunc(&procPIDInfo, system, "proc_pidinfo")
 	purego.RegisterLibFunc(&procPIDFDInfo, system, "proc_pidfdinfo")
 
 	return nil
 })
 
-var errNoProcesses = errors.New("couldn't list the owner's processes")
-
 func scan() (Listening, error) {
 	if err := libproc(); err != nil {
 		return Listening{}, err
 	}
 
-	pids, err := ownProcesses()
+	pids, err := procinfo.Own()
 	if err != nil {
 		return Listening{}, err
 	}
@@ -72,7 +66,8 @@ func scan() (Listening, error) {
 	found := Listening{Ports: []Port{}, Complete: true}
 	socket := make([]byte, socketInfoSize)
 
-	for _, pid := range pids {
+	for _, owned := range pids {
+		pid := int32(owned) //nolint:gosec // G115: a pid is 32 bits.
 		fds := listFDs(pid)
 		if fds == nil {
 			found.Complete = found.Complete && !running(pid)
@@ -104,37 +99,20 @@ func scan() (Listening, error) {
 			}
 
 			if len(found.Ports) == first {
-				command = commandOf(pid)
+				argv, _ := procinfo.Argv(owned)
+				command = strings.Join(argv, " ")
 			}
 
 			found.Ports = append(found.Ports, Port{
 				Port:    int(binary.BigEndian.Uint16(socket[offsetLocalPort:])),
 				Address: address.String(),
-				PID:     int(pid),
+				PID:     owned,
 				Command: command,
 			})
 		}
 	}
 
 	return found, nil
-}
-
-func ownProcesses() ([]int32, error) {
-	uid := uint32(os.Getuid()) //nolint:gosec // G115: a uid is 32 bits.
-
-	size := procListPIDs(procUIDOnly, uid, nil, 0)
-	if size <= 0 {
-		return nil, errNoProcesses
-	}
-
-	pids := make([]int32, 2*size/pidSize)
-
-	size = procListPIDs(procUIDOnly, uid, &pids[0], 2*size)
-	if size <= 0 {
-		return nil, errNoProcesses
-	}
-
-	return slices.DeleteFunc(pids[:size/pidSize], func(pid int32) bool { return pid <= 0 }), nil
 }
 
 func listFDs(pid int32) []fdInfo {
@@ -158,18 +136,4 @@ func running(pid int32) bool {
 	err := unix.Kill(int(pid), 0)
 
 	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-func commandOf(pid int32) string {
-	raw, err := unix.SysctlRaw("kern.procargs2", int(pid))
-	if err != nil || len(raw) < 4 {
-		return ""
-	}
-
-	count := int(binary.LittleEndian.Uint32(raw))
-	_, rest, _ := strings.Cut(string(raw[4:]), "\x00")
-	rest = strings.TrimLeft(rest, "\x00")
-	args := strings.SplitN(rest, "\x00", count+1)
-
-	return strings.Join(args[:min(count, len(args))], " ")
 }

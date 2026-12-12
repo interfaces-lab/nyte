@@ -43,10 +43,6 @@ func (m *Models) readBlob(ctx context.Context, _ api.Engine, p readBlobParams) (
 }
 
 func (m *Models) writeBlob(ctx context.Context, _ api.Engine, p writeBlobParams) (wroteBlob, error) {
-	if p.Name == "" {
-		return wroteBlob{}, &api.Error{Code: api.CodeBadRequest, Message: "blobs.write: name is empty"}
-	}
-
 	var wrote wroteBlob
 	err := m.store.Write(ctx, func(tx *store.Tx) error {
 		held, found, err := store.GetBlob(ctx, tx, p.Name)

@@ -3,7 +3,6 @@ package chats
 import (
 	"cmp"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -81,18 +80,6 @@ type WorkChange struct {
 	Steps   []Step    `json:"steps"`
 	Earlier string    `json:"earlier,omitzero"`
 	Live    *Live     `json:"live,omitzero"`
-
-	raw jsontext.Value
-}
-
-func (c WorkChange) EncodedJSON() jsontext.Value { return c.raw }
-
-func (c WorkChange) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if len(c.raw) > 0 {
-		return enc.WriteValue(c.raw)
-	}
-	type plain WorkChange
-	return json.MarshalEncode(enc, plain(c))
 }
 
 func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, error) {
@@ -206,56 +193,21 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 }
 
 func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange, error) {
-	raw, err := c.workSnapshot(ctx, workKey{chat: p.Chat, turn: p.Turn, before: p.Before})
-	if err != nil {
-		return WorkChange{}, err
-	}
-	return WorkChange{raw: raw}, nil
+	return c.workSnapshot(ctx, p)
 }
 
 func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit func(WorkChange) error) (api.None, error) {
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
-	key := workKey{chat: p.Chat, turn: p.Turn, before: p.Before}
-	var last jsontext.Value
-	for {
-		raw, err := c.workSnapshot(ctx, key)
-		if err != nil {
-			return api.None{}, err
-		}
-		if !sameBytes(raw, last) {
-			last = raw
-			if emitErr := emit(WorkChange{raw: raw}); emitErr != nil {
-				return api.None{}, emitErr
-			}
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
+	return follow(ctx, changed, func(ctx context.Context) (WorkChange, error) { return c.workSnapshot(ctx, p) }, emit)
 }
 
-func (c *Chats) workSnapshot(ctx context.Context, key workKey) (jsontext.Value, error) {
-	raw, _, err := c.snapshots.work.get(ctx, c, key, func(ctx context.Context) (*liveEntry, error) {
-		return c.buildWorkBase(ctx, key)
-	})
-	return raw, err
-}
-
-func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, error) {
-	var cursor store.Sequence
+func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, error) {
 	var change WorkChange
 	var liveID *id.Run
-	var liveHead *id.Entry
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		chat, path, at, err := onPath(ctx, from, key.chat, key.turn, "work.list")
-		if err != nil {
-			return err
-		}
-		cursor, err = from.Position(ctx)
+		chat, path, at, err := onPath(ctx, from, key.Chat, key.Turn, "work.list")
 		if err != nil {
 			return err
 		}
@@ -277,7 +229,7 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 			grouped[len(grouped)-1] = append(grouped[len(grouped)-1], entry)
 		}
 
-		found, used, start := key.before == "", 0, len(grouped)
+		found, used, start := key.Before == "", 0, len(grouped)
 		var steps []Step
 		var earlier string
 		var size countWriter
@@ -318,7 +270,7 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 			}
 			for _, next := range slices.Backward(merged) {
 				if !found {
-					found = next.Key == key.before
+					found = next.Key == key.Before
 					continue
 				}
 				size = 0
@@ -334,7 +286,7 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 			}
 		}
 		if !found {
-			return apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", key.before)
+			return apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", key.Before)
 		}
 		slices.Reverse(steps)
 		if steps == nil {
@@ -347,18 +299,16 @@ func (c *Chats) buildWorkBase(ctx context.Context, key workKey) (*liveEntry, err
 		}
 
 		change = WorkChange{Head: chat.Head, Steps: steps, Earlier: earlier}
-		liveHead = chat.Head
 		if live && end == len(path) {
 			liveID = &run.ID
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return WorkChange{}, err
 	}
-	raw, err := json.Marshal(change)
-	if err != nil {
-		return nil, err
+	if liveID != nil {
+		change.Live = c.snapshotLive(*liveID, change.Head, liveFull)
 	}
-	return &liveEntry{seq: cursor, baseRaw: raw, liveRun: liveID, liveHead: liveHead}, nil
+	return change, nil
 }

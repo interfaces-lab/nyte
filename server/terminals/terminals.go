@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/data"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/procinfo"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -38,7 +40,9 @@ const (
 
 type Terminals struct {
 	store   *store.Store
+	data    *data.Server
 	log     *slog.Logger
+	machine string
 	unwatch func()
 
 	// Serialize mutations across store commits. Never hold mu while writing:
@@ -126,12 +130,15 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
-func New(records *store.Store, log *slog.Logger) *Terminals {
+func New(records *store.Store, channel *data.Server, log *slog.Logger) *Terminals {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	t := &Terminals{store: records, log: log, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	machine, _ := os.Hostname()
+	machine, _, _ = strings.Cut(machine, ".")
+
+	t := &Terminals{store: records, data: channel, log: log, machine: machine, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
 	if records != nil {
 		t.unwatch = records.OnDelete(t.releaseChats)
 	}
@@ -188,7 +195,7 @@ func (t *Terminals) Recover(ctx context.Context) error {
 		close(exited)
 
 		t.mu.Lock()
-		t.terminals[record.ID] = &terminal{Terminal: listed, returned: exited, exited: exited, changed: t.cursor, done: true, wrote: make(chan struct{}), viewers: map[*viewer]bool{}, viewed: make(chan struct{})}
+		t.terminals[record.ID] = &terminal{Terminal: listed, returned: exited, exited: exited, changed: t.cursor, done: true, wrote: make(chan struct{})}
 		t.mu.Unlock()
 	}
 
@@ -252,10 +259,13 @@ func (t *Terminals) Methods() []api.Method {
 		api.Define("terminals.list", "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.", t.list, api.Repeatable),
 		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
 		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it; a chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
-		api.Stream("terminals.attach", "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. While every attached call is more than 1 MiB behind, the program waits for them to read, so read promptly; a call that falls behind what is kept gets a reset.", t.attach),
+		api.Stream("terminals.attach", "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. The program never waits for a call to read: a call that falls behind what is kept gets a reset. terminals.connect follows the same output as raw bytes on /api/data.", t.attach),
 		api.Define("terminals.read", "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.", t.read, api.Repeatable),
+		api.Define("terminals.connect", connectDescription, t.connect),
 		api.Define("terminals.write", "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C. A terminal that has exited is a conflict.", t.write),
-		api.Define("terminals.resize", "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. A terminal that has exited is a conflict."+changed, t.resize),
+		api.Define("terminals.input", inputDescription, t.input),
+		api.Define("terminals.resize", "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. While a client attached through terminals.connect owns the terminal's size, the size is kept for when no client owns it. A terminal that has exited is a conflict."+changed, t.resize),
+		api.Define("terminals.rerun", "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen. One that is still running is a conflict."+changed, t.rerun),
 		api.Define("terminals.stop", "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running. The call answers once the process has exited, and the terminal stays listed with its output until it is removed."+changed, t.stop),
 		api.Define("terminals.remove", "Remove a terminal that has exited from the list, with its output. One that is still running is a conflict: stop it first."+changed, t.remove),
 	}
@@ -409,8 +419,7 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 		returned: make(chan struct{}),
 		exited:   make(chan struct{}),
 		wrote:    make(chan struct{}),
-		viewers:  map[*viewer]bool{},
-		viewed:   make(chan struct{}),
+		base:     size{columns: listed.Columns, rows: listed.Rows},
 	}, nil
 }
 
@@ -499,26 +508,105 @@ func (t *Terminals) resize(ctx context.Context, _ api.Owner, p resizeParams) (wr
 		return written{}, err
 	}
 
-	err = term.control(func(fd int) error {
-		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: p.Columns, Row: p.Rows})
+	t.mu.Lock()
+	term.base = size{columns: p.Columns, rows: p.Rows}
+	owned, cursor := term.owner() != nil, t.cursor
+	t.mu.Unlock()
+
+	if owned {
+		return written{Cursor: cursor}, nil
+	}
+
+	return t.setSize(ctx, term, p.Columns, p.Rows)
+}
+
+type size struct {
+	columns, rows uint16
+}
+
+// setSize resizes a running terminal and its screen. The caller holds mutation.
+func (t *Terminals) setSize(ctx context.Context, term *terminal, columns, rows uint16) (written, error) {
+	err := term.control(func(fd int) error {
+		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: columns, Row: rows})
 	})
 	if err != nil {
 		return written{}, err
 	}
 
-	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.ResizeTerminal(ctx, tx, p.ID, p.Columns, p.Rows) }); err != nil {
+	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.ResizeTerminal(ctx, tx, term.ID, columns, rows) }); err != nil {
 		return written{}, err
 	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if err := term.screen.Resize(p.Columns, p.Rows, 0, 0); err != nil {
+	if err := term.screen.Resize(columns, rows, 0, 0); err != nil {
 		return written{}, err
 	}
 
-	term.Columns, term.Rows = p.Columns, p.Rows
+	term.Columns, term.Rows = columns, rows
+	term.resized = term.end
 	term.changed = t.advance()
+	term.wake()
+
+	return written{Cursor: t.cursor}, nil
+}
+
+func (t *Terminals) rerun(ctx context.Context, _ api.Owner, p idParams) (written, error) {
+	t.mutation.Lock()
+	defer t.mutation.Unlock()
+
+	t.mu.Lock()
+	old, ok := t.terminals[p.ID]
+	var listed Terminal
+	if ok {
+		listed = old.Terminal
+	}
+	t.mu.Unlock()
+
+	switch {
+	case !ok:
+		return written{}, notFound(p.ID)
+	case listed.Exit == nil:
+		return written{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("terminal %s is still running", p.ID)}
+	}
+
+	program, args := loginShell(), []string{"-l"}
+	if listed.Command != "" {
+		program, args = "/bin/sh", []string{"-c", listed.Command}
+	}
+
+	term, err := launch(ctx, Terminal{ID: listed.ID, Folder: listed.Folder, Command: listed.Command, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows}, listed.Folder, program, args)
+	if err != nil {
+		return written{}, err
+	}
+
+	recorded := store.Terminal{ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command, Columns: term.Columns, Rows: term.Rows, PID: term.PID, StartedAt: term.StartedAt}
+
+	err = t.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+		if removed := store.DeleteTerminal(ctx, tx, term.ID); removed != nil {
+			return removed
+		}
+
+		return store.InsertTerminal(ctx, tx, recorded)
+	})
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if err != nil {
+		t.abandon(term)
+
+		return written{}, err
+	}
+
+	term.claims, term.base = old.claims, old.base
+	if old.screen != nil {
+		old.screen.Close()
+		old.screen = nil
+	}
+
+	t.listen(term)
 
 	return written{Cursor: t.cursor}, nil
 }

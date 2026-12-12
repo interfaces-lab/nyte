@@ -200,25 +200,17 @@ func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall
 	return tool{
 		meta: meta,
 		run: func(ctx context.Context, call *chats.ToolCall, raw api.JSONObject) (string, chats.Outcome) {
-			var input I
-			if err := json.Unmarshal(raw, &input, json.RejectUnknownMembers(true)); err != nil {
-				var instance any
-				if jsonErr := json.Unmarshal(raw, &instance); jsonErr != nil {
-					return "The input isn't JSON: " + jsonErr.Error(), chats.OutcomeError
-				}
-				if valErr := accepts.Validate(instance); valErr != nil {
-					return "The input doesn't fit " + meta.Name + ": " + valErr.Error(), chats.OutcomeError
-				}
-				return "The input doesn't fit " + meta.Name + ": " + err.Error(), chats.OutcomeError
+			var instance any
+			if err := json.Unmarshal(raw, &instance); err != nil {
+				return "The input isn't JSON: " + err.Error(), chats.OutcomeError
 			}
-			if len(schema.Required) > 0 {
-				var instance any
-				if err := json.Unmarshal(raw, &instance); err != nil {
-					return "The input isn't JSON: " + err.Error(), chats.OutcomeError
-				}
-				if err := accepts.Validate(instance); err != nil {
-					return "The input doesn't fit " + meta.Name + ": " + err.Error(), chats.OutcomeError
-				}
+			var input I
+			err := accepts.Validate(instance)
+			if err == nil {
+				err = json.Unmarshal(raw, &input, json.RejectUnknownMembers(true))
+			}
+			if err != nil {
+				return "The input doesn't fit " + meta.Name + ": " + err.Error(), chats.OutcomeError
 			}
 			return run(ctx, call, input)
 		},

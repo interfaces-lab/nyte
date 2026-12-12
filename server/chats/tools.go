@@ -43,10 +43,8 @@ type Presenter interface {
 func (c *Chats) Present(presenter Presenter) { c.tools = presenter }
 
 func (c *Chats) present(name string, input []byte) (*ToolView, string) {
-	if c.tools != nil {
-		if view, ok := c.tools.Present(name); ok {
-			return &view, label(name, view.Subject, input)
-		}
+	if view, ok := c.tools.Present(name); ok {
+		return &view, label(name, view.Subject, input)
 	}
 	return nil, label(name, "", input)
 }

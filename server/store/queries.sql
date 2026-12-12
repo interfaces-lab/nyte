@@ -90,9 +90,6 @@ INSERT INTO deleted_chats (id, sequence) VALUES (sqlc.arg(id), sqlc.arg(sequence
 -- name: Deleted :one
 SELECT count(*) FROM deleted_chats WHERE id = sqlc.arg(id);
 
--- name: DeletedSince :many
-SELECT id FROM deleted_chats WHERE sequence > sqlc.arg(after) ORDER BY sequence, id;
-
 -- name: UnlinkChats :exec
 UPDATE chats SET head = NULL, parent_run = NULL WHERE id IN (sqlc.slice(chats));
 
@@ -119,26 +116,6 @@ UPDATE terminals SET chat = NULL WHERE chat IN (sqlc.slice(chats));
 
 -- name: DeleteChats :exec
 DELETE FROM chats WHERE id IN (sqlc.slice(chats));
-
--- name: Spent :many
-SELECT
-	CAST(date(runs.created_at, CAST(sqlc.arg(shift) AS TEXT)) AS TEXT) AS day,
-	runs.provider,
-	runs.model,
-	count(*) AS runs,
-	CAST(coalesce(sum(runs.usage ->> '$.input'), 0) AS INTEGER) AS input,
-	CAST(coalesce(sum(runs.usage ->> '$.output'), 0) AS INTEGER) AS output,
-	CAST(coalesce(sum(runs.usage ->> '$.cache_read'), 0) AS INTEGER) AS cache_read,
-	CAST(coalesce(sum(runs.usage ->> '$.cache_write'), 0) AS INTEGER) AS cache_write,
-	CAST(total(runs.usage ->> '$.cost') AS REAL) AS cost
-FROM runs
-JOIN chats ON chats.id = runs.chat
-WHERE runs.usage != '' AND runs.copied = 0
-	AND runs.created_at >= sqlc.arg(start) AND runs.created_at < sqlc.arg(end)
-	AND (CAST(sqlc.arg(chat) AS TEXT) = '' OR runs.chat = CAST(sqlc.arg(chat) AS TEXT))
-	AND (CAST(sqlc.arg(folder) AS TEXT) = '' OR chats.folder = CAST(sqlc.arg(folder) AS TEXT))
-GROUP BY day, runs.provider, runs.model
-ORDER BY day, runs.provider, runs.model;
 
 -- name: SetHeld :exec
 UPDATE chats SET held = sqlc.arg(held) WHERE id = sqlc.arg(id);
@@ -215,9 +192,6 @@ SELECT * FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1;
 -- name: UnfinishedRuns :many
 SELECT * FROM runs WHERE status IN ('running', 'stopping') ORDER BY id;
 
--- name: ChangedRuns :many
-SELECT * FROM runs WHERE chat = sqlc.arg(chat) AND sequence > sqlc.arg(after) ORDER BY id;
-
 -- name: SetRunStatus :exec
 UPDATE runs SET status = sqlc.arg(status), error = sqlc.arg(reason), ended_at = sqlc.arg(ended_at), sequence = sqlc.arg(sequence)
 WHERE id = sqlc.arg(id);
@@ -259,9 +233,6 @@ DELETE FROM inbox WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
 -- name: EditWaiting :exec
 UPDATE inbox SET delivery = sqlc.arg(delivery), text = sqlc.arg(text), files = sqlc.arg(files)
 WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
-
--- name: HoldWaiting :exec
-UPDATE inbox SET held = sqlc.arg(held) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
 
 -- name: PlaceWaiting :exec
 UPDATE inbox SET place = sqlc.arg(place) WHERE chat = sqlc.arg(chat) AND id = sqlc.arg(id);
@@ -315,15 +286,6 @@ LIMIT sqlc.arg(count);
 SELECT * FROM chat_rows
 WHERE parent IS NOT NULL
 	AND id IN (SELECT runs.chat FROM runs WHERE runs.status IN ('queued', 'running', 'stopping'))
-ORDER BY sequence DESC, id DESC;
-
--- name: ChangedRows :many
-SELECT * FROM chat_rows
-WHERE id IN (
-	SELECT changed.id FROM chats AS changed WHERE changed.sequence > sqlc.arg(after)
-	UNION ALL
-	SELECT marked.id FROM chats AS marked WHERE marked.marked_at > sqlc.arg(after)
-)
 ORDER BY sequence DESC, id DESC;
 
 -- name: RunTips :many

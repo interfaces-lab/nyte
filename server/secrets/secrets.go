@@ -16,10 +16,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-const (
-	nameLimit  = 128
-	valueLimit = 64 << 10
-)
+const nameLimit = 128
 
 // Secrets stores owner-readable secret files isolated from client reads.
 type Secrets struct {
@@ -79,8 +76,6 @@ func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, 
 		return putResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("secrets.put: name is %q; give letters, digits and underscores, not starting with a digit, at most %d bytes", p.Name, nameLimit)}
 	case p.Days < 0 || p.Days > 30:
 		return putResult{}, &api.Error{Code: api.CodeBadRequest, Message: "secrets.put: give 1 to 30 days or omit days to keep the secret"}
-	case len(p.Value) > valueLimit:
-		return putResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("secrets.put: the value is over %d bytes", valueLimit)}
 	}
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return putResult{}, err
@@ -122,9 +117,6 @@ func (s *Secrets) list(context.Context, api.Owner, api.None) (listResult, error)
 }
 
 func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None, error) {
-	if !validName(p.Name) {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("secrets.remove: no secret can be named %q", p.Name)}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.scan(p.Name, "")
@@ -135,7 +127,7 @@ func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None
 func (s *Secrets) Expire() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.dir == "" {
+	if s.closed {
 		return nil
 	}
 	_, err := s.scan("", "")
@@ -175,7 +167,7 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 		secret := Secret{Name: name, Path: filepath.Join(s.dir, entry.Name()), UpdatedAt: info.ModTime().UTC()}
 		if timed {
 			n, err := strconv.Atoi(days)
-			if err != nil || n < 1 || n > 30 {
+			if err != nil {
 				continue
 			}
 			secret.ExpiresAt = secret.UpdatedAt.Add(time.Duration(n) * 24 * time.Hour)

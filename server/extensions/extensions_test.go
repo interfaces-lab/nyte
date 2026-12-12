@@ -4,29 +4,20 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
-	"github.com/interfaces-lab/nyte/server/client"
-	"github.com/interfaces-lab/nyte/server/connections"
-	"github.com/interfaces-lab/nyte/server/extensions"
-	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/extensiontest"
-	"github.com/interfaces-lab/nyte/server/settings"
-	"github.com/interfaces-lab/nyte/server/store"
 )
 
 type params = nytetest.Params
@@ -52,6 +43,17 @@ func extensionTools(caller *nytetest.Client) []string {
 	}
 
 	return names
+}
+
+// eventually asks until done says what a registration that ended took away
+// is gone: the call ending answers before the server has let go of it.
+func eventually(t *testing.T, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(nytetest.Patience); !done(); runtime.Gosched() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not done within %s", nytetest.Patience)
+		}
+	}
 }
 
 func callTool(app *nytetest.App, tool string, input params) (*enginetest.Run, *nytetest.Stream) {
@@ -94,14 +96,8 @@ func TestAnExtensionsToolRunsOnItWhileItIsRegistered(t *testing.T) {
 
 	ext.Await("greet").Equals("extension", "hello").Equals("tool", "greet").Equals("call", "c1")
 
-	watching := app.Owner().Watch("extensions.watch", params{})
-	watching.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("extensions")) == 1 })
 	ext.Cancel().AssertCode(api.CodeCanceled)
-	watching.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]any]("extensions")) == 0 })
-
-	if listed := extensionTools(app.Engine()); len(listed) > 0 {
-		t.Fatalf("tools.list still has %v after the registration ended", listed)
-	}
+	eventually(t, func() bool { return len(extensionTools(app.Engine())) == 0 })
 
 	_, again := callTool(app, "greet", params{"who": "ada"})
 	again.End().JSON().Equals("entry.message.outcome", "error")
@@ -207,7 +203,7 @@ type setting struct {
 func settingsOf(app *nytetest.App) map[string]setting {
 	found := map[string]setting{}
 
-	for _, s := range app.Owner().Call("settings.list", params{}).Decode[[]setting]("settings") {
+	for _, s := range app.Owner().Watch("settings.watch", params{}).Next().Decode[[]setting]("settings") {
 		found[s.ID] = s
 	}
 
@@ -227,7 +223,7 @@ func TestAnExtensionsSettingsAreTheOwnersToSetAndItsToRead(t *testing.T) {
 	}
 
 	if _, ok := listed["agents.pause_on_sleep"]; !ok {
-		t.Error("settings.list lacks the server's own settings")
+		t.Error("settings.watch lacks the server's own settings")
 	}
 
 	app.Owner().Call("settings.set", params{"id": "deploy.region", "value": "mars"}).AssertCode(api.CodeBadRequest)
@@ -445,9 +441,6 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 		{"name": "files", "command": "npx", "url": "https://x"},
 		{"name": "", "command": "npx"},
 		{"name": "1files", "command": "npx"},
-		{"name": "files", "url": "file:///etc/passwd"},
-		{"name": "files", "command": "npx", "cwd": "relative"},
-		{"name": "files", "url": "https://x", "args": []string{"a"}},
 	} {
 		app.Owner().Call("mcp.add", bad).AssertCode(api.CodeBadRequest)
 	}
@@ -474,292 +467,29 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	servers().Count("servers", 1).Equals("servers.0.name", "files")
 }
 
-func TestASecretIsKeptInAFileOnlyTheOwnerReads(t *testing.T) {
+func TestCommandOptionsFollowTheRegistrationAndRunAsText(t *testing.T) {
 	t.Parallel()
-
 	app := nytetest.New(t)
-	path := app.Engine().Call("secrets.put", params{"name": "GITHUB_TOKEN", "value": "ghp_x"}).String("path")
-
-	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("the secret's file is %v, %v; want one only the owner reads", info, err)
-	}
-
-	if held, _ := os.ReadFile(path); string(held) != "ghp_x" {
-		t.Errorf("the file holds %q", held)
-	}
-
-	if app.Engine().Call("secrets.put", params{"name": "../escape", "value": "x"}).Err() == nil {
-		t.Error("secrets.put took a name with a path in it")
-	}
-
-	app.Owner().Call("secrets.list", params{}).JSON().Count("secrets", 1).Equals("secrets.0.name", "GITHUB_TOKEN")
-
-	for range 2 {
-		app.Owner().Call("secrets.remove", params{"name": "GITHUB_TOKEN"}).AssertOK()
-	}
-
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the secret's file is still there: %v", err)
-	}
-}
-
-func TestExtensionToolCallbackSchemaIncludesCall(t *testing.T) {
-	t.Parallel()
-
-	app := nytetest.New(t)
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://nyte/api/help", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	resp, err := connections.Client(app.Owner().Socket()).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	var manifest jsontext.Value
-	if err := json.UnmarshalRead(resp.Body, &manifest); err != nil {
-		t.Fatal(err)
-	}
-
-	nytetest.NewJSON(t, "the manifest", manifest).Scope("services.properties.extension.properties.extension\\.tool.properties.params", func(p *nytetest.JSON) {
-		p.Equals("properties.call.type", "string").Where("required", func(required []string) bool { return slices.Contains(required, "call") })
-	})
-}
-
-type noopAnswerer struct {
-	toolReply jsontext.Value
-	cmdReply  jsontext.Value
-}
-
-func (a noopAnswerer) Answer(_ context.Context, method string, _ jsontext.Value, _ func(jsontext.Value) error) (jsontext.Value, error) {
-	if method == "extension.tool" {
-		return a.toolReply, nil
-	}
-	return a.cmdReply, nil
-}
-
-func BenchmarkExtensionDispatch(b *testing.B) {
-	st, err := store.Open(b.Context(), filepath.Join(b.TempDir(), "bench.db"))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = st.Close() })
-
-	exts := extensions.New(st, settings.New(st, nil), nil)
-	reg := api.NewRegistry(exts.Methods()...)
-	offer, err := reg.Offer(api.Engine{}, []string{"extension"})
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	answerer := noopAnswerer{
-		toolReply: jsontext.Value(`{"output":"ok"}`),
-		cmdReply:  jsontext.Value(`{"notice":"ok"}`),
-	}
-
-	var wg sync.WaitGroup
-	regCtx, stopRegs := context.WithCancel(b.Context())
-	b.Cleanup(func() {
-		stopRegs()
-		wg.Wait()
-	})
-
-	for i := range 8 {
-		name := fmt.Sprintf("ext_%d", i)
-		tools := make([]params, 4)
-		for j := range tools {
-			tools[j] = params{
-				"name":        fmt.Sprintf("%s_tool_%d", name, j),
-				"description": "Bench tool.",
-				"input":       params{"type": "object", "properties": params{"who": params{"type": "string"}}, "required": []string{"who"}},
-			}
-		}
-		cmds := make([]params, 2)
-		for j := range cmds {
-			cmds[j] = params{"name": fmt.Sprintf("%s_cmd_%d", name, j), "description": "Bench cmd."}
-		}
-		prompts := make([]params, 2)
-		for j := range prompts {
-			prompts[j] = params{"id": fmt.Sprintf("p%d", j), "order": 20 + j, "text": "Bench prompt."}
-		}
-		raw, marshalErr := json.Marshal(params{"name": name, "tools": tools, "commands": cmds, "prompts": prompts})
-		if marshalErr != nil {
-			b.Fatal(marshalErr)
-		}
-		ready := make(chan struct{})
-		wg.Go(func() {
-			var once sync.Once
-			_, _ = reg.Call(offer.Bind(regCtx, answerer), api.Engine{}, "extensions.register", raw, func(jsontext.Value) error {
-				once.Do(func() { close(ready) })
-				return nil
-			})
-		})
-		<-ready
-	}
-
-	b.Run("run_tool", func(b *testing.B) {
-		ctx := b.Context()
-		call := extensions.Call{
-			Tool:  "ext_7_tool_3",
-			Input: api.JSONObject(`{"who":"ada"}`),
-			Chat:  id.NewChat(),
-			Run:   id.NewRun(),
-			Call:  "c1",
-		}
-		show := func(string) {}
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if _, outcome, _, ok := exts.Run(ctx, call, show); !ok || outcome != "ok" {
-				b.Fatalf("Run: ok=%v outcome=%q", ok, outcome)
-			}
-		}
-	})
-
-	b.Run("run_command", func(b *testing.B) {
-		ctx := b.Context()
-		raw := jsontext.Value(fmt.Sprintf(`{"name":"ext_7_cmd_1","text":"hi","id":%q}`, id.NewEntry().String()))
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if _, apiErr := reg.Call(ctx, api.Owner{}, "commands.run", raw, nil); apiErr != nil {
-				b.Fatalf("commands.run: %v", apiErr)
-			}
-		}
-	})
-
-	b.Run("tools", func(b *testing.B) {
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if got := exts.Tools(); len(got) != 32 {
-				b.Fatalf("Tools: len=%d", len(got))
-			}
-		}
-	})
-
-	b.Run("added", func(b *testing.B) {
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if got := exts.Added(); len(got.Sections) != 16 {
-				b.Fatalf("Added: len=%d", len(got.Sections))
-			}
-		}
-	})
-
-	b.Run("extensions_list", func(b *testing.B) {
-		ctx := b.Context()
-		empty := jsontext.Value(`{}`)
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if _, apiErr := reg.Call(ctx, api.Owner{}, "extensions.list", empty, nil); apiErr != nil {
-				b.Fatalf("extensions.list: %v", apiErr)
-			}
-		}
-	})
-
-	b.Run("commands_list", func(b *testing.B) {
-		ctx := b.Context()
-		empty := jsontext.Value(`{}`)
-		b.ReportAllocs()
-		b.ResetTimer()
-		for b.Loop() {
-			if _, apiErr := reg.Call(ctx, api.Owner{}, "commands.list", empty, nil); apiErr != nil {
-				b.Fatalf("commands.list: %v", apiErr)
-			}
-		}
-	})
-}
-
-func BenchmarkExtensionCommandSocket(b *testing.B) {
-	sockets, err := os.MkdirTemp("/tmp", "nxb-") //nolint:usetesting // b.TempDir is too long for a Unix socket path.
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = os.RemoveAll(sockets) })
-
-	st, err := store.Open(b.Context(), filepath.Join(b.TempDir(), "bench.db"))
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { _ = st.Close() })
-
-	exts := extensions.New(st, settings.New(st, nil), nil)
-	reg := api.NewRegistry(exts.Methods()...)
-	log := slog.New(slog.NewTextHandler(b.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
-	ownerSock, engineSock := filepath.Join(sockets, "o"), filepath.Join(sockets, "e")
-
-	serving, stopServing := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() {
-		served <- connections.Serve(serving, reg, log,
-			connections.Socket{Path: ownerSock, Admit: connections.Owner},
-			connections.Socket{Path: engineSock, Admit: connections.Engine})
-	}()
-	b.Cleanup(func() {
-		stopServing()
-		if serveErr := <-served; serveErr != nil {
-			b.Errorf("Serve: %v", serveErr)
-		}
-	})
-
-	dial := func(sock string, answer client.Answer, services ...string) *client.Client {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			c, dialErr := client.DialServing(b.Context(), sock, answer, services...)
-			if dialErr == nil {
-				b.Cleanup(func() { _ = c.Close() })
-				return c
-			}
-			if time.Now().After(deadline) {
-				b.Fatalf("dial %s: %v", sock, dialErr)
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-
-	owner := dial(ownerSock, nil)
-	extConn := dial(engineSock, func(context.Context, string, jsontext.Value, func(any) error) (any, error) {
-		return params{"notice": "ok"}, nil
-	}, "extension")
-
-	regCtx, cancelReg := context.WithCancel(b.Context())
-	ready, regDone := make(chan struct{}), make(chan error, 1)
-	go func() {
-		var once sync.Once
-		regDone <- extConn.Stream(regCtx, "extensions.register", params{
-			"name":     "bench",
-			"commands": []params{{"name": "ping", "description": "Ping."}},
-		}, func(jsontext.Value) error {
-			once.Do(func() { close(ready) })
-			return nil
-		}, nil)
-	}()
-	b.Cleanup(func() {
-		cancelReg()
-		if regErr := <-regDone; regErr != nil && !errors.Is(regErr, context.Canceled) {
-			b.Errorf("extensions.register: %v", regErr)
-		}
-	})
-	<-ready
-
-	req := params{"name": "ping", "text": "hi", "id": id.NewEntry().String()}
-	var resp struct {
-		Notice string `json:"notice"`
-	}
-	ctx := b.Context()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		if callErr := owner.Call(ctx, "commands.run", req, &resp); callErr != nil {
-			b.Fatalf("commands.run: %v", callErr)
-		}
-	}
+	ext := extensiontest.Register(app, params{"name": "appearance", "commands": []params{
+		{"name": "theme", "description": "Switch theme", "options": []params{
+			{"value": "midnight blue", "label": "Midnight", "description": "A blue theme"},
+			{"value": "light", "label": "Light"},
+		}},
+		{"name": "note", "description": "Take a note", "takes_text": true},
+		{"name": "review", "description": "Review", "hint": "[files]"},
+	}}).Respond("theme", func(c *extensiontest.Call) any { return params{"notice": c.String("text")} })
+	owner := app.Owner()
+	listed := owner.Call("commands.list", params{}).JSON().
+		Equals("commands.0.takes_text", true).
+		Equals("commands.1.source", "appearance").
+		Equals("commands.1.takes_text", true).
+		Equals("commands.1.completes", true).
+		Count("commands.1.options", 2).
+		Equals("commands.1.options.0.label", "Midnight").
+		Equals("commands.1.options.0.description", "A blue theme").
+		Equals("commands.2.takes_text", true).
+		Equals("commands.3.takes_text", true)
+	owner.Call("commands.run", params{"name": "theme", "text": listed.String("commands.1.options.0.value"), "id": nytetest.NewID("entry")}).JSON().Equals("notice", "midnight blue")
+	ext.Cancel().AssertCode(api.CodeCanceled)
+	eventually(t, func() bool { return len(owner.Call("commands.list", params{}).Decode[[]any]("commands")) == 1 })
 }

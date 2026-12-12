@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"sync"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestSleepLetsGoOfRunsOnlyWhereClaimingThemAgainIsSafe(t *testing.T) {
 		t.Errorf("a run started while the machine slept is %+v, want it queued until the machine wakes", waited.Runs)
 	}
 
-	if err := r.Server().Resume(t.Context()); err != nil {
+	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,7 +157,7 @@ func TestARunStoppedWhileTheMachineSleepsStaysStopped(t *testing.T) {
 	held.claim.End()
 	r.Owner().Call("runs.stop", params{"chat": chat, "run": held.Run.ID}).AssertOK()
 
-	if err := r.Server().Resume(t.Context()); err != nil {
+	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -234,7 +235,7 @@ func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 		})
 		wg.Go(func() {
 			<-start
-			errs <- r.Server().Resume(t.Context())
+			errs <- r.Server().Wake(t.Context(), func(context.Context) {})
 		})
 	}
 
@@ -248,7 +249,7 @@ func TestConcurrentPauseAndResumeStaySerialized(t *testing.T) {
 		}
 	}
 
-	if err := r.Server().Resume(t.Context()); err != nil {
+	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -340,7 +341,7 @@ func TestEngineDisconnectWhilePausedQueuesSafeRunsAndFailsOpenCalls(t *testing.T
 
 	claims := holding(r.Engine())
 
-	if err := r.Server().Resume(t.Context()); err != nil {
+	if err := r.Server().Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -399,7 +400,7 @@ func TestClosingServerWhilePausedStopsPauseWatchersCleanly(t *testing.T) {
 	}
 
 	first.Close()
-	if err := server.Resume(t.Context()); err != nil {
+	if err := server.Wake(t.Context(), func(context.Context) {}); err != nil {
 		t.Errorf("resume after close returned %v, want nil", err)
 	}
 
