@@ -162,13 +162,13 @@ export function modelEngine(options: ModelEngineOptions): Engine {
             },
 
             async callTool(call) {
-              return toolResultFrom(await turn.callTool(call.id), Date.now());
+              return toolResultFrom(await turn.callTool(call.id), Date.now(), turn);
             },
 
             async refuseTool(call, reason) {
               const refused = await turn.result({ call: call.id, text: reason, outcome: "error" });
 
-              return toolResultFrom(refused.message, Date.now());
+              return toolResultFrom(refused.message, Date.now(), turn);
             },
 
             async takeSteered() {

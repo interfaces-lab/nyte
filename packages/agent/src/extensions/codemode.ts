@@ -12,7 +12,8 @@ import type {
 } from "@earendil-works/pi-codemode";
 import { DISCOVERY_GLOBALS, discover } from "@earendil-works/pi-codemode/discovery";
 import type { DiscoveryCatalog, DiscoveryNamespace } from "@earendil-works/pi-codemode/discovery";
-import type { Extension, ExtensionsTool, Server } from "@nyte-ai/sdk/server";
+import type { Extension, ExtensionsImage, ExtensionsTool, Server } from "@nyte-ai/sdk/server";
+import { answerImages } from "./images.ts";
 
 declare const NYTE_CODEMODE_BESIDE: boolean | undefined;
 
@@ -31,7 +32,7 @@ const OUTPUT_BYTES = 64 << 10;
 const DESCRIPTION = `Run JavaScript in a sandbox, to call many tools in one step and keep only what matters of their results. code is the body of an async function: top-level await and return work. There is no Node, filesystem, network or timers; scripts reach the world only through tools.
 - \`await tools.<name>(args)\` runs a tool with an object of arguments: every tool you are offered, and the code-only tools of codemode MCP servers, named mcp_<server>_<tool>. It resolves to the tool's text, parsed when it is a JSON object or array, and rejects with an Error carrying the text when the tool fails.
 - \`await searchTools("what you want", { namespace: "<server>", limit })\` finds tools with their declarations; \`await api("<server>")\` shows a server's tool signatures; \`await describeTool(name)\` one tool's documentation; \`await describeNamespace("<server>")\` a server's instructions and tool names; \`ALL_TOOLS\` lists every tool's name and description. Look a tool up before its first call.
-- \`console.log()\`, \`text()\` and \`return\` make the result; only that comes back, so filter, join and count inside the script. The result keeps its last 64 KB.
+- \`console.log()\`, \`text()\` and \`return\` make the result; only that comes back, so filter, join and count inside the script. The result keeps its last 64 KB. Images the tools return, and those passed to \`image()\`, come back with it as images.
 - An optional first line \`// @options: {"timeout_ms": 60000}\` sets the deadline: 5 minutes by default, 30 at most.
 Calls a failed script made are not undone; its error names them.`;
 
@@ -95,7 +96,7 @@ function resolved(output: string): unknown {
 }
 
 function spoken(result: CodemodeResult): string {
-  const lines = result.output.map((item) => (item.type === "text" ? item.text : "[image]"));
+  const lines = result.output.flatMap((item) => (item.type === "text" ? [item.text] : []));
 
   if (result.ok) {
     if (result.value !== undefined) {
@@ -130,7 +131,11 @@ async function runScript(
   call: { readonly run: string; readonly call: string; readonly code: string },
   namespaces: Namespaces,
   signal: AbortSignal,
-): Promise<{ readonly output: string; readonly outcome: "ok" | "error" | "stopped" }> {
+): Promise<{
+  readonly output: string;
+  readonly outcome: "ok" | "error" | "stopped";
+  readonly images?: ExtensionsImage[];
+}> {
   let source;
 
   try {
@@ -194,8 +199,12 @@ async function runScript(
   try {
     const result = await sandbox.execute(source.code, { signal });
     const outcome = result.ok ? "ok" : result.error.kind === "aborted" ? "stopped" : "error";
+    const { images, notes } = answerImages(
+      result.output.flatMap((item) => (item.type === "image" ? [{ data: item.data }] : [])),
+    );
+    const output = [spoken(result), ...notes].filter((line) => line !== "").join("\n");
 
-    return { output: spoken(result), outcome };
+    return images.length === 0 ? { output, outcome } : { output, outcome, images };
   } finally {
     await sandbox.close();
   }

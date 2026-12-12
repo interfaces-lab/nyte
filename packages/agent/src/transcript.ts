@@ -153,7 +153,9 @@ export async function transcriptFrom(
 
       if (entry.message.role === "compaction") return summaryMessage(joinText(entry.message));
       if (entry.message.role === "assistant") return assistantFrom(entry.message, timestamp);
-      if (entry.message.role === "tool") return toolResultFrom(entry.message, timestamp);
+      if (entry.message.role === "tool") {
+        return toolResultFrom(entry.message, timestamp, attachments);
+      }
 
       return userFrom(entry.message, timestamp, attachments);
     }),
@@ -231,12 +233,35 @@ export async function steeredFrom(
   );
 }
 
-export function toolResultFrom(message: ChatsMessage, timestamp: number): ToolResultMessage {
+/**
+ * A tool's result as the model reads it: its text, then the images it returned, read through
+ * `attachments`, each followed by how it was scaled when it was.
+ */
+export async function toolResultFrom(
+  message: ChatsMessage,
+  timestamp: number,
+  attachments: Attachments,
+): Promise<ToolResultMessage> {
+  const text = joinText(message);
+  const images = message.parts.filter(
+    (part) => part.type === "file" && IMAGE_TYPES.has(part.mime ?? ""),
+  );
+  const shown = await Promise.all(
+    images.map(async (part): Promise<(TextContent | ImageContent)[]> => {
+      const read = await fileContent(part, attachments);
+
+      return part.text === undefined || part.text === "" || read.type !== "image"
+        ? [read]
+        : [read, { type: "text", text: part.text }];
+    }),
+  );
+
   return {
     role: "toolResult",
     toolCallId: message.call ?? "",
     toolName: message.name ?? "",
-    content: [{ type: "text", text: joinText(message) }],
+    content:
+      images.length === 0 || text !== "" ? [{ type: "text", text }, ...shown.flat()] : shown.flat(),
     isError: message.outcome !== "ok",
     timestamp,
   };

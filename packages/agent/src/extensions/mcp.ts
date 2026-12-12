@@ -10,6 +10,7 @@ import type { CallToolResultSchema, JSONRPCMessage } from "@modelcontextprotocol
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import type { Events, ExtensionHost, ExtensionsTool, Server } from "@nyte-ai/sdk/server";
 import type { Namespaces } from "./codemode.ts";
+import { answerImages } from "./images.ts";
 
 type Kept = Events<"mcp.watch">["servers"][number];
 type ContentBlock = ReturnType<typeof CallToolResultSchema.parse>["content"][number];
@@ -186,7 +187,17 @@ async function serveMcp(
             sdk.CallToolResultSchema,
             { signal: answering.signal },
           );
-          return { output: spoken(res.content), outcome: res.isError === true ? "error" : "ok" };
+          const { images, notes } = answerImages(
+            res.content.flatMap((block) =>
+              block.type === "image" ? [{ data: block.data, name: original }] : [],
+            ),
+          );
+
+          return {
+            output: [spoken(res.content), ...notes].filter((line) => line !== "").join("\n"),
+            outcome: res.isError === true ? "error" : "ok",
+            ...(images.length === 0 ? {} : { images }),
+          };
         } catch (error) {
           if (answering.signal.aborted) {
             if (kept.url === undefined) {
@@ -401,6 +412,7 @@ function httpTransport(
 function spoken(content: ContentBlock[]): string {
   if (content.length === 1 && content[0]?.type === "text") return content[0].text;
   return content
+    .filter((b) => b.type !== "image")
     .map((b) => {
       if (b.type === "text") return b.text;
       if (b.type === "resource") return "text" in b.resource ? b.resource.text : b.resource.uri;
