@@ -20,7 +20,7 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { TaskMark } from "../components/task-mark.tsx";
+import { TaskMark } from "../shared/task-mark.tsx";
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -30,19 +30,13 @@ import {
   amongOptions,
   toggleOption,
 } from "./session-view.ts";
-import {
-  ENVIRONMENTS,
-  GROUPINGS,
-  SHOW_FIELDS,
-  SORTS,
-  STATUSES,
-} from "../preferences/session-view.ts";
+import { ENVIRONMENTS, GROUPINGS, SHOW_FIELDS, SORTS, STATUSES } from "./sidebar-view.ts";
 import type {
   SessionEnvironment,
   SessionShowField,
   SessionStatus,
   SessionViewSettings,
-} from "../preferences/session-view.ts";
+} from "./sidebar-view.ts";
 
 const styles = create({
   controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },

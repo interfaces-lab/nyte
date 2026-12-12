@@ -53,6 +53,8 @@ import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { SidebarDraft } from "./sidebar/sidebar.tsx";
+import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
+import { useArchivedChats, useWatchLimit } from "./sidebar/use-chat-pages.ts";
 
 const styles = create({
   banner: {
@@ -170,7 +172,8 @@ export function App({
   const composerRef = useRef<ComposerFocus>(null);
 
   const connectionState = useConnectionState(connection);
-  const chatsFeed = useChatsFeed(connection);
+  const watchLimit = useWatchLimit();
+  const chatsFeed = useChatsFeed(connection, watchLimit.limit);
   const activityFeed = useActivityFeed(connection);
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
@@ -185,6 +188,11 @@ export function App({
     settingsFeed.status === "ready" ? settingsFeed.data.settings : [],
   );
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
+  const archivedChats = useArchivedChats(
+    connection,
+    useSetting(sidebarPreferences.sidebarView).archived,
+    chats.flatMap((row) => (row.parent === undefined ? [row.id] : [])).join(" "),
+  );
   const blocked = summarizeBlockedActivities(activityRecords);
   const jobChatIds = chatsWithJobs(activityRecords);
 
@@ -390,6 +398,13 @@ export function App({
               askByChatId={blocked.askByChatId}
               jobChatIds={jobChatIds}
               pinnedChatIds={pinnedChatIds}
+              more={chatsFeed.status === "ready" && chatsFeed.data.more === true}
+              onLoadMore={() => watchLimit.loadMore(chatsFeed)}
+              archivedChats={archivedChats}
+              workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
+              openFolder={
+                activeTab.place.kind === "blank" ? draftFolder : (activeChat?.folder ?? draftFolder)
+              }
               mac={mac}
               settingsOpen={settings.open}
               customizeActive={activeTab.place.kind === "customize"}
@@ -398,6 +413,16 @@ export function App({
               onOpenCustomize={openCustomize}
               onOpenSettings={() => openSettings()}
               onOpenFolder={() => fire(pickFolder())}
+              onNewChatInFolder={(folder) => {
+                setDraftFolder(folder ?? undefined);
+                startNewChat();
+              }}
+              onMarkRead={(chatIds) => {
+                for (const chat of chatIds) fire(connection.call("chats.mark_read", { chat }));
+              }}
+              onRemoveWorkspace={async (workspace) =>
+                (await connection.call("workspaces.remove", { workspace })).kind
+              }
               onSelectChat={(chatId, intent) => openChat(chatId, intent)}
               onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
               onDeleteDraft={(draftId) => dispatchTabs({ kind: "close-tab", tabId: draftId })}

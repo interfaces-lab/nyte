@@ -1,5 +1,5 @@
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import type { SessionInfo } from "@nyte-ai/sdk";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
@@ -11,26 +11,20 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { chatMark, useChats } from "../chats/index.ts";
-import { TaskMark } from "../components/task-mark.tsx";
-import { coordinatedProject, useProjects } from "../data/projects.ts";
-import { useWorkspaces } from "../data/workspaces.ts";
-import type { ChatDraft } from "../panes/session-view-state.ts";
-import { preferences, useSetting } from "../preferences/index.ts";
-import { openProjectDialog } from "../projects/project-dialog.tsx";
-import { shellActions, useStagePage } from "../tabs/shell-state.ts";
-import { useChatWindow } from "../window/index.ts";
-import { DraftRow, SessionRow } from "./rows.tsx";
-import { chatListStyles as styles } from "./chat-list.stylex.ts";
+import { TaskMark } from "../shared/task-mark.tsx";
+import { preferences, useSetting } from "./sidebar-view.ts";
+import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import {
+  useChatListContext,
   useSelectedChatId,
   useDrafts,
+  useFill,
   useFlatList,
   useListedChats,
   useListReveal,
-  usePaneChat,
   useShowDrafts,
 } from "./hooks.ts";
+import type { ListDraft } from "./hooks.ts";
 import {
   clearSessionFilters,
   COLLAPSED_SESSION_LIMIT,
@@ -38,9 +32,14 @@ import {
   folderView,
   hasSessionFilters,
   sessionPage,
+  SESSION_PAGE_SIZE,
 } from "./session-view.ts";
 import type { ListedChat, SessionPlace, SessionViewGroup, ShelfHold } from "./session-view.ts";
-import type { SessionShelf } from "../preferences/session-view.ts";
+import type { SessionShelf } from "./sidebar-view.ts";
+
+type SessionInfo = ChatsRow;
+
+type ChatDraft = ListDraft;
 
 function withoutDrafted<T>(
   rows: readonly T[],
@@ -76,7 +75,7 @@ function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
 
   return (
     <>
-      <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>
+      <div role="status" {...props(text.base, styles.quiet)}>
         {filtered ? "No chats match these filters" : "No chats yet"}
       </div>
       {filtered && (
@@ -96,13 +95,13 @@ function ShowMore({
   onClick,
 }: {
   readonly listId: string;
-  readonly count: number;
+  readonly count: number | undefined;
   readonly onClick: () => void;
 }): ReactElement {
   return (
     <Row interactive xstyle={styles.showMore}>
       <Row.Primary aria-expanded={false} aria-controls={listId} onClick={onClick}>
-        Show {count} More
+        {count === undefined ? "Show More" : `Show ${count} More`}
       </Row.Primary>
     </Row>
   );
@@ -115,37 +114,20 @@ function Drafts({
   readonly drafts: readonly ChatDraft[];
   readonly activeDraftId: string | undefined;
 }): ReactElement {
-  return (
-    <>
-      {drafts.map((draft) => (
-        <DraftRow key={draft.id} draft={draft} selected={draft.id === activeDraftId} />
-      ))}
-    </>
-  );
+  const { renderDraft } = useChatListContext();
+
+  return <>{drafts.map((draft) => renderDraft(draft, draft.id === activeDraftId))}</>;
 }
 
 export function ListedRows({ rows }: { readonly rows: readonly ListedChat[] }): ReactElement {
-  const selectedChatId = useSelectedChatId();
   const showUpdated = useSetting(preferences.sidebarView).show.includes("updated");
-  const workspaces = useWorkspaces();
+  const { renderChat } = useChatListContext();
 
-  const unavailable = new Set(
-    (workspaces.data ?? []).flatMap((workspace) => (workspace.available ? [] : [workspace.id])),
-  );
+  return <>{rows.map(({ session }) => renderChat(session, showUpdated))}</>;
+}
 
-  return (
-    <>
-      {rows.map(({ session }) => (
-        <SessionRow
-          key={session.id}
-          session={session}
-          selected={session.id === selectedChatId}
-          unreachable={session.workspace !== null && unavailable.has(session.workspace)}
-          showUpdated={showUpdated}
-        />
-      ))}
-    </>
-  );
+function pageNext(next: number, room: boolean): number | undefined {
+  return next === 0 && room ? undefined : next;
 }
 
 export function ChatsList({
@@ -158,12 +140,16 @@ export function ChatsList({
   const listed = useListedChats();
   const view = useSetting(preferences.sidebarView);
   const reveal = useListReveal();
-  const chats = useChats((directory) => directory);
-  const unread = useChatWindow((snapshot) => snapshot.unread);
+  const { marks, more, loadMore } = useChatListContext();
   const selectedChatId = useSelectedChatId();
   const { drafts: openDrafts, activeDraftId } = useDrafts();
   const [openShelves, setOpenShelves] = useState<ReadonlySet<SessionShelf>>(() => new Set());
   const drafts = useShowDrafts() ? openDrafts : [];
+  const shown = listed ?? [];
+  const live = shown.filter(({ session }) => marks(session) !== "done").length;
+  const wanted = live + COLLAPSED_SESSION_LIMIT + reveal.revealed("chats");
+
+  useFill(view.grouping === "inbox" || wanted + SESSION_PAGE_SIZE >= shown.length);
 
   if (listed === undefined && drafts.length === 0) return null;
   const rows = withoutDrafted(listed ?? [], drafts, (row) => row.session.id);
@@ -179,7 +165,7 @@ export function ChatsList({
 
   if (view.grouping === "inbox") {
     const shelved = (shelf: SessionShelf): readonly ListedChat[] =>
-      rows.filter(({ session }) => deriveShelf(session, chats, unread, hold) === shelf);
+      rows.filter(({ session }) => deriveShelf(session, marks, hold) === shelf);
 
     const inbox = shelved("inbox");
 
@@ -225,11 +211,14 @@ export function ChatsList({
           }
         >
           <ListedRows rows={visible} />
-          {page.next > 0 && (
+          {(page.next > 0 || (capped && more)) && (
             <ShowMore
               listId={panelId}
-              count={page.next}
-              onClick={() => reveal.reveal(shelf, page.revealed, panelId, visible.length)}
+              count={pageNext(page.next, capped && more)}
+              onClick={() => {
+                if (page.next === 0) loadMore();
+                reveal.reveal(shelf, page.revealed, panelId, visible.length);
+              }}
             />
           )}
         </Shelf>
@@ -241,7 +230,7 @@ export function ChatsList({
         {lead}
         <ListedRows rows={inbox} />
         {inbox.length === 0 && drafts.length === 0 && rows.length > 0 && (
-          <div {...props(text.base, styles.quiet, styles.sessionQuiet)}>Nothing new</div>
+          <div {...props(text.base, styles.quiet)}>Nothing new</div>
         )}
         {shelfPanel("working", "Working", <TaskMark state="working" />, false)}
         {shelfPanel("done", "Done", <Icon name="inbox-checked" size="sm" />, true)}
@@ -249,8 +238,6 @@ export function ChatsList({
       </div>
     );
   }
-
-  const live = rows.filter(({ session }) => chatMark(session, chats) !== "done").length;
 
   const page = sessionPage(
     rows.length,
@@ -265,13 +252,14 @@ export function ChatsList({
     <div id={listId} {...props(styles.section)}>
       {lead}
       <ListedRows rows={visible} />
-      {page.next > 0 && (
+      {(page.next > 0 || more) && (
         <ShowMore
           listId={listId}
-          count={page.next}
-          onClick={() =>
-            reveal.reveal("chats", page.revealed, listId, visible.length + drafts.length)
-          }
+          count={pageNext(page.next, more)}
+          onClick={() => {
+            if (page.next === 0) loadMore();
+            reveal.reveal("chats", page.revealed, listId, visible.length + drafts.length);
+          }}
         />
       )}
     </div>
@@ -283,26 +271,29 @@ export function FolderList({
   place,
   sessions,
   open,
+  stored,
 }: {
   readonly listId: string;
   readonly place: SessionPlace;
   readonly sessions: readonly SessionInfo[] | undefined;
   readonly open: boolean;
+  /** How many chats the server keeps in this folder, when it says. */
+  readonly stored?: number;
 }): ReactElement | null {
   const view = useSetting(preferences.sidebarView);
   const reveal = useListReveal();
-  const chats = useChats((directory) => directory);
-  const unread = useChatWindow((snapshot) => snapshot.unread);
+  const { marks: chats, more: serverMore, loadMore } = useChatListContext();
   const selectedChatId = useSelectedChatId();
   const { drafts: openDrafts, activeDraftId } = useDrafts();
 
-  const drafts = useShowDrafts()
-    ? openDrafts.filter((draft) =>
-        draft.folder === undefined ? open : draft.folder === place.path,
-      )
-    : [];
+  const drafts = useShowDrafts() && open ? openDrafts : [];
 
   const now = useNowMinute();
+  const key = `local:${place.workspace ?? "home"}`;
+  const held = (sessions ?? []).filter((session) => session.archived !== true).length;
+  const more = serverMore && stored !== undefined && stored > held;
+
+  useFill(more && COLLAPSED_SESSION_LIMIT + reveal.revealed(key) + SESSION_PAGE_SIZE >= held);
 
   if (sessions === undefined && drafts.length === 0) return null;
 
@@ -314,12 +305,10 @@ export function FolderList({
           view,
           now,
           chats,
-          unread,
         );
 
   const listed = groups.flatMap((group) => group.sessions);
   const selected = listed.findIndex((session) => session.id === selectedChatId);
-  const key = `local:${place.workspace ?? "home"}`;
 
   const page = sessionPage(
     drafts.length + listed.length,
@@ -352,11 +341,14 @@ export function FolderList({
           <ListedRows rows={group.sessions.map((session) => ({ place, session }))} />
         </div>
       ))}
-      {page.next > 0 && (
+      {(page.next > 0 || more) && (
         <ShowMore
           listId={listId}
-          count={page.next}
-          onClick={() => reveal.reveal(key, page.revealed, listId, page.visible)}
+          count={pageNext(page.next, more)}
+          onClick={() => {
+            if (page.next === 0) loadMore();
+            reveal.reveal(key, page.revealed, listId, page.visible);
+          }}
         />
       )}
     </div>
@@ -366,7 +358,7 @@ export function FolderList({
 export function PinnedSection(): ReactElement | null {
   const flat = useFlatList();
   const listed = useListedChats();
-  const rows = flat ? [] : (listed ?? []).filter(({ session }) => session.pinned);
+  const rows = flat ? [] : (listed ?? []).filter(({ session }) => session.pinned === true);
 
   if (rows.length === 0) return null;
 
@@ -376,73 +368,6 @@ export function PinnedSection(): ReactElement | null {
         <span {...props(truncate, styles.sectionLabel)}>Pinned</span>
       </div>
       <ListedRows rows={rows} />
-    </section>
-  );
-}
-
-export function ProjectsSection(): ReactElement | null {
-  const shown = useSetting(preferences.projects);
-  const projects = useProjects();
-  const page = useStagePage();
-  const selectedChatId = useSelectedChatId();
-  const paneChat = usePaneChat();
-
-  if (!shown) return null;
-
-  const selected =
-    page?.kind === "project"
-      ? page.projectId
-      : selectedChatId === undefined || paneChat === undefined
-        ? undefined
-        : coordinatedProject(paneChat);
-
-  return (
-    <section aria-label="Projects" {...props(styles.section)}>
-      <div {...props(styles.sectionHeader, styles.sectionTitle)}>
-        <span {...props(truncate, styles.sectionLabel)}>Projects</span>
-      </div>
-      {projects.map((project) => (
-        <Row
-          key={project.id}
-          interactive
-          revealActions
-          xstyle={[
-            styles.rowSurface,
-            styles.workspaceRow,
-            project.id === selected && styles.rowSelected,
-          ]}
-        >
-          {project.id === selected && <Row.Backdrop xstyle={styles.sessionSelection} />}
-          <Row.Primary
-            xstyle={styles.workspacePrimary}
-            aria-current={project.id === selected ? "page" : undefined}
-            onClick={() => shellActions.openProject(project.id)}
-          >
-            <Row.Leading xstyle={styles.rowIcon}>
-              <Icon name="layers" size="sm" />
-            </Row.Leading>
-            <Row.Label>{project.name}</Row.Label>
-          </Row.Primary>
-          <Row.Actions placement="overlay">
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="settings"
-              aria-label={`${project.name} Settings`}
-              onClick={() => openProjectDialog(project.id)}
-            />
-          </Row.Actions>
-        </Row>
-      ))}
-      <Row interactive xstyle={styles.navRow}>
-        <Row.Primary onClick={() => openProjectDialog(null)}>
-          <Row.Leading xstyle={styles.navLeading}>
-            <Icon name="plus" size="sm" />
-          </Row.Leading>
-          <Row.Label>New Project</Row.Label>
-        </Row.Primary>
-      </Row>
     </section>
   );
 }

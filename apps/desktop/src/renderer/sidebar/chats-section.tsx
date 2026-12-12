@@ -1,26 +1,17 @@
-import type { SessionId, WorkspaceId } from "@nyte-ai/sdk";
+import type { IdChat, IdWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { useChats } from "../chats/index.ts";
-import { nyte } from "../contract/nyte.ts";
-import { useHostLink, useServerState } from "../data/host.ts";
-import { readLinkNotices } from "../data/link-notices.ts";
-import { sessionActions } from "../data/session-rows.ts";
-import { localSessions } from "../data/session-list.ts";
-import { folderName, useForgetWorkspace, useHomeWorkspace } from "../data/workspaces.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import { activateWorkspace, folderPicker } from "../panes/open-workspace.tsx";
-import { preferences, useSetting } from "../preferences/index.ts";
-import { windowTabs } from "../tabs/window-tabs.ts";
-import { chatWindow, useChatWindow } from "../window/index.ts";
-import { chatListStyles as styles } from "./chat-list.stylex.ts";
+import { preferences, useSetting } from "./sidebar-view.ts";
+import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
 import {
+  useChatListContext,
   useSelectedChatId,
   useFlatList,
   useFolderEntries,
@@ -30,10 +21,14 @@ import {
   useWorkspaceGroups,
 } from "./hooks.ts";
 import { ChatsList, FolderList, ListedRows, WorkspaceRow } from "./lists.tsx";
-import { folderView, sessionsForNavigation } from "./session-view.ts";
+import { folderView, localSessions, sessionsForNavigation } from "./session-view.ts";
 import type { SessionPlace } from "./session-view.ts";
 
-export function ChatsSection(): ReactElement {
+export function ChatsSection({
+  onOpenFolder,
+}: {
+  readonly onOpenFolder: () => void;
+}): ReactElement {
   const collectionId = useId();
   const listId = useId();
   const flat = useFlatList();
@@ -42,15 +37,9 @@ export function ChatsSection(): ReactElement {
   const groups = useWorkspaceGroups();
   const entries = useFolderEntries();
   const hold = useShelfHold();
-  const link = useHostLink();
-  const openFolder = folderPicker();
+  const openFolder = onOpenFolder;
   const [expanded, setExpanded] = useState(true);
   const label = flat ? "Chats" : "Workspaces";
-
-  const unreachable =
-    groups !== undefined || link === undefined
-      ? undefined
-      : (readLinkNotices(link, false).sidebar ?? undefined);
 
   return (
     <section aria-label={label} {...props(styles.section)}>
@@ -87,18 +76,10 @@ export function ChatsSection(): ReactElement {
         </div>
 
         <Collapsible.Panel id={collectionId} {...props(styles.workspaceCollection)}>
-          {unreachable !== undefined && (
-            <div role="status" {...props(text.base, styles.quiet, styles.sessionQuiet)}>
-              {unreachable}
-            </div>
-          )}
           {flat ? (
             <ChatsList listId={`${listId}-chats`} hold={hold} />
           ) : (
-            <>
-              <WorkspaceFolders listId={listId} />
-              <CloudRow />
-            </>
+            <WorkspaceFolders listId={listId} />
           )}
         </Collapsible.Panel>
       </Collapsible.Root>
@@ -109,37 +90,35 @@ export function ChatsSection(): ReactElement {
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
   const entries = useFolderEntries();
   const groups = useListedGroups();
-  const home = useHomeWorkspace();
   const openWorkspace = useOpenWorkspaceId();
   const selectedChatId = useSelectedChatId();
   const folded = useSetting(preferences.sidebarFolded);
   const view = useSetting(preferences.sidebarView);
-  const chats = useChats((directory) => directory);
-  const unread = useChatWindow((snapshot) => snapshot.unread);
+  const list = useChatListContext();
+  const chats = list.marks;
   const now = useNowMinute();
-  const forgetWorkspace = useForgetWorkspace();
+  const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
   const confirmationReturnRef = useRef<HTMLButtonElement>(null);
 
   const [archivingAll, setArchivingAll] = useState<{
     readonly workspaceName: string;
-    readonly sessionIds: readonly SessionId[];
+    readonly sessionIds: readonly IdChat[];
   }>();
 
   const [removing, setRemoving] = useState<{
-    readonly workspace: WorkspaceId;
+    readonly workspace: IdWorkspace;
     readonly name: string;
   }>();
 
-  const setExpanded = (workspace: WorkspaceId | null, expanded: boolean): void =>
+  const setExpanded = (workspace: IdWorkspace | null, expanded: boolean): void =>
     preferences.sidebarFolded.set([
       ...folded.filter((candidate) => candidate !== workspace),
       ...(expanded ? [] : [workspace]),
     ]);
 
-  const newWorkspaceChat = async (place: SessionPlace): Promise<void> => {
-    if (!(await activateWorkspace(place.path))) return;
+  const newWorkspaceChat = (place: SessionPlace): void => {
     setExpanded(place.workspace, true);
-    windowTabs.newChat({ folder: place.path });
+    list.onNewChat(place.path);
   };
 
   return (
@@ -151,18 +130,18 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             : { workspace: entry.id, path: entry.path };
 
         const sessions = groups === undefined ? undefined : localSessions(groups, place.workspace);
-        const name = folderName(entry.kind === "home" ? undefined : entry, home);
+        const name = entry.kind === "home" ? "Home" : entry.name;
         const expanded = !folded.includes(place.workspace);
 
         const kept =
           expanded || sessions === undefined
             ? undefined
-            : folderView(sessions, view, now, chats, unread)
+            : folderView(sessions, view, now, chats)
                 .flatMap((group) => group.sessions)
                 .find((session) => session.id === selectedChatId);
 
         const unreadHere = sessionsForNavigation(sessions ?? []).flatMap((session) =>
-          unread.has(session.id) ? [session.id] : [],
+          session.unread === true ? [session.id] : [],
         );
 
         return (
@@ -175,13 +154,9 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             expanded={expanded}
             onExpandedChange={(next) => setExpanded(place.workspace, next)}
             onNewChat={
-              entry.kind === "home" || entry.available
-                ? () => void newWorkspaceChat(place)
-                : undefined
+              entry.kind === "home" || entry.available ? () => newWorkspaceChat(place) : undefined
             }
-            onMarkAllRead={
-              unreadHere.length === 0 ? undefined : () => chatWindow.markRead(unreadHere)
-            }
+            onMarkAllRead={unreadHere.length === 0 ? undefined : () => list.onMarkRead(unreadHere)}
             onArchiveAll={
               sessions === undefined
                 ? undefined
@@ -208,6 +183,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
                 kept === undefined ? sessions : sessions?.filter((session) => session !== kept)
               }
               open={place.workspace === openWorkspace}
+              stored={entry.kind === "home" ? undefined : entry.chats}
             />
           </WorkspaceRow>
         );
@@ -221,13 +197,10 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           title={`Archive All Chats in ${archivingAll.workspaceName}`}
           description="Open chats move to the archive. You can restore any of them later."
           confirmLabel={`Archive All Chats in ${archivingAll.workspaceName}`}
-          pendingLabel="Archiving chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setArchivingAll(undefined);
-          }}
+          onClose={() => setArchivingAll(undefined)}
           onConfirm={() => {
             setArchivingAll(undefined);
-            sessionActions.archive(archivingAll.sessionIds, true);
+            list.onArchiveAll(archivingAll.sessionIds);
           }}
         />
       )}
@@ -244,12 +217,9 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
           }
           finalFocus={confirmationReturnRef}
           title={`Remove ${removing.name}`}
-          description="Every chat in this folder is deleted, archived ones too. This can't be undone. The files on disk stay."
-          confirmLabel="Remove Folder and Chats"
-          pendingLabel="Removing chats…"
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) setRemoving(undefined);
-          }}
+          description="The folder leaves the sidebar. Its chats stay and move to Home, and the files on disk stay."
+          confirmLabel="Remove Folder"
+          onClose={() => setRemoving(undefined)}
           onConfirm={() =>
             forgetWorkspace.mutate(removing.workspace, {
               onSuccess: (outcome) => {
@@ -263,28 +233,38 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   );
 }
 
-function CloudRow(): ReactElement | null {
-  const server = useServerState();
-  const [collapsed, setCollapsed] = useState(false);
+interface ForgetWorkspace {
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly data: { readonly kind: "ok" | "busy" } | undefined;
+  readonly reset: () => void;
+  readonly mutate: (
+    workspace: IdWorkspace,
+    options: { readonly onSuccess: (outcome: { readonly kind: "ok" | "busy" }) => void },
+  ) => void;
+}
 
-  if (server.data === undefined || server.data.kind !== "unavailable") return null;
+function useForgetWorkspace(
+  remove: (workspace: IdWorkspace) => Promise<"ok" | "busy">,
+): ForgetWorkspace {
+  const [state, setState] = useState<{
+    readonly isPending: boolean;
+    readonly isError: boolean;
+    readonly data: { readonly kind: "ok" | "busy" } | undefined;
+  }>({ isPending: false, isError: false, data: undefined });
 
-  return (
-    <WorkspaceRow
-      name="Cloud"
-      path={server.data.baseUrl}
-      available={false}
-      unavailableDetail="server unavailable"
-      active={false}
-      expanded={!collapsed}
-      onExpandedChange={(next) => setCollapsed(!next)}
-      onNewChat={undefined}
-      onArchiveAll={undefined}
-      onRemove={() => void nyte.host.server.disconnect()}
-    >
-      <div role="status" {...props(text.base, styles.quiet, styles.sessionQuiet)}>
-        {server.data.problem.message}
-      </div>
-    </WorkspaceRow>
-  );
+  return {
+    ...state,
+    reset: () => setState({ isPending: false, isError: false, data: undefined }),
+    mutate: (workspace, { onSuccess }) => {
+      setState({ isPending: true, isError: false, data: undefined });
+      remove(workspace).then(
+        (kind) => {
+          setState({ isPending: false, isError: false, data: { kind } });
+          onSuccess({ kind });
+        },
+        () => setState({ isPending: false, isError: true, data: undefined }),
+      );
+    },
+  };
 }

@@ -83,12 +83,25 @@ export function useConnectionState(connection: Connection): ConnectionState {
   );
 }
 
-export function useChatsFeed(connection: Connection): FeedState<ChatsListChange> {
-  return useSnapshotFeed(
-    "chats.watch",
-    (signal) => connection.watch("chats.watch", { limit: 50 }, { signal }),
-    [connection],
-  );
+async function* limitedChats(
+  connection: Connection,
+  limit: number,
+  signal: AbortSignal,
+): AsyncIterable<ChatsListChange & { readonly limit: number }> {
+  for await (const snapshot of connection.watch("chats.watch", { limit }, { signal })) {
+    yield { ...snapshot, limit };
+  }
+}
+
+/** The chats list's first `limit` root chats. Raising the limit keeps the rows held until the longer list arrives. */
+export function useChatsFeed(
+  connection: Connection,
+  limit = 50,
+): FeedState<ChatsListChange & { readonly limit: number }> {
+  return useSnapshotFeed("chats.watch", (signal) => limitedChats(connection, limit, signal), [
+    connection,
+    limit,
+  ]);
 }
 
 export function useTurnsFeed(

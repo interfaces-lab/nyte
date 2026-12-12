@@ -1,8 +1,7 @@
-import type { SessionId, SessionInfo, WorkspaceId } from "@nyte-ai/sdk";
-import { chatMark } from "../chats/index.ts";
-import type { ChatDirectory } from "../chats/index.ts";
-import type { WorkspaceSessions } from "../data/session-list.ts";
-import { STATUSES } from "../preferences/session-view.ts";
+import type { ChatsRow, IdWorkspace, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { parseTimestampMs } from "../lib/format.ts";
+import type { TaskState } from "../shared/task-mark.tsx";
+import { STATUSES } from "./sidebar-view.ts";
 import type {
   SessionEnvironment,
   SessionGrouping,
@@ -10,13 +9,24 @@ import type {
   SessionSort,
   SessionStatus,
   SessionViewSettings,
-} from "../preferences/session-view.ts";
+} from "./sidebar-view.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const NO_CHATS: ChatDirectory = new Map();
+type SessionInfo = ChatsRow;
 
-const NONE_UNREAD: ReadonlySet<SessionId> = new Set();
+/** The mark a chat's row shows: its own run, then the work it started in the background. */
+export type ChatMarks = (session: SessionInfo) => TaskState;
+
+const NO_CHATS: ChatMarks = () => "done";
+
+const pinned = (session: SessionInfo): boolean => session.pinned === true;
+
+const archived = (session: SessionInfo): boolean => session.archived === true;
+
+const createdAt = (session: SessionInfo): number => parseTimestampMs(session.created_at);
+
+const lastActivityAt = (session: SessionInfo): number => parseTimestampMs(session.updated_at);
 
 export interface SessionViewGroup {
   readonly key: string;
@@ -34,14 +44,13 @@ const UPDATED_BUCKETS = [
 
 export const COLLAPSED_SESSION_LIMIT = 5;
 
-const SESSION_PAGE_SIZE = 8;
+export const SESSION_PAGE_SIZE = 8;
 
 function deriveSessionStatus(
   session: SessionInfo,
-  chats: ChatDirectory,
-  unread: ReadonlySet<SessionId>,
+  chats: ChatMarks,
 ): Exclude<SessionStatus, "draft"> {
-  const mark = chatMark(session, chats);
+  const mark = chats(session);
 
   switch (mark) {
     case "waiting":
@@ -52,7 +61,7 @@ function deriveSessionStatus(
       return "working";
     case "background":
     case "done":
-      return unread.has(session.id) ? "unread" : "done";
+      return session.unread === true ? "unread" : "done";
     default: {
       const _exhaustive: never = mark;
 
@@ -62,23 +71,22 @@ function deriveSessionStatus(
 }
 
 export interface ShelfHold {
-  readonly sessionId: SessionId;
+  readonly sessionId: SessionInfo["id"];
   readonly shelf: SessionShelf;
 }
 
 export function deriveShelf(
   session: SessionInfo,
-  chats: ChatDirectory,
-  unread: ReadonlySet<SessionId>,
+  chats: ChatMarks,
   hold: ShelfHold | undefined,
 ): SessionShelf {
-  if (session.archived) return "archived";
+  if (archived(session)) return "archived";
 
   if (hold?.sessionId === session.id && hold.shelf !== "archived") return hold.shelf;
 
-  if (session.pinned) return "inbox";
+  if (pinned(session)) return "inbox";
 
-  const status = deriveSessionStatus(session, chats, unread);
+  const status = deriveSessionStatus(session, chats);
 
   switch (status) {
     case "needs-attention":
@@ -98,22 +106,22 @@ export function deriveShelf(
 
 function compareCreated(left: SessionInfo, right: SessionInfo): number {
   return (
-    Number(right.pinned) - Number(left.pinned) ||
-    right.createdAt - left.createdAt ||
+    Number(pinned(right)) - Number(pinned(left)) ||
+    createdAt(right) - createdAt(left) ||
     left.id.localeCompare(right.id)
   );
 }
 
 function compareUpdated(left: SessionInfo, right: SessionInfo): number {
   return (
-    Number(right.pinned) - Number(left.pinned) ||
-    right.lastActivityAt - left.lastActivityAt ||
+    Number(pinned(right)) - Number(pinned(left)) ||
+    lastActivityAt(right) - lastActivityAt(left) ||
     left.id.localeCompare(right.id)
   );
 }
 
-function stageRank(session: SessionInfo, chats: ChatDirectory): number {
-  const mark = chatMark(session, chats);
+function stageRank(session: SessionInfo, chats: ChatMarks): number {
+  const mark = chats(session);
 
   switch (mark) {
     case "waiting":
@@ -135,7 +143,7 @@ function stageRank(session: SessionInfo, chats: ChatDirectory): number {
 
 function sessionOrder(
   sort: SessionSort,
-  chats: ChatDirectory = NO_CHATS,
+  chats: ChatMarks = NO_CHATS,
 ): (left: SessionInfo, right: SessionInfo) => number {
   switch (sort) {
     case "created":
@@ -144,7 +152,7 @@ function sessionOrder(
       return compareUpdated;
     case "status":
       return (left, right) =>
-        Number(right.pinned) - Number(left.pinned) ||
+        Number(pinned(right)) - Number(pinned(left)) ||
         stageRank(left, chats) - stageRank(right, chats) ||
         compareUpdated(left, right);
     default: {
@@ -160,8 +168,7 @@ function groupSessions(
   grouping: SessionGrouping,
   environment: SessionEnvironment,
   now: number,
-  chats: ChatDirectory,
-  unread: ReadonlySet<SessionId>,
+  chats: ChatMarks,
 ): readonly SessionViewGroup[] {
   switch (grouping) {
     case "inbox":
@@ -183,7 +190,7 @@ function groupSessions(
 
       return STATUSES.flatMap((status) => {
         const members = sessions.filter(
-          (session) => deriveSessionStatus(session, chats, unread) === status,
+          (session) => deriveSessionStatus(session, chats) === status,
         );
 
         return members.length === 0
@@ -196,7 +203,7 @@ function groupSessions(
       const today = startOfDay(now);
 
       const bucket = (session: SessionInfo) => {
-        const days = Math.round((today - startOfDay(session.lastActivityAt)) / DAY_MS);
+        const days = Math.round((today - startOfDay(lastActivityAt(session))) / DAY_MS);
 
         return UPDATED_BUCKETS.find(([, , through]) => days <= through)?.[0];
       };
@@ -221,7 +228,7 @@ function startOfDay(time: number): number {
 }
 
 export function sessionsForNavigation(sessions: readonly SessionInfo[]): readonly SessionInfo[] {
-  return sessions.filter((session) => session.parent === null && !session.archived);
+  return sessions.filter((session) => session.parent === undefined && !archived(session));
 }
 
 export function sessionsForView(
@@ -229,38 +236,35 @@ export function sessionsForView(
   settings: SessionViewSettings,
   environment: SessionEnvironment,
   now: number,
-  chats: ChatDirectory = NO_CHATS,
-  unread: ReadonlySet<SessionId> = NONE_UNREAD,
+  chats: ChatMarks = NO_CHATS,
 ): readonly SessionViewGroup[] {
   if (settings.environments.length > 0 && !settings.environments.includes(environment)) return [];
 
   const filtered = sessions.filter(
     (session) =>
-      session.parent === null &&
-      session.archived === settings.archived &&
+      session.parent === undefined &&
+      archived(session) === settings.archived &&
       (settings.statuses.length === 0 ||
-        settings.statuses.includes(deriveSessionStatus(session, chats, unread))),
+        settings.statuses.includes(deriveSessionStatus(session, chats))),
   );
 
   const ordered = filtered.toSorted(sessionOrder(settings.sort, chats));
 
-  return groupSessions(ordered, settings.grouping, environment, now, chats, unread);
+  return groupSessions(ordered, settings.grouping, environment, now, chats);
 }
 
 export function folderView(
   sessions: readonly SessionInfo[],
   settings: SessionViewSettings,
   now: number,
-  chats: ChatDirectory,
-  unread: ReadonlySet<SessionId>,
+  chats: ChatMarks,
 ): readonly SessionViewGroup[] {
   return sessionsForView(
-    sessions.filter((session) => !session.pinned),
+    sessions.filter((session) => !pinned(session)),
     settings,
     "local",
     now,
     chats,
-    unread,
   );
 }
 
@@ -314,7 +318,7 @@ export function toggleOption<T extends string>(
 }
 
 export interface SessionPlace {
-  readonly workspace: WorkspaceId | null;
+  readonly workspace: IdWorkspace | null;
   readonly path: string | null;
 }
 
@@ -323,21 +327,71 @@ export interface ListedChat {
   readonly session: SessionInfo;
 }
 
+export interface WorkspaceSessions {
+  readonly workspace: IdWorkspace | null;
+  readonly workspacePath: string | null;
+  readonly sessions: readonly SessionInfo[];
+}
+
+function within(folder: string, path: string): boolean {
+  const root = path.endsWith("/") ? path : `${path}/`;
+
+  return folder === path || folder.startsWith(root);
+}
+
+/** The workspace a chat in `folder` works in: the one whose path is the folder or the nearest folder above it, as the server counts them. */
+export function findWorkspace<W extends Pick<WorkspacesWorkspace, "id" | "path">>(
+  folder: string | undefined,
+  workspaces: readonly W[],
+): W | undefined {
+  let found: W | undefined;
+
+  for (const candidate of workspaces) {
+    if (folder === undefined || !within(folder, candidate.path)) continue;
+    if (found === undefined || candidate.path.length > found.path.length) found = candidate;
+  }
+
+  return found;
+}
+
+/** Groups chats by the workspace each works in; chats in none are Home's. */
+export function groupByWorkspace(
+  sessions: readonly SessionInfo[],
+  workspaces: readonly Pick<WorkspacesWorkspace, "id" | "path">[],
+): readonly WorkspaceSessions[] {
+  const groups = new Map<IdWorkspace | null, SessionInfo[]>();
+
+  for (const session of sessions) {
+    const workspace = findWorkspace(session.folder, workspaces)?.id ?? null;
+    const group = groups.get(workspace) ?? [];
+    group.push(session);
+    groups.set(workspace, group);
+  }
+
+  return [...groups].map(([workspace, rows]) => ({
+    workspace,
+    workspacePath: workspaces.find((candidate) => candidate.id === workspace)?.path ?? null,
+    sessions: rows,
+  }));
+}
+
+export function localSessions(
+  groups: readonly WorkspaceSessions[],
+  workspace: IdWorkspace | null,
+): readonly SessionInfo[] | undefined {
+  return workspace === null
+    ? groups.flatMap((group) => (group.workspacePath === null ? group.sessions : []))
+    : groups.find((group) => group.workspace === workspace)?.sessions;
+}
+
 export interface ChatListing {
   readonly groups: readonly WorkspaceSessions[];
   readonly view: SessionViewSettings;
   readonly now: number;
-  readonly chats: ChatDirectory;
-  readonly unread: ReadonlySet<SessionId>;
+  readonly chats: ChatMarks;
 }
 
-export function listChats({
-  groups,
-  view,
-  now,
-  chats,
-  unread,
-}: ChatListing): readonly ListedChat[] {
+export function listChats({ groups, view, now, chats }: ChatListing): readonly ListedChat[] {
   const order = sessionOrder(view.sort, chats);
 
   return groups
@@ -347,22 +401,9 @@ export function listChats({
         path: group.workspacePath,
       };
 
-      return sessionsForView(group.sessions, view, "local", now, chats, unread)
+      return sessionsForView(group.sessions, view, "local", now, chats)
         .flatMap((viewGroup) => viewGroup.sessions)
         .map((session) => ({ place, session }));
     })
     .toSorted((left, right) => order(left.session, right.session));
-}
-
-export function neighbourChats(
-  ordered: readonly SessionInfo[],
-  sessionId: SessionId,
-): readonly SessionId[] {
-  const index = ordered.findIndex((session) => session.id === sessionId);
-
-  if (index === -1) return [];
-
-  return [ordered[index - 1], ordered[index + 1]].flatMap((session) =>
-    session === undefined ? [] : [session.id],
-  );
 }

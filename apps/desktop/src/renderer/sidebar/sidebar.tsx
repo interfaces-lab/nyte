@@ -1,29 +1,15 @@
-import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog, createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
-import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
 import { Kbd } from "@nyte-ai/ui/kbd";
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@nyte-ai/ui/menu";
+import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
-import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import type { Restyle } from "@nyte-ai/ui/styles/contracts";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { Toggle } from "@nyte-ai/ui/toggle";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
 import {
   chatDisplayTitle,
@@ -34,9 +20,21 @@ import {
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import type { TaskState } from "../shared/task-mark.tsx";
+import { ChatsSection } from "./chats-section.tsx";
+import {
+  ChatListContext,
+  useDrafts,
+  useFlatList,
+  useFolderEntries,
+  useOpenWorkspaceId,
+  useShowDrafts,
+} from "./hooks.ts";
+import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import { backgroundAsk, backgroundByParent, rowMark } from "./row-mark.ts";
+import { preferences, useSetting } from "./sidebar-view.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
+import type { ChatPages } from "./use-chat-pages.ts";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 
@@ -61,18 +59,6 @@ export interface SidebarDraft {
   readonly updatedAt: number;
 }
 
-export interface SidebarFilterState {
-  readonly archived: boolean;
-  readonly unread: boolean;
-  readonly working: boolean;
-}
-
-const DEFAULT_FILTERS: SidebarFilterState = {
-  archived: false,
-  unread: false,
-  working: false,
-};
-
 export interface SidebarProps {
   readonly chats: readonly ChatsRow[];
   readonly drafts?: readonly SidebarDraft[];
@@ -83,6 +69,14 @@ export interface SidebarProps {
   /** Chats with a background job still running. */
   readonly jobChatIds?: ReadonlySet<IdChat>;
   readonly pinnedChatIds?: ReadonlySet<IdChat>;
+  /** The server has older chats than `chats`; `onLoadMore` asks for them. */
+  readonly more?: boolean;
+  readonly onLoadMore?: () => void;
+  /** The archived chats, read while the Archived filter is on. */
+  readonly archivedChats?: ChatPages;
+  readonly workspaces?: readonly WorkspacesWorkspace[];
+  /** The folder the window works in: the open chat's, or the new chat's. */
+  readonly openFolder?: string;
   readonly mac: boolean;
   readonly settingsOpen?: boolean;
   readonly customizeActive?: boolean;
@@ -91,6 +85,10 @@ export interface SidebarProps {
   readonly onOpenCustomize?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenFolder: () => void;
+  /** Starts a chat in a workspace's folder, or with null, in no folder. */
+  readonly onNewChatInFolder?: (folder: string | null) => void;
+  readonly onMarkRead?: (chatIds: readonly IdChat[]) => void;
+  readonly onRemoveWorkspace?: (workspace: IdWorkspace) => Promise<"ok" | "busy">;
   readonly onSelectChat: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onSelectDraft: (draftId: string) => void;
   readonly onDeleteDraft: (draftId: string) => void;
@@ -104,31 +102,6 @@ export interface SidebarProps {
 
 export function normalizeChatTitle(draft: string): string {
   return draft.replaceAll(/\s+/gu, " ").trim();
-}
-
-export function filterSidebarChats(
-  chats: readonly ChatsRow[],
-  filters: SidebarFilterState,
-  blockedChatIds?: ReadonlySet<IdChat>,
-  pinnedChatIds?: ReadonlySet<IdChat>,
-): readonly ChatsRow[] {
-  const statusFiltered = filters.unread || filters.working;
-  const visible = chats.filter((chat) => {
-    if (chat.parent !== undefined) return false;
-    if ((chat.archived === true) !== filters.archived) return false;
-    if (!statusFiltered) return true;
-
-    const mark = taskStateForChat(chat, blockedChatIds);
-    const matchesUnread = filters.unread && chat.unread === true;
-    const matchesWorking = filters.working && mark === "working";
-
-    return matchesUnread || matchesWorking;
-  });
-
-  return visible.toSorted(
-    (left, right) =>
-      Number(pinnedChatIds?.has(right.id) === true) - Number(pinnedChatIds?.has(left.id) === true),
-  );
 }
 
 function openIntentForClick(event: MouseEvent): OpenChatIntent {
@@ -210,105 +183,6 @@ function PrimaryActions({
           <Icon name="chevron-right" size="sm" />
         </Row.Primary>
       </Row>
-    </div>
-  );
-}
-
-function ChatsSectionHeader({
-  listId,
-  filters,
-  onFiltersChange,
-  onOpenFolder,
-}: {
-  readonly listId: string;
-  readonly filters: SidebarFilterState;
-  readonly onFiltersChange: (next: SidebarFilterState) => void;
-  readonly onOpenFolder: () => void;
-}): ReactElement {
-  const filterActive = filters.archived || filters.unread || filters.working;
-
-  return (
-    <div {...props(styles.sectionHeader)}>
-      <Collapsible.Trigger
-        data-list-header=""
-        aria-controls={listId}
-        xstyle={[styles.sectionToggle, focus.ringInset]}
-      >
-        <span {...props(truncate, styles.sectionLabel)}>Chats</span>
-        <Collapsible.Chevron xstyle={styles.sectionChevron} />
-      </Collapsible.Trigger>
-      <span {...props(styles.sectionControls)}>
-        <Menu>
-          <MenuTrigger
-            render={
-              <Toggle
-                size="sm"
-                iconOnly
-                aria-label="Filter chats"
-                pressed={filterActive}
-                onPressedChange={() => undefined}
-              >
-                <Icon name="filters" size="sm" />
-              </Toggle>
-            }
-          />
-          <MenuContent side="bottom" align="start" xstyle={styles.filterPopup}>
-            <MenuGroup>
-              <div {...props(styles.filterGroupHeading)}>
-                <MenuGroupLabel xstyle={styles.filterGroupLabel}>Filters</MenuGroupLabel>
-                {filterActive && (
-                  <MenuItem
-                    layout="action"
-                    closeOnClick={false}
-                    onClick={() => onFiltersChange(DEFAULT_FILTERS)}
-                  >
-                    Reset
-                  </MenuItem>
-                )}
-              </div>
-              <MenuCheckboxItem
-                checked={filters.unread}
-                icon="inbox-empty"
-                onCheckedChange={(unread) => onFiltersChange({ ...filters, unread })}
-              >
-                Unread
-              </MenuCheckboxItem>
-              <MenuCheckboxItem
-                checked={filters.working}
-                leading={<TaskMark state="working" />}
-                onCheckedChange={(working) => onFiltersChange({ ...filters, working })}
-              >
-                Working
-              </MenuCheckboxItem>
-              <MenuCheckboxItem
-                checked={filters.archived}
-                icon="archive"
-                onCheckedChange={(archived) => onFiltersChange({ ...filters, archived })}
-              >
-                Archived
-              </MenuCheckboxItem>
-            </MenuGroup>
-          </MenuContent>
-        </Menu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="sm"
-                iconOnly
-                aria-label="Open folder"
-                onClick={onOpenFolder}
-                title={undefined}
-              >
-                <Icon name="folder-add" size="sm" />
-              </Button>
-            }
-          />
-          <TooltipContent side="bottom" align="end">
-            Open Workspace
-          </TooltipContent>
-        </Tooltip>
-      </span>
     </div>
   );
 }
@@ -402,6 +276,7 @@ function ChatRow({
   mark,
   ask,
   now,
+  showUpdated = true,
   onSelect,
   onPin,
   onArchive,
@@ -414,6 +289,7 @@ function ChatRow({
   readonly mark: TaskState;
   readonly ask?: string;
   readonly now: number;
+  readonly showUpdated?: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
   readonly onArchive: (chatId: IdChat, archived: boolean) => void;
@@ -476,7 +352,7 @@ function ChatRow({
   const titleLine = (
     <>
       <Row.Label xstyle={styles.chatTitle}>{title}</Row.Label>
-      <RowAge at={updatedAt} now={now} />
+      {showUpdated && <RowAge at={updatedAt} now={now} />}
     </>
   );
 
@@ -590,6 +466,11 @@ export function Sidebar({
   askByChatId,
   jobChatIds,
   pinnedChatIds,
+  more = false,
+  onLoadMore,
+  archivedChats,
+  workspaces,
+  openFolder,
   mac,
   settingsOpen = false,
   customizeActive = false,
@@ -598,6 +479,9 @@ export function Sidebar({
   onOpenCustomize,
   onOpenSettings,
   onOpenFolder,
+  onNewChatInFolder,
+  onMarkRead,
+  onRemoveWorkspace,
   onSelectChat,
   onSelectDraft,
   onDeleteDraft,
@@ -608,107 +492,110 @@ export function Sidebar({
   onCheckForUpdates,
   onOpenExternal,
 }: SidebarProps): ReactElement {
-  const listId = useId();
-  const [chatsExpanded, setChatsExpanded] = useState(true);
-  const [filters, setFilters] = useState<SidebarFilterState>(DEFAULT_FILTERS);
   const now = useNowMinute();
-
-  const filterActive = filters.archived || filters.unread || filters.working;
-  const visibleDrafts = filterActive ? [] : drafts;
-  const visibleChats = filterSidebarChats(chats, filters, blockedChatIds, pinnedChatIds);
+  const archivedView = useSetting(preferences.sidebarView).archived;
   const background = backgroundByParent(chats, blockedChatIds);
-  const draftListed =
-    activeDraftId !== undefined && visibleDrafts.some((draft) => draft.id === activeDraftId);
-  const newChatActive = activeDraftId !== undefined && !draftListed;
+  const rowState = (chat: ChatsRow): TaskState =>
+    rowMark(taskStateForChat(chat, blockedChatIds, jobChatIds), background.get(chat.id));
+  const pages: ChatPages = archivedView
+    ? (archivedChats ?? { rows: undefined, more: false, loadMore: () => undefined })
+    : { rows: chats, more, loadMore: () => onLoadMore?.() };
+
+  const renderChat = (chat: ChatsRow, showUpdated: boolean): ReactElement => {
+    const mark = rowState(chat);
+    return (
+      <ChatRow
+        key={chat.id}
+        chat={chat}
+        selected={chat.id === selectedChatId && activeDraftId === undefined}
+        pinned={pinnedChatIds?.has(chat.id) ?? chat.pinned === true}
+        mark={mark}
+        ask={askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id))}
+        now={now}
+        showUpdated={showUpdated}
+        onSelect={onSelectChat}
+        onPin={onPinChat}
+        onArchive={onArchiveChat}
+        onDelete={onDeleteChat}
+        onRename={onRenameChat}
+      />
+    );
+  };
 
   return (
-    <div {...props(styles.column)}>
-      <PrimaryActions
-        mac={mac}
-        newChatActive={newChatActive}
-        customizeActive={customizeActive}
-        onNewChat={onNewChat}
-        onOpenSearch={onOpenSearch}
-        onOpenCustomize={onOpenCustomize}
-        onOpenSettings={onOpenSettings}
-      />
+    <ChatListContext
+      value={{
+        roots: (pages.rows ?? []).filter((chat) => chat.parent === undefined),
+        workspaces,
+        marks: rowState,
+        selectedChatId: activeDraftId === undefined ? selectedChatId : undefined,
+        drafts,
+        activeDraftId,
+        openFolder,
+        more: pages.more,
+        loadMore: pages.loadMore,
+        renderChat,
+        renderDraft: (draft, selected) => (
+          <DraftRow
+            key={draft.id}
+            draft={draft}
+            selected={selected}
+            now={now}
+            onSelect={onSelectDraft}
+            onDelete={onDeleteDraft}
+          />
+        ),
+        onNewChat: (folder) =>
+          onNewChatInFolder === undefined ? onNewChat() : onNewChatInFolder(folder),
+        onMarkRead: (chatIds) => onMarkRead?.(chatIds),
+        onArchiveAll: (chatIds) => {
+          for (const chatId of chatIds) onArchiveChat(chatId, true);
+        },
+        onRemoveWorkspace: async (workspace) =>
+          onRemoveWorkspace === undefined ? "ok" : onRemoveWorkspace(workspace),
+      }}
+    >
+      <div {...props(styles.column)}>
+        <SidebarActions
+          mac={mac}
+          customizeActive={customizeActive}
+          onNewChat={onNewChat}
+          onOpenSearch={onOpenSearch}
+          onOpenCustomize={onOpenCustomize}
+          onOpenSettings={onOpenSettings}
+        />
 
-      <div data-nyte-scrollport {...props(styles.scroll)}>
-        <section aria-label="Chats" {...props(styles.section)}>
-          <Collapsible.Root
-            open={chatsExpanded}
-            onOpenChange={setChatsExpanded}
-            data-list-group=""
-            {...props(styles.section)}
-          >
-            <ChatsSectionHeader
-              listId={listId}
-              filters={filters}
-              onFiltersChange={setFilters}
-              onOpenFolder={onOpenFolder}
-            />
+        <div data-nyte-scrollport {...props(styles.scroll)}>
+          <PinnedSection />
+          <ChatsSection onOpenFolder={onOpenFolder} />
+        </div>
 
-            <Collapsible.Panel id={listId} {...props(styles.chatList)}>
-              {visibleDrafts.map((draft) => (
-                <DraftRow
-                  key={draft.id}
-                  draft={draft}
-                  selected={draft.id === activeDraftId}
-                  now={now}
-                  onSelect={onSelectDraft}
-                  onDelete={onDeleteDraft}
-                />
-              ))}
-
-              {visibleChats.map((chat) => {
-                const mark = rowMark(
-                  taskStateForChat(chat, blockedChatIds, jobChatIds),
-                  background.get(chat.id),
-                );
-                return (
-                  <ChatRow
-                    key={chat.id}
-                    chat={chat}
-                    selected={chat.id === selectedChatId && activeDraftId === undefined}
-                    pinned={pinnedChatIds?.has(chat.id) === true}
-                    mark={mark}
-                    ask={askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id))}
-                    now={now}
-                    onSelect={onSelectChat}
-                    onPin={onPinChat}
-                    onArchive={onArchiveChat}
-                    onDelete={onDeleteChat}
-                    onRename={onRenameChat}
-                  />
-                );
-              })}
-
-              {visibleDrafts.length === 0 && visibleChats.length === 0 && (
-                <>
-                  <div role="status" {...props(text.base, styles.quiet)}>
-                    {filterActive ? "No chats match these filters" : "No chats yet"}
-                  </div>
-                  {filterActive && (
-                    <Row interactive xstyle={styles.clearFilters}>
-                      <Row.Primary onClick={() => setFilters(DEFAULT_FILTERS)}>
-                        <Row.Label>Clear Filters</Row.Label>
-                      </Row.Primary>
-                    </Row>
-                  )}
-                </>
-              )}
-            </Collapsible.Panel>
-          </Collapsible.Root>
-        </section>
+        <ProfileFooter
+          mac={mac}
+          settingsOpen={settingsOpen}
+          onOpenSettings={onOpenSettings}
+          onCheckForUpdates={onCheckForUpdates}
+          onOpenExternal={onOpenExternal}
+        />
       </div>
-
-      <ProfileFooter
-        mac={mac}
-        settingsOpen={settingsOpen}
-        onOpenSettings={onOpenSettings}
-        onCheckForUpdates={onCheckForUpdates}
-        onOpenExternal={onOpenExternal}
-      />
-    </div>
+    </ChatListContext>
   );
+}
+
+function SidebarActions(
+  input: Omit<Parameters<typeof PrimaryActions>[0], "newChatActive">,
+): ReactElement {
+  const { drafts, activeDraftId } = useDrafts();
+  const showDrafts = useShowDrafts();
+  const flat = useFlatList();
+  const entries = useFolderEntries();
+  const openWorkspace = useOpenWorkspaceId();
+
+  const listsDrafts =
+    showDrafts &&
+    (flat || entries.some((entry) => (entry.kind === "home" ? null : entry.id) === openWorkspace));
+
+  const listed = listsDrafts && drafts.some((draft) => draft.id === activeDraftId);
+
+  return <PrimaryActions {...input} newChatActive={activeDraftId !== undefined && !listed} />;
 }

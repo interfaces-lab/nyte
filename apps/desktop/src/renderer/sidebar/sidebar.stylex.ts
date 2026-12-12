@@ -1,4 +1,4 @@
-import { media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
@@ -218,6 +218,109 @@ export const sidebarStyles = create({
     borderRadius: radius.control,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
+  },
+  showMore: {
+    "--_row-padding-inline": `calc(${sidebar.rowPaddingInline} + ${sidebar.iconSlot} + ${sidebar.rowGap})`,
+    borderRadius: radius.control,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
+  },
+  sectionTitle: { paddingInlineStart: sidebar.headerInset },
+  workspaceCollection: {
+    display: { default: "flex", "[hidden]": "none" },
+    flexDirection: "column",
+    gap: sidebar.listGap,
+    minWidth: 0,
+  },
+  workspaceRow: {
+    "--_workspace-folder-display": {
+      default: "inline-flex",
+      ":hover": { [media.hover]: "none" },
+      ":focus-within": "none",
+    },
+    "--_workspace-chevron-display": {
+      default: "none",
+      ":hover": { [media.hover]: "inline-flex" },
+      ":focus-within": "inline-flex",
+    },
+    cursor: appearance.cursorInteractive,
+    flexShrink: 0,
+  },
+  workspacePrimary: {
+    paddingInlineEnd: `calc(${control.heightSm} + ${space.s1})`,
+  },
+  workspaceGlyph: {
+    position: "relative",
+    display: "grid",
+    placeItems: "center",
+    width: "100%",
+    height: "100%",
+  },
+  workspaceFolder: {
+    position: "absolute",
+    display: "var(--_workspace-folder-display)",
+  },
+  workspaceChevron: {
+    position: "absolute",
+    display: "var(--_workspace-chevron-display)",
+    transform: "rotate(-90deg)",
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: motion.durationSlow,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  workspaceChevronOpen: { transform: "rotate(0deg)" },
+  workspaceUnavailable: { color: role.contentSecondary },
+  sessionList: {
+    display: { default: "flex", "[hidden]": "none" },
+    flexDirection: "column",
+    gap: sidebar.listGap,
+    flexShrink: 0,
+  },
+  sessionGroupLabel: {
+    minHeight: sidebar.rowHeight,
+    paddingInlineStart: `calc(${sidebar.rowPaddingInline} + ${sidebar.iconSlot} + ${sidebar.rowGap})`,
+    paddingInlineEnd: sidebar.rowPaddingInline,
+    paddingBlock: space.s1,
+    color: role.contentSecondary,
+    userSelect: "none",
+  },
+  shelf: {
+    display: "flex",
+    alignItems: "center",
+    gap: sidebar.rowGap,
+    width: "100%",
+    minHeight: sidebar.rowHeight,
+    paddingInline: sidebar.rowPaddingInline,
+    borderRadius: radius.control,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { [media.hover]: role.fillTertiary },
+    },
+    color: role.contentSecondary,
+    "--_shelf-chevron-opacity": {
+      default: "0",
+      ":hover": { [media.hover]: "1" },
+      ":focus-visible": "1",
+    },
+  },
+  shelfLeading: { display: "grid", placeItems: "center" },
+  shelfLabel: { minWidth: 0 },
+  shelfCount: {
+    color: role.contentTertiary,
+    fontVariantNumeric: "tabular-nums",
+  },
+  shelfChevron: {
+    marginInlineStart: "auto",
+    opacity: "var(--_shelf-chevron-opacity)",
+    transitionProperty: "transform, opacity",
+  },
+  shelfPanel: {
+    display: { default: "flex", "[hidden]": "none" },
+    flexDirection: "column",
+    gap: sidebar.listGap,
   },
   footer: {
     display: "flex",
