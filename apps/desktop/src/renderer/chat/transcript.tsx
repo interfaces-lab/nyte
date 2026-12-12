@@ -5,6 +5,7 @@ import type {
   ChatsWorkChange,
   IdEntry,
   StoreItem,
+  StoreSequence,
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
@@ -15,11 +16,12 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
-import { useImperativeHandle } from "react";
+import { Fragment, useImperativeHandle, useState } from "react";
 import type { ReactElement, Ref } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "../feeds/use-feed.ts";
 import { parseTimestampMs } from "../lib/format.ts";
+import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { Prose } from "../shared/prose.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
@@ -45,6 +47,10 @@ import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
+import { RecoveryAction } from "./turn-recovery.tsx";
+import { firstUnread, observeVisit } from "./transcript-unread.ts";
+import type { Reply } from "./transcript-unread.ts";
+import { UnreadDivider } from "./transcript-unread-view.tsx";
 
 export interface TranscriptHandle {
   /** Rule 2: sending follows the end. */
@@ -56,6 +62,8 @@ export interface ChatTranscriptProps {
   readonly runs: readonly ChatsRunView[];
   readonly work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>;
   readonly live?: ChatsLive;
+  /** The chat's read mark from `turns.watch`: replies past it when the chat opens are new. */
+  readonly readThrough?: StoreSequence;
   readonly steered?: readonly StoreItem[];
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
@@ -153,6 +161,7 @@ export function ChatTranscript({
   runs,
   work,
   live,
+  readThrough,
   steered = [],
   cwd,
   files,
@@ -187,6 +196,67 @@ export function ChatTranscript({
       <UserMessageView content={{ text: item.text, files: item.files ?? [] }} pending />
     </div>
   ));
+
+  const shownTurns = turns.map((turn, index) => {
+    const latest = index === turns.length - 1;
+    const run = runsById.get(turn.run);
+    const state = runState(run);
+    const working = latest && state === "running";
+    const feed = work.get(turn.id);
+    const steps = feed?.status === "ready" ? feed.data.steps : [];
+    const messages =
+      feed?.status === "ready"
+        ? stepMessages({
+            steps,
+            live: working ? liveItems : [],
+            answer: turn.answer?.id,
+            run: state,
+            canvases: canvases?.byCall,
+          })
+        : [];
+    const parts = displayTranscriptParts(messages);
+    const written = new Map(steps.map((step) => [step.key, Number(step.sequence)]));
+    const replies: Reply[] = parts.flatMap((part) =>
+      part.kind === "response"
+        ? part.messages.map((message) => ({
+            id: message.id,
+            at: written.get(message.id) ?? Number.NaN,
+            row: partKey(part),
+          }))
+        : [],
+    );
+    if (turn.answer !== undefined) {
+      replies.push({
+        id: turn.answer.id,
+        at: Number(turn.answer.sequence),
+        row: `answer:${turn.answer.id}`,
+      });
+    }
+    return { turn, latest, run, working, parts, replies };
+  });
+
+  const [visit, setVisit] = useState<number | null>();
+  const looking = useWindowFocused();
+  const replies = shownTurns
+    .flatMap((shown) => shown.replies)
+    .filter((reply) => Number.isFinite(reply.at));
+  const settled =
+    !loading &&
+    readThrough !== undefined &&
+    turns.every((turn) => {
+      const status = work.get(turn.id)?.status;
+      return status === "ready" || status === "error";
+    });
+  const opened = !settled
+    ? undefined
+    : visit === undefined
+      ? readThrough === "0"
+        ? null
+        : Number(readThrough)
+      : visit;
+  const observed = opened === undefined ? visit : observeVisit(opened, looking, replies);
+  if (observed !== visit) setVisit(observed);
+  const unread = firstUnread(observed, replies)?.row;
 
   return (
     <TranscriptScopeContext value={transcriptScope}>
@@ -234,24 +304,8 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {turns.map((turn, index) => {
-                  const latest = index === turns.length - 1;
+                {shownTurns.map(({ turn, latest, run, working, parts }, index) => {
                   const lastOfRun = turns[index + 1]?.run !== turn.run;
-                  const run = runsById.get(turn.run);
-                  const state = runState(run);
-                  const working = latest && state === "running";
-                  const feed = work.get(turn.id);
-                  const messages =
-                    feed?.status === "ready"
-                      ? stepMessages({
-                          steps: feed.data.steps,
-                          live: working ? liveItems : [],
-                          answer: turn.answer?.id,
-                          run: state,
-                          canvases: canvases?.byCall,
-                        })
-                      : [];
-                  const parts = displayTranscriptParts(messages);
                   const durationMs =
                     run?.ended_at !== undefined
                       ? Math.max(
@@ -289,20 +343,23 @@ export function ChatTranscript({
                       )}
 
                       {parts.map((part, partIndex) => (
-                        <div
-                          key={partKey(part)}
-                          data-row-key={partKey(part)}
-                          {...props(transcriptStyles.row)}
-                        >
-                          <TurnPart
-                            part={part}
-                            running={working && partIndex === parts.length - 1}
-                            cwd={cwd}
-                            files={files}
-                            onOpenUrl={onOpenUrl}
-                          />
-                        </div>
+                        <Fragment key={partKey(part)}>
+                          {unread === partKey(part) && <UnreadDivider />}
+                          <div data-row-key={partKey(part)} {...props(transcriptStyles.row)}>
+                            <TurnPart
+                              part={part}
+                              running={working && partIndex === parts.length - 1}
+                              cwd={cwd}
+                              files={files}
+                              onOpenUrl={onOpenUrl}
+                            />
+                          </div>
+                        </Fragment>
                       ))}
+
+                      {answer !== undefined && unread === `answer:${answer.id}` && (
+                        <UnreadDivider />
+                      )}
 
                       {answer !== undefined && (
                         <div data-row-key={`answer:${answer.id}`} {...props(transcriptStyles.row)}>
@@ -335,6 +392,12 @@ export function ChatTranscript({
                             )}
                           >
                             {notice.text}
+                            {notice.recovery !== undefined && (
+                              <>
+                                {" "}
+                                <RecoveryAction recovery={notice.recovery} />
+                              </>
+                            )}
                           </Marker>
                         </div>
                       )}

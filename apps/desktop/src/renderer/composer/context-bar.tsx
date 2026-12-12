@@ -23,6 +23,8 @@ import type { ReactElement } from "react";
 import { folderBasename } from "../lib/format.ts";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { contextBarStyles } from "./context-bar.stylex.ts";
+import { ContextMeter } from "./context-meter.tsx";
+import type { ChatContext } from "./context-meter.tsx";
 
 const INLINE_WORKSPACES = 5;
 
@@ -218,13 +220,16 @@ export function WorkspaceContextBar({
 
 export function ComposerFooterBar({
   repository,
+  context,
 }: {
   readonly repository: WorkspaceRepository | undefined;
+  readonly context?: ChatContext;
 }): ReactElement {
   return (
     <div data-composer-footer="" {...props(contextBarStyles.footer)}>
       <BranchChip repository={repository} size="xs" />
       <MachineMenu size="xs" />
+      {context !== undefined && <ContextMeter context={context} />}
     </div>
   );
 }

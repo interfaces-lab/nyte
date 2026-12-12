@@ -4,8 +4,8 @@ import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
-import { useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { attachActiveWorkbenchWidth } from "../workbench/width.ts";
 import { TabStrip } from "./tab-strip.tsx";
 import type { TabStripProps } from "./tab-strip.tsx";
@@ -45,19 +45,6 @@ function ParentLink({
   );
 }
 
-function readWindowFocused(): boolean {
-  return document.hasFocus();
-}
-
-function watchWindowFocus(listener: () => void): () => void {
-  window.addEventListener("focus", listener);
-  window.addEventListener("blur", listener);
-  return () => {
-    window.removeEventListener("focus", listener);
-    window.removeEventListener("blur", listener);
-  };
-}
-
 export function Titlebar({
   sidebarOpen,
   sidebarWidth,
@@ -70,7 +57,7 @@ export function Titlebar({
   parentChatId,
   onOpenParent,
 }: TitlebarProps): ReactElement {
-  const focused = useSyncExternalStore(watchWindowFocus, readWindowFocused, () => true);
+  const focused = useWindowFocused();
   const toggleLabel = `${sidebarOpen ? "Hide" : "Show"} sidebar`;
 
   return (

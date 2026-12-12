@@ -18,6 +18,7 @@ import { QuestionCard } from "./question-card.tsx";
 import { useQuestionDock } from "./questions-state.ts";
 import { SecretCard } from "./secret-card.tsx";
 import type { FeedState } from "../feeds/use-feed.ts";
+import { ManageProviders } from "../models/picker.tsx";
 
 const noopAct = (): Promise<void> => Promise.resolve();
 
@@ -351,6 +352,104 @@ describe("ChatTranscript", () => {
     );
 
     expect(html).toContain("The model is temporarily unavailable. Try again shortly.");
+  });
+
+  it("offers the recovery a failed run's class names", () => {
+    const turn: ChatsTurn = {
+      id: "turn_fail",
+      run: "run_fail",
+      created_at: "2026-12-11T16:58:00.000Z",
+      sequence: "5",
+      text: "Go on",
+      work: {},
+    };
+    const failed = (failure: ChatsRunView["failure"], error: string): string =>
+      renderToStaticMarkup(
+        <ManageProviders value={() => undefined}>
+          <ChatTranscript
+            turns={[turn]}
+            runs={[
+              {
+                id: "run_fail",
+                status: "failed",
+                error,
+                ...(failure === undefined ? {} : { failure }),
+                created_at: "2026-12-11T16:58:00.000Z",
+                ended_at: "2026-12-11T16:58:01.000Z",
+              },
+            ]}
+            work={readyWork("turn_fail", [])}
+            scope={{
+              chatId: "chat_1",
+              readEntry: () => Promise.reject(new Error("unread")),
+              recovery: {
+                compact: () => Promise.resolve(),
+                model: {
+                  modelsView: undefined,
+                  model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+                  thinking: undefined,
+                },
+              },
+            }}
+          />
+        </ManageProviders>,
+      );
+
+    const compact = failed("context_window", "The chat doesn't fit.");
+    expect(compact).toContain("This chat no longer fits the model&#x27;s context window.");
+    expect(compact).toContain("Compact Chat");
+
+    expect(failed("auth", "401 invalid x-api-key")).toContain("Sign In Again");
+    expect(failed("quota", "Your credit balance is too low")).toContain('aria-description="Model:');
+
+    const unclassed = failed(undefined, "Request failed: 401 unauthorized");
+    expect(unclassed).toContain("The provider rejected the sign-in.");
+    expect(unclassed).toContain("Sign In Again");
+
+    const provider = failed("provider", "This request was blocked.");
+    expect(provider).toContain("This request was blocked.");
+    expect(provider).toContain('role="alert">This request was blocked.</div>');
+  });
+
+  it("puts one New divider before the first reply past the read mark", () => {
+    const turns: readonly ChatsTurn[] = [1, 2, 3].map((index) => ({
+      id: `turn_${String(index)}`,
+      run: `run_${String(index)}`,
+      created_at: "2026-12-11T16:58:00.000Z",
+      sequence: String(index * 10),
+      text: `Question ${String(index)}`,
+      work: { steps: 1 },
+      answer: {
+        id: `answer_${String(index)}`,
+        created_at: "2026-12-11T16:58:01.000Z",
+        sequence: String(index * 10 + 5),
+        text: `Answer ${String(index)}`,
+      },
+    }));
+    const runs: readonly ChatsRunView[] = [1, 2, 3].map((index) => ({
+      id: `run_${String(index)}`,
+      status: "completed",
+      created_at: "2026-12-11T16:58:00.000Z",
+      ended_at: "2026-12-11T16:58:01.000Z",
+    }));
+    const shown = (readThrough: string): string =>
+      renderToStaticMarkup(
+        <ChatTranscript
+          turns={turns}
+          runs={runs}
+          work={new Map(turns.map((turn) => [turn.id, { status: "ready", data: { steps: [] } }]))}
+          readThrough={readThrough}
+        />,
+      );
+
+    const opened = shown("20");
+    expect(opened.match(/data-unread-divider/gu)).toHaveLength(1);
+    expect(opened).toContain("messages below");
+    expect(opened.indexOf("data-unread-divider")).toBeGreaterThan(opened.indexOf("Answer 1"));
+    expect(opened.indexOf("data-unread-divider")).toBeLessThan(opened.indexOf("Answer 2"));
+
+    expect(shown("35")).not.toContain("data-unread-divider");
+    expect(shown("0")).not.toContain("data-unread-divider");
   });
 });
 

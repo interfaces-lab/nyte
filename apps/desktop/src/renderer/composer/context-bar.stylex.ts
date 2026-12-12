@@ -64,4 +64,21 @@ export const contextBarStyles = create({
   hintValue: {
     color: role.contentSecondary,
   },
+  meter: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s1,
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    paddingInline: space.s1,
+    color: role.contentSecondary,
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+  },
+  meterValue: {
+    color: role.contentSecondary,
+  },
+  meterDetail: {
+    color: role.contentTertiary,
+  },
 });

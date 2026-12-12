@@ -1,5 +1,5 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion, role } from "@nyte-ai/ui/styles/vars.stylex";
+import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, keyframes } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 
@@ -110,4 +110,20 @@ export const transcriptStyles = create({
     paddingBlock: space.s4,
     color: role.contentTertiary,
   },
+});
+
+export const dividerStyles = create({
+  root: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s2,
+    paddingBlock: space.s1,
+    color: role.contentPrimary,
+  },
+  rule: {
+    flex: 1,
+    height: space.px,
+    backgroundColor: role.strokeQuaternary,
+  },
+  label: { fontWeight: type.weightMedium },
 });

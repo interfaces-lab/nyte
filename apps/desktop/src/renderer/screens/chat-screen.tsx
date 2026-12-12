@@ -47,6 +47,7 @@ import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
 import type { ComposerDocumentState } from "../composer/draft-document.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
+import { chatContext } from "../composer/context-meter.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
@@ -408,6 +409,7 @@ export function ChatScreen({
           runs={shown.runs}
           work={work}
           live={live}
+          readThrough={snapshot?.read_through}
           steered={steeredItems}
           cwd={folder}
           files={mentions.data}
@@ -431,6 +433,22 @@ export function ChatScreen({
                 canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : [],
               ),
               read: (canvas) => connection.call("canvas.read", { chat: chatId, canvas }),
+            },
+            recovery: {
+              compact: async () => {
+                await connection.call("chats.compact", {
+                  chat: chatId,
+                  id: `entry_${crypto.randomUUID()}`,
+                });
+              },
+              model: {
+                modelsView,
+                model: chatModel,
+                thinking: snapshot?.chat.thinking,
+                disabled,
+                onSelect: handleSelectModel,
+                onStar: handleStarModel,
+              },
             },
           }}
           onOpenFile={
@@ -503,6 +521,7 @@ export function ChatScreen({
             <BackgroundWork
               connection={connection}
               chatId={chatId}
+              folder={folder}
               terminals={terminals}
               view={trayView}
               onViewChange={(view) => chatTrays.act({ kind: "tray", parent: chatId, view })}
@@ -565,7 +584,10 @@ export function ChatScreen({
                   tray: { open: true, close: () => void answering.dismiss() },
                 })}
           />
-          <ComposerFooterBar repository={repository} />
+          <ComposerFooterBar
+            repository={repository}
+            context={chatContext(snapshot?.chat.context, chatModel, modelsView)}
+          />
         </div>
       </div>
       {folder !== undefined &&

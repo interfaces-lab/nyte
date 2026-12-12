@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
+import { ContextMeter, chatContext } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 
@@ -328,5 +329,38 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
     expect(html).toContain('data-composer-footer=""');
     expect(html).toContain("big-refactor-2");
     expect(html).toContain("This Mac");
+    expect(html).not.toContain("data-context-meter");
+  });
+
+  it("shows how full the chat's model context is, against its own model or the default", () => {
+    const own = chatContext(
+      150_000,
+      { provider: "anthropic", id: "claude-haiku-4-5" },
+      SAMPLE_MODELS_VIEW,
+    );
+    const html = renderToStaticMarkup(<ComposerFooterBar repository={undefined} context={own} />);
+
+    expect(own).toEqual({ tokens: 150_000, window: 200_000 });
+    expect(html).toContain("75% used");
+    expect(html).toContain("150K / 200K");
+    expect(chatContext(170_000, undefined, SAMPLE_MODELS_VIEW)).toEqual({
+      tokens: 170_000,
+      window: 200_000,
+    });
+    expect(chatContext(undefined, undefined, SAMPLE_MODELS_VIEW)).toBeUndefined();
+    expect(chatContext(10, { provider: "gone", id: "x" }, SAMPLE_MODELS_VIEW)).toBeUndefined();
+  });
+
+  it("warns once the context is 80% full", () => {
+    const calm = renderToStaticMarkup(
+      <ContextMeter context={{ tokens: 158_000, window: 200_000 }} />,
+    );
+    const full = renderToStaticMarkup(
+      <ContextMeter context={{ tokens: 160_000, window: 200_000 }} />,
+    );
+
+    expect(calm).toContain("79% used");
+    expect(full).toContain("80% used");
+    expect(full.match(/class="[^"]*"/u)?.[0]).not.toBe(calm.match(/class="[^"]*"/u)?.[0]);
   });
 });

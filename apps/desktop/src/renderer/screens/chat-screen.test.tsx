@@ -14,6 +14,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ChatScreen } from "./chat-screen.tsx";
+import { resetTerminalStore } from "../terminal/terminal-store.ts";
+import { workbench } from "../workbench/store.ts";
 import type { ChatScreenProps } from "./chat-screen.tsx";
 
 declare global {
@@ -444,14 +446,15 @@ async function press(button: HTMLButtonElement): Promise<void> {
   await settle();
 }
 
-test("a background job shows as a Terminals pill; its tray stops it with activity.act and shows its output", async () => {
+test("a background job shows as a Terminals pill; its tray stops it with activity.act and opens its terminal in the workbench", async () => {
   const fake = fakeConnection({
     snapshot: snapshot(),
     streams: {
       "terminals.watch": { cursor: "1", terminals: [jobTerminal] },
-      "terminals.attach": { offset: 30, epoch: 1, data: "\u001B[32mready\u001B[0m on :3000\r\n" },
     },
+    answer: (method) => (method === "terminals.connect" ? new Error("offline") : undefined),
   });
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
   const host = await render(fake, {
     activityRecords: [
       {
@@ -477,8 +480,16 @@ test("a background job shows as a Terminals pill; its tray stops it with activit
   });
 
   await press(buttonNamed(host, "Open pnpm dev"));
-  expect(host.querySelector('[aria-label="Output"]')?.textContent).toBe("ready on :3000\n");
-  expect(buttonNamed(host, "Back to terminals")).toBeDefined();
+  const view = workbench.getView(FOLDER);
+  expect(view.tabs.find((tab) => tab.id === view.active)).toMatchObject({
+    kind: "terminal",
+    terminal: JOB,
+    owner: "job",
+  });
+  expect(view.expanded).toBe(true);
+  expect(host.querySelector('section[aria-label="Terminal"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Output"]')).toBeNull();
+  act(() => resetTerminalStore());
 });
 
 test("a finished job is listed until it is cleared, and a stopped one reads as stopped", async () => {

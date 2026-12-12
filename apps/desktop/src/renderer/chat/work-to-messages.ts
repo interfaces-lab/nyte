@@ -239,12 +239,13 @@ export function runState(run: ChatsRunView | undefined): RunState {
 }
 
 /**
- * A run's failure, classed from its error text: the server sends only the text, so the class the
- * old host recorded is guessed from its words.
+ * A run's failure, with the class its engine gave it. A run that ended without one, as runs did
+ * before engines sent it, is classed from the words of its error.
  */
 export function runFailure(run: ChatsRunView | undefined): Failure | undefined {
   if (run?.status !== "failed") return undefined;
   const message = run.error ?? "";
+  if (run.failure !== undefined) return { class: run.failure, message };
   const lower = message.toLowerCase();
   const has = (...words: readonly string[]): boolean => words.some((word) => lower.includes(word));
 
