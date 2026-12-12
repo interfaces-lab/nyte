@@ -1,42 +1,29 @@
 import { useSyncExternalStore } from "react";
 import type {
   BrowserDesignPick,
-  BrowserDownload,
+  BrowserEvent,
   BrowserKey,
   BrowserSurfaceState,
-  HostEvent,
-} from "../contract/bridge.ts";
+} from "../../shared/browser-contract.ts";
 import { openUrl } from "../workbench/commands.ts";
 import { browserSurface } from "../workbench/model.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
-import { workbenchViewKey } from "../workbench/paths.ts";
 import { workbench } from "../workbench/store.ts";
 import type { WorkbenchStore } from "../workbench/store.ts";
 
 interface BrowserSurfaceView {
   readonly state: BrowserSurfaceState | undefined;
-  readonly downloads: readonly BrowserDownload[];
-  readonly finding: boolean;
-  readonly login: { readonly host: string; readonly realm: string } | undefined;
 }
 
-const EMPTY: BrowserSurfaceView = Object.freeze({
-  state: undefined,
-  downloads: [],
-  finding: false,
-  login: undefined,
-});
-
-const DOWNLOADS_SHOWN = 5;
+const EMPTY: BrowserSurfaceView = Object.freeze({ state: undefined });
 
 let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
 
 const listeners = new Set<() => void>();
 
-export type BrowserBoardEvent = Extract<
-  HostEvent,
-  { kind: "browser_board_leave" | "browser_board_wheel" }
->;
+export function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
 
 function surfaceListeners<T>() {
   const bySurface = new Map<string, (value: T) => void>();
@@ -56,8 +43,6 @@ function surfaceListeners<T>() {
 const keyListeners = surfaceListeners<BrowserKey>();
 
 const pickListeners = surfaceListeners<BrowserDesignPick>();
-
-const boardListeners = surfaceListeners<BrowserBoardEvent>();
 
 function publish(next: ReadonlyMap<string, BrowserSurfaceView>): void {
   views = next;
@@ -84,12 +69,7 @@ function browserTab(
 }
 
 export function applyBrowserEvent(
-  event: Extract<
-    HostEvent,
-    {
-      kind: "browser_changed" | "browser_download" | "browser_open_tab" | "browser_login_requested";
-    }
-  >,
+  event: Extract<BrowserEvent, { kind: "browser_changed" | "browser_open_tab" }>,
 ): void {
   const current = views.get(event.surface);
   const tab = browserTab(event.surface);
@@ -102,26 +82,10 @@ export function applyBrowserEvent(
 
   const held = current ?? EMPTY;
   const owned = current !== undefined || tab !== undefined;
-
-  if (event.kind === "browser_login_requested") {
-    if (owned) set(event.surface, { ...held, login: { host: event.host, realm: event.realm } });
-
-    return;
-  }
-
-  if (event.kind === "browser_download") {
-    if (!owned) return;
-    const rest = held.downloads.filter((download) => download.id !== event.download.id);
-    set(event.surface, { ...held, downloads: [event.download, ...rest].slice(0, DOWNLOADS_SHOWN) });
-
-    return;
-  }
-
   const state = event.state;
 
   if (!owned && state.agentHolders === 0) return;
-  const login = state.loading ? undefined : held.login;
-  set(event.surface, { ...held, state, login });
+  set(event.surface, { ...held, state });
 
   if (tab !== undefined && state.url !== "") {
     workbench.dispatch(tab.view, {
@@ -132,76 +96,37 @@ export function applyBrowserEvent(
   }
 }
 
-export function dismissDownload(surface: string, id: string): void {
-  const current = views.get(surface);
-
-  if (current === undefined) return;
-  set(surface, { ...current, downloads: current.downloads.filter((item) => item.id !== id) });
-}
-
-export function dismissLogin(surface: string): void {
-  const current = views.get(surface);
-
-  if (current?.login !== undefined) set(surface, { ...current, login: undefined });
-}
-
-export function setBrowserFinding(surface: string, finding: boolean): void {
-  const current = views.get(surface) ?? EMPTY;
-
-  if (current.finding !== finding) set(surface, { ...current, finding });
-}
-
 export const onBrowserKey = keyListeners.on;
 
-export function applyBrowserKey(event: Extract<HostEvent, { kind: "browser_key" }>): void {
+export function applyBrowserKey(event: Extract<BrowserEvent, { kind: "browser_key" }>): void {
   keyListeners.emit(event.surface, event.key);
 }
 
 export const onBrowserPick = pickListeners.on;
 
-export function applyBrowserPick(event: Extract<HostEvent, { kind: "browser_design_pick" }>): void {
+export function applyBrowserPick(
+  event: Extract<BrowserEvent, { kind: "browser_design_pick" }>,
+): void {
   pickListeners.emit(event.surface, event.pick);
-}
-
-/** Hears the Esc and zoom gestures a page entered on the Design board hands back. */
-export const onBrowserBoard = boardListeners.on;
-
-export function applyBrowserBoard(event: BrowserBoardEvent): void {
-  boardListeners.emit(event.surface, event);
-}
-
-/** Calls the listener with a claimed surface's state each time main publishes a new one. */
-export function watchBrowserSurface(
-  surface: string,
-  listener: (state: BrowserSurfaceState) => void,
-): () => void {
-  let last = views.get(surface)?.state;
-
-  const check = (): void => {
-    const state = views.get(surface)?.state;
-
-    if (state === last || state === undefined) return;
-    last = state;
-    listener(state);
-  };
-
-  listeners.add(check);
-
-  return () => listeners.delete(check);
 }
 
 export function claimBrowserSurface(surface: string): void {
   if (!views.has(surface)) set(surface, EMPTY);
 }
 
+/**
+ * Opens a Browser tab on a page a chat's agent opened, the old `browser_agent_opened`. It opens
+ * in the background beside the tab shown; a closed workbench, which shows no tabs, opens on it.
+ */
 export function applyBrowserAgentOpened(
-  store: Pick<WorkbenchStore, "dispatch">,
-  event: Extract<HostEvent, { kind: "browser_agent_opened" }>,
+  store: Pick<WorkbenchStore, "dispatch" | "getView">,
+  view: WorkbenchViewKey,
+  event: Extract<BrowserEvent, { kind: "browser_agent_opened" }>,
 ): void {
-  store.dispatch(workbenchViewKey(event.owner ?? undefined), {
+  store.dispatch(view, {
     kind: "open",
     tab: { id: crypto.randomUUID(), kind: "browser", url: event.url, surface: event.surface },
-    activate: false,
+    activate: !store.getView(view).expanded,
   });
 }
 

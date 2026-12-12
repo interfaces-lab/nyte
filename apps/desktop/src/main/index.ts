@@ -12,6 +12,8 @@ import type {
 import { buildApplicationMenu } from "./app-menu.ts";
 import { startBrowserService } from "./browser-service.ts";
 import type { BrowserServiceHandle } from "./browser-service.ts";
+import { startBrowserHost } from "./browser/browser-host.ts";
+import type { BrowserHost } from "./browser/browser-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
 import type { LocalProxyHandle } from "./local-proxy.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
@@ -36,6 +38,7 @@ const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 
 let unregisterOsVerbs: (() => void) | undefined;
 let browserService: BrowserServiceHandle | undefined;
+let browserHost: BrowserHost | undefined;
 let localProxy: LocalProxyHandle | undefined;
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
@@ -133,8 +136,11 @@ function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true,
     },
   });
+
+  browserHost?.hostWindow(window);
 
   let shown = false;
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
@@ -266,8 +272,11 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     onZoomUpdated: (window, factor) => {
       placeWindowButtons(window);
       sendZoom(window, factor);
+      browserHost?.surfaces.windowZoomed(window);
     },
   });
+
+  browserHost = startBrowserHost();
 
   if (localProxy !== undefined) {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
@@ -289,13 +298,15 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   );
 
   if (process.env["NYTE_DISABLE_BROWSER_SERVICE"] !== "1") {
-    browserService = startBrowserService({ nyteHome });
+    browserService = startBrowserService({ nyteHome, surfaces: browserHost.surfaces });
   }
 });
 
 app.on("will-quit", () => {
   browserService?.stop();
   browserService = undefined;
+  browserHost?.stop();
+  browserHost = undefined;
   void localProxy?.close();
   localProxy = undefined;
   unregisterOsVerbs?.();

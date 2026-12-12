@@ -118,10 +118,10 @@ describe("the Editor in the workbench", () => {
       mentionFile("/workspace", { path, kind: "file" }),
     );
     const rank = createMentionSuggestionRanking(files);
-    const rows = rank("", { accepted: [], opened: ["/workspace/c.ts"] });
+    const rows = rank("", false, { accepted: [], opened: ["/workspace/c.ts"] });
 
     assert.deepEqual(
-      rows.map((row) => [row.label, row.recent === true]),
+      rows.map((row) => [row.label, row.kind === "file" && row.recent === true]),
       [
         ["c.ts", true],
         ["a.ts", false],

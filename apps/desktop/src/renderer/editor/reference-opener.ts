@@ -1,5 +1,6 @@
 import type { ReferenceOpener } from "../composer/reference-opener.tsx";
-import { openFile } from "../workbench/commands.ts";
+import { browserBridge } from "../browser/browser-bridge.ts";
+import { openFile, openUrl } from "../workbench/commands.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 
 /** Opens what an @-mention in a chat names: a file in the folder's Editor, a folder in its explorer. */
@@ -16,6 +17,10 @@ export function workbenchReferenceOpener(view: WorkbenchViewKey): ReferenceOpene
         return reference.path === "" ? undefined : () => openFile(view, reference.path);
       case "excerpt": {
         const source = reference.source;
+
+        if (source.kind === "browser" && browserBridge() !== undefined) {
+          return () => openUrl(view, source.url);
+        }
 
         if (source.kind !== "diff" || source.side === "old") return undefined;
 

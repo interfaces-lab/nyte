@@ -666,3 +666,131 @@ test("a question that only takes its actions leaves the composer as it is and an
 
   expect(acted(fake)).toEqual([{ id: QUESTION, action: "not_yet" }]);
 });
+
+const SIDE = "chat_side";
+
+function sideRow(id: string): ChatsRow {
+  return {
+    id,
+    title: "Why the move?",
+    created_at: "2026-12-12T00:00:00Z",
+    updated_at: "2026-12-12T00:00:00Z",
+    sequence: "2",
+    parent: CHAT,
+    side: true,
+  };
+}
+
+const answered = [
+  {
+    id: "entry_q",
+    run: "run_q",
+    created_at: "2026-12-12T00:00:00Z",
+    sequence: "1",
+    text: "Why the move?",
+    work: {},
+    answer: { id: "entry_a", created_at: "2026-12-12T00:00:01Z", text: "To split the tests." },
+  },
+];
+
+test("/sidechat with a question opens the Side Chat tab and starts a side chat of this chat that asks it", async () => {
+  let made: string | undefined;
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    catalog: { trusted: true, context_files: [], skills: [] },
+    answer: (method, params) => {
+      if (method === "chats.create") made = String(params["id"]);
+
+      if (method === "chats.list" && params["side"] === true) {
+        return { chats: made === undefined ? [] : [sideRow(made)] };
+      }
+
+      return undefined;
+    },
+  });
+  const host = await render(fake);
+
+  await typeInComposer(host, "/sidechat Why the move?");
+  await submit(mainComposer(host));
+
+  expect(fake.calls.find((call) => call.method === "chats.create")?.params).toEqual({
+    id: made,
+    side_of: CHAT,
+  });
+  expect(fake.calls.find((call) => call.method === "chats.send")?.params).toMatchObject({
+    chat: made,
+    text: "Why the move?",
+  });
+  expect(fake.calls.some((call) => call.method === "commands.run")).toBe(false);
+
+  const view = workbench.getView(FOLDER);
+  expect(view.tabs.find((tab) => tab.id === view.active)?.kind).toBe("side");
+  expect(view.expanded).toBe(true);
+
+  const panel = host.querySelector('section[aria-label="Side Chat"]');
+  expect(panel?.textContent).toContain("Why the move?");
+  expect(panel?.querySelector('form[data-composer-frame="side-chat"]')).not.toBeNull();
+});
+
+test("Add to Chat puts the side chat's conversation in this chat's composer, after a reply", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot([], answered),
+    children: [sideRow(SIDE)],
+  });
+  const host = await render(fake);
+
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", ctrlKey: true }));
+  });
+  await settle();
+
+  const panel = host.querySelector<HTMLElement>('section[aria-label="Side Chat"]');
+  if (panel === null) throw new Error("no Side Chat panel");
+
+  await press(buttonNamed(panel, "Side Chats"));
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (candidate) => candidate.textContent === "Why the move?",
+  );
+  await act(async () => item?.click());
+  await settle();
+
+  const add = [...panel.querySelectorAll("button")].find(
+    (button) => button.textContent === "Add to Chat",
+  );
+  if (add === undefined) throw new Error("no Add to Chat");
+  await press(add);
+
+  expect(mainComposer(host).textContent).toContain("Why the move?");
+});
+
+test("in a side chat, @Current conversation sends the chat beside it as it stands now", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    answer: (method, params) =>
+      method === "chats.read" && params["chat"] === "chat_main"
+        ? { chat: { id: "chat_main", title: "Main", held: false }, turns: answered, runs: [] }
+        : undefined,
+  });
+  const host = await render(fake, { sideOf: "chat_main" });
+  const form = host.querySelector<HTMLFormElement>('form[data-composer-frame="side-chat"]');
+  const paragraph = form?.querySelector('[contenteditable="true"] p');
+
+  if (form === null || paragraph === null || paragraph === undefined) {
+    throw new Error("no side chat composer");
+  }
+  await act(async () => {
+    paragraph.textContent = "@current-conversation what comes next?";
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  await submit(form);
+
+  const sent = fake.calls.find((call) => call.method === "chats.send")?.params;
+  expect(sent?.["chat"]).toBe(CHAT);
+  expect(String(sent?.["text"])).toMatch(/^@excerpt\/\d+:\{.*\} what comes next\?$/u);
+  expect(String(sent?.["text"])).toContain(
+    JSON.stringify({
+      source: { kind: "chat", session: "chat_main", title: "Main" },
+      text: "User: Why the move?\n\nAssistant: To split the tests.",
+    }),
+  );
+});

@@ -1,7 +1,18 @@
 import { expect, test } from "vitest";
-import { CLOSED_MENU, menuKey, nextMenu, pickFor } from "./suggestion-menu.ts";
+import { mentionFile } from "../feeds/use-folder-files.ts";
+import { referenceText } from "./message-references.ts";
+import { createMentionSuggestionRanking } from "./suggestion-ranking.ts";
+import {
+  CLOSED_MENU,
+  menuKey,
+  nextMenu,
+  pickFor,
+  suggestionReference,
+  suggestionsFor,
+} from "./suggestion-menu.ts";
 import type {
   ComposerSuggestion,
+  SuggestionSources,
   MenuEvent,
   MenuKey,
   MenuPick,
@@ -167,4 +178,32 @@ test.each<{
   },
 ])("Enter picks $name", (row) => {
   expect(pickFor(row.fresh, SHOWN, row.active, () => row.live)).toEqual(row.pick);
+});
+
+test("the @-menu offers the current conversation first where a chat sits beside, and picks it as its mention", () => {
+  const files = [mentionFile("/workspace", { path: "notes.md", kind: "file" })];
+  const sources = (hasConversationContext: boolean): SuggestionSources => ({
+    commands: [],
+    skills: [],
+    mentions: createMentionSuggestionRanking(files),
+    hasConversationContext,
+    recency: { accepted: [], opened: [] },
+    frecency: {},
+  });
+
+  const beside = suggestionsFor("mention", "", sources(true));
+
+  expect(beside.map((row) => row.label)).toEqual(["Current conversation", "notes.md"]);
+  expect(suggestionsFor("mention", "conv", sources(true)).map((row) => row.label)).toEqual([
+    "Current conversation",
+  ]);
+  expect(suggestionsFor("mention", "", sources(false)).map((row) => row.label)).toEqual([
+    "notes.md",
+  ]);
+
+  const [conversation] = beside;
+
+  expect(
+    conversation?.kind === "mention" ? referenceText(suggestionReference(conversation)) : undefined,
+  ).toBe("@current-conversation");
 });

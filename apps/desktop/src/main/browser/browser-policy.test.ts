@@ -2,16 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import {
   crashRetryDelay,
-  httpsUpgrade,
-  onLocalNetwork,
+  nextZoomFactor,
   permissionAllowed,
-  plainRetry,
   rememberPressedKey,
   takePressedKey,
-  uniqueDownloadName,
   webUrl,
 } from "./browser-policy.ts";
-import type { BrowserKey } from "@nyte-ai/app/contract/bridge.ts";
+import type { BrowserKey } from "../../shared/browser-contract.ts";
 
 describe("browser policy", () => {
   test("accepts only web addresses", () => {
@@ -22,37 +19,6 @@ describe("browser policy", () => {
     assert.equal(webUrl("not a url"), undefined);
   });
 
-  test("keeps local and intranet hosts plain", () => {
-    assert.equal(onLocalNetwork("localhost"), true);
-    assert.equal(onLocalNetwork("app.localhost"), true);
-    assert.equal(onLocalNetwork("127.0.0.1"), true);
-    assert.equal(onLocalNetwork("192.168.1.4"), true);
-    assert.equal(onLocalNetwork("172.20.0.1"), true);
-    assert.equal(onLocalNetwork("172.40.0.1"), false);
-    assert.equal(onLocalNetwork("intranet"), true);
-    assert.equal(onLocalNetwork("example.com"), false);
-  });
-
-  test("upgrades plain main-frame addresses once per host", () => {
-    const plain = new Set<string>();
-    assert.equal(httpsUpgrade("http://example.com/x", plain), "https://example.com/x");
-    assert.equal(httpsUpgrade("http://example.com:80/x", plain), "https://example.com/x");
-    assert.equal(httpsUpgrade("https://example.com/x", plain), undefined);
-    assert.equal(httpsUpgrade("http://localhost:5173/", plain), undefined);
-    plain.add("example.com");
-    assert.equal(httpsUpgrade("http://example.com/x", plain), undefined);
-  });
-
-  test("retries plain only after an upgraded load fails for a real reason", () => {
-    assert.equal(
-      plainRetry("https://example.com/", "http://example.com/", -105),
-      "http://example.com/",
-    );
-    assert.equal(plainRetry("https://example.com/", "http://example.com/", -3), undefined);
-    assert.equal(plainRetry("https://example.com/", undefined, -105), undefined);
-    assert.equal(plainRetry("http://example.com/", "http://example.com/", -105), undefined);
-  });
-
   test("allows a short permission list", () => {
     assert.equal(permissionAllowed("fullscreen"), true);
     assert.equal(permissionAllowed("clipboard-sanitized-write"), true);
@@ -61,14 +27,11 @@ describe("browser policy", () => {
     assert.equal(permissionAllowed("openExternal"), false);
   });
 
-  test("numbers a download whose name is taken, keeping the extension", () => {
-    const taken = new Set(["report.pdf", "report (1).pdf", "notes"]);
-    const exists = (name: string) => taken.has(name);
-    assert.equal(uniqueDownloadName("report.pdf", exists), "report (2).pdf");
-    assert.equal(uniqueDownloadName("notes", exists), "notes (1)");
-    assert.equal(uniqueDownloadName("fresh.zip", exists), "fresh.zip");
-    assert.equal(uniqueDownloadName("../etc/passwd", exists), ".._etc_passwd");
-    assert.equal(uniqueDownloadName("", exists), "download");
+  test("steps page zoom through the browser's fixed factors", () => {
+    assert.equal(nextZoomFactor(1, "in"), 1.1);
+    assert.equal(nextZoomFactor(1, "out"), 0.9);
+    assert.equal(nextZoomFactor(5, "in"), 5);
+    assert.equal(nextZoomFactor(0.25, "out"), 0.25);
   });
 
   test("reloads a crashed page with backoff, then gives up for a while", () => {

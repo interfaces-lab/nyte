@@ -42,7 +42,11 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
     call: async (method: string) =>
       method === "files.list"
         ? { cursor: "0", root: REPO_ROOT, files: FIXTURE_FILES, ignored: [] }
-        : {},
+        : method === "commands.list"
+          ? { commands: [] }
+          : method === "chats.list"
+            ? { chats: [] }
+            : {},
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":

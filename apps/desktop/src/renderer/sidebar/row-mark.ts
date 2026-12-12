@@ -13,6 +13,7 @@ const NO_BACKGROUND: BackgroundWork = { working: 0, waiting: 0 };
 /**
  * Counts each chat's subagents that are still going, by parent. `chats.watch` lists a subagent
  * only while its run is going, so every child it holds is either working or waiting on the user.
+ * A side chat is the person's own, never its parent's background work.
  */
 export function backgroundByParent(
   chats: readonly ChatsRow[],
@@ -20,7 +21,7 @@ export function backgroundByParent(
 ): ReadonlyMap<IdChat, BackgroundWork> {
   const counts = new Map<IdChat, BackgroundWork>();
   for (const chat of chats) {
-    if (chat.parent === undefined || chat.archived === true) continue;
+    if (chat.parent === undefined || chat.archived === true || chat.side === true) continue;
     const state = taskStateForChat(chat, blockedChatIds);
     if (state !== "working" && state !== "waiting") continue;
     const current = counts.get(chat.parent) ?? NO_BACKGROUND;

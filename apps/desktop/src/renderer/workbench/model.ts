@@ -1,5 +1,6 @@
 import type { IdRun, IdTerminal } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
+import { browserBridge } from "../browser/browser-bridge.ts";
 import { DEFAULT_WIDTH } from "./width.ts";
 import type { WorkbenchWidth } from "./width.ts";
 
@@ -42,6 +43,13 @@ interface TabFields {
   };
   /** The Editor with no file open: its empty state and explorer. */
   readonly editor: Readonly<Record<never, never>>;
+  /** A web page. An agent's page keeps the surface main named it by; a page the person opened uses the tab's ID. */
+  readonly browser: {
+    readonly url: string;
+    readonly surface: string | null;
+  };
+  /** The side chats of the chat on screen. It follows that chat, so it names none. */
+  readonly side: Readonly<Record<never, never>>;
 }
 
 export type WorkbenchTabKind = keyof TabFields;
@@ -63,16 +71,42 @@ export type WorkbenchStripTab =
       readonly target: WorkbenchTabId;
     };
 
-export type LaunchKind = "editor" | "changes" | "terminal";
+export type LaunchKind = "editor" | "changes" | "terminal" | "browser" | "side";
 
 export const WORKBENCH_KINDS = {
   editor: { label: "Editor", icon: "file" },
   changes: { label: "Changes", icon: "git-branch" },
   terminal: { label: "Terminal", icon: "console" },
+  browser: { label: "Browser", icon: "globe" },
+  side: { label: "Side Chat", icon: "bubble-question" },
   file: { label: "File", icon: "file" },
 } as const satisfies Record<WorkbenchTabKind, { readonly label: string; readonly icon: IconName }>;
 
-export const LAUNCH_KINDS: readonly LaunchKind[] = ["editor", "changes", "terminal"];
+export const LAUNCH_KINDS: readonly LaunchKind[] = [
+  "editor",
+  "changes",
+  ...(browserBridge() === undefined ? [] : (["browser"] as const)),
+  "terminal",
+  "side",
+];
+
+export function browserSurface(tab: KindTab<"browser">): string {
+  return tab.surface ?? tab.id;
+}
+
+/** The Browser tab already showing this page: the agent's surface, or the same address. */
+export function matchingBrowserTab(
+  tabs: readonly WorkbenchTab[],
+  input: KindInput<"browser">,
+): KindTab<"browser"> | undefined {
+  return tabs.find(
+    (tab): tab is KindTab<"browser"> =>
+      tab.kind === "browser" &&
+      (input.surface === null
+        ? tab.surface === null && tab.url === input.url
+        : tab.surface === input.surface),
+  );
+}
 
 /** The tab that shows a job's terminal, so opening the job again shows it there. */
 export function jobTerminalTab(

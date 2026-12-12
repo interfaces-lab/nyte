@@ -1,98 +1,202 @@
-import type { Message, SessionId, SessionInfo, SessionView } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { headAttention, showsText, showsTool } from "@nyte-ai/plugin/client/presentation";
-import { errorMessage } from "../../contract/errors.ts";
-import { connected } from "../../data/connection.ts";
-import { pendingConfigurations, projectSessionChoice } from "../../data/session-configuration.ts";
-import { chatStore, warmSession } from "../../data/chat-store.ts";
-import { childList } from "../../data/directory.ts";
-import { useWatch } from "../../data/watch-store.ts";
-import { contentDraftText } from "../../references/message-references.ts";
-import type { ExcerptReference } from "../../references/message-references.ts";
-import { focusSideChat, showSideChatTab } from "../../commands/side-chat.ts";
-import { chatWindow, resolveSideChat, sideChats, useChatWindow } from "../../window/index.ts";
-import type { SideChatShown } from "../../window/index.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type {
+  ActivityRecord,
+  ChatsRow,
+  ChatsTurn,
+  ExtensionsListed,
+  IdChat,
+  ModelsView,
+} from "@nyte-ai/sdk/server";
+import { createContext, useEffect, useSyncExternalStore } from "react";
+import type { ComponentType, RefObject } from "react";
+import type { Subagents } from "../chat/tools/subagent-call.tsx";
+import type { ComposerFocus } from "../composer/composer.tsx";
+import type { ComposerSuggestionCatalog } from "../composer/use-suggestions.tsx";
+import { messageParts, referenceText } from "../composer/message-references.ts";
+import type { ExcerptReference } from "../composer/message-references.ts";
+import { listenerSet } from "../lib/listener-set.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { focusSideChat, showSideChatTab } from "./side-chat-focus.ts";
+import { nextSideChat, resolveSideChat, sideChats } from "./side-chat-state.ts";
+import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
 
-export function useSideChats(parent: SessionId): readonly SessionInfo[] {
-  return sideChats(useWatch(childList(parent)).value ?? []);
+const CONVERSATION_BUDGET = 24_000;
+
+const NONE: readonly ChatsRow[] = [];
+
+const LIVE = new Set(["queued", "running", "stopping", "unresponsive"]);
+
+/** `/sidechat`, the desktop's own command beside the server's. */
+export const SIDECHAT_COMMAND = {
+  name: "sidechat",
+  description: "Ask in a side chat without interrupting this one",
+  source: "",
+} satisfies ExtensionsListed;
+
+interface SideChatScreen {
+  readonly modelsView: ModelsView | undefined;
+  readonly activityRecords: readonly ActivityRecord[];
+  readonly chats: readonly ChatsRow[];
+  readonly onOpenChat?: Subagents["open"];
+  readonly disabled: boolean;
+}
+
+/** The chat on screen as its Side Chat tab sees it: where its side chats are listed and drawn. */
+export interface SideChatHost {
+  readonly connection: Connection;
+  readonly parent: IdChat;
+  /** The folder whose workbench holds the Side Chat tab. */
+  readonly folder: WorkbenchViewKey;
+  readonly screen: SideChatScreen;
+  /** Draws a side chat's conversation and its composer. */
+  readonly Conversation: ComponentType<{
+    readonly chat: IdChat;
+    readonly inputRef: RefObject<ComposerFocus | null>;
+  }>;
+}
+
+export const SideChatHostContext = createContext<SideChatHost | undefined>(undefined);
+
+interface SideChatsState {
+  readonly kept: ReadonlyMap<IdChat, SideChatShown>;
+  readonly listed: ReadonlyMap<IdChat, readonly ChatsRow[]>;
+}
+
+let state: SideChatsState = { kept: new Map(), listed: new Map() };
+
+const listeners = listenerSet();
+
+function moveSideChat(parent: IdChat, event: SideChatEvent): void {
+  const before = state.kept.get(parent);
+  const next = nextSideChat(before, event);
+
+  if (next === before) return;
+  const kept = new Map(state.kept);
+
+  if (next === undefined) kept.delete(parent);
+  else kept.set(parent, next);
+  state = { ...state, kept };
+  listeners.notify();
+}
+
+async function refreshSideChats(connection: Connection, parent: IdChat): Promise<void> {
+  const { chats } = await connection.call("chats.list", { parent, side: true });
+
+  state = { ...state, listed: new Map(state.listed).set(parent, chats) };
+  listeners.notify();
+}
+
+/**
+ * Keeps the parent's side chats listed while its chat is on screen, none for no parent. `busy`
+ * names the side chats `chats.watch` holds while their runs go, so a run that starts or ends lists
+ * them again.
+ */
+export function useSideChatList(
+  connection: Connection,
+  parent: IdChat | undefined,
+  busy: string,
+): void {
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- lists the side chats once per parent and again whenever one starts or stops running
+  useEffect(() => {
+    if (parent !== undefined) refreshSideChats(connection, parent).catch(() => undefined);
+  }, [connection, parent, busy]);
+}
+
+/** What `/` offers in a chat that has a Side Chat tab: its own commands and `/sidechat`. */
+export function withSideChatCommand(catalog: ComposerSuggestionCatalog): ComposerSuggestionCatalog {
+  return catalog.status === "ready"
+    ? {
+        ...catalog,
+        data: { ...catalog.data, commands: [...catalog.data.commands, SIDECHAT_COMMAND] },
+      }
+    : catalog;
+}
+
+/** Marks a side chat read, so the Side Chat tab drops its unread mark. */
+export async function markSideChatRead(
+  connection: Connection,
+  parent: IdChat,
+  chat: IdChat,
+): Promise<void> {
+  await connection.call("chats.mark_read", { chat });
+  await refreshSideChats(connection, parent);
+}
+
+export function useSideChats(parent: IdChat): readonly ChatsRow[] {
+  return sideChats(
+    useSyncExternalStore(listeners.subscribe, () => state.listed.get(parent) ?? NONE),
+  );
 }
 
 /** What the Side Chat tab draws for `parent`, whose side chats are `sides`. */
-export function useShownSideChat(parent: SessionId, sides: readonly SessionInfo[]): SideChatShown {
+export function useShownSideChat(parent: IdChat, sides: readonly ChatsRow[]): SideChatShown {
   return resolveSideChat(
-    useChatWindow((snapshot) => snapshot.sides.get(parent)),
+    useSyncExternalStore(listeners.subscribe, () => state.kept.get(parent)),
     sides.at(-1)?.id,
   );
 }
 
 /** How the Side Chat tab marks the side chat drawn for `parent`: working while it runs, unread while its reply is unseen. */
-export function useSideChatMark(parent: SessionId): {
+export function useSideChatMark(parent: IdChat): {
   readonly working: boolean;
   readonly unread: boolean;
 } {
   const sides = useSideChats(parent);
   const shown = useShownSideChat(parent, sides);
   const chat = shown.kind === "chat" ? sides.find((side) => side.id === shown.id) : undefined;
-  const mark = chat === undefined ? "done" : headAttention(chat).mark;
-  const unread = useChatWindow((snapshot) => chat !== undefined && snapshot.unread.has(chat.id));
 
-  return { working: mark === "working" || mark === "retrying", unread };
+  return {
+    working: shown.kind === "starting" || LIVE.has(chat?.status ?? ""),
+    unread: chat?.unread === true,
+  };
 }
 
 /**
  * `/sidechat`: brings the Side Chat tab to the front on the chat `question` starts and leaves focus where it is,
  * or on a new question, which takes focus.
  */
-export function askOnTheSide(parent: SessionId, question: string): Promise<void> {
+export function askOnTheSide(
+  host: Pick<SideChatHost, "connection" | "parent" | "folder">,
+  question: string,
+): Promise<void> {
   const asked = question.trim();
 
   if (asked !== "") {
-    showSideChatTab();
+    showSideChatTab(host.folder);
 
-    return startSideChat(parent, asked);
+    return startSideChat(host.connection, host.parent, asked);
   }
 
-  focusSideChat();
-  chatWindow.moveSideChat(parent, { kind: "show", shown: newQuestion("", null) });
+  focusSideChat(host.folder);
+  moveSideChat(host.parent, { kind: "show", shown: newQuestion("", null) });
 
   return Promise.resolve();
 }
 
-export function showSideChat(parent: SessionId, id: SessionId): void {
-  chatWindow.moveSideChat(parent, { kind: "show", shown: { kind: "chat", id } });
+export function showSideChat(parent: IdChat, id: IdChat): void {
+  moveSideChat(parent, { kind: "show", shown: { kind: "chat", id } });
 }
 
-export async function startSideChat(parent: SessionId, question: string): Promise<void> {
+export async function startSideChat(
+  connection: Connection,
+  parent: IdChat,
+  question: string,
+): Promise<void> {
   const starting: SideChatShown = { kind: "starting", question };
-  chatWindow.moveSideChat(parent, { kind: "show", shown: starting });
-  const id = asId<"session">(crypto.randomUUID());
-  const view = chatStore(parent).value;
-
-  const choice =
-    view === undefined ? undefined : projectSessionChoice(view, pendingConfigurations(parent));
+  moveSideChat(parent, { kind: "show", shown: starting });
+  const id: IdChat = `chat_${crypto.randomUUID()}`;
 
   try {
-    const connection = await connected();
-
-    const configuration =
-      choice?.model === undefined ? undefined : { model: choice.model, thinking: choice.thinking };
-
-    await connection.sessions.start({
-      id,
-      parent,
-      name: question,
-      prompt: { kind: "layer", text: sideChatPrompt(view?.messages ?? []) },
-      configuration,
-      side: true,
-      content: question,
+    await connection.call("chats.create", { id, side_of: parent });
+    await connection.call("chats.send", {
+      chat: id,
+      id: `entry_${crypto.randomUUID()}`,
+      text: question,
     });
-    warmSession(id);
-    await chatStore(id)
-      .until(() => true)
-      .catch(() => undefined);
-    chatWindow.moveSideChat(parent, { kind: "replace", from: starting, to: { kind: "chat", id } });
+    await refreshSideChats(connection, parent);
+    moveSideChat(parent, { kind: "replace", from: starting, to: { kind: "chat", id } });
   } catch (cause: unknown) {
-    chatWindow.moveSideChat(parent, {
+    moveSideChat(parent, {
       kind: "replace",
       from: starting,
       to: newQuestion(question, `Couldn't start the side chat: ${errorMessage(cause)}`),
@@ -100,53 +204,82 @@ export async function startSideChat(parent: SessionId, question: string): Promis
   }
 }
 
-export async function archiveSideChat(parent: SessionId, id: SessionId): Promise<void> {
-  const sides = sideChats(childList(parent).value ?? []);
+export async function archiveSideChat(
+  connection: Connection,
+  parent: IdChat,
+  id: IdChat,
+): Promise<void> {
+  const sides = sideChats(state.listed.get(parent) ?? NONE);
   const rest = sides.findLast((side) => side.id !== id);
 
   const next: SideChatShown =
     rest === undefined ? newQuestion("", null) : { kind: "chat", id: rest.id };
 
-  chatWindow.moveSideChat(parent, { kind: "archive", id, newest: sides.at(-1)?.id, next });
+  moveSideChat(parent, { kind: "archive", id, newest: sides.at(-1)?.id, next });
 
   try {
-    await (await connected()).session(id).update({ archived: true });
+    await connection.call("chats.archive", { chat: id, archived: true });
+    await refreshSideChats(connection, parent);
   } catch {
-    chatWindow.moveSideChat(parent, { kind: "replace", from: next, to: { kind: "chat", id } });
+    moveSideChat(parent, { kind: "replace", from: next, to: { kind: "chat", id } });
   }
 }
 
-function sideChatPrompt(messages: readonly Message[]): string {
-  const framing = [
-    "You are in a side chat beside the user's main chat. The main chat may still be running in the same workspace.",
-    "Answer the user's questions about it. Read and search the workspace when it helps, but don't edit files, run commands that change anything, or carry on the main chat's task.",
-    "The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since.",
-  ].join(" ");
-
-  return `${framing}\n\n<main_chat>\n${conversationText(messages, 24_000)}\n</main_chat>`;
-}
-
 export function sideChatExcerpt(
-  session: SessionId,
+  chat: IdChat,
   title: string,
-  view: Pick<SessionView, "messages"> | undefined,
+  turns: readonly ChatsTurn[],
+  budget = Infinity,
 ): ExcerptReference {
   return {
     kind: "excerpt",
-    source: { kind: "chat", session, title },
-    text: conversationText(view?.messages ?? [], Infinity),
+    source: { kind: "chat", session: chat, title },
+    text: conversationText(turns, budget),
   };
 }
 
-function conversationText(messages: readonly Message[], budget: number): string {
+async function currentConversation(
+  connection: Connection,
+  parent: IdChat,
+): Promise<ExcerptReference> {
+  const read = await connection.call("chats.read", { chat: parent });
+
+  return sideChatExcerpt(parent, read.chat.title, read.turns, CONVERSATION_BUDGET);
+}
+
+/**
+ * The text a chat sends for `text`: in a side chat of `sideOf`, each `@current-conversation`
+ * becomes that chat as it stands now.
+ */
+export async function sentFrom(
+  connection: Connection,
+  sideOf: IdChat | undefined,
+  text: string,
+): Promise<string> {
+  const parts = messageParts(text, { complete: true });
+
+  if (
+    sideOf === undefined ||
+    !parts.some((part) => part.kind === "reference" && part.reference.kind === "mention")
+  ) {
+    return text;
+  }
+  const conversation = await currentConversation(connection, sideOf);
+
+  return parts
+    .map((part) => {
+      if (part.kind === "text") return part.text;
+
+      return part.reference.kind === "mention" ? referenceText(conversation) : part.source;
+    })
+    .join("");
+}
+
+function conversationText(turns: readonly ChatsTurn[], budget: number): string {
   const kept: string[] = [];
   let used = 0;
 
-  for (const message of messages.toReversed()) {
-    const line = messageLine(message);
-
-    if (line === null) continue;
-
+  for (const line of turns.flatMap(turnLines).toReversed()) {
     if (kept.length === 0 && line.length > budget) {
       kept.push(`…${line.slice(line.length - budget)}`);
       break;
@@ -160,14 +293,16 @@ function conversationText(messages: readonly Message[], budget: number): string 
   return kept.reverse().join("\n\n");
 }
 
-function messageLine(message: Message): string | null {
-  if (message.kind === "user") return `User: ${contentDraftText(message.content)}`;
+function turnLines(turn: ChatsTurn): readonly string[] {
+  const asked = turn.text === undefined ? [] : [`User: ${turn.text}`];
 
-  if (showsText(message)) return `Assistant: ${message.state.markdown}`;
-
-  return showsTool(message) ? `[${message.state.name}]` : null;
+  return turn.answer === undefined ? asked : [...asked, `Assistant: ${turn.answer.text}`];
 }
 
 function newQuestion(question: string, error: string | null): SideChatShown {
   return { kind: "new", id: crypto.randomUUID(), error, question };
+}
+
+function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
 }

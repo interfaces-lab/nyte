@@ -18,6 +18,7 @@ import type {
   ShellResolvedTheme,
   ShellTheme,
 } from "../shared/bridge-contract.ts";
+import "./browser-bridge.ts";
 
 async function invokeUnknown(channel: string, ...args: readonly unknown[]): Promise<unknown> {
   return ipcRenderer.invoke(channel, ...args);

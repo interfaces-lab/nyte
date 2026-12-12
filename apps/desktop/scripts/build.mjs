@@ -31,4 +31,14 @@ await Promise.all([
     sourcemap: true,
     external: ["electron"],
   }),
+  build({
+    entryPoints: [resolve(root, "src/preload/browser-page.ts")],
+    outfile: resolve(root, "out/preload/browser-page.cjs"),
+    bundle: true,
+    format: "cjs",
+    platform: "node",
+    target: "node24",
+    sourcemap: true,
+    external: ["electron"],
+  }),
 ]);

@@ -42,6 +42,7 @@ import { SidebarLayers } from "./shell/sidebar-layers.tsx";
 import { useWorkbenchViewState } from "./workbench/store.ts";
 import { WorkbenchTabStrip } from "./workbench/workbench-tab-strip.tsx";
 import { WorkbenchToggle } from "./workbench/workbench-toggle.tsx";
+import { BrowserWindow } from "./browser/browser-window.tsx";
 import {
   activeWindowTab,
   buildTabItems,
@@ -359,7 +360,11 @@ export function App({
         }
         workbenchTabs={
           activeChat?.folder === undefined || settings.open || !workbenchOpen ? undefined : (
-            <WorkbenchTabStrip key={activeChat.folder} viewKey={activeChat.folder} />
+            <WorkbenchTabStrip
+              key={activeChat.folder}
+              viewKey={activeChat.folder}
+              chat={activeChat.id}
+            />
           )
         }
         parentChatId={parentChatId}
@@ -521,6 +526,13 @@ export function App({
           )}
         </div>
       </ShellLayout>
+      <BrowserWindow
+        connection={connection}
+        chats={[
+          ...chats,
+          ...[...openedChildren.values()].flatMap(({ row }) => (row === undefined ? [] : [row])),
+        ]}
+      />
       <ChatSearch
         open={searchOpen}
         onOpenChange={setSearchOpen}

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { asId } from "@nyte-ai/schema";
 import { test } from "vitest";
 import { dropHolder, leaveWindow, reportVisibility } from "./browser-surface.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
 import type { BrowserHolder } from "../../shared/browser-agent.ts";
 
-const agent: BrowserHolder = { kind: "session", session: asId("agent") };
+const agent: BrowserHolder = { kind: "session", session: "agent" };
 
 const tab = (window: number): BrowserHolder => ({ kind: "tab", window });
 

@@ -18,7 +18,9 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, glyph, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { fileActions } from "../editor/file-store.ts";
+import { useSideChatMark } from "../side-chat/side-chats.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { TerminalCloseDialog } from "../terminal/terminal-close-dialog.tsx";
 import { clearTerminal, copyTerminal } from "../terminal/terminal-runtime.ts";
@@ -187,6 +189,14 @@ const PROGRAM_MARKS = {
   error: <TaskMark state="failed" />,
 } satisfies Record<ProgramRecord["state"], ReactElement>;
 
+function SideChatMark({ parent }: { readonly parent: IdChat }): ReactElement | null {
+  const mark = useSideChatMark(parent);
+
+  if (mark.working) return <TaskMark state="working" />;
+
+  return mark.unread ? <TaskMark state="done" unread /> : null;
+}
+
 /** The strip's tabs: Changes as it is, and every file as one Editor tab that shows the file it showed last. */
 export function workbenchStripTabs(view: WorkbenchViewState): readonly WorkbenchStripTab[] {
   const editor = view.tabs.find((tab) => tabSlot(tab) === EDITOR_SLOT);
@@ -209,8 +219,11 @@ export function workbenchStripTabs(view: WorkbenchViewState): readonly Workbench
  */
 export function WorkbenchTabStrip({
   viewKey,
+  chat,
 }: {
   readonly viewKey: WorkbenchViewKey;
+  /** The chat on screen, whose side chat the Side Chat tab marks. */
+  readonly chat?: IdChat;
 }): ReactElement {
   const view = useWorkbenchViewState(viewKey);
   const terminals = useTerminalRuntime();
@@ -330,6 +343,9 @@ export function WorkbenchTabStrip({
                       </span>
                     )}
                     {program !== undefined && PROGRAM_MARKS[program.state]}
+                    {tab.kind === "side" && chat !== undefined && (
+                      <SideChatMark key={chat} parent={chat} />
+                    )}
                   </span>
                 </Tabs.Tab>
                 <span {...props(styles.close)}>

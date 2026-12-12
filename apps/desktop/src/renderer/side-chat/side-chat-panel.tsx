@@ -1,57 +1,45 @@
 import { create, props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { Fragment, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
-import type { SessionId, SessionInfo } from "@nyte-ai/sdk";
-import { showsText } from "@nyte-ai/plugin/client/presentation";
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Spinner } from "@nyte-ai/ui/spinner";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { addToChat } from "../composer/add-to-chat.ts";
+import { Composer } from "../composer/composer.tsx";
+import type { ComposerFocus } from "../composer/composer.tsx";
+import type { ComposerDocumentState } from "../composer/draft-document.ts";
+import { useTurnsFeed } from "../feeds/use-feed.ts";
+import { conversation } from "../theme/schema.stylex.ts";
+import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 import {
   focusChat,
+  receiveChatFocus,
   receiveSideChatFocus,
   SIDE_CHAT_PANEL,
   sideChatHasFocus,
-} from "../../commands/side-chat.ts";
-import { chatStore } from "../../data/chat-store.ts";
-import { useSessionRow } from "../../data/session-rows.ts";
-import { useWatchSelect } from "../../data/watch-store.ts";
-import type { ComposerDocumentState } from "../../panes/composer-document.ts";
-import type { PaneId } from "../../panes/layout.ts";
-import { usePaneLayout } from "../../panes/pane-context.tsx";
-import { activeSelection, focusedChat, sameSelection } from "../../panes/pane-layout.ts";
-import { addToChat, ADD_TO_CHAT_LABEL } from "../../references/add-to-chat.ts";
-import { conversation } from "../../theme/schema.stylex.ts";
-import type { SideChatShown } from "../../window/index.ts";
-import { workbenchStyles } from "../../workbench/workbench.stylex.ts";
-import type { ComposerEditorHandle } from "../composer/composer-editor.tsx";
-import { ComposerFrame } from "../composer/composer-frame.tsx";
-import type {
-  ComposerMentionFiles,
-  ComposerSuggestionCatalog,
-} from "../composer/composer-suggestions.tsx";
-import { composerStyles } from "../composer/composer.stylex.ts";
-import { SessionConversation } from "../session-conversation.tsx";
+  toggleSideChat,
+  togglesSideChat,
+} from "./side-chat-focus.ts";
 import {
   archiveSideChat,
   askOnTheSide,
+  markSideChatRead,
   showSideChat,
+  SideChatHostContext,
   sideChatExcerpt,
   startSideChat,
   useShownSideChat,
   useSideChats,
 } from "./side-chats.ts";
-
-const NO_SUGGESTIONS: ComposerSuggestionCatalog = {
-  status: "ready",
-  data: { commands: [], skills: [] },
-};
-
-const NO_FILES: ComposerMentionFiles = { status: "ready", data: [] };
+import type { SideChatHost } from "./side-chats.ts";
+import type { SideChatShown } from "./side-chat-state.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
 
 const styles = create({
   panel: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },
@@ -74,58 +62,87 @@ const styles = create({
     marginInline: "auto",
     paddingInline: conversation.gutter,
     paddingBlockEnd: space.s3,
+    boxSizing: "border-box",
+  },
+  region: {
+    width: `min(${conversation.measure}, 100%)`,
+    marginInline: "auto",
+    paddingInline: conversation.gutter,
+    paddingBottom: `calc(${control.heightXs} + ${space.s0_5} * 2 + ${space.px} * 2)`,
+    boxSizing: "border-box",
   },
   note: { margin: 0, color: role.contentSecondary },
   error: { margin: 0, color: role.contentAccent },
   starting: { display: "flex", alignItems: "center", gap: space.s2, color: role.contentTertiary },
 });
 
-type AttachInput = (handle: ComposerEditorHandle | null) => void;
-
-/** The Side Chat tab: the side chats of the chat in focus. `active` says its workbench view is the one on screen. */
-export function SideChatPanel({
-  visible,
-  active,
-}: {
-  readonly visible: boolean;
-  readonly active: boolean;
-}): ReactElement {
-  const pane = usePaneLayout((layout) => focusedChat(layout)?.pane);
-  const selection = usePaneLayout(activeSelection, sameSelection);
-  const input = useRef<ComposerEditorHandle | null>(null);
-
-  const attachInput: AttachInput = (handle) => {
-    input.current = handle;
-
-    if (handle === null) return;
-    requestAnimationFrame(() => {
-      const focused = document.activeElement;
-
-      if (focused === null || focused === document.body || sideChatHasFocus()) {
-        handle.focus({ preventScroll: true });
-      }
-    });
-  };
+/** The Side Chat tab: the side chats of the chat on screen. */
+export function SideChatPanel({ visible }: { readonly visible: boolean }): ReactElement {
+  const host = use(SideChatHostContext);
+  const input = useRef<ComposerFocus | null>(null);
 
   return (
     <section aria-label="Side Chat" {...SIDE_CHAT_PANEL} {...props(styles.panel)}>
-      {active && <ReceiveFocus input={input} />}
-      {active && pane !== undefined && selection.kind === "session" ? (
-        <ParentPanel
-          key={selection.sessionId}
-          parent={selection.sessionId}
-          paneId={pane}
-          visible={visible}
-          inputRef={attachInput}
-        />
-      ) : (
+      {visible && <ReceiveFocus input={input} />}
+      {host === undefined ? (
         <p {...props(text.base, styles.message)}>Open a chat to ask on the side.</p>
+      ) : (
+        <SideChats key={host.parent} host={host} visible={visible} inputRef={input} />
       )}
     </section>
   );
 }
 
-function ReceiveFocus({ input }: { readonly input: RefObject<ComposerEditorHandle | null> }): null {
+/**
+ * The chat on screen's side chat keys: ⌘J on a Mac, Ctrl+J elsewhere, shows its side chat or
+ * returns to the chat from it, whose composer takes the focus back.
+ */
+export function SideChatKeys({
+  folder,
+  inputRef,
+  mac,
+}: {
+  readonly folder: WorkbenchViewKey;
+  readonly inputRef: RefObject<ComposerFocus | null> | undefined;
+  readonly mac: boolean;
+}): null {
+  const toggle = useEffectEvent((event: KeyboardEvent) => {
+    if (!togglesSideChat(event, mac)) return;
+    event.preventDefault();
+    toggleSideChat(folder);
+  });
+
+  useMountEffect(() => {
+    const listener = (event: KeyboardEvent): void => toggle(event);
+    const stopReceiving = receiveChatFocus(() => inputRef?.current?.focus({ preventScroll: true }));
+    window.addEventListener("keydown", listener);
+
+    return () => {
+      stopReceiving();
+      window.removeEventListener("keydown", listener);
+    };
+  });
+
+  return null;
+}
+
+function FocusOnShow({ input }: { readonly input: RefObject<ComposerFocus | null> }): null {
+  useMountEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const focused = document.activeElement;
+
+      if (focused === null || focused === document.body || sideChatHasFocus()) {
+        input.current?.focus({ preventScroll: true });
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  });
+
+  return null;
+}
+
+function ReceiveFocus({ input }: { readonly input: RefObject<ComposerFocus | null> }): null {
   useMountEffect(() =>
     receiveSideChatFocus(() => {
       requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
@@ -135,28 +152,24 @@ function ReceiveFocus({ input }: { readonly input: RefObject<ComposerEditorHandl
   return null;
 }
 
-interface ParentPanelProps {
-  readonly parent: SessionId;
-  readonly paneId: PaneId;
+interface SideChatsProps {
+  readonly host: SideChatHost;
   readonly visible: boolean;
-  readonly inputRef: AttachInput;
+  readonly inputRef: RefObject<ComposerFocus | null>;
 }
 
-function ParentPanel(panel: ParentPanelProps): ReactElement {
-  const side = useSessionRow(panel.parent, (session) => session.side === true);
-
-  return side === true ? (
-    <p {...props(text.base, styles.message)}>Side chats can't start side chats.</p>
-  ) : (
-    <SideChats {...panel} />
-  );
-}
-
-function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): ReactElement {
+function SideChats({ host, visible, inputRef }: SideChatsProps): ReactElement {
+  const { parent, connection } = host;
   const sides = useSideChats(parent);
   const shown = useShownSideChat(parent, sides);
   const chat = shown.kind === "chat" ? sides.find((side) => side.id === shown.id) : undefined;
-  const title = shown.kind === "starting" ? shown.question : (chat?.name ?? "New side chat");
+  const title = shown.kind === "starting" ? shown.question : sideTitle(chat, "New side chat");
+  const unseen = visible && chat?.unread === true ? chat.id : undefined;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a reply that lands while the side chat is on show is read, as the server keeps it
+  useEffect(() => {
+    if (unseen !== undefined) markSideChatRead(connection, parent, unseen).catch(() => undefined);
+  }, [connection, parent, unseen]);
 
   return (
     <>
@@ -173,23 +186,23 @@ function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): Rea
                 icon={side.id === chat?.id ? "checkmark" : "bubble-question"}
                 onClick={() => showSideChat(parent, side.id)}
               >
-                {side.name ?? "Side chat"}
+                {sideTitle(side, "Side chat")}
               </MenuItem>
             ))}
             {sides.length > 0 && <MenuSeparator />}
-            <MenuItem icon="plus" onClick={() => void askOnTheSide(parent, "")}>
+            <MenuItem icon="plus" onClick={() => void askOnTheSide(host, "")}>
               New Side Chat
             </MenuItem>
           </MenuContent>
         </Menu>
         {chat !== undefined && (
           <>
-            <AddToChat chat={chat} title={title} />
+            <AddToChat host={host} chat={chat.id} title={title} />
             <Button
               iconOnly
               icon="archive"
               aria-label="Archive Side Chat"
-              onClick={() => void archiveSideChat(parent, chat.id)}
+              onClick={() => void archiveSideChat(connection, parent, chat.id)}
             />
           </>
         )}
@@ -197,18 +210,15 @@ function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): Rea
       <div {...props(styles.body)}>
         {shown.kind === "chat" ? (
           visible && (
-            <SessionConversation
-              key={shown.id}
-              presentation="side"
-              paneId={paneId}
-              sessionId={shown.id}
-              inputRef={inputRef}
-            />
+            <Fragment key={shown.id}>
+              <host.Conversation chat={shown.id} inputRef={inputRef} />
+              <FocusOnShow input={inputRef} />
+            </Fragment>
           )
         ) : (
           <FirstQuestion
             key={shown.kind === "new" ? shown.id : shown.kind}
-            parent={parent}
+            host={host}
             shown={shown}
             inputRef={inputRef}
           />
@@ -219,13 +229,13 @@ function SideChats({ parent, paneId, visible, inputRef }: ParentPanelProps): Rea
 }
 
 function FirstQuestion({
-  parent,
+  host,
   shown,
   inputRef,
 }: {
-  readonly parent: SessionId;
+  readonly host: SideChatHost;
   readonly shown: Exclude<SideChatShown, { readonly kind: "chat" }>;
-  readonly inputRef: AttachInput;
+  readonly inputRef: RefObject<ComposerFocus | null>;
 }): ReactElement {
   const starting = shown.kind === "starting";
 
@@ -254,16 +264,16 @@ function FirstQuestion({
           </p>
         )}
       </div>
-      <div {...props(composerStyles.region, composerStyles.regionSideChat)}>
-        <ComposerFrame
-          surface="side-chat"
+      <div {...props(styles.region)}>
+        <Composer
+          variant="side-chat"
           document={draft}
           onDocumentChange={setDraft}
-          onSubmit={(submission) => startSideChat(parent, submission.text.trim())}
+          onSubmit={(submission) =>
+            startSideChat(host.connection, host.parent, submission.text.trim())
+          }
           placeholder="Ask on the side"
           disabled={starting}
-          suggestionCatalog={NO_SUGGESTIONS}
-          mentionFiles={NO_FILES}
           inputRef={inputRef}
         />
       </div>
@@ -272,24 +282,31 @@ function FirstQuestion({
 }
 
 function AddToChat({
+  host,
   chat,
   title,
 }: {
-  readonly chat: SessionInfo;
+  readonly host: SideChatHost;
+  readonly chat: IdChat;
   readonly title: string;
 }): ReactElement {
-  const store = chatStore(chat.id);
-  const replied = useWatchSelect(store, (state) => state.value?.messages.some(showsText) === true);
+  const feed = useTurnsFeed(host.connection, chat);
+  const turns = feed.status === "ready" ? feed.data.turns : [];
+  const replied = turns.some((turn) => turn.answer !== undefined);
 
   return (
     <Button
       disabled={!replied}
       disabledReason="Available after a reply."
       onClick={() => {
-        if (addToChat({ reference: sideChatExcerpt(chat.id, title, store.value) })) focusChat();
+        if (addToChat({ reference: sideChatExcerpt(chat, title, turns) })) focusChat();
       }}
     >
-      {ADD_TO_CHAT_LABEL}
+      Add to Chat
     </Button>
   );
+}
+
+function sideTitle(chat: ChatsRow | undefined, fallback: string): string {
+  return chat === undefined || chat.title === "" ? fallback : chat.title;
 }

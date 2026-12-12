@@ -1,17 +1,17 @@
-import { focusWithin } from "../lib/focus-owner.ts";
-import { windowTabs } from "../tabs/window-tabs.ts";
-import { revealChatPanel } from "../workbench/commands.ts";
-import { currentView, launch } from "./launch.ts";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { workbench } from "../workbench/store.ts";
 
 /** Marks the Side Chat panel's root, so focus inside it can be told from focus in the chat. */
 export const SIDE_CHAT_PANEL = { "data-side-chat": "" } as const;
 
 let panel: (() => void) | undefined;
 
+let chat: (() => void) | undefined;
+
 let waiting = false;
 
 export function sideChatHasFocus(): boolean {
-  return focusWithin("[data-side-chat]");
+  return document.activeElement?.closest("[data-side-chat]") != null;
 }
 
 /** The Side Chat panel on show takes the requests to focus its composer. One made before the panel is drawn waits for it. */
@@ -26,35 +26,58 @@ export function receiveSideChatFocus(focus: () => void): () => void {
   };
 }
 
-/** Brings the Side Chat tab of the current workspace to the front. */
-export function showSideChatTab(): void {
-  launch(currentView(), "side");
+/** The chat on screen takes the requests to focus its composer. */
+export function receiveChatFocus(focus: () => void): () => void {
+  chat = focus;
+
+  return () => {
+    if (chat === focus) chat = undefined;
+  };
+}
+
+/** Brings the Side Chat tab of the folder's workbench to the front. */
+export function showSideChatTab(view: WorkbenchViewKey): void {
+  workbench.dispatch(view, {
+    kind: "open",
+    tab: { id: crypto.randomUUID(), kind: "side" },
+    activate: true,
+  });
 }
 
 /**
- * Moves focus to the composer of the chat in focus, showing the chat first when the workbench covers it.
- * That composer takes focus only when no field outside the chat holds it, so the side chat gives it up first.
+ * Moves focus to the composer of the chat on screen. That composer takes focus only when no field
+ * outside the chat holds it, so the side chat gives it up first.
  */
 export function focusChat(): void {
   const focused = document.activeElement;
 
-  revealChatPanel(currentView());
-
   if (sideChatHasFocus() && focused instanceof HTMLElement) focused.blur();
-  const layout = windowTabs.panes().layout;
-  layout.requestFocus(layout.getSnapshot().focus[0]);
+  chat?.();
 }
 
 /** Brings the Side Chat tab to the front and focuses its composer. */
-export function focusSideChat(): void {
-  showSideChatTab();
+export function focusSideChat(view: WorkbenchViewKey): void {
+  showSideChatTab(view);
 
   if (panel === undefined) waiting = true;
   else panel();
 }
 
-/** From the Side Chat panel, returns to the chat in focus. From anywhere else, shows that chat's side chat and focuses its composer. */
-export function toggleSideChat(): void {
+/** From the Side Chat panel, returns to the chat on screen. From anywhere else, shows that chat's side chat and focuses its composer. */
+export function toggleSideChat(view: WorkbenchViewKey): void {
   if (sideChatHasFocus()) focusChat();
-  else focusSideChat();
+  else focusSideChat(view);
+}
+
+/** The old `sidechat.toggle` chord, ⌘J on a Mac and Ctrl+J elsewhere. */
+export function togglesSideChat(
+  event: Pick<
+    KeyboardEvent,
+    "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
+  >,
+  mac: boolean,
+): boolean {
+  if (event.isComposing || event.shiftKey || event.altKey || event.code !== "KeyJ") return false;
+
+  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }

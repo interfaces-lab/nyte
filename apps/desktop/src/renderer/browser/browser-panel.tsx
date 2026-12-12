@@ -1,51 +1,42 @@
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, keyframes, props } from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { ReactElement, RefObject } from "react";
 import type {
   BrowserBridge,
   BrowserDesignChange,
   BrowserNavigationAction,
-} from "../contract/bridge.ts";
-import { NO_DESIGN } from "../contract/bridge.ts";
-import { errorMessage } from "../contract/errors.ts";
+} from "../../shared/browser-contract.ts";
+import { NO_DESIGN } from "../../shared/browser-contract.ts";
+import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
+import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { Row } from "@nyte-ai/ui/row";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
-import { SidePanel } from "../workbench/side-panel.tsx";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { nyte } from "../contract/nyte.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { displayAddress, parseWebUrl } from "../lib/browser-address.ts";
+import { parseWebUrl } from "./browser-address.ts";
 import { AddressField } from "./browser-address-field.tsx";
 import type { AddressFieldHandle } from "./browser-address-field.tsx";
-import { useBrowserHistory } from "./browser-history.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { browserBridge as findBrowserBridge } from "./browser-bridge.ts";
+import { useAgentDriving } from "./browser-agents.ts";
 import { focusGuest, placeGuest } from "./browser-guests.tsx";
 import {
   applyBrowserEvent,
   claimBrowserSurface,
+  errorMessage,
   forgetBrowserSurface,
   onBrowserKey,
   onBrowserPick,
-  setBrowserFinding,
   useBrowserSurface,
 } from "./browser-surfaces.ts";
 import { DesignBar } from "./browser-design-bar.tsx";
 import { addPickToChat } from "./browser-pick.ts";
-import { DownloadsBar } from "./browser-downloads.tsx";
-import { FindBar } from "./browser-find.tsx";
-import type { FindBarHandle } from "./browser-find.tsx";
-import { LoginDialog } from "./browser-login.tsx";
-import { repeatsWhenHeld, resolveBrowserShortcut } from "../contract/browser-shortcuts.ts";
-import type { BrowserShortcut } from "../contract/browser-shortcuts.ts";
-
-import { toggleBookmark, toggleBookmarkBar, useBookmarks } from "./browser-bookmarks.ts";
-import { ShieldMenu } from "./browser-shield.tsx";
 
 const pageLoading = keyframes({
   from: { transform: "translateX(-100%)" },
@@ -78,21 +69,6 @@ const styles = create({
     animationTimingFunction: motion.easeOut,
     animationIterationCount: "infinite",
   },
-  bookmarks: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    flexShrink: 0,
-    minHeight: control.heightMd,
-    paddingInline: space.s1_5,
-    overflowX: "auto",
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: role.strokeQuaternary,
-  },
-  bookmark: { display: "flex", alignItems: "center", gap: space.s2, flexShrink: 0, maxWidth: 220 },
-  bookmarkButton: { flex: 1, minWidth: 0 },
-  bookmarkLabel: { display: "block", minWidth: 0 },
   addressIcon: { display: "inline-flex", flexShrink: 0, color: role.contentSecondary },
   blockedIcon: { display: "inline-flex", flexShrink: 0, color: role.contentTertiary },
   slot: {
@@ -106,20 +82,6 @@ const styles = create({
     padding: space.s6,
   },
   body: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
-  history: { flex: 1, minHeight: 0, overflowY: "auto", padding: space.s1 },
-  historyHeading: {
-    margin: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s1_5,
-    color: role.contentSecondary,
-    fontWeight: type.weightRegular,
-  },
-  historyEntry: {
-    minHeight: row.heightLg,
-    paddingBlock: space.s1_5,
-    color: { default: role.contentSecondary, "[data-selected]": role.contentPrimary },
-  },
-  historyAddress: { fontSize: type.fontXs, lineHeight: type.leadingXs },
   message: {
     display: "flex",
     maxWidth: 360,
@@ -169,8 +131,10 @@ interface SurfaceHold {
   released: boolean;
 }
 
+const NO_HISTORY: readonly [] = [];
+
 function browserBridge(): BrowserBridge {
-  const browser = nyte.host.browser;
+  const browser = findBrowserBridge();
 
   if (browser === undefined) throw new Error("This host does not provide browser tabs");
 
@@ -304,31 +268,25 @@ function FocusAddressNextFrame({
 interface BrowserPanelProps {
   readonly surface: string;
   readonly visible: boolean;
-  readonly historyVisible: boolean;
-  readonly onToggleHistory: () => void;
   readonly url: string;
   readonly onUrlChange: (url: string) => void;
-  readonly toolbarActions?: ReactNode;
-  readonly workspacePath: string | null;
 }
 
+/**
+ * A Browser tab: the page in a `<webview>` guest placed over the slot, with the old toolbar. An
+ * agent's page shows here too, marked while the agent is at work; clicking into it takes it over.
+ */
 export function BrowserPanel({
   surface,
   visible,
-  historyVisible,
-  onToggleHistory,
   url,
   onUrlChange,
-  toolbarActions,
-  workspacePath,
 }: BrowserPanelProps): ReactElement {
-  const bookmarks = useBookmarks();
   const sectionRef = useRef<HTMLElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const addressRef = useRef<AddressFieldHandle>(null);
-  const findRef = useRef<FindBarHandle>(null);
-  const { state, downloads, finding, login } = useBrowserSurface(surface);
-  const history = useBrowserHistory(workspacePath);
+  const { state } = useBrowserSurface(surface);
+  const driving = useAgentDriving(surface);
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const stateUrl = state?.url;
@@ -352,7 +310,7 @@ export function BrowserPanel({
       holdRef.current = undefined;
       releaseSurface(surface);
     };
-  }, [surface, workspacePath]);
+  }, [surface]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- opens the requested URL when the native surface drifts from it
   useEffect(() => {
@@ -370,14 +328,9 @@ export function BrowserPanel({
     hold.url = url;
     let superseded = false;
 
-    const owner =
-      workspacePath === null
-        ? ({ kind: "home" } as const)
-        : ({ kind: "project", path: workspacePath } as const);
-
     claimBrowserSurface(surface);
     void browserBridge()
-      .open({ surface, url, owner, holder: "tab" })
+      .open({ surface, url })
       .then(
         (openState) => {
           if (hold.released || superseded) return;
@@ -392,7 +345,7 @@ export function BrowserPanel({
     return () => {
       superseded = true;
     };
-  }, [surface, url, stateUrl, workspacePath]);
+  }, [surface, url, stateUrl]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- clears native page focus when the panel hides or the surface changes
   useEffect(() => {
@@ -460,28 +413,11 @@ export function BrowserPanel({
 
         return true;
       case "find":
-        if (!hasPage) return false;
-        focusControls();
-
-        if (finding) findRef.current?.focus();
-        else setBrowserFinding(surface, true);
-
-        return true;
       case "find-next":
       case "find-previous":
-        if (!finding || !hasPage) return false;
-        findRef.current?.step(shortcut === "find-next" ? "next" : "previous");
-
-        return true;
       case "bookmark":
-        if (!hasPage) return false;
-        toggleBookmark({ url: currentUrl, title: state.title || currentUrl });
-
-        return true;
       case "history":
-        onToggleHistory();
-
-        return true;
+        return false;
       case "design-mode":
         if (!hasPage) return false;
         changeDesign({ kind: design.on ? "off" : "on" });
@@ -503,33 +439,6 @@ export function BrowserPanel({
     else onUrlChange(target);
   };
 
-  const forget = (entry: string): void => {
-    void browserBridge()
-      .forgetHistory({ owner: workspacePath, url: entry })
-      .catch((cause: unknown) => setFailure(errorMessage(cause)));
-  };
-
-  const openMenu = (event: MouseEvent<HTMLButtonElement>): void => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    setFailure(undefined);
-    void browserBridge()
-      .menu({
-        surface,
-        bookmarksVisible: bookmarks.visible,
-        x: Math.round(rect.left),
-        y: Math.round(rect.bottom),
-        owner: workspacePath,
-      })
-      .then(async (action) => {
-        if (action === "toggle-bookmarks") toggleBookmarkBar();
-        else if (action === "hard-reload") navigate(action);
-        else if (action !== undefined) {
-          await browserBridge().perform({ surface, action, owner: workspacePath });
-        }
-      })
-      .catch((cause: unknown) => setFailure(errorMessage(cause)));
-  };
-
   const steer = (action: BrowserNavigationAction): void => {
     page.focus();
     navigate(action);
@@ -537,7 +446,7 @@ export function BrowserPanel({
 
   const loading = state?.loading === true;
   const secure = state?.secure ?? "none";
-  const agentActive = (state?.agentHolders ?? 0) > 0;
+  const agentActive = (state?.agentHolders ?? 0) > 0 && driving;
 
   return (
     <section
@@ -556,7 +465,7 @@ export function BrowserPanel({
 
         const shortcut = resolveBrowserShortcut(
           event,
-          nyte.platform === "darwin",
+          getShellBridge().platform === "darwin",
           event.target === event.currentTarget ? "page" : "panel",
         );
 
@@ -600,10 +509,10 @@ export function BrowserPanel({
           currentUrl={currentUrl}
           draft={draft}
           onDraftChange={setDraft}
-          history={history}
-          bookmarks={bookmarks.items}
+          history={NO_HISTORY}
+          bookmarks={NO_HISTORY}
           onOpen={go}
-          onForget={forget}
+          onForget={() => undefined}
           onDismiss={page.focus}
         >
           {secure === "https" && draft === undefined && (
@@ -627,12 +536,13 @@ export function BrowserPanel({
             iconOnly
             icon="bezier-pointer"
             aria-label="Design Mode"
-            aria-keyshortcuts={nyte.platform === "darwin" ? "Meta+Shift+L" : "Control+Shift+L"}
+            aria-keyshortcuts={
+              getShellBridge().platform === "darwin" ? "Meta+Shift+L" : "Control+Shift+L"
+            }
             pressed={design.on}
             onPressedChange={(on) => changeDesign({ kind: on ? "on" : "off" })}
           />
         )}
-        {hasPage && <ShieldMenu state={state} onChanged={() => navigate("reload")} />}
         {hasPage ? (
           <ButtonLink
             href={currentUrl}
@@ -649,13 +559,6 @@ export function BrowserPanel({
         ) : (
           <Button iconOnly icon="globe" aria-label="Open in system browser" disabled />
         )}
-        <Button
-          iconOnly
-          icon="more-horizontal"
-          aria-label="Browser actions"
-          onClick={openMenu}
-          aria-haspopup="menu"
-        />
         {agentActive && (
           <span
             {...props(styles.agentBadge)}
@@ -665,7 +568,6 @@ export function BrowserPanel({
             <Icon name="sparkle" size="xs" />
           </span>
         )}
-        {toolbarActions}
         {loading && (
           <div role="progressbar" aria-label="Loading page" {...props(styles.progress)}>
             <div {...props(styles.progressBar)} />
@@ -686,49 +588,6 @@ export function BrowserPanel({
           />
         </div>
       )}
-      {bookmarks.visible && (
-        <div aria-label="Bookmark bar" {...props(styles.bookmarks)}>
-          <Button
-            variant="outline"
-            disabled={!hasPage}
-            onClick={() => toggleBookmark({ url: currentUrl, title: state?.title || currentUrl })}
-          >
-            {bookmarks.items.some((item) => item.url === currentUrl)
-              ? "Remove Bookmark"
-              : "Bookmark Page"}
-          </Button>
-          {bookmarks.items.map((item) => (
-            <div key={item.url} {...props(styles.bookmark)}>
-              <ButtonLink
-                href={item.url}
-                variant="outline"
-                title={item.url}
-                xstyle={styles.bookmarkButton}
-                onClick={(event) => {
-                  event.preventDefault();
-                  page.focus();
-                  onUrlChange(item.url);
-                }}
-              >
-                <span {...props(truncate, styles.bookmarkLabel)}>
-                  {item.title || displayAddress(item.url)}
-                </span>
-              </ButtonLink>
-              <Button
-                iconOnly
-                icon="x"
-                aria-label={`Remove bookmark: ${item.title || item.url}`}
-                onClick={() => toggleBookmark(item)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      {finding && hasPage && <FindBar ref={findRef} surface={surface} onClose={page.focus} />}
-      <DownloadsBar surface={surface} downloads={downloads} />
-      {login !== undefined && (
-        <LoginDialog key={login.host} surface={surface} host={login.host} realm={login.realm} />
-      )}
       <div {...props(styles.body)}>
         <div ref={slotRef} {...props(styles.slot)}>
           {!hasPage && failure === undefined && (
@@ -736,7 +595,7 @@ export function BrowserPanel({
               <span {...props(styles.messageTitle)}>Type an address or a search</span>
             </div>
           )}
-          {state?.error !== undefined && state.error.untrustedHost === undefined && (
+          {state?.error !== undefined && (
             <div role="alert" {...props(styles.message)}>
               <span {...props(styles.messageTitle)}>This page did not load</span>
               <span {...props(text.sm, styles.messageDetail)}>
@@ -747,71 +606,7 @@ export function BrowserPanel({
               </Button>
             </div>
           )}
-          {state?.error?.untrustedHost !== undefined && (
-            <div role="alert" {...props(styles.message)}>
-              <span {...props(styles.messageTitle)}>This connection isn’t private</span>
-              <span {...props(text.sm, styles.messageDetail)}>
-                {state.error.untrustedHost} uses a certificate this computer doesn’t trust, which is
-                usual for a dev server. Continue only if you run it.
-              </span>
-              <Button variant="outline" onClick={() => navigate("trust-certificate")}>
-                Continue to {state.error.untrustedHost}
-              </Button>
-            </div>
-          )}
         </div>
-        {historyVisible && (
-          <SidePanel>
-            <nav aria-label="Visit history" data-nyte-scrollport {...props(styles.history)}>
-              <h2 {...props(text.sm, styles.historyHeading)}>Visit History</h2>
-              {history.length === 0 ? (
-                <p {...props(text.sm, styles.historyHeading)}>No pages visited yet</p>
-              ) : (
-                history.map((entry) => (
-                  <Row
-                    key={entry.url}
-                    interactive
-                    selected={entry.url === currentUrl}
-                    xstyle={[text.sm, styles.historyEntry]}
-                  >
-                    <Row.Primary
-                      render={<a href={entry.url} />}
-                      title={entry.url}
-                      aria-current={entry.url === currentUrl ? "page" : undefined}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        setDraft(undefined);
-                        setFailure(undefined);
-                        page.focus();
-                        onUrlChange(entry.url);
-                      }}
-                    >
-                      <Row.Leading>
-                        <Icon name="globe" size="sm" />
-                      </Row.Leading>
-                      <Row.Body>
-                        <Row.Label>{entry.title || displayAddress(entry.url)}</Row.Label>
-                        <Row.Description xstyle={styles.historyAddress}>
-                          {displayAddress(entry.url)}
-                        </Row.Description>
-                      </Row.Body>
-                    </Row.Primary>
-                    <Row.Actions placement="overlay">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        iconOnly
-                        icon="x"
-                        aria-label={`Remove from history: ${entry.title || displayAddress(entry.url)}`}
-                        onClick={() => forget(entry.url)}
-                      />
-                    </Row.Actions>
-                  </Row>
-                ))
-              )}
-            </nav>
-          </SidePanel>
-        )}
       </div>
     </section>
   );

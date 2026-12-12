@@ -1,7 +1,7 @@
-import { BROWSER_DESIGN_VIEW_KEYS } from "@nyte-ai/app/contract/bridge.ts";
-import type { BrowserDesign } from "@nyte-ai/app/contract/bridge.ts";
+import { BROWSER_DESIGN_VIEW_KEYS } from "../../shared/browser-contract.ts";
+import type { BrowserDesign } from "../../shared/browser-contract.ts";
 import type { DesignMainMessage } from "../../shared/browser-page.ts";
-import type { DesignPageMessage } from "../../shared/ipc-inputs.ts";
+import type { DesignPageMessage } from "../../shared/browser-inputs.ts";
 import { editsText } from "../edits-text.ts";
 import { contrastMarks, inspectElement, pageTokens } from "./inspect.ts";
 import type { ContrastMark, Token } from "./inspect.ts";

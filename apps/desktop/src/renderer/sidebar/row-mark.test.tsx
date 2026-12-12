@@ -43,6 +43,7 @@ describe("rowMark", () => {
       makeChat("c_b", { parent: "c_parent", status: "running" }),
       makeChat("c_c", { parent: "c_parent", status: "completed" }),
       makeChat("c_d", { parent: "c_other", status: "queued" }),
+      makeChat("c_side", { parent: "c_other", status: "running", side: true }),
     ];
 
     const counts = backgroundByParent(chats, new Set<IdChat>(["c_b"]));

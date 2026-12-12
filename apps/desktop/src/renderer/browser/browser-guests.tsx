@@ -5,12 +5,11 @@ import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import { BROWSER_PAGE_PRESS_CHANNEL } from "../contract/bridge.ts";
-import type { BrowserBridge, BrowserGuest, HostEvent } from "../contract/bridge.ts";
-import { errorMessage } from "../contract/errors.ts";
-import { nyte } from "../contract/nyte.ts";
+import { BROWSER_PAGE_PRESS_CHANNEL } from "../../shared/browser-contract.ts";
+import type { BrowserBridge, BrowserEvent, BrowserGuest } from "../../shared/browser-contract.ts";
 import { keyOwner } from "../lib/focus-owner.ts";
-import { useBrowserSurface } from "./browser-surfaces.ts";
+import { browserBridge } from "./browser-bridge.ts";
+import { errorMessage, useBrowserSurface } from "./browser-surfaces.ts";
 
 declare global {
   interface HTMLWebViewElement {
@@ -82,13 +81,9 @@ function setGuests(next: readonly BrowserGuest[]): void {
   notify();
 }
 
-export function applyBrowserGuests(event: Extract<HostEvent, { kind: "browser_guests" }>): void {
+export function applyBrowserGuests(event: Extract<BrowserEvent, { kind: "browser_guests" }>): void {
   guestsHeard = true;
   setGuests(event.guests);
-}
-
-export function guestGeneration(surface: string): number | undefined {
-  return guests.find((guest) => guest.surface === surface)?.generation;
 }
 
 function sameRect(left: GuestRect | null, right: GuestRect | null): boolean {
@@ -139,29 +134,10 @@ export function placeGuest(surface: string, slot: GuestSlot | null): void {
   if (slot === null || !slot.interactive) releaseKeyboard(surface);
 
   if ((previous.slot === null) !== (slot === null)) {
-    nyte.host.browser?.setShown({ surface, visible: slot !== null });
+    browserBridge()?.setShown({ surface, visible: slot !== null });
   }
 
   notify();
-}
-
-export function sizeGuest(surface: string, width: number, height: number): void {
-  const previous = places.get(surface) ?? UNPLACED;
-  const next: GuestPlace = { slot: null, width: Math.round(width), height: Math.round(height) };
-
-  if (
-    previous.slot !== null ||
-    (previous.width === next.width && previous.height === next.height)
-  ) {
-    return;
-  }
-  places = new Map(places).set(surface, next);
-  notify();
-}
-
-/** The surface whose page has the window's keyboard, or undefined when no page has it. */
-export function focusedGuestSurface(): string | undefined {
-  return [...elements].find((entry) => entry[1] === document.activeElement)?.[0];
 }
 
 export function focusGuest(surface: string): void {
@@ -233,7 +209,13 @@ const styles = create({
   fullDetail: { transformStyle: "preserve-3d" },
   scaled: (transform: string) => ({ transform, transformOrigin: "0 0" }),
   fill: { width: "100%", height: "100%" },
-  element: { display: "flex", width: "100%", height: "100%" },
+  element: {
+    display: "flex",
+    width: "100%",
+    height: "100%",
+    // oxlint-disable-next-line nyte-design/no-raw-colors -- a web page's canvas is white under a page that paints none, as in any browser, whatever the app's appearance
+    backgroundColor: "white",
+  },
 });
 
 function scaleTransform(scale: number, fullDetail: boolean): string {

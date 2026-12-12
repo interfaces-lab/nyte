@@ -1,135 +1,89 @@
-import assert from "node:assert/strict";
-import { test } from "vitest";
-import { asId } from "@nyte-ai/schema";
-import { CLOSED, nextSideChat } from "./side-chat-state.ts";
-import type { SideChatEvent, SideChatShown, SideChatWindow } from "./side-chat-state.ts";
-
-const A = asId<"session">("a");
-
-const B = asId<"session">("b");
+import type { ChatsRow } from "@nyte-ai/sdk/server";
+import { expect, test } from "vitest";
+import { nextSideChat, resolveSideChat, sideChats } from "./side-chat-state.ts";
+import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
 
 const BLANK: SideChatShown = { kind: "new", id: "blank", error: null, question: "" };
 
 const STARTING: SideChatShown = { kind: "starting", question: "Why?" };
 
-const CHAT_A: SideChatShown = { kind: "chat", id: A };
-
-function shown(what: SideChatShown, folded = false): SideChatWindow {
-  return { kind: "open", shown: what, folded };
-}
+const CHAT_A: SideChatShown = { kind: "chat", id: "chat_a" };
 
 const ROWS: readonly {
   readonly name: string;
-  readonly window: SideChatWindow;
+  readonly kept: SideChatShown | undefined;
   readonly event: SideChatEvent;
-  readonly next: SideChatWindow | "same";
+  readonly next: SideChatShown | undefined | "same";
 }[] = [
   {
-    name: "open shows a new chat unfolded",
-    window: shown(CHAT_A, true),
-    event: { kind: "open", shown: BLANK },
-    next: shown(BLANK),
+    name: "show replaces what was kept",
+    kept: CHAT_A,
+    event: { kind: "show", shown: BLANK },
+    next: BLANK,
   },
   {
-    name: "open from closed",
-    window: CLOSED,
-    event: { kind: "open", shown: CHAT_A },
-    next: shown(CHAT_A),
-  },
-  {
-    name: "summon unfolds an open window and keeps what it shows",
-    window: shown(STARTING, true),
-    event: { kind: "summon", newest: B, blank: BLANK },
-    next: shown(STARTING),
-  },
-  {
-    name: "summon on a closed window shows the newest side chat",
-    window: CLOSED,
-    event: { kind: "summon", newest: B, blank: BLANK },
-    next: shown({ kind: "chat", id: B }),
-  },
-  {
-    name: "summon on a closed window with no side chats shows a new one",
-    window: CLOSED,
-    event: { kind: "summon", newest: undefined, blank: BLANK },
-    next: shown(BLANK),
-  },
-  {
-    name: "fold an open window",
-    window: shown(CHAT_A),
-    event: { kind: "fold", folded: true },
-    next: shown(CHAT_A, true),
-  },
-  {
-    name: "fold leaves a closed window closed",
-    window: CLOSED,
-    event: { kind: "fold", folded: false },
-    next: "same",
-  },
-  {
-    name: "a start lands while the window still shows it, folded as it is",
-    window: shown(STARTING, true),
+    name: "a start lands while the tab still shows it",
+    kept: STARTING,
     event: { kind: "replace", from: STARTING, to: CHAT_A },
-    next: shown(CHAT_A, true),
+    next: CHAT_A,
   },
   {
-    name: "a start that finishes after the window moved off it leaves the window alone",
-    window: shown(CHAT_A),
-    event: { kind: "replace", from: STARTING, to: { kind: "chat", id: B } },
+    name: "a start that finishes after the tab moved off it leaves the tab alone",
+    kept: CHAT_A,
+    event: { kind: "replace", from: STARTING, to: { kind: "chat", id: "chat_b" } },
     next: "same",
   },
   {
     name: "an equal start that isn't the one shown doesn't land",
-    window: shown(STARTING),
+    kept: STARTING,
     event: { kind: "replace", from: { kind: "starting", question: "Why?" }, to: CHAT_A },
     next: "same",
   },
   {
-    name: "a start doesn't reopen a closed window",
-    window: CLOSED,
-    event: { kind: "replace", from: STARTING, to: CHAT_A },
-    next: "same",
+    name: "archiving the chat drawn shows what comes next",
+    kept: undefined,
+    event: { kind: "archive", id: "chat_a", newest: "chat_a", next: BLANK },
+    next: BLANK,
   },
   {
-    name: "archive closes the window showing that chat",
-    window: shown(CHAT_A, true),
-    event: { kind: "archive", id: A },
-    next: CLOSED,
-  },
-  {
-    name: "archive of another chat leaves the window",
-    window: shown(CHAT_A),
-    event: { kind: "archive", id: B },
-    next: "same",
-  },
-  {
-    name: "archive leaves a window that shows a new chat",
-    window: shown(BLANK),
-    event: { kind: "archive", id: A },
-    next: "same",
-  },
-  {
-    name: "restore reopens a window that is still closed",
-    window: CLOSED,
-    event: { kind: "restore", window: shown(CHAT_A, true) },
-    next: shown(CHAT_A, true),
-  },
-  {
-    name: "restore leaves a window someone opened since",
-    window: shown(BLANK),
-    event: { kind: "restore", window: shown(CHAT_A) },
+    name: "archiving another chat keeps what was kept",
+    kept: CHAT_A,
+    event: { kind: "archive", id: "chat_b", newest: "chat_b", next: BLANK },
     next: "same",
   },
 ];
 
-test("the side-chat window moves only as each event allows", () => {
+test("the Side Chat tab moves only as each event allows", () => {
   for (const row of ROWS) {
-    const next = nextSideChat(row.window, row.event);
+    const next = nextSideChat(row.kept, row.event);
 
-    if (row.next === "same") assert.equal(next, row.window, row.name);
-    else {
-      assert.deepEqual(next, row.next, row.name);
-      assert.notEqual(next, row.window, `${row.name}: a new window wakes its listeners`);
-    }
+    if (row.next === "same") expect(next, row.name).toBe(row.kept);
+    else expect(next, row.name).toEqual(row.next);
   }
+});
+
+test("the tab draws what was kept, else the newest side chat, else a first question", () => {
+  expect(resolveSideChat(STARTING, "chat_a")).toBe(STARTING);
+  expect(resolveSideChat(undefined, "chat_a")).toEqual(CHAT_A);
+  expect(resolveSideChat(undefined, undefined)).toEqual(BLANK);
+});
+
+test("a chat's side chats leave out the archived ones and its subagents, oldest first", () => {
+  const row = (id: string, created: string, extra: Partial<ChatsRow>): ChatsRow => ({
+    id,
+    title: id,
+    created_at: created,
+    updated_at: created,
+    sequence: "1",
+    ...extra,
+  });
+
+  expect(
+    sideChats([
+      row("chat_new", "2026-12-02T00:00:00Z", { side: true }),
+      row("chat_sub", "2026-12-01T00:00:00Z", {}),
+      row("chat_gone", "2026-12-01T00:00:00Z", { side: true, archived: true }),
+      row("chat_old", "2026-12-01T00:00:00Z", { side: true }),
+    ]).map((side) => side.id),
+  ).toEqual(["chat_old", "chat_new"]);
 });

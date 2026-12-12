@@ -1,111 +1,12 @@
 import { expect, test } from "vitest";
-import type { MenuItemConstructorOptions } from "electron";
-import type { AppInfo, AppMenuCommand, BrowserKey } from "@nyte-ai/app/contract/bridge.ts";
+import type { BrowserKey } from "../../shared/browser-contract.ts";
 import {
   acceleratorMatches,
-  applicationMenuTemplate,
-  createMenuCommandDelivery,
   menuItemForKey,
   menuItemRepeats,
   performMenuRole,
-} from "./app-menu.ts";
-import type { MenuRoleTarget } from "./app-menu.ts";
-
-const info = {
-  name: "Nyte",
-  version: "0.0.2",
-  electron: "44",
-  chrome: "142",
-  os: "macOS 26",
-  arch: "arm64",
-} satisfies AppInfo;
-
-test("a menu action that reopens a window waits for its IPC subscriber", () => {
-  const received: AppMenuCommand[] = [];
-  let opened = false;
-
-  const delivery = createMenuCommandDelivery({
-    openWindow: () => {
-      opened = true;
-    },
-    send: (command) => {
-      received.push(command);
-    },
-  });
-
-  const settings = {
-    kind: "action",
-    action: "settings.open",
-    input: {},
-  } satisfies AppMenuCommand;
-
-  delivery.dispatch(settings);
-  expect(opened).toBe(true);
-  expect(received).toEqual([]);
-  delivery.ready();
-  delivery.ready();
-  expect(received).toEqual([settings]);
-});
-
-test("live commands arrive immediately, but reloaded windows wait again", () => {
-  const received: AppMenuCommand[] = [];
-
-  const delivery = createMenuCommandDelivery({
-    openWindow: () => {},
-    send: (command) => {
-      received.push(command);
-    },
-  });
-
-  const about = { kind: "about", info } satisfies AppMenuCommand;
-
-  const settings = {
-    kind: "action",
-    action: "settings.open",
-    input: {},
-  } satisfies AppMenuCommand;
-
-  delivery.ready();
-  delivery.dispatch(about);
-  expect(received).toEqual([about]);
-  delivery.windowEnded();
-  delivery.dispatch(about);
-  delivery.dispatch(settings);
-  expect(received).toEqual([about]);
-  delivery.ready();
-  expect(received).toEqual([about, about, settings]);
-});
-
-test("off macOS the primary W closes a tab and closing the window takes Shift", () => {
-  const dispatched: AppMenuCommand[] = [];
-
-  const template = applicationMenuTemplate({
-    platform: "linux",
-    name: "Nyte",
-    appInfo: () => info,
-    dispatch: (command) => {
-      dispatched.push(command);
-    },
-    newWindow: () => {},
-    view: () => {},
-    developer: true,
-  });
-
-  const items = (entries: readonly MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
-    entries.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? items(item.submenu) : [])]);
-
-  const all = items(template);
-  const primaryW = all.filter((item) => item.accelerator === "CommandOrControl+W");
-  expect(primaryW).toHaveLength(1);
-  const click: ((...args: never[]) => void) | undefined = primaryW[0]?.click;
-
-  if (click === undefined) throw new Error("The primary W item has no click handler");
-  click();
-  expect(dispatched).toEqual([{ kind: "action", action: "tab.close", input: {} }]);
-  expect(all.filter((item) => item.role === "close").map((item) => item.accelerator)).toEqual([
-    "Shift+CommandOrControl+W",
-  ]);
-});
+} from "./browser-keys.ts";
+import type { MenuRoleTarget } from "./browser-keys.ts";
 
 test("a key a page forwards runs the menu item a native key equivalent would", () => {
   const key = (init: Partial<BrowserKey> & Pick<BrowserKey, "key" | "code">): BrowserKey => ({
@@ -167,24 +68,9 @@ test("a key a page forwards runs the menu item a native key equivalent would", (
 });
 
 test("held keys repeat only zoom", () => {
-  const template = applicationMenuTemplate({
-    platform: "linux",
-    name: "Nyte",
-    appInfo: () => info,
-    dispatch: () => {},
-    newWindow: () => {},
-    view: () => {},
-    developer: true,
-  });
-
-  const items = (entries: readonly MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
-    entries.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? items(item.submenu) : [])]);
-
-  const repeating = items(template)
-    .filter((item) => menuItemRepeats({ id: item.id ?? "" }))
-    .map((item) => item.label);
-
-  expect(repeating).toEqual(["Zoom In", "Zoom Out"]);
+  expect(
+    ["zoom-in", "zoom-out", "reload", "close-tab"].filter((id) => menuItemRepeats({ id })),
+  ).toEqual(["zoom-in", "zoom-out"]);
 });
 
 test("a forwarded key performs the native role a click leaves to AppKit", () => {

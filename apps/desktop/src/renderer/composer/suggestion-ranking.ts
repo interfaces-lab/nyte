@@ -5,6 +5,16 @@ const MAX_FILE_SUGGESTIONS = 20;
 
 const FILE_ID = "file:";
 
+const CONVERSATION_SUGGESTION = {
+  kind: "mention",
+  id: "current-conversation",
+  label: "Current conversation",
+  description: "Use this conversation as context",
+  icon: "more",
+} as const;
+
+export type MentionSuggestion = typeof CONVERSATION_SUGGESTION;
+
 export interface FileSuggestion {
   readonly kind: "file";
   readonly id: string;
@@ -23,8 +33,9 @@ export interface MentionRecency {
 
 export type MentionRanking = (
   rawQuery: string,
+  hasConversationContext: boolean,
   recency: MentionRecency,
-) => readonly FileSuggestion[];
+) => readonly (FileSuggestion | MentionSuggestion)[];
 
 interface Entry {
   readonly file: MentionFile;
@@ -140,7 +151,7 @@ export function createMentionSuggestionRanking(files: readonly MentionFile[]): M
       order,
     })));
 
-  return (rawQuery, recency) => {
+  return (rawQuery, hasConversationContext, recency) => {
     const query = rawQuery.trim().toLocaleLowerCase();
     const accepted = new Map(recency.accepted.map((id, position) => [id, position]));
     const opened = new Map(recency.opened.map((path, position) => [path, position]));
@@ -159,6 +170,13 @@ export function createMentionSuggestionRanking(files: readonly MentionFile[]): M
       }
     }
 
-    return best.map((scored) => fileSuggestion(scored, query === ""));
+    const conversation =
+      hasConversationContext &&
+      (CONVERSATION_SUGGESTION.label.toLocaleLowerCase().includes(query) ||
+        CONVERSATION_SUGGESTION.description.toLocaleLowerCase().includes(query))
+        ? [CONVERSATION_SUGGESTION]
+        : [];
+
+    return [...conversation, ...best.map((scored) => fileSuggestion(scored, query === ""))];
   };
 }

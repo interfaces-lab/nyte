@@ -14,7 +14,7 @@ import {
   setActiveWorkbenchWidth,
   workbenchWidthBounds,
 } from "./width.ts";
-import { tabSlot, WORKBENCH_KINDS } from "./model.ts";
+import { browserSurface, tabSlot, WORKBENCH_KINDS } from "./model.ts";
 import type { WorkbenchTab, WorkbenchViewKey } from "./model.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 import type { ChangesTabPatch } from "./view-reducer.ts";
@@ -24,7 +24,9 @@ import { ChangesPanel } from "./changes-panel.tsx";
 import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
 import { basename } from "../lib/format.ts";
+import { SideChatPanel } from "../side-chat/side-chat-panel.tsx";
 import { TerminalPanel } from "../terminal/terminal-panel.tsx";
+import { BrowserPanel } from "../browser/browser-panel.tsx";
 import { terminalHost } from "../terminal/terminal-host.ts";
 import { restoreTerminalTabs } from "../terminal/terminal-tabs.ts";
 
@@ -78,6 +80,25 @@ function PanelContent({
       />
     );
   }
+
+  if (tab.kind === "browser") {
+    return (
+      <BrowserPanel
+        surface={browserSurface(tab)}
+        visible={visible}
+        url={tab.url}
+        onUrlChange={(url) =>
+          workbench.dispatch(viewKey, {
+            kind: "patch",
+            id: tab.id,
+            change: { kind: "browser", patch: { url } },
+          })
+        }
+      />
+    );
+  }
+
+  if (tab.kind === "side") return <SideChatPanel visible={visible} />;
 
   const change = (patch: ChangesTabPatch): void =>
     workbench.dispatch(viewKey, {

@@ -12,7 +12,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { create, props } from "@stylexjs/stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
 import { ChatTranscript } from "../chat/transcript.tsx";
@@ -67,11 +67,22 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation, tray } from "../theme/schema.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { openChatChanges, openFile } from "../workbench/commands.ts";
+import { openChatChanges, openFile, openUrl } from "../workbench/commands.ts";
+import { browserBridge } from "../browser/browser-bridge.ts";
 import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
 import { absolutePath } from "../workbench/paths.ts";
 import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
+import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
+import {
+  askOnTheSide,
+  markSideChatRead,
+  sentFrom,
+  SIDECHAT_COMMAND,
+  SideChatHostContext,
+  useSideChatList,
+  withSideChatCommand,
+} from "../side-chat/side-chats.ts";
 
 const styles = create({
   stage: {
@@ -126,6 +137,8 @@ export interface ChatScreenProps {
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
   readonly onMarkRead?: (chatId: IdChat) => void;
+  /** The chat this one is a side chat of: it shows in that chat's Side Chat tab, without a workbench of its own. */
+  readonly sideOf?: IdChat;
 }
 
 export function ChatScreen({
@@ -139,6 +152,7 @@ export function ChatScreen({
   disabled = false,
   inputRef,
   onMarkRead,
+  sideOf,
 }: ChatScreenProps): ReactElement {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [intake, setIntake] = useState(NO_INTAKE);
@@ -174,7 +188,20 @@ export function ChatScreen({
   const live =
     (latestWork?.status === "ready" ? latestWork.data.live : undefined) ?? snapshot?.live;
   const catalog = useCatalogFeed(connection, folder);
-  const suggestionCatalog = useSuggestionCatalog(connection, catalog);
+  const catalogued = useSuggestionCatalog(connection, catalog);
+  const sideHost =
+    sideOf === undefined && folder !== undefined
+      ? { connection, parent: chatId, folder }
+      : undefined;
+  const suggestionCatalog = sideHost === undefined ? catalogued : withSideChatCommand(catalogued);
+  useSideChatList(
+    connection,
+    sideHost?.parent,
+    chats
+      .filter((row) => row.parent === chatId && row.side === true)
+      .map((row) => `${row.id}:${row.status ?? ""}`)
+      .join(" "),
+  );
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = composerSource(mentions.data, mentions.isError);
   const gitFeed = useGitFeed(connection, folder);
@@ -325,15 +352,22 @@ export function ChatScreen({
             payload.text,
             suggestionCatalog.status === "ready" ? suggestionCatalog.data.commands : [],
           );
+    if (command?.name === SIDECHAT_COMMAND.name && sideHost !== undefined) {
+      fire(askOnTheSide(sideHost, command.argument));
+
+      return;
+    }
     const sent =
       command === undefined
-        ? connection.call("chats.send", {
-            chat: chatId,
-            id,
-            text: payload.text,
-            delivery: payload.delivery,
-            files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
-          })
+        ? sentFrom(connection, sideOf, payload.text).then((text) =>
+            connection.call("chats.send", {
+              chat: chatId,
+              id,
+              text,
+              delivery: payload.delivery,
+              files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
+            }),
+          )
         : connection.call("commands.run", {
             chat: chatId,
             id,
@@ -478,7 +512,11 @@ export function ChatScreen({
               }),
             )
           }
-          onOpenUrl={(url) => fire(getShellBridge().openExternal(url))}
+          onOpenUrl={(url) =>
+            folder === undefined || browserBridge() === undefined
+              ? fire(getShellBridge().openExternal(url))
+              : openUrl(folder, url)
+          }
         />
       </SubagentsContext>
       <div {...props(styles.dock)}>
@@ -532,7 +570,9 @@ export function ChatScreen({
         )}
         <div {...props(styles.composerGroup)}>
           <Composer
-            variant="follow-up"
+            variant={sideOf === undefined ? "follow-up" : "side-chat"}
+            receivesExcerpts={sideOf === undefined}
+            hasConversationContext={sideOf !== undefined}
             running={activeRun !== undefined}
             stopping={activeRun?.status === "stopping"}
             onStop={handleStop}
@@ -590,12 +630,13 @@ export function ChatScreen({
           />
         </div>
       </div>
-      {folder !== undefined &&
+      {sideOf === undefined &&
+        folder !== undefined &&
         catalog.status === "ready" &&
         trustWithheld(folder, catalog.data, mentions.data) && (
           <TrustOffer key={folder} connection={connection} folder={folder} />
         )}
-      <TrustDialogHost />
+      {sideOf === undefined && <TrustDialogHost />}
       {stage !== null && (
         <FileDrop
           element={stage}
@@ -607,19 +648,65 @@ export function ChatScreen({
     </div>
   );
 
-  return (
-    <WorkbenchStage
-      connection={connection}
-      folder={folder}
-      runs={shown.runs}
-      mac={getShellBridge().platform === "darwin"}
+  const opened = (
+    <ReferenceOpenerContext
+      value={folder === undefined ? undefined : workbenchReferenceOpener(folder)}
     >
-      <ReferenceOpenerContext
-        value={folder === undefined ? undefined : workbenchReferenceOpener(folder)}
-      >
-        {screen}
-      </ReferenceOpenerContext>
-    </WorkbenchStage>
+      {screen}
+    </ReferenceOpenerContext>
+  );
+
+  if (sideOf !== undefined) return opened;
+  const mac = getShellBridge().platform === "darwin";
+
+  return (
+    <SideChatHostContext
+      value={
+        sideHost === undefined
+          ? undefined
+          : {
+              ...sideHost,
+              screen: { modelsView, activityRecords, chats, onOpenChat, disabled },
+              Conversation: SideConversation,
+            }
+      }
+    >
+      {sideHost !== undefined && (
+        <SideChatKeys
+          key={sideHost.folder}
+          folder={sideHost.folder}
+          inputRef={inputRef}
+          mac={mac}
+        />
+      )}
+      <WorkbenchStage connection={connection} folder={folder} runs={shown.runs} mac={mac}>
+        {opened}
+      </WorkbenchStage>
+    </SideChatHostContext>
+  );
+}
+
+function SideConversation({
+  chat,
+  inputRef,
+}: {
+  readonly chat: IdChat;
+  readonly inputRef: RefObject<ComposerFocus | null>;
+}): ReactElement | null {
+  const host = use(SideChatHostContext);
+
+  if (host === undefined) return null;
+  const { connection, parent } = host;
+
+  return (
+    <ChatScreen
+      {...host.screen}
+      connection={connection}
+      chatId={chat}
+      sideOf={parent}
+      inputRef={inputRef}
+      onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
+    />
   );
 }
 

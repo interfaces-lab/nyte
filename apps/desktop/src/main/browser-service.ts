@@ -1,14 +1,29 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BrowserWindow } from "electron";
-import type { Event, InputEvent, WebContentsConsoleMessageEventParams } from "electron";
+import type { WebContents } from "electron";
 import type { ApiJSONObject, ServiceHandlers } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
-import { safeExternalUrl } from "./os-verbs.ts";
+import { agentSurface } from "../shared/browser-contract.ts";
+import { NO_WINDOW, openAgentPage, operate } from "./browser/browser-agent-surface.ts";
+import type { AgentSurfaces } from "./browser/browser-agent-surface.ts";
+import {
+  capturePageRetrying,
+  cdpClick,
+  cdpEnter,
+  cdpPress,
+  ensureDebugger,
+  focusingGuest,
+  keepingKeyboard,
+  waitForLoad,
+} from "./browser/browser-runtime.ts";
+import { webUrl } from "./browser/browser-policy.ts";
+import type { Surface } from "./browser/browser-surface.ts";
 
 export interface BrowserServiceOptions {
   readonly nyteHome: string;
+  /** The pages the app windows host; an agent's page is one of them, shown in its chat's Browser tab. */
+  readonly surfaces: AgentSurfaces;
 }
 
 export interface BrowserServiceHandle {
@@ -17,21 +32,19 @@ export interface BrowserServiceHandle {
 
 interface BrowserPage {
   readonly id: string;
-  readonly window: BrowserWindow;
-  readonly consoleLines: string[];
+  readonly surface: Surface;
 }
 
 interface ChatPages {
-  readonly pages: Map<string, BrowserPage>;
+  readonly pages: Set<string>;
   lastPageId: string | undefined;
 }
 
 type BrowserActHandler = ServiceHandlers<"browser">["browser.act"];
-type Modifier = NonNullable<InputEvent["modifiers"]>[number];
 
 const FIRST_RETRY_MS = 100;
 const LAST_RETRY_MS = 5000;
-const MAX_CONSOLE_LINES = 500;
+const OPEN_LOAD_MS = 10_000;
 const MAX_SNAPSHOT_CHARS = 16_000;
 const MAX_WAIT_MS = 30_000;
 const DEFAULT_TEXT_WAIT_MS = 10_000;
@@ -62,34 +75,6 @@ function numberArg(args: ApiJSONObject, key: string): number | undefined {
   return typeof value === "number" ? value : undefined;
 }
 
-function parseModifiers(keySpec: string): {
-  readonly keyCode: string;
-  readonly modifiers: Modifier[];
-} {
-  const parts = keySpec
-    .split("+")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  const keyCode = parts.at(-1) ?? keySpec;
-  const modifiers: Modifier[] = [];
-
-  for (const token of parts.slice(0, -1)) {
-    const normalized = token.toLowerCase();
-
-    if (normalized === "meta" || normalized === "cmd" || normalized === "command") {
-      modifiers.push("meta");
-    } else if (normalized === "ctrl" || normalized === "control") {
-      modifiers.push("control");
-    } else if (normalized === "alt" || normalized === "option") {
-      modifiers.push("alt");
-    } else if (normalized === "shift") {
-      modifiers.push("shift");
-    }
-  }
-
-  return { keyCode, modifiers };
-}
-
 function formatResult(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === undefined) return "undefined";
@@ -104,11 +89,11 @@ function formatResult(value: unknown): string {
   }
 }
 
-async function evalInPage(page: BrowserPage, script: string): Promise<unknown> {
-  return page.window.webContents.executeJavaScript(script, true);
+async function evalInPage(contents: WebContents, script: string): Promise<unknown> {
+  return contents.executeJavaScript(script, true);
 }
 
-async function takeSnapshot(page: BrowserPage, ref?: string): Promise<string> {
+async function takeSnapshot(contents: WebContents, ref?: string): Promise<string> {
   const refJson = JSON.stringify(ref ?? null);
   const limitJson = JSON.stringify(MAX_SNAPSHOT_CHARS);
   const script = `(() => {
@@ -158,32 +143,32 @@ async function takeSnapshot(page: BrowserPage, ref?: string): Promise<string> {
     return output.length > maxChars ? output.slice(0, maxChars) : (output || (root.innerText || "").slice(0, maxChars));
   })()`;
 
-  const result = await evalInPage(page, script);
+  const result = await evalInPage(contents, script);
 
   return typeof result === "string" ? result : "";
 }
 
-async function waitForPageLoad(page: BrowserPage, signal: AbortSignal): Promise<void> {
-  if (!page.window.webContents.isLoading()) return;
+async function waitForPageLoad(contents: WebContents, signal: AbortSignal): Promise<void> {
+  if (!contents.isLoading()) return;
 
   await new Promise<void>((resolve, reject) => {
     const done = (): void => {
-      page.window.webContents.off("did-stop-loading", done);
+      contents.off("did-stop-loading", done);
       signal.removeEventListener("abort", onAbort);
       resolve();
     };
     const onAbort = (): void => {
-      page.window.webContents.off("did-stop-loading", done);
+      contents.off("did-stop-loading", done);
       reject(new Error("Wait aborted."));
     };
 
-    page.window.webContents.once("did-stop-loading", done);
+    contents.once("did-stop-loading", done);
     signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 async function focusRef(
-  page: BrowserPage,
+  contents: WebContents,
   ref: string,
 ): Promise<{ readonly x: number; readonly y: number }> {
   const script = `(() => {
@@ -194,7 +179,7 @@ async function focusRef(
     const rect = el.getBoundingClientRect();
     return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
   })()`;
-  const raw = await evalInPage(page, script);
+  const raw = await evalInPage(contents, script);
 
   if (
     typeof raw === "object" &&
@@ -210,19 +195,28 @@ async function focusRef(
   throw new Error(`Ref ${ref} has no layout box.`);
 }
 
-export function startBrowserService(options: BrowserServiceOptions): BrowserServiceHandle {
-  const stopController = new AbortController();
-  const socketPath = join(options.nyteHome, "server", "nyte.sock");
+export interface BrowserPages {
+  readonly act: BrowserActHandler;
+  /** Lets every agent page go, closing the ones no Browser tab still shows. */
+  releaseAll(): void;
+}
+
+/** Each chat's agent pages, as pages the app windows host, and the `browser.act` steps that drive them. */
+export function agentBrowserPages(options: BrowserServiceOptions): BrowserPages {
   const captureDir = join(options.nyteHome, "cache", "browser");
+  const { surfaces } = options;
   const chats = new Map<string, ChatPages>();
   let nextPageNumber = 1;
 
   const resolvePage = (chat: string, pageId?: string): BrowserPage => {
     const group = chats.get(chat);
     const id = pageId ?? group?.lastPageId;
-    const page = id === undefined ? undefined : group?.pages.get(id);
+    const surface =
+      id === undefined || group?.pages.has(id) !== true
+        ? undefined
+        : surfaces.surface(agentSurface(chat, id));
 
-    if (page === undefined || page.window.isDestroyed()) {
+    if (id === undefined || surface === undefined || surface.destroyed) {
       throw new Error(
         pageId === undefined
           ? "No open browser page for this chat. Call open first."
@@ -230,82 +224,83 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
       );
     }
 
-    return page;
+    return { id, surface };
   };
 
-  const openPage = (chat: string): BrowserPage => {
+  const openPage = (chat: string, url: string): BrowserPage => {
     let group = chats.get(chat);
 
     if (group === undefined) {
-      group = { pages: new Map(), lastPageId: undefined };
+      group = { pages: new Set(), lastPageId: undefined };
       chats.set(chat, group);
     }
     const id = `p${nextPageNumber}`;
 
     nextPageNumber += 1;
 
-    const window = new BrowserWindow({
-      width: 1280,
-      height: 800,
-      show: false,
-      webPreferences: {
-        partition: "persist:nyte-agent",
-        sandbox: true,
-        contextIsolation: true,
-        backgroundThrottling: false,
-      },
-    });
+    const surface = openAgentPage(surfaces, { chat, surface: agentSurface(chat, id), url });
 
-    const consoleLines: string[] = [];
+    if (surface === undefined) throw new Error("Only web addresses open in the browser.");
 
-    window.webContents.on(
-      "console-message",
-      (details: Event<WebContentsConsoleMessageEventParams>) => {
-        consoleLines.push(`[${details.level}] ${details.message}`);
-        if (consoleLines.length > MAX_CONSOLE_LINES) {
-          consoleLines.splice(0, consoleLines.length - MAX_CONSOLE_LINES);
-        }
-      },
-    );
-
-    window.on("closed", () => {
-      group.pages.delete(id);
-      if (group.lastPageId === id) {
-        group.lastPageId = [...group.pages.keys()].at(-1);
-      }
-    });
-
-    const page: BrowserPage = { id, window, consoleLines };
-
-    group.pages.set(id, page);
+    group.pages.add(id);
     group.lastPageId = id;
 
-    return page;
+    return { id, surface };
+  };
+
+  const act = async <T>(
+    page: BrowserPage,
+    signal: AbortSignal,
+    run: (contents: WebContents) => Promise<T>,
+  ): Promise<T> => {
+    const closed = Symbol("closed");
+    const result = await operate<T | typeof closed>(surfaces, page.surface, closed, signal, run);
+
+    if (result === closed) {
+      signal.throwIfAborted();
+
+      throw new Error(page.surface.destroyed ? `Browser page "${page.id}" was closed.` : NO_WINDOW);
+    }
+
+    return result;
   };
 
   const handleBrowserAct: BrowserActHandler = async (params, answering) => {
     const { action, args, chat } = params;
     const requestedPage = stringArg(args, "page");
+    const { signal } = answering;
 
     switch (action) {
       case "open": {
-        const url = safeExternalUrl(requiredStringArg(args, "url"));
-        const page = openPage(chat);
+        const url = webUrl(requiredStringArg(args, "url"));
 
-        await page.window.loadURL(url);
-        const snapshot = await takeSnapshot(page);
-        const title = page.window.webContents.getTitle();
-        const loadedUrl = page.window.webContents.getURL();
+        if (url === undefined) throw new Error("Only http and https URLs can be opened");
+        const page = openPage(chat, url);
 
-        return {
-          text: `${title}\n${loadedUrl}\n\n${snapshot}`.trim(),
-          page: page.id,
-        };
+        return act(page, signal, async (contents) => {
+          await waitForLoad(contents, OPEN_LOAD_MS, signal, true);
+          const error = page.surface.error;
+
+          if (error !== undefined) {
+            throw new Error(`${url} did not load: ${error.description} (${String(error.code)}).`);
+          }
+
+          const snapshot = await takeSnapshot(contents);
+          const title = contents.getTitle();
+          const loadedUrl = contents.getURL();
+
+          return {
+            text: `${title}\n${loadedUrl}\n\n${snapshot}`.trim(),
+            page: page.id,
+          };
+        });
       }
 
       case "snapshot": {
         const page = resolvePage(chat, requestedPage);
-        const text = await takeSnapshot(page, stringArg(args, "ref"));
+        const text = await act(page, signal, (contents) =>
+          takeSnapshot(contents, stringArg(args, "ref")),
+        );
 
         return { text, page: page.id };
       }
@@ -316,21 +311,16 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         const rawButton = stringArg(args, "button");
         const button = rawButton === "right" || rawButton === "middle" ? rawButton : "left";
         const clickCount = booleanArg(args, "double") ? 2 : 1;
-        const point = await focusRef(page, ref);
 
-        page.window.webContents.sendInputEvent({
-          type: "mouseDown",
-          x: point.x,
-          y: point.y,
-          button,
-          clickCount,
-        });
-        page.window.webContents.sendInputEvent({
-          type: "mouseUp",
-          x: point.x,
-          y: point.y,
-          button,
-          clickCount,
+        page.surface.pressed.splice(0);
+        await act(page, signal, (contents) => {
+          ensureDebugger(contents);
+
+          return keepingKeyboard(contents, async () => {
+            const point = await focusRef(contents, ref);
+
+            await cdpClick(contents, point, button, clickCount);
+          });
         });
 
         return { text: `Clicked ${ref}.`, page: page.id };
@@ -343,24 +333,30 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         const clear = booleanArg(args, "clear");
         const submit = booleanArg(args, "submit");
 
-        await focusRef(page, ref);
-        if (clear) {
-          await evalInPage(
-            page,
-            `(() => {
-              const el = document.querySelector('[data-nyte-ref="' + CSS.escape(${JSON.stringify(ref)}) + '"]');
-              if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-                el.value = "";
-                el.dispatchEvent(new Event("input", { bubbles: true }));
-              }
-            })()`,
-          );
-        }
-        await page.window.webContents.insertText(text);
-        if (submit) {
-          page.window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Return" });
-          page.window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Return" });
-        }
+        page.surface.pressed.splice(0);
+        await act(page, signal, (contents) => {
+          ensureDebugger(contents);
+
+          return keepingKeyboard(contents, async () => {
+            const point = await focusRef(contents, ref);
+
+            await cdpClick(contents, point);
+            if (clear) {
+              await evalInPage(
+                contents,
+                `(() => {
+                  const el = document.querySelector('[data-nyte-ref="' + CSS.escape(${JSON.stringify(ref)}) + '"]');
+                  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+                    el.value = "";
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                  }
+                })()`,
+              );
+            }
+            await contents.debugger.sendCommand("Input.insertText", { text });
+            if (submit) await cdpEnter(contents);
+          });
+        });
 
         return { text: `Typed into ${ref}.`, page: page.id };
       }
@@ -370,14 +366,19 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         const key = requiredStringArg(args, "key");
         const ref = stringArg(args, "ref");
 
-        if (ref !== undefined) await focusRef(page, ref);
-        const { keyCode, modifiers } = parseModifiers(key);
+        page.surface.pressed.splice(0);
+        const pressed = await act(page, signal, (contents) => {
+          ensureDebugger(contents);
 
-        page.window.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-        if (keyCode.length === 1 && modifiers.length === 0) {
-          page.window.webContents.sendInputEvent({ type: "char", keyCode, modifiers });
-        }
-        page.window.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+          return keepingKeyboard(contents, async () => {
+            if (ref === undefined) await focusingGuest(contents);
+            else await cdpClick(contents, await focusRef(contents, ref));
+
+            return cdpPress(contents, key);
+          });
+        });
+
+        if (!pressed) throw new Error(`Unknown key "${key}".`);
 
         return { text: `Pressed ${key}.`, page: page.id };
       }
@@ -388,9 +389,10 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         const ref = stringArg(args, "ref");
         const pages = Math.max(0.1, numberArg(args, "pages") ?? 1);
 
-        await evalInPage(
-          page,
-          `(() => {
+        await act(page, signal, (contents) =>
+          evalInPage(
+            contents,
+            `(() => {
             const targetRef = ${JSON.stringify(ref ?? null)};
             const direction = ${JSON.stringify(direction)};
             const pages = ${JSON.stringify(pages)};
@@ -406,6 +408,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
             else if (direction === "up") scroller.scrollBy(0, -delta);
             else scroller.scrollBy(0, delta);
           })()`,
+          ),
         );
 
         return { text: `Scrolled ${direction}.`, page: page.id };
@@ -416,7 +419,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         const waitFor = requiredStringArg(args, "for");
 
         if (waitFor === "loaded") {
-          await waitForPageLoad(page, answering.signal);
+          await act(page, signal, (contents) => waitForPageLoad(contents, signal));
 
           return { text: "Page finished loading.", page: page.id };
         }
@@ -424,7 +427,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
         if (waitFor === "delay") {
           const delayMs = Math.min(MAX_WAIT_MS, Math.max(0, numberArg(args, "ms") ?? 0));
 
-          await sleep(delayMs, undefined, { signal: answering.signal });
+          await sleep(delayMs, undefined, { signal });
 
           return { text: `Waited ${delayMs} ms.`, page: page.id };
         }
@@ -436,9 +439,10 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
             MAX_WAIT_MS,
             Math.max(100, numberArg(args, "ms") ?? DEFAULT_TEXT_WAIT_MS),
           );
-          await evalInPage(
-            page,
-            `new Promise((resolve, reject) => {
+          await act(page, signal, (contents) =>
+            evalInPage(
+              contents,
+              `new Promise((resolve, reject) => {
               const needle = ${JSON.stringify(needle)};
               const gone = ${JSON.stringify(gone)};
               const check = () => {
@@ -458,6 +462,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
               });
               observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
             })`,
+            ),
           );
 
           return {
@@ -471,10 +476,11 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
 
       case "console": {
         const page = resolvePage(chat, requestedPage);
+        const consoleLines = page.surface.runtime.consoleLines;
         const limit = Math.min(200, Math.max(1, Math.trunc(numberArg(args, "limit") ?? 50)));
-        const lines = page.consoleLines.slice(-limit);
+        const lines = consoleLines.slice(-limit);
 
-        if (booleanArg(args, "clear")) page.consoleLines.length = 0;
+        if (booleanArg(args, "clear")) consoleLines.length = 0;
 
         return {
           text: lines.length === 0 ? "(no console output)" : lines.join("\n"),
@@ -484,7 +490,9 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
 
       case "capture": {
         const page = resolvePage(chat, requestedPage);
-        const image = await page.window.webContents.capturePage();
+        const image = await act(page, signal, (contents) => capturePageRetrying(contents));
+
+        if (image === undefined) throw new Error(`Page ${page.id} could not be captured.`);
 
         mkdirSync(captureDir, { recursive: true });
         const filePath = join(captureDir, `${page.id}-${Date.now()}.png`);
@@ -506,7 +514,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
           ref === undefined
             ? `(${expression})`
             : `((node) => { if (!node) throw new Error("Ref " + ${JSON.stringify(ref)} + " not found."); return (${expression}); })(document.querySelector('[data-nyte-ref="' + CSS.escape(${JSON.stringify(ref)}) + '"]'))`;
-        const value = await evalInPage(page, script);
+        const value = await act(page, signal, (contents) => evalInPage(contents, script));
 
         return { text: formatResult(value), page: page.id };
       }
@@ -519,13 +527,31 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
     }
   };
 
+  return {
+    act: handleBrowserAct,
+    releaseAll() {
+      for (const [chat, group] of chats) {
+        for (const id of group.pages) {
+          surfaces.release(agentSurface(chat, id), { kind: "session", session: chat });
+        }
+      }
+      chats.clear();
+    },
+  };
+}
+
+export function startBrowserService(options: BrowserServiceOptions): BrowserServiceHandle {
+  const stopController = new AbortController();
+  const socketPath = join(options.nyteHome, "server", "nyte.sock");
+  const pages = agentBrowserPages(options);
+
   void (async () => {
     let wait = FIRST_RETRY_MS;
     const { signal } = stopController;
 
     while (!signal.aborted) {
       const server = dial(socketPath, {
-        browser: { "browser.act": handleBrowserAct },
+        browser: { "browser.act": pages.act },
       });
 
       try {
@@ -553,12 +579,7 @@ export function startBrowserService(options: BrowserServiceOptions): BrowserServ
   return {
     stop() {
       stopController.abort();
-      for (const group of chats.values()) {
-        for (const page of group.pages.values()) {
-          if (!page.window.isDestroyed()) page.window.destroy();
-        }
-      }
-      chats.clear();
+      pages.releaseAll();
     },
   };
 }

@@ -1,38 +1,24 @@
 import type { BrowserWindow, Session, WebContents } from "electron";
 import type {
   BrowserDesign,
-  BrowserFindResult,
+  BrowserEvent,
   BrowserGuest,
   BrowserKey,
   BrowserSurfaceState,
-  HostEvent,
-} from "@nyte-ai/app/contract/bridge.ts";
-import type { DesktopSettings } from "@nyte-ai/app/contract/desktop-settings.ts";
-import type { BrowserHistoryStore } from "./browser-history.ts";
+} from "../../shared/browser-contract.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
-import type { BrowserHolder, BrowserOwner } from "../../shared/browser-agent.ts";
-import { surfaceSecurity } from "./browser-policy.ts";
+import type { BrowserHolder, HostWindow } from "../../shared/browser-agent.ts";
+import { surfaceSecurity, webUrl } from "./browser-policy.ts";
 import type { SurfaceRuntime } from "./browser-runtime.ts";
-import type { HostWindow } from "../../shared/host-window.ts";
 
 export interface GuestSession {
   readonly session: Session;
   readonly partition: string;
-  readonly plainHosts: Set<string>;
-  readonly upgrades: Map<number, string>;
-  readonly trustedCertificateHosts: Set<string>;
 }
 
 export interface BrowserSurfacesDependencies {
   readonly window: (id: HostWindow | undefined) => BrowserWindow | undefined;
-  readonly emit: (event: HostEvent, window?: HostWindow) => void;
-  readonly filterListPath: string;
-  readonly windowShown: (window: BrowserWindow) => boolean;
-  readonly settings: () => Pick<
-    DesktopSettings,
-    "blockAds" | "adblockAllowedHosts" | "upgradeToHttps"
-  >;
-  readonly history: BrowserHistoryStore;
+  readonly emit: (event: BrowserEvent, window?: HostWindow) => void;
   readonly pagePreload: string;
   readonly forwardKey: (input: {
     readonly surface: string;
@@ -64,25 +50,15 @@ export interface Surface {
   operations: number;
   captures: number;
   lastUse: number;
-  blocked: number;
   error: BrowserSurfaceState["error"];
-  owner: BrowserOwner;
   fullscreen: boolean;
   windowWasWindowed: boolean;
-  find:
-    | { readonly request: number; readonly resolve: (result: BrowserFindResult) => void }
-    | undefined;
-  findText: string;
   readonly deniedPermissions: Set<string>;
-  login: ((username?: string, password?: string) => void) | undefined;
-  untrustedHost: string | undefined;
   readonly crashes: number[];
   popup: BrowserWindow | undefined;
-  visited: string | undefined;
   paused: boolean;
   readonly pressed: BrowserKey[];
   design: BrowserDesign;
-  entered: boolean;
   published:
     | { readonly state: BrowserSurfaceState; readonly window: HostWindow | undefined }
     | undefined;
@@ -90,12 +66,9 @@ export interface Surface {
 
 export interface SurfaceRegistry {
   readonly dependencies: BrowserSurfacesDependencies;
-  blocking(url: string): BrowserSurfaceState["blocking"];
-  blockedStyles(url: string): string;
   publish(surface: Surface): void;
-  notify(surface: Surface, event: HostEvent): void;
+  notify(surface: Surface, event: BrowserEvent): void;
   load(surface: Surface, url: string): void;
-  remember(surface: Surface, url: string): void;
   reclaimIdle(): void;
   forwardKey(surface: Surface, contents: WebContents, key: BrowserKey): void;
 }
@@ -108,7 +81,7 @@ export function countHolders(
 }
 
 export function followsTabPolicy(surface: Pick<Surface, "holders">): boolean {
-  return countHolders(surface, "tab") > 0 && countHolders(surface, "board") === 0;
+  return countHolders(surface, "tab") > 0;
 }
 
 type HeldPage = Pick<Surface, "holders" | "home" | "visible">;
@@ -141,10 +114,7 @@ export function dropWindowHolders(
   page: HeldPage,
   window: HostWindow,
 ): ReturnType<typeof dropHolder> {
-  const tab = dropHolder(page, { kind: "tab", window });
-  const board = dropHolder(page, { kind: "board", window });
-
-  return board === "absent" ? tab : board;
+  return dropHolder(page, { kind: "tab", window });
 }
 
 export function leaveWindow(page: HeldPage, window: HostWindow): ReturnType<typeof dropHolder> {
@@ -162,16 +132,19 @@ export function liveGuest(surface: Pick<Surface, "guest"> | undefined): WebConte
   return contents === undefined || contents.isDestroyed() ? undefined : contents;
 }
 
-export function pageAddress(surface: Surface): string | undefined {
-  return liveGuest(surface)?.getURL() ?? surface.address;
+function guestAddress(surface: Surface): string | undefined {
+  const url = liveGuest(surface)?.getURL();
+
+  return url === undefined ? undefined : webUrl(url);
 }
 
-export function surfaceState(
-  surface: Surface,
-  blocking: (url: string) => BrowserSurfaceState["blocking"],
-): BrowserSurfaceState {
+export function pageAddress(surface: Surface): string | undefined {
+  return guestAddress(surface) ?? surface.address;
+}
+
+export function surfaceState(surface: Surface): BrowserSurfaceState {
   const contents = liveGuest(surface);
-  const url = contents?.getURL() ?? surface.address ?? "";
+  const url = guestAddress(surface) ?? surface.address ?? "";
 
   return {
     url,
@@ -180,8 +153,6 @@ export function surfaceState(
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
     secure: surfaceSecurity(url),
-    blocking: blocking(url),
-    blocked: surface.blocked,
     error: surface.error,
     agentHolders: countHolders(surface, "session"),
     fullscreen: contents !== undefined && surface.fullscreen,

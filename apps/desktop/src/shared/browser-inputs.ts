@@ -1,48 +1,13 @@
-import { HOST_OPERATION_PATHS } from "./ipc.ts";
 import { Type } from "typebox";
-import type { Static, TProperties, TSchema } from "typebox";
+import type { Static } from "typebox";
 import { Compile } from "typebox/compile";
-import type { Validator } from "typebox/compile";
-import { ParseError } from "typebox/value";
-import { ExpectedHostError } from "./errors.ts";
-import type { CallInput, CallPath, CallRequest } from "./ipc.ts";
-import { DESIGN_PICK_CHARS, WHEEL_DELTA_LIMIT } from "./browser-page.ts";
-import { BROWSER_DESIGN_VIEW_KEYS, TERMINAL_NOTICE_LIMITS } from "@nyte-ai/app/contract/bridge.ts";
-import { DESKTOP_APPS } from "@nyte-ai/app/contract/desktop-app.ts";
-import { ArrivalSubjectType, SelectedWorkspaceType } from "@nyte-ai/app/contract/desktop-window.ts";
+import { DESIGN_PICK_CHARS } from "./browser-page.ts";
+import { BROWSER_DESIGN_VIEW_KEYS } from "./browser-contract.ts";
 
-type Parser<T> = Pick<Validator<TProperties, TSchema, T>, "Parse">;
-
-const strict = <P extends TProperties>(properties: P) =>
+const strict = <P extends Parameters<typeof Type.Object>[0]>(properties: P) =>
   Type.Object(properties, { additionalProperties: false });
 
-function compile<T extends TSchema>(schema: T) {
-  const validator = Compile(schema);
-
-  return {
-    Parse(value) {
-      try {
-        return validator.Parse(value);
-      } catch (cause) {
-        if (!(cause instanceof ParseError)) throw cause;
-        throw new ExpectedHostError({
-          code: "invalid",
-          message: "The request is invalid. Check its fields.",
-        });
-      }
-    },
-  } satisfies Parser<Static<T>>;
-}
-
 const nonEmpty = Type.String({ minLength: 1 });
-
-export const themeSource = Type.Union([
-  Type.Literal("system"),
-  Type.Literal("light"),
-  Type.Literal("dark"),
-]);
-
-const noInput = Type.Optional(Type.Undefined());
 
 const designOff = strict({ kind: Type.Literal("off") });
 
@@ -52,69 +17,9 @@ const designView = strict({
   shown: Type.Boolean(),
 });
 
-type CallInputParsers = { readonly [P in CallPath]: Parser<CallInput<P>> };
-
-const CALL_INPUT_SCHEMAS: CallInputParsers = {
-  "host.endpoint": compile(noInput),
-  "host.restore": compile(strict({ session: nonEmpty })),
-  "host.fonts": compile(noInput),
-  "host.openWorkspace": compile(strict({ path: nonEmpty })),
-  "host.registerWorkspace": compile(strict({ path: nonEmpty })),
-  "host.pickWorkspace": compile(noInput),
-  "host.pickFolder": compile(noInput),
-  "host.updates.state": compile(noInput),
-  "host.updates.check": compile(noInput),
-  "host.updates.channel": compile(noInput),
-  "host.updates.setChannel": compile(strict({ channel: Type.Enum(["stable", "nightly"]) })),
-  "host.hostProcess.state": compile(noInput),
-  "host.hostProcess.confirm": compile(strict({ action: Type.Enum(["restart", "stop"]) })),
-  "host.hostProcess.start": compile(noInput),
-  "host.bundledCli": compile(noInput),
-  "host.server.state": compile(noInput),
-  "host.server.connect": compile(strict({ address: nonEmpty })),
-  "host.server.disconnect": compile(noInput),
-  "host.openExternal": compile(strict({ url: Type.String() })),
-  "host.confirmExternal": compile(strict({ url: Type.String() })),
-  "host.revealPath": compile(strict({ path: nonEmpty })),
-  "host.openInBrowser": compile(strict({ path: nonEmpty })),
-  "host.openPluginsFolder": compile(noInput),
-  "host.contextMenu": compile(
-    strict({
-      items: Type.Array(
-        Type.Union([
-          strict({ kind: Type.Literal("separator") }),
-          strict({
-            kind: Type.Literal("role"),
-            role: Type.Enum(["cut", "copy", "paste", "selectAll"]),
-            label: nonEmpty,
-          }),
-          strict({
-            kind: Type.Literal("item"),
-            label: nonEmpty,
-            accelerator: Type.Optional(nonEmpty),
-            enabled: Type.Optional(Type.Boolean()),
-          }),
-        ]),
-        { maxItems: 40 },
-      ),
-      x: Type.Integer(),
-      y: Type.Integer(),
-    }),
-  ),
-  "host.browser.open": compile(
-    strict({
-      surface: nonEmpty,
-      url: Type.String(),
-      owner: Type.Optional(
-        Type.Union([
-          strict({ kind: Type.Literal("home") }),
-          strict({ kind: Type.Literal("project"), path: nonEmpty }),
-        ]),
-      ),
-      holder: Type.Enum(["tab", "board"]),
-    }),
-  ),
-  "host.browser.navigate": compile(
+export const BROWSER_CALL_INPUTS = {
+  open: Compile(strict({ surface: nonEmpty, url: Type.String() })),
+  navigate: Compile(
     strict({
       surface: nonEmpty,
       action: Type.Enum([
@@ -123,7 +28,6 @@ const CALL_INPUT_SCHEMAS: CallInputParsers = {
         "reload",
         "hard-reload",
         "stop",
-        "trust-certificate",
         "zoom-in",
         "zoom-out",
         "zoom-reset",
@@ -131,85 +35,21 @@ const CALL_INPUT_SCHEMAS: CallInputParsers = {
       ]),
     }),
   ),
-  "host.browser.menu": compile(
-    strict({
-      surface: nonEmpty,
-      bookmarksVisible: Type.Boolean(),
-      x: Type.Integer(),
-      y: Type.Integer(),
-      owner: Type.Union([nonEmpty, Type.Null()]),
-    }),
-  ),
-  "host.browser.perform": compile(
-    strict({
-      surface: nonEmpty,
-      action: Type.Enum([
-        "screenshot",
-        "copy-url",
-        "clear-history",
-        "clear-cookies",
-        "clear-cache",
-      ]),
-      owner: Type.Union([nonEmpty, Type.Null()]),
-    }),
-  ),
-  "host.browser.close": compile(strict({ surface: nonEmpty })),
-  "host.browser.captureFrame": compile(strict({ surface: nonEmpty })),
-  "host.browser.design": compile(
+  close: Compile(strict({ surface: nonEmpty })),
+  design: Compile(
     strict({
       surface: nonEmpty,
       change: Type.Union([strict({ kind: Type.Literal("on") }), designOff, designView]),
     }),
   ),
-  "host.browser.find": compile(
-    strict({
-      surface: nonEmpty,
-      text: Type.String({ maxLength: 1024 }),
-      direction: Type.Enum(["next", "previous"]),
-    }),
-  ),
-  "host.browser.cancelDownload": compile(strict({ surface: nonEmpty, id: nonEmpty })),
-  "host.browser.login": compile(
-    strict({
-      surface: nonEmpty,
-      credentials: Type.Union([
-        Type.Undefined(),
-        strict({
-          username: Type.String({ maxLength: 1024 }),
-          password: Type.String({ maxLength: 1024 }),
-        }),
-      ]),
-    }),
-  ),
-  "host.browser.history": compile(strict({ owner: Type.Union([nonEmpty, Type.Null()]) })),
-  "host.browser.forgetHistory": compile(
-    strict({ owner: Type.Union([nonEmpty, Type.Null()]), url: Type.String({ maxLength: 8192 }) }),
-  ),
-  "host.browser.guests": compile(noInput),
-  "host.browser.attach": compile(
+  attach: Compile(
     strict({
       surface: nonEmpty,
       webContentsId: Type.Integer({ minimum: 1 }),
       generation: Type.Integer({ minimum: 0 }),
     }),
   ),
-  "host.browser.setEntered": compile(strict({ surface: nonEmpty, entered: Type.Boolean() })),
-  "host.switchApp": compile(
-    strict({
-      to: Type.Enum([...DESKTOP_APPS, "last"]),
-      workspace: Type.Union([SelectedWorkspaceType, Type.Null()]),
-      subject: Type.Union([ArrivalSubjectType, Type.Null()]),
-    }),
-  ),
-  "host.openSettings": compile(strict({ page: Type.Optional(nonEmpty) })),
 };
-
-const callRequest = compile(
-  strict({
-    path: Type.Enum([...HOST_OPERATION_PATHS]),
-    input: Type.Unknown(),
-  }),
-);
 
 const keyName = Type.String({ maxLength: 32 });
 
@@ -224,19 +64,6 @@ export const browserKey = Compile(
     repeat: Type.Boolean(),
   }),
 );
-
-export function decodeCallRequest(input: CallRequest): CallRequest {
-  callRequest.Parse(input);
-
-  return input;
-}
-
-export function decodeCallInput<P extends CallPath>(
-  path: P,
-  input: CallRequest["input"],
-): CallInput<P> {
-  return CALL_INPUT_SCHEMAS[path].Parse(input);
-}
 
 const pageBox = strict({
   x: Type.Number(),
@@ -262,38 +89,6 @@ export type DesignPageMessage = Static<typeof designPageMessageType>;
 
 export const designPageMessage = Compile(designPageMessageType);
 
-const pagePoint = Type.Number({ minimum: -100_000, maximum: 100_000 });
-
-const wheelDelta = Type.Number({ minimum: -WHEEL_DELTA_LIMIT, maximum: WHEEL_DELTA_LIMIT });
-
-/** A wheel the entered page hands back, bounded to what one wheel event can move. */
-export const pageWheel = Compile(
-  strict({
-    x: pagePoint,
-    y: pagePoint,
-    deltaX: wheelDelta,
-    deltaY: wheelDelta,
-    zoom: Type.Boolean(),
-  }),
-);
-
-export const themePreference = Compile(themeSource);
-
 export const browserShown = Compile(strict({ surface: nonEmpty, visible: Type.Boolean() }));
 
 export const browserFocus = Compile(strict({ surface: nonEmpty, focused: Type.Boolean() }));
-
-export const viewedChat = Compile(
-  Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()]),
-);
-
-export const unsavedEditsHeld = Compile(Type.Boolean());
-
-export const windowWorkspace = Compile(Type.Union([SelectedWorkspaceType, Type.Null()]));
-
-export const terminalNotice = Compile(
-  strict({
-    title: Type.String({ maxLength: TERMINAL_NOTICE_LIMITS.title }),
-    body: Type.String({ maxLength: TERMINAL_NOTICE_LIMITS.body }),
-  }),
-);

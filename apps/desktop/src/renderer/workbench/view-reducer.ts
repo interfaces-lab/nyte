@@ -1,4 +1,4 @@
-import { activeEditorFile, changesScopeValue, tabSlot } from "./model.ts";
+import { activeEditorFile, changesScopeValue, matchingBrowserTab, tabSlot } from "./model.ts";
 import type {
   KindTab,
   WorkbenchChangesScope,
@@ -19,7 +19,8 @@ type WorkbenchTabPatch =
   | {
       readonly kind: "file";
       readonly patch: Partial<Pick<KindTab<"file">, "path" | "preview">>;
-    };
+    }
+  | { readonly kind: "browser"; readonly patch: { readonly url: string } };
 
 export type ChangesTabPatch = Extract<WorkbenchTabPatch, { readonly kind: "changes" }>["patch"];
 
@@ -51,7 +52,10 @@ export function reduceView(
 ): WorkbenchViewState {
   switch (action.kind) {
     case "open": {
-      const existing = state.tabs.find((tab) => tab.kind === action.tab.kind);
+      const existing =
+        action.tab.kind === "browser"
+          ? matchingBrowserTab(state.tabs, action.tab)
+          : state.tabs.find((tab) => tab.kind === action.tab.kind);
 
       if (existing === undefined) return addTab(state, action.tab, action.activate);
 
@@ -248,6 +252,11 @@ function patchTab(tab: WorkbenchTab, change: WorkbenchTabPatch): WorkbenchTab {
 
       return next.path === tab.path && next.preview === tab.preview ? tab : next;
     }
+
+    case "browser":
+      return tab.kind !== "browser" || tab.url === change.patch.url
+        ? tab
+        : { ...tab, url: change.patch.url };
 
     default: {
       const _exhaustive: never = change;

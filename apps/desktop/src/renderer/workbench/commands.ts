@@ -1,4 +1,5 @@
 import { fileActions } from "../editor/file-store.ts";
+import { showSideChatTab } from "../side-chat/side-chat-focus.ts";
 import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { absolutePath, workspaceFile } from "./paths.ts";
@@ -14,10 +15,35 @@ export function openChanges(
   workbench.dispatch(view, { kind: "open-changes", id: crypto.randomUUID(), scope, path });
 }
 
-/** Opens a tab from the workbench's New Tab menu, the old `launch`: the Editor and Changes are singletons, and each Terminal is a new shell. */
+/** Opens a web page in a Browser tab, or shows the tab already on it; the old `openUrl`. */
+export function openUrl(view: WorkbenchViewKey, url: string, activate = true): void {
+  workbench.dispatch(view, {
+    kind: "open",
+    tab: { id: crypto.randomUUID(), kind: "browser", url, surface: null },
+    activate,
+  });
+}
+
+/** Opens a tab from the workbench's New Tab menu, the old `launch`: the Editor and Changes are singletons, and each Terminal and Browser is a new one. */
 export function launch(view: WorkbenchViewKey, kind: LaunchKind): void {
   if (kind === "terminal") {
     launchTerminal(view);
+
+    return;
+  }
+
+  if (kind === "browser") {
+    workbench.dispatch(view, {
+      kind: "add",
+      tab: { id: crypto.randomUUID(), kind: "browser", url: "about:blank", surface: null },
+      activate: true,
+    });
+
+    return;
+  }
+
+  if (kind === "side") {
+    showSideChatTab(view);
 
     return;
   }

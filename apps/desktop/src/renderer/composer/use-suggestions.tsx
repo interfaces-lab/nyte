@@ -135,6 +135,12 @@ function SuggestionPreview({
   readonly suggestion: Exclude<ComposerSuggestion, ArgumentSuggestion>;
 }): ReactElement {
   if (suggestion.kind === "file") return <MentionPathPreview file={suggestion.file} />;
+
+  if (suggestion.kind === "mention") {
+    return (
+      <div {...props(text.base, composerStyles.suggestionPreviewTitle)}>{suggestion.label}</div>
+    );
+  }
   const skill = suggestion.kind === "skill" ? suggestion.skill : undefined;
   const owner = suggestion.kind === "plugin-command" ? suggestion.command.source : "";
 
@@ -168,6 +174,7 @@ interface ComposerSuggestionsOptions {
   readonly side: "top" | "bottom";
   readonly suggestionCatalog: ComposerSuggestionCatalog;
   readonly mentionFiles: ComposerMentionFiles;
+  readonly hasConversationContext: boolean;
   readonly references: readonly MessageReference[];
   readonly onCommand?: () => void;
   readonly root: string | undefined;
@@ -199,6 +206,7 @@ export function useComposerSuggestions({
   side,
   suggestionCatalog,
   mentionFiles,
+  hasConversationContext,
   references,
   onCommand,
   root,
@@ -255,10 +263,11 @@ export function useComposerSuggestions({
       commands,
       skills,
       mentions: rankMentions,
+      hasConversationContext,
       recency,
       frecency,
     }),
-    [commands, skills, rankMentions, recency, frecency],
+    [commands, skills, rankMentions, hasConversationContext, recency, frecency],
   );
 
   const kind = menu?.kind;

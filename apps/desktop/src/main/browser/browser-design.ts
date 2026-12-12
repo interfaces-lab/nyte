@@ -3,12 +3,12 @@ import type {
   BrowserDesign,
   BrowserDesignChange,
   BrowserDesignPick,
-} from "@nyte-ai/app/contract/bridge.ts";
+} from "../../shared/browser-contract.ts";
 import { BROWSER_PAGE_DESIGN_CHANNEL } from "../../shared/browser-page.ts";
 import type { DesignMainMessage } from "../../shared/browser-page.ts";
-import { designPageMessage } from "../../shared/ipc-inputs.ts";
+import { designPageMessage } from "../../shared/browser-inputs.ts";
 import { capturePageRetrying } from "./browser-runtime.ts";
-import type { DesignPageMessage } from "../../shared/ipc-inputs.ts";
+import type { DesignPageMessage } from "../../shared/browser-inputs.ts";
 import { liveGuest } from "./browser-surface.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
 
