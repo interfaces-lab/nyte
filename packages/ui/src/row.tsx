@@ -131,7 +131,7 @@ const styles = create({
     flex: 1,
     minWidth: 0,
   },
-  label: { flex: 1, minWidth: 0, fontWeight: type.weightSemimedium },
+  label: { flex: 1, minWidth: 0, fontWeight: type.weightRegular },
   description: {
     color: role.contentSecondary,
     fontSize: type.fontSm,

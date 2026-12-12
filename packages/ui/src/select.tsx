@@ -51,7 +51,7 @@ const styles = create({
     justifyContent: "center",
     flexShrink: 0,
     color: {
-      default: role.contentQuaternary,
+      default: role.contentTertiary,
       [when.ancestor(":hover:not([data-disabled])", selectTrigger)]: {
         [media.hover]: role.contentSecondary,
       },

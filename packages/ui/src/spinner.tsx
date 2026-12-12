@@ -42,7 +42,7 @@ const styles = create({
     animationDelay: "calc(0ms - var(--moon-sync, 0ms))",
   },
   sprite: { display: "block", width: "100%", height: "100%" },
-  earthshine: { opacity: 0.22 },
+  earthshine: { opacity: 0.26 },
 });
 
 const sizeStyles = create({

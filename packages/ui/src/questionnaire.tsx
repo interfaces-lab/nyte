@@ -66,6 +66,7 @@ const styles = create({
       default: "none",
       ':has(input[type="checkbox"]:checked)': "flex",
     },
+    "--_question-mark-border": role.contentSecondary,
     position: "relative",
     isolation: "isolate",
     display: "flex",
@@ -78,7 +79,7 @@ const styles = create({
     borderRadius: radius.control,
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
     backgroundColor: {
-      default: role.bgMutedTranslucent,
+      default: role.bgMuted,
       ":hover:not([data-disabled])": {
         [media.hover]: role.fillTertiary,
       },
@@ -129,11 +130,11 @@ const styles = create({
     flexShrink: 0,
     width: checkbox.sizeMd,
     height: checkbox.sizeMd,
-    marginTop: space.px,
-    borderWidth: 1.5,
+    marginTop: `calc((${type.leadingBase} - ${checkbox.sizeMd}) / 2)`,
+    borderWidth: 1,
     borderStyle: "solid",
     borderColor: {
-      default: role.strokePrimary,
+      default: "var(--_question-mark-border)",
       [when.siblingBefore(":checked", choiceInput)]: role.bgControlSelected,
       [when.siblingBefore(":not(:checked):disabled", choiceInput)]: role.strokeTertiary,
       [when.siblingBefore(":not(:checked):enabled[aria-invalid=true]", choiceInput)]: danger.border,

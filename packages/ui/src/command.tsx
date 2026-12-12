@@ -58,8 +58,12 @@ const styles = create({
     flexDirection: "column",
     width: "min(720px, 100%)",
     maxHeight: "min(544px, 100%)",
-    borderRadius: `calc(${radius.card} + 4px)`,
-    outline: "none",
+    borderRadius: radius.surface,
+    backdropFilter: "blur(20px)",
+    boxShadow: `0 20px 40px color-mix(in srgb, ${role.bgScrim} 37%, transparent)`,
+    outlineStyle: { default: "none", [media.forcedColors]: "solid" },
+    outlineWidth: 1,
+    outlineColor: "CanvasText",
     overflow: "clip",
     color: role.contentPrimary,
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
@@ -108,7 +112,7 @@ const styles = create({
     backgroundColor: "transparent",
     color: role.contentPrimary,
     fontFamily: type.fontSans,
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightRegular,
     fontSize: {
       default: type.fontBase,
       "@media (pointer: coarse)": `max(16px, ${type.fontBase})`,
@@ -139,7 +143,7 @@ const styles = create({
     userSelect: "none",
   },
   item: {
-    fontWeight: type.weightSemimedium,
+    fontWeight: type.weightRegular,
     boxSizing: "border-box",
     display: "grid",
     gridTemplateColumns: `${glyph.md} minmax(0, 1fr) auto`,
@@ -297,12 +301,7 @@ function CommandPopup<ItemValue>({
           data-slot="command-popup"
           {...rest}
           {...mergeStyleProps(
-            props(
-              floatingSurfaceStyles.popup,
-              floatingSurfaceStyles.modalPopup,
-              styles.popup,
-              xstyle,
-            ),
+            props(floatingSurfaceStyles.material, styles.popup, xstyle),
             className,
             style,
           )}

@@ -40,7 +40,7 @@ export const typography = defineVars({
     'ui-monospace, Menlo, "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace',
   "--nyte-font-family-sans": "var(--nyte-ui-font-inter)",
   "--nyte-font-family-mono": "var(--nyte-code-font-system)",
-  "--nyte-font-feature-settings": '"ss03"',
+  "--nyte-font-feature-settings": "normal",
   "--nyte-font-size-base": "13px",
   "--nyte-font-size-code": "12px",
   "--nyte-font-size-xs": "calc(var(--nyte-font-size-base) * 11 / 13)",

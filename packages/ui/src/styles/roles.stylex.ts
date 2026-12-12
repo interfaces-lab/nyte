@@ -11,12 +11,12 @@ const glass = (light: number, dark: number) =>
   `light-dark(var(--nyte-theme-translucent-${light}), var(--nyte-theme-translucent-${dark}))`;
 
 const shade = (role: string, light: number, dark: number) =>
-  `light-dark(oklch(from var(--nyte-${role}) calc(l * ${light}) c h), oklch(from var(--nyte-${role}) calc(l * ${dark}) c h))`;
+  `light-dark(oklab(from var(--nyte-${role}) calc(l * ${light}) a b), oklab(from var(--nyte-${role}) calc(l * ${dark}) a b))`;
 
-const ink = "light-dark(var(--nyte-theme-100), oklch(from var(--nyte-theme-80) max(l, 0.74) c h))";
+const ink = "light-dark(var(--nyte-theme-100), oklab(from var(--nyte-theme-80) max(l, 0.74) a b))";
 
 const stair = (light: number, lightCeiling: number, dark: number, darkFloor: number) =>
-  `light-dark(oklch(from var(--nyte-theme-${light}) min(l, ${lightCeiling}) c h), oklch(from var(--nyte-theme-${dark}) max(l, ${darkFloor}) c h))`;
+  `light-dark(oklab(from var(--nyte-theme-${light}) min(l, ${lightCeiling}) a b), oklab(from var(--nyte-theme-${dark}) max(l, ${darkFloor}) a b))`;
 
 const contrast = <Value extends string>(normal: Value, more: Value) => ({
   default: normal,
@@ -68,7 +68,7 @@ export const roles = defineVars({
   "--nyte-bg-control-selected-pressed": press("bg-control-selected"),
 
   "--nyte-chart-series": "var(--nyte-theme-90)",
-  "--nyte-button-fill": "oklch(from var(--nyte-theme-80) min(l, 0.52) c h)",
+  "--nyte-button-fill": "oklab(from var(--nyte-theme-80) min(l, 0.52) a b)",
   "--nyte-button-fill-hover": shade("button-fill", 0.95, 0.95),
   "--nyte-button-fill-pressed": shade("button-fill", 0.88, 0.88),
 
@@ -85,14 +85,14 @@ export const roles = defineVars({
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(70, 90)} 50%, transparent)`,
   "--nyte-conversation-user-shell-bg": "color-mix(in srgb, var(--nyte-bg-chrome) 60%, transparent)",
   "--nyte-shadow-md-outline":
-    "0 8px 12px light-dark(#42230308, #42230310), 0 2px 6px light-dark(#42230308, #42230310), 0 0 0 1px light-dark(var(--nyte-stroke-quaternary), transparent), inset 0 0 0 1px light-dark(transparent, var(--nyte-stroke-quaternary))",
+    "0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-stroke-tertiary), transparent), 0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-bg-elevated), transparent), 0 5px 12px var(--nyte-hairline-width) light-dark(color-mix(in srgb, var(--nyte-bg-scrim) 9%, transparent), transparent), inset 0 0 0 var(--nyte-hairline-width) light-dark(transparent, var(--nyte-stroke-tertiary))",
 });
 
 const hued = {
   "--nyte-content-accent": contrast(ink, step(100, 60)),
   "--nyte-bg-scrim-translucent": glass(40, 130),
   "--nyte-bg-interactive-strong": "var(--nyte-theme-80)",
-  "--nyte-bg-control-selected": "oklch(from var(--nyte-theme-80) min(l, 0.62) c h)",
+  "--nyte-bg-control-selected": "oklab(from var(--nyte-theme-80) min(l, 0.62) a b)",
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(50, 100)} 50%, transparent)`,
 };
 

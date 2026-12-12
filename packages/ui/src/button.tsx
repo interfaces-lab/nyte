@@ -113,6 +113,14 @@ const controlStyles = create({
     },
   },
   pill: { borderRadius: radius.pill },
+  tintedSolid: {
+    "--_solid-disabled-color": { default: null, [disabled]: role.buttonFill },
+    "--_solid-disabled-fill": {
+      default: null,
+      [disabled]: `color-mix(in srgb, ${role.buttonFill} 18%, transparent)`,
+    },
+    opacity: { default: null, [disabled]: 0.45 },
+  },
 });
 
 const group = create({
@@ -240,7 +248,7 @@ const buttonVariants = create({
   solid: {
     color: {
       default: role.contentOnInteractiveStrong,
-      [disabled]: role.contentDisabled,
+      [disabled]: `var(--_solid-disabled-color, ${role.contentDisabled})`,
       ":not([data-disabled])": {
         [when.siblingBefore(`:is(${disabled})`, joinedSolid)]: {
           "@media (forced-colors: none)": {
@@ -259,7 +267,7 @@ const buttonVariants = create({
         [media.hover]: role.buttonFillHover,
       },
       ":active:not([data-disabled])": role.buttonFillPressed,
-      [disabled]: role.fillTertiary,
+      [disabled]: `var(--_solid-disabled-fill, ${role.fillTertiary})`,
       ":not([data-disabled])": {
         [when.siblingBefore(`:is(${disabled})`, joinedSolid)]: {
           "@media (forced-colors: none)": {
@@ -418,6 +426,7 @@ export function buttonStyle<State>(
       pill && pillSizes[size],
       iconOnly && controlStyles.iconOnly,
       buttonVariants[variant],
+      variant === "solid" && tone !== "neutral" && controlStyles.tintedSolid,
       iconStart && !iconOnly && !pill && opticalVariants.has(variant) && squareIconStart[size],
       iconEnd !== undefined &&
         !iconOnly &&

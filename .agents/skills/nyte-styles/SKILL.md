@@ -37,7 +37,7 @@ Read visual values from tokens; add a token only for a new reusable decision. Ty
 | `contentPrimary` | Body text and values |
 | `contentSecondary` | Labels, nav, tool rows |
 | `contentTertiary` | Metadata, hints, placeholders |
-| `contentQuaternary` | Chevrons, separators, idle glyphs (never text) |
+| `contentQuaternary` | Separators, idle glyphs (never text). Chevrons are `contentTertiary`, as in the Paper design |
 | `contentDisabled` | Disabled controls only |
 
 - Icons take their label's step; only decoration drops to `contentQuaternary`.

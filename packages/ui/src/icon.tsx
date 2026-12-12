@@ -175,8 +175,7 @@ function paneRect(side: PanelSide, depth: number) {
   }
 }
 
-const PANEL_FRAME_PATH =
-  "M2.75 6.75C2.75 5.64543 3.64543 4.75 4.75 4.75H19.25C20.3546 4.75 21.25 5.64543 21.25 6.75V17.25C21.25 18.3546 20.3546 19.25 19.25 19.25H4.75C3.64543 19.25 2.75 18.3546 2.75 17.25V6.75Z";
+const PANEL_FRAME = { x: 2.75, y: 4.75, width: 18.5, height: 14.5, rx: 2 } as const;
 
 export function PanelToggleIcon({
   side,
@@ -200,7 +199,7 @@ export function PanelToggleIcon({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <path d={PANEL_FRAME_PATH} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+        <rect {...PANEL_FRAME} stroke="currentColor" strokeWidth={1.5} />
         <motion.rect
           initial={false}
           animate={pane}
@@ -250,7 +249,7 @@ export function SplitPreviewIcon({
         xmlns="http://www.w3.org/2000/svg"
       >
         <path d={split.pane} {...props(styles.splitPane, split.grow)} />
-        <path d={PANEL_FRAME_PATH} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+        <rect {...PANEL_FRAME} stroke="currentColor" strokeWidth={1.5} />
         <path d={split.divider} stroke="currentColor" strokeWidth={1.5} />
       </svg>
     </IconFrame>
