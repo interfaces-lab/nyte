@@ -8,14 +8,6 @@ declare global {
   }
 }
 
-function darkMediaQuery(): MediaQueryList | undefined {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return undefined;
-  }
-
-  return window.matchMedia("(prefers-color-scheme: dark)");
-}
-
 function createBrowserFallback(): ShellBridge {
   let preference: ShellTheme = "system";
   let zoom = 1;
@@ -25,7 +17,7 @@ function createBrowserFallback(): ShellBridge {
   const resolveTheme = (): "light" | "dark" => {
     if (preference === "dark" || preference === "light") return preference;
 
-    return darkMediaQuery()?.matches === true ? "dark" : "light";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   };
 
   const emitTheme = (): void => {
@@ -39,7 +31,7 @@ function createBrowserFallback(): ShellBridge {
     pickFolder: () => Promise.resolve(null),
     pickFiles: () => Promise.resolve([]),
     openExternal: (url) => {
-      if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+      window.open(url, "_blank", "noopener,noreferrer");
 
       return Promise.resolve();
     },
@@ -47,11 +39,11 @@ function createBrowserFallback(): ShellBridge {
     openPath: () => Promise.resolve(),
     showContextMenu: () => Promise.resolve(null),
     readClipboardText: () =>
-      typeof navigator !== "undefined" && navigator.clipboard !== undefined
+      navigator.clipboard !== undefined
         ? navigator.clipboard.readText().catch(() => "")
         : Promise.resolve(""),
     writeClipboardText: (text) =>
-      typeof navigator !== "undefined" && navigator.clipboard !== undefined
+      navigator.clipboard !== undefined
         ? navigator.clipboard.writeText(text).catch(() => undefined)
         : Promise.resolve(),
     getTheme: () => Promise.resolve({ preference, resolved: resolveTheme() }),
@@ -63,16 +55,16 @@ function createBrowserFallback(): ShellBridge {
     },
     onThemeChange: (listener) => {
       themeListeners.add(listener);
-      const media = darkMediaQuery();
+      const media = window.matchMedia("(prefers-color-scheme: dark)");
       const handleMediaChange = (): void => {
         if (preference === "system") listener(resolveTheme());
       };
 
-      media?.addEventListener("change", handleMediaChange);
+      media.addEventListener("change", handleMediaChange);
 
       return () => {
         themeListeners.delete(listener);
-        media?.removeEventListener("change", handleMediaChange);
+        media.removeEventListener("change", handleMediaChange);
       };
     },
     windowReady: () => undefined,
@@ -92,28 +84,20 @@ function createBrowserFallback(): ShellBridge {
         chrome: "",
       }),
     newWindow: (url) => {
-      if (typeof window !== "undefined") {
-        window.open(url ?? window.location.href, "_blank", "noopener,noreferrer");
-      }
+      window.open(url ?? window.location.href, "_blank", "noopener,noreferrer");
 
       return Promise.resolve();
     },
-    closeWindow: () => {
-      if (typeof window !== "undefined") window.close();
-    },
+    closeWindow: () => window.close(),
     minimizeWindow: () => undefined,
     toggleMaximizeWindow: () => undefined,
-    focusWindow: () => {
-      if (typeof window !== "undefined") window.focus();
-    },
+    focusWindow: () => window.focus(),
     setWindowTitle: (title) => {
-      if (typeof document !== "undefined") document.title = title;
+      document.title = title;
     },
     startWindowDrag: () => undefined,
     newTab: (url) => {
-      if (typeof window !== "undefined") {
-        window.open(url ?? window.location.href, "_blank", "noopener,noreferrer");
-      }
+      window.open(url ?? window.location.href, "_blank", "noopener,noreferrer");
 
       return Promise.resolve();
     },
@@ -131,11 +115,7 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     notify: (input) => {
-      if (
-        typeof window !== "undefined" &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      ) {
+      if ("Notification" in window && Notification.permission === "granted") {
         const notification = new Notification(input.title, { body: input.body });
 
         notification.addEventListener("click", () => window.focus());

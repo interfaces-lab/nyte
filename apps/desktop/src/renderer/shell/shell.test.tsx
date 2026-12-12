@@ -85,6 +85,9 @@ describe("ShellLayout", () => {
       <ShellLayout
         sidebarOpen
         onToggleSidebar={() => undefined}
+        sidebarWidth={256}
+        onSidebarWidthChange={() => undefined}
+        onCloseAbout={() => undefined}
         mac
         blockedCount={1}
         blockedUrgent
@@ -119,6 +122,9 @@ describe("ShellLayout", () => {
       <ShellLayout
         sidebarOpen={false}
         onToggleSidebar={() => undefined}
+        sidebarWidth={256}
+        onSidebarWidthChange={() => undefined}
+        onCloseAbout={() => undefined}
         mac
         tabStrip={{
           tabs,

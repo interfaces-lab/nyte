@@ -18,19 +18,18 @@ export function clampSidebarWidth(width: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
 }
 
-export interface ShellLayoutProps extends Omit<TitlebarProps, "sidebarWidth"> {
-  readonly sidebarWidth?: number;
-  readonly onSidebarWidthChange?: (width: number) => void;
-  readonly sidebar?: ReactNode;
+export interface ShellLayoutProps extends TitlebarProps {
+  readonly onSidebarWidthChange: (width: number) => void;
+  readonly sidebar: ReactNode;
   readonly banner?: ReactNode;
   readonly about?: ShellAppInfo;
-  readonly onCloseAbout?: () => void;
+  readonly onCloseAbout: () => void;
   readonly children: ReactNode;
 }
 
 export function ShellLayout({
   sidebarOpen,
-  sidebarWidth = SIDEBAR_DEFAULT_WIDTH,
+  sidebarWidth,
   onSidebarWidthChange,
   onToggleSidebar,
   mac,
@@ -51,7 +50,7 @@ export function ShellLayout({
   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0 || onSidebarWidthChange === undefined) return;
+    if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startW: width };
@@ -73,11 +72,10 @@ export function ShellLayout({
     const finalWidth = clampSidebarWidth(drag.startW + event.clientX - drag.startX);
     dragRef.current = undefined;
     setDragWidth(undefined);
-    if (commit) onSidebarWidthChange?.(finalWidth);
+    if (commit) onSidebarWidthChange(finalWidth);
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (onSidebarWidthChange === undefined) return;
     const step = event.shiftKey ? SIDEBAR_STEP * 4 : SIDEBAR_STEP;
     let next: number | undefined;
     if (event.key === "ArrowLeft") next = width - step;
@@ -104,55 +102,51 @@ export function ShellLayout({
             onBellClick={onBellClick}
           />
           <div {...props(styles.stage)}>
-            {sidebar !== undefined && (
-              <div
+            <div
+              {...props(
+                styles.sidebarSeat,
+                sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
+              )}
+            >
+              <aside
+                aria-hidden={!sidebarOpen}
+                inert={!sidebarOpen ? true : undefined}
                 {...props(
-                  styles.sidebarSeat,
-                  sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
+                  styles.sidebarRail,
+                  styles.sidebarSeatWidth(width),
+                  !sidebarOpen && styles.sidebarRailHidden,
                 )}
               >
-                <aside
-                  aria-hidden={!sidebarOpen}
-                  inert={!sidebarOpen ? true : undefined}
+                {sidebar}
+              </aside>
+              {sidebarOpen && (
+                <div
+                  role="separator"
+                  tabIndex={0}
+                  aria-label="Resize sidebar"
+                  aria-orientation="vertical"
+                  aria-valuemin={SIDEBAR_MIN_WIDTH}
+                  aria-valuemax={SIDEBAR_MAX_WIDTH}
+                  aria-valuenow={width}
                   {...props(
-                    styles.sidebarRail,
-                    styles.sidebarSeatWidth(width),
-                    !sidebarOpen && styles.sidebarRailHidden,
+                    styles.resizeHandle,
+                    dragWidth !== undefined && styles.resizeHandleActive,
                   )}
-                >
-                  {sidebar}
-                </aside>
-                {sidebarOpen && onSidebarWidthChange !== undefined && (
-                  <div
-                    role="separator"
-                    tabIndex={0}
-                    aria-label="Resize sidebar"
-                    aria-orientation="vertical"
-                    aria-valuemin={SIDEBAR_MIN_WIDTH}
-                    aria-valuemax={SIDEBAR_MAX_WIDTH}
-                    aria-valuenow={width}
-                    {...props(
-                      styles.resizeHandle,
-                      dragWidth !== undefined && styles.resizeHandleActive,
-                    )}
-                    onKeyDown={handleResizeKeyDown}
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={(event) => finishDrag(event, true)}
-                    onPointerCancel={(event) => finishDrag(event, false)}
-                    onLostPointerCapture={(event) => finishDrag(event, false)}
-                  />
-                )}
-              </div>
-            )}
+                  onKeyDown={handleResizeKeyDown}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={(event) => finishDrag(event, true)}
+                  onPointerCancel={(event) => finishDrag(event, false)}
+                  onLostPointerCapture={(event) => finishDrag(event, false)}
+                />
+              )}
+            </div>
             <main {...props(styles.main, !sidebarOpen && styles.mainSidebarHidden)}>
               {banner}
               {children}
             </main>
           </div>
-          {about !== undefined && onCloseAbout !== undefined && (
-            <AboutDialog info={about} onClose={onCloseAbout} />
-          )}
+          {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
         </div>
       </ToastProvider>
     </TooltipProvider>

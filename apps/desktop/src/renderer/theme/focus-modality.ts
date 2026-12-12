@@ -38,24 +38,19 @@ function editingText(element: Element | null): boolean {
   return element instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(element.type);
 }
 
-export function installFocusModality(): () => void {
-  if (typeof window === "undefined") return () => undefined;
+export function installFocusModality(): void {
   applyFocusModality("pointer");
 
-  const onPointerDown = (): void => applyFocusModality("pointer");
-  const onKeyDown = (event: KeyboardEvent): void => {
-    const navigates = editingText(focusedElement())
-      ? event.key === "Tab"
-      : !QUIET_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
+  window.addEventListener("pointerdown", () => applyFocusModality("pointer"), { capture: true });
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const navigates = editingText(focusedElement())
+        ? event.key === "Tab"
+        : !QUIET_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey;
 
-    if (navigates) applyFocusModality("keyboard");
-  };
-
-  window.addEventListener("pointerdown", onPointerDown, { capture: true });
-  window.addEventListener("keydown", onKeyDown, { capture: true });
-
-  return () => {
-    window.removeEventListener("pointerdown", onPointerDown, { capture: true });
-    window.removeEventListener("keydown", onKeyDown, { capture: true });
-  };
+      if (navigates) applyFocusModality("keyboard");
+    },
+    { capture: true },
+  );
 }

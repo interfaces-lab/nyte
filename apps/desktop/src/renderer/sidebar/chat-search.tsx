@@ -48,11 +48,10 @@ export interface ChatSearchProps {
   readonly blockedChatIds?: ReadonlySet<IdChat>;
   readonly mac: boolean;
   readonly onSelectChat: (chatId: IdChat) => void;
-  readonly onNewChat?: () => void;
-  readonly onOpenFolder?: () => void;
+  readonly onNewChat: () => void;
+  readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (section?: string) => void;
   readonly onOpenCustomize?: () => void;
-  readonly onQueryChange?: (query: string) => void;
 }
 
 function normalizeQuery(value: string): string {
@@ -77,13 +76,6 @@ function primaryShortcut(key: string, mac: boolean): readonly string[] {
   return [mac ? "⌘" : "Ctrl", key];
 }
 
-function parseSearchTab(value: unknown): ChatSearchTab | undefined {
-  for (const tab of SEARCH_TABS) {
-    if (tab === value) return tab;
-  }
-  return undefined;
-}
-
 export function buildSearchActions({
   mac,
   onNewChat,
@@ -92,15 +84,13 @@ export function buildSearchActions({
   onOpenCustomize,
 }: {
   readonly mac: boolean;
-  readonly onNewChat?: () => void;
-  readonly onOpenFolder?: () => void;
+  readonly onNewChat: () => void;
+  readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (section?: string) => void;
   readonly onOpenCustomize?: () => void;
 }): readonly ChatSearchAction[] {
-  const actions: ChatSearchAction[] = [];
-
-  if (onNewChat !== undefined) {
-    actions.push({
+  const actions: ChatSearchAction[] = [
+    {
       key: "new-chat",
       label: "New Chat",
       keywords: "start create conversation session",
@@ -108,11 +98,8 @@ export function buildSearchActions({
       group: "actions",
       shortcut: primaryShortcut("N", mac),
       run: onNewChat,
-    });
-  }
-
-  if (onOpenFolder !== undefined) {
-    actions.push({
+    },
+    {
       key: "open-folder",
       label: "Open Folder…",
       keywords: "workspace directory choose",
@@ -120,8 +107,8 @@ export function buildSearchActions({
       group: "actions",
       shortcut: primaryShortcut("O", mac),
       run: onOpenFolder,
-    });
-  }
+    },
+  ];
 
   if (onOpenSettings !== undefined) {
     actions.push(
@@ -233,7 +220,6 @@ export function ChatSearch({
   onOpenFolder,
   onOpenSettings,
   onOpenCustomize,
-  onQueryChange,
 }: ChatSearchProps): ReactElement {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ChatSearchTab>("all");
@@ -272,11 +258,6 @@ export function ChatSearch({
   const actionKeys = shownActions.map((action) => action.key);
   const rows = actionsFirst ? [...actionKeys, ...chatIds] : [...chatIds, ...actionKeys];
   const clearable = rows.length === 0 && needle.length > 0;
-
-  const updateQuery = (next: string): void => {
-    setQuery(next);
-    onQueryChange?.(next);
-  };
 
   const runAndClose = (action: () => void): void => {
     onOpenChange(false);
@@ -330,7 +311,7 @@ export function ChatSearch({
         title="Search chats and actions"
         items={rows}
         value={query}
-        onValueChange={updateQuery}
+        onValueChange={setQuery}
       >
         <Command.Input
           aria-label="Search"
@@ -339,7 +320,7 @@ export function ChatSearch({
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
             event.preventDefault();
-            updateQuery("");
+            setQuery("");
           }}
         />
         <Tabs.Root
@@ -347,7 +328,7 @@ export function ChatSearch({
           value={tab}
           xstyle={[styles.tabsBar, hairline.blockEnd]}
           onValueChange={(value) => {
-            const parsed = parseSearchTab(value);
+            const parsed = SEARCH_TABS.find((option) => option === value);
             if (parsed !== undefined) setTab(parsed);
           }}
         >

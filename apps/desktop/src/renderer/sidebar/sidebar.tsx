@@ -87,16 +87,16 @@ export interface SidebarProps {
   readonly onOpenSearch: () => void;
   readonly onOpenCustomize?: () => void;
   readonly onOpenSettings?: () => void;
-  readonly onOpenFolder?: () => void;
+  readonly onOpenFolder: () => void;
   readonly onSelectChat: (chatId: IdChat, intent: OpenChatIntent) => void;
-  readonly onSelectDraft?: (draftId: string) => void;
-  readonly onDeleteDraft?: (draftId: string) => void;
-  readonly onPinChat?: (chatId: IdChat, pinned: boolean) => void;
-  readonly onArchiveChat?: (chatId: IdChat, archived: boolean) => void;
-  readonly onDeleteChat?: (chatId: IdChat) => void;
-  readonly onRenameChat?: (chatId: IdChat, title: string) => void;
-  readonly onCheckForUpdates?: () => void;
-  readonly onOpenExternal?: (url: string) => void;
+  readonly onSelectDraft: (draftId: string) => void;
+  readonly onDeleteDraft: (draftId: string) => void;
+  readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
+  readonly onArchiveChat: (chatId: IdChat, archived: boolean) => void;
+  readonly onDeleteChat: (chatId: IdChat) => void;
+  readonly onRenameChat: (chatId: IdChat, title: string) => void;
+  readonly onCheckForUpdates: () => void;
+  readonly onOpenExternal: (url: string) => void;
 }
 
 export function normalizeChatTitle(draft: string): string {
@@ -117,7 +117,7 @@ export function filterSidebarChats(
 
     const mark = taskStateForChat(chat, blockedChatIds);
     const matchesUnread = filters.unread && chat.unread === true;
-    const matchesWorking = filters.working && (mark === "working" || mark === "retrying");
+    const matchesWorking = filters.working && mark === "working";
 
     return matchesUnread || matchesWorking;
   });
@@ -220,7 +220,7 @@ function ChatsSectionHeader({
   readonly listId: string;
   readonly filters: SidebarFilterState;
   readonly onFiltersChange: (next: SidebarFilterState) => void;
-  readonly onOpenFolder?: () => void;
+  readonly onOpenFolder: () => void;
 }): ReactElement {
   const filterActive = filters.archived || filters.unread || filters.working;
 
@@ -287,26 +287,24 @@ function ChatsSectionHeader({
             </MenuGroup>
           </MenuContent>
         </Menu>
-        {onOpenFolder !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="sm"
-                  iconOnly
-                  aria-label="Open folder"
-                  onClick={onOpenFolder}
-                  title={undefined}
-                >
-                  <Icon name="folder-add" size="sm" />
-                </Button>
-              }
-            />
-            <TooltipContent side="bottom" align="end">
-              Open Workspace
-            </TooltipContent>
-          </Tooltip>
-        )}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="sm"
+                iconOnly
+                aria-label="Open folder"
+                onClick={onOpenFolder}
+                title={undefined}
+              >
+                <Icon name="folder-add" size="sm" />
+              </Button>
+            }
+          />
+          <TooltipContent side="bottom" align="end">
+            Open Workspace
+          </TooltipContent>
+        </Tooltip>
       </span>
     </div>
   );
@@ -338,8 +336,8 @@ function DraftRow({
   readonly draft: SidebarDraft;
   readonly selected: boolean;
   readonly now: number;
-  readonly onSelect?: (draftId: string) => void;
-  readonly onDelete?: (draftId: string) => void;
+  readonly onSelect: (draftId: string) => void;
+  readonly onDelete: (draftId: string) => void;
 }): ReactElement {
   const title =
     draft.title !== undefined && draft.title.trim().length > 0
@@ -349,7 +347,7 @@ function DraftRow({
   const row = (
     <Row
       selected={selected}
-      revealActions={onDelete !== undefined}
+      revealActions
       data-testid="draft-row"
       data-draft-id={draft.id}
       xstyle={[styles.rowSurface, styles.chatRow, styles.draftRow, selected && styles.rowSelected]}
@@ -358,33 +356,29 @@ function DraftRow({
       <Row.Primary
         title={`Draft: ${title}`}
         aria-current={selected ? "page" : undefined}
-        onClick={() => onSelect?.(draft.id)}
+        onClick={() => onSelect(draft.id)}
       >
         <Row.Leading xstyle={styles.rowIcon}>
           <span role="img" aria-label="Draft" {...props(styles.draftDot)} />
         </Row.Leading>
-        <Row.Label xstyle={onDelete !== undefined && styles.draftLabel}>{title}</Row.Label>
+        <Row.Label xstyle={styles.draftLabel}>{title}</Row.Label>
         <RowAge at={draft.updatedAt} now={now} xstyle={styles.draftMeta} />
       </Row.Primary>
-      {onDelete !== undefined && (
-        <Row.Actions
-          placement="overlay"
-          data-nyte-session-row-actions=""
-          xstyle={styles.rowActionsBesideMeta}
-        >
-          <Button
-            size="sm"
-            iconOnly
-            icon="trash"
-            aria-label={`Delete Draft: ${title}`}
-            onClick={() => onDelete(draft.id)}
-          />
-        </Row.Actions>
-      )}
+      <Row.Actions
+        placement="overlay"
+        data-nyte-session-row-actions=""
+        xstyle={styles.rowActionsBesideMeta}
+      >
+        <Button
+          size="sm"
+          iconOnly
+          icon="trash"
+          aria-label={`Delete Draft: ${title}`}
+          onClick={() => onDelete(draft.id)}
+        />
+      </Row.Actions>
     </Row>
   );
-
-  if (onDelete === undefined) return row;
 
   return (
     <ContextMenu>
@@ -418,10 +412,10 @@ function ChatRow({
   readonly ask?: string;
   readonly now: number;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
-  readonly onPin?: (chatId: IdChat, pinned: boolean) => void;
-  readonly onArchive?: (chatId: IdChat, archived: boolean) => void;
-  readonly onDelete?: (chatId: IdChat) => void;
-  readonly onRename?: (chatId: IdChat, title: string) => void;
+  readonly onPin: (chatId: IdChat, pinned: boolean) => void;
+  readonly onArchive: (chatId: IdChat, archived: boolean) => void;
+  readonly onDelete: (chatId: IdChat) => void;
+  readonly onRename: (chatId: IdChat, title: string) => void;
 }): ReactElement {
   const title = chatDisplayTitle(chat);
   const unread = chat.unread === true;
@@ -437,7 +431,7 @@ function ChatRow({
     const normalized = normalizeChatTitle(draftName);
     setDraftName(undefined);
     if (normalized.length > 0 && normalized !== title) {
-      onRename?.(chat.id, normalized);
+      onRename(chat.id, normalized);
     }
   };
 
@@ -470,23 +464,15 @@ function ChatRow({
 
   const handleArchive = (): void => {
     if (archived || mark !== "working") {
-      onArchive?.(chat.id, !archived);
+      onArchive(chat.id, !archived);
     } else {
       confirmDialog.openWithPayload("archive");
     }
   };
 
-  const actionCount = Number(onPin !== undefined) + Number(onArchive !== undefined);
-  const labelActionStyle =
-    actionCount === 2
-      ? styles.chatLabel
-      : actionCount === 1
-        ? styles.chatLabelSingleAction
-        : undefined;
-
   const titleLine = (
     <>
-      <Row.Label xstyle={[styles.chatTitle, labelActionStyle]}>{title}</Row.Label>
+      <Row.Label xstyle={styles.chatTitle}>{title}</Row.Label>
       <RowAge at={updatedAt} now={now} />
     </>
   );
@@ -494,7 +480,7 @@ function ChatRow({
   const row = (
     <Row
       selected={selected}
-      revealActions={actionCount > 0}
+      revealActions
       data-testid="chat-row"
       data-chat-id={chat.id}
       xstyle={[
@@ -509,7 +495,7 @@ function ChatRow({
         ref={returnFocusRef}
         aria-current={selected ? "page" : undefined}
         onClick={(event) => onSelect(chat.id, openIntentForClick(event))}
-        onDoubleClick={onRename !== undefined ? () => setDraftName(title) : undefined}
+        onDoubleClick={() => setDraftName(title)}
         onAuxClick={(event) => {
           if (event.button === 1) onSelect(chat.id, "background");
         }}
@@ -526,82 +512,56 @@ function ChatRow({
           </Row.Body>
         )}
       </Row.Primary>
-      {actionCount > 0 && (
-        <Row.Actions
-          placement="overlay"
-          data-nyte-session-row-actions=""
-          xstyle={[styles.rowActionsBesideMeta, ask !== undefined && styles.rowActionsAsk]}
+      <Row.Actions
+        placement="overlay"
+        data-nyte-session-row-actions=""
+        xstyle={[styles.rowActionsBesideMeta, ask !== undefined && styles.rowActionsAsk]}
+      >
+        <Button
+          size="sm"
+          iconOnly
+          icon={pinned ? "unpin" : "pin"}
+          aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
+          title={pinned ? "Unpin" : "Pin"}
+          onClick={() => onPin(chat.id, !pinned)}
+        />
+        <Button
+          size="sm"
+          iconOnly
+          aria-label={`${archived ? "Restore" : "Archive"} ${title}`}
+          title={archived ? "Restore" : "Archive"}
+          onClick={handleArchive}
         >
-          {onPin !== undefined && (
-            <Button
-              size="sm"
-              iconOnly
-              icon={pinned ? "unpin" : "pin"}
-              aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
-              title={pinned ? "Unpin" : "Pin"}
-              onClick={() => onPin(chat.id, !pinned)}
-            />
-          )}
-          {onArchive !== undefined && (
-            <Button
-              size="sm"
-              iconOnly
-              aria-label={`${archived ? "Restore" : "Archive"} ${title}`}
-              title={archived ? "Restore" : "Archive"}
-              onClick={handleArchive}
-            >
-              <span {...props(styles.actionGlyphArchive)}>
-                <Icon name={archived ? "unarchive" : "archive"} size="xs" />
-              </span>
-            </Button>
-          )}
-        </Row.Actions>
-      )}
+          <span {...props(styles.actionGlyphArchive)}>
+            <Icon name={archived ? "unarchive" : "archive"} size="xs" />
+          </span>
+        </Button>
+      </Row.Actions>
     </Row>
   );
-
-  const hasMenu =
-    onPin !== undefined ||
-    onRename !== undefined ||
-    onArchive !== undefined ||
-    onDelete !== undefined;
-
-  if (!hasMenu) return row;
 
   return (
     <>
       <ContextMenu>
         <ContextMenuTrigger render={row} />
         <ContextMenuContent aria-label={`Options for ${title}`}>
-          {onPin !== undefined && (
-            <MenuItem icon={pinned ? "unpin" : "pin"} onClick={() => onPin(chat.id, !pinned)}>
-              {pinned ? "Unpin Chat" : "Pin Chat"}
-            </MenuItem>
-          )}
-          {onRename !== undefined && (
-            <MenuItem icon="pencil" onClick={() => setDraftName(title)}>
-              Rename Chat…
-            </MenuItem>
-          )}
-          {onArchive !== undefined && (
-            <MenuItem icon={archived ? "unarchive" : "archive"} onClick={handleArchive}>
-              {archived ? "Restore Chat" : "Archive Chat"}
-            </MenuItem>
-          )}
-          {onDelete !== undefined && (
-            <>
-              {(onPin !== undefined || onRename !== undefined || onArchive !== undefined) && (
-                <MenuSeparator />
-              )}
-              <MenuItem
-                icon="trash"
-                variant="danger"
-                onClick={() => confirmDialog.openWithPayload("delete")}
-              >
-                Delete Chat…
-              </MenuItem>
-            </>
-          )}
+          <MenuItem icon={pinned ? "unpin" : "pin"} onClick={() => onPin(chat.id, !pinned)}>
+            {pinned ? "Unpin Chat" : "Pin Chat"}
+          </MenuItem>
+          <MenuItem icon="pencil" onClick={() => setDraftName(title)}>
+            Rename Chat…
+          </MenuItem>
+          <MenuItem icon={archived ? "unarchive" : "archive"} onClick={handleArchive}>
+            {archived ? "Restore Chat" : "Archive Chat"}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            icon="trash"
+            variant="danger"
+            onClick={() => confirmDialog.openWithPayload("delete")}
+          >
+            Delete Chat…
+          </MenuItem>
         </ContextMenuContent>
       </ContextMenu>
       <ConfirmDialog handle={confirmDialog} finalFocus={returnFocusRef}>
@@ -609,8 +569,8 @@ function ChatRow({
           ...CONFIRMATIONS[kind],
           onConfirm: () => {
             confirmDialog.close();
-            if (kind === "delete") onDelete?.(chat.id);
-            else onArchive?.(chat.id, true);
+            if (kind === "delete") onDelete(chat.id);
+            else onArchive(chat.id, true);
           },
         })}
       </ConfirmDialog>

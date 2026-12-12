@@ -26,6 +26,21 @@ function makeChat(id: IdChat, overrides: Partial<ChatsRow> = {}): ChatsRow {
   };
 }
 
+const SIDEBAR_HANDLERS = {
+  onNewChat: vi.fn(),
+  onOpenSearch: vi.fn(),
+  onOpenFolder: vi.fn(),
+  onSelectChat: vi.fn(),
+  onSelectDraft: vi.fn(),
+  onDeleteDraft: vi.fn(),
+  onPinChat: vi.fn(),
+  onArchiveChat: vi.fn(),
+  onDeleteChat: vi.fn(),
+  onRenameChat: vi.fn(),
+  onCheckForUpdates: vi.fn(),
+  onOpenExternal: vi.fn(),
+};
+
 describe("Sidebar", () => {
   test("renders primary nav rows, Chats header controls, and ProfileFooter", () => {
     const macHtml = renderToStaticMarkup(
@@ -34,12 +49,9 @@ describe("Sidebar", () => {
           chats={[makeChat("c_1", { title: "Port StyleX sidebar tokens" })]}
           mac
           customizeActive
-          onNewChat={vi.fn()}
-          onOpenSearch={vi.fn()}
           onOpenCustomize={vi.fn()}
           onOpenSettings={vi.fn()}
-          onOpenFolder={vi.fn()}
-          onSelectChat={vi.fn()}
+          {...SIDEBAR_HANDLERS}
         />
       </TooltipProvider>,
     );
@@ -57,19 +69,12 @@ describe("Sidebar", () => {
 
     const winHtml = renderToStaticMarkup(
       <TooltipProvider>
-        <Sidebar
-          chats={[]}
-          mac={false}
-          onNewChat={vi.fn()}
-          onOpenSearch={vi.fn()}
-          onSelectChat={vi.fn()}
-        />
+        <Sidebar chats={[]} mac={false} {...SIDEBAR_HANDLERS} />
       </TooltipProvider>,
     );
 
     expect(winHtml).toContain("Ctrl");
     expect(winHtml).toContain("No chats yet");
-    expect(winHtml).not.toContain('aria-label="Open folder"');
   });
 
   test("renders draft rows with hollow dot, default or custom title, and selected state", () => {
@@ -80,17 +85,7 @@ describe("Sidebar", () => {
 
     const html = renderToStaticMarkup(
       <TooltipProvider>
-        <Sidebar
-          chats={[]}
-          drafts={drafts}
-          activeDraftId="draft_1"
-          mac
-          onNewChat={vi.fn()}
-          onOpenSearch={vi.fn()}
-          onSelectChat={vi.fn()}
-          onSelectDraft={vi.fn()}
-          onDeleteDraft={vi.fn()}
-        />
+        <Sidebar chats={[]} drafts={drafts} activeDraftId="draft_1" mac {...SIDEBAR_HANDLERS} />
       </TooltipProvider>,
     );
 
@@ -126,11 +121,7 @@ describe("Sidebar", () => {
           askByChatId={askByChatId}
           pinnedChatIds={new Set<IdChat>(["c_working"])}
           mac
-          onNewChat={vi.fn()}
-          onOpenSearch={vi.fn()}
-          onSelectChat={vi.fn()}
-          onPinChat={vi.fn()}
-          onArchiveChat={vi.fn()}
+          {...SIDEBAR_HANDLERS}
         />
       </TooltipProvider>,
     );
@@ -152,9 +143,7 @@ describe("Sidebar", () => {
         <Sidebar
           chats={[makeChat("c_work", { title: "Active build", status: "running" })]}
           mac
-          onNewChat={vi.fn()}
-          onOpenSearch={vi.fn()}
-          onSelectChat={vi.fn()}
+          {...SIDEBAR_HANDLERS}
         />
       </TooltipProvider>,
     );
@@ -208,7 +197,14 @@ describe("Sidebar", () => {
 
 describe("ProfileFooter", () => {
   test("renders default Profile label and Settings toggle", () => {
-    const defaultHtml = renderToStaticMarkup(<ProfileFooter mac settingsOpen={false} />);
+    const defaultHtml = renderToStaticMarkup(
+      <ProfileFooter
+        mac
+        settingsOpen={false}
+        onCheckForUpdates={vi.fn()}
+        onOpenExternal={vi.fn()}
+      />,
+    );
     expect(defaultHtml).toContain("Profile");
     expect(defaultHtml).toContain('aria-label="Settings"');
     expect(defaultHtml).toContain('aria-keyshortcuts="Meta+,"');
@@ -223,6 +219,8 @@ describe("ProfileFooter", () => {
         updateState={{ kind: "ready" }}
         settingsOpen
         mac={false}
+        onCheckForUpdates={vi.fn()}
+        onOpenExternal={vi.fn()}
       />,
     );
     expect(signedInHtml).toContain("octocat");

@@ -50,8 +50,8 @@ export interface ProfileFooterProps {
   readonly settingsOpen?: boolean;
   readonly mac: boolean;
   readonly onOpenSettings?: () => void;
-  readonly onCheckForUpdates?: () => void;
-  readonly onOpenExternal?: (url: string) => void;
+  readonly onCheckForUpdates: () => void;
+  readonly onOpenExternal: (url: string) => void;
 }
 
 export function ProfileFooter({
@@ -99,23 +99,19 @@ export function ProfileFooter({
             />
           </Row>
           <MenuContent side="top" align="start" anchor={anchorRef} sideOffset={4} matchAnchorWidth>
-            {onCheckForUpdates !== undefined && (
-              <>
-                <MenuItem
-                  layout="plain"
-                  disabled={updateBusy}
-                  variant={update.kind === "failed" ? "danger" : "quiet"}
-                  onClick={onCheckForUpdates}
-                >
-                  {profileUpdateLabel(update)}
-                </MenuItem>
-                <MenuSeparator inset />
-              </>
-            )}
+            <MenuItem
+              layout="plain"
+              disabled={updateBusy}
+              variant={update.kind === "failed" ? "danger" : "quiet"}
+              onClick={onCheckForUpdates}
+            >
+              {profileUpdateLabel(update)}
+            </MenuItem>
+            <MenuSeparator inset />
             <MenuItem
               icon="bubble-heart"
               variant="quiet"
-              onClick={() => onOpenExternal?.(FEEDBACK_URL)}
+              onClick={() => onOpenExternal(FEEDBACK_URL)}
             >
               Give Feedback
             </MenuItem>

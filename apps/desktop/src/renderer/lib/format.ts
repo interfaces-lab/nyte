@@ -20,19 +20,9 @@ export function formatTimeAgo(timestamp: number, now: number): string {
 }
 
 export function replyAge(timestamp: number, now: number): string {
-  const elapsed = Math.max(0, now - timestamp);
-  const minutes = Math.floor(elapsed / 60_000);
-
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${String(minutes)}m ago`;
-
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)}h ago`;
-
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${String(days)}d ago`;
-
-  return MONTH_DAY.format(timestamp);
+  const age = formatTimeAgo(timestamp, now);
+  if (age === "now") return "just now";
+  return now - timestamp < 7 * 24 * 60 * 60_000 ? `${age} ago` : age;
 }
 
 /** Formats a duration in whole seconds and minutes, never below 1s: "19s", "2m", "2m 5s". */
@@ -89,7 +79,6 @@ export function taskStateForChat(chat: ChatsRow, blockedChatIds?: ReadonlySet<Id
 }
 
 export function parseTimestampMs(iso: string | undefined): number {
-  if (iso === undefined || iso === "") return 0;
-  const parsed = Date.parse(iso);
+  const parsed = Date.parse(iso ?? "");
   return Number.isFinite(parsed) ? parsed : 0;
 }

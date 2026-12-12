@@ -79,11 +79,11 @@ export function useConnectionState(connection: Connection): ConnectionState {
   );
 }
 
-export function useChatsFeed(connection: Connection, limit = 50): FeedState<ChatsListChange> {
+export function useChatsFeed(connection: Connection): FeedState<ChatsListChange> {
   return useSnapshotFeed(
     "chats.watch",
-    (signal) => connection.watch("chats.watch", { limit }, { signal }),
-    [connection, limit],
+    (signal) => connection.watch("chats.watch", { limit: 50 }, { signal }),
+    [connection],
   );
 }
 

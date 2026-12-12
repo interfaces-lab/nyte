@@ -1,66 +1,30 @@
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import {
-  applyTransparency,
-  subscribeSystemTransparency,
-  systemReducesTransparency,
-} from "./appearance.ts";
+import { applyTransparency } from "./appearance.ts";
 import { installFocusModality } from "./focus-modality.ts";
 
-export function initTheme(): () => void {
+export function initTheme(): void {
   const shell = getShellBridge();
-  let disposed = false;
+  const root = document.documentElement;
 
-  document.documentElement.dataset["platform"] = shell.platform;
-  applyTransparency(systemReducesTransparency());
+  root.dataset["platform"] = shell.platform;
 
-  const stopFocus = installFocusModality();
-  const stopTransparency = subscribeSystemTransparency(() => {
-    if (!disposed) applyTransparency(systemReducesTransparency());
-  });
+  const reducedTransparency = window.matchMedia(
+    "(prefers-reduced-transparency: reduce), (prefers-contrast: more)",
+  );
+  applyTransparency(reducedTransparency.matches);
+  reducedTransparency.addEventListener("change", () =>
+    applyTransparency(reducedTransparency.matches),
+  );
 
-  const media =
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-color-scheme: dark)")
-      : undefined;
+  installFocusModality();
 
-  applyDisplayMode(media?.matches === true ? "dark" : "light");
-
+  applyDisplayMode(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   void shell
     .getTheme()
-    .then(({ resolved }) => {
-      if (!disposed) applyDisplayMode(resolved);
-    })
+    .then(({ resolved }) => applyDisplayMode(resolved))
     .catch(() => undefined);
-
-  const unsubscribeTheme = shell.onThemeChange((resolved) => {
-    if (!disposed) applyDisplayMode(resolved);
-  });
-
-  const unsubscribeFullscreen =
-    typeof shell.onFullscreenChange === "function"
-      ? shell.onFullscreenChange((fullscreen) => {
-          if (!disposed) {
-            document.documentElement.toggleAttribute("data-fullscreen", fullscreen);
-          }
-        })
-      : () => undefined;
-
-  const unsubscribeZoom =
-    typeof shell.onZoomChange === "function"
-      ? shell.onZoomChange((factor) => {
-          if (!disposed && Number.isFinite(factor) && factor > 0) {
-            document.documentElement.style.setProperty("--nyte-window-zoom", String(factor));
-          }
-        })
-      : () => undefined;
-
-  return () => {
-    disposed = true;
-    stopFocus();
-    stopTransparency();
-    unsubscribeTheme();
-    unsubscribeFullscreen();
-    unsubscribeZoom();
-  };
+  shell.onThemeChange(applyDisplayMode);
+  shell.onFullscreenChange((fullscreen) => root.toggleAttribute("data-fullscreen", fullscreen));
+  shell.onZoomChange((factor) => root.style.setProperty("--nyte-window-zoom", String(factor)));
 }

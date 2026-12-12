@@ -13,13 +13,10 @@ import { initTheme } from "./theme/init-theme.ts";
 
 if (import.meta.env.DEV) void import("react-grab");
 
-const stopTheme = initTheme();
+initTheme();
 const connection = createClientConnection();
 
-window.addEventListener("beforeunload", () => {
-  connection.close();
-  stopTheme();
-});
+window.addEventListener("beforeunload", () => connection.close());
 
 const container = document.getElementById("root");
 
@@ -32,8 +29,5 @@ if (container !== null) {
     </StrictMode>,
   );
 
-  requestAnimationFrame(() => {
-    const bridge = getShellBridge();
-    if (typeof bridge.windowReady === "function") bridge.windowReady();
-  });
+  requestAnimationFrame(() => getShellBridge().windowReady());
 }

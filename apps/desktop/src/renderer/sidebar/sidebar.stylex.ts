@@ -33,7 +33,11 @@ export const sidebarStyles = create({
     fontWeight: type.weightRegular,
   },
   navLeading: { width: sidebar.iconSlot },
-  chatTitle: { marginBlockStart: space.px, letterSpacing: "0.005em" },
+  chatTitle: {
+    marginBlockStart: space.px,
+    marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (2 * ${target.min} + ${target.gap} + ${sidebar.rowGap}))`,
+    letterSpacing: "0.005em",
+  },
   shortcutSlot: {
     display: "flex",
     alignItems: "center",
@@ -136,12 +140,6 @@ export const sidebarStyles = create({
       ":focus-within": role.fillTertiary,
     },
     cursor: appearance.cursorInteractive,
-  },
-  chatLabel: {
-    marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (2 * ${target.min} + ${target.gap} + ${sidebar.rowGap}))`,
-  },
-  chatLabelSingleAction: {
-    marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (${target.min} + ${sidebar.rowGap}))`,
   },
   draftLabel: {
     marginInlineEnd: `calc(var(--_row-actions-opacity, 0) * (${target.min} + ${sidebar.rowGap}))`,

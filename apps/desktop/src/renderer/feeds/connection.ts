@@ -2,23 +2,6 @@ import { open } from "@nyte-ai/sdk/connect";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ServerSocket } from "@nyte-ai/sdk/server";
 
-interface LocationLike {
-  readonly protocol: string;
-  readonly host: string;
-  readonly search: string;
-}
-
-export function resolveControlUrl(loc?: LocationLike): string {
-  const source = loc ?? (typeof location !== "undefined" ? location : undefined);
-  if (source === undefined) return "ws://127.0.0.1/api/control";
-
-  const override = new URLSearchParams(source.search).get("ws");
-  if (override !== null && override.length > 0) return override;
-
-  const protocol = source.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${source.host}/api/control`;
-}
-
 function dialBrowserSocket(url: string): ServerSocket {
   const socket = new WebSocket(url);
 
@@ -67,7 +50,12 @@ function dialBrowserSocket(url: string): ServerSocket {
   };
 }
 
-export function createClientConnection(wsUrl?: string): Connection {
-  const url = wsUrl ?? resolveControlUrl();
+export function createClientConnection(): Connection {
+  const override = new URLSearchParams(location.search).get("ws");
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const url =
+    override !== null && override.length > 0
+      ? override
+      : `${protocol}//${location.host}/api/control`;
   return open(() => dialBrowserSocket(url));
 }

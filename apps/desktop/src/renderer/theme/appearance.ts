@@ -19,28 +19,3 @@ export function applyTransparency(reduced: boolean): void {
 export function applyFocusModality(modality: "keyboard" | "pointer"): void {
   toggle(quiet, modality === "pointer");
 }
-
-let reduceTransparencyQuery: MediaQueryList | undefined;
-
-function transparencyQuery(): MediaQueryList | undefined {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return undefined;
-  }
-
-  return (reduceTransparencyQuery ??= window.matchMedia(
-    "(prefers-reduced-transparency: reduce), (prefers-contrast: more)",
-  ));
-}
-
-export function systemReducesTransparency(): boolean {
-  return transparencyQuery()?.matches === true;
-}
-
-export function subscribeSystemTransparency(listener: () => void): () => void {
-  const query = transparencyQuery();
-
-  if (query === undefined) return () => undefined;
-  query.addEventListener("change", listener);
-
-  return () => query.removeEventListener("change", listener);
-}
