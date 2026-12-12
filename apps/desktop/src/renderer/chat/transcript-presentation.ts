@@ -1,17 +1,6 @@
-import type { Message } from "@nyte-ai/sdk";
-import {
-  formatWholeDuration,
-  showsText,
-  showsThinking,
-  showsTool,
-} from "@nyte-ai/plugin/client/presentation";
-import type {
-  TextMessage,
-  ThinkingMessage,
-  ToolMessage,
-} from "@nyte-ai/plugin/client/presentation";
-import { QUESTION_TOOL } from "@nyte-ai/plugin/question/schema";
-import { messageParts, referenceLabel } from "../../references/message-references.ts";
+import { showsText, showsThinking, showsTool } from "./presentation.ts";
+import type { TextMessage, ThinkingMessage, ToolMessage } from "./presentation.ts";
+import type { Message } from "./step-messages.ts";
 
 export type StepMessage = ThinkingMessage | ToolMessage;
 
@@ -38,8 +27,6 @@ export function transcriptSlot(message: Message): TranscriptSlot {
 
       if (role === "task" || role === "create") return { kind: "agents", message };
     }
-
-    if (message.state.name === QUESTION_TOOL) return { kind: "part", message };
 
     return { kind: "step", message };
   }
@@ -105,32 +92,4 @@ export function displayTranscriptParts(messages: readonly Message[]): Transcript
   }
 
   return display;
-}
-
-export function userDisplayText(source: string): string {
-  return messageParts(source.replaceAll(/\n{3,}/gu, "\n\n"), { complete: true })
-    .map((part) => (part.kind === "text" ? part.text : referenceLabel(part.reference)))
-    .join("");
-}
-
-export function workedFor(ms: number): string {
-  return `Worked for ${formatWholeDuration(Math.ceil(ms / 1000) * 1000)}`;
-}
-
-export function replyAge(at: number, now: number): string {
-  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
-  if (minutes < 1) return "Just now";
-
-  if (hours < 1) return `${String(minutes)}m ago`;
-
-  if (days < 1) return `${String(hours)}h ago`;
-
-  if (days < 30) return `${String(days)}d ago`;
-
-  return days < 365
-    ? `${String(Math.floor(days / 30))}mo ago`
-    : `${String(Math.floor(days / 365))}y ago`;
 }

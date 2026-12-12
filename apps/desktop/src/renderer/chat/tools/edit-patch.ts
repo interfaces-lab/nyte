@@ -1,10 +1,9 @@
-import { PatchEntryType } from "@nyte-ai/schema";
-import { Value } from "typebox/value";
-import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
+import type { ToolMessage } from "../presentation.ts";
 
 interface EditPatch {
   readonly path: string;
-  readonly patch: string;
+  /** Undefined until the client can read a call's diff; see the report's per-call diff decision. */
+  readonly patch: string | undefined;
   readonly added: number;
   readonly removed: number;
   readonly created: boolean;
@@ -14,15 +13,15 @@ export function editPatch(message: ToolMessage): EditPatch | undefined {
   const { state } = message;
 
   if (state.phase !== "settled" || state.outcome.kind !== "ok") return undefined;
-  const { output } = state.outcome;
+  const [edit] = state.edits;
 
-  if (!Value.Check(PatchEntryType, output) || output.kind !== "text") return undefined;
+  if (edit === undefined) return undefined;
 
   return {
-    path: output.path,
-    patch: output.patch,
-    added: output.added,
-    removed: output.removed,
-    created: output.status === "added",
+    path: edit.path,
+    patch: undefined,
+    added: edit.added,
+    removed: edit.removed,
+    created: edit.status === "added",
   };
 }

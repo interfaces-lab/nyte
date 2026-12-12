@@ -1,11 +1,6 @@
-import {
-  formatWholeDuration,
-  showsThinking,
-  showsTool,
-  toolStatus,
-} from "@nyte-ai/plugin/client/presentation";
-import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
-import { basename } from "../tools/tool-facts.ts";
+import { formatWholeDuration, showsThinking, showsTool, toolStatus } from "./presentation.ts";
+import type { ToolMessage } from "./presentation.ts";
+import { basename } from "./tools/tool-facts.ts";
 import { reasoningHeading } from "./reasoning-heading.ts";
 import { stepCalls, stepEntries } from "./step-entries.ts";
 import type { StepEntry } from "./step-entries.ts";

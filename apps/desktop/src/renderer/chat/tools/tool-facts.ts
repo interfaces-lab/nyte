@@ -1,6 +1,6 @@
-import { toolOutput, toolStatus } from "@nyte-ai/plugin/client/presentation";
-import type { ToolMessage, ToolStatus, ToolVerbs } from "@nyte-ai/plugin/client/presentation";
-import type { Schema, ToolPartState } from "@nyte-ai/schema";
+import { toolOutput, toolStatus } from "../presentation.ts";
+import type { ToolMessage, ToolStatus, ToolVerbs } from "../presentation.ts";
+import type { ToolPartState } from "../step-messages.ts";
 
 export interface ToolFacts {
   readonly status: ToolStatus;
@@ -31,15 +31,12 @@ export function toolFacts(
     status,
     running,
     output: shownOutput(state, running, output),
-    durationMs: message.status.kind === "settled" ? message.status.endedAt - message.at : undefined,
+    durationMs:
+      message.status.kind === "settled" && message.status.endedAt !== undefined
+        ? message.status.endedAt - message.at
+        : undefined,
     verb: status.tense === "none" ? undefined : verbs?.[status.tense],
   };
-}
-
-export function checked<T>(schema: Schema<T>, value: unknown): T | undefined {
-  const result = schema["~standard"].validate(value);
-
-  return result instanceof Promise || result.issues !== undefined ? undefined : result.value;
 }
 
 export function fileUrl(path: string, cwd: string | undefined): string | undefined {

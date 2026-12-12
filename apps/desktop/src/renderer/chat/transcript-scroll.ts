@@ -1,6 +1,3 @@
-import { stuckPrompt } from "./transcript-rows.ts";
-import type { StickySpans } from "./transcript-rows.ts";
-
 export const TRANSCRIPT_PADDING_START = 16;
 
 export const TRANSCRIPT_PADDING_END = 114;
@@ -17,51 +14,6 @@ export function distanceFromEnd(viewport: HTMLElement): number {
 
 export function topIn(viewport: HTMLElement, element: Element): number {
   return element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-}
-
-export function revealDistance(viewport: HTMLElement, element: Element): number {
-  const box = element.getBoundingClientRect();
-  const view = viewport.getBoundingClientRect();
-
-  if (box.bottom <= view.top) return box.top - view.top;
-
-  if (box.top < view.bottom) return 0;
-
-  return box.height > view.height ? box.top - view.top : box.bottom - view.bottom;
-}
-
-export function syncSticky(
-  viewport: HTMLElement,
-  content: HTMLElement,
-  handovers: StickySpans["handovers"],
-): void {
-  const edge = viewport.getBoundingClientRect().top;
-  const height = viewport.clientHeight;
-  const scrolled = viewport.scrollTop > 0;
-
-  const prompts = Array.from(
-    content.querySelectorAll<HTMLElement>("[data-sticky-user-message]"),
-    (element) => {
-      const rect = element.getBoundingClientRect();
-      const row = element.closest<HTMLElement>("[data-index]");
-
-      return {
-        element,
-        index: Number(row?.dataset.index ?? -1),
-        top: rect.top - edge,
-        height: rect.height,
-      };
-    },
-  );
-
-  const active = stuckPrompt(prompts, height, handovers);
-
-  for (const prompt of prompts) {
-    setDataState(prompt.element, "stickyDisabled", prompt.height >= height);
-    setDataState(prompt.element, "stickyActive", prompt.index === active);
-  }
-
-  setDataState(viewport, "topFade", scrolled && active === undefined);
 }
 
 export function frameHasInput(viewport: HTMLElement): boolean {

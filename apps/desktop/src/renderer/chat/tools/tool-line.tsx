@@ -1,5 +1,4 @@
 import { create, props } from "@stylexjs/stylex";
-import type { ToolClass } from "@nyte-ai/sdk";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
@@ -8,23 +7,18 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { customTool, placeName, toolNoun, toolVerbs } from "@nyte-ai/plugin/client/presentation";
-import type {
-  CustomTool,
-  ToolMessage,
-  ToolStatus,
-  ToolTense,
-} from "@nyte-ai/plugin/client/presentation";
-import { fileFromUrl } from "../../references/message-references.ts";
-import { useReferenceOpener } from "../../references/reference-opener.tsx";
-import { activityStyles } from "../transcript/activity.stylex.ts";
+import { customTool, delegateSubject, placeName, toolNoun, toolVerbs } from "../presentation.ts";
+import type { CustomTool, ToolMessage, ToolStatus, ToolTense } from "../presentation.ts";
+import type { ToolClass } from "../step-messages.ts";
+import { useFileOpener } from "../file-opener.ts";
+import { activityStyles } from "../activity.stylex.ts";
 import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useWholeToolState } from "./whole-tool-state.ts";
 import { fileUrl, toolFacts } from "./tool-facts.ts";
-import { MorphText } from "../../components/morph-text.tsx";
+import { MorphText } from "../../markdown/morph-text.tsx";
 
-type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" }>;
+type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" | "delegate" }>;
 
 const COLOR_TRANSITION = {
   transitionProperty: "color",
@@ -156,6 +150,15 @@ function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: Tool
       };
     }
 
+    case "delegate": {
+      const subject = delegateSubject(toolClass);
+
+      return {
+        verbs: toolVerbs(toolClass),
+        detail: tense === "none" ? `${subject} ${toolNoun(toolClass) ?? ""}` : subject,
+      };
+    }
+
     case "custom": {
       const tool = customTool(toolClass.label);
 
@@ -198,7 +201,7 @@ export function ToolLineView({
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
-  const opener = useReferenceOpener();
+  const opener = useFileOpener();
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const state = useWholeToolState(message, expanded);
@@ -213,10 +216,13 @@ export function ToolLineView({
 
   const file =
     toolClass.kind === "read" && status.tone === "success"
-      ? fileFromUrl(fileUrl(toolClass.path, cwd) ?? "")
+      ? fileUrl(toolClass.path, cwd)
       : undefined;
 
-  const open = file === undefined ? undefined : opener?.({ kind: "file", file });
+  const open =
+    file === undefined || opener === undefined || toolClass.kind !== "read"
+      ? undefined
+      : () => opener(toolClass.path);
   const expandable = open === undefined && (excerpt.hidden > 0 || excerpt.head.trim() !== "");
   const hasDetails = copy.name !== undefined || copy.detail !== undefined;
 
@@ -249,7 +255,7 @@ export function ToolLineView({
   if (open !== undefined) {
     return (
       <a
-        href={file?.url}
+        href={file}
         onClick={(event) => {
           event.preventDefault();
           open();

@@ -1,5 +1,5 @@
 import { create, props } from "@stylexjs/stylex";
-import { useMorphedText } from "./morph-text.tsx";
+import { useMorphedText } from "../markdown/morph-text.tsx";
 
 const styles = create({
   number: {

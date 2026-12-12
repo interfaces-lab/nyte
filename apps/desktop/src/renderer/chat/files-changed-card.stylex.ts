@@ -54,6 +54,11 @@ export const filesChangedStyles = create({
   fileName: {
     letterSpacing: "0.005em",
   },
+  patchNote: {
+    margin: 0,
+    paddingBlock: space.s1,
+    color: role.contentTertiary,
+  },
   fileIcon: {
     position: "relative",
     insetBlockStart: 1,

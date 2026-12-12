@@ -1,6 +1,6 @@
 import { create } from "@stylexjs/stylex";
 import { control, media, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation } from "../../theme/schema.stylex.ts";
+import { conversation } from "../theme/schema.stylex.ts";
 import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const stepGroupStyles = create({
@@ -9,11 +9,7 @@ export const stepGroupStyles = create({
     flexDirection: "column",
     minWidth: 0,
     contain: "layout",
-    "--_group-chevron-opacity": {
-      default: 0,
-      ":hover": { [media.hover]: 1 },
-      ":focus-within": 1,
-    },
+    "--_group-chevron-opacity": 1,
   },
   status: {
     display: "inline-flex",

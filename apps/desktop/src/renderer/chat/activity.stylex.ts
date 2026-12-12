@@ -1,6 +1,6 @@
 import { create, keyframes } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation } from "../../theme/schema.stylex.ts";
+import { conversation } from "../theme/schema.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 
 const pulse = keyframes({

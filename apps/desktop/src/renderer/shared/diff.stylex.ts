@@ -1,7 +1,7 @@
 import { create } from "@stylexjs/stylex";
-import { glyph, media, row, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { diffView } from "../theme/schema.stylex.ts";
-import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const diffStyles = create({
   surface: {
@@ -19,65 +19,6 @@ export const diffStyles = create({
     borderColor: role.strokeQuaternary,
   },
   card: { borderRadius: 0 },
-  stackHeader: {
-    "--_stack-icon-display": {
-      default: "flex",
-      ":hover": { [media.hover]: "none" },
-      "[aria-expanded='false']": "none",
-    },
-    "--_stack-chevron-display": {
-      default: "none",
-      ":hover": { [media.hover]: "flex" },
-      "[aria-expanded='false']": "flex",
-    },
-    appearance: "none",
-    position: "sticky",
-    top: 0,
-    zIndex: 5,
-    display: "flex",
-    alignItems: "center",
-    gap: space.s2,
-    width: "100%",
-    minHeight: row.heightLg,
-    margin: 0,
-    paddingInlineStart: space.s3,
-    paddingInlineEnd: space.s2,
-    borderWidth: 0,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: role.strokeQuaternary,
-    backgroundColor: role.bgBase,
-    color: "inherit",
-    font: "inherit",
-    textAlign: "start",
-    cursor: appearance.cursorInteractive,
-    flexShrink: 0,
-  },
-  stackHeaderGlyph: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: glyph.md,
-    height: glyph.md,
-    flexShrink: 0,
-  },
-  stackHeaderIcon: { display: "var(--_stack-icon-display)" },
-  stackHeaderChevron: {
-    width: glyph.md,
-    height: glyph.md,
-    display: "var(--_stack-chevron-display)",
-  },
-  stackPath: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    color: role.contentSecondary,
-    fontFamily: type.fontSans,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    whiteSpace: "nowrap",
-  },
-  stackStats: { flexShrink: 0, fontSize: type.fontBase, lineHeight: type.leadingBase },
   body: { minWidth: 0, overflow: "auto", maxHeight: diffView.previewMaxHeight },
   patch: {
     display: "block",

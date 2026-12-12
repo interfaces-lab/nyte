@@ -27,6 +27,11 @@ export const conversation = defineConsts({
   composerFooterSegmentMaxWidth: "var(--nyte-composer-footer-segment-max-width)",
 });
 
+export const diffView = defineConsts({
+  lineHeight: "var(--nyte-diff-line-height)",
+  previewMaxHeight: "var(--nyte-diff-preview-max-height)",
+});
+
 export const tray = defineConsts({
   radius: "var(--nyte-tray-radius)",
   gap: "var(--nyte-tray-gap)",

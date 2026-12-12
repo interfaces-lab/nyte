@@ -5,11 +5,11 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { activityStyles } from "./activity.stylex.ts";
 import { stepGroupStyles } from "./step-group.stylex.ts";
-import { Prose } from "../../markdown/prose.tsx";
-import type { ThinkingMessage } from "@nyte-ai/plugin/client/presentation";
+import { Prose } from "../shared/prose.tsx";
+import type { ThinkingMessage } from "./presentation.ts";
 import { thoughtView } from "./transcript-row-views.ts";
 import { useShownLive } from "./step-group-open.ts";
-import { MorphText } from "../../components/morph-text.tsx";
+import { MorphText } from "../markdown/morph-text.tsx";
 
 export function ThinkingLine({
   message,

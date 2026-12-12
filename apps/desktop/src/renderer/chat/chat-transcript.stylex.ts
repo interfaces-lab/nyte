@@ -1,5 +1,5 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, keyframes } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 
@@ -39,7 +39,7 @@ export const transcriptStyles = create({
     paddingInline: conversation.gutter,
     paddingBlockStart: space.s4,
     letterSpacing: conversation.letterSpacing,
-    paddingBlockEnd: space.s6,
+    paddingBlockEnd: "round(down, min(114px, 17cqb), 2px)",
   },
   turn: {
     display: "flex",
@@ -47,6 +47,26 @@ export const transcriptStyles = create({
     gap: conversation.rowGap,
     minWidth: 0,
     paddingTop: { default: conversation.turnGap, ":first-child": 0 },
+  },
+  row: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+  },
+  scrollButton: {
+    position: "absolute",
+    insetBlockEnd: space.s2,
+    left: "50%",
+    translate: "-50% 0",
+    opacity: { default: 0, "[data-scroll-shown='true']": 1 },
+    visibility: { default: "hidden", "[data-scroll-shown='true']": "visible" },
+    pointerEvents: { default: "none", "[data-scroll-shown='true']": "auto" },
+    transitionProperty: "opacity, visibility",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
   steeredItem: {
     paddingTop: space.s2_5,

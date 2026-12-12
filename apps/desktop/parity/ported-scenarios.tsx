@@ -2,7 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { App } from "../src/renderer/app.tsx";
-import { scenarioFixture } from "./fixtures.ts";
+import { FIXTURE_FILES, REPO_ROOT, scenarioFixture } from "./fixtures.ts";
 import type { ScenarioFixture } from "./fixtures.ts";
 import type { ScenarioId } from "./scenarios.ts";
 
@@ -39,7 +39,10 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
       get: () => OPEN_STATE,
       subscribe: () => () => undefined,
     },
-    call: async () => ({}),
+    call: async (method: string) =>
+      method === "files.list"
+        ? { cursor: "0", root: REPO_ROOT, files: FIXTURE_FILES, ignored: [] }
+        : {},
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":

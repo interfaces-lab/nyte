@@ -1,15 +1,6 @@
-import { create, props } from "@stylexjs/stylex";
-import type { ReactElement, ReactNode } from "react";
-import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
-import { Spinner } from "@nyte-ai/ui/spinner";
-import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { create } from "@stylexjs/stylex";
 import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { activityStyles } from "../transcript/activity.stylex.ts";
-import { MorphText } from "../../components/morph-text.tsx";
 
 const COLOR = {
   transitionProperty: "color, background-color",
@@ -112,89 +103,3 @@ export const toolCardStyles = create({
   title: { display: "flex", alignItems: "baseline", gap: space.s1, flex: 1, minWidth: 0 },
   chevron: { display: "inline-flex", flexShrink: 0, color: "var(--_chevron)", ...COLOR },
 });
-
-export function ToolVerb({
-  running,
-  children,
-}: {
-  readonly running: boolean;
-  readonly children: string;
-}): ReactElement {
-  return (
-    <span {...props(toolCardStyles.verb, running && activityStyles.shimmer)}>
-      <MorphText text={children} />
-    </span>
-  );
-}
-
-const BRANDS = new Map<string | undefined, { readonly icon: IconName; readonly label?: string }>([
-  ["linear", { icon: "linear", label: "Linear" }],
-  ["github", { icon: "github", label: "GitHub" }],
-  ["github.com", { icon: "github" }],
-  ["slack", { icon: "slack", label: "Slack" }],
-  ["react.dev", { icon: "react" }],
-  ["cloudflare", { icon: "cloudflare", label: "Cloudflare" }],
-]);
-
-export function brandName(name: string): string {
-  return BRANDS.get(name)?.label ?? name;
-}
-
-export function ToolMark({
-  icon,
-  brand,
-  running = false,
-  small = false,
-}: {
-  readonly icon: IconName;
-  readonly brand?: string;
-  readonly running?: boolean;
-  readonly small?: boolean;
-}): ReactElement {
-  return (
-    <span aria-hidden="true" {...props(toolCardStyles.glyph, small && toolCardStyles.glyphXs)}>
-      {running ? (
-        <Spinner />
-      ) : (
-        <Icon name={BRANDS.get(brand)?.icon ?? icon} size={small ? "xs" : "sm"} />
-      )}
-    </span>
-  );
-}
-
-export function ToolCard({
-  label,
-  mark,
-  title,
-  aside,
-  preview,
-  onOpenChange,
-  children,
-}: {
-  readonly label: string;
-  readonly mark: ReactNode;
-  readonly title: ReactNode;
-  readonly aside?: string;
-  readonly preview?: ReactNode;
-  readonly onOpenChange?: (open: boolean) => void;
-  readonly children: ReactNode;
-}): ReactElement {
-  return (
-    <Collapsible.Root onOpenChange={onOpenChange}>
-      <div role="group" aria-label={label} {...props(toolCardStyles.card, hairline.ring)}>
-        <Collapsible.Trigger variant="plain" xstyle={[toolCardStyles.header, focus.ringInset]}>
-          {mark}
-          <span {...props(toolCardStyles.title)}>{title}</span>
-          {aside !== undefined && <span {...props(toolCardStyles.aside)}>{aside}</span>}
-          <span aria-hidden="true" {...props(toolCardStyles.chevron)}>
-            <Icon name="chevron-up-down" size="xs" />
-          </span>
-        </Collapsible.Trigger>
-        {preview}
-        <Collapsible.Panel data-tool-body>
-          <div {...props(toolCardStyles.stack, hairline.blockStart)}>{children}</div>
-        </Collapsible.Panel>
-      </div>
-    </Collapsible.Root>
-  );
-}

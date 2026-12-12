@@ -1,4 +1,6 @@
-import type { ScrollViewState } from "../../panes/session-view-state.ts";
+export type ScrollViewState =
+  | { readonly kind: "end" }
+  | { readonly kind: "anchor"; readonly key: string; readonly offset: number };
 
 const FOLLOW_TOLERANCE = 4;
 

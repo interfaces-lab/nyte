@@ -1,268 +1,422 @@
 import type {
   ChatsLive,
   ChatsRunView,
-  ChatsStep,
   ChatsTurn,
+  ChatsWorkChange,
   IdEntry,
   StoreItem,
 } from "@nyte-ai/sdk/server";
-import { Marker, MarkerContent } from "@nyte-ai/ui/marker";
+import { Button } from "@nyte-ai/ui/button";
+import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
+import { Icon } from "@nyte-ai/ui/icon";
+import { Loader } from "@nyte-ai/ui/loader";
+import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
-import type { ReactElement } from "react";
-import { parseTimestampMs, runIsActive } from "../lib/format.ts";
-import type { ProseFileTarget } from "../shared/prose.tsx";
+import { useImperativeHandle } from "react";
+import type { ReactElement, Ref } from "react";
+import type { MentionFile } from "../composer/mention-files.ts";
+import type { FeedState } from "../feeds/use-feed.ts";
+import { parseTimestampMs } from "../lib/format.ts";
+import { Prose } from "../shared/prose.tsx";
+import { ChangesFooter } from "./changes-footer.tsx";
 import { transcriptStyles } from "./chat-transcript.stylex.ts";
-import { FilesChangedCard } from "./files-changed-card.tsx";
+import { FileOpenerContext, useFileOpener } from "./file-opener.ts";
+import { TranscriptControlsContext, TranscriptScopeContext } from "./transcript-scope.ts";
+import type { TranscriptScope } from "./transcript-scope.ts";
+import type { OpenFile } from "./file-opener.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
-import { UserMessage } from "./user-message.tsx";
-import { WorkSummary } from "./work-summary.tsx";
+import { failureNotice, showsTool } from "./presentation.ts";
+import { StepEntryView, StepGroupFactsView } from "./step-group.tsx";
+import { runFailure, runState, stepMessages } from "./step-messages.ts";
+import { ToolCallView } from "./tools/tool-call.tsx";
+import { ViewportInput } from "./transcript-input.tsx";
+import { displayTranscriptParts } from "./transcript-presentation.ts";
+import type { StepMessage, TranscriptDisplayPart } from "./transcript-presentation.ts";
+import { changesRowView, stepRowView } from "./transcript-row-views.ts";
+import { useTranscriptScroll } from "./use-transcript-scroll.ts";
+import { UserMessageView } from "./user-message.tsx";
+import type { MessageEditing } from "./user-message.tsx";
+import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 
-interface FailureNotice {
-  readonly kind: "stopped" | "failed";
-  readonly text: string;
-}
-
-const NOTICE_LIMIT = 180;
-
-function failureNoticeForRun(run: ChatsRunView): FailureNotice | undefined {
-  if (run.status === "stopped") {
-    return { kind: "stopped", text: "Run stopped." };
-  }
-  if (run.status !== "failed" && (run.error === undefined || run.error === "")) {
-    return undefined;
-  }
-
-  const raw = run.error ?? "";
-  const lower = raw.toLowerCase();
-
-  if (
-    lower.includes("context window") ||
-    lower.includes("context length") ||
-    lower.includes("too many tokens")
-  ) {
-    return { kind: "failed", text: "This chat no longer fits the model's context window." };
-  }
-  if (
-    lower.includes("unauthorized") ||
-    lower.includes("authentication") ||
-    lower.includes("sign-in") ||
-    lower.includes("invalid api key")
-  ) {
-    return { kind: "failed", text: "The provider rejected the sign-in." };
-  }
-  if (
-    lower.includes("quota") ||
-    lower.includes("billing") ||
-    lower.includes("insufficient_quota")
-  ) {
-    return { kind: "failed", text: "Provider quota reached." };
-  }
-  if (lower.includes("rate limit") || lower.includes("429")) {
-    return { kind: "failed", text: "Rate limit reached. Try again shortly." };
-  }
-  if (lower.includes("overloaded") || lower.includes("529")) {
-    return { kind: "failed", text: "The model is temporarily unavailable. Try again shortly." };
-  }
-
-  const line = raw.replaceAll(/\s+/gu, " ").trim();
-  if (line === "") return { kind: "failed", text: "Request failed." };
-  return {
-    kind: "failed",
-    text: line.length <= NOTICE_LIMIT ? line : `${line.slice(0, NOTICE_LIMIT - 1).trimEnd()}…`,
-  };
+export interface TranscriptHandle {
+  /** Rule 2: sending follows the end. */
+  readonly follow: () => void;
 }
 
 export interface ChatTranscriptProps {
   readonly turns: readonly ChatsTurn[];
   readonly runs: readonly ChatsRunView[];
+  readonly work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>;
   readonly live?: ChatsLive;
   readonly steered?: readonly StoreItem[];
-  readonly workByTurn?: ReadonlyMap<IdEntry, readonly ChatsStep[]>;
   readonly cwd?: string;
+  readonly files?: readonly MentionFile[];
   readonly loading?: boolean;
   readonly error?: string;
-  readonly onExpandWork?: (turnId: IdEntry) => void;
-  readonly onEditTurn?: (turnId: IdEntry, nextText: string) => Promise<void>;
-  readonly onSwitchBranch?: (turnId: IdEntry, direction: -1 | 1) => void;
+  readonly loadEarlier?: () => Promise<number>;
+  readonly ref?: Ref<TranscriptHandle>;
+  readonly messageEditing?: MessageEditing;
+  readonly scope?: TranscriptScope;
   readonly onFork?: (entryId: IdEntry) => void;
   readonly onOpenChanges?: (path: string | null) => void;
-  readonly onOpenFile?: (target: ProseFileTarget) => void;
+  readonly onOpenFile?: OpenFile;
   readonly onOpenUrl?: (url: string) => void;
+  readonly onScrollToLatest?: () => void;
+  readonly loadPatch?: (path: string) => Promise<string>;
+}
+
+function stepChanges(messages: readonly StepMessage[]): {
+  readonly added: number;
+  readonly removed: number;
+} {
+  let added = 0;
+  let removed = 0;
+
+  for (const message of messages) {
+    if (showsTool(message) && message.state.phase === "settled" && message.state.changes !== null) {
+      added += message.state.changes.added;
+      removed += message.state.changes.removed;
+    }
+  }
+
+  return { added, removed };
+}
+
+function partKey(part: TranscriptDisplayPart): string {
+  return part.kind === "part" ? part.message.id : `${part.kind}:${part.messages[0]?.id ?? ""}`;
+}
+
+function TurnPart({
+  part,
+  running,
+  cwd,
+  files,
+  onOpenUrl,
+}: {
+  readonly part: TranscriptDisplayPart;
+  readonly running: boolean;
+  readonly cwd: string | undefined;
+  readonly files: readonly MentionFile[] | undefined;
+  readonly onOpenUrl: ((url: string) => void) | undefined;
+}): ReactElement | null {
+  const openFile = useFileOpener();
+
+  switch (part.kind) {
+    case "step": {
+      const view = stepRowView({ messages: part.messages, running });
+      if (view.kind === "entry") {
+        return (
+          <StepEntryView
+            entry={view.entry}
+            cwd={cwd}
+            thinkingOnly={false}
+            titled={false}
+            live={false}
+          />
+        );
+      }
+      const { added, removed } = stepChanges(part.messages);
+      return (
+        <StepGroupFactsView
+          facts={view.facts}
+          cwd={cwd}
+          added={added}
+          removed={removed}
+          running={running}
+        />
+      );
+    }
+    case "agents":
+      return (
+        <>
+          {part.messages.map((message) => (
+            <ToolCallView key={message.id} message={message} cwd={cwd} />
+          ))}
+        </>
+      );
+    case "response":
+      return (
+        <Prose
+          markdown={part.messages.map((message) => message.state.markdown).join("\n\n")}
+          streaming={part.messages.some((message) => message.status.kind === "live")}
+          files={files}
+          onOpenFile={
+            openFile === undefined ? undefined : (target) => openFile(target.path, target.lines)
+          }
+          onOpenUrl={onOpenUrl}
+        />
+      );
+    case "part":
+      return part.message.partKind === "compaction" ? (
+        <Marker role="status" {...props(transcriptStyles.statusMarker)}>
+          Chat context summarized
+        </Marker>
+      ) : null;
+  }
 }
 
 export function ChatTranscript({
   turns,
   runs,
+  work,
   live,
   steered = [],
-  workByTurn,
   cwd,
+  files,
   loading = false,
   error,
-  onExpandWork,
-  onEditTurn,
-  onSwitchBranch,
+  loadEarlier,
+  ref,
+  messageEditing,
+  scope: transcriptScope,
   onFork,
   onOpenChanges,
   onOpenFile,
   onOpenUrl,
+  onScrollToLatest,
+  loadPatch,
 }: ChatTranscriptProps): ReactElement {
+  const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
+  useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
+
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const liveItems = live?.items ?? [];
-  const liveText = liveItems
-    .filter((item) => item.kind === "text")
-    .map((item) => item.text)
-    .join("");
-  const hasLiveActivity = liveItems.some(
-    (item) => item.kind === "thinking" || item.kind === "tool",
-  );
   const retrying = liveItems.find((item) => item.kind === "retry")?.text;
+  const lastTurn = turns.at(-1);
+  const joinsTurn = lastTurn !== undefined && runState(runsById.get(lastTurn.run)) === "running";
+  const steeredRows = steered.map((item) => (
+    <div
+      key={item.id}
+      data-row-key={`steer:${item.id}`}
+      {...props(transcriptStyles.steeredItem, userMessageStyles.userSticky)}
+    >
+      <UserMessageView content={{ text: item.text, files: item.files ?? [] }} pending />
+    </div>
+  ));
 
   return (
-    <div data-testid="transcript" {...props(transcriptStyles.frame)}>
-      <div
-        role="region"
-        aria-label="Messages"
-        tabIndex={-1}
-        data-nyte-scrollport="balanced"
-        {...props(transcriptStyles.viewport)}
-      >
-        <div {...props(text.lg, transcriptStyles.column)}>
-          {loading && turns.length === 0 && error === undefined && (
-            <div role="status" {...props(text.base, transcriptStyles.loadingState)}>
-              Loading conversation…
-            </div>
-          )}
-
-          {error !== undefined && (
-            <Marker role="alert" {...props(transcriptStyles.statusMarker, intent.danger)}>
-              {error}
-            </Marker>
-          )}
-
-          {turns.map((turn, index) => {
-            const latest = index === turns.length - 1;
-            const lastOfRun = turns[index + 1]?.run !== turn.run;
-            const run = runsById.get(turn.run);
-            const active = latest && runIsActive(run);
-            const steps = workByTurn?.get(turn.id);
-            const durationMs =
-              run?.ended_at !== undefined
-                ? Math.max(0, parseTimestampMs(run.ended_at) - parseTimestampMs(run.created_at))
-                : undefined;
-            const hasWork =
-              (turn.work.calls ?? 0) > 0 ||
-              (turn.work.steps ?? 0) > 0 ||
-              (steps !== undefined && steps.length > 0) ||
-              (active && hasLiveActivity);
-            const answer = turn.answer;
-            const answerAtMs =
-              answer === undefined
-                ? undefined
-                : parseTimestampMs(answer.created_at) ||
-                  parseTimestampMs(run?.ended_at) ||
-                  parseTimestampMs(run?.created_at) ||
-                  undefined;
-            const failure = lastOfRun && run !== undefined ? failureNoticeForRun(run) : undefined;
-            const changes = lastOfRun ? run?.changes : undefined;
-
-            return (
-              <section key={turn.id} data-turn-id={turn.id} {...props(transcriptStyles.turn)}>
-                {turn.text !== undefined && turn.text !== "" && (
-                  <UserMessage
-                    text={turn.text}
-                    branch={turn.branch}
-                    onSwitchBranch={
-                      onSwitchBranch !== undefined
-                        ? (direction) => onSwitchBranch(turn.id, direction)
-                        : undefined
-                    }
-                    onEdit={
-                      onEditTurn !== undefined
-                        ? (nextText) => onEditTurn(turn.id, nextText)
-                        : undefined
-                    }
-                  />
+    <TranscriptScopeContext value={transcriptScope}>
+      <TranscriptControlsContext value={{ hold: scroll.onHold }}>
+        <FileOpenerContext value={onOpenFile}>
+          <div ref={scroll.frame} data-testid="transcript" {...props(transcriptStyles.frame)}>
+            <FileTypeIconSprite />
+            <div
+              ref={scroll.setViewport}
+              role="region"
+              aria-label="Messages"
+              tabIndex={-1}
+              data-nyte-scrollport="balanced"
+              {...props(transcriptStyles.viewport)}
+            >
+              <div ref={scroll.content} {...props(text.lg, transcriptStyles.column)}>
+                {loadEarlier !== undefined && (
+                  <div data-row-key="earlier">
+                    <Marker role="status" {...props(transcriptStyles.statusMarker)}>
+                      {scroll.earlierStalled ? (
+                        <Button variant="ghost" onClick={scroll.askEarlier}>
+                          Show Earlier Steps
+                        </Button>
+                      ) : (
+                        <>
+                          <MarkerIcon>
+                            <Loader />
+                          </MarkerIcon>
+                          <MarkerContent>Loading Earlier Steps</MarkerContent>
+                        </>
+                      )}
+                    </Marker>
+                  </div>
                 )}
 
-                {hasWork && (
-                  <WorkSummary
-                    turn={turn}
-                    running={active}
-                    steps={steps}
-                    durationMs={durationMs}
-                    onExpand={onExpandWork !== undefined ? () => onExpandWork(turn.id) : undefined}
-                  />
+                {loading && turns.length === 0 && error === undefined && (
+                  <div role="status" {...props(text.base, transcriptStyles.loadingState)}>
+                    Loading conversation…
+                  </div>
                 )}
 
-                {answer !== undefined ? (
-                  <MarkdownAnswer
-                    markdown={answer.text}
-                    streaming={false}
-                    latest={latest}
-                    atMs={answerAtMs}
-                    workedMs={durationMs}
-                    cwd={cwd}
-                    onFork={onFork !== undefined ? () => onFork(answer.id) : undefined}
-                    onOpenFile={onOpenFile}
-                    onOpenUrl={onOpenUrl}
-                  />
-                ) : (
-                  latest &&
-                  liveText !== "" && (
-                    <MarkdownAnswer
-                      markdown={liveText}
-                      streaming
-                      latest
-                      cwd={cwd}
-                      onOpenFile={onOpenFile}
-                      onOpenUrl={onOpenUrl}
-                    />
-                  )
-                )}
-
-                {failure !== undefined && (
-                  <Marker
-                    role={failure.kind === "failed" ? "alert" : "status"}
-                    {...props(
-                      transcriptStyles.statusMarker,
-                      failure.kind === "failed" && intent.danger,
-                    )}
-                  >
-                    {failure.text}
+                {error !== undefined && (
+                  <Marker role="alert" {...props(transcriptStyles.statusMarker, intent.danger)}>
+                    {error}
                   </Marker>
                 )}
 
-                {changes !== undefined && changes.files.length > 0 && (
-                  <FilesChangedCard
-                    files={changes.files}
-                    more={changes.more}
-                    onOpenChanges={onOpenChanges}
-                  />
+                {turns.map((turn, index) => {
+                  const latest = index === turns.length - 1;
+                  const lastOfRun = turns[index + 1]?.run !== turn.run;
+                  const run = runsById.get(turn.run);
+                  const state = runState(run);
+                  const working = latest && state === "running";
+                  const feed = work.get(turn.id);
+                  const messages =
+                    feed?.status === "ready"
+                      ? stepMessages({
+                          steps: feed.data.steps,
+                          live: working ? liveItems : [],
+                          answer: turn.answer?.id,
+                          run: state,
+                        })
+                      : [];
+                  const parts = displayTranscriptParts(messages);
+                  const durationMs =
+                    run?.ended_at !== undefined
+                      ? Math.max(
+                          0,
+                          parseTimestampMs(run.ended_at) - parseTimestampMs(run.created_at),
+                        )
+                      : undefined;
+                  const hasWork =
+                    parts.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
+                  const answer = turn.answer;
+                  const failure = lastOfRun ? runFailure(run) : undefined;
+                  const notice = failure === undefined ? undefined : failureNotice(failure);
+                  const changes = latest
+                    ? changesRowView({
+                        state: working ? "pending" : "ready",
+                        files: run?.changes?.files ?? [],
+                      })
+                    : null;
+
+                  return (
+                    <section key={turn.id} data-turn-id={turn.id} {...props(transcriptStyles.turn)}>
+                      {turn.text !== undefined && turn.text !== "" && (
+                        <div
+                          data-row-key={`prompt:${turn.id}`}
+                          {...props(transcriptStyles.row, userMessageStyles.userSticky)}
+                        >
+                          <UserMessageView
+                            content={{ text: turn.text, files: turn.files ?? [] }}
+                            entry={turn.id}
+                            clipped={turn.clipped !== undefined}
+                            editing={turn.from === undefined ? messageEditing : undefined}
+                          />
+                        </div>
+                      )}
+
+                      {parts.map((part, partIndex) => (
+                        <div
+                          key={partKey(part)}
+                          data-row-key={partKey(part)}
+                          {...props(transcriptStyles.row)}
+                        >
+                          <TurnPart
+                            part={part}
+                            running={working && partIndex === parts.length - 1}
+                            cwd={cwd}
+                            files={files}
+                            onOpenUrl={onOpenUrl}
+                          />
+                        </div>
+                      ))}
+
+                      {answer !== undefined && (
+                        <div data-row-key={`answer:${answer.id}`} {...props(transcriptStyles.row)}>
+                          <MarkdownAnswer
+                            markdown={answer.text}
+                            streaming={false}
+                            latest={latest}
+                            atMs={parseTimestampMs(answer.created_at) || undefined}
+                            workedMs={hasWork ? durationMs : undefined}
+                            cwd={cwd}
+                            files={files}
+                            onOpenFile={
+                              onOpenFile === undefined
+                                ? undefined
+                                : (target) => onOpenFile(target.path, target.lines)
+                            }
+                            onFork={onFork !== undefined ? () => onFork(answer.id) : undefined}
+                            onOpenUrl={onOpenUrl}
+                          />
+                        </div>
+                      )}
+
+                      {notice !== undefined && (
+                        <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
+                          <Marker
+                            role={notice.tone === "danger" ? "alert" : "status"}
+                            {...props(
+                              transcriptStyles.statusMarker,
+                              notice.tone === "danger" && intent.danger,
+                            )}
+                          >
+                            {notice.text}
+                          </Marker>
+                        </div>
+                      )}
+
+                      {working && steeredRows}
+
+                      {changes !== null && (
+                        <div data-row-key="changes" {...props(transcriptStyles.row)}>
+                          <ChangesFooter
+                            view={changes}
+                            onOpenChanges={onOpenChanges}
+                            loadPatch={loadPatch}
+                          />
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+
+                {retrying !== undefined && retrying !== "" && (
+                  <Marker role="status" {...props(transcriptStyles.retryingMarker)}>
+                    <MarkerContent {...props(transcriptStyles.shimmerText)}>
+                      {retrying}
+                    </MarkerContent>
+                  </Marker>
                 )}
-              </section>
-            );
-          })}
 
-          {retrying !== undefined && retrying !== "" && (
-            <Marker role="status" {...props(transcriptStyles.retryingMarker)}>
-              <MarkerContent {...props(transcriptStyles.shimmerText)}>{retrying}</MarkerContent>
-            </Marker>
-          )}
+                {!joinsTurn && steeredRows}
 
-          {steered.map((item) => (
-            <div key={item.id} {...props(transcriptStyles.steeredItem)}>
-              <UserMessage text={item.text} pending />
+                {!loading && error === undefined && turns.length === 0 && steered.length === 0 && (
+                  <div {...props(text.base, transcriptStyles.emptyState)}>No messages yet.</div>
+                )}
+              </div>
             </div>
-          ))}
-
-          {!loading && error === undefined && turns.length === 0 && steered.length === 0 && (
-            <div {...props(text.base, transcriptStyles.emptyState)}>No messages yet.</div>
-          )}
-        </div>
-      </div>
-    </div>
+            {scroll.viewport !== null && (
+              <ViewportInput
+                viewport={scroll.viewport}
+                content={scroll.content}
+                onPresent={scroll.onPresent}
+                onResize={scroll.onResize}
+                onHold={scroll.onHold}
+                onInput={scroll.onInput}
+                onPress={scroll.onPress}
+              />
+            )}
+            <div
+              aria-hidden
+              data-slot="scroll-to-bottom"
+              data-scroll-shown="false"
+              {...props(transcriptStyles.scrollButton)}
+            >
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      pill
+                      iconOnly
+                      aria-label="Scroll to bottom"
+                      tabIndex={-1}
+                      onClick={() => {
+                        scroll.follow();
+                        onScrollToLatest?.();
+                      }}
+                    >
+                      <Icon name="arrow-down" size="sm" />
+                    </Button>
+                  }
+                />
+                <TooltipContent side="top">Scroll to bottom</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+        </FileOpenerContext>
+      </TranscriptControlsContext>
+    </TranscriptScopeContext>
   );
 }

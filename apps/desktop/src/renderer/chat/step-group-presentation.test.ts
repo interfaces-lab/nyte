@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { PartStatus, ToolClass, ToolPartState } from "@nyte-ai/sdk";
-import { asId } from "@nyte-ai/schema";
-import { planningLabel } from "@nyte-ai/plugin/client/presentation";
+import type { PartStatus, ToolClass, ToolPartState } from "./step-messages.ts";
 import { stepGroupFacts, stepGroupLine } from "./step-group-presentation.ts";
+import type { ThinkingMessage } from "./presentation.ts";
 import type { StepMessage } from "./transcript-presentation.ts";
 
 type Outcome = Extract<ToolPartState, { readonly phase: "settled" }>["outcome"] | "running";
 
-const SUCCESS: Outcome = { kind: "ok", content: [], output: null, parts: [] };
+const SUCCESS: Outcome = { kind: "ok", content: [] };
 
 const EXIT: Outcome = { kind: "failed", message: "exit 1" };
 
@@ -16,50 +15,45 @@ const DENIED: Outcome = { kind: "rejected", reason: "denied" };
 
 const STOPPED: Outcome = { kind: "stopped" };
 
-const SETTLED: PartStatus = { kind: "settled", commit: asId<"commit">("c"), endedAt: 1 };
+const SETTLED: PartStatus = { kind: "settled", endedAt: 1 };
 
 let calls = 0;
 
 function call(toolClass: ToolClass, outcome: Outcome): StepMessage {
   calls += 1;
   const id = `call-${String(calls)}`;
-  const base = { call: asId<"call">(id), name: toolClass.kind, args: null, class: toolClass };
+  const base = { call: id, name: toolClass.kind, args: null, class: toolClass };
 
   return {
-    id: asId<"message">(id),
-    turn: asId<"turn">("turn"),
+    id,
     at: calls,
     kind: "part",
-    part: asId<"part">(id),
     partKind: "tool",
-    role: "step",
-    version: 1,
     ...(outcome === "running"
       ? {
           state: { ...base, phase: "running", progress: null },
-          status: { kind: "live", run: asId<"run">("run") },
+          status: { kind: "live" },
         }
-      : { state: { ...base, phase: "settled", outcome, changes: null }, status: SETTLED }),
+      : {
+          state: { ...base, phase: "settled", outcome, changes: null, edits: [] },
+          status: SETTLED,
+        }),
   };
 }
 
 const shell = (command: string, outcome: Outcome) => call({ kind: "shell", command }, outcome);
 
-function thought(live: boolean): StepMessage {
+function thought(live: boolean): ThinkingMessage {
   calls += 1;
   const id = `thought-${String(calls)}`;
 
   return {
-    id: asId<"message">(id),
-    turn: asId<"turn">("turn"),
+    id,
     at: calls,
     kind: "part",
-    part: asId<"part">(id),
     partKind: "thinking",
-    role: "step",
-    version: 1,
-    state: { markdown: "Weighing the next step", merged: 1, signature: null },
-    status: live ? { kind: "live", run: asId<"run">("run") } : SETTLED,
+    state: { markdown: "Weighing the next step" },
+    status: live ? { kind: "live" } : SETTLED,
   };
 }
 
@@ -70,15 +64,11 @@ function line(messages: readonly StepMessage[], running: boolean) {
 function liveLine(messages: readonly StepMessage[]) {
   const live = line(messages, true);
 
-  return live.kind === "summary" ? [live.verb, live.detail].filter(Boolean).join(" ") : live;
+  return [live.verb, live.detail].filter(Boolean).join(" ");
 }
 
 function summary(messages: readonly StepMessage[]) {
-  const settled = line(messages, false);
-
-  assert.equal(settled.kind, "summary");
-
-  return settled.kind === "summary" ? settled : undefined;
+  return line(messages, false);
 }
 
 test.each<{
@@ -139,7 +129,7 @@ test.each<{
     detail: "1 directory, 1 file",
   },
 ])("$name", (row) => {
-  assert.deepEqual(summary(row.messages), { kind: "summary", verb: row.verb, detail: row.detail });
+  assert.deepEqual(summary(row.messages), { verb: row.verb, detail: row.detail });
 });
 
 test("a live step counts its calls under the group's verb, which only climbs", () => {
@@ -175,29 +165,17 @@ test("a live step leaves failed calls out of its counts until it settles", () =>
 });
 
 test("a live step without calls is thinking, and once it settles it reads as a thought, never as planning", () => {
-  assert.deepEqual(line([thought(true)], true), { kind: "thinking" });
-  assert.deepEqual(summary([thought(false)]), {
-    kind: "summary",
-    verb: "Thought",
-    detail: undefined,
-  });
-});
-
-test("the live row plans after 200 ms and slows at 15 s", () => {
-  assert.equal(planningLabel(0), undefined);
-  assert.equal(planningLabel(199), undefined);
-  assert.equal(planningLabel(200), "Planning next moves");
-  assert.equal(planningLabel(14_999), "Planning next moves");
-  assert.equal(planningLabel(15_000), "Taking longer than expected…");
+  assert.deepEqual(line([thought(true)], true), { verb: "Thinking", detail: undefined });
+  assert.deepEqual(summary([thought(false)]), { verb: "Thought", detail: undefined });
 });
 
 function thoughtAt(markdown: string, at: number, endedAt: number | undefined): StepMessage {
   const message = { ...thought(endedAt === undefined), at };
-  const state = { markdown, merged: 1, signature: null };
+  const state = { markdown };
 
   if (endedAt === undefined) return { ...message, state };
 
-  return { ...message, state, status: { kind: "settled", commit: asId<"commit">("c"), endedAt } };
+  return { ...message, state, status: { kind: "settled", endedAt } };
 }
 
 test.each<{
@@ -214,7 +192,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Checking the lease", detail: "3s" },
+      line: { verb: "Checking the lease", detail: "3s" },
       thinkingOnly: true,
       titled: true,
       hasContent: true,
@@ -226,7 +204,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Thought", detail: undefined },
+      line: { verb: "Thought", detail: undefined },
       thinkingOnly: true,
       titled: true,
       hasContent: true,
@@ -238,7 +216,7 @@ test.each<{
     running: false,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Only a heading", detail: "3s" },
+      line: { verb: "Only a heading", detail: "3s" },
       thinkingOnly: true,
       titled: true,
       hasContent: false,
@@ -250,7 +228,7 @@ test.each<{
     running: true,
     facts: {
       entries: 1,
-      line: { kind: "thinking" },
+      line: { verb: "Thinking", detail: undefined },
       thinkingOnly: true,
       titled: false,
       hasContent: true,
@@ -262,7 +240,7 @@ test.each<{
     running: false,
     facts: {
       entries: 2,
-      line: { kind: "summary", verb: "Thought", detail: "3s" },
+      line: { verb: "Thought", detail: "3s" },
       thinkingOnly: true,
       titled: false,
       hasContent: true,
@@ -279,7 +257,7 @@ test.each<{
     running: false,
     facts: {
       entries: 2,
-      line: { kind: "summary", verb: "Explored", detail: "a.ts" },
+      line: { verb: "Explored", detail: "a.ts" },
       thinkingOnly: false,
       titled: false,
       hasContent: true,
@@ -291,7 +269,7 @@ test.each<{
     running: true,
     facts: {
       entries: 1,
-      line: { kind: "summary", verb: "Exploring", detail: "a.ts" },
+      line: { verb: "Exploring", detail: "a.ts" },
       thinkingOnly: false,
       titled: false,
       hasContent: true,
@@ -303,7 +281,7 @@ test.each<{
     running: false,
     facts: {
       entries: 0,
-      line: { kind: "summary", verb: "Thought", detail: undefined },
+      line: { verb: "Thought", detail: undefined },
       thinkingOnly: true,
       titled: false,
       hasContent: false,

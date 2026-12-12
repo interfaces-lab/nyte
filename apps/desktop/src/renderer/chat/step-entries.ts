@@ -1,9 +1,8 @@
-import { showsThinking, showsTool } from "@nyte-ai/plugin/client/presentation";
-import type { ThinkingMessage, ToolMessage } from "@nyte-ai/plugin/client/presentation";
-import { readBrowserStep } from "@nyte-ai/plugin/browser/schema";
-import { CODEMODE_TOOL } from "@nyte-ai/plugin/codemode/schema";
-import type { BrowserCall } from "../tools/browser-call.tsx";
+import { showsThinking, showsTool } from "./presentation.ts";
+import type { ThinkingMessage, ToolMessage } from "./presentation.ts";
 import type { StepMessage } from "./transcript-presentation.ts";
+
+const CODEMODE_TOOL = "codemode";
 
 export type StepEntry =
   | {
@@ -17,8 +16,7 @@ export type StepEntry =
       readonly key: string;
       readonly message: ToolMessage;
       readonly calls: readonly ToolMessage[];
-    }
-  | { readonly kind: "browser"; readonly key: string; readonly steps: readonly BrowserCall[] };
+    };
 
 export interface StepCalls {
   readonly steps: readonly StepMessage[];
@@ -59,18 +57,6 @@ export function stepEntries(steps: StepCalls, mergeThinking: boolean): readonly 
         message,
         markdown: message.state.markdown,
       });
-      continue;
-    }
-
-    const step = readBrowserStep(message.state.name, message.state.args);
-
-    if (step !== null) {
-      if (previous?.kind === "browser") {
-        entries[entries.length - 1] = {
-          ...previous,
-          steps: [...previous.steps, { message, step }],
-        };
-      } else entries.push({ kind: "browser", key: message.id, steps: [{ message, step }] });
       continue;
     }
 

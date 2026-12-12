@@ -53,4 +53,6 @@ export const layout = defineVars({
   "--nyte-tray-padding-inline": "12px",
   "--nyte-tray-row-height": "var(--nyte-row-height-md)",
   "--nyte-tray-row-inset": "6px",
+  "--nyte-diff-line-height": "round(up, calc(var(--nyte-font-size-code) * 20 / 12), 1px)",
+  "--nyte-diff-preview-max-height": "min(480px, 60vh)",
 });

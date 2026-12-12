@@ -6,7 +6,7 @@ import type { FileDiffMetadata, FileDiffOptions, PostRenderPhase } from "@nyte-a
 import { parsePatchFiles } from "@nyte-ai/ui/diffs";
 import { FileDiff } from "@nyte-ai/ui/diffs/react";
 // oxlint-disable-next-line import/no-duplicates -- the hand-memo import stays on its own line so its suppression covers only that import
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 // oxlint-disable-next-line no-restricted-imports -- the compiler merges the patch parse into the theme/layout scope; keep it keyed on diff.patch alone
 import { useMemo } from "react";
@@ -15,12 +15,41 @@ import {
   PIERRE_TOKEN_CSS,
   PierreWorkerProvider,
 } from "@nyte-ai/ui/worker-pool";
-import { appearance as appearanceStore, useAppearance } from "../preferences/appearance-store.ts";
-import type { Appearance } from "../preferences/appearance-store.ts";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { patchDigest } from "./changes-viewed.ts";
 import { diffStyles } from "./diff.stylex.ts";
-import type { DiffFilesLoader } from "./diff-expansion.ts";
+
+type Appearance = boolean;
+
+const DARK = "(prefers-color-scheme: dark)";
+
+const appearanceStore = {
+  get: (): Appearance => window.matchMedia(DARK).matches,
+  subscribe: (listener: () => void): (() => void) => {
+    const query = window.matchMedia(DARK);
+    query.addEventListener("change", listener);
+
+    return () => query.removeEventListener("change", listener);
+  },
+};
+
+function useAppearance(): Appearance {
+  return useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get, () => false);
+}
+
+function patchDigest(patch: string): string {
+  let low = 0x81_1c_9d_c5;
+  let high = 0x01_00_01_93;
+
+  for (let index = 0; index < patch.length; index += 1) {
+    const code = patch.charCodeAt(index);
+    low = Math.imul(low ^ code, 0x01_00_01_93);
+    high = Math.imul(high ^ (code + index), 0x85_eb_ca_6b);
+  }
+
+  const part = (value: number): string => (value >>> 0).toString(16).padStart(8, "0");
+
+  return `${part(low)}${part(high)}:${patch.length.toString(16)}`;
+}
 
 export const DIFF_SEPARATOR_HEIGHT = `calc(${control.heightMd} + 16px)`;
 
@@ -312,11 +341,9 @@ function renderablePatch(patch: string): RenderablePatch {
 export function DiffView({
   diff,
   variant,
-  loadDiffFiles,
 }: {
   readonly diff: { readonly patch: string };
   readonly variant: "inline" | "card";
-  readonly loadDiffFiles?: DiffFilesLoader;
 }): ReactElement {
   const shown = useAppearance();
   const root = useRef<HTMLDivElement>(null);
@@ -324,8 +351,7 @@ export function DiffView({
 
   const options = {
     ...PATCH_OPTIONS,
-    themeType: shown.theme,
-    loadDiffFiles,
+    themeType: "system",
   } satisfies FileDiffOptions<undefined, undefined>;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- gives the diffs their change colours once per appearance on the root they inherit from, instead of on every render

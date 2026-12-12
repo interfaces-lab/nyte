@@ -1,97 +1,41 @@
-import { props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import type { SessionView } from "@nyte-ai/sdk";
-import { Button } from "@nyte-ai/ui/button";
-import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { Icon } from "@nyte-ai/ui/icon";
-import { Row } from "@nyte-ai/ui/row";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
-import { ChangeStats } from "../../components/change-stats.tsx";
-import { CHANGES_VISIBLE_FILES, filesChangedLabel } from "../../diff/change-tree.ts";
-import { useReferenceOpener } from "../../references/reference-opener.tsx";
-import { basename } from "../tools/tool-facts.ts";
-import { turnStyles } from "./turn.stylex.ts";
+import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { type } from "@nyte-ai/ui/styles/vars.stylex";
+import { FilesChangedCard } from "./files-changed-card.tsx";
 import type { ChangesRowView } from "./transcript-row-views.ts";
 
-function ChangesCard({
-  files,
+const CHANGES_VISIBLE_FILES = 5;
+
+const CHANGES_BORDER = 1;
+
+const CHANGES_PADDING_BLOCK = space.s2;
+
+const CHANGES_GAP = space.s0_5;
+
+const CHANGES_LEADING = type.leadingBase;
+
+const CHANGES_REVIEW_BLEED = space.s0_5;
+
+const turnStyles = create({
+  changesFooter: (files: number) => ({
+    minHeight: `clamp(0px, 100cqb - 320px, calc(2 * ${String(CHANGES_BORDER)}px + 2 * ${CHANGES_PADDING_BLOCK} + max(${CHANGES_LEADING}, ${control.heightSm} - 2 * ${CHANGES_REVIEW_BLEED}) + ${String(files)} * (${CHANGES_GAP} + ${row.heightMd})))`,
+  }),
+});
+
+export function ChangesFooter({
+  view,
   onOpenChanges,
+  loadPatch,
 }: {
-  readonly files: SessionView["changes"];
-  readonly onOpenChanges: (path: string | null) => void;
+  readonly view: ChangesRowView;
+  readonly onOpenChanges?: (path: string | null) => void;
+  readonly loadPatch?: (path: string) => Promise<string>;
 }): ReactElement {
-  const [expanded, setExpanded] = useState(false);
-  const title = filesChangedLabel(files.length);
-  const collapsed = !expanded && files.length > CHANGES_VISIBLE_FILES;
-  const shown = collapsed ? files.slice(0, CHANGES_VISIBLE_FILES - 1) : files;
-
-  return (
-    <section aria-label={title} {...props(turnStyles.changesCard)}>
-      <div {...props(turnStyles.changesHeader)}>
-        <span {...props(turnStyles.changesTitle)}>{title}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onOpenChanges(null)}
-          xstyle={turnStyles.changesReview}
-        >
-          Review
-        </Button>
-      </div>
-      <ul {...props(turnStyles.changesList)}>
-        {shown.map((file) => (
-          <Row
-            key={file.path}
-            render={<li />}
-            interactive
-            data-change-stats-control=""
-            xstyle={turnStyles.changesFile}
-          >
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Row.Primary
-                    aria-label={`Open ${file.path} in Changes`}
-                    onClick={() => onOpenChanges(file.path)}
-                  >
-                    <Row.Leading xstyle={turnStyles.changesFileIcon}>
-                      <FileTypeIcon path={file.path} />
-                    </Row.Leading>
-                    <Row.Label>{basename(file.path)}</Row.Label>
-                    <ChangeStats added={file.added} removed={file.removed} />
-                  </Row.Primary>
-                }
-              />
-              <TooltipContent side="top">{file.path}</TooltipContent>
-            </Tooltip>
-          </Row>
-        ))}
-        {collapsed && (
-          <Row render={<li />} interactive xstyle={turnStyles.changesFile}>
-            <Row.Primary aria-expanded={false} onClick={() => setExpanded(true)}>
-              <Row.Leading xstyle={turnStyles.changesFileIcon}>
-                <Icon name="more-horizontal" size="sm" />
-              </Row.Leading>
-              <Row.Label>{`Show ${String(files.length - shown.length)} more`}</Row.Label>
-            </Row.Primary>
-          </Row>
-        )}
-      </ul>
-    </section>
-  );
-}
-
-export function ChangesFooter({ view }: { readonly view: ChangesRowView }): ReactElement {
-  const opener = useReferenceOpener();
-
   return (
     <div {...props(turnStyles.changesFooter(CHANGES_VISIBLE_FILES))}>
       {view.kind === "card" && (
-        <ChangesCard
-          files={view.files}
-          onOpenChanges={(path) => opener?.({ kind: "changes", path })?.()}
-        />
+        <FilesChangedCard files={view.files} onOpenChanges={onOpenChanges} loadPatch={loadPatch} />
       )}
     </div>
   );

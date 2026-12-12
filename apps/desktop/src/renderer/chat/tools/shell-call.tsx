@@ -1,36 +1,26 @@
 import { create, props } from "@stylexjs/stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import type { PartId, SessionId, ToolClass } from "@nyte-ai/sdk";
-import { condensedCommand, formatDuration, toolVerbs } from "@nyte-ai/plugin/client/presentation";
-import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
+import { condensedCommand, formatDuration, toolVerbs } from "../presentation.ts";
+import type { ToolMessage } from "../presentation.ts";
+import type { ToolClass } from "../step-messages.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonSize } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import { toast } from "@nyte-ai/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
-import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useMutation } from "@tanstack/react-query";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { errorMessage } from "../../contract/errors.ts";
-import type { ToolCallDensity } from "../../preferences/index.ts";
-import { activityStyles } from "../transcript/activity.stylex.ts";
-import { useTask } from "../../chats/index.ts";
-import { openJobOutput } from "./job-output.ts";
-import { moveToBackground } from "./shell-background.ts";
+import { activityStyles } from "../activity.stylex.ts";
 import { terminalText } from "./terminal-text.ts";
 import { toolCardStyles } from "./tool-card.tsx";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
-import { useTranscriptScope } from "../transcript/transcript.tsx";
 import { useWholeToolState } from "./whole-tool-state.ts";
 import { toolFacts } from "./tool-facts.ts";
-import { useCopyConfirmation } from "../../components/copy-confirmation.ts";
-import { MorphText } from "../../components/morph-text.tsx";
+import { useCopyConfirmation } from "../../lib/use-copy-confirmation.ts";
+import { MorphText } from "../../markdown/morph-text.tsx";
 
 type ShellToolClass = Extract<ToolClass, { readonly kind: "shell" }>;
 
@@ -52,10 +42,6 @@ const SHELL_TOKEN =
   /"(?:[^"\\]|\\.)*"|'[^']*'|\$\{[^}]+\}|\$\w+|&&|\|\||>>|[|;><]|--?\w[\w-]*|\s+|\S+/gu;
 
 const SEPARATOR = /^(?:&&|\|\||[|;])$/u;
-
-const PREVIEW_LINES = 5;
-
-const PREVIEW_CHARS = 2000;
 
 const MONO = {
   margin: 0,
@@ -83,7 +69,6 @@ const styles = create({
   bodyMenu: { position: "absolute", top: 6, insetInlineEnd: 6, zIndex: 1 },
   scroll: { overflowY: "auto", overscrollBehavior: "auto" },
   scrollLine: { maxHeight: 200 },
-  scrollCard: { maxHeight: "min(480px, 60vh)" },
   command: { ...MONO, display: "block", paddingBlock: space.s1_5, paddingInline: space.s2_5 },
   commandWithMenu: { paddingInlineEnd: `calc(${space.s1} + 28px)` },
   prompt: { userSelect: "none" },
@@ -106,73 +91,6 @@ const styles = create({
     fontVariantNumeric: "tabular-nums",
     userSelect: "text",
   },
-  card: {
-    "--_icon-default": {
-      default: "inline-flex",
-      ":hover": { [media.hover]: "none" },
-    },
-    "--_icon-hover": {
-      default: "none",
-      ":hover": { [media.hover]: "inline-flex" },
-    },
-    "--_actions": {
-      default: 0,
-      ":hover": { [media.hover]: 1 },
-      ":focus-within": 1,
-    },
-  },
-  headerRow: { position: "relative", display: "flex", minWidth: 0 },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    flexGrow: 1,
-    minWidth: 0,
-    paddingBlock: space.s1_5,
-    paddingInlineStart: space.s2,
-    paddingInlineEnd: space.s8,
-    color: role.contentSecondary,
-    fontFamily: type.fontSans,
-    whiteSpace: "nowrap",
-    userSelect: "none",
-  },
-  headerRoom: (actions: number) => ({
-    paddingInlineEnd: `calc(${space.s8} + ${String(actions)} * ${space.s6})`,
-  }),
-  iconSwap: { display: "inline-flex", flexShrink: 0 },
-  iconDefault: { display: "var(--_icon-default)" },
-  iconHover: { display: "var(--_icon-hover)", color: role.contentTertiary },
-  description: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
-  headerActions: {
-    position: "absolute",
-    top: "50%",
-    insetInlineEnd: 4,
-    display: "flex",
-    alignItems: "center",
-    transform: "translateY(-50%)",
-    opacity: "var(--_actions)",
-    transitionProperty: "opacity",
-    transitionDuration: {
-      default: motion.durationNormal,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-  },
-  preview: {
-    display: "flex",
-    flexDirection: "column-reverse",
-    width: "100%",
-    maxHeight: `calc(${String(PREVIEW_LINES)} * ${type.leadingSm} + 6px)`,
-    paddingTop: space.s1_5,
-    overflow: "clip",
-    cursor: appearance.cursorInteractive,
-    maskImage: {
-      default: null,
-      "[data-overflow]": "linear-gradient(to bottom, transparent 0, black 16px)",
-    },
-  },
-  previewText: { flexShrink: 0, width: "100%", minWidth: 0 },
-  lineRow: { display: "flex", alignItems: "center", gap: space.s1, minWidth: 0 },
-  lineInRow: { width: "auto" },
 });
 
 const tokenStyles = create({
@@ -224,23 +142,6 @@ function shellTokens(command: string): readonly ShellToken[] {
 
     return { type: "text", text };
   });
-}
-
-function outputTail(text: string) {
-  let breaks = 0;
-
-  for (let index = text.length - 1; index >= 0; index -= 1) {
-    if (text[index] !== "\n") continue;
-    breaks += 1;
-
-    if (breaks === PREVIEW_LINES) {
-      const tail = text.slice(index + 1);
-
-      return { text: tail.slice(-PREVIEW_CHARS), clipped: true };
-    }
-  }
-
-  return { text: text.slice(-PREVIEW_CHARS), clipped: text.length > PREVIEW_CHARS };
 }
 
 function CommandCode({
@@ -324,43 +225,11 @@ function CopyCommand({ command }: { readonly command: string }): ReactElement {
   );
 }
 
-function MoveToBackground({
-  sessionId,
-  part,
-  size,
-}: {
-  readonly sessionId: SessionId;
-  readonly part: PartId;
-  readonly size: ButtonSize;
-}): ReactElement {
-  const move = useMutation({
-    mutationFn: () => moveToBackground(sessionId, part),
-    onError: (cause) =>
-      toast.add({
-        type: "error",
-        title: "Couldn't move the command to the background",
-        description: errorMessage(cause),
-      }),
-  });
-
-  return (
-    <ShellAction
-      label="Move to background"
-      icon="minimize"
-      size={size}
-      loading={move.isPending || move.isSuccess}
-      onClick={() => move.mutate()}
-    />
-  );
-}
-
 function FollowScroll({
   follow,
-  height,
   children,
 }: {
   readonly follow: string | undefined;
-  readonly height: "line" | "card";
   readonly children: ReactNode;
 }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
@@ -374,50 +243,9 @@ function FollowScroll({
   }, [follow]);
 
   return (
-    <div
-      ref={ref}
-      data-nyte-scrollport
-      {...props(styles.scroll, height === "line" ? styles.scrollLine : styles.scrollCard)}
-    >
+    <div ref={ref} data-nyte-scrollport {...props(styles.scroll, styles.scrollLine)}>
       {children}
     </div>
-  );
-}
-
-function OutputPreview({ output }: { readonly output: string }): ReactElement {
-  const rootRef = useRef<HTMLButtonElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const tail = outputTail(output);
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- observes the output size for the overflow fade
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const text = textRef.current;
-
-    if (root === null || text === null) return undefined;
-
-    const sync = (): void => {
-      root.toggleAttribute("data-overflow", tail.clipped || root.scrollHeight > root.clientHeight);
-    };
-
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(text);
-
-    return () => observer.disconnect();
-  }, [tail.clipped]);
-
-  return (
-    <Collapsible.Trigger
-      ref={rootRef}
-      variant="plain"
-      aria-label="Show full command output"
-      xstyle={[toolCardStyles.framedBody, styles.preview, focus.ringInset]}
-    >
-      <span ref={textRef} {...props(styles.output, styles.previewText)}>
-        {tail.text}
-      </span>
-    </Collapsible.Trigger>
   );
 }
 
@@ -425,12 +253,10 @@ export function ShellCallView({
   message,
   toolClass,
   cwd,
-  density,
 }: {
   readonly message: ToolMessage;
   readonly toolClass: ShellToolClass;
   readonly cwd: string | undefined;
-  readonly density: ToolCallDensity;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const state = useWholeToolState(message, open);
@@ -439,14 +265,6 @@ export function ShellCallView({
     verbs: toolVerbs(toolClass),
     output: "progress-while-running",
   });
-  const sessionId = useTranscriptScope()?.sessionId;
-  const task = useTask(sessionId, { kind: "job", call: state.call });
-  const job = task?.kind === "job" ? task.job : undefined;
-
-  const movable =
-    sessionId !== undefined && state.phase === "running" && message.status.kind === "live";
-
-  const opens = sessionId !== undefined && job !== undefined && job !== null;
 
   const output = terminalText(facts.output).trim();
   const tokens = shellTokens(toolClass.command);
@@ -459,7 +277,6 @@ export function ShellCallView({
 
   const verb = description === "" ? facts.verb : undefined;
 
-  const heading = verb === undefined ? label : `${verb} ${label}`;
   const follow = running ? output : undefined;
 
   const body = (withMenu: boolean): ReactElement => (
@@ -472,72 +289,6 @@ export function ShellCallView({
     </>
   );
 
-  const actions = (size: ButtonSize): ReactNode => (
-    <>
-      {movable && <MoveToBackground sessionId={sessionId} part={message.part} size={size} />}
-      {opens && (
-        <ShellAction
-          label="Open in terminal"
-          icon="console"
-          size={size}
-          onClick={() => openJobOutput(sessionId, job)}
-        />
-      )}
-    </>
-  );
-
-  if (density === "detailed") {
-    return (
-      <Collapsible.Root
-        open={open}
-        onOpenChange={setOpen}
-        xstyle={[toolCardStyles.card, toolCardStyles.framed, styles.card]}
-      >
-        <div {...props(styles.headerRow)}>
-          <Collapsible.Trigger
-            variant="plain"
-            xstyle={[
-              text.base,
-              styles.header,
-              styles.headerRoom(Number(movable) + Number(opens)),
-              status.tone === "stopped" && toolLineStyles.dimmedText,
-              focus.ringInset,
-            ]}
-          >
-            <span aria-hidden="true" {...props(styles.iconSwap)}>
-              <span {...props(styles.iconDefault)}>
-                <Icon name="console" size="sm" />
-              </span>
-              <span {...props(styles.iconHover)}>
-                <Icon name={open ? "chevron-down" : "chevron-right"} size="sm" />
-              </span>
-            </span>
-            <span {...props(styles.description, running && activityStyles.shimmer)}>{heading}</span>
-            <ToolOutcome status={status} />
-          </Collapsible.Trigger>
-          <span {...props(styles.headerActions)}>
-            {actions("xs")}
-            <CopyCommand command={toolClass.command} />
-          </span>
-        </div>
-        {open ? (
-          <div
-            data-tool-body
-            role="region"
-            aria-label="Command output"
-            {...props(toolCardStyles.framedBody)}
-          >
-            <FollowScroll follow={follow} height="card">
-              {body(false)}
-            </FollowScroll>
-          </div>
-        ) : (
-          output !== "" && <OutputPreview output={output} />
-        )}
-      </Collapsible.Root>
-    );
-  }
-
   const line = (
     <Collapsible.Trigger
       variant="plain"
@@ -545,7 +296,6 @@ export function ShellCallView({
         toolLineStyles.line,
         toolLineStyles.clickable,
         status.tone === "stopped" && toolLineStyles.dimmed,
-        (movable || opens) && styles.lineInRow,
         focus.ringInset,
       ]}
     >
@@ -562,14 +312,7 @@ export function ShellCallView({
 
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} xstyle={toolCardStyles.stack}>
-      {movable || opens ? (
-        <div {...props(styles.lineRow)}>
-          {line}
-          {actions("2xs")}
-        </div>
-      ) : (
-        line
-      )}
+      {line}
       <Collapsible.Panel
         data-tool-body
         role="region"
@@ -580,9 +323,7 @@ export function ShellCallView({
           <span {...props(styles.bodyMenu)}>
             <CopyCommand command={toolClass.command} />
           </span>
-          <FollowScroll follow={follow} height="line">
-            {body(true)}
-          </FollowScroll>
+          <FollowScroll follow={follow}>{body(true)}</FollowScroll>
         </div>
       </Collapsible.Panel>
     </Collapsible.Root>

@@ -6,12 +6,10 @@ import { Button } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
-import type { ToolCallDensity } from "../../preferences/index.ts";
 import { activityStyles } from "./activity.stylex.ts";
 import { stepGroupStyles } from "./step-group.stylex.ts";
-import { BrowserCallsView } from "../tools/browser-call.tsx";
-import { ToolCallView } from "../tools/tool-call.tsx";
-import { Prose } from "../../markdown/prose.tsx";
+import { ToolCallView } from "./tools/tool-call.tsx";
+import { Prose } from "../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
 import { thoughtProse } from "./transcript-row-views.ts";
 import type { StepMessage } from "./transcript-presentation.ts";
@@ -21,32 +19,26 @@ import { useStepGroupOpen } from "./step-group-open.ts";
 import { stepGroupFacts } from "./step-group-presentation.ts";
 import type { StepGroupFacts } from "./step-group-presentation.ts";
 import type { StepEntry } from "./step-entries.ts";
-import { ChangeStats } from "../../components/change-stats.tsx";
+import { ChangeStats } from "../shared/change-stats.tsx";
 
 const FOCUSABLE = "a[href], button, [tabindex]";
 
 export function StepEntryView({
   entry,
   cwd,
-  density,
   thinkingOnly,
   titled,
   live,
 }: {
   entry: StepEntry;
   cwd: string | undefined;
-  density: ToolCallDensity;
   thinkingOnly: boolean;
   titled: boolean;
   live: boolean;
 }): ReactElement {
   switch (entry.kind) {
     case "tool":
-      return (
-        <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} density={density} />
-      );
-    case "browser":
-      return <BrowserCallsView calls={entry.steps} />;
+      return <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} />;
     case "thinking": {
       if (thinkingOnly) {
         const thought = thoughtProse(entry.message, entry.markdown, titled);
@@ -83,14 +75,12 @@ export function StepGroupView({
   added,
   removed,
   running,
-  density,
 }: {
   messages: readonly StepMessage[];
   cwd: string | undefined;
   added: number;
   removed: number;
   running: boolean;
-  density: ToolCallDensity;
 }): ReactElement {
   return (
     <StepGroupFactsView
@@ -99,7 +89,6 @@ export function StepGroupView({
       added={added}
       removed={removed}
       running={running}
-      density={density}
     />
   );
 }
@@ -110,14 +99,12 @@ export function StepGroupFactsView({
   added,
   removed,
   running,
-  density,
 }: {
   facts: StepGroupFacts;
   cwd: string | undefined;
   added: number;
   removed: number;
   running: boolean;
-  density: ToolCallDensity;
 }): ReactElement {
   const { line, thinkingOnly, entries, titled, hasContent } = facts;
 
@@ -126,9 +113,9 @@ export function StepGroupFactsView({
   const [showEarlier, setShowEarlier] = useState(false);
   const earlier = showEarlier ? 0 : Math.max(0, entries.length - 200);
 
-  const preview = open !== true && running && density === "compact";
+  const preview = open !== true && running;
 
-  const expanded = !preview && (open ?? (running || (density === "detailed" && !thinkingOnly)));
+  const expanded = !preview && (open ?? running);
 
   const panelId = useId();
 
@@ -261,7 +248,6 @@ export function StepGroupFactsView({
                 key={entry.key}
                 entry={entry}
                 cwd={cwd}
-                density={density}
                 thinkingOnly={thinkingOnly}
                 titled={titled}
                 live={running}

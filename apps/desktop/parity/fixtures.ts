@@ -28,7 +28,12 @@ export const CHAT_IDS = {
   typographyScale: "chat_07_typography_scale",
 } as const;
 
-const REPO_ROOT = "/Users/parity/Developer/nyte";
+export const REPO_ROOT = "/Users/parity/Developer/nyte";
+
+export const FIXTURE_FILES: readonly string[] = [
+  "apps/renderer/src/feeds/chat-pages.ts",
+  "apps/renderer/src/feeds/chat-pages.test.ts",
+];
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -291,6 +296,31 @@ const EMPTY_WORK: ChatsWorkChange = {
   steps: [],
 };
 
+const COMPLETED_WORK: ChatsWorkChange = {
+  head: "entry_reply_01",
+  steps: [
+    {
+      key: "call:pnpm_test",
+      entry: "entry_call_01",
+      created_at: iso(NOW - 3 * HOUR - 10_000),
+      kind: "tool",
+      name: "shell",
+      label: "$ pnpm --dir apps/renderer test",
+      tool: { kind: "shell", title: "Shell" },
+      input: { command: "pnpm --dir apps/renderer test" },
+      result: "entry_result_01",
+      outcome: "ok",
+    },
+    {
+      key: "entry_reply_01:0",
+      entry: "entry_reply_01",
+      created_at: iso(NOW - 3 * HOUR),
+      kind: "text",
+      text: COMPLETED_ANSWER_MARKDOWN,
+    },
+  ],
+};
+
 export interface ScenarioFixture {
   readonly initialChatId?: string;
   readonly initialTabPreview: boolean;
@@ -331,6 +361,7 @@ export function scenarioFixture(scenario: ScenarioId): ScenarioFixture {
     case "chat-02-completed-turn":
       return {
         ...base,
+        work: COMPLETED_WORK,
         initialChatId: CHAT_IDS.keepPinned,
         initialTabPreview: true,
         initialSidebarOpen: true,
@@ -450,6 +481,7 @@ export function scenarioFixture(scenario: ScenarioId): ScenarioFixture {
     case "chat-08-chat-search":
       return {
         ...base,
+        work: COMPLETED_WORK,
         initialChatId: CHAT_IDS.keepPinned,
         initialTabPreview: true,
         initialSidebarOpen: true,
@@ -462,6 +494,7 @@ export function scenarioFixture(scenario: ScenarioId): ScenarioFixture {
     case "chat-09-collapsed-sidebar":
       return {
         ...base,
+        work: COMPLETED_WORK,
         initialChatId: CHAT_IDS.keepPinned,
         initialTabPreview: true,
         initialSidebarOpen: false,

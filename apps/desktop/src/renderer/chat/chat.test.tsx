@@ -4,17 +4,41 @@ import type {
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
+  ChatsWorkChange,
+  IdEntry,
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard } from "./approval-card.tsx";
 import { ChatTranscript } from "./chat-transcript.tsx";
+import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { SecretCard } from "./secret-card.tsx";
-import { WorkSummary } from "./work-summary.tsx";
+import type { FeedState } from "../feeds/use-feed.ts";
 
 const noopAct = (): Promise<void> => Promise.resolve();
+
+function readyWork(
+  turn: IdEntry,
+  steps: readonly ChatsStep[],
+): ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>> {
+  return new Map([[turn, { status: "ready", data: { steps: [...steps] } }]]);
+}
+
+function shell(key: string, command: string, outcome?: ChatsStep["outcome"]): ChatsStep {
+  return {
+    key,
+    entry: `entry_${key}`,
+    created_at: "2026-12-11T16:58:01.000Z",
+    kind: "tool",
+    name: "shell",
+    label: `$ ${command}`,
+    tool: { kind: "shell", title: "Shell" },
+    input: { command },
+    ...(outcome === undefined ? {} : { result: `result_${key}`, outcome }),
+  };
+}
 
 describe("ChatTranscript", () => {
   it("renders a completed turn with work summary, worked duration, markdown, actions, and files changed", () => {
@@ -54,13 +78,24 @@ describe("ChatTranscript", () => {
       },
     ];
 
+    const work = readyWork("turn_1", [
+      shell("call:1", "pnpm --dir apps/renderer test", "ok"),
+      {
+        key: "reply_1:0",
+        entry: "reply_1",
+        created_at: new Date(endMs).toISOString(),
+        kind: "text",
+        text: "I updated `displayChats` in `chat-pages.ts`.",
+      },
+    ]);
+
     const html = renderToStaticMarkup(
-      <ChatTranscript turns={turns} runs={runs} onFork={() => undefined} />,
+      <ChatTranscript turns={turns} runs={runs} work={work} onFork={() => undefined} />,
     );
 
     expect(html).toContain("Keep pinned chats visible when I load older conversations.");
-    expect(html).toContain("Ran");
     expect(html).toContain("pnpm --dir apps/renderer test");
+    expect(html.match(/displayChats/gu)).toHaveLength(1);
     expect(html).toContain("Worked for 19s");
     expect(html).toContain("displayChats");
     expect(html).toContain("Each chat appears once.");
@@ -69,10 +104,8 @@ describe("ChatTranscript", () => {
     expect(html).toContain("2 Files Changed");
     expect(html).toContain("chat-pages.ts");
     expect(html).toContain("chat-pages.test.ts");
-    expect(html).toContain("+12");
-    expect(html).toContain("-4");
-    expect(html).toContain("+16");
-    expect(html).toContain("-3");
+    expect(html).toContain('aria-label="12 added, 4 removed"');
+    expect(html).toContain('aria-label="16 added, 3 removed"');
   });
 
   it("renders a streaming reply with active working status and no settled actions", () => {
@@ -105,11 +138,14 @@ describe("ChatTranscript", () => {
       ],
     };
 
-    const html = renderToStaticMarkup(<ChatTranscript turns={turns} runs={runs} live={live} />);
+    const work = readyWork("turn_live", [shell("call:1", "rg archived src")]);
+
+    const html = renderToStaticMarkup(
+      <ChatTranscript turns={turns} runs={runs} work={work} live={live} />,
+    );
 
     expect(html).toContain("Check the archive and search results too.");
-    expect(html).toContain("Working");
-    expect(html).toContain("Checking archived chats");
+    expect(html).toContain("rg archived src");
     expect(html).toContain("search results handle duplicate IDs.");
     expect(html).not.toContain("Copy reply");
     expect(html).not.toContain("Worked for");
@@ -139,50 +175,123 @@ describe("ChatTranscript", () => {
     ];
 
     const html = renderToStaticMarkup(
-      <ChatTranscript turns={turns} runs={runs} steered={steered} />,
+      <ChatTranscript turns={turns} runs={runs} work={new Map()} steered={steered} />,
     );
 
     expect(html).toContain("Skip pinned chats, those already dedupe.");
-    expect(html).toContain('data-pending="true"');
     expect(html).toContain("Lands at the next response");
+    expect(html.indexOf('data-row-key="steer:steer_1"')).toBeLessThan(html.indexOf("</section>"));
   });
 
-  it("renders expanded steps inside WorkSummary when running with steps", () => {
+  it("splits a settled turn into a step group with its verb line and change stats", () => {
     const turn: ChatsTurn = {
       id: "turn_steps",
       run: "run_steps",
       created_at: "2026-12-11T16:58:00.000Z",
       sequence: "3",
-      text: "Verify files",
-      work: { steps: 2, calls: 1, failed: 0, last: "Reading chat-pages.ts" },
+      text: "Dedupe the pages",
+      work: { steps: 2, calls: 2 },
     };
-    const steps: readonly ChatsStep[] = [
+    const runs: readonly ChatsRunView[] = [
       {
-        key: "s1",
+        id: "run_steps",
+        status: "completed",
+        created_at: "2026-12-11T16:58:00.000Z",
+        ended_at: "2026-12-11T16:58:09.000Z",
+      },
+    ];
+    const work = readyWork("turn_steps", [
+      {
+        key: "call:e",
         entry: "e1",
         created_at: "2026-12-11T16:58:01.000Z",
-        kind: "thinking",
-        text: "Inspecting deduplication order.",
-      },
-      {
-        key: "s2",
-        entry: "e2",
-        created_at: "2026-12-11T16:58:02.000Z",
         kind: "tool",
-        name: "read",
-        label: "apps/renderer/src/chat-pages.ts",
-        tool: { kind: "read", title: "apps/renderer/src/chat-pages.ts" },
+        name: "edit",
+        label: "edit src/chat-pages.ts",
+        tool: { kind: "edit", title: "Edit" },
+        input: { path: "/repo/src/chat-pages.ts" },
+        result: "r1",
         outcome: "ok",
+        edits: [{ path: "/repo/src/chat-pages.ts", status: "modified", added: 3, removed: 1 }],
+      },
+      shell("call:s", "git diff --stat", "ok"),
+    ]);
+
+    const html = renderToStaticMarkup(
+      <ChatTranscript turns={[turn]} runs={runs} work={work} cwd="/repo" />,
+    );
+
+    expect(html).toContain("Edited");
+    expect(html).toContain("chat-pages.ts, ran 1 command");
+    expect(html).toContain('aria-label="3 added, 1 removed"');
+    expect(html).not.toContain("Ran 2 tools");
+  });
+
+  it("reads a call cut off by Stop as Stopped and shows no stop notice", () => {
+    const turn: ChatsTurn = {
+      id: "turn_stop",
+      run: "run_stop",
+      created_at: "2026-12-11T16:58:00.000Z",
+      sequence: "4",
+      text: "Run the long job",
+      work: { steps: 1, calls: 1, failed: 1 },
+    };
+    const runs: readonly ChatsRunView[] = [
+      {
+        id: "run_stop",
+        status: "stopped",
+        created_at: "2026-12-11T16:58:00.000Z",
+        ended_at: "2026-12-11T16:58:30.000Z",
+      },
+    ];
+    const work = readyWork("turn_stop", [shell("call:1", "sleep 60", "unknown")]);
+
+    const html = renderToStaticMarkup(<ChatTranscript turns={[turn]} runs={runs} work={work} />);
+
+    expect(html).toContain("sleep 60");
+    expect(html).toContain("· Stopped");
+    expect(html).not.toContain("Run stopped.");
+  });
+
+  it("ends a failed run's turn with its failure notice", () => {
+    const turn: ChatsTurn = {
+      id: "turn_fail",
+      run: "run_fail",
+      created_at: "2026-12-11T16:58:00.000Z",
+      sequence: "5",
+      text: "Try again",
+      work: {},
+    };
+    const runs: readonly ChatsRunView[] = [
+      {
+        id: "run_fail",
+        status: "failed",
+        error: "The provider rejected the request: 529 Overloaded",
+        created_at: "2026-12-11T16:58:00.000Z",
+        ended_at: "2026-12-11T16:58:01.000Z",
       },
     ];
 
-    const html = renderToStaticMarkup(<WorkSummary turn={turn} running steps={steps} />);
+    const html = renderToStaticMarkup(
+      <ChatTranscript turns={[turn]} runs={runs} work={readyWork("turn_fail", [])} />,
+    );
 
-    expect(html).toContain("Working");
-    expect(html).toContain("Reading chat-pages.ts");
-    expect(html).toContain("Inspecting deduplication order.");
-    expect(html).toContain("Read");
-    expect(html).toContain("apps/renderer/src/chat-pages.ts");
+    expect(html).toContain("The model is temporarily unavailable. Try again shortly.");
+  });
+});
+
+describe("FilesChangedCard", () => {
+  it("lets each file open its diff when the chat's snapshots can be compared", () => {
+    const files = [{ path: "/repo/src/chat-pages.ts", added: 3, removed: 1 }];
+
+    const closed = renderToStaticMarkup(<FilesChangedCard files={files} />);
+    const open = renderToStaticMarkup(
+      <FilesChangedCard files={files} loadPatch={() => Promise.resolve("")} />,
+    );
+
+    expect(closed).toContain("disabled");
+    expect(open).toContain('aria-label="Show the diff of /repo/src/chat-pages.ts"');
+    expect(open).toContain('aria-expanded="false"');
   });
 });
 
