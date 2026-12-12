@@ -107,7 +107,7 @@ export function ChatScreen({
   const live =
     (latestWork?.status === "ready" ? latestWork.data.live : undefined) ?? snapshot?.live;
   const suggestionCatalog = useSuggestionCatalog(connection, folder);
-  const mentions = useMentionFiles(connection, folder, true);
+  const mentions = useMentionFiles(connection, folder);
   const mentionFiles = composerSource(mentions.data, mentions.isError);
   const gitFeed = useGitFeed(connection, folder);
 
@@ -208,13 +208,6 @@ export function ChatScreen({
     branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: snapshot?.chat.thinking },
     sources: { suggestionCatalog, mentionFiles, folder },
     onStarModel: handleStarModel,
-    readText: async (entry) => {
-      const read = await connection.call("entries.read", { chat: chatId, entry });
-      return read.entry.message.parts
-        .filter((part) => part.type === "text")
-        .map((part) => part.text ?? "")
-        .join("\n");
-    },
     onEdit: async (entry, content, choice) => {
       if (
         choice.model !== undefined &&

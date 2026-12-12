@@ -2,7 +2,7 @@ import { formatWholeDuration, showsThinking, showsTool, toolStatus } from "./pre
 import type { ToolMessage } from "./presentation.ts";
 import { basename } from "./tools/tool-facts.ts";
 import { reasoningHeading } from "./reasoning-heading.ts";
-import { stepCalls, stepEntries } from "./step-entries.ts";
+import { stepEntries } from "./step-entries.ts";
 import type { StepEntry } from "./step-entries.ts";
 import type { StepMessage } from "./transcript-presentation.ts";
 
@@ -45,13 +45,12 @@ export function stepGroupFacts(messages: readonly StepMessage[], running: boolea
     first === undefined || running ? 0 : Math.max(0, (lastAt ?? first.at) - first.at);
 
   const thinkingOnly = messages.every(showsThinking);
-  const steps = stepCalls(messages);
-  const entries = stepEntries(steps, !thinkingOnly);
+  const entries = stepEntries(messages, !thinkingOnly);
   const titled = !running && thinkingOnly && messages.length === 1 && first !== undefined;
 
   return {
     entries,
-    line: stepGroupLine({ messages: steps.steps, durationMs, running }),
+    line: stepGroupLine({ messages, durationMs, running }),
     thinkingOnly,
     titled,
     hasContent:

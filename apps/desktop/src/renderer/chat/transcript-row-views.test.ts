@@ -28,16 +28,6 @@ function settledTool(id: string, toolClass: ToolClass, text = ""): ToolMessage {
 
 const read = (id: string) => settledTool(id, { kind: "read", path: "src/a.ts" });
 
-function named(
-  id: string,
-  name: string,
-  args: Readonly<Record<string, unknown>> | null,
-): StepMessage {
-  const message = settledTool(id, { kind: "custom", label: name });
-
-  return { ...message, state: { ...message.state, name, args } };
-}
-
 function running(message: StepMessage): StepMessage {
   return { ...message, status: LIVE };
 }
@@ -67,13 +57,6 @@ test.each<[string, readonly StepMessage[], boolean, "entry" | "group", string | 
     true,
     "group",
     undefined,
-  ],
-  [
-    "a script hides the calls it nested",
-    [named("s", "codemode", null), { ...read("n"), state: { ...read("n").state, call: "s:1" } }],
-    false,
-    "entry",
-    "tool",
   ],
   [
     "a blank thought beside one tool leaves the tool alone",

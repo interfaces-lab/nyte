@@ -1,7 +1,3 @@
-export const TRANSCRIPT_PADDING_START = 16;
-
-export const TRANSCRIPT_PADDING_END = 114;
-
 function setDataState(element: HTMLElement, name: string, active: boolean): void {
   const value = active ? "true" : "false";
 
@@ -23,17 +19,6 @@ export function frameHasInput(viewport: HTMLElement): boolean {
     viewport.querySelector("iframe:hover") !== null ||
     (active instanceof HTMLIFrameElement && viewport.contains(active))
   );
-}
-
-export function scrollsWithin(target: EventTarget | null, root: HTMLElement): boolean {
-  const node = target instanceof HTMLElement ? target : null;
-
-  if (node === null || node === root) return false;
-
-  const scrolls =
-    node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY);
-
-  return scrolls || scrollsWithin(node.parentElement, root);
 }
 
 export function navigates(event: KeyboardEvent): boolean {

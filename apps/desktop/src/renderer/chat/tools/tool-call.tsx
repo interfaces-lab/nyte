@@ -9,7 +9,6 @@ export function ToolCallView({
   cwd,
 }: {
   message: ToolMessage;
-  calls?: readonly ToolMessage[];
   cwd: string | undefined;
 }): ReactElement {
   const { state } = message;

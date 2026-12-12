@@ -190,32 +190,6 @@ export function customTool(label: string): CustomTool {
   return { verbs: RAN, name: label };
 }
 
-/**
- * An MCP call's server and tool title, or null when the tool isn't an MCP tool. The host names
- * MCP tools `mcp__<server>__<tool>` and labels them `<server>: <title or tool>`.
- *
- * @category presentation
- */
-export function readMcpCall(
-  name: string,
-  label: string,
-): { readonly server: string; readonly title: string } | null {
-  const named = MCP_NAME.exec(name)?.groups;
-
-  if (named?.server === undefined || named.name === undefined) return null;
-  const at = label.indexOf(": ");
-
-  return at > 0
-    ? { server: label.slice(0, at), title: label.slice(at + 2) }
-    : { server: named.server, title: named.name };
-}
-
-function customDetail(custom: CustomTool): string | undefined {
-  if (custom.name === undefined) return custom.detail;
-
-  return custom.server === undefined ? custom.name : `${custom.name} in ${custom.server}`;
-}
-
 export function toolVerbs(toolClass: ToolClass): ToolVerbs {
   switch (toolClass.kind) {
     case "read":
@@ -267,50 +241,6 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
  */
 export function delegateSubject(toolClass: DelegateClass): string {
   return toolClass.title ?? "subagent";
-}
-
-export function toolSubject(toolClass: ToolClass): string | undefined {
-  switch (toolClass.kind) {
-    case "read":
-    case "list":
-    case "edit":
-      return toolClass.path;
-    case "shell":
-      return toolClass.command;
-    case "delegate":
-      return delegateSubject(toolClass);
-    case "custom":
-      return customDetail(customTool(toolClass.label));
-    default: {
-      const _exhaustive: never = toolClass;
-
-      return _exhaustive;
-    }
-  }
-}
-
-/**
- * One line naming a call: the tense's verb before the subject, or the subject
- * and its noun when no verb is true. A custom tool without a name reads as its label.
- *
- * @category presentation
- */
-export function toolTitle(
-  toolClass: ToolClass,
-  tense: ToolTense,
-  subject = toolSubject(toolClass),
-): string {
-  if (tense !== "none") {
-    const verb = toolVerbs(toolClass)[tense];
-
-    return subject === undefined ? verb : `${verb} ${subject}`;
-  }
-
-  if (toolClass.kind === "custom" && customTool(toolClass.label).name === undefined) {
-    return toolClass.label;
-  }
-
-  return [subject, toolNoun(toolClass)].filter((word) => word !== undefined).join(" ");
 }
 
 export function tidyPath(path: string, cwd: string | undefined): string {
@@ -394,46 +324,6 @@ export function formatWholeDuration(ms: number): string {
   }
 
   return `${String(seconds)}s`;
-}
-
-/**
- * A subject short enough for a narrow line, with the full one as `title`
- * when they differ.
- *
- * @category presentation
- */
-export interface ToolDetail {
-  readonly text: string;
-  readonly title?: string;
-}
-
-export function toolDetail(toolClass: ToolClass, cwd: string | undefined): ToolDetail | undefined {
-  switch (toolClass.kind) {
-    case "edit": {
-      const title = tidyPath(toolClass.path, cwd);
-
-      return { text: basename(title), title };
-    }
-
-    case "read":
-    case "list":
-      return { text: placeName(toolClass.path, cwd), title: tidyPath(toolClass.path, cwd) };
-    case "shell":
-      return { text: condensedCommand(toolClass.command, cwd) };
-    case "delegate":
-      return { text: delegateSubject(toolClass) };
-    case "custom": {
-      const detail = customDetail(customTool(toolClass.label));
-
-      return detail === undefined ? undefined : { text: detail };
-    }
-
-    default: {
-      const _exhaustive: never = toolClass;
-
-      return _exhaustive;
-    }
-  }
 }
 
 export type Recovery = "compact" | "sign-in" | "switch-model";

@@ -34,7 +34,7 @@ import { runFailure, runState, stepMessages } from "./step-messages.ts";
 import { ToolCallView } from "./tools/tool-call.tsx";
 import { ViewportInput } from "./transcript-input.tsx";
 import { displayTranscriptParts } from "./transcript-presentation.ts";
-import type { StepMessage, TranscriptDisplayPart } from "./transcript-presentation.ts";
+import type { TranscriptDisplayPart } from "./transcript-presentation.ts";
 import { changesRowView, stepRowView } from "./transcript-row-views.ts";
 import { useTranscriptScroll } from "./use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
@@ -66,23 +66,6 @@ export interface ChatTranscriptProps {
   readonly onOpenUrl?: (url: string) => void;
   readonly onScrollToLatest?: () => void;
   readonly loadPatch?: (path: string) => Promise<string>;
-}
-
-function stepChanges(messages: readonly StepMessage[]): {
-  readonly added: number;
-  readonly removed: number;
-} {
-  let added = 0;
-  let removed = 0;
-
-  for (const message of messages) {
-    if (showsTool(message) && message.state.phase === "settled" && message.state.changes !== null) {
-      added += message.state.changes.added;
-      removed += message.state.changes.removed;
-    }
-  }
-
-  return { added, removed };
 }
 
 function partKey(part: TranscriptDisplayPart): string {
@@ -118,13 +101,17 @@ function TurnPart({
           />
         );
       }
-      const { added, removed } = stepChanges(part.messages);
+      const changes = part.messages.flatMap((message) =>
+        showsTool(message) && message.state.phase === "settled" && message.state.changes !== null
+          ? [message.state.changes]
+          : [],
+      );
       return (
         <StepGroupFactsView
           facts={view.facts}
           cwd={cwd}
-          added={added}
-          removed={removed}
+          added={changes.reduce((sum, change) => sum + change.added, 0)}
+          removed={changes.reduce((sum, change) => sum + change.removed, 0)}
           running={running}
         />
       );

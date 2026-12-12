@@ -235,16 +235,6 @@ export function settleScroll(state: TranscriptScroll, measure: SettleMeasure): S
   };
 }
 
-export function adjustsOnResize(
-  mode: TranscriptMode,
-  item: { readonly start: number; readonly end: number; readonly measured: boolean },
-  fold: number,
-): boolean {
-  if (mode.kind === "reading" && mode.anchor !== null) return false;
-
-  return item.measured ? item.end <= fold : item.start < fold;
-}
-
 export interface HistoryTop {
   readonly top: string | undefined;
   readonly older: boolean;

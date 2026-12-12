@@ -1,6 +1,4 @@
 import { create, keyframes } from "@stylexjs/stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation } from "../theme/schema.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 
 const pulse = keyframes({
@@ -21,31 +19,6 @@ const PULSE = {
 export const activityStyles = create({
   shimmer: {
     color: role.contentSecondary,
-    ...PULSE,
-  },
-});
-
-export const markerStyles = create({
-  default: {
-    boxSizing: "border-box",
-    width: "100%",
-    minHeight: conversation.rowMinHeight,
-    paddingBlock: space.s0_5,
-    color: role.contentSecondary,
-    overflowWrap: "anywhere",
-    userSelect: "text",
-  },
-  retrying: {
-    display: "flex",
-    alignItems: "center",
-    minWidth: 0,
-    minHeight: conversation.rowMinHeight,
-    paddingBlock: space.s0_5,
-    gap: space.s2,
-    color: role.contentSecondary,
-  },
-  shimmer: {
-    minWidth: 0,
     ...PULSE,
   },
 });

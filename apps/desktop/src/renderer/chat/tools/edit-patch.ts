@@ -1,7 +1,6 @@
 import type { ToolMessage } from "../presentation.ts";
 
 interface EditPatch {
-  readonly path: string;
   /** Undefined until the client can read a call's diff; see the report's per-call diff decision. */
   readonly patch: string | undefined;
   readonly added: number;
@@ -18,7 +17,6 @@ export function editPatch(message: ToolMessage): EditPatch | undefined {
   if (edit === undefined) return undefined;
 
   return {
-    path: edit.path,
     patch: undefined,
     added: edit.added,
     removed: edit.removed,

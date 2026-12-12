@@ -26,13 +26,12 @@ export function useWholeToolState(message: ToolMessage, open: boolean): ToolPart
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole result once the row opens
   useEffect(() => {
     if (!reads || scope === undefined || result === undefined) return;
-    let current = true;
 
     void scope.readEntry(result).then(
       (read) => {
         const state = message.state;
 
-        if (!current || state.phase !== "settled") return;
+        if (state.phase !== "settled") return;
         const text = read.message.parts
           .flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : []))
           .join("\n\n");
@@ -41,10 +40,6 @@ export function useWholeToolState(message: ToolMessage, open: boolean): ToolPart
       },
       () => undefined,
     );
-
-    return () => {
-      current = false;
-    };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- a result entry never changes, so its id names the read
   }, [reads, scope, result]);
 

@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  adjustsOnResize,
   IDLE_HISTORY,
   initialMode,
   nextHistory,
@@ -271,15 +270,6 @@ test.each<[string, TranscriptScroll, SettleMeasure, TranscriptMode, SettleAction
   const settled = settleScroll(start, settle);
 
   expect([settled.state.mode, settled.action]).toEqual([mode, action]);
-});
-
-test.each<[string, TranscriptMode, boolean, number, number, boolean]>([
-  ["a measured row ending above the fold moves the view", following, true, 100, 400, true],
-  ["a measured row spanning the fold doesn't", following, true, 300, 600, false],
-  ["an unmeasured row starting above the fold does", reading, false, 300, 600, true],
-  ["rules 10-11: a held anchor compensates itself", held, true, 100, 400, false],
-])("adjustsOnResize: %s", (_name, mode, measured, start, end, adjusts) => {
-  expect(adjustsOnResize(mode, { start, end, measured }, 400)).toBe(adjusts);
 });
 
 const at = (now: number, top = "prompt:a", older = false) =>

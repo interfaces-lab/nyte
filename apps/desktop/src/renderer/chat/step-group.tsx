@@ -12,11 +12,9 @@ import { ToolCallView } from "./tools/tool-call.tsx";
 import { Prose } from "../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
 import { thoughtProse } from "./transcript-row-views.ts";
-import type { StepMessage } from "./transcript-presentation.ts";
 import { nextPin, PINNED } from "./step-group-pin.ts";
 import type { StepGroupPinEvent } from "./step-group-pin.ts";
 import { useStepGroupOpen } from "./step-group-open.ts";
-import { stepGroupFacts } from "./step-group-presentation.ts";
 import type { StepGroupFacts } from "./step-group-presentation.ts";
 import type { StepEntry } from "./step-entries.ts";
 import { ChangeStats } from "../shared/change-stats.tsx";
@@ -38,7 +36,7 @@ export function StepEntryView({
 }): ReactElement {
   switch (entry.kind) {
     case "tool":
-      return <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} />;
+      return <ToolCallView message={entry.message} cwd={cwd} />;
     case "thinking": {
       if (thinkingOnly) {
         const thought = thoughtProse(entry.message, entry.markdown, titled);
@@ -67,30 +65,6 @@ export function StepEntryView({
       return _exhaustive;
     }
   }
-}
-
-export function StepGroupView({
-  messages,
-  cwd,
-  added,
-  removed,
-  running,
-}: {
-  messages: readonly StepMessage[];
-  cwd: string | undefined;
-  added: number;
-  removed: number;
-  running: boolean;
-}): ReactElement {
-  return (
-    <StepGroupFactsView
-      facts={stepGroupFacts(messages, running)}
-      cwd={cwd}
-      added={added}
-      removed={removed}
-      running={running}
-    />
-  );
 }
 
 export function StepGroupFactsView({
