@@ -1,13 +1,10 @@
-import { control, media, radius, space, table } from "@nyte-ai/ui/styles/schema.stylex";
-import { appearance, motion, role, strokeWidth, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
+import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation } from "../theme/schema.stylex.ts";
-
-const BULLET_SIZE = "5px";
+import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const proseStyles = create({
   root: {
-    "--_prose-citation-color": role.contentAccent,
     display: "flow-root",
     width: "100%",
     minWidth: 0,
@@ -25,7 +22,7 @@ export const proseStyles = create({
     marginBlockEnd: {
       default: conversation.paragraphGap,
       ":has(+ ul, + ol)": space.s2,
-      ":has(+ figure, + blockquote, + [data-prose-table], + table)": space.s3,
+      ":has(+ figure, + blockquote, + [data-prose-table])": space.s3,
       ":is(li > p)": 0,
       ":last-child": 0,
     },
@@ -69,29 +66,9 @@ export const proseStyles = create({
     marginBlockStart: { default: space.s2, ":is(li > ul, li > ol)": space.s1, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
     paddingInlineStart: space.s6,
+    listStyleType: "revert",
   },
-  unorderedList: {
-    "--_prose-bullet": '""',
-    listStyleType: "none",
-  },
-  orderedList: {
-    "--_prose-bullet": "none",
-    listStyleType: "decimal",
-  },
-  listItem: {
-    position: "relative",
-    whiteSpace: "normal",
-    "::before": {
-      content: "var(--_prose-bullet)",
-      position: "absolute",
-      insetBlockStart: `calc((1lh - ${BULLET_SIZE}) / 2)`,
-      insetInlineStart: `calc(-1 * (${space.s6} / 2 + ${BULLET_SIZE}))`,
-      width: BULLET_SIZE,
-      height: BULLET_SIZE,
-      borderRadius: radius.pill,
-      backgroundColor: "currentColor",
-    },
-  },
+  listItem: { whiteSpace: "normal" },
   taskCheckbox: {
     boxSizing: "border-box",
     width: control.height2xs,
@@ -105,15 +82,15 @@ export const proseStyles = create({
     fontWeight: type.weightSemibold,
   },
   inlineCode: {
-    paddingInline: { default: space.s0_5, ":is([data-nyte-linked])": 0 },
-    paddingBlock: { default: `${space.s0_5} 0`, ":is([data-nyte-linked])": 0 },
-    borderRadius: { default: radius.indicator, ":is([data-nyte-linked])": 0 },
-    backgroundColor: { default: role.bgMuted, ":is([data-nyte-linked])": "transparent" },
+    paddingInline: { default: space.s0_5, ":is(a code)": 0 },
+    paddingBlock: { default: space.px, ":is(a code)": 0 },
+    borderRadius: { default: radius.indicator, ":is(a code)": 0 },
+    backgroundColor: { default: role.bgMutedTranslucent, ":is(a code)": "transparent" },
     color: "inherit",
     fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    letterSpacing: type.letterBase,
-    lineHeight: type.leadingCode,
+    fontSize: type.fontSm,
+    letterSpacing: "normal",
+    lineHeight: type.leadingSm,
     whiteSpace: "break-spaces",
     overflowWrap: "break-word",
     wordBreak: "normal",
@@ -123,20 +100,17 @@ export const proseStyles = create({
     color: role.contentSecondary,
     backgroundColor: {
       default: "transparent",
-      ":hover": { [media.hover]: role.fillTertiary },
+      ":hover": {
+        [media.hover]: role.fillTertiary,
+      },
     },
+    display: "inline",
     marginInline: `calc(${space.s0_5} * -1)`,
     paddingInline: space.s0_5,
     paddingBlock: space.s0_5,
     borderRadius: radius.indicator,
     fontWeight: type.weightMedium,
-    textDecorationLine: "underline",
-    textDecorationColor: {
-      default: role.strokeSecondary,
-      ":hover": { [media.hover]: "currentColor" },
-    },
-    textDecorationThickness: "from-font",
-    textUnderlinePosition: "from-font",
+    textDecorationLine: "none",
     boxDecorationBreak: "clone",
     cursor: appearance.cursorInteractive,
     transitionProperty: "background-color, color",
@@ -146,33 +120,23 @@ export const proseStyles = create({
     },
     transitionTimingFunction: motion.easeOut,
   },
-  citation: {
-    marginInline: `calc(${space.s0_5} * -1)`,
-    paddingBlock: space.s0_5,
-    backgroundColor: {
-      default: `color-mix(in srgb, ${role.buttonFill} 6%, transparent)`,
-      ":hover": { [media.hover]: role.fillTertiary },
+  webLink: {
+    textDecorationLine: "underline",
+    textDecorationColor: {
+      default: role.strokeSecondary,
+      ":hover": { [media.hover]: "currentColor" },
     },
-    color: "var(--_prose-citation-color)",
-    cursor: appearance.cursorInteractive,
-    transitionProperty: "background-color",
-    transitionDuration: {
-      default: motion.durationFast,
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    transitionTimingFunction: motion.easeOut,
+    textDecorationThickness: "from-font",
+    textUnderlinePosition: "from-font",
   },
-  citationLink: {
-    color: "inherit",
-    textDecoration: "none",
-  },
+  linkLead: { whiteSpace: "nowrap" },
   linkIcon: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     width: "1em",
     height: "1em",
-    marginInlineEnd: space.s1,
+    marginInlineEnd: "0.3em",
     overflow: "visible",
     verticalAlign: "middle",
     transform: "translateY(-0.085em)",
@@ -195,44 +159,37 @@ export const proseStyles = create({
     borderStyle: "none",
     backgroundColor: role.strokeQuaternary,
   },
-  tableWrap: {
-    position: "relative",
+  tableHost: {
     marginBlockStart: { default: space.s3, ":first-child": 0 },
     marginBlockEnd: { default: space.s4, ":last-child": 0 },
-    width: "fit-content",
+  },
+  tableWrap: {
+    marginBlockStart: { default: space.s3, ":first-child": 0 },
+    marginBlockEnd: { default: space.s4, ":last-child": 0 },
+    width: "100%",
     maxWidth: "100%",
     overflowX: "auto",
     overflowY: "hidden",
-    overscrollBehaviorX: "contain",
     borderRadius: radius.control,
   },
   table: {
     width: "max-content",
+    minWidth: "100%",
+    maxWidth: "100%",
     borderCollapse: "separate",
     borderSpacing: 0,
     fontSize: type.fontBase,
     lineHeight: type.leadingBase,
-    fontVariantNumeric: "tabular-nums",
   },
   cell: {
-    boxSizing: "border-box",
-    position: "relative",
-    paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
+    paddingBlock: `calc((${conversation.tableRowHeight} - ${type.leadingBase}) / 2)`,
     paddingInline: space.s2_5,
     textAlign: "start",
     verticalAlign: "top",
-    "--_table-rule": {
-      default: strokeWidth.hairline,
-      ":is(tbody > tr:last-child > *)": "0px",
-    },
-    boxShadow: `inset 0 calc(-1 * var(--_table-rule)) 0 ${role.strokeQuaternary}`,
   },
-  headerCell: {
-    backgroundColor: role.bgMutedTranslucent,
-    color: role.contentSecondary,
-    fontWeight: type.weightMedium,
-  },
+  headerCell: { backgroundColor: role.bgMutedTranslucent, fontWeight: type.weightSemibold },
   imageLabel: { color: role.contentSecondary },
+  imageSpacing: { display: "inline-flex", maxWidth: "100%", marginBlock: space.s2 },
   image: {
     display: "block",
     maxWidth: "100%",
@@ -257,6 +214,17 @@ export const codeBlockStyles = create({
     borderColor: role.strokeQuaternary,
     borderRadius: radius.card,
     backgroundColor: role.bgBase,
+    "--_code-copy-opacity": {
+      default: 0,
+      ":hover": { [media.hover]: 1 },
+      ":focus-within": 1,
+      ":has([data-copied])": 1,
+    },
+  },
+  slot: {
+    marginBlockStart: { default: space.s2, ":first-child": 0 },
+    marginBlockEnd: { default: space.s2, ":last-child": 0 },
+    marginInline: 0,
   },
   scroll: { maxWidth: "100%", overflowX: "auto", overflowY: "hidden" },
   pre: {
@@ -267,5 +235,19 @@ export const codeBlockStyles = create({
     fontWeight: type.weightRegular,
     whiteSpace: "pre",
     userSelect: "text",
+  },
+  copy: {
+    position: "absolute",
+    insetBlockStart: space.s1,
+    insetInlineEnd: space.s1,
+    zIndex: 1,
+    display: "flex",
+    opacity: "var(--_code-copy-opacity)",
+    transitionProperty: "opacity",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
   },
 });
