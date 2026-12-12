@@ -20,6 +20,7 @@ export function Component() {
         placeholder="pnpm --dir apps/web typecheck"
         aria-label="Code textarea"
       />
+      <Textarea variant="ghost" placeholder="Add a short note" aria-label="Ghost textarea" />
       <Textarea variant="bare" placeholder="Draft reply..." aria-label="Bare textarea" />
     </div>
   );

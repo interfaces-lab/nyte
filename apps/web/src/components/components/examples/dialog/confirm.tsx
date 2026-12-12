@@ -15,7 +15,7 @@ export function Component() {
         title="Delete Chat"
         confirmLabel="Delete Chat"
         description="This permanently deletes the chat and its entire history. You can't undo this."
-        onOpenChange={setOpen}
+        onClose={() => setOpen(false)}
         onConfirm={() => setOpen(false)}
       />
     </>

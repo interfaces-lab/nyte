@@ -74,9 +74,7 @@ export default defineConfig({
       .concat([
         "@nyte-ai/ui > class-variance-authority",
         "@nyte-ai/ui > motion/react",
-        "@nyte-ai/ui > @nivo/axes",
-        "@nyte-ai/ui > @nivo/bar",
-        "@nyte-ai/ui > @nivo/line",
+        "@nyte-ai/ui > recharts",
         "@nyte-ai/ui > @shadcn/react/message-scroller",
         "@nyte-ai/ui > @shadcn/react/questionnaire",
         "cn",
