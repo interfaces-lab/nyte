@@ -12,6 +12,8 @@
     ".": {
       "entry": ["scripts/editor-grammars.mjs"],
       "ignoreBinaries": ["playwright", "e2e"],
+      // oxlint --type-check calls the tsrs binary; nothing imports it.
+      "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
       "ignoreBinaries": ["wrangler"],
