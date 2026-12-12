@@ -279,13 +279,10 @@ test("a retry shows on the chat while it waits, and Stop ends the wait at once",
 
     let change = await events.next();
 
-    while (!(change.live?.items ?? []).some((item) => item.kind === "retry")) {
-      change = await events.next();
-    }
+    while (change.runs.at(-1)?.retry === undefined) change = await events.next();
 
-    expect(change.live?.items.find((item) => item.kind === "retry")?.text).toBe(
-      "Trying again in 2 s: 529 overloaded",
-    );
+    expect(change.runs.at(-1)?.retry).toMatchObject({ attempt: 1, reason: "529 overloaded" });
+    expect(Date.parse(change.runs.at(-1)?.retry?.until ?? "")).toBeGreaterThan(Date.now());
 
     await rig.server.call("runs.stop", { chat, run: change.live?.run ?? "run_" });
 

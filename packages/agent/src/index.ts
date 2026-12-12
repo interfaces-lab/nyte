@@ -15,5 +15,5 @@ export type { ModelEngineOptions } from "./model-engine.ts";
 export { SCRIPTED_PROVIDER, scriptedEngine } from "./scripted.ts";
 export type { ScriptedOptions } from "./scripted.ts";
 export { asked, continueTurn, joinText } from "./turn.ts";
-export type { ContinuedTurn, ExternalHold, ToolResult, Turn } from "./turn.ts";
+export type { ContinuedTurn, ExternalHold, RunningTool, ToolResult, Turn } from "./turn.ts";
 export { serverCredentialStore, serverModelsStore } from "./stores.ts";

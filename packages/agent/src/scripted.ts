@@ -33,6 +33,7 @@ interface Script {
   readonly wordDelayMs: number;
   linesLeft: string[];
   thinkingForNextMessage: ChatsPart[];
+  started?: string;
 }
 
 /**
@@ -54,7 +55,10 @@ interface Script {
  *                          option is given, and say the answer
  *     delegate A; B        hand the lines A and B to another agent and say its report
  *     background A; B      the same, without waiting for the report
+ *     await                wait for the agent the last background line started, and say its report
  *     isolate A; B         as delegate, with the other agent in a copy of the folder
+ *     retry N TEXT         fail N attempts with TEXT, as a busy provider does, waiting a second
+ *                          after each, then go on
  */
 export function scriptedEngine(options: ScriptedOptions = {}): Engine {
   return {
@@ -124,6 +128,12 @@ async function act(script: Script, line: string): Promise<void> {
 
       return call(script, "delegate", input, verb);
     }
+    case "await":
+      return script.started === undefined
+        ? say(script, "Can't await: no background line has started an agent.")
+        : call(script, "await", { chat: script.started }, `await ${script.started}`);
+    case "retry":
+      return retry(script, rest);
     case "sleep":
       return pause(script, rest);
     case "fail":
@@ -163,6 +173,8 @@ const VERBS = new Set([
   "delegate",
   "background",
   "isolate",
+  "await",
+  "retry",
   "sleep",
   "fail",
 ]);
@@ -225,7 +237,27 @@ async function call(
   const id = `call_${randomUUIDv7()}`;
 
   await script.turn.append(message(script, { type: "tool_call", id, name: tool, input }));
-  await say(script, summary(what, await script.turn.callTool(id)));
+  const result = await script.turn.callTool(id);
+
+  if (what === "background") script.started = /chat_[0-9a-f-]+/u.exec(joinText(result))?.[0];
+  await say(script, summary(what, result));
+}
+
+const RETRY_MS = 1000;
+
+async function retry(script: Script, line: string): Promise<void> {
+  const space = line.indexOf(" ");
+  const attempts = Number(space < 0 ? line : line.slice(0, space));
+  const reason = space < 0 ? "" : line.slice(space + 1).trim();
+
+  if (!Number.isInteger(attempts) || attempts < 1 || reason === "") {
+    return say(script, `Can't retry ${JSON.stringify(line)}: write retry N TEXT.`);
+  }
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    script.turn.retrying(attempt, RETRY_MS, reason);
+    await sleep(RETRY_MS, undefined, { signal: script.signal });
+  }
 }
 
 async function edit(script: Script, line: string): Promise<void> {

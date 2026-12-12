@@ -289,3 +289,48 @@ test("a stop during sleep ends the run stopped and aborts the engine", async () 
   expect(read.runs?.[0]?.status).toBe("stopped");
   await expect.poll(() => runsAbortedUnderTheEngine).toContain(running);
 });
+
+test("a retry line shows each attempt on the run, and the next text ends it", async () => {
+  const { chat, events } = await newChat();
+  const attempts: number[] = [];
+
+  await send(chat, "retry 2 529 overloaded\nsay recovered");
+
+  for (;;) {
+    const event = await events.next();
+    const retry = event.runs?.at(-1)?.retry;
+
+    if (retry !== undefined && attempts.at(-1) !== retry.attempt) {
+      expect(retry.reason).toBe("529 overloaded");
+      expect(Date.parse(retry.until)).toBeGreaterThan(Date.now() - 1000);
+      attempts.push(retry.attempt);
+    }
+    if (ended(event) !== undefined) break;
+  }
+
+  expect(attempts).toEqual([1, 2]);
+  expect((await rig.server.call("chats.read", { chat })).runs?.at(-1)?.retry).toBeUndefined();
+  expect((await transcript(rig.server, chat)).at(-1)).toBe("assistant: recovered");
+});
+
+test("an await line waits on the agent a background line started, and the run says so", async () => {
+  const { chat, events } = await newChat();
+  let waitedOn: string | undefined;
+
+  await send(chat, "background sleep 1; say from behind\nawait");
+
+  for (;;) {
+    const event = await events.next();
+    const waiting = event.runs?.at(-1)?.waiting;
+
+    if (waiting?.on === "subagent") waitedOn ??= waiting.chat;
+    if (ended(event) !== undefined) break;
+  }
+
+  const child = await readChild(chat);
+
+  expect(waitedOn).toBe(child);
+  expect((await transcript(rig.server, chat)).at(-1)).toBe(
+    `assistant: Ran \`await ${child}\`: from behind`,
+  );
+});

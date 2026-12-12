@@ -154,11 +154,7 @@ export function modelEngine(options: ModelEngineOptions): Engine {
 
             retrying(attempt, delayMs, error) {
               liveItems.clear();
-              turn.progress(
-                `retry_${attempt}`,
-                "retry",
-                `Trying again in ${Math.ceil(delayMs / 1000)} s: ${error}`,
-              );
+              turn.retrying(attempt, delayMs, error);
             },
 
             async save(message) {

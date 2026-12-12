@@ -35,6 +35,12 @@ export interface ToolResult {
   readonly edits?: ChatsWrite[];
 }
 
+/** A tool the engine runs before it saves the call, as `Turn.progress` shows it. */
+export interface RunningTool {
+  readonly name: string;
+  readonly input?: ApiJSONObject;
+}
+
 /** Active external-work lease on a claimed run. */
 export interface ExternalHold {
   /**
@@ -115,9 +121,16 @@ export interface Turn {
    * Shows text the run hasn't saved yet, added to the end of `item`: an ID of the engine's
    * choosing, or the call's ID for a tool. It never waits and never fails: text is gathered and
    * sent a few times a second, and a batch the server refuses is dropped, because the entry that
-   * follows carries the text anyway.
+   * follows carries the text anyway. `tool` names a tool the engine runs before it saves the
+   * call, so the run shows it from the start; with it, `text` may be empty.
    */
-  progress(item: string, kind: ChatsLiveKind, text: string): void;
+  progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
+  /**
+   * Shows that the run is waiting out a provider error before it tries again: `attempt` is the
+   * attempt that failed, from 1, and the next starts after `delayMs`. It replaces an earlier
+   * notice, and the next attempt's text or thinking replaces it.
+   */
+  retrying(attempt: number, delayMs: number, reason: string): void;
   /**
    * Saves the assistant's message, with the tokens and cost the response took when they are known.
    * Progress not yet sent is dropped: the message is what it was showing.
@@ -247,13 +260,31 @@ export function openTurn(
         return listed;
       },
 
-      progress(item, kind, text) {
-        if (text === "") return;
+      progress(item, kind, text, tool) {
+        if (text === "" && tool === undefined) return;
         const latest = pending.at(-1);
 
-        if (latest?.item === item) latest.text += text;
-        else pending.push({ run, item, kind, text });
+        if (latest?.item === item) {
+          latest.text = (latest.text ?? "") + text;
+          if (tool !== undefined) Object.assign(latest, { name: tool.name, input: tool.input });
+        } else {
+          pending.push({ run, item, kind, text, name: tool?.name, input: tool?.input });
+        }
 
+        timer ??= setTimeout(flush, PROGRESS_EVERY_MS);
+      },
+
+      retrying(attempt, delayMs, reason) {
+        const until = new Date(Date.now() + delayMs).toISOString();
+
+        pending.push({
+          run,
+          item: `retry_${attempt}`,
+          kind: "retry",
+          text: reason,
+          attempt,
+          until,
+        });
         timer ??= setTimeout(flush, PROGRESS_EVERY_MS);
       },
 

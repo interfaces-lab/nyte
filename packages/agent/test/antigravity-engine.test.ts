@@ -163,6 +163,23 @@ test("delivers mid-turn steers live via runs.take(wait: true) and splits replies
   expect(landed.some((line) => line.includes("STEERED:change direction"))).toBe(true);
 });
 
+test("a tool the agent runs shows by name while it runs, before its result", async () => {
+  const { chat, events } = await followNewChat(rig.server, stopping.signal, { folder });
+  await sendTo(rig.server, chat, "slow-tool");
+
+  let running = (await events.next()).live?.items.find((item) => item.id === "exec-1");
+  while (running === undefined) {
+    running = (await events.next()).live?.items.find((item) => item.id === "exec-1");
+  }
+  expect(running).toMatchObject({ kind: "tool", name: expect.any(String) });
+  expect(running.label).toContain("make test");
+
+  await sendTo(rig.server, chat, "go on");
+  const { run, landed } = await settle(rig.server, chat, events);
+  expect(run.status).toBe("completed");
+  expect(landed).toContain("tool ok: ok 3 tests");
+});
+
 const UNRESPONSIVE_AFTER_MS = 10_000;
 
 const STOP_TEST_MS = 20_000;

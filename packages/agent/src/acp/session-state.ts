@@ -24,6 +24,8 @@ export interface TurnStreamState {
   readonly tools: Map<string, NormalizedToolCall>;
   readonly committedTools: Set<string>;
   readonly streamedToolLengths: Map<string, number>;
+  /** The name and input each running tool was last shown with, so the run shows it while it runs. */
+  readonly shownTools: Map<string, string>;
   usage: StoreUsage | undefined;
   pendingInteractions: number;
   lastActivityTick: number;
@@ -88,6 +90,7 @@ export function makeTurnStreamState(turn: Turn, signal: AbortSignal): TurnStream
     tools: new Map(),
     committedTools: new Set(),
     streamedToolLengths: new Map(),
+    shownTools: new Map(),
     usage: undefined,
     pendingInteractions: 0,
     lastActivityTick: 0,

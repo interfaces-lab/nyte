@@ -271,6 +271,31 @@ async function handleRequest(msg) {
       return;
     }
 
+    if (text === "slow-tool") {
+      const update = (fields) =>
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              toolCallId: "exec-1",
+              title: "Run command",
+              kind: "execute",
+              rawInput: { CommandLine: "make test" },
+              ...fields,
+            },
+          },
+        });
+      update({ sessionUpdate: "tool_call", status: "in_progress" });
+      await new Promise((resolve) => {
+        pendingSteers.set(sessionId, resolve);
+      });
+      update({ sessionUpdate: "tool_call_update", status: "completed", rawOutput: "ok 3 tests" });
+      send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+      return;
+    }
+
     if (text === "steer-wait") {
       send({
         jsonrpc: "2.0",

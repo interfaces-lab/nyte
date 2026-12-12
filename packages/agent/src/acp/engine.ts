@@ -407,6 +407,16 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
       if (rawNormalized === undefined) return;
       const normalized = session.readRepair.repair(rawNormalized);
       state.tools.set(callId, normalized);
+      const settles = normalized.status === "completed" || normalized.status === "failed";
+
+      const shown = JSON.stringify([normalized.name, normalized.input]);
+      if (!settles && state.shownTools.get(callId) !== shown) {
+        state.shownTools.set(callId, shown);
+        state.turn.progress(callId, "tool", "", {
+          name: normalized.name,
+          input: normalized.input,
+        });
+      }
 
       if (normalized.outputText !== undefined) {
         const sentLen = state.streamedToolLengths.get(callId) ?? 0;
@@ -417,9 +427,7 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
         }
       }
 
-      if (normalized.status === "completed" || normalized.status === "failed") {
-        commitCompletedTool(session, state, normalized);
-      }
+      if (settles) commitCompletedTool(session, state, normalized);
       return;
     }
 
