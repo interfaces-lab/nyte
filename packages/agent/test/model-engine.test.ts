@@ -169,7 +169,14 @@ test("the model's tool call runs on the server, and a later run replays the chat
   ]);
 
   expect(replayed[0]).toMatchObject({
-    toolsAdded: expect.arrayContaining([expect.objectContaining({ name: "shell" })]),
+    toolsAdded: expect.arrayContaining([
+      expect.objectContaining({ name: "shell" }),
+      expect.objectContaining({
+        name: "read",
+        parameters: expect.objectContaining({ required: ["path"] }),
+      }),
+      expect.objectContaining({ name: "list" }),
+    ]),
   });
 
   expect(replayed[2]).toMatchObject({

@@ -251,7 +251,7 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 		}
 		if err == nil {
 			var ignored map[string]bool
-			if ignored, err = ignoredIn(ctx, t.root, nil); err == nil {
+			if ignored, err = Ignored(ctx, t.root, nil); err == nil {
 				read = &listing{}
 				read.walk(t.root, ".", ignored, listLimit)
 				slices.Sort(read.files)
@@ -300,7 +300,7 @@ func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]
 			query[i] = item.path
 		}
 		var err error
-		if ignored, err = ignoredIn(ctx, t.root, query); err != nil {
+		if ignored, err = Ignored(ctx, t.root, query); err != nil {
 			return nil, false, err
 		}
 	}
@@ -353,7 +353,12 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	return cursor, err
 }
 
-func ignoredIn(ctx context.Context, root string, paths []string) (map[string]bool, error) {
+// Ignored asks git which paths under root it ignores, as files.list lists
+// them: relative to root, a folder with a trailing slash, and ./ when root
+// itself is ignored. An ignored folder stands for everything in it. paths
+// narrow the question to those paths; none asks about all of root. A root
+// outside any repository ignores nothing.
+func Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
 	if _, ok := errors.AsType[*gitError](err); ok {
 		return nil, nil
