@@ -1,8 +1,8 @@
 import { Host } from "@expo/ui";
 import { Button, ContentUnavailableView } from "@expo/ui/swift-ui";
-import { buttonStyle } from "@expo/ui/swift-ui/modifiers";
+import { buttonStyle, controlSize, tint } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
-import { useForcedScheme } from "./theme.ts";
+import { useForcedScheme, useTheme } from "./theme.ts";
 
 export interface UnavailableAction {
   label: string;
@@ -20,7 +20,7 @@ export function Unavailable({
   title,
   description,
   systemImage,
-  actions = [],
+  actions,
 }: {
   title: string;
   description?: string;
@@ -28,13 +28,18 @@ export function Unavailable({
   actions?: readonly UnavailableAction[];
 }) {
   const forcedScheme = useForcedScheme();
+  const theme = useTheme();
 
-  const buttons = actions.map((action) => (
+  const buttons = actions?.map((action) => (
     <Button
       key={action.label}
       label={action.label}
       onPress={action.onPress}
-      modifiers={[buttonStyle(action.prominent === true ? "borderedProminent" : "bordered")]}
+      modifiers={[
+        buttonStyle(action.prominent ? "borderedProminent" : "bordered"),
+        controlSize("large"),
+        tint(action.prominent ? theme.selectedAccent : theme.label),
+      ]}
     />
   ));
 
@@ -44,7 +49,7 @@ export function Unavailable({
         title={title}
         description={description}
         systemImage={systemImage}
-        actions={buttons.length === 0 ? undefined : buttons}
+        actions={buttons}
       />
     </Host>
   );

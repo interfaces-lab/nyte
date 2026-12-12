@@ -1,7 +1,6 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import type { DraftPart } from "./attachments.ts";
 
 const StagedFileSchema = Type.Object({
   id: Type.String(),
@@ -40,17 +39,6 @@ export function parseStagedFiles(text: string | undefined): readonly StagedFile[
   lastParse = { text, files };
 
   return files;
-}
-
-/** The parts a message's files add, in the strip's order. */
-export function fileParts(files: readonly StagedFile[]): DraftPart[] {
-  return files.map((file) => ({
-    kind: "file",
-    name: file.name,
-    mime: file.mime,
-    size: file.size,
-    uri: file.uri,
-  }));
 }
 
 /** The SF Symbol a file chip leads with, by what the file holds. */

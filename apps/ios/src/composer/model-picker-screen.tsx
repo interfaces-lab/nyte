@@ -17,19 +17,20 @@ import Animated, {
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
-import type {
-  ConfigurationPatch,
-  ConfigureOutcome,
-  HeadName,
-  ModelInfo,
-  ModelRef,
-  SessionId,
-} from "@nyte-ai/sdk";
-import { describeHostError } from "../computers/connection.ts";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import type { IdChat, StoreThinking as ThinkingLevel } from "@nyte-ai/sdk/server";
+import {
+  chatModelChoice,
+  modelRefFor,
+  pickerGroups,
+  supportedThinkingLevel,
+  THINKING_LABELS,
+  thinkingLevelsFor,
+} from "@nyte-ai/sdk/view";
+import type { ModelMode, ModelOption, SessionModel } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
-import { useChat } from "../computers/live.ts";
-import { useDefaultModel } from "../settings/agent-defaults.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Inset, useScreenInsets } from "../ui/layout.tsx";
@@ -48,25 +49,17 @@ import {
 } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { EffortDots, EffortSlider } from "./effort-slider.tsx";
-import { modelWheel, sameModel } from "./model-sections.ts";
-import type { ProviderListing } from "./model-sections.ts";
-import { useModelCatalog } from "./remote-models.ts";
-import { supportedThinkingLevel, THINKING_LABELS, thinkingLevelsFor } from "./thinking.ts";
-import type { ThinkingLevel } from "./thinking.ts";
+import { chosenModel, useModels } from "./remote-models.ts";
+import type { ModelsRead } from "./remote-models.ts";
 
-/** Whose model the picker sets: the default for new agents, or one head of a chat. */
+/** Whose model the picker sets: the server's default for new chats, or one chat's. */
 export type ModelPickerTarget =
   | { readonly kind: "defaults"; readonly fromSettings?: boolean }
-  | { readonly kind: "chat"; readonly session: SessionId; readonly head: HeadName };
-
-interface Choice {
-  readonly model: ModelRef | undefined;
-  readonly thinking: ThinkingLevel | undefined;
-}
+  | { readonly kind: "chat"; readonly chat: IdChat };
 
 type Choosing =
   | { readonly kind: "idle" }
-  | { readonly kind: "saving"; readonly model: ModelRef | undefined }
+  | { readonly kind: "saving"; readonly model: string }
   | { readonly kind: "failed"; readonly message: string };
 
 type Page = "models" | "effort";
@@ -79,12 +72,8 @@ const WHEEL_FADE = {
   scale: [1, 1, 0.82],
 } as const;
 
-function modelKey(ref: ModelRef): string {
-  return `${ref.provider}:${ref.id}`;
-}
-
 /**
- * The model sheet, in two pages that slide within it. Models lists the host's models in one run,
+ * The model sheet, in two pages that slide within it. Models lists the server's models in one run,
  * the chosen one held in the middle on a highlight and the rest shrinking and fading toward the
  * list's edges like a wheel's. Scrolling doesn't choose; a tap does, since every choice applies at
  * once. The chosen row carries its effort in a chip, and tapping it slides to Effort, where a
@@ -94,15 +83,13 @@ function modelKey(ref: ModelRef): string {
 export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
   const reduced = useReducedMotion();
   const insets = useScreenInsets();
-  const { catalog, refresh } = useModelCatalog();
-  const current = useCurrentChoice(target);
-  const choose = useChooseModel(target);
+  const models = useModels();
+  const current = useCurrent(target, models);
+  const choose = useChooseModel(target, current);
   const [page, setPage] = useState<Page>("models");
   const [width, setWidth] = useState(0);
-  const [pinnedOnPick, setPinnedOnPick] = useState<ModelRef>();
+  const [pinnedOnPick, setPinnedOnPick] = useState<ModelOption>();
   const pageProgress = useSharedValue(0);
-  const models = catalog.kind === "ready" ? catalog.models : [];
-  const providers = catalog.kind === "ready" ? catalog.providers : [];
   const effort = page === "effort";
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- drives page slide independently of container width so rotation/resizing snaps instead of sliding
@@ -111,14 +98,8 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
     pageProgress.set(reduced ? goal : withTiming(goal, PAGE_SLIDE));
   }, [effort, reduced, pageProgress]);
 
-  const selected =
-    choose.picked ??
-    current.model ??
-    (catalog.kind === "ready" ? catalog.defaultModel?.ref : undefined);
-
-  const pinned = pinnedOnPick ?? selected;
-
-  const model = models.find((candidate) => sameModel(candidate.ref, selected));
+  const model = choose.picked ?? current.option;
+  const pinned = pinnedOnPick ?? model;
   const levels = target.kind === "defaults" && target.fromSettings ? [] : thinkingLevelsFor(model);
   const thinking = supportedThinkingLevel(model, choose.thinking ?? current.thinking);
 
@@ -153,21 +134,18 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
         >
           {notice === undefined ? null : <Notice text={notice} />}
           <ModelsPage
-            catalog={catalog}
             models={models}
-            providers={providers}
             pinned={pinned}
-            selected={selected}
+            selected={model}
             thinking={levels.length > 1 ? thinking : undefined}
             levels={levels}
             saving={choose.state.kind === "saving" ? choose.state.model : undefined}
             inactive={choose.state.kind === "saving" || choose.refusal !== undefined}
             bottomInset={insets.bottom}
-            onRetry={() => void refresh()}
             onPick={(next) => {
               haptic("selection");
               setPinnedOnPick(pinned);
-              choose.pickModel(next, selected);
+              choose.pickModel(next, model);
             }}
             onOpenEffort={() => {
               haptic("selection");
@@ -182,7 +160,7 @@ export function ModelPickerScreen({ target }: { target: ModelPickerTarget }) {
         >
           {model === undefined || levels.length < 2 ? null : (
             <EffortPage
-              key={modelKey(model.ref)}
+              key={model.key}
               levels={levels}
               level={thinking}
               disabled={choose.refusal !== undefined}
@@ -206,9 +184,7 @@ function Notice({ text }: { text: string }) {
 }
 
 function ModelsPage({
-  catalog,
   models,
-  providers,
   pinned,
   selected,
   thinking,
@@ -216,29 +192,24 @@ function ModelsPage({
   saving,
   inactive,
   bottomInset,
-  onRetry,
   onPick,
   onOpenEffort,
 }: {
-  catalog: ReturnType<typeof useModelCatalog>["catalog"];
-  models: readonly ModelInfo[];
-  providers: readonly ProviderListing[];
-  pinned: ModelRef | undefined;
-  selected: ModelRef | undefined;
+  models: ModelsRead;
+  pinned: ModelOption | undefined;
+  selected: ModelOption | undefined;
   thinking: ThinkingLevel | undefined;
   levels: readonly ThinkingLevel[];
-  saving: ModelRef | undefined;
+  saving: string | undefined;
   inactive: boolean;
   bottomInset: number;
-  onRetry: () => void;
-  onPick: (model: ModelInfo) => void;
+  onPick: (model: ModelOption) => void;
   onOpenEffort: () => void;
 }) {
   const theme = useTheme();
   const [search, setSearch] = useState("");
-  const wheel = modelWheel(models, providers, [pinned, selected], search);
 
-  if (catalog.kind === "loading") {
+  if (models.kind === "loading") {
     return (
       <html.div style={styles.loading} role="status">
         <Loader size={iconSizes.status} color={theme.secondaryLabel} />
@@ -247,18 +218,19 @@ function ModelsPage({
     );
   }
 
-  if (catalog.kind === "failed") {
+  if (models.kind === "failed") {
     return (
       <Unavailable
         title="Couldn't load models"
-        description={catalog.message}
+        description={models.message}
         systemImage="exclamationmark.triangle"
-        actions={[{ label: "Try Again", prominent: true, onPress: onRetry }]}
       />
     );
   }
 
-  if (models.length === 0) {
+  const catalog = models.catalog;
+
+  if (catalog.models.length === 0) {
     return (
       <Unavailable
         title="No models available"
@@ -267,6 +239,8 @@ function ModelsPage({
       />
     );
   }
+
+  const wheel = pickerGroups(catalog, pinned, search).flatMap((group) => group.options);
 
   return (
     <View style={sheet.fill}>
@@ -295,7 +269,7 @@ function ModelsPage({
           holdsChosen={search.trim() === ""}
           bottomInset={bottomInset}
           renderRow={(model) =>
-            sameModel(model.ref, selected) ? (
+            model.key === selected?.key ? (
               <ChosenModelRow
                 model={model}
                 thinking={thinking}
@@ -305,7 +279,11 @@ function ModelsPage({
             ) : (
               <ModelRow
                 model={model}
-                saving={sameModel(model.ref, saving)}
+                provider={
+                  catalog.providers.find((provider) => provider.id === model.provider)?.name ??
+                  model.provider
+                }
+                saving={model.key === saving}
                 inactive={inactive}
                 onPress={() => onPick(model)}
               />
@@ -324,11 +302,11 @@ function ModelWheel({
   bottomInset,
   renderRow,
 }: {
-  models: readonly ModelInfo[];
-  chosen: ModelRef | undefined;
+  models: readonly ModelOption[];
+  chosen: ModelOption | undefined;
   holdsChosen: boolean;
   bottomInset: number;
-  renderRow: (model: ModelInfo) => ReactNode;
+  renderRow: (model: ModelOption) => ReactNode;
 }) {
   const reduced = useReducedMotion();
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -337,7 +315,7 @@ function ModelWheel({
   const [height, setHeight] = useState(0);
   const rows = useRef(new Map<string, LayoutRectangle>());
   const centred = useRef(false);
-  const chosenKey = chosen === undefined ? undefined : modelKey(chosen);
+  const chosenKey = chosen?.key;
   const rest = Math.max(0, (height - sizes.wheelChoice) / 2);
 
   const onScroll = useAnimatedScrollHandler((event) => {
@@ -385,7 +363,7 @@ function ModelWheel({
         <html.div style={styles.wheel}>
           <View style={{ height: rest }} />
           {models.map((model) => {
-            const key = modelKey(model.ref);
+            const key = model.key;
 
             return (
               <WheelItem
@@ -461,7 +439,7 @@ function ChosenModelRow({
   levels,
   onOpenEffort,
 }: {
-  model: ModelInfo;
+  model: ModelOption;
   thinking: ThinkingLevel | undefined;
   levels: readonly ThinkingLevel[];
   onOpenEffort: () => void;
@@ -505,11 +483,13 @@ function ChosenModelRow({
 
 function ModelRow({
   model,
+  provider,
   saving,
   inactive,
   onPress,
 }: {
-  model: ModelInfo;
+  model: ModelOption;
+  provider: string;
   saving: boolean;
   inactive: boolean;
   onPress: () => void;
@@ -519,7 +499,7 @@ function ModelRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${model.name}, ${model.ref.provider}`}
+      accessibilityLabel={`${model.name}, ${provider}`}
       accessibilityState={{ disabled: inactive, busy: saving }}
       disabled={inactive}
       onPress={onPress}
@@ -640,86 +620,63 @@ const styles = css.create({
   pressed: { opacity: opacities.pressed },
 });
 
-function useCurrentChoice(target: ModelPickerTarget): Choice {
-  const client = useHost().client;
-  const defaults = useDefaultModel();
-  const chat = useChat(
-    client,
-    target.kind === "chat" ? target.session : undefined,
-    target.kind === "chat" ? target.head : undefined,
-  );
+function useCurrent(target: ModelPickerTarget, models: ModelsRead) {
+  const { connection, host } = useHost();
+  const chat = target.kind === "chat" ? target.chat : undefined;
+  const read = useQuery({
+    queryKey: ["chat-model", host.id, chat],
+    queryFn: chat === undefined ? skipToken : () => connection.call("chats.read", { chat }),
+  });
+  const header = target.kind === "defaults" ? {} : read.data?.chat;
+  const defaults = models.kind === "ready" ? models.defaults : undefined;
 
-  if (target.kind === "defaults") {
-    const model = defaults.model;
-
-    return {
-      model: model?.ref,
-      thinking:
-        model === undefined ? undefined : supportedThinkingLevel(model, defaults.defaults.thinking),
-    };
-  }
-
-  const configuration = chat?.view.configuration;
-  const chosen = configuration?.selected ?? configuration?.effective;
-
-  return { model: chosen?.model, thinking: chosen?.thinking };
+  return chosenModel(models, header && chatModelChoice(defaults, header));
 }
 
-function useChooseModel(target: ModelPickerTarget) {
-  const { client, host, newerHost } = useHost();
+function useChooseModel(target: ModelPickerTarget, current: SessionModel) {
+  const { connection, host } = useHost();
   const status = useHostStatus().status;
-  const defaults = useDefaultModel().defaults;
   const [state, setState] = useState<Choosing>({ kind: "idle" });
-  const [picked, setPicked] = useState<ModelRef>();
+  const [picked, setPicked] = useState<ModelOption>();
   const [thinking, setThinking] = useState<ThinkingLevel>();
-  const away = target.kind === "chat" ? hostUnavailableReason(status, host.name) : undefined;
+  const away = hostUnavailableReason(status, host.name);
 
-  const configure = (patch: ConfigurationPatch, undo: () => void) => {
-    if (target.kind !== "chat") return;
-    setState({ kind: "saving", model: patch.model });
+  const apply = (
+    option: ModelOption,
+    choice: { readonly thinking: ThinkingLevel; readonly modes: readonly ModelMode[] },
+    undo: () => void,
+  ) => {
+    setState({ kind: "saving", model: option.key });
+    const model = modelRefFor(option, choice.modes);
+    const saved =
+      target.kind === "chat"
+        ? connection.call("chats.update", { chat: target.chat, model, thinking: choice.thinking })
+        : connection.call("models.set_default", { model, thinking: choice.thinking });
 
-    void client
-      .session(target.session)
-      .head(target.head)
-      .configure(patch)
-      .then(configureFailure, (cause: unknown) => describeHostError(cause, newerHost))
-      .then((failure) => {
-        if (failure === undefined) {
-          setState({ kind: "idle" });
-
-          return;
-        }
-
+    saved.then(
+      () => setState({ kind: "idle" }),
+      (cause: unknown) => {
         undo();
-        setState({ kind: "failed", message: failure });
-      });
+        setState({ kind: "failed", message: describeError(cause) });
+      },
+    );
   };
 
-  const pickModel = (model: ModelInfo, current: ModelRef | undefined) => {
-    if (sameModel(model.ref, current) || state.kind === "saving" || away !== undefined) return;
-    setPicked(model.ref);
+  const pickModel = (option: ModelOption, shown: ModelOption | undefined) => {
+    if (option.key === shown?.key || state.kind === "saving" || away !== undefined) return;
+    setPicked(option);
     setThinking(undefined);
-
-    if (target.kind === "defaults") {
-      defaults.chooseModel(model);
-
-      return;
-    }
-
-    configure({ model: model.ref }, () => setPicked(undefined));
+    apply(option, { thinking: supportedThinkingLevel(option, undefined), modes: [] }, () => {
+      setPicked(undefined);
+    });
   };
 
-  const pickThinking = (model: ModelInfo | undefined, level: ThinkingLevel) => {
+  const pickThinking = (option: ModelOption, level: ThinkingLevel) => {
     if (state.kind === "saving" || away !== undefined) return;
+    const before = thinking;
+    const modes = picked === undefined ? current.modes : [];
     setThinking(level);
-
-    if (target.kind === "defaults") {
-      defaults.chooseThinking(model, level);
-
-      return;
-    }
-
-    configure({ thinking: level }, () => setThinking(undefined));
+    apply(option, { thinking: level, modes }, () => setThinking(before));
   };
 
   return {
@@ -730,15 +687,4 @@ function useChooseModel(target: ModelPickerTarget) {
     pickModel,
     pickThinking,
   };
-}
-
-function configureFailure(outcome: ConfigureOutcome): string | undefined {
-  switch (outcome.kind) {
-    case "configured":
-      return undefined;
-    case "unknown-model":
-      return "That model is no longer available on your Mac. Refresh the model list.";
-    default:
-      return "Your Mac couldn't apply that model choice.";
-  }
 }

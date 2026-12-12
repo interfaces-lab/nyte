@@ -9,7 +9,8 @@ import { useTranscriptFont } from "../settings/preferences.ts";
 import { markdownStyle } from "./markdown-style.ts";
 import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
-import { fileName, useReplyLinks } from "./reply-links.tsx";
+import { fileName } from "./link-targets.ts";
+import { useReplyLinks } from "./reply-links.tsx";
 import { streamingMarkdown } from "./streaming-markdown.ts";
 
 export function Markdown(props: {
@@ -17,9 +18,10 @@ export function Markdown(props: {
   streaming?: boolean;
   copyMessage?: boolean;
   onViewActivity?: (() => void) | undefined;
+  onFork?: (() => void) | undefined;
   ink?: MarkdownInk;
 }) {
-  const { text, copyMessage, onViewActivity } = props;
+  const { text, copyMessage, onViewActivity, onFork } = props;
   const streaming = props.streaming ?? false;
   const ink = props.ink ?? "label";
   const theme = useTheme();
@@ -62,6 +64,9 @@ export function Markdown(props: {
                   ...(onViewActivity === undefined
                     ? []
                     : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
+                  ...(onFork === undefined
+                    ? []
+                    : [{ text: "Fork From Here", icon: "arrow.branch", onPress: onFork }]),
                 ]
               : undefined
           }

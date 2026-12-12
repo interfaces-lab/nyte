@@ -1,10 +1,11 @@
 import { Keyboard } from "react-native";
 import { router } from "expo-router";
-import type { HeadName, SessionId } from "@nyte-ai/sdk";
+import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
 import { haptic } from "../ui/haptics.ts";
 
-export function openActivity(session: SessionId, head: HeadName | undefined, work: string) {
+/** Opens the run sheet: every step of the turn `turn` of `chat`, as its run took them. */
+export function openActivity(chat: IdChat, turn: IdEntry) {
   Keyboard.dismiss();
   haptic("light");
-  router.push({ pathname: "/chat/[id]/run", params: { id: session, head, work } });
+  router.push({ pathname: "/chat/[id]/run", params: { id: chat, turn } });
 }

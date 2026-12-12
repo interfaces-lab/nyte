@@ -26,26 +26,18 @@ type CanvasLoad =
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/** Opens the chat on the owner's Mac, where the app can. */
-export interface OpenOnMac {
-  readonly name: string;
-  readonly open: () => void;
-}
-
 /**
- * A canvas on its own, dark, under a native header with close and, when given, Open on Mac. It
- * follows the chat's `canvas.watch`, so a canvas the agent draws again shows its new revision.
+ * A canvas on its own, dark, under a native header with close. It follows the chat's
+ * `canvas.watch`, so a canvas the agent draws again shows its new revision.
  */
 export function CanvasScreen({
   connection,
   chat,
   canvas,
-  mac,
 }: {
   connection: Connection;
   chat: string;
   canvas: string;
-  mac?: OpenOnMac;
 }) {
   const canvases = chatCanvases(connection, chat);
   const feed = useCanvasesFeed(connection, chat);
@@ -61,7 +53,7 @@ export function CanvasScreen({
 
   return (
     <DarkScheme>
-      <CanvasFrame title={load.kind === "content" ? load.drawn.title : "Canvas"} mac={mac}>
+      <CanvasFrame title={load.kind === "content" ? load.drawn.title : "Canvas"}>
         {load.kind === "content" ? (
           <FullCanvas module={load.drawn} />
         ) : (
@@ -111,15 +103,7 @@ function CanvasPlaceholder({ load }: { load: Exclude<CanvasLoad, { kind: "conten
   return <Unavailable title={load.title} description={load.description} />;
 }
 
-function CanvasFrame({
-  title,
-  mac,
-  children,
-}: {
-  title: string;
-  mac: OpenOnMac | undefined;
-  children: ReactNode;
-}) {
+function CanvasFrame({ title, children }: { title: string; children: ReactNode }) {
   const theme = useTheme();
   const top = useHeaderHeight();
   const bottom = useSafeAreaInsets().bottom;
@@ -139,14 +123,6 @@ function CanvasFrame({
           icon="xmark"
           accessibilityLabel="Close canvas"
           onPress={() => router.back()}
-        />
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="laptopcomputer"
-          accessibilityLabel={`Open on ${mac?.name ?? "Mac"}`}
-          hidden={mac === undefined}
-          onPress={() => mac?.open()}
         />
       </Stack.Toolbar>
       <html.div style={styles.content}>{children}</html.div>

@@ -1,43 +1,53 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
+import { EDIT_ENDED_NOTICES, textEditLost } from "@nyte-ai/sdk/view";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import {
-  hostUnavailableReason,
-  queuedSendCopy,
-  queuedStartCopy,
-} from "../computers/host-status.ts";
+import { hostUnavailableReason, queuedSendCopy } from "../computers/host-status.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { acceptSuggestion, useCompletions } from "./completions.ts";
-import type { CompletionSource, Suggestion } from "./completions.ts";
+import type { Suggestion } from "./completions.ts";
 import {
   composerReducer,
   composerStatus,
   INITIAL_COMPOSER,
   trailingAction,
 } from "./composer-state.ts";
+import { targetChat } from "./composer-target.ts";
 import type { ComposerTarget } from "./composer-target.ts";
 import type { Projects } from "./projects.ts";
 import type { CardGeometry } from "./composer-geometry.ts";
 import { useSubmit } from "./composer-submit.ts";
 import { useDictation } from "./dictation.ts";
-import { useChatDraft, useStagedFiles, useStagedPhotos } from "./drafts.ts";
+import {
+  closeTextEdit,
+  useChatDraft,
+  useStagedFiles,
+  useStagedPhotos,
+  useTextEdit,
+} from "./drafts.ts";
 import { useAttachments, errorText } from "./use-attachments.ts";
 
 /**
- * The composer's one model: the draft and its staged photos and files, kept in the host's store, and a
- * reducer for what the composer is doing and the one message it shows. Everything the capsule and
- * its notes draw is derived here.
+ * The composer's one model: the draft and its staged photos and files, kept in the server's store,
+ * the message open for editing in the draft's place, if any, and a reducer for what the composer
+ * is doing and the one message it shows. Everything the capsule and its notes draw is derived here.
  */
 export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
-  const { client, host } = useHost();
+  const { connection, host, store } = useHost();
   const status = useHostStatus().status;
   const drawer = useDrawer();
-  const sessionId = target.kind === "session" ? target.sessionId : undefined;
-  const [draft, setDraft] = useChatDraft(sessionId);
-  const staged = useStagedPhotos(sessionId);
-  const stagedFiles = useStagedFiles(sessionId);
+  const chat = targetChat(target);
+  const [savedDraft, setDraft] = useChatDraft(chat);
+  const [edit, setEdit] = useTextEdit(chat);
+  const draft = edit?.text ?? savedDraft;
+  const setText = (text: string) => {
+    if (edit === undefined) setDraft(text);
+    else setEdit({ ...edit, text });
+  };
+  const staged = useStagedPhotos(chat);
+  const stagedFiles = useStagedFiles(chat);
   const [state, dispatch] = useReducer(composerReducer, INITIAL_COMPOSER);
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
@@ -45,19 +55,19 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   const routeFocused = useIsFocused();
   const screenFocused = routeFocused && shortcutsEnabled && drawer?.open !== true;
   const [placedCaret, setPlacedCaret] = useState<{ draft: string; caret: number }>();
-  const previousSession = useRef(sessionId);
+  const previousChat = useRef(chat);
   const dictatingRequest = useRef(false);
   const photos = staged.photos;
   const files = stagedFiles.files;
-  const running = target.kind === "session" && target.running;
-  const stopping = target.kind === "session" && target.stopping;
+  const running = target.kind === "chat" && target.running;
+  const stopping = target.kind === "chat" && target.stopping;
   const phase = state.phase;
 
   const activeFocus = focused && routeFocused;
 
   const { completion, commands } = useCompletions(
-    client,
-    completionSource(target),
+    connection,
+    { folder: completionFolder(target) },
     draft,
     caret,
     activeFocus && screenFocused,
@@ -67,7 +77,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     onTranscript: (transcript) => {
       const base = phase.kind === "dictating" ? phase.base : "";
       const next = base === "" || transcript === "" ? base + transcript : `${base} ${transcript}`;
-      setDraft(next);
+      setText(next);
       setCaret(next.length);
     },
     onEnd: (failure) => {
@@ -77,7 +87,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   });
 
   const attachments = useAttachments({
-    sessionId,
+    sessionId: chat,
     photos,
     files,
     updatePhotos: staged.update,
@@ -99,10 +109,27 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- resets transient composer state when an iPad split view switches chats
   useEffect(() => {
-    if (previousSession.current === sessionId) return;
-    previousSession.current = sessionId;
+    if (previousChat.current === chat) return;
+    previousChat.current = chat;
     resetForSession();
-  }, [sessionId]);
+  }, [chat]);
+
+  const lost =
+    chat !== undefined &&
+    edit !== undefined &&
+    target.kind === "chat" &&
+    textEditLost(edit, target.inbox);
+
+  const foldLostEdit = useEffectEvent(() => {
+    if (chat === undefined) return;
+    closeTextEdit(store.records, chat);
+    dispatch({ kind: "fail", text: EDIT_ENDED_NOTICES.sent });
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the queued message open for editing landed or was removed: fold the edit into the draft kept in the store
+  useEffect(() => {
+    if (lost) foldLostEdit();
+  }, [lost]);
 
   const dismissOnLeave = useEffectEvent(() => {
     attachments.dismiss();
@@ -113,15 +140,20 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     if (!routeFocused) dismissOnLeave();
   }, [routeFocused]);
 
+  const away = hostUnavailableReason(status, host.name);
+
   const send = useSubmit({
     target,
     draft,
     photos,
     files,
+    edit,
     commands,
     delivery,
+    away,
     dispatch,
     setDraft,
+    setEdit,
     updatePhotos: staged.update,
     updateFiles: stagedFiles.update,
   });
@@ -131,26 +163,25 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     send();
   };
 
-  const away = hostUnavailableReason(status, host.name);
   const attached = photos.length + files.length;
   const preparing = attachments.preparing;
-  const hasContent = draft.trim() !== "" || attached > 0 || preparing;
-  const blocked = hasContent
-    ? sendBlock(target, attached > 0 || preparing, away, host.name)
-    : undefined;
-  const queued = hasContent && blocked === undefined && away !== undefined;
+  const hasContent = draft.trim() !== "" || attached > 0 || preparing || edit !== undefined;
+  const blocked =
+    hasContent && target.kind === "new" ? projectBlock(target.projects, host.name) : undefined;
+  const queued = hasContent && blocked === undefined && away !== undefined && edit === undefined;
   const trailing = trailingAction({
     phase,
     hasContent,
     preparing,
-    blocked: blocked !== undefined,
+    blocked: blocked !== undefined || edit?.saving === true,
     running,
     stopping,
     delivery,
+    editing: edit !== undefined,
   });
 
   const stop = () => {
-    if (target.kind === "session") target.onStop();
+    if (target.kind === "chat") target.onStop();
   };
 
   useKeyCommand(
@@ -173,17 +204,17 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     stopping,
     status: composerStatus({
       state,
-      sessionError: target.kind === "session" ? target.error : undefined,
       blocked,
-      queued: queued ? queuedCopy(target, host.name) : undefined,
+      queued: queued ? queuedSendCopy(host.name) : undefined,
       atLimit: attachments.remaining <= 0,
     }),
-    steering: running && hasContent,
+    edit,
+    cancelEdit: () => {
+      if (chat !== undefined) closeTextEdit(store.records, chat);
+    },
+    steering: running && hasContent && edit === undefined,
     expanded: activeFocus || hasContent || phase.kind !== "idle",
-    choosesHead:
-      (activeFocus || phase.kind === "dictating") &&
-      target.kind === "session" &&
-      target.heads.length > 1,
+    showsContext: (activeFocus || phase.kind === "dictating") && target.kind === "chat",
     field: {
       value: draft,
       screenFocused: routeFocused,
@@ -198,7 +229,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
             ? text.length
             : Math.max(0, Math.min(text.length, current + delta)),
         );
-        setDraft(text);
+        setText(text);
       },
       onSelectionChange: (end: number) => setCaret(end),
       onFocus: () => setFocused(true),
@@ -208,7 +239,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
       if (completion === undefined) return;
       const next = acceptSuggestion(draft, completion.trigger, suggestion);
       setPlacedCaret(next);
-      setDraft(next.draft);
+      setText(next.draft);
       setCaret(next.caret);
     },
     submit,
@@ -245,29 +276,11 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
 export type ComposerModel = ReturnType<typeof useComposer>;
 
-function completionSource(target: ComposerTarget): CompletionSource {
-  if (target.kind === "session") {
-    return { kind: "session", workspace: target.workspace, catalog: target.catalog };
-  }
-
+function completionFolder(target: ComposerTarget): string | undefined {
+  if (target.kind === "chat") return target.folder;
   const projects = target.projects;
 
-  return { kind: "project", id: projects.kind === "ready" ? projects.chosen?.id : undefined };
-}
-
-function sendBlock(
-  target: ComposerTarget,
-  hasAttachments: boolean,
-  away: string | undefined,
-  host: string,
-): string | undefined {
-  if (target.kind === "new") {
-    const reason = projectBlock(target.projects, host);
-
-    if (reason !== undefined) return reason;
-  }
-
-  return hasAttachments && away !== undefined ? `Attachments need ${host}. ${away}` : undefined;
+  return projects.kind === "ready" ? projects.chosen?.path : undefined;
 }
 
 function projectBlock(projects: Projects, host: string): string | undefined {
@@ -279,15 +292,11 @@ function projectBlock(projects: Projects, host: string): string | undefined {
     case "ready":
       if (projects.available.length === 0) return `No folders on ${host} yet.`;
 
-      return projects.chosen === undefined ? "Choose a project first." : undefined;
+      return projects.chosen === undefined ? "Choose a folder first." : undefined;
     default: {
       const exhaustive: never = projects;
 
       return exhaustive;
     }
   }
-}
-
-function queuedCopy(target: ComposerTarget, host: string): string {
-  return target.kind === "session" ? queuedSendCopy(host) : queuedStartCopy(host);
 }

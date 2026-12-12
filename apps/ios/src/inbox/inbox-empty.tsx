@@ -22,6 +22,13 @@ export function InboxEmpty({
       return <SessionRowsSkeleton />;
     case "unreachable":
       return <OfflineEmptyState resource="chats" />;
+    case "failed":
+      message = {
+        title: "Couldn’t load chats",
+        systemImage: "exclamationmark.arrow.circlepath",
+        actions: [{ label: "Try again", onPress: content.retry }],
+      };
+      break;
     case "empty":
       message = {
         title: `No chats on ${host.name}`,
@@ -39,7 +46,7 @@ export function InboxEmpty({
     case "nothingShown":
       message =
         content.show === "archived"
-          ? { title: "Hold a chat to archive it", systemImage: "archivebox" }
+          ? { title: "Hold a chat and choose Archive", systemImage: "archivebox" }
           : {
               title: "No active chats",
               description:

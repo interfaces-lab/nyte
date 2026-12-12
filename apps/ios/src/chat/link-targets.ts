@@ -85,8 +85,8 @@ export type FolderPlace =
 
 /**
  * Places `path` in the folder at `root`. A relative path is read from the folder; an absolute one
- * counts only when it is under `root`. `root` is undefined when the host doesn't say where the
- * folder is, which leaves only relative paths placeable.
+ * counts only when it is under `root`. `root` is undefined when the chat's folder isn't known,
+ * which leaves only relative paths placeable.
  */
 export function placeInFolder(path: string, root: string | undefined): FolderPlace {
   if (path.startsWith("~")) return { kind: "outside" };
@@ -101,9 +101,9 @@ export function placeInFolder(path: string, root: string | undefined): FolderPla
   return { kind: "inside", path: relative };
 }
 
-/** Whether an absolute path needs the folder's root to be placed. */
-export function needsRoot(path: string): boolean {
-  return path.startsWith("/");
+/** The last part of a path, such as `a.ts` for `src/a.ts`. */
+export function fileName(path: string): string {
+  return path.split("/").findLast(Boolean) ?? path;
 }
 
 function relativeTo(path: string, root: string | undefined): string | undefined {

@@ -1,37 +1,35 @@
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
-import { formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
-import type { JobView, SessionId } from "@nyte-ai/sdk";
+import { formatWholeDuration } from "@nyte-ai/sdk/view";
+import type { JobTask } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
+import { useConnection } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
-import { useActiveChat } from "./active-chat.tsx";
+import { toast } from "../ui/toast.tsx";
 import { spelledStatus } from "./agent-status.ts";
+import { useChatTasks } from "./chat-tasks.tsx";
 
 const MINUTE = 60_000;
 
 /**
- * The chat's terminals still running in the background. A job the agent still waits on is the run
- * itself, which the composer's Stop ends, so it isn't one.
+ * The dock's pill while jobs the chat's agent started run in its terminals, as "2 terminals". Its
+ * menu lists each by its command and how long it has run, in whole minutes; choosing one stops
+ * it, and Stop All ends every one. Hidden while none runs.
  */
-export function runningTerminals(
-  jobs: readonly JobView[] | undefined,
-  session: SessionId,
-): readonly JobView[] {
-  return (jobs ?? []).filter(
-    (job) => job.session === session && !job.foreground && job.state.kind === "running",
-  );
-}
+export function TerminalsPill() {
+  const connection = useConnection();
+  const jobs = useChatTasks().jobs.filter((job) => job.live);
+  const now = useSecondClock(jobs.length > 0);
 
-/**
- * The dock's pill while the chat's terminals run in the background, as "2 terminals". Its menu
- * lists each by its command and how long it has run, in whole minutes; choosing one stops it, and
- * Stop All ends every one. Hidden while none runs.
- */
-export function TerminalsPill({ terminals }: { terminals: readonly JobView[] }) {
-  const actions = useActiveChat().actions;
-  const now = useSecondClock(terminals.length > 0);
-
-  if (terminals.length === 0) return null;
-  const count = `${String(terminals.length)} ${terminals.length === 1 ? "terminal" : "terminals"}`;
+  if (jobs.length === 0) return null;
+  const count = `${String(jobs.length)} ${jobs.length === 1 ? "terminal" : "terminals"}`;
+  const stop = (stopped: readonly JobTask[]) => {
+    for (const job of stopped) {
+      connection
+        .call("activity.act", { id: job.id, action: "stop" })
+        .catch((cause: unknown) => toast.error("Couldn't stop", describeError(cause)));
+    }
+  };
 
   return (
     <GlassButton
@@ -41,8 +39,8 @@ export function TerminalsPill({ terminals }: { terminals: readonly JobView[] }) 
       menu={
         <>
           <Section title="Running">
-            {terminals.map((job) => {
-              const elapsed = now - job.startedAt;
+            {jobs.map((job) => {
+              const elapsed = job.startedAt === undefined ? 0 : now - job.startedAt;
               const clock =
                 elapsed < MINUTE ? "" : ` · ${formatWholeDuration(elapsed - (elapsed % MINUTE))}`;
 
@@ -51,22 +49,22 @@ export function TerminalsPill({ terminals }: { terminals: readonly JobView[] }) 
                   key={job.id}
                   // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
                   role="destructive"
-                  onPress={() => actions.stopTerminals([job.id])}
+                  onPress={() => stop([job])}
                 >
-                  <Text>{job.command}</Text>
+                  <Text>{job.title}</Text>
                   <Text>{spelledStatus({ word: "Running", rest: clock })}</Text>
                   <Image systemName="stop.circle" />
                 </Button>
               );
             })}
           </Section>
-          {terminals.length < 2 ? null : (
+          {jobs.length < 2 ? null : (
             <Button
               // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
               role="destructive"
               label="Stop All"
               systemImage="stop.fill"
-              onPress={() => actions.stopTerminals(terminals.map((job) => job.id))}
+              onPress={() => stop(jobs)}
             />
           )}
         </>

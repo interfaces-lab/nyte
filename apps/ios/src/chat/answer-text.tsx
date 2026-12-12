@@ -1,22 +1,28 @@
 import { css, html } from "react-strict-dom";
+import type { IdChat, IdEntry } from "@nyte-ai/sdk/server";
 import { Inset } from "../ui/layout.tsx";
 import { space, textStyles } from "../ui/theme.ts";
-import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
+import { useChatPresentation } from "./active-chat.tsx";
+import { useFork } from "./chat-actions.ts";
+import { useChatTasks } from "./chat-tasks.tsx";
 import { Markdown } from "./markdown.tsx";
 import { openActivity } from "./open-activity.ts";
-import type { Reporter } from "./transcript.ts";
 
 /** An answer as plain full-width text at the gutter, with no fill. */
 export function AnswerText({
   text,
   streaming,
   activity,
+  fork,
 }: {
   text: string;
   streaming: boolean;
-  activity: string | undefined;
+  activity: IdEntry | undefined;
+  /** The entry Fork From Here goes up to, for a turn's final answer. */
+  fork?: IdEntry | undefined;
 }) {
-  const { session, head, fresh } = useChatPresentation();
+  const { chat, fresh } = useChatPresentation();
+  const forkChat = useFork();
 
   if (!/\S/u.test(text)) return null;
 
@@ -26,22 +32,16 @@ export function AnswerText({
         text={text}
         streaming={streaming && fresh}
         copyMessage
-        onViewActivity={
-          activity === undefined ? undefined : () => openActivity(session, head, activity)
-        }
+        onViewActivity={activity === undefined ? undefined : () => openActivity(chat, activity)}
+        onFork={fork === undefined ? undefined : () => forkChat(fork)}
       />
     </Inset>
   );
 }
 
-/** A report a subagent or a background job sent into this chat, as answer text under its sender. */
-export function RelayedMessage({ from, text }: { from: Reporter; text: string }) {
-  const children = useActiveChat().children;
-
-  const sender =
-    from.kind === "job"
-      ? "Background job"
-      : (children.find((child) => child.id === from.session)?.name ?? "Subagent");
+/** A report a subagent sent into this chat, as answer text under its sender. */
+export function RelayedMessage({ from, text }: { from: IdChat; text: string }) {
+  const sender = useChatTasks().agents.find((agent) => agent.id === from)?.title ?? "Subagent";
 
   return (
     <Inset>

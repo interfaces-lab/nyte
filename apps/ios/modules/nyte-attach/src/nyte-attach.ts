@@ -33,6 +33,7 @@ declare class NyteAttachModule extends NativeModule<{
   pasteAttachments(room: number): Promise<Intake>;
   exportVideo(job: string, uri: string, limit: number): Promise<ExportedVideo>;
   cancelVideoExport(job: string): void;
+  keepFile(uri: string, name: string): ReceivedFile;
 }
 
 /**
@@ -41,7 +42,8 @@ declare class NyteAttachModule extends NativeModule<{
  * them, and iOS may ask the person to allow pasting. `exportVideo` makes a Photos video (`ph://`
  * id) or a kept file at most `limit` bytes: as it is when it fits, else an MP4 at the best quality
  * that fits. It rejects with `ERR_VIDEO_TOO_LARGE` when nothing fits and `ERR_VIDEO_CANCELLED` once
- * `cancelVideoExport(job)` stops it.
+ * `cancelVideoExport(job)` stops it. `keepFile` moves a `file://` URI into an attachment folder of
+ * its own, named `name`, where it outlives a relaunch until `discardAttachment` removes it.
  */
 export const nyteAttach = requireNativeModule<NyteAttachModule>("NyteAttach");
 

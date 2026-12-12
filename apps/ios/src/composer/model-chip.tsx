@@ -3,35 +3,29 @@ import { css, html } from "react-strict-dom";
 import { Glyph } from "../ui/glyph.tsx";
 import { ACCESSIBILITY_FONT_SCALE } from "../ui/row.tsx";
 import { opacities, sizes, space, textStyles, textTones, tokens } from "../ui/theme.ts";
-import { THINKING_LABELS } from "./thinking.ts";
-import type { ThinkingLevel } from "./thinking.ts";
+import type { ModelChipLabel } from "./remote-models.ts";
 
 const RULE = { width: 1, height: 14 } as const;
 
 /**
  * The composer's model control on its controls line: the model's name and, for a model that thinks
- * at more than one level, how hard. A tap opens the model sheet, which sets both.
+ * at more than one level or runs with a switch on, how. A tap opens the model sheet, which sets them.
  */
 export function ModelChip({
-  model,
-  thinking,
+  label,
   onPress,
 }: {
-  /** The model's name, or undefined while the host's models load. */
-  model: string | undefined;
-  /** The thinking level, or undefined when the model has only one. */
-  thinking: ThinkingLevel | undefined;
+  /** What the chip says, or undefined while the server's models load. */
+  label: ModelChipLabel | undefined;
   onPress: () => void;
 }) {
-  const name = model ?? "Model";
-  const level = thinking === undefined ? undefined : THINKING_LABELS[thinking];
+  const name = label?.name ?? "Model";
+  const level = label?.detail;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        level === undefined ? `Model, ${name}` : `Model, ${name}, thinking ${level}`
-      }
+      accessibilityLabel={level === undefined ? `Model, ${name}` : `Model, ${name}, ${level}`}
       accessibilityHint="Chooses the model and how hard it thinks"
       onPress={onPress}
       style={chip.target}

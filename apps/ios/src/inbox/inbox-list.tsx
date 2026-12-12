@@ -72,7 +72,13 @@ export function InboxList({
             <Inset>
               <Button
                 variant="plain"
-                label={paging === "loading" ? "Loading more chats" : "Show more"}
+                label={
+                  paging === "loading"
+                    ? "Loading more chats"
+                    : paging === "retry"
+                      ? "Try again"
+                      : "Show more"
+                }
                 busy={paging === "loading"}
                 onPress={inbox.showMore}
               />

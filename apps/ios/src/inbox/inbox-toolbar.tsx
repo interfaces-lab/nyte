@@ -52,6 +52,7 @@ export function InboxToolbar({
             accessibilityLabel={`Filter chats, ${selected?.name ?? "All folders"}`}
             accessibilityHint="Choose a folder or open archived chats"
           >
+            <Stack.Toolbar.Label>Filter chats</Stack.Toolbar.Label>
             <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => actions.show("archived")}>
               Archived chats
             </Stack.Toolbar.MenuAction>
@@ -82,7 +83,9 @@ export function InboxToolbar({
             accessibilityLabel="Active chats only"
             accessibilityHint={active ? "Show all chats" : "Show active chats"}
             onPress={() => actions.show(active ? "all" : "active")}
-          />
+          >
+            Active chats only
+          </Stack.Toolbar.Button>
         )}
         {chatScope === undefined ? (
           <Stack.Toolbar.Button
@@ -93,7 +96,9 @@ export function InboxToolbar({
             tintColor={theme.selectedAccent}
             separateBackground
             onPress={() => actions.startAgent(workspace)}
-          />
+          >
+            New chat
+          </Stack.Toolbar.Button>
         ) : null}
       </Stack.Toolbar>
       {search === undefined ? null : (

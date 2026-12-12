@@ -1,42 +1,81 @@
-import type { JobId } from "@nyte-ai/sdk";
+import { useQuery } from "@tanstack/react-query";
 import { css, html } from "react-strict-dom";
+import type { IdRun } from "@nyte-ai/sdk/server";
+import { taskEnded, terminalText } from "@nyte-ai/sdk/view";
+import type { JobTask } from "@nyte-ai/sdk/view";
+import { useConnection, useHost } from "../computers/host-context.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { space } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useChatTasks } from "./chat-tasks.tsx";
 import { ToolOutput } from "./tool-output.tsx";
 import { WorkLineBody } from "./work-line.tsx";
 
 /**
- * A background job's report as one muted line, "Done dev-server", with what it printed last
- * folded under it, as the desktop draws it. Once the host has forgotten the job, the report's own
- * first line stands in, as "Job dev-server exited with code 0."
+ * The reports of the jobs `run`'s agent started in the background, once each has ended: one muted
+ * line, "Done npm run build", with how its terminal exited under it and what it printed last folded
+ * below, as the desktop draws it.
  */
-export function JobReportLine({ job, text }: { job: JobId; text: string }) {
-  const background = useActiveChat().chat.view?.background;
-  const item = background?.find((entry) => entry.kind === "job" && entry.id === job);
-  const [headline = "", ...rest] = text.split("\n");
-  const output = rest.join("\n").trim();
-  const failed = item?.state === "failed";
-  const outcome = failed ? "Failed" : "Done";
+export function JobReportLine({ run }: { run: IdRun }) {
+  const jobs = useChatTasks().jobs.filter((job) => job.run === run && taskEnded(job.state));
+
+  if (jobs.length === 0) return null;
 
   return (
     <Inset>
-      <html.div style={styles.report}>
-        <WorkLineBody
-          words={{
-            tone: failed ? "failed" : "done",
-            lead: item === undefined ? headline : outcome,
-            detail: item?.title,
-            note: undefined,
-          }}
-          pressed={false}
-        />
-        {output === "" ? null : <ToolOutput command={undefined} text={output} tail />}
+      <html.div style={styles.reports}>
+        {jobs.map((job) => (
+          <JobReport key={job.id} job={job} />
+        ))}
       </html.div>
     </Inset>
   );
 }
 
+function JobReport({ job }: { job: JobTask }) {
+  const output = useJobOutput(job);
+  const failed = job.state === "failed";
+
+  return (
+    <html.div style={styles.report}>
+      <WorkLineBody
+        words={{
+          tone: failed ? "failed" : job.stopped ? "stopped" : "done",
+          lead: failed ? "Failed" : job.stopped ? "Stopped" : "Done",
+          detail: job.title,
+          note: job.exit,
+        }}
+        pressed={false}
+      />
+      {output === "" ? null : <ToolOutput command={undefined} text={output} tail />}
+    </html.div>
+  );
+}
+
+function useJobOutput(job: JobTask): string {
+  const connection = useConnection();
+  const host = useHost().host.id;
+  const terminal = job.terminal;
+  const query = useQuery({
+    queryKey: ["terminals.read", host, terminal?.id, terminal?.epoch],
+    queryFn: async () =>
+      terminalText(
+        (
+          await connection.call(
+            "terminals.read",
+            terminal?.epoch === undefined
+              ? { id: terminal?.id ?? "" }
+              : { id: terminal.id, after: 0, epoch: terminal.epoch },
+          )
+        ).data,
+      ).trim(),
+    enabled: terminal !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  return query.data ?? "";
+}
+
 const styles = css.create({
+  reports: { display: "flex", flexDirection: "column", gap: space.control },
   report: { display: "flex", flexDirection: "column", gap: space.tight },
 });

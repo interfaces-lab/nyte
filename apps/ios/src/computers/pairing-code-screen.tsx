@@ -11,7 +11,7 @@ import {
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
 import { connect } from "@nyte-ai/sdk/server";
-import { FormSheet } from "../ui/form-sheet.tsx";
+import { FormSheet, firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { CONFIRM_ON_MAC, pairFailure } from "./connect-copy.ts";
@@ -65,7 +65,7 @@ export function PairingCodeScreen({ link }: { link: PairingLink }) {
   return (
     <FormSheet title={`Pair with ${name}`}>
       {stage.kind === "waiting" ? (
-        <Section modifiers={[listRowBackground("clear")]}>
+        <Section modifiers={[firstSectionMargin, listRowBackground("clear")]}>
           <VStack spacing={space.control} modifiers={[frame({ maxWidth: Infinity })]}>
             <Text
               modifiers={[
@@ -84,11 +84,15 @@ export function PairingCodeScreen({ link }: { link: PairingLink }) {
         </Section>
       ) : null}
       {stage.kind === "failed" ? (
-        <Section title={stage.copy.title}>
+        <Section title={stage.copy.title} modifiers={[firstSectionMargin]}>
           <Text>{stage.copy.body}</Text>
+          <Button label={retryLabel(stage.result)} onPress={() => retry(stage.result, start)} />
         </Section>
       ) : (
-        <Section footer={<Text>{displayAddress(link.host)}</Text>}>
+        <Section
+          modifiers={stage.kind === "connecting" ? [firstSectionMargin] : undefined}
+          footer={<Text>{displayAddress(link.host)}</Text>}
+        >
           <HStack spacing={space.control}>
             <ProgressView />
             <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>
@@ -99,11 +103,6 @@ export function PairingCodeScreen({ link }: { link: PairingLink }) {
           </HStack>
         </Section>
       )}
-      {stage.kind === "failed" ? (
-        <Section>
-          <Button label={retryLabel(stage.result)} onPress={() => retry(stage.result, start)} />
-        </Section>
-      ) : null}
     </FormSheet>
   );
 }

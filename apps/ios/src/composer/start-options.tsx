@@ -11,23 +11,28 @@ import {
   lineLimit,
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
-import { useDefaultModel } from "../settings/agent-defaults.ts";
+import { chatModelChoice, supportedThinkingLevel } from "@nyte-ai/sdk/view";
 import { useTheme, space, sizes, iconSizes } from "../ui/theme.ts";
 import { ChipRule, ModelChip } from "./model-chip.tsx";
 import { projectName } from "./projects.ts";
 import type { Projects } from "./projects.ts";
-import { supportedThinkingLevel, thinkingLevelsFor } from "./thinking.ts";
+import { chosenModel, modelChipLabel, useModels } from "./remote-models.ts";
 
 /**
- * The model and thinking level a new chat starts with. They are the host's agent defaults, the
- * ones Settings shows under New Agents, so a choice here carries to the next new chat.
+ * The model and thinking a new chat starts with: the server's default, the one Settings shows under
+ * New Agents. Choosing a model here sets that default, as on the desktop, so it carries to the next
+ * new chat.
  */
 export function useStartOptions() {
-  const { defaults, model } = useDefaultModel();
+  const models = useModels();
+  const choice = chatModelChoice(models.kind === "ready" ? models.defaults : undefined, {});
+  const option = chosenModel(models, choice).option;
 
   return {
-    model,
-    thinking: model === undefined ? undefined : supportedThinkingLevel(model, defaults.thinking),
+    model: choice.model,
+    thinking:
+      option === undefined ? choice.thinking : supportedThinkingLevel(option, choice.thinking),
+    label: modelChipLabel(models, choice),
   };
 }
 
@@ -39,15 +44,12 @@ export type StartOptions = ReturnType<typeof useStartOptions>;
  * name before the model's.
  */
 export function NewAgentOptions({ projects, start }: { projects: Projects; start: StartOptions }) {
-  const levels = thinkingLevelsFor(start.model);
-
   return (
     <>
       <ProjectChip projects={projects} />
       <ChipRule />
       <ModelChip
-        model={start.model?.name}
-        thinking={levels.length > 1 ? start.thinking : undefined}
+        label={start.label}
         onPress={() => {
           Keyboard.dismiss();
           router.push("/model");

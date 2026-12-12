@@ -502,7 +502,7 @@ function PaletteResults({
           case "more":
             return (
               <PaletteChoice
-                accessibilityLabel={item.loading ? "Loading chats" : "Load more chats"}
+                accessibilityLabel={item.label}
                 leading={
                   <SymbolView
                     name="arrow.down.circle"
@@ -511,7 +511,7 @@ function PaletteResults({
                     weight="semibold"
                   />
                 }
-                title={item.loading ? "Loading chats…" : "Load more chats"}
+                title={item.label}
                 needle=""
                 highlighted={item.key === selected}
                 disabled={item.loading}

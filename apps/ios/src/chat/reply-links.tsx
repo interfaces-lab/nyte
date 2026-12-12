@@ -1,17 +1,14 @@
-import { createContext, use, useId } from "react";
+import { createContext, use, useId, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Linking } from "react-native";
 import { router } from "expo-router";
 import { setStringAsync } from "expo-clipboard";
 import type { LinkContextMenuItem } from "react-native-enriched-markdown";
-import { SdkError } from "@nyte-ai/sdk";
-import type { WorkspaceId } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { currentQuickLookJob } from "../changes/quick-look-job.ts";
-import { quickLookHostFile, useQuickLookJob } from "../changes/quick-look.ts";
+import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.ts";
+import { currentQuickLookJob, subscribeQuickLookJob } from "../changes/quick-look-job.ts";
 import { describeError } from "../computers/connection.ts";
+import type { SavedHost } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { useMacReach } from "../remote/open-on-mac.tsx";
-import type { MacReach } from "../remote/open-on-mac.tsx";
+import { DEVICE } from "../ui/device.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 import {
@@ -19,17 +16,19 @@ import {
   LOOPBACK_LINK,
   copiedFilePath,
   fileLinkPath,
-  onLoopback,
+  fileName,
   linkTarget,
-  needsRoot,
+  onLoopback,
   placeInFolder,
   webAddress,
 } from "./link-targets.ts";
-import { parseSessionId } from "./view-helpers.ts";
-import { DEVICE } from "../ui/device.ts";
+import { folderFileUrl, quickLookServerFile } from "./server-files.ts";
 
-/** The folder a chat's file links name files in. Undefined until the chat's row says which. */
-export const ChatFolder = createContext<WorkspaceId | undefined>(undefined);
+/**
+ * The folder on the server's disk a chat's file links name files in, its row's `folder`.
+ * Undefined until the chat's row says which.
+ */
+export const ChatFolder = createContext<string | undefined>(undefined);
 
 /** What a Markdown block does with its links. */
 export interface ReplyLinks {
@@ -41,20 +40,20 @@ export interface ReplyLinks {
   readonly loading: { readonly url: string; readonly path: string } | undefined;
 }
 
+const CHAT_ID = /^[\w-]+$/u;
+
 /**
- * Opens an http(s) link and refuses any other. One on a loopback address belongs to the host's
- * Mac, so the Mac opens it; with no Mac to ask, a toast says why. Resolves whether the link opened.
+ * Opens an http(s) link and refuses any other. One on a loopback address belongs to the server's
+ * computer, so it opens only when the server is on this device; otherwise a toast says why.
+ * Resolves whether the link opened.
  */
 export function useOpenWebLink(): (url: string) => Promise<boolean> {
-  const { client, host } = useHost();
-  const reach = useMacReach("url.open");
+  const { host } = useHost();
 
   return (url) => {
     const target = linkTarget(url);
 
-    if (target.kind === "loopback") {
-      return openLoopback({ url, reach, client, host: host.name, hostUrl: host.url });
-    }
+    if (target.kind === "loopback") return openLoopback(url, host);
 
     return target.kind === "web" ? openInBrowser(url) : Promise.resolve(false);
   };
@@ -62,38 +61,23 @@ export function useOpenWebLink(): (url: string) => Promise<boolean> {
 
 /** Taps, menus and the busy link for one Markdown block in a chat. */
 export function useReplyLinks(): ReplyLinks {
-  const { client, host, newerHost } = useHost();
+  const { host } = useHost();
   const folder = use(ChatFolder);
   const openWeb = useOpenWebLink();
-  const urlReach = useMacReach("url.open");
-  const fileReach = useMacReach("file.open");
-  const job = useQuickLookJob();
+  const job = useSyncExternalStore(subscribeQuickLookJob, currentQuickLookJob);
   const owner = `${useId()} `;
-  const fileMac = fileReach.kind === "ready" ? fileReach.mac : undefined;
-  const urlMac = urlReach.kind === "ready" ? urlReach.mac : undefined;
 
   const preview = (url: string) =>
-    void previewFile({
-      client,
-      folder,
-      path: fileLinkPath(url),
-      owner: `${owner}${url}`,
-      host: host.name,
-      mac: fileMac?.name,
-      newerHost,
-    });
+    void previewFile({ host, folder, path: fileLinkPath(url), owner: `${owner}${url}` });
 
   const open = (url: string) => {
     const target = linkTarget(url);
 
     switch (target.kind) {
-      case "agent": {
-        const session = parseSessionId(target.session);
-
-        if (session !== undefined) router.push(`/chat/${session}`);
+      case "agent":
+        if (CHAT_ID.test(target.session)) router.push(`/chat/${target.session}`);
 
         break;
-      }
       case "web":
       case "loopback":
         void openWeb(target.url);
@@ -121,21 +105,8 @@ export function useReplyLinks(): ReplyLinks {
         icon: "doc.on.doc",
         onPress: ({ url }: { url: string }) => void setStringAsync(copiedFilePath(url)),
       },
-      {
-        text: `Open on ${fileMac?.name ?? "Mac"}`,
-        icon: "laptopcomputer",
-        visible: fileMac !== undefined,
-        onPress: ({ url }: { url: string }) =>
-          fileMac?.open(() => macFilePath({ client, folder, path: fileLinkPath(url) })),
-      },
     ],
     [LOOPBACK_LINK]: [
-      {
-        text: `Open on ${urlMac?.name ?? "Mac"}`,
-        icon: "laptopcomputer",
-        visible: urlMac !== undefined,
-        onPress: ({ url }: { url: string }) => urlMac?.open(() => ({ url })),
-      },
       {
         text: "Copy Link",
         icon: "doc.on.doc",
@@ -163,73 +134,25 @@ function openInBrowser(url: string): Promise<boolean> {
   );
 }
 
-function openLoopback({
-  url,
-  reach,
-  client,
-  host,
-  hostUrl,
-}: {
-  url: string;
-  reach: MacReach;
-  client: HostClient;
-  host: string;
-  hostUrl: string;
-}): Promise<boolean> {
-  if (reach.kind === "ready") return reach.mac.perform(() => ({ url }));
-
-  const sharesLoopbackWithHost = onLoopback(hostUrl);
-
-  if (sharesLoopbackWithHost) return openInBrowser(url);
+function openLoopback(url: string, host: SavedHost): Promise<boolean> {
+  if (onLoopback(host.address)) return openInBrowser(url);
 
   haptic("error");
-  toast.error(`Can't open ${webAddress(url)} here`, loopbackRefusal({ reach, client, host }));
+  toast.error(`Can't open ${webAddress(url)} here`, `It's on ${host.name}, not this ${DEVICE}.`);
 
   return Promise.resolve(false);
 }
 
-function loopbackRefusal({
-  reach,
-  client,
-  host,
-}: {
-  reach: Exclude<MacReach, { kind: "ready" }>;
-  client: HostClient;
-  host: string;
-}): string {
-  if (client.link.snapshot().kind !== "open") {
-    return `It's on ${host}, which isn't connected. Try again when it's back.`;
-  }
-
-  switch (reach.kind) {
-    case "outdated":
-      return `It's on ${host}. Update Nyte on ${reach.name} to open it there.`;
-    case "absent":
-      return `It's on ${host}, not this ${DEVICE}. Open Nyte on ${host}, then tap the link again.`;
-    default: {
-      const exhaustive: never = reach;
-
-      return exhaustive;
-    }
-  }
-}
-
 async function previewFile({
-  client,
+  host,
   folder,
   path,
   owner,
-  host,
-  mac,
-  newerHost,
 }: {
-  client: HostClient;
-  folder: WorkspaceId | undefined;
+  host: SavedHost;
+  folder: string | undefined;
   path: string;
   owner: string;
-  host: string;
-  mac: string | undefined;
-  newerHost: boolean;
 }): Promise<void> {
   const name = fileName(path);
   const refuse = (body: string) => {
@@ -245,75 +168,39 @@ async function previewFile({
     return;
   }
 
+  const place = placeInFolder(path, folder);
+
+  if (place.kind === "outside") {
+    refuse("It\u2019s outside this chat\u2019s folder. Hold the link to copy its path.");
+
+    return;
+  }
+
+  if (place.kind === "folder") {
+    refuse("It\u2019s a folder. Hold the link to copy its path.");
+
+    return;
+  }
+
+  AccessibilityInfo.announceForAccessibility(`Loading ${name}`);
+
   try {
-    const root = needsRoot(path) ? await folderRoot(client, folder) : undefined;
-    const place = placeInFolder(path, root);
-    const hold = mac === undefined ? "copy its path" : `open it on ${mac}`;
-
-    if (place.kind === "outside") {
-      refuse(`It\u2019s outside this chat\u2019s folder. Hold the link to ${hold}.`);
-
-      return;
-    }
-
-    if (place.kind === "folder") {
-      refuse(`It\u2019s a folder. Hold the link to ${hold}.`);
-
-      return;
-    }
-
-    AccessibilityInfo.announceForAccessibility(`Loading ${name}`);
-
-    await quickLookHostFile(client, folder, place.path, owner);
+    await quickLookServerFile({
+      url: folderFileUrl(host, folder, place.path),
+      name,
+      path: place.path,
+      owner,
+    });
   } catch (cause: unknown) {
     haptic("error");
-    toast.error(`Couldn't preview ${name}`, describeFileError(cause, host, newerHost));
+    toast.error(`Couldn't preview ${name}`, describeFileError(cause, host.name));
   }
 }
 
-function describeFileError(cause: unknown, host: string, newerHost: boolean): string {
-  if (cause instanceof SdkError && cause.code === "unknown") {
+function describeFileError(cause: unknown, host: string): string {
+  if (cause instanceof TailnetHttpError && cause.status === 404) {
     return `It isn\u2019t in this chat\u2019s folder on ${host}.`;
   }
 
-  return describeError(cause, newerHost);
-}
-
-/** Where the chat's folder sits on the host's disk, for placing an absolute path in it. */
-export async function folderRoot(
-  client: HostClient,
-  folder: WorkspaceId,
-): Promise<string | undefined> {
-  const target = (await client.workspace(folder).info()).target;
-
-  return "path" in target ? target.path : undefined;
-}
-
-async function macFilePath({
-  client,
-  folder,
-  path,
-}: {
-  client: HostClient;
-  folder: WorkspaceId | undefined;
-  path: string;
-}): Promise<{ path: string }> {
-  if (needsRoot(path)) return { path };
-
-  if (folder === undefined) throw new Error("This chat\u2019s folder isn\u2019t known yet.");
-  const root = await folderRoot(client, folder);
-
-  if (root === undefined) throw new Error("This chat\u2019s folder isn\u2019t on that Mac.");
-
-  const place = placeInFolder(path, undefined);
-
-  if (place.kind === "outside") throw new Error("That path is outside this chat\u2019s folder.");
-
-  if (place.kind === "folder") throw new Error("The editor opens files, not folders.");
-
-  return { path: `${root.replace(/\/+$/u, "")}/${place.path}` };
-}
-
-export function fileName(path: string): string {
-  return path.split("/").findLast(Boolean) ?? path;
+  return describeError(cause);
 }

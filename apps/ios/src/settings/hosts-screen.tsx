@@ -21,22 +21,25 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { displayAddress } from "../computers/connection.ts";
+import type { StatusCopy } from "../computers/host-status.ts";
 import type { SavedHost } from "../computers/connection.ts";
 import { confirmForget, openHost } from "../computers/host-actions.ts";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { tileTints, useTheme } from "../ui/theme.ts";
-import { ActiveHostStatus } from "./host-status.tsx";
+import { firstSectionMargin } from "../ui/form-sheet.tsx";
+import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { TileLabel } from "./setting-rows.tsx";
 
 /** Host actions are available on the Settings form. Forget always requires confirmation. */
 export function HostsSection() {
   const { host: active, hosts } = useHost();
+  const { copy } = useHostStatus();
 
   return (
-    <Section title="Hosts">
+    <Section title="Hosts" modifiers={[firstSectionMargin]}>
       {hosts.map((host) => (
         <SwipeActions key={host.id}>
-          <HostRow host={host} active={host.id === active.id} />
+          <HostRow host={host} active={host.id === active.id ? copy : undefined} />
           <SwipeActions.Actions edge="trailing" allowsFullSwipe={false}>
             <Button
               // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
@@ -73,7 +76,7 @@ export function HostsSection() {
   );
 }
 
-function HostRow({ host, active }: { host: SavedHost; active: boolean }) {
+function HostRow({ host, active }: { host: SavedHost; active?: StatusCopy }) {
   const theme = useTheme();
 
   return (
@@ -92,7 +95,7 @@ function HostRow({ host, active }: { host: SavedHost; active: boolean }) {
       >
         {active ? (
           <HStack>
-            <ActiveHostStatus />
+            <HostStatusBadge copy={active} />
             <Image
               systemName="info.circle"
               color={theme.link}

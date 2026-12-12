@@ -1,33 +1,28 @@
-import type { HeadView } from "@nyte-ai/sdk/client";
+import { Keyboard } from "react-native";
+import { router } from "expo-router";
+import { chatModelChoice } from "@nyte-ai/sdk/view";
 import { ModelChip } from "../composer/model-chip.tsx";
-import { useModelCatalog } from "../composer/remote-models.ts";
-import { thinkingLevelsFor } from "../composer/thinking.ts";
+import { modelChipLabel, useModels } from "../composer/remote-models.ts";
 import { useActiveChat } from "./active-chat.tsx";
 
 /**
- * The chat's model and thinking on its composer's line, as the head runs with them: the one the
- * person chose, else the host's. A tap opens the model sheet for this head.
+ * The chat's model and effort on its composer's line: its own, else the server's default. A tap
+ * opens the model sheet for this chat, as the header's Model… does.
  */
-export function ChatModelChip({ view }: { view: HeadView }) {
-  const actions = useActiveChat().actions;
-  const catalog = useModelCatalog().catalog;
-  const configuration = view.configuration.selected ?? view.configuration.effective;
-  const ref = configuration?.model;
-
-  const model =
-    catalog.kind === "ready"
-      ? catalog.models.find(
-          (candidate) => candidate.ref.provider === ref?.provider && candidate.ref.id === ref.id,
-        )
-      : undefined;
-
-  const thinks = thinkingLevelsFor(model).length > 1;
+export function ChatModelChip() {
+  const active = useActiveChat();
+  const models = useModels();
+  const chat = active.snapshot?.chat;
+  const defaults = models.kind === "ready" ? models.defaults : undefined;
+  const choice = chat === undefined ? undefined : chatModelChoice(defaults, chat);
 
   return (
     <ModelChip
-      model={model?.name ?? ref?.id}
-      thinking={thinks ? configuration?.thinking : undefined}
-      onPress={actions.chooseModel}
+      label={chat === undefined ? undefined : modelChipLabel(models, choice)}
+      onPress={() => {
+        Keyboard.dismiss();
+        router.push({ pathname: "/model", params: { chat: active.id } });
+      }}
     />
   );
 }

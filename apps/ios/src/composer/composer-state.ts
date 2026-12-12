@@ -1,4 +1,4 @@
-import type { Delivery } from "@nyte-ai/sdk";
+import type { StoreDelivery as Delivery } from "@nyte-ai/sdk/server";
 
 /**
  * What the composer is doing: waiting for input, taking dictation over `base`, or handing a
@@ -72,8 +72,10 @@ export function trailingAction(input: {
   running: boolean;
   stopping: boolean;
   delivery: Delivery;
+  /** Whether Send saves a message open for editing instead of sending the draft. */
+  editing: boolean;
 }): Trailing {
-  const label = sendLabel(input.running, input.delivery);
+  const label = input.editing ? "Save message" : sendLabel(input.running, input.delivery);
 
   switch (input.phase.kind) {
     case "dictating":
@@ -114,7 +116,6 @@ export type ComposerStatus =
 
 export function composerStatus(input: {
   state: ComposerState;
-  sessionError: string | undefined;
   blocked: string | undefined;
   queued: string | undefined;
   atLimit: boolean;
@@ -122,8 +123,6 @@ export function composerStatus(input: {
   const state = input.state;
 
   if (state.message?.kind === "error") return { kind: "error", text: state.message.text };
-
-  if (input.sessionError !== undefined) return { kind: "error", text: input.sessionError };
 
   if (input.blocked !== undefined) return { kind: "blocked", text: input.blocked };
 

@@ -34,7 +34,7 @@ import {
   textInputAutocapitalization,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { closeSheet, FormSheet } from "../ui/form-sheet.tsx";
+import { closeSheet, firstSectionMargin, FormSheet } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { PASTE_HINT, ROUTE_CHOICES, tailnetHint } from "./connect-copy.ts";
@@ -74,7 +74,7 @@ function PasteLinkForm() {
   return (
     <FormSheet title="Paste Pairing Link">
       <Section
-        title="Pairing Link"
+        modifiers={[firstSectionMargin]}
         footer={
           problem === undefined ? (
             <Text>{`${PASTE_HINT} ${tailnetHint(route)}`}</Text>
@@ -102,8 +102,6 @@ function PasteLinkForm() {
           ]}
           onReturn={pair}
         />
-      </Section>
-      <Section>
         <Picker
           label="Connect Through"
           selection={route}
@@ -137,8 +135,8 @@ function RenameForm({ host }: { host: SavedHost }) {
   }
 
   return (
-    <FormSheet title="Rename">
-      <Section title="Host">
+    <FormSheet title="Rename Host">
+      <Section modifiers={[firstSectionMargin]}>
         <Field
           label="Name"
           input={{ text: field, onTextChange: setName, placeholder: host.name }}

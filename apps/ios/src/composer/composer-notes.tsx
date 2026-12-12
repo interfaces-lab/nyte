@@ -1,5 +1,6 @@
 import { Pressable } from "react-native";
 import { css, html } from "react-strict-dom";
+import { useActiveChat } from "../chat/active-chat.tsx";
 import { ContextRow } from "../chat/context-row.tsx";
 import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { Glyph } from "../ui/glyph.tsx";
@@ -16,38 +17,87 @@ import {
 } from "../ui/theme.ts";
 import type { ComposerStatus } from "./composer-state.ts";
 import { useComposerContext } from "./composer-context.ts";
-import { useWaitingStarts, WaitingStartList } from "./waiting-starts.tsx";
 
 const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 
 /**
- * The lines above the capsule: the head a chat answers on, how a message typed during a run
- * reaches it (with Stop, since Send holds the trailing slot), New Agent's waiting starts, and one
- * status line.
+ * The lines above the capsule: how much of its context the chat has used, the message open for
+ * editing, how a message typed during a run reaches it (with Stop, since Send holds the trailing
+ * slot), and one status line.
  */
 export function ComposerNotes() {
   const composer = useComposerContext();
-  const target = composer.target;
-  const waiting = useWaitingStarts();
-  const starts =
-    target.kind === "new" ? waiting.filter((start) => start.refused === undefined) : [];
   const status = composer.status;
 
-  if (!composer.choosesHead && !composer.steering && starts.length === 0 && status === undefined) {
+  if (
+    !composer.showsContext &&
+    composer.edit === undefined &&
+    !composer.steering &&
+    status === undefined
+  ) {
     return null;
   }
 
   return (
     <Inset>
       <html.div style={styles.notes}>
-        {composer.choosesHead && target.kind === "session" ? (
-          <ContextRow head={target.head} heads={target.heads} onChooseHead={target.onChooseHead} />
-        ) : null}
+        {composer.showsContext ? <ChatContext /> : null}
+        {composer.edit === undefined ? null : <EditingLine />}
         {composer.steering ? <SteeringLine /> : null}
-        {starts.length === 0 ? null : <WaitingStartList starts={starts} />}
         {status === undefined ? null : <StatusLine status={status} />}
       </html.div>
     </Inset>
+  );
+}
+
+function ChatContext() {
+  const chat = useActiveChat().snapshot?.chat;
+
+  return <ContextRow tokens={chat?.context} model={chat?.model} />;
+}
+
+function EditingLine() {
+  const composer = useComposerContext();
+  const queued = composer.edit?.message.kind === "queued";
+
+  return (
+    <html.div style={styles.row}>
+      <Glyph name="pencil" size="chip" />
+      <html.span style={[textStyles.meta, styles.steering]}>
+        <html.span style={textTones.label}>Editing</html.span>
+        {queued ? " · a queued message" : " · the chat goes on from your edit"}
+      </html.span>
+      <LineAction
+        label="Cancel"
+        accessibilityLabel="Cancel editing"
+        onPress={composer.cancelEdit}
+      />
+    </html.div>
+  );
+}
+
+function LineAction({
+  label,
+  accessibilityLabel,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      hitSlop={STOP_SLOP}
+      onPress={onPress}
+    >
+      {({ pressed }) => (
+        <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
+          {label}
+        </html.span>
+      )}
+    </Pressable>
   );
 }
 

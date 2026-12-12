@@ -11,12 +11,11 @@ export async function pickFiles(limit: number): Promise<readonly PickedFile[]> {
   return quickLook.pickFiles(limit);
 }
 
-/** The bytes of a file `pickFiles` copied. */
-export async function readAttachment(uri: string): Promise<Uint8Array> {
-  return quickLook.readPickedFile(uri);
-}
-
-/** Deletes a file `pickFiles` copied, once its attachment is sent or removed. */
+/**
+ * Deletes an attachment this app kept: a Files pick, a paste or drop, an exported video or a
+ * prepared photo. Once a message is queued its files belong to the outbox, which deletes each copy
+ * once the server keeps it.
+ */
 export function discardAttachment(uri: string): void {
   quickLook.removePickedFile(uri);
 }

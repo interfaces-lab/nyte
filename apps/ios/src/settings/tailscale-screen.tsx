@@ -16,15 +16,15 @@ import {
   SHARE_LOCATION,
   SIGN_OUT_CONFIRM,
 } from "../computers/connect-copy.ts";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { displayAddress } from "../computers/connection.ts";
 import { tailnet, useTailnet } from "../computers/tailnet.ts";
 import type { TailnetRoute } from "../computers/tailnet-gate.ts";
 import { DEVICE } from "../ui/device.ts";
 import { toast } from "../ui/toast.tsx";
 import { useTheme } from "../ui/theme.ts";
-import { ActiveHostStatus } from "./host-status.tsx";
-import { pageModifiers } from "./setting-rows.tsx";
+import { HostStatusBadge } from "../ui/host-status-badge.tsx";
+import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 
 /**
  * The phone's route, Tailscale account and host reachability share one detail page. The Mac's
@@ -33,6 +33,7 @@ import { pageModifiers } from "./setting-rows.tsx";
 export function TailscalePage() {
   const theme = useTheme();
   const { host, connection } = useHost();
+  const { copy } = useHostStatus();
   const server = useSnapshotFeed(
     `${host.id}:tailscale`,
     (signal) => connection.watch("server.tailscale.watch", {}, { signal }),
@@ -45,8 +46,12 @@ export function TailscalePage() {
   const signedIn = builtIn && (status.state === "running" || status.state === "needsApproval");
 
   return (
-    <Form modifiers={pageModifiers("Tailscale", theme)}>
-      <Section title="Connect Through" footer={<Text>{routeFooter(route)}</Text>}>
+    <Form modifiers={formModifiers("Tailscale", theme)}>
+      <Section
+        title="Connect Through"
+        modifiers={[firstSectionMargin]}
+        footer={<Text>{routeFooter(route)}</Text>}
+      >
         <Picker
           selection={route}
           onSelectionChange={(next: TailnetRoute) => {
@@ -97,7 +102,7 @@ export function TailscalePage() {
         footer={<Text>{`Manage Remote Access on ${host.name} in Nyte › ${SHARE_LOCATION}.`}</Text>}
       >
         <LabeledContent label={host.name}>
-          <ActiveHostStatus />
+          <HostStatusBadge copy={copy} />
         </LabeledContent>
         <LabeledContent label="Address">
           <Text modifiers={[textSelection(true)]}>{displayAddress(host)}</Text>

@@ -1,12 +1,13 @@
-import { formatWholeDuration, sessionMark, toolStatus } from "@nyte-ai/plugin/client/presentation";
-import type { ToolTone } from "@nyte-ai/plugin/client/presentation";
-import type { SessionInfo } from "@nyte-ai/sdk";
+import { formatWholeDuration, runTaskState, toolStatus, toolTaskState } from "@nyte-ai/sdk/view";
+import type { ChildTask, TaskCounts, TaskState, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runState } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
-import type { AgentEntry, BackgroundItem } from "./transcript.ts";
-import { liveRun } from "./view-helpers.ts";
 
 const MINUTE = 60_000;
+
+/** What a subagent is called before its chat names it. */
+export const SUBAGENT_TITLE = "Subagent";
 
 const AGENT_WORDS = {
   working: "Working",
@@ -18,42 +19,67 @@ const AGENT_WORDS = {
   stale: "Last seen working",
 } as const satisfies Record<RunState, string>;
 
-const TASK_STATES = {
-  working: "working",
-  waiting: "needsYou",
-  failed: "failed",
-  done: "finished",
-} as const satisfies Record<BackgroundItem["state"], RunState>;
-
-const TOOL_STATES = {
-  running: "working",
-  attention: "needsYou",
-  failure: "failed",
-  stopped: "neutral",
-  success: "finished",
-} as const satisfies Record<ToolTone, RunState>;
+/** A subagent as a row draws it: its chat once there is one, its title, state and timing. */
+export interface Agent {
+  /** The call that started it, or its chat when no call is at hand. */
+  readonly id: string;
+  readonly child: IdChat | undefined;
+  readonly title: string;
+  readonly state: RunState;
+  readonly startedAt: number | undefined;
+  readonly endedAt: number | undefined;
+}
 
 /**
- * Where a subagent stands. Its own session row decides; until that is read, the host's background
- * item, and before that the call that started it. `frozen` says the host isn't live, so running
- * work is only as last seen.
+ * How a task shows on this device: a stop reads as stopped, not finished, and work last seen
+ * going on a server that isn't live reads as stale.
  */
-export function agentState(
-  child: SessionInfo | undefined,
-  entry: Pick<AgentEntry, "task" | "step">,
+export function shownState(
+  task: { readonly state: TaskState; readonly stopped?: boolean },
   frozen: boolean,
 ): RunState {
-  const state =
-    child !== undefined
-      ? runState(sessionMark(child))
-      : entry.task !== undefined
-        ? TASK_STATES[entry.task]
-        : TOOL_STATES[toolStatus(entry.step).tone];
+  const state = task.stopped === true ? "neutral" : runState(task.state);
 
   return frozen && running(state) ? "stale" : state;
 }
 
-/** Whether the state is work still going on the host, as far as anyone knows. */
+/** A subagent from its chat's row. */
+export function childAgent(task: ChildTask, frozen: boolean): Agent {
+  return {
+    id: task.id,
+    child: task.id,
+    title: task.title === "" ? SUBAGENT_TITLE : task.title,
+    state: shownState(task, frozen),
+    startedAt: task.startedAt,
+    endedAt: task.endedAt,
+  };
+}
+
+/** The subagent a delegate call started: its chat's row once read, else the call alone. */
+export function callAgent(call: ToolMessage, tasks: readonly ChildTask[], frozen: boolean): Agent {
+  const toolClass = call.state.class;
+  const child = toolClass.kind === "delegate" ? (toolClass.child ?? undefined) : undefined;
+  const task = tasks.find((candidate) => candidate.id === child);
+
+  if (task !== undefined) return { ...childAgent(task, frozen), id: call.id };
+  const status = toolStatus(call);
+
+  return {
+    id: call.id,
+    child,
+    title: (toolClass.kind === "delegate" ? toolClass.title : null) ?? SUBAGENT_TITLE,
+    state: shownState({ state: toolTaskState(status), stopped: status.tone === "stopped" }, frozen),
+    startedAt: undefined,
+    endedAt: undefined,
+  };
+}
+
+/** Where a chat's own run stands, as its subagent bar and the run sheet show it. */
+export function runAgentState(run: ChatsRunView | undefined, frozen: boolean): RunState {
+  return shownState({ state: runTaskState(run), stopped: run?.status === "stopped" }, frozen);
+}
+
+/** Whether the state is work still going on the server, as far as anyone knows. */
 export function running(state: RunState): boolean {
   return state === "working" || state === "retrying";
 }
@@ -70,50 +96,38 @@ export interface AgentStatus {
   readonly rest: string;
 }
 
-/** A subagent’s state and elapsed time, with its final duration once settled. */
+/** A subagent's or run's state and elapsed time, with its final duration once settled. */
 export function agentStatus({
-  child,
   state,
+  startedAt,
+  endedAt,
   now,
   minutes = false,
 }: {
-  child: SessionInfo | undefined;
   state: RunState;
+  startedAt: number | undefined;
+  endedAt: number | undefined;
   now: number;
   /** Count whole minutes, and leave the clock out for the first, where seconds would flicker. */
   minutes?: boolean;
 }): AgentStatus {
   const word = AGENT_WORDS[state];
 
-  if (child !== undefined && (state === "finished" || state === "failed")) {
-    return { word, rest: ` in ${formatWholeDuration(child.lastActivityAt - child.createdAt)}` };
+  if (
+    startedAt !== undefined &&
+    endedAt !== undefined &&
+    (state === "finished" || state === "failed")
+  ) {
+    return { word, rest: ` in ${formatWholeDuration(endedAt - startedAt)}` };
   }
 
-  const run = child === undefined || !running(state) ? undefined : liveRun(child);
-  const elapsed = run === undefined ? undefined : now - run.startedAt;
+  const elapsed = startedAt === undefined || !running(state) ? undefined : now - startedAt;
   const clock =
     elapsed === undefined || (minutes && elapsed < MINUTE)
       ? undefined
       : formatWholeDuration(minutes ? elapsed - (elapsed % MINUTE) : elapsed);
+
   return { word, rest: clock === undefined ? "" : ` · ${clock}` };
-}
-
-/** How many of a chat's running subagents need the person, work, or retry. */
-export interface AgentCounts {
-  readonly needsYou: number;
-  readonly working: number;
-  readonly retrying: number;
-}
-
-/** The counts the dock's pill shows, from the subagents' own rows. Ended ones don't count. */
-export function agentCounts(children: readonly SessionInfo[]): AgentCounts {
-  const states = children.map((child) => runState(sessionMark(child)));
-
-  return {
-    needsYou: states.filter((state) => state === "needsYou").length,
-    working: states.filter((state) => state === "working").length,
-    retrying: states.filter((state) => state === "retrying").length,
-  };
 }
 
 // WARNING: Hermes on iOS has no Intl.PluralRules, and constructing one at import crashes the app.
@@ -124,11 +138,9 @@ function form(count: number): "one" | "other" {
 const NEEDS_YOU = { one: "needs you", other: "need you" } as const;
 
 /** The pill's words, the ones that need the person first: "1 needs you · 2 working". */
-export function countWords(counts: AgentCounts): string[] {
-  const needs = NEEDS_YOU[form(counts.needsYou)];
-
+export function countWords(counts: TaskCounts): string[] {
   return [
-    counts.needsYou > 0 ? `${String(counts.needsYou)} ${needs}` : undefined,
+    counts.waiting > 0 ? `${String(counts.waiting)} ${NEEDS_YOU[form(counts.waiting)]}` : undefined,
     counts.working > 0 ? `${String(counts.working)} working` : undefined,
     counts.retrying > 0 ? `${String(counts.retrying)} retrying` : undefined,
   ].filter((part) => part !== undefined);

@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import type { DraftPart, PreparedImage } from "./attachments.ts";
+import type { PreparedImage } from "./attachments.ts";
 
 const InkSchema = Type.Union([
   Type.Literal("red"),
@@ -11,10 +11,7 @@ const InkSchema = Type.Union([
   Type.Literal("white"),
 ]);
 
-const PreparedImageSchema = Type.Object({
-  uri: Type.String(),
-  image: Type.Object({ kind: Type.Literal("image"), mime: Type.String(), data: Type.String() }),
-});
+const PreparedImageSchema = Type.Object({ uri: Type.String() });
 
 const SpotSchema = Type.Object({ x: Type.Number(), y: Type.Number() });
 
@@ -59,8 +56,8 @@ export type StagedPhoto = Static<typeof StagedPhotoSchema>;
 let lastParse: { readonly text: string; readonly photos: readonly StagedPhoto[] } | undefined;
 
 /**
- * The staged photos `text` holds, or none when it is missing or unreadable. The text carries each
- * photo's data, so the last one read is kept: the composer asks again on every keystroke.
+ * The staged photos `text` holds, or none when it is missing or unreadable. The composer asks again
+ * on every keystroke, so the last one read is kept.
  */
 export function parseStagedPhotos(text: string | undefined): readonly StagedPhoto[] {
   if (text === undefined) return [];
@@ -83,21 +80,19 @@ export function sentImage(photo: StagedPhoto): PreparedImage {
   return photo.markup?.drawn ?? photo.original;
 }
 
-/** The image parts a message's photos add, in the strip's order. */
-export function photoParts(photos: readonly StagedPhoto[]): DraftPart[] {
-  return photos.map((photo) => sentImage(photo).image);
+/** Every file this app keeps for a staged photo: the photo, and its markup when drawn on. */
+export function photoCopies(photo: StagedPhoto): readonly string[] {
+  return photo.markup === undefined
+    ? [photo.original.uri]
+    : [photo.original.uri, photo.markup.drawn.uri];
 }
 
-/** One text part per photo with markup comments, which follow every attachment. */
-export function commentParts(photos: readonly StagedPhoto[]): DraftPart[] {
-  return photos.flatMap((photo) => {
-    const comments = markupComments(photo.markup?.marks ?? []);
-
-    return comments === undefined ? [] : [{ kind: "text" as const, text: comments }];
-  });
-}
-
-function markupComments(marks: readonly Mark[]): string | undefined {
+/**
+ * The comments on a photo's numbered points, headed by the name the photo is sent under, or
+ * nothing when it has none.
+ */
+export function markupNotes(photo: StagedPhoto, name: string): string | undefined {
+  const marks = photo.markup?.marks ?? [];
   const lines = marks
     .filter((mark): mark is PointMark => mark.kind === "point" && mark.comment.trim() !== "")
     .map(
@@ -105,7 +100,7 @@ function markupComments(marks: readonly Mark[]): string | undefined {
         `${String(point.number)}) at ${percent(point.x)}%,${percent(point.y)}%: ${point.comment}`,
     );
 
-  return lines.length === 0 ? undefined : `Photo annotations:\n${lines.join("\n")}`;
+  return lines.length === 0 ? undefined : `Annotations on ${name}:\n${lines.join("\n")}`;
 }
 
 function percent(fraction: number): string {

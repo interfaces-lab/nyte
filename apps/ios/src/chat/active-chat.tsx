@@ -1,60 +1,65 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { sessionTitle } from "@nyte-ai/plugin/client/presentation";
-import type { HeadName, SessionId, SessionInfo } from "@nyte-ai/sdk";
+import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
+import { useCanvasesFeed, useTranscriptTurns, useTurnsFeed, useTurnWork } from "@nyte-ai/sdk/react";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import type { CanvasView, ChatsChange, ChatsRow, ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+import { chatDisplayTitle, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
+import type { TurnView } from "@nyte-ai/sdk/view";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
 import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
-import { useSessions } from "../computers/live.ts";
-import { useOpenQuestion } from "../answers/open-question.ts";
-import { useWaitingStart } from "../composer/waiting-starts.tsx";
-import type { AskedQuestion } from "../answers/open-question.ts";
-import { useChatActions } from "./chat-actions.ts";
-import type { ChatActions } from "./chat-actions.ts";
-import { useChatRow } from "./use-chat-row.ts";
+import { useServerFeeds } from "../inbox/server-feeds.tsx";
+import { chatCanvases } from "./canvas-reads.ts";
+import type { ChatCanvases } from "./canvas-reads.ts";
 import { ChatFolder } from "./reply-links.tsx";
-import { useChatView } from "./use-chat-view.ts";
-import type { ChatView } from "./use-chat-view.ts";
-import { useSend } from "./use-send.ts";
-import type { ChatSend } from "./use-send.ts";
 
-/** The chat a screen shows, with everything its parts draw and do. */
+/** The chat a screen shows, as the shared feeds and view layer read it. */
 export interface ActiveChat {
-  readonly session: SessionId;
-  /** The head the person chose, or undefined for the main head. */
-  readonly head: HeadName | undefined;
-  readonly chooseHead: (head: HeadName) => void;
-  readonly row: SessionInfo | undefined;
+  readonly id: IdChat;
+  readonly connection: Connection;
+  /** The chat's `turns.watch`: loading, its latest snapshot, or why it ended. */
+  readonly feed: FeedState<ChatsChange>;
+  readonly snapshot: ChatsChange | undefined;
+  /** The chat's row in `chats.watch`, while the list holds it: pin, unread and status. */
+  readonly row: ChatsRow | undefined;
   readonly title: string;
-  /** The name of the chat whose agent delegated this one; undefined in a chat the person owns. */
-  readonly parent: { readonly id: SessionId; readonly name: string } | undefined;
-  readonly chat: ChatView;
+  readonly folder: string | undefined;
+  /** The chat whose agent started this one; undefined in a chat the person owns. */
+  readonly parent: { readonly id: IdChat; readonly name: string } | undefined;
+  /** Each shown turn as the desktop lays it out, earlier pages first. */
+  readonly turns: readonly TurnView[];
+  readonly runs: readonly ChatsRunView[];
+  /** Reads the page of turns before the oldest shown; undefined when none are older. */
+  readonly loadEarlier: (() => Promise<number>) | undefined;
+  /** The chat's run that goes now, if one does. */
+  readonly activeRun: ChatsRunView | undefined;
+  /** This chat's messages in the outbox. */
+  readonly unsent: readonly Unsent[];
   /**
-   * The chat's start while the host hasn't taken it: `waiting` until the host starts it, or
-   * `refused` with why. Undefined for a chat the host has.
+   * The outbox holds a message that creates this chat: New Agent started it here, and the server
+   * may not have it yet. The chat shows its first message meanwhile.
    */
-  readonly start:
-    | { readonly kind: "waiting" }
-    | { readonly kind: "refused"; readonly message: string }
-    | undefined;
-  readonly children: readonly SessionInfo[];
-  readonly question: AskedQuestion | undefined;
+  readonly started: boolean;
   readonly host: { readonly status: HostStatus; readonly copy: StatusCopy };
-  /** Why the host can't act now, or undefined while it can. */
+  /** Why the server can't act now, or undefined while it can. */
   readonly away: string | undefined;
-  readonly send: ChatSend;
-  readonly actions: ChatActions;
+  /** Whether what shows is current with the server. */
+  readonly fresh: boolean;
 }
 
-interface ChatPresentation {
-  readonly session: SessionId;
-  readonly head: HeadName | undefined;
+/** What rows read that changes far less often than the turns: who the chat is and its freshness. */
+export interface ChatPresentation {
+  readonly chat: IdChat;
+  readonly connection: Connection;
   readonly fresh: boolean;
+  readonly away: string | undefined;
+  readonly canvases: ChatCanvases;
 }
 
 const Presentation = createContext<ChatPresentation | undefined>(undefined);
 
-/** Stable navigation and freshness for rows that never need the streamed head. */
+/** The open chat's identity and freshness, for rows that never need its turns. */
 export function useChatPresentation(): ChatPresentation {
   const value = use(Presentation);
   if (!value) throw new Error("A chat part needs a ChatProvider.");
@@ -71,76 +76,85 @@ export function useActiveChat(): ActiveChat {
   return chat;
 }
 
-/** Sent messages only offer local copy and need no subscription to host actions. */
-export function usePendingActions(pending: boolean): ChatActions | undefined {
-  return pending ? use(ActiveChatContext)?.actions : undefined;
+function useUnsent(connection: Connection, chat: IdChat): readonly Unsent[] {
+  const all = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
+  return all.filter((message) => message.chat === chat);
 }
 
-/** Opens a chat for the screen under it: its view, row, subagents, question and actions. */
-export function ChatProvider({ session, children }: { session: SessionId; children: ReactNode }) {
-  const host = useHost();
-  const [selectedHead, setSelectedHead] = useState<{
-    readonly session: SessionId;
-    readonly head: HeadName;
-  }>();
-  const head =
-    selectedHead !== undefined && selectedHead.session === session ? selectedHead.head : undefined;
-  const waiting = useWaitingStart(session);
-  const chat = useChatView(session, head, waiting === undefined);
-  const view = chat.view;
+function canvasesByCall(views: readonly CanvasView[] | undefined): ReadonlyMap<string, CanvasView> {
+  return new Map((views ?? []).map((view) => [view.call, view]));
+}
 
-  const chatRow = useChatRow(
-    waiting === undefined ? session : undefined,
-    view !== undefined && view.execution.kind !== "idle",
+/** Opens a chat for the screen under it: its turns, steps, live work, row and subagents. */
+export function ChatProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
+  const { connection, host } = useHost();
+  const feeds = useServerFeeds();
+  const unsent = useUnsent(connection, chat);
+  const creating = unsent.some((message) => message.create !== undefined);
+  const waiting = unsent.some(
+    (message) => message.create !== undefined && message.state !== "sent",
   );
+  const feed = useTurnsFeed(connection, waiting ? undefined : chat);
+  const snapshot = feed.status === "ready" ? feed.data : undefined;
+  const shown = useTranscriptTurns(connection, chat, snapshot);
+  const work = useTurnWork(
+    connection,
+    chat,
+    shown.turns.map((turn) => turn.id),
+  );
+  const latest = work.get(shown.turns.at(-1)?.id ?? "");
+  const live = (latest?.status === "ready" ? latest.data.live : undefined) ?? snapshot?.live;
+  const canvasFeed = useCanvasesFeed(connection, chat);
+  const canvases = chatCanvases(connection, chat);
 
-  const row = chatRow.row;
-  const parentId = row === undefined || row.side === true ? undefined : (row.parent ?? undefined);
-  const parentName = useChatRow(parentId).row?.name;
-  const status = useHostStatus(chat.fresh);
-  const away = hostUnavailableReason(status.status, host.host.name);
-
-  const subagents =
-    useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
-
-  const question = useOpenQuestion(session, view, subagents);
-  const send = useSend({ session, head, chat, workspace: row?.workspace, away });
-
-  const actions = useChatActions({
-    session,
-    head,
-    row,
-    away,
-    reloadRow: chatRow.reload,
-  });
+  const listed =
+    feeds.chats.status === "ready"
+      ? [...(feeds.chats.data.pinned ?? []), ...feeds.chats.data.chats]
+      : [];
+  const row = listed.find((candidate) => candidate.id === chat);
+  const parentId = row?.side === true ? undefined : snapshot?.chat.parent?.chat;
+  const parentRow = listed.find((candidate) => candidate.id === parentId);
+  const fresh = snapshot !== undefined && feeds.awaySince === undefined;
+  const status = useHostStatus(fresh);
 
   const value: ActiveChat = {
-    session,
-    head,
-    chooseHead: (nextHead) => setSelectedHead({ session, head: nextHead }),
+    id: chat,
+    connection,
+    feed,
+    snapshot,
     row,
-    title: row === undefined ? (waiting?.preview ?? "") : sessionTitle(row),
+    title: chatDisplayTitle(snapshot?.chat ?? row),
+    folder: snapshot?.chat.folder ?? row?.folder,
     parent:
-      parentId === undefined ? undefined : { id: parentId, name: parentName ?? "Parent agent" },
-    chat,
-    start:
-      waiting === undefined
+      parentId === undefined
         ? undefined
-        : waiting.refused === undefined
-          ? { kind: "waiting" }
-          : { kind: "refused", message: waiting.refused },
-    children: subagents,
-    question,
+        : {
+            id: parentId,
+            name: parentRow === undefined ? "Parent agent" : chatDisplayTitle(parentRow),
+          },
+    turns: transcriptTurns({
+      turns: shown.turns,
+      runs: shown.runs,
+      work,
+      live,
+      canvases: canvasesByCall(
+        canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
+      ),
+    }),
+    runs: shown.runs,
+    loadEarlier: shown.loadEarlier,
+    activeRun: snapshot?.runs.find((run) => runIsActive(run)),
+    unsent,
+    started: creating,
     host: status,
-    away,
-    send,
-    actions,
+    away: hostUnavailableReason(status.status, host.name),
+    fresh,
   };
 
   return (
     <ActiveChatContext value={value}>
-      <Presentation value={{ session, head, fresh: chat.fresh }}>
-        <ChatFolder value={row?.workspace}>{children}</ChatFolder>
+      <Presentation value={{ chat, connection, fresh, away: value.away, canvases }}>
+        <ChatFolder value={value.folder}>{children}</ChatFolder>
       </Presentation>
     </ActiveChatContext>
   );

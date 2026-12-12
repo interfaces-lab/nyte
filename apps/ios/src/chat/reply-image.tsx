@@ -18,9 +18,10 @@ import { opacities, radii, space, textStyles, textTones, tokens } from "../ui/th
 import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { REPLY_IMAGE, replyImageSize, replyImageTarget } from "./reply-image-source.ts";
+import { fileName } from "./link-targets.ts";
 import { ReplyImageRefusal, hostImageQueryKey, loadHostImage } from "./reply-images.ts";
 import type { HostImage } from "./reply-images.ts";
-import { ChatFolder, fileName } from "./reply-links.tsx";
+import { ChatFolder } from "./reply-links.tsx";
 
 type Shown =
   | { readonly kind: "loading" }
@@ -52,7 +53,7 @@ export interface ReplyImages {
  * fades into the viewer.
  */
 export function useReplyImages(): ReplyImages {
-  const { client, host } = useHost();
+  const { host } = useHost();
   const folder = use(ChatFolder);
   const queries = useQueryClient();
   const [viewing, setViewing] = useState<{
@@ -67,7 +68,7 @@ export function useReplyImages(): ReplyImages {
       queryKey: hostImageQueryKey(host.id, folder, path),
       staleTime: Number.POSITIVE_INFINITY,
       retry: false,
-      queryFn: () => loadHostImage({ client, host: host.id, folder, path }),
+      queryFn: () => loadHostImage({ host, folder, path }),
     });
 
   const open = (photo: ViewerPhoto, view: ViewInstance | null) => {
@@ -137,7 +138,7 @@ export function useReplyImages(): ReplyImages {
 
 /**
  * An image a reply shows on a line of its own, fitted to the column and no taller than
- * `REPLY_IMAGE.maxHeight`. A path is read from the chat's folder on the host, like a file link; a
+ * `REPLY_IMAGE.maxHeight`. A path is read from the chat's folder on the server, like a file link; a
  * web address loads as it is. While it loads a placeholder holds its place; when it can't show,
  * the placeholder says why and a tap tries again. A tap on the image opens it full screen.
  */
@@ -151,7 +152,7 @@ export function ReplyImage({
   hidden: boolean;
   onOpen: (photo: ViewerPhoto, view: ViewInstance | null) => void;
 }) {
-  const { client, host } = useHost();
+  const { host } = useHost();
   const folder = use(ChatFolder);
   const view = useRef<ViewInstance>(null);
   const [width, setWidth] = useState(0);
@@ -167,7 +168,7 @@ export function ReplyImage({
     enabled: target.kind === "file",
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
-    queryFn: () => loadHostImage({ client, host: host.id, folder, path }),
+    queryFn: () => loadHostImage({ host, folder, path }),
   });
 
   const shown = ((): Shown => {

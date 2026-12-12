@@ -16,7 +16,7 @@ import { GlassSurface } from "../ui/glass.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { ACCESSIBILITY_FONT_SCALE, Row, rowHeights } from "../ui/row.tsx";
 import { radii, sizes, space, typeScale, textStyles, textTones } from "../ui/theme.ts";
-import { suggestionKey, suggestionLabel, suggestionNotice } from "./completions.ts";
+import { suggestionLabel, suggestionNotice } from "./completions.ts";
 import type { Completion, Suggestion } from "./completions.ts";
 
 const VISIBLE_ROWS = 5;
@@ -101,7 +101,7 @@ export function SuggestionMenu({
               <LegendList
                 key={completion.trigger.kind}
                 data={rows}
-                keyExtractor={suggestionKey}
+                keyExtractor={suggestionId}
                 estimatedItemSize={rowHeight}
                 style={frame.list}
                 recycleItems
@@ -157,14 +157,14 @@ function SuggestionRow({
   onAccept: (suggestion: Suggestion) => void;
 }) {
   const label = suggestionLabel(suggestion);
-  const detail = suggestion.detail;
+  const detail = suggestion.description;
 
   return (
     <Row
       height="line"
       leading={
         suggestion.kind === "file" ? (
-          <CompletionIcon kind="file" path={suggestion.path} />
+          <CompletionIcon kind="file" path={suggestion.file.path} />
         ) : (
           <CompletionIcon kind={suggestion.kind} />
         )
@@ -182,6 +182,10 @@ function SuggestionRow({
       onPress={() => onAccept(suggestion)}
     />
   );
+}
+
+function suggestionId(suggestion: Suggestion): string {
+  return suggestion.id;
 }
 
 const frame = StyleSheet.create({

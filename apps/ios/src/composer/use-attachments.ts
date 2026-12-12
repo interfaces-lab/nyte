@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import type { SessionId } from "@nyte-ai/sdk";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import {
   fileRefusal,
   intakeRefusal,
@@ -23,6 +23,7 @@ import {
 } from "../media/recent-photos.ts";
 import type { PhotoAccess, RecentPhoto } from "../media/recent-photos.ts";
 import type { StagedFile } from "../media/staged-files.ts";
+import { photoCopies } from "../media/staged-photos.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { cancelVideoExport, exportFailure, exportVideo } from "../media/video-export.ts";
 import { needsVideoExport } from "../media/videos.ts";
@@ -95,7 +96,7 @@ export function useAttachments({
   dispatch,
   card,
 }: {
-  sessionId: SessionId | undefined;
+  sessionId: IdChat | undefined;
   photos: readonly StagedPhoto[];
   files: readonly StagedFile[];
   updatePhotos: (next: PhotosUpdate) => void;
@@ -181,7 +182,12 @@ export function useAttachments({
       (original) => {
         setPending((current) => current.filter((item) => item.key !== key));
 
-        if (dropped.current.delete(key)) return;
+        if (dropped.current.delete(key)) {
+          discardAttachment(original.uri);
+
+          return;
+        }
+
         updatePhotos((current) => {
           const cap = Math.max(0, MAX_ATTACHMENTS - counts.current.files);
 
@@ -516,7 +522,10 @@ export function useAttachments({
 
         return next;
       });
-      updatePhotos((current) => current.filter((photo) => photo.id !== id));
+      const photo = photos.find((candidate) => candidate.id === id);
+
+      if (photo !== undefined) for (const uri of photoCopies(photo)) discardAttachment(uri);
+      updatePhotos((current) => current.filter((candidate) => candidate.id !== id));
     },
     removeFile,
     markUp: (id: string) =>

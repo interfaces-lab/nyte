@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppState } from "react-native";
-import type { ChatsRow, IdWorkspace } from "@nyte-ai/sdk/server";
-import { useArchivedChats } from "@nyte-ai/sdk/react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import type { ChatsRow, IdWorkspace, Params } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle, findWorkspace, folderBasename } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
 import { useHostStatus } from "../computers/host-context.tsx";
@@ -9,7 +9,6 @@ import { projectName, useProjects } from "../composer/projects.ts";
 import { useShown } from "../workspace/pane.ts";
 import { tickWhileForeground } from "./inbox-clock.ts";
 import { daySectionTitles, groupByDay } from "./inbox-sections.ts";
-import { useChatMatches } from "./inbox-search.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
 import { activityAt, chatMarks, updatedLabel } from "./sessions.ts";
@@ -23,13 +22,13 @@ export interface InboxFilter {
   readonly seekMatches?: boolean;
 }
 
-/** Whether the server has more chats than the list shows: none, more to ask for, or a page on its way. */
-export type Paging = "complete" | "more" | "loading";
+export type Paging = "complete" | "more" | "loading" | "retry";
 
 /** What the Inbox shows under its status line. */
 export type InboxContent =
   | { readonly kind: "loading" }
   | { readonly kind: "unreachable" }
+  | { readonly kind: "failed"; readonly retry: () => void }
   | { readonly kind: "empty" }
   | { readonly kind: "noMatches" }
   | { readonly kind: "nothingShown"; readonly show: Exclude<InboxShow, "all"> }
@@ -49,12 +48,39 @@ export function useInbox(filter: InboxFilter) {
   const workspaces = folders.kind === "ready" ? folders.all : [];
   const watched = feeds.chats.status === "ready" ? feeds.chats.data : undefined;
   const { chats, marks } = useWatchedChats();
-  const archived = useArchivedChats(
-    feeds.connection,
-    show === "archived",
-    chats.map((row) => row.id).join(" "),
-  );
-  const matches = useChatMatches(feeds.connection, search);
+  const request: Params<"chats.list"> | undefined = search
+    ? { query: search }
+    : show === "archived"
+      ? { archived: true }
+      : undefined;
+  const pages = useInfiniteQuery({
+    queryKey: ["chats.list", request],
+    enabled: request !== undefined,
+    initialPageParam: request ?? {},
+    queryFn: ({ pageParam, signal }) => feeds.connection.call("chats.list", pageParam, { signal }),
+    getNextPageParam(page) {
+      const last = page.chats.at(-1);
+      return page.more && last
+        ? { ...request, before: { sequence: last.sequence, chat: last.id } }
+        : undefined;
+    },
+    select: ({ pages }) => pages.flatMap((page) => page.chats),
+    retry: false,
+  });
+  const members =
+    show === "archived"
+      ? chats
+          .map((row) => row.id)
+          .sort()
+          .join()
+      : undefined;
+  const { refetch } = pages;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- A different device can move chats into or out of the unwatched archive.
+  useEffect(() => {
+    if (members !== undefined) void refetch({ cancelRefetch: false });
+  }, [members, refetch]);
+
   const { status, copy } = useHostStatus(watched !== undefined);
   const now = useInboxClock();
   const findChatWorkspace = (row: ChatsRow) => findWorkspace(row.folder, workspaces)?.id;
@@ -71,49 +97,33 @@ export function useInbox(filter: InboxFilter) {
 
   const needle = search.toLowerCase();
   const source =
-    search !== ""
-      ? (matches.rows ??
-        chats.filter((row) => chatDisplayTitle(row).toLowerCase().includes(needle)))
-      : show === "archived"
-        ? archived.rows
-        : watched === undefined
-          ? undefined
-          : chats;
-  const paging: Paging =
-    search !== ""
-      ? matches.loading
-        ? "loading"
-        : matches.more
-          ? "more"
-          : "complete"
-      : show === "archived"
-        ? archived.rows === undefined
-          ? "loading"
-          : archived.more
-            ? "more"
-            : "complete"
-        : watched === undefined || watched.limit < feeds.limit
-          ? "loading"
-          : watched.more === true
-            ? "more"
-            : "complete";
-  const loadMore =
-    search !== "" ? matches.loadMore : show === "archived" ? archived.loadMore : feeds.loadMore;
+    request === undefined
+      ? watched && chats
+      : (pages.data ??
+        (search
+          ? chats.filter((row) => chatDisplayTitle(row).toLowerCase().includes(needle))
+          : undefined));
+  const loading =
+    request === undefined
+      ? !watched || watched.limit < feeds.limit
+      : pages.isPending || pages.isFetchingNextPage;
+  const more = request === undefined ? watched?.more : pages.hasNextPage;
+  const paging: Paging = loading ? "loading" : pages.isError ? "retry" : more ? "more" : "complete";
 
   const visible = (source ?? []).filter(
     (row) =>
       (project === undefined || findChatWorkspace(row) === project) &&
       (show !== "active" || marks(row) !== "done"),
   );
-  const view = JSON.stringify([show, project, search]);
+  const view = JSON.stringify([show, project]);
   const [pressed, setPressed] = useState<{ view: string; shown: number }>();
   const pageAddedNoVisibleRow = pressed?.view === view && visible.length <= pressed.shown;
   const seekingMatch =
     filter.seekMatches === true &&
     visible.length === 0 &&
     (show !== "all" || project !== undefined);
-  const seek = paging === "more" && (pageAddedNoVisibleRow || seekingMatch);
-  const seekMore = useEffectEvent(loadMore);
+  const seek = !request && paging === "more" && (pageAddedNoVisibleRow || seekingMatch);
+  const seekMore = useEffectEvent(feeds.loadMore);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- a filter that shows nothing yet keeps asking the server for older chats until a row matches or none are left
   useEffect(() => {
@@ -122,7 +132,9 @@ export function useInbox(filter: InboxFilter) {
 
   let content: InboxContent;
   if (copy.shown && !source?.length) content = { kind: "unreachable" };
-  else if (source === undefined) content = { kind: "loading" };
+  else if (pages.isError && !visible.length) {
+    content = { kind: "failed", retry: () => void refetch() };
+  } else if (source === undefined) content = { kind: "loading" };
   else if (visible.length) content = { kind: "rows", rows: visible };
   else if (!copy.shown && (paging === "loading" || seek)) content = { kind: "loading" };
   else if (search) content = { kind: "noMatches" };
@@ -153,8 +165,13 @@ export function useInbox(filter: InboxFilter) {
         : undefined,
     now,
     showMore: () => {
-      setPressed({ view, shown: visible.length });
-      loadMore();
+      if (request) {
+        if (pages.isError && !pages.isFetchNextPageError) void refetch();
+        else void pages.fetchNextPage();
+      } else {
+        setPressed({ view, shown: visible.length });
+        feeds.loadMore();
+      }
     },
   };
 }

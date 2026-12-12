@@ -85,7 +85,7 @@ export function NewAgentComposer({
         kind: "new",
         opens,
         projects,
-        model: start.model?.ref,
+        model: start.model,
         thinking: start.thinking,
       }}
       placeholder="Ask an agent…"

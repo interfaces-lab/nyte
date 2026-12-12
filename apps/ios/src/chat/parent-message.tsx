@@ -1,22 +1,60 @@
+import { Keyboard, Pressable } from "react-native";
+import { router } from "expo-router";
 import { css, html } from "react-strict-dom";
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { cards, radii, space, textStyles, tokens } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { cards, opacities, radii, space, textStyles, tokens } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
 import { transcript } from "./transcript-sizes.ts";
 
-/** In a subagent's chat, a message its parent agent wrote: a pale block on the left, never the person's bubble. */
-export function ParentMessage({ text }: { text: string }) {
-  const parent = useActiveChat().parent;
+const PARENT_TITLE = "Parent agent";
+
+/**
+ * In a subagent's chat, a message its parent agent wrote: a pale block on the left, never the
+ * person's bubble. Its heading names the parent and opens its chat.
+ */
+export function ParentMessage({ text, parent }: { text: string; parent: IdChat | undefined }) {
+  const name = useChatTitle(parent) ?? PARENT_TITLE;
 
   return (
     <Inset end="text">
       <html.div style={styles.block}>
-        <html.span style={textStyles.meta}>{`${parent?.name ?? "Parent agent"} asks`}</html.span>
+        {parent === undefined ? (
+          <html.span style={textStyles.meta}>{`${name} asks`}</html.span>
+        ) : (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`${name} asks`}
+            accessibilityHint="Opens its chat"
+            onPress={() => {
+              Keyboard.dismiss();
+              router.dismissTo(`/chat/${parent}`);
+            }}
+          >
+            {({ pressed }) => (
+              <html.span style={[textStyles.meta, pressed && styles.pressed]}>
+                {`${name} asks`}
+              </html.span>
+            )}
+          </Pressable>
+        )}
         {/\S/u.test(text) ? <Markdown text={text} copyMessage /> : null}
       </html.div>
     </Inset>
   );
+}
+
+function useChatTitle(chat: IdChat | undefined): string | undefined {
+  const chats = useServerFeeds().chats;
+
+  if (chat === undefined || chats.status !== "ready") return undefined;
+  const row = [...(chats.data.pinned ?? []), ...chats.data.chats].find(
+    (entry) => entry.id === chat,
+  );
+  const title = row?.title.trim();
+
+  return title === "" ? undefined : title;
 }
 
 const styles = css.create({
@@ -31,4 +69,5 @@ const styles = css.create({
     borderCurve: "continuous",
     backgroundColor: tokens.opaqueCard,
   },
+  pressed: { opacity: opacities.pressed },
 });

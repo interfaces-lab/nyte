@@ -15,13 +15,13 @@ import {
 import { tailnetRowLabel } from "../computers/connect-copy.ts";
 import { useTailnet } from "../computers/tailnet.ts";
 import { useProjects } from "../composer/projects.ts";
-import { closeSheet } from "../ui/form-sheet.tsx";
+import { closeSheet, formModifiers } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { AgentDefaultsSection } from "./agent-defaults-screen.tsx";
 import { HostsSection } from "./hosts-screen.tsx";
 import { useAppearance, useTranscriptFont } from "./preferences.ts";
 import { ProjectsPage } from "./projects-screen.tsx";
-import { ChoicePicker, pageModifiers, TileLabel } from "./setting-rows.tsx";
+import { ChoicePicker, TileLabel } from "./setting-rows.tsx";
 import { TailscalePage } from "./tailscale-screen.tsx";
 
 const fill = { flex: 1 } as const;
@@ -39,7 +39,7 @@ export function SettingsScreen() {
     <Host style={fill}>
       <NavigationStack>
         <Toolbar>
-          <Form modifiers={pageModifiers("Settings", theme)}>
+          <Form modifiers={formModifiers("Settings", theme)}>
             <HostsSection />
             <Section>
               <NavigationLink value="tailscale">

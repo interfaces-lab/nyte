@@ -1,5 +1,4 @@
 import { useLocalSearchParams } from "expo-router";
-import { asId } from "@nyte-ai/schema";
 import { AnnotateScreen } from "../annotate/annotate-screen.tsx";
 import { firstParam } from "../ui/route-params.ts";
 import { NotFound } from "../ui/not-found.tsx";
@@ -16,10 +15,5 @@ export default function Annotate() {
     );
   }
 
-  return (
-    <AnnotateScreen
-      sessionId={chat === undefined ? undefined : asId<"session">(chat)}
-      photoId={photo}
-    />
-  );
+  return <AnnotateScreen chat={chat} photoId={photo} />;
 }

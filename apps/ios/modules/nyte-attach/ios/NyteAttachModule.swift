@@ -41,6 +41,14 @@ public final class NyteAttachModule: Module {
       Task { await self.exports.cancel(job) }
     }
 
+    Function("keepFile") { (uri: String, name: String) throws -> [String: Any] in
+      guard let source = URL(string: uri), source.isFileURL else {
+        throw Exception(name: "ERR_KEEP_FILE", description: "\(uri) isn't a file to keep.")
+      }
+
+      return try AttachmentFolder.move(source, name: name).record
+    }
+
     View(AttachDropZoneView.self) {
       Events("onDropHover", "onReceiving", "onReceive")
 

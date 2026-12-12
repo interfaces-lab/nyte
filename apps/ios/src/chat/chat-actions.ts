@@ -1,206 +1,203 @@
-import { Alert, Keyboard } from "react-native";
 import { router } from "expo-router";
-import { asId } from "@nyte-ai/schema";
-import type { QuestionAnswers } from "@nyte-ai/plugin/question/schema";
-import type { ActOutcome, HeadName, JobId, PartId, SessionId, SessionInfo } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { useChatDraft } from "../composer/drafts.ts";
-import { describeHostError } from "../computers/connection.ts";
+import { randomUUID } from "expo-crypto";
+import { setStringAsync } from "expo-clipboard";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
+import { openTextEdit, returnToDraft } from "../composer/drafts.ts";
+import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { chatFor } from "../computers/live.ts";
-import { dropTranscripts } from "../store/transcripts.ts";
+import { discardAttachment } from "../media/files-picker.ts";
+import { localCopies } from "../media/staged-message.ts";
+import type { KeyValue } from "../store/saved.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
-import type { AskedQuestion } from "../answers/open-question.ts";
-import type { TranscriptRow } from "./transcript.ts";
-import { MAIN_HEAD } from "./use-chat-view.ts";
+import { useChatPresentation } from "./active-chat.tsx";
+import type { TranscriptRow } from "./transcript-items.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
-/** What the person can do to a chat on the host. Each refuses with `away` while the host can't act. */
-export interface ChatActions {
-  readonly stop: () => void;
-  /** Stops the chat's background terminals: one, or all of them at once. */
-  readonly stopTerminals: (jobs: readonly JobId[]) => void;
-  readonly edit: (row: UserRow, text: string) => void;
-  readonly sendNow: (row: UserRow) => void;
-  readonly withdraw: (row: UserRow) => void;
-  readonly rename: () => void;
-  /** Opens the model sheet for this head, where its model and thinking level are set. */
-  readonly chooseModel: () => void;
-  readonly togglePin: () => void;
-  readonly remove: () => void;
-  readonly answer: (
-    asked: AskedQuestion,
-    answers: QuestionAnswers,
-  ) => Promise<ActOutcome<unknown> | undefined>;
-  readonly report: (part: PartId, message: string) => void;
+/** One thing the person can do to a message, from its long press or VoiceOver's actions. */
+export interface MessageChoice {
+  readonly name: string;
+  readonly label: string;
+  readonly destructive?: true;
+  readonly run: () => void;
 }
 
-export function useChatActions({
-  session,
-  head,
-  row,
-  away,
-  reloadRow,
-}: {
-  session: SessionId;
-  head: HeadName | undefined;
-  row: SessionInfo | undefined;
-  /** Why the host can't act now, or undefined while it can. */
-  away: string | undefined;
-  reloadRow: () => void;
-}): ChatActions {
-  const { client, store, newerHost } = useHost();
-  const setDraft = useChatDraft(session)[1];
-  const handle = client.session(session);
-  const headHandle = head === undefined ? handle : handle.head(head);
-  const pinned = row?.pinned === true;
+/**
+ * What the person can do to one of their messages, by where it stands. A sent one opens in the
+ * composer to edit, which goes on from there as a new branch. One waiting in the server's inbox
+ * can go now, open in the composer to edit, move ahead in the queue or be removed. One still in
+ * this iPhone's outbox can be removed, or, once refused, taken back into the draft. The inbox's
+ * choices need the server; the rest work while it is away.
+ */
+export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
+  const chat = useChatPresentation();
+  const { store } = useHost();
+  const { connection } = chat;
 
-  const toastFailure = (title: string) => (cause: unknown) => {
-    toast.error(title, describeHostError(cause, newerHost));
+  const onServer = (failure: string, call: () => Promise<unknown>) => () => {
+    if (chat.away !== undefined) {
+      haptic("error");
+      toast.error(failure, chat.away);
+
+      return;
+    }
+    call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
   };
 
-  const whileReachable = (title: string, act: () => void) => {
-    if (away === undefined) {
-      act();
+  const copy: readonly MessageChoice[] =
+    row.text === ""
+      ? []
+      : [{ name: "copy", label: "Copy Message", run: () => void setStringAsync(row.text) }];
+
+  switch (row.waiting) {
+    case undefined:
+      return [
+        ...copy,
+        ...(row.delivery.kind === "sent"
+          ? [
+              {
+                name: "edit",
+                label: "Edit Message",
+                run: () =>
+                  openTextEdit(store.records, chat.chat, {
+                    kind: "sent",
+                    entry: row.entry,
+                    text: row.text,
+                    files: row.files,
+                  }),
+              },
+            ]
+          : []),
+      ];
+    case "inbox":
+      return inboxChoices(row, chat.chat, connection, store.records, onServer, copy);
+    case "outbox":
+      return outboxChoices(row, chat.chat, connection, store.records, copy);
+    default: {
+      const exhaustive: never = row.waiting;
+
+      return exhaustive;
+    }
+  }
+}
+
+function inboxChoices(
+  row: UserRow,
+  chat: IdChat,
+  connection: Connection,
+  records: KeyValue,
+  onServer: (failure: string, call: () => Promise<unknown>) => () => void,
+  copy: readonly MessageChoice[],
+): readonly MessageChoice[] {
+  const waits = row.delivery.kind === "queued" || row.delivery.kind === "held";
+  const item: StoreItem = {
+    id: row.entry,
+    delivery: "queue",
+    text: row.text,
+    files: [...row.files],
+  };
+  const sendNow =
+    row.delivery.kind === "held"
+      ? onServer("Couldn't send", () => connection.call("inbox.deliver", { chat }))
+      : row.delivery.kind === "queued"
+        ? onServer("Couldn't send", () =>
+            connection.call("inbox.edit", { chat, item: row.entry, delivery: "steer" }),
+          )
+        : undefined;
+  const before = row.queuedBefore;
+
+  return [
+    ...(sendNow === undefined ? [] : [{ name: "send-now", label: "Send Now", run: sendNow }]),
+    ...(waits
+      ? [
+          {
+            name: "edit",
+            label: "Edit Message",
+            run: () => openTextEdit(records, chat, { kind: "queued", item }),
+          },
+        ]
+      : []),
+    ...(before === undefined
+      ? []
+      : [
+          {
+            name: "move-up",
+            label: "Move Up",
+            run: onServer("Couldn't move", () =>
+              connection.call("inbox.move", { chat, item: row.entry, before }),
+            ),
+          },
+        ]),
+    ...copy,
+    {
+      name: "remove",
+      label: "Remove",
+      destructive: true as const,
+      run: onServer("Couldn't remove", () =>
+        connection.call("inbox.remove", { chat, item: row.entry }),
+      ),
+    },
+  ];
+}
+
+function outboxChoices(
+  row: UserRow,
+  chat: IdChat,
+  connection: Connection,
+  records: KeyValue,
+  copy: readonly MessageChoice[],
+): readonly MessageChoice[] {
+  const discard = (): boolean => {
+    const unsent = connection.outbox.get().find((message) => message.id === row.entry);
+
+    connection.outbox.discard(row.entry);
+    for (const uri of localCopies(unsent?.files)) discardAttachment(uri);
+    if (unsent?.create === undefined) return false;
+    router.back();
+
+    return true;
+  };
+
+  return [
+    ...(row.delivery.kind === "refused"
+      ? [
+          {
+            name: "edit",
+            label: "Edit Message",
+            run: () => {
+              const started = discard();
+              returnToDraft(records, started ? undefined : chat, row.text);
+            },
+          },
+        ]
+      : []),
+    ...copy,
+    { name: "remove", label: "Remove", destructive: true as const, run: () => void discard() },
+  ];
+}
+
+/**
+ * Forks the chat into a new one, whole or up to `entry`, and opens it once the server made it.
+ * Says why not while the server is away.
+ */
+export function useFork(): (entry?: IdEntry) => void {
+  const chat = useChatPresentation();
+
+  return (entry) => {
+    if (chat.away !== undefined) {
+      haptic("error");
+      toast.error("Couldn't fork", chat.away);
 
       return;
     }
 
-    haptic("error");
-    toast.error(title, away);
+    const id: IdChat = `chat_${randomUUID()}`;
+
+    chat.connection
+      .call("chats.fork", { chat: chat.chat, id, ...(entry === undefined ? {} : { entry }) })
+      .then(() => router.push({ pathname: "/chat/[id]", params: { id } }))
+      .catch((cause: unknown) => toast.error("Couldn't fork", describeError(cause)));
   };
-
-  return {
-    stop: () => stopRun({ client, session, head, away, newerHost }),
-    stopTerminals: (jobs) =>
-      whileReachable("Couldn't stop", () => {
-        const workspace = row?.workspace;
-
-        if (workspace === undefined) return;
-        haptic("medium");
-        void Promise.all(jobs.map((job) => client.workspace(workspace).job(job).stop())).catch(
-          toastFailure("Couldn't stop"),
-        );
-      }),
-    edit: (message, text) =>
-      whileReachable("Couldn't edit the message", () => {
-        void handle
-          .receipt(asId<"receipt">(message.message))
-          .stop()
-          .then(() => setDraft((draft) => (draft.trim() === "" ? text : `${text}\n\n${draft}`)))
-          .catch(toastFailure("Couldn't edit the message"));
-      }),
-    sendNow: (message) =>
-      whileReachable("Couldn't send it now", () => {
-        void headHandle
-          .revise(message.message, message.content, { delivery: "steer" })
-          .catch(toastFailure("Couldn't send it now"));
-      }),
-    withdraw: (message) =>
-      whileReachable("Couldn't remove the message", () => {
-        void handle
-          .receipt(asId<"receipt">(message.message))
-          .stop()
-          .catch(toastFailure("Couldn't remove the message"));
-      }),
-    rename: () =>
-      whileReachable("Couldn't rename", () => {
-        Keyboard.dismiss();
-        Alert.prompt(
-          "Rename Chat",
-          undefined,
-          (entered) => {
-            const name = entered?.trim() ?? "";
-
-            if (name === "") return;
-            void handle.update({ name }).then(reloadRow, toastFailure("Couldn't rename"));
-          },
-          "plain-text",
-          row?.name ?? "",
-        );
-      }),
-    chooseModel: () =>
-      whileReachable("Can't change the model", () => {
-        Keyboard.dismiss();
-        router.push({ pathname: "/model", params: { session, head: head ?? MAIN_HEAD } });
-      }),
-    togglePin: () => {
-      const title = pinned ? "Couldn't unpin" : "Couldn't pin";
-
-      whileReachable(title, () => {
-        void handle.update({ pinned: !pinned }).then(reloadRow, toastFailure(title));
-      });
-    },
-    remove: () =>
-      whileReachable("Couldn't delete", () =>
-        Alert.alert("Delete Chat", "This can't be undone.", [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Delete Chat",
-            style: "destructive",
-            onPress: () => {
-              void handle.remove().then((outcome) => {
-                if (outcome.kind === "removed") {
-                  dropTranscripts(store.records, session);
-                  router.back();
-
-                  return;
-                }
-
-                toast.error(
-                  "Couldn't delete",
-                  outcome.kind === "busy"
-                    ? "Stop the chat first."
-                    : "Its subagent chats are still here.",
-                );
-              }, toastFailure("Couldn't delete"));
-            },
-          },
-        ]),
-      ),
-    answer: (asked, answers) => {
-      if (away !== undefined) return Promise.resolve({ kind: "failed", message: away });
-
-      return client
-        .session(asked.session)
-        .part(asked.question.part)
-        .act("answer", { answers })
-        .catch(() => undefined);
-    },
-    report: (part, message) => {
-      void handle
-        .part(part)
-        .act("report", { message })
-        .catch(() => undefined);
-    },
-  };
-}
-
-/** Stops the head's run, or says why it can't while the host is away. */
-export function stopRun({
-  client,
-  session,
-  head,
-  away,
-  newerHost,
-}: {
-  client: HostClient;
-  session: SessionId;
-  head: HeadName | undefined;
-  away: string | undefined;
-  newerHost: boolean;
-}): void {
-  if (away !== undefined) {
-    haptic("error");
-    toast.error("Couldn't stop", away);
-
-    return;
-  }
-
-  haptic("medium");
-  void chatFor(client, session, head ?? MAIN_HEAD)
-    .stop()
-    .catch((cause: unknown) => toast.error("Couldn't stop", describeHostError(cause, newerHost)));
 }

@@ -1,50 +1,58 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { CommandInfo, SessionCatalogView, WorkspaceId } from "@nyte-ai/sdk";
-import type { HostClient } from "@nyte-ai/sdk/client";
-import { describeHostError } from "../computers/connection.ts";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { useFolderOrHomeCatalogFeed } from "@nyte-ai/sdk/react";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import type {
+  ExtensionsListed,
+  ResourcesCatalog,
+  ResourcesSkill,
+  WorkspaceListed,
+} from "@nyte-ai/sdk/server";
+import {
+  completionTrigger,
+  createMentionRanking,
+  fileReferenceText,
+  mentionPaths,
+  rankSlashChoices,
+  skillReferenceText,
+} from "@nyte-ai/sdk/view";
+import type { CompletionTrigger, MentionPath, RankedMention } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-
-export interface CompletionTrigger {
-  readonly kind: "@" | "/";
-  readonly start: number;
-  readonly end: number;
-  readonly query: string;
-}
-
-function completionTrigger(value: string, cursor: number): CompletionTrigger | undefined {
-  const caret = Math.max(0, Math.min(cursor, value.length));
-  let start = caret;
-
-  while (start > 0 && (value[start - 1] ?? "").trim() !== "") start -= 1;
-  const kind = value[start];
-
-  if (start === caret || (kind !== "@" && kind !== "/")) return undefined;
-  if (kind === "/" && start !== 0) return undefined;
-  let end = caret;
-
-  while (end < value.length && (value[end] ?? "").trim() !== "") end += 1;
-
-  return { kind, start, end, query: value.slice(start + 1, caret) };
-}
 
 type Loaded<T> =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "ready"; readonly value: T };
 
+/** A row of the `@` or `/` menu: a file or folder, a server command, or a skill. */
 export type Suggestion =
   | {
       readonly kind: "file";
-      readonly path: string;
+      readonly id: string;
       /** The file's name, or a folder's with its trailing `/`. */
       readonly label: string;
-      /** The folder it's in, empty at the project's root. */
-      readonly detail: string;
+      /** The folder it's in, empty at the folder's root. */
+      readonly description: string;
+      readonly file: MentionPath;
     }
-  | { readonly kind: "command"; readonly name: string; readonly detail: string }
-  | { readonly kind: "skill"; readonly name: string; readonly detail: string };
+  | {
+      readonly kind: "command";
+      readonly id: string;
+      readonly label: string;
+      readonly description: string;
+      readonly command: ExtensionsListed;
+    }
+  | {
+      readonly kind: "skill";
+      readonly id: string;
+      readonly label: string;
+      readonly description: string;
+      readonly skill: ResourcesSkill;
+    };
 
+/** The menu for the word at the caret: what it completes and the rows it offers. */
 export interface Completion {
   readonly trigger: CompletionTrigger;
   readonly list: Loaded<readonly Suggestion[]>;
@@ -52,155 +60,77 @@ export interface Completion {
 
 export interface Completions {
   readonly completion: Completion | undefined;
-  readonly commands: readonly CommandInfo[];
+  /** The server's commands, which a draft starting with `/name` runs instead of sending. */
+  readonly commands: readonly ExtensionsListed[];
 }
 
-export type CompletionSource =
-  | {
-      readonly kind: "session";
-      readonly workspace: WorkspaceId | undefined;
-      readonly catalog: SessionCatalogView;
-    }
-  | { readonly kind: "project"; readonly id: WorkspaceId | undefined };
-
-const MAX_SUGGESTIONS = 30;
-
-const FILE_DEBOUNCE_MS = 180;
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("file search aborted", { cause: signal.reason }));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
+/** Where the composer completes from: the folder whose files and skills `@` and `/` offer. */
+export interface CompletionSource {
+  readonly folder: string | undefined;
 }
 
-export function suggestionKey(suggestion: Suggestion): string {
-  return suggestion.kind === "file" ? suggestion.path : `${suggestion.kind}:${suggestion.name}`;
+const NO_COMMANDS: readonly ExtensionsListed[] = [];
+
+type FileRanking = (rawQuery: string) => readonly RankedMention<MentionPath>[];
+
+function fileRanking(listed: WorkspaceListed): FileRanking {
+  return createMentionRanking(mentionPaths(listed.root, listed.files));
 }
 
-export function suggestionLabel(suggestion: Suggestion): string {
-  switch (suggestion.kind) {
-    case "file":
-      return suggestion.label;
-    case "command":
-      return `/${suggestion.name}`;
-    case "skill":
-      return suggestion.name;
-    default: {
-      const exhaustive: never = suggestion;
-
-      return exhaustive;
-    }
-  }
-}
-
-function matching(suggestions: readonly Suggestion[], query: string): readonly Suggestion[] {
-  const needle = query.trim().toLocaleLowerCase();
-
-  if (needle === "") return suggestions.slice(0, MAX_SUGGESTIONS);
-
-  return suggestions
-    .filter((suggestion) =>
-      `${suggestionLabel(suggestion)} ${suggestion.detail}`.toLocaleLowerCase().includes(needle),
-    )
-    .slice(0, MAX_SUGGESTIONS);
-}
-
-function slashChoices(
-  catalog: Pick<SessionCatalogView, "commands" | "skills">,
-): readonly Suggestion[] {
-  return [
-    ...catalog.commands.map((command): Suggestion => ({
-      kind: "command",
-      name: command.name,
-      detail: command.description,
-    })),
-    ...catalog.skills.map((skill): Suggestion => ({
-      kind: "skill",
-      name: skill.name,
-      detail: skill.description,
-    })),
-  ];
-}
-
+/**
+ * What `@` and `/` offer, as on the desktop: the server's commands from `commands.list`, read once,
+ * the folder's skills from `catalog.watch`, which follows the folder, and its files from
+ * `files.list`, read when `@` is first typed. They rank as the desktop's menu ranks them.
+ */
 export function useCompletions(
-  client: HostClient,
+  connection: Connection,
   source: CompletionSource,
   draft: string,
   caret: number,
   enabled: boolean,
 ): Completions {
-  const newerHost = useHost().newerHost;
+  const { host, epoch } = useHost();
+  const folder = source.folder;
   const trigger = enabled ? completionTrigger(draft, Math.min(caret, draft.length)) : undefined;
-  const kind = trigger?.kind;
-  const query = trigger?.query ?? "";
-  const workspace = source.kind === "session" ? source.workspace : source.id;
 
-  const filesQuery = useQuery({
-    queryKey: ["file-completion", workspace ?? null, query],
-    enabled: kind === "@" && workspace !== undefined,
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }): Promise<readonly Suggestion[]> => {
-      await delay(FILE_DEBOUNCE_MS, signal);
-
-      if (workspace === undefined) return [];
-      const files = await client.workspace(workspace).files();
-
-      if (files.kind !== "available") throw new Error(files.reason);
-      const found = await files.api.find({ query, limit: MAX_SUGGESTIONS });
-
-      return found.map((file): Suggestion => {
-        const folder = file.path.endsWith("/");
-        const bare = folder ? file.path.slice(0, -1) : file.path;
-        const slash = bare.lastIndexOf("/");
-
-        return {
-          kind: "file",
-          path: file.path,
-          label: `${bare.slice(slash + 1)}${folder ? "/" : ""}`,
-          detail: slash < 0 ? "" : bare.slice(0, slash),
-        };
-      });
-    },
+  const commands = useQuery({
+    queryKey: ["commands.list", host.id, epoch],
+    queryFn: async () => (await connection.call("commands.list", {})).commands,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
-  const catalog = source.kind === "session" ? source.catalog : undefined;
+  const catalog = useFolderOrHomeCatalogFeed(connection, folder);
 
-  const files = loadedFiles(workspace, filesQuery, newerHost);
+  const files = useQuery({
+    queryKey: ["files.list", host.id, folder],
+    queryFn: () => connection.call("files.list", { folder: folder ?? "" }),
+    select: fileRanking,
+    enabled: trigger?.kind === "@" && folder !== undefined,
+    staleTime: 30_000,
+  });
 
-  const commands = catalog?.commands ?? [];
+  const listed = commands.data ?? NO_COMMANDS;
 
-  if (trigger === undefined) return { completion: undefined, commands };
-
-  if (trigger.kind === "@") return { commands, completion: { trigger, list: files } };
-
-  if (catalog === undefined) return { completion: undefined, commands };
+  if (trigger === undefined) return { completion: undefined, commands: listed };
 
   return {
-    commands,
+    commands: listed,
     completion: {
       trigger,
-      list: {
-        kind: "ready",
-        value: matching(slashChoices(catalog), trigger.query),
-      },
+      list:
+        trigger.kind === "@"
+          ? fileSuggestions(folder, files, trigger.query)
+          : slashSuggestions(commands, catalog, trigger.query),
     },
   };
 }
 
-function loadedFiles(
-  workspace: WorkspaceId | undefined,
-  query: UseQueryResult<readonly Suggestion[]>,
-  newerHost: boolean,
+function fileSuggestions(
+  folder: string | undefined,
+  query: UseQueryResult<FileRanking>,
+  typed: string,
 ): Loaded<readonly Suggestion[]> {
-  if (workspace === undefined) {
+  if (folder === undefined) {
     return { kind: "failed", message: "Choose a project to mention its files." };
   }
 
@@ -208,9 +138,9 @@ function loadedFiles(
     case "pending":
       return { kind: "loading" };
     case "error":
-      return { kind: "failed", message: describeHostError(query.error, newerHost) };
+      return { kind: "failed", message: describeError(query.error) };
     case "success":
-      return { kind: "ready", value: query.data };
+      return { kind: "ready", value: query.data(typed).map(({ file }) => fileSuggestion(file)) };
     default: {
       const exhaustive: never = query;
 
@@ -219,6 +149,57 @@ function loadedFiles(
   }
 }
 
+function fileSuggestion(file: MentionPath): Suggestion {
+  const shown = file.displayPath.replace(/\/$/u, "");
+
+  return {
+    kind: "file",
+    id: `file:${file.path}`,
+    label: file.label,
+    description: shown.slice(0, Math.max(0, shown.lastIndexOf("/"))),
+    file,
+  };
+}
+
+function slashSuggestions(
+  commands: UseQueryResult<readonly ExtensionsListed[]>,
+  catalog: FeedState<ResourcesCatalog>,
+  typed: string,
+): Loaded<readonly Suggestion[]> {
+  if (commands.status === "error") {
+    return { kind: "failed", message: describeError(commands.error) };
+  }
+
+  if (catalog.status === "error") return { kind: "failed", message: catalog.message };
+
+  if (commands.status === "pending" || catalog.status !== "ready") return { kind: "loading" };
+
+  const choices: readonly Suggestion[] = [
+    ...commands.data.map((command): Suggestion => ({
+      kind: "command",
+      id: `command:${command.name}`,
+      label: command.name,
+      description: command.description,
+      command,
+    })),
+    ...catalog.data.skills.map((skill): Suggestion => ({
+      kind: "skill",
+      id: `skill:${skill.name}`,
+      label: skill.name,
+      description: skill.description,
+      skill,
+    })),
+  ];
+
+  return { kind: "ready", value: rankSlashChoices(choices, typed) };
+}
+
+/** How a row reads in the menu: a command with its `/`, a file or skill by its name. */
+export function suggestionLabel(suggestion: Suggestion): string {
+  return suggestion.kind === "command" ? `/${suggestion.label}` : suggestion.label;
+}
+
+/** What the menu says instead of rows: while they load, why they didn't, or that none match. */
 export function suggestionNotice(completion: Completion): string | undefined {
   const files = completion.trigger.kind === "@";
 
@@ -239,52 +220,35 @@ export function suggestionNotice(completion: Completion): string | undefined {
   }
 }
 
-function skillInstruction(name: string): string {
-  return `Use the ${name} skill.`;
+function suggestionText(suggestion: Suggestion): string {
+  switch (suggestion.kind) {
+    case "command":
+      return `/${suggestion.command.name}`;
+    case "skill":
+      return skillReferenceText(suggestion.skill);
+    case "file":
+      return fileReferenceText(suggestion.file);
+    default: {
+      const exhaustive: never = suggestion;
+
+      return exhaustive;
+    }
+  }
 }
 
+/**
+ * The draft with the word at `trigger` replaced by what the row names, written as the desktop
+ * sends it, and the caret just past it and the space that follows.
+ */
 export function acceptSuggestion(
   draft: string,
   trigger: CompletionTrigger,
   suggestion: Suggestion,
-) {
+): { readonly draft: string; readonly caret: number } {
   const before = draft.slice(0, trigger.start);
   const after = draft.slice(trigger.end);
+  const text = suggestionText(suggestion);
+  const spaced = /^[\s)]/u.test(after) ? text : `${text} `;
 
-  if (suggestion.kind === "skill") {
-    const instruction = skillInstruction(suggestion.name);
-    const trimmedAfter = before.endsWith(" ") && after.startsWith(" ") ? after.slice(1) : after;
-    const body = `${before}${trimmedAfter}`;
-
-    if (body.trimStart().startsWith(instruction)) {
-      return { draft: body, caret: Math.min(before.length, body.length) };
-    }
-    const head = `${instruction}\n\n`;
-
-    return { draft: `${head}${body}`, caret: head.length + before.length };
-  }
-
-  const token = suggestion.kind === "command" ? `/${suggestion.name} ` : `@${suggestion.path} `;
-
-  return { draft: `${before}${token}${after}`, caret: before.length + token.length };
-}
-
-export interface CommandLine {
-  readonly name: string;
-  readonly argument: string;
-}
-
-export function parseCommandLine(
-  draft: string,
-  commands: readonly CommandInfo[],
-): CommandLine | undefined {
-  const input = draft.trim();
-
-  if (!input.startsWith("/")) return undefined;
-  const separator = input.search(/\s/u);
-  const name = input.slice(1, separator === -1 ? undefined : separator);
-
-  if (name === "" || !commands.some((command) => command.name === name)) return undefined;
-
-  return { name, argument: separator === -1 ? "" : input.slice(separator).trimStart() };
+  return { draft: `${before}${spaced}${after}`, caret: before.length + spaced.length };
 }

@@ -133,7 +133,12 @@ export type PaletteItem =
       readonly mark: TaskState;
     }
   | { readonly kind: "command"; readonly key: string; readonly command: PaletteCommand }
-  | { readonly kind: "more"; readonly key: string; readonly loading: boolean };
+  | {
+      readonly kind: "more";
+      readonly key: string;
+      readonly loading: boolean;
+      readonly label: string;
+    };
 
 /** The folder alone is visible under its heading. Search and VoiceOver get the whole action. */
 export function commandLabel(command: PaletteCommand): string {
@@ -191,8 +196,13 @@ export function paletteItems({
     }
   }
   const loading = paging === "loading" && (chats.length > 0 || groups.size === 0);
-  if (needle !== "" && (loading || paging === "more")) {
-    items.push({ kind: "more", key: "more/chats", loading });
+  if (needle !== "" && (loading || paging === "more" || paging === "retry")) {
+    const label = loading
+      ? "Loading chats…"
+      : paging === "retry"
+        ? "Retry chat search"
+        : "Load more chats";
+    items.push({ kind: "more", key: "more/chats", loading, label });
   }
   for (const [title, matches] of groups) appendGroup(title, matches);
   return items;

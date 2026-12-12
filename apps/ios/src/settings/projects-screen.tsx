@@ -32,7 +32,7 @@ import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { sizes, space, useTheme } from "../ui/theme.ts";
-import { pageModifiers } from "./setting-rows.tsx";
+import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 
 /**
  * Settings › Projects: the active host's projects, each starting a new agent in it. While the host
@@ -53,9 +53,13 @@ export function ProjectsPage({ projects }: { projects: Projects }) {
 
   return (
     <Overlay>
-      <Form modifiers={pageModifiers("Folders", theme)}>
+      <Form modifiers={formModifiers("Folders", theme)}>
         {hasFolders ? (
-          <Section title={`Folders on ${host.name}`} footer={<Text>{footer}</Text>}>
+          <Section
+            title={`Folders on ${host.name}`}
+            modifiers={[firstSectionMargin]}
+            footer={<Text>{footer}</Text>}
+          >
             {projects.all.map((project) => (
               <ProjectRow
                 key={project.id}

@@ -1,4 +1,5 @@
 import { Alert } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
@@ -14,11 +15,13 @@ export interface SessionActions {
   /** Archives the chat, or brings an archived one back. */
   readonly toggleArchived: (row: ChatsRow) => void;
   readonly markRead: (row: ChatsRow) => void;
-  readonly remove: (row: ChatsRow) => void;
+  /** Asks, then deletes the chat; `onRemoved` runs once the server has. */
+  readonly remove: (row: ChatsRow, onRemoved?: () => void) => void;
 }
 
 export function useSessionActions(status: HostStatus): SessionActions {
   const connection = useConnection();
+  const queries = useQueryClient();
   const refusal = hostUnavailableReason(status, useHost().host.name);
 
   const refused = (failure: string) => {
@@ -27,10 +30,15 @@ export function useSessionActions(status: HostStatus): SessionActions {
     return refusal !== undefined;
   };
 
-  const run = (failure: string, call: () => Promise<unknown>) => {
+  const run = (failure: string, call: () => Promise<unknown>, done?: () => void) => {
     if (refused(failure)) return;
 
-    call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
+    call()
+      .then(() => {
+        done?.();
+        return queries.invalidateQueries({ queryKey: ["chats.list"] });
+      })
+      .catch((cause: unknown) => toast.error(failure, describeError(cause)));
   };
 
   return {
@@ -63,7 +71,7 @@ export function useSessionActions(status: HostStatus): SessionActions {
       run("Couldn't mark as read", () =>
         connection.call("chats.mark_read", { chat: row.id, sequence: row.sequence }),
       ),
-    remove: (row) => {
+    remove: (row, onRemoved) => {
       if (refused("Couldn't delete")) return;
 
       Alert.alert(`Delete “${chatDisplayTitle(row)}”?`, "This chat and its history are deleted.", [
@@ -72,7 +80,11 @@ export function useSessionActions(status: HostStatus): SessionActions {
           text: "Delete",
           style: "destructive",
           onPress: () =>
-            run("Couldn't delete", () => connection.call("chats.delete", { chat: row.id })),
+            run(
+              "Couldn't delete",
+              () => connection.call("chats.delete", { chat: row.id }),
+              onRemoved,
+            ),
         },
       ]);
     },

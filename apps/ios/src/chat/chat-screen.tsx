@@ -1,27 +1,23 @@
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { SessionId } from "@nyte-ai/sdk";
-import type { HeadView } from "@nyte-ai/sdk/client";
-import { dismissRefusedStart } from "../composer/start-journal.ts";
-import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { ReadingColumn, Screen } from "../ui/layout.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
-
 import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
+import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { useIsDetailRoot } from "../workspace/pane.ts";
 import { ChatProvider, useActiveChat } from "./active-chat.tsx";
-import type { ActiveChat } from "./active-chat.tsx";
 import { ChatDock } from "./chat-dock.tsx";
 import { ChatHeader } from "./chat-header.tsx";
+import { ChatTasksProvider } from "./chat-tasks.tsx";
 import { MessageScrollerContext, useMessageScroller } from "./message-scroller.tsx";
 import { Transcript } from "./transcript-list.tsx";
-import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { TranscriptSkeleton } from "./transcript-skeleton.tsx";
 
 /** One chat: its header, its transcript and the dock with the composer. */
-export function ChatScreen({ session }: { session: SessionId }) {
+export function ChatScreen({ chat }: { chat: IdChat }) {
   const focused = useIsFocused();
   const detailRoot = useIsDetailRoot();
   const canGoBack = focused && !detailRoot && router.canGoBack();
@@ -30,9 +26,11 @@ export function ChatScreen({ session }: { session: SessionId }) {
   useArrivedInPlace();
 
   return (
-    <ChatProvider session={session}>
-      <ChatHeader />
-      <ChatBody />
+    <ChatProvider key={chat} chat={chat}>
+      <ChatTasksProvider chat={chat}>
+        <ChatHeader />
+        <ChatBody />
+      </ChatTasksProvider>
     </ChatProvider>
   );
 }
@@ -45,90 +43,48 @@ function useArrivedInPlace() {
   });
 }
 
-type ChatBodyState =
-  | { kind: "content"; view: HeadView }
-  | { kind: "refused"; message: string }
-  | { kind: "empty" }
-  | { kind: "failed"; message: string };
-
 function ChatBody() {
-  const active = useActiveChat();
-  const { newerHost, store } = useHost();
-  const body = chatBodyState(active, newerHost);
+  const { feed, snapshot, away, started } = useActiveChat();
 
-  switch (body.kind) {
-    case "content":
-      return <ChatContent key={JSON.stringify([active.session, active.head])} view={body.view} />;
-    case "refused":
-      return (
-        <Screen centered readingColumn>
-          <Unavailable
-            title="Couldn't start this agent"
-            description={`${body.message} Your message is back on Home.`}
-            systemImage="exclamationmark.bubble"
-            actions={[
-              {
-                label: "Edit Message",
-                prominent: true,
-                onPress: () => {
-                  dismissRefusedStart(store.records, active.session);
-                  router.dismissTo("/");
-                },
-              },
-            ]}
-          />
-        </Screen>
-      );
-    case "empty":
-      return (
-        <Screen centered readingColumn>
-          <OfflineEmptyState resource="chat" />
-        </Screen>
-      );
-    case "failed":
-      return (
-        <Screen centered readingColumn>
-          <Unavailable
-            title="Couldn't load this chat"
-            description={body.message}
-            systemImage="exclamationmark.bubble"
-          />
-        </Screen>
-      );
-    default: {
-      const exhaustive: never = body;
+  if (snapshot !== undefined || started) return <ChatContent />;
 
-      return exhaustive;
-    }
-  }
-}
-
-function chatBodyState(active: ActiveChat, newerHost: boolean): ChatBodyState {
-  const chat = active.chat;
-
-  if (active.start?.kind === "refused") return { kind: "refused", message: active.start.message };
-
-  if (chat.view !== undefined) return { kind: "content", view: chat.view };
-
-  if (active.away !== undefined) return { kind: "empty" };
-
-  if (chat.loadError !== undefined) {
-    return { kind: "failed", message: describeHostError(chat.loadError, newerHost) };
+  if (feed.status === "error") {
+    return (
+      <Screen centered readingColumn>
+        <Unavailable
+          title="Couldn't load this chat"
+          description={feed.message}
+          systemImage="exclamationmark.bubble"
+        />
+      </Screen>
+    );
   }
 
-  return { kind: "empty" };
+  if (away !== undefined) {
+    return (
+      <Screen centered readingColumn>
+        <OfflineEmptyState resource="chat" />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen readingColumn>
+      <TranscriptSkeleton />
+    </Screen>
+  );
 }
 
-function ChatContent({ view }: { view: HeadView }) {
+function ChatContent() {
   const scroller = useMessageScroller();
 
   return (
     <html.div style={styles.screen}>
       <MessageScrollerContext value={scroller}>
         <ReadingColumn>
-          <Transcript view={view} />
+          <Transcript />
         </ReadingColumn>
-        <ChatDock view={view} />
+        <ChatDock />
       </MessageScrollerContext>
     </html.div>
   );

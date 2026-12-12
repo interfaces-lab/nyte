@@ -95,13 +95,11 @@ export function useScrollerContext(): MessageScrollerState {
  * covered by a sheet, modal, or inactive tab so hidden transcripts never shift or reset to top.
  */
 export function MessageScroller<T extends MeasuredItem>({
-  session,
-  head,
+  chat,
   onAtEndChange,
   ...props
 }: {
-  session: string;
-  head: string | undefined;
+  chat: string;
   onAtEndChange: (atEnd: boolean) => void;
   data: readonly T[];
 } & Pick<
@@ -112,6 +110,7 @@ export function MessageScroller<T extends MeasuredItem>({
   | "contentContainerStyle"
   | "ListFooterComponent"
   | "ListFooterComponentStyle"
+  | "onStartReached"
 >) {
   const focused = useIsFocused();
   const insets = useScreenInsets();
@@ -130,7 +129,7 @@ export function MessageScroller<T extends MeasuredItem>({
   const { width } = useReadingColumn();
   const { fontScale } = useWindowDimensions();
   const font = useTranscriptFont().value;
-  const scope = heightScope(session, head, width, fontScale, font);
+  const scope = heightScope(chat, width, fontScale, font);
   const [measurements] = useState(createMessageHeights);
   const restored = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(false);

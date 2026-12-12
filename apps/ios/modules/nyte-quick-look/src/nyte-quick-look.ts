@@ -20,8 +20,6 @@ export const quickLook = requireNativeModule<{
    * app's Application Support folder, which outlive a relaunch, or none when cancelled.
    */
   pickFiles(limit: number): Promise<readonly PickedFile[]>;
-  /** Reads a copy `pickFiles` made. */
-  readPickedFile(uri: string): Promise<Uint8Array>;
   /** Deletes a copy `pickFiles` made. Does nothing for any other file. */
   removePickedFile(uri: string): void;
 }>("NyteQuickLook");

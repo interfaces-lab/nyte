@@ -1,18 +1,14 @@
 import { useLocalSearchParams } from "expo-router";
-import { asId } from "@nyte-ai/schema";
 import { ModelPickerScreen } from "../composer/model-picker-screen.tsx";
 import { firstParam } from "../ui/route-params.ts";
 import { NotFound } from "../ui/not-found.tsx";
 
-const MAIN_HEAD = "main";
-
-/** `/model` picks the default for new agents; `/model?session=…&head=…` picks a chat head's model. */
+/** `/model` picks the default for new chats; `/model?chat=…` picks that chat's model. */
 export default function Model() {
-  const params = useLocalSearchParams<{ session?: string; head?: string; from?: string }>();
-  const session = firstParam(params.session);
-  const head = firstParam(params.head);
+  const params = useLocalSearchParams<{ chat?: string; from?: string }>();
+  const chat = firstParam(params.chat);
 
-  if (session === undefined && head === undefined) {
+  if (chat === undefined) {
     return (
       <ModelPickerScreen
         target={{ kind: "defaults", fromSettings: firstParam(params.from) === "settings" }}
@@ -20,11 +16,9 @@ export default function Model() {
     );
   }
 
-  if (session === undefined || session === "" || head === "") {
+  if (chat === "") {
     return <NotFound title="No chat here" description="Open the chat, then choose its model." />;
   }
 
-  const chat = { session: asId<"session">(session), head: asId<"head">(head ?? MAIN_HEAD) };
-
-  return <ModelPickerScreen target={{ kind: "chat", ...chat }} />;
+  return <ModelPickerScreen target={{ kind: "chat", chat }} />;
 }

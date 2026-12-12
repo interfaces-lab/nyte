@@ -1,82 +1,44 @@
 import { Pressable } from "react-native";
-import { formatWholeDuration } from "@nyte-ai/plugin/client/presentation";
 import { css, html } from "react-strict-dom";
+import type { IdEntry } from "@nyte-ai/sdk/server";
+import { formatWholeDuration } from "@nyte-ai/sdk/view";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, space, textStyles, tokens } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
-import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
+import { useChatPresentation } from "./active-chat.tsx";
 import { useActivityElapsed, useActivityLabel } from "./activity-timing.ts";
 import { openActivity } from "./open-activity.ts";
-import type { WorkRow } from "./transcript.ts";
+import type { WorkRow, WorkWords } from "./transcript-items.ts";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
-import { workWords } from "./work-words.ts";
-import type { WorkWords } from "./work-words.ts";
 
-/** Only changing labels during routine work are paced. Decisions and terminal states appear immediately. */
+/**
+ * A turn's one quiet line, which opens its steps. While the run works and the pane shows, its
+ * label is paced and it keeps time; decisions and endings appear at once.
+ */
 export function WorkLine({ row }: { row: WorkRow }) {
-  const { fresh } = useChatPresentation();
   const shown = useShown();
-  const { state } = row;
-  if (state.kind === "live" && fresh && state.execution.kind === "waiting") {
-    return <WaitingLine row={row} />;
-  }
 
-  const words = workWords(row, { asking: false, frozen: !fresh });
-  if (
-    state.kind === "live" &&
-    fresh &&
-    shown &&
-    state.execution.kind === "live" &&
-    !state.execution.stopping
-  ) {
+  if (row.startedAt !== undefined && shown) {
     return (
-      <LiveLine
-        key={row.id}
-        label={words.lead}
-        startedAt={state.execution.run.startedAt}
-        work={row.id}
-      />
+      <LiveLine key={row.id} label={row.words.lead} startedAt={row.startedAt} turn={row.turn} />
     );
   }
 
-  return (
-    <ActivityLine
-      words={words}
-      work={state.kind === "live" || row.steps.length > 0 ? row.id : undefined}
-    />
-  );
+  return <ActivityLine words={row.words} turn={row.turn} />;
 }
 
-function WaitingLine({ row }: { row: WorkRow }) {
-  const active = useActiveChat();
-  const words = workWords(row, {
-    asking: active.question !== undefined,
-    frozen: !active.chat.fresh,
-    agentTitle: (session) =>
-      active.children.find((child) => child.id === session)?.name ?? undefined,
-  });
-  return <ActivityLine words={words} work={row.id} />;
-}
-
-function LiveLine({ label, startedAt, work }: { label: string; startedAt: number; work: string }) {
+function LiveLine({ label, startedAt, turn }: { label: string; startedAt: number; turn: IdEntry }) {
   const lead = useActivityLabel(label);
   const elapsed = useActivityElapsed(startedAt);
   const detail = elapsed > 0 ? `· ${formatWholeDuration(elapsed)}` : undefined;
 
-  return <ActivityLine words={{ tone: "working", lead, detail, note: undefined }} work={work} />;
+  return <ActivityLine words={{ tone: "working", lead, detail, note: undefined }} turn={turn} />;
 }
 
-function ActivityLine({ words, work }: { words: WorkWords; work: string | undefined }) {
-  const { session, head } = useChatPresentation();
-  if (work === undefined) {
-    return (
-      <Inset>
-        <WorkLineBody words={words} pressed={false} />
-      </Inset>
-    );
-  }
+function ActivityLine({ words, turn }: { words: WorkWords; turn: IdEntry }) {
+  const { chat } = useChatPresentation();
 
   return (
     <Inset>
@@ -85,7 +47,7 @@ function ActivityLine({ words, work }: { words: WorkWords; work: string | undefi
         accessibilityLabel={[words.lead, words.detail, words.note].filter(Boolean).join(" ")}
         accessibilityHint="View activity"
         hitSlop={lineHitSlop}
-        onPress={() => openActivity(session, head, work)}
+        onPress={() => openActivity(chat, turn)}
       >
         {({ pressed }) => <WorkLineBody words={words} pressed={pressed} opens />}
       </Pressable>

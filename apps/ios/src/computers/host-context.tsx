@@ -5,6 +5,8 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import type { Connection, Dial } from "@nyte-ai/sdk/connect";
 import { useConnectionState } from "@nyte-ai/sdk/react";
+import { attachmentUpload } from "../media/attachment-upload.ts";
+import { discardAttachment } from "../media/files-picker.ts";
 import { deleteLegacyStores, openHostStore, wipeHostStore } from "../store/host-store.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";
@@ -13,6 +15,7 @@ import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { controlUrl } from "./connection.ts";
 import type { SavedHost } from "./connection.ts";
 import { createSavedHostStore } from "./connection-store.ts";
+import { hostUpload, serverUrl } from "./host-http.ts";
 import { hostStatus, statusCopy, STATUS_GRACE_MS, UNREACHABLE_MS } from "./host-status.ts";
 import type { HostStatus, StatusCopy } from "./host-status.ts";
 import { network, useReachability } from "./network.ts";
@@ -174,7 +177,15 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
 
   stopRunning();
   const store = openHostStore(host.id, key);
-  const connection = open(controlDial(host.address), { server: host.id, outbox: store.outbox });
+  const connection = open(controlDial(host.address), {
+    server: host.id,
+    outbox: store.outbox,
+    upload: attachmentUpload({
+      url: (path) => serverUrl(host.address, path),
+      put: hostUpload,
+      discard: discardAttachment,
+    }),
+  });
   let since = Date.now();
   let wasOpen = false;
 

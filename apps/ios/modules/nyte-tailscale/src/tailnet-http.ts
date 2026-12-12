@@ -151,7 +151,7 @@ async function transfer(
     const answer = await run(native).catch((error: unknown) => {
       throw signal?.aborted === true ? aborted(signal) : error;
     });
-    if (answer.status < 200 || answer.status > 299) throw refusal(answer);
+    if (answer.status < 200 || answer.status > 299) throw answerRefusal(answer);
 
     return answer;
   } finally {
@@ -173,7 +173,8 @@ function response(answer: TailnetAnswer): TailnetResponse {
   };
 }
 
-function refusal(answer: TailnetAnswer): TailnetHttpError {
+/** The error for an answer outside 2xx, read from its `{code, message}` body when it has one. */
+export function answerRefusal(answer: Pick<TailnetAnswer, "status" | "body">): TailnetHttpError {
   const fallback = `The server answered ${String(answer.status)}.`;
   let said: unknown;
   try {

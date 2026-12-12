@@ -68,10 +68,6 @@ public final class NyteQuickLookModule: Module {
       presenter.present(controller, animated: true)
     }.runOnQueue(.main)
 
-    AsyncFunction("readPickedFile") { (uri: String) throws -> Data in
-      try Data(contentsOf: try pickedFile(uri), options: .mappedIfSafe)
-    }
-
     Function("removePickedFile") { (uri: String) in
       guard let file = try? pickedFile(uri) else { return }
       try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
@@ -157,7 +153,7 @@ private func pickedFile(_ uri: String) throws -> URL {
   guard let file = URL(string: uri)?.standardizedFileURL, file.isFileURL,
     file.path.hasPrefix(pickedRoot.standardizedFileURL.path + "/")
   else {
-    throw Exception(name: "ERR_PICKED_FILE", description: "Only a file from the Files picker can be read.")
+    throw Exception(name: "ERR_PICKED_FILE", description: "Only a file from the Files picker can be removed.")
   }
 
   return file

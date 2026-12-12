@@ -1,38 +1,44 @@
 import { View } from "react-native";
+import { router } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { sessionMark } from "@nyte-ai/plugin/client/presentation";
+import { useConnectionState } from "@nyte-ai/sdk/react";
+import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+import { runIsActive, runSpan } from "@nyte-ai/sdk/view";
+import { useConnection } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Bar } from "../ui/layout.tsx";
-import { runState, runStateTones } from "../ui/run-state.ts";
-import type { RunState } from "../ui/run-state.ts";
+import { runStateTones } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { space, textStyles, textTones } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
-import { agentStatus, running as runs, spokenStatus } from "./agent-status.ts";
+import { agentStatus, runAgentState, running, spokenStatus } from "./agent-status.ts";
+import { useStopRun } from "./chat-tasks.tsx";
 
 /**
- * Where a subagent's composer would be: how it stands and for how long, Stop while it runs, and
- * the way back to the chat that started it.
+ * Where a subagent's composer would be: how its latest run stands and for how long, Stop while it
+ * runs, and the way back to the chat that started it.
  */
 export function SubagentBar({
-  running,
-  stopping,
-  onOpenParent,
-  onStop,
+  chat,
+  parent,
+  run,
 }: {
-  running: boolean;
-  stopping: boolean;
-  onOpenParent: () => void;
-  onStop: () => void;
+  chat: IdChat;
+  parent: IdChat;
+  /** The chat's latest run, from `turns.watch`. */
+  run: ChatsRunView | undefined;
 }) {
-  const active = useActiveChat();
-  const row = active.row;
-  const known: RunState =
-    row === undefined ? (running ? "working" : "finished") : runState(sessionMark(row));
-  const state = !active.chat.fresh && runs(known) ? "stale" : known;
-  const now = useSecondClock(runs(state));
-  const status = agentStatus({ child: row, state, now });
+  const frozen = useConnectionState(useConnection()).kind !== "open";
+  const state = runAgentState(run, frozen);
+  const now = useSecondClock(running(state));
+  const status = agentStatus({
+    state,
+    ...(run === undefined ? { startedAt: undefined, endedAt: undefined } : runSpan(run)),
+    now,
+  });
+  const stop = useStopRun();
+  const going = run !== undefined && runIsActive(run);
+  const stopping = going && (stop.stopping === run.id || run.status === "stopping");
 
   return (
     <Bar>
@@ -45,15 +51,19 @@ export function SubagentBar({
           </html.span>
         </html.div>
       </View>
-      {running ? (
+      {going ? (
         <GlassButton
           label={stopping ? "Stopping…" : "Stop"}
           systemImage="stop.fill"
           disabled={stopping}
-          onPress={onStop}
+          onPress={() => stop.stop(chat, run.id)}
         />
       ) : null}
-      <GlassButton label="Open Parent" systemImage="arrow.up.backward" onPress={onOpenParent} />
+      <GlassButton
+        label="Open Parent"
+        systemImage="arrow.up.backward"
+        onPress={() => router.dismissTo(`/chat/${parent}`)}
+      />
     </Bar>
   );
 }

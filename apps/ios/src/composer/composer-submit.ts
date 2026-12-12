@@ -1,53 +1,48 @@
-import { useEffect, useRef } from "react";
-import type { Dispatch, SetStateAction } from "react";
-import type { CommandInfo, Delivery, SessionId } from "@nyte-ai/sdk";
-import { clearedDraft, returnedDraft } from "../answers/send-answer.ts";
-import { describeHostError } from "../computers/connection.ts";
+import { useRef } from "react";
+import { KeyboardController } from "react-native-keyboard-controller";
+import { router } from "expo-router";
+import { randomUUID } from "expo-crypto";
+import { ServerError } from "@nyte-ai/sdk/server";
+import type { ExtensionsListed, IdChat, StoreDelivery } from "@nyte-ai/sdk/server";
+import { editEndedNotice, editSave, parseSlashCommand, sendDelivery } from "@nyte-ai/sdk/view";
+import type { TextEdit } from "@nyte-ai/sdk/view";
+import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
-import type { DraftPart } from "../media/attachments.ts";
 import { discardAttachment } from "../media/files-picker.ts";
-import { fileParts } from "../media/staged-files.ts";
 import type { StagedFile } from "../media/staged-files.ts";
-import { commentParts, photoParts } from "../media/staged-photos.ts";
+import { stagedMessage } from "../media/staged-message.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { haptic } from "../ui/haptics.ts";
-import { toast } from "../ui/toast.tsx";
-import { parseCommandLine } from "./completions.ts";
-import type { CommandLine } from "./completions.ts";
 import type { ComposerAction } from "./composer-state.ts";
-import type { ComposerTarget, NewTarget, SessionTarget } from "./composer-target.ts";
+import type { ChatTarget, ComposerTarget, NewTarget } from "./composer-target.ts";
+import { closeTextEdit } from "./drafts.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
-import { queueStart } from "./start-journal.ts";
-import { openStartingChat } from "./waiting-starts.tsx";
 
 interface Submitted {
-  readonly text: string;
+  readonly draft: string;
   readonly photos: readonly StagedPhoto[];
   readonly files: readonly StagedFile[];
-  readonly content: readonly DraftPart[];
-  readonly setDraft: Dispatch<SetStateAction<string>>;
-  readonly updatePhotos: (next: PhotosUpdate) => void;
-  readonly updateFiles: (next: FilesUpdate) => void;
 }
 
 /**
- * Sends the draft: runs a slash command, sends into the chat, or starts a chat from New Agent.
- * Each hands the message to the send journal, which keeps it while the host is away. The draft
- * clears once the journal holds it, keeping anything typed after it meanwhile, and comes back if
- * the host refuses it. A start opens its chat as soon as the journal holds it, without waiting
- * for the host; a refused start puts its draft back in New Agent. This app's copy of a
- * sent file is deleted once the host has answered, since a refused message needs it again.
+ * Sends the draft through the connection's outbox, which keeps it, files and all, until the server
+ * takes it, across drops and relaunches: into the chat, or into a new chat New Agent starts, which
+ * opens at once. A slash command runs on the server instead, and a message open for editing saves:
+ * a sent one through the outbox as a new branch, a queued one with `inbox.edit`. Those two need the
+ * server now, so they say why not while it is away.
  */
 export function useSubmit({
   target,
   draft,
   photos,
   files,
+  edit,
   commands,
   delivery,
+  away,
   dispatch,
   setDraft,
+  setEdit,
   updatePhotos,
   updateFiles,
 }: {
@@ -55,187 +50,248 @@ export function useSubmit({
   draft: string;
   photos: readonly StagedPhoto[];
   files: readonly StagedFile[];
-  commands: readonly CommandInfo[];
-  delivery: Delivery;
+  edit: TextEdit | undefined;
+  commands: readonly ExtensionsListed[];
+  delivery: StoreDelivery;
+  /** Why the server can't act now, or undefined while it can. */
+  away: string | undefined;
   dispatch: (action: ComposerAction) => void;
-  setDraft: Dispatch<SetStateAction<string>>;
+  setDraft: (text: string) => void;
+  setEdit: (edit: TextEdit | undefined) => void;
   updatePhotos: (next: PhotosUpdate) => void;
   updateFiles: (next: FilesUpdate) => void;
 }): () => void {
-  const { client, store, newerHost } = useHost();
+  const { connection, store } = useHost();
   const inFlight = useRef(new Set<string>());
-  const activeKey = target.kind === "session" ? `session:${target.sessionId}` : "new";
-  const currentKey = useRef(activeKey);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- tracks the active chat target across async send settlements
-  useEffect(() => {
-    currentKey.current = activeKey;
-  }, [activeKey]);
-
-  const dispatchIfCurrent = (submittedKey: string, action: ComposerAction) => {
-    if (currentKey.current === submittedKey) dispatch(action);
+  const clearStaged = (submitted: Submitted) => {
+    const photoIds = new Set(submitted.photos.map((photo) => photo.id));
+    const fileIds = new Set(submitted.files.map((file) => file.id));
+    updatePhotos((current) => current.filter((photo) => !photoIds.has(photo.id)));
+    updateFiles((current) => current.filter((file) => !fileIds.has(file.id)));
   };
 
-  const clear = (submitted: Submitted) => {
-    submitted.setDraft((current) => clearedDraft(current, submitted.text));
-    const sent = new Set(submitted.photos.map((photo) => photo.id));
-    submitted.updatePhotos((current) => current.filter((photo) => !sent.has(photo.id)));
-    const sentFiles = new Set(submitted.files.map((file) => file.id));
-    submitted.updateFiles((current) => current.filter((file) => !sentFiles.has(file.id)));
+  const queue = (
+    submitted: Submitted,
+    text: string,
+    send: (message: ReturnType<typeof stagedMessage>) => void,
+  ) => {
+    const message = stagedMessage({ text, photos: submitted.photos, files: submitted.files });
+    send(message);
+    for (const uri of message.unsent) discardAttachment(uri);
+    clearStaged(submitted);
   };
 
-  const discard = (submitted: Submitted) => {
-    for (const file of submitted.files) discardAttachment(file.uri);
+  const sendInChat = (chat: ChatTarget, submitted: Submitted) => {
+    queue(submitted, submitted.draft.trim(), (message) =>
+      connection.outbox.send({
+        chat: chat.chat,
+        text: message.text,
+        ...(message.files.length === 0 ? {} : { files: message.files }),
+        ...optionalDelivery(sendDelivery(chat.running, delivery)),
+      }),
+    );
+    setDraft("");
+    chat.onSent();
   };
 
-  const giveBack = (submitted: Submitted) => {
-    haptic("error");
-    submitted.setDraft((current) => returnedDraft(current, submitted.text));
-    let keptPhotoCount = 0;
-    submitted.updatePhotos((current) => {
-      const next = [...current, ...submitted.photos].slice(0, MAX_ATTACHMENTS);
-      keptPhotoCount = next.length;
+  const startChat = (start: NewTarget, submitted: Submitted) => {
+    const project = start.projects.kind === "ready" ? start.projects.chosen : undefined;
 
-      return next;
+    if (project === undefined) {
+      dispatch({ kind: "fail", text: "Choose a folder first." });
+
+      return;
+    }
+
+    const chat: IdChat = `chat_${randomUUID()}`;
+    queue(submitted, submitted.draft.trim(), (message) =>
+      connection.outbox.send({
+        chat,
+        text: message.text,
+        ...(message.files.length === 0 ? {} : { files: message.files }),
+        create: {
+          folder: project.path,
+          ...(start.model === undefined ? {} : { model: start.model }),
+          ...(start.thinking === undefined ? {} : { thinking: start.thinking }),
+        },
+      }),
+    );
+    setDraft("");
+    void openStartedChat(chat, start.opens);
+  };
+
+  const runCommand = async (
+    chat: ChatTarget,
+    command: { readonly name: string; readonly argument: string },
+  ) => {
+    const ran = await connection.call("commands.run", {
+      chat: chat.chat,
+      id: `entry_${randomUUID()}`,
+      name: command.name,
+      ...(command.argument === "" ? {} : { text: command.argument }),
     });
-    submitted.updateFiles((current) => {
-      const fileRoom = Math.max(0, MAX_ATTACHMENTS - keptPhotoCount);
 
-      return [...current, ...submitted.files].slice(0, fileRoom);
-    });
+    setDraft("");
+    dispatch({ kind: "settle" });
+
+    if (ran.notice !== undefined && ran.notice !== "") {
+      dispatch({ kind: "notice", text: ran.notice });
+    }
+
+    if (ran.sent === true) chat.onSent();
   };
 
-  const runCommand = async (session: SessionId, line: CommandLine, submittedKey: string) => {
-    const outcome = await client.session(session).command(line.name, line.argument);
+  const saveEdit = async (chat: ChatTarget, open: TextEdit, submitted: Submitted) => {
+    const save = editSave(open, submitted.photos.length + submitted.files.length);
 
-    switch (outcome.kind) {
-      case "ran":
-        dispatchIfCurrent(submittedKey, { kind: "settle" });
+    switch (save.kind) {
+      case "busy":
+        return;
+      case "empty":
+        dispatch({ kind: "fail", text: "A message needs some text or a file." });
 
-        if (outcome.output !== null && outcome.output !== undefined) {
-          dispatchIfCurrent(submittedKey, { kind: "notice", text: outcome.output });
-        }
-
-        return "ran";
+        return;
       case "sent":
-        dispatchIfCurrent(submittedKey, { kind: "settle" });
+        queue(submitted, save.text, (message) =>
+          connection.outbox.edit({
+            chat: chat.chat,
+            entry: save.entry,
+            text: message.text,
+            files: [
+              ...save.files.map((file) => ({ kind: "uploaded" as const, file })),
+              ...message.files,
+            ],
+          }),
+        );
+        setEdit(undefined);
+        dispatch({ kind: "settle" });
+        chat.onSent();
 
-        return "ran";
-      case "unknown":
-        return "unknown";
-      case "failed":
-        haptic("error");
-        dispatchIfCurrent(submittedKey, { kind: "fail", text: outcome.message });
-
-        return "failed";
+        return;
+      case "queued":
+        break;
       default: {
-        const exhaustive: never = outcome;
+        const exhaustive: never = save;
 
         return exhaustive;
       }
     }
-  };
 
-  const sendInChat = async (session: SessionTarget, submitted: Submitted, submittedKey: string) => {
-    const attached = submitted.photos.length + submitted.files.length;
-    const line = attached === 0 ? parseCommandLine(submitted.text, commands) : undefined;
-    const ran =
-      line === undefined ? "unknown" : await runCommand(session.sessionId, line, submittedKey);
-
-    if (ran === "failed") return;
-
-    if (ran === "ran") {
-      clear(submitted);
+    if (away !== undefined) {
+      haptic("error");
+      dispatch({ kind: "fail", text: away });
 
       return;
     }
 
-    const outcome = await session.onSend(submitted.content, session.running ? delivery : undefined);
+    setEdit({ ...open, saving: true });
 
-    dispatchIfCurrent(submittedKey, { kind: "settle" });
+    try {
+      await connection.call("inbox.edit", {
+        chat: chat.chat,
+        item: save.item,
+        text: save.text,
+        files: [...save.files],
+      });
+      setEdit(undefined);
+      dispatch({ kind: "settle" });
+    } catch (cause: unknown) {
+      haptic("error");
+      const ended = editEndedNotice(cause instanceof ServerError ? cause.code : undefined);
 
-    if (outcome.kind === "failed") haptic("error");
-
-    if (outcome.kind !== "taken") return;
-    clear(submitted);
-    void outcome.answer.then((answer) => {
-      if (answer.kind === "refused") giveBack(submitted);
-      else discard(submitted);
-    });
-  };
-
-  const startChat = async (start: NewTarget, submitted: Submitted, submittedKey: string) => {
-    const project = start.projects.kind === "ready" ? start.projects.chosen : undefined;
-
-    if (project === undefined) {
-      dispatchIfCurrent(submittedKey, { kind: "fail", text: "Choose a project first." });
-
-      return;
-    }
-
-    const queued = await queueStart(client, store.records, {
-      project: project.id,
-      content: submitted.content,
-      model: start.model,
-      thinking: start.thinking,
-    });
-
-    dispatchIfCurrent(submittedKey, { kind: "settle" });
-    clear(submitted);
-    void openStartingChat(queued.session, start.opens);
-    void queued.ended.then((outcome) => {
-      if (outcome.kind !== "refused") {
-        discard(submitted);
+      if (ended === undefined) {
+        setEdit({ ...open, saving: false });
+        dispatch({ kind: "fail", text: describeError(cause) });
 
         return;
       }
 
-      giveBack(submitted);
-      toast.error("Couldn't start the agent", outcome.message);
-    });
+      closeTextEdit(store.records, chat.chat);
+      dispatch({ kind: "fail", text: ended });
+    }
+  };
+
+  const submitInChat = async (chat: ChatTarget, submitted: Submitted) => {
+    if (edit !== undefined) {
+      await saveEdit(chat, edit, submitted);
+
+      return;
+    }
+
+    const attached = submitted.photos.length + submitted.files.length;
+    const command = attached === 0 ? parseSlashCommand(submitted.draft, commands) : undefined;
+
+    if (command === undefined) {
+      sendInChat(chat, submitted);
+      dispatch({ kind: "settle" });
+
+      return;
+    }
+
+    if (away !== undefined) {
+      haptic("error");
+      dispatch({ kind: "fail", text: away });
+
+      return;
+    }
+
+    await runCommand(chat, command);
   };
 
   return () => {
-    const submittedKey = activeKey;
-    if (inFlight.current.has(submittedKey)) return;
-    const text = draft.trim();
+    const key = target.kind === "chat" ? target.chat : "new";
 
-    if (text === "" && photos.length === 0 && files.length === 0) return;
-    inFlight.current.add(submittedKey);
+    if (inFlight.current.has(key)) return;
+    const submitted: Submitted = { draft: edit?.text ?? draft, photos, files };
 
-    const submitted: Submitted = {
-      text: draft,
-      photos,
-      files,
-      setDraft,
-      updatePhotos,
-      updateFiles,
-      content: [
-        ...(text === "" ? [] : [{ kind: "text" as const, text }]),
-        ...photoParts(photos),
-        ...fileParts(files),
-        ...commentParts(photos),
-      ],
-    };
+    if (
+      edit === undefined &&
+      submitted.draft.trim() === "" &&
+      photos.length === 0 &&
+      files.length === 0
+    ) {
+      return;
+    }
 
+    inFlight.current.add(key);
     dispatch({ kind: "submit" });
-    haptic(target.kind === "session" && target.running ? "medium" : "light");
+    haptic(target.kind === "chat" && target.running ? "medium" : "light");
 
-    const sent =
-      target.kind === "session"
-        ? sendInChat(target, submitted, submittedKey)
-        : startChat(target, submitted, submittedKey);
+    const sent: Promise<void> =
+      target.kind === "chat"
+        ? submitInChat(target, submitted)
+        : Promise.resolve().then(() => {
+            startChat(target, submitted);
+            dispatch({ kind: "settle" });
+          });
 
     void sent
       .catch((cause: unknown) => {
         haptic("error");
-        dispatchIfCurrent(submittedKey, {
-          kind: "fail",
-          text: describeHostError(cause, newerHost),
-        });
+        dispatch({ kind: "fail", text: describeError(cause) });
       })
       .finally(() => {
-        inFlight.current.delete(submittedKey);
+        inFlight.current.delete(key);
       });
   };
+}
+
+function optionalDelivery(delivery: StoreDelivery | undefined): { delivery?: StoreDelivery } {
+  return delivery === undefined ? {} : { delivery };
+}
+
+const DISMISS_RACE_MS = 280;
+
+async function openStartedChat(chat: IdChat, opens: NewTarget["opens"]): Promise<void> {
+  if (KeyboardController.isVisible()) {
+    await Promise.race([
+      KeyboardController.dismiss({ animated: false }).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, DISMISS_RACE_MS)),
+    ]);
+  }
+  const href = { pathname: "/chat/[id]", params: { id: chat, from: "new" } } as const;
+
+  if (opens === "replace") router.replace(href);
+  else router.push(href);
 }

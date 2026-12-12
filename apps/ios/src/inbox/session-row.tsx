@@ -1,9 +1,10 @@
 import { Link } from "expo-router";
+import { useWindowDimensions } from "react-native";
 import { css, html } from "react-strict-dom";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
-import { Row } from "../ui/row.tsx";
+import { ACCESSIBILITY_FONT_SCALE, Row } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
 import { ProviderTile } from "../ui/provider-tile.tsx";
 import { SwipeActions } from "../ui/swipe-actions.tsx";
@@ -40,6 +41,7 @@ export function SessionRow({
   last: boolean;
 }) {
   const theme = useTheme();
+  const singleLine = useWindowDimensions().fontScale < ACCESSIBILITY_FONT_SCALE && styles.line;
   const selected = useSelectedChat() === row.id;
   const { title, state, label: status } = sessionSummary(row, mark, staleSince !== undefined);
   const quiet = state === "finished";
@@ -87,14 +89,14 @@ export function SessionRow({
             style={[
               textStyles.listTitle,
               row.title.trim() === "" && textTones.secondaryLabel,
-              styles.line,
+              singleLine,
             ]}
           >
             {title}
           </html.span>
         }
         subtitle={
-          <html.span style={[textStyles.listDetail, styles.subtitle]}>
+          <html.span style={[textStyles.listDetail, styles.subtitle, singleLine]}>
             <html.span
               style={[
                 styles.status,
@@ -145,7 +147,7 @@ function sessionMenu(row: ChatsRow, actions: SessionActions) {
 
 const styles = css.create({
   line: { lineClamp: 1, textAlign: "start" },
-  subtitle: { paddingTop: SUBTITLE_GAP, lineClamp: 1, textAlign: "start" },
+  subtitle: { paddingTop: SUBTITLE_GAP, textAlign: "start" },
   status: { fontWeight: STATUS_WEIGHT },
   meta: { flexShrink: 0, textAlign: "end" },
 });

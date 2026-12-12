@@ -2,55 +2,71 @@ import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { LegendList } from "@legendapp/list/react-native";
 import { css, html } from "react-strict-dom";
-import type { HeadName, SessionId } from "@nyte-ai/sdk";
-import type { HeadView } from "@nyte-ai/sdk/client";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useTurnsFeed, useWorkFeed } from "@nyte-ai/sdk/react";
+import type { FeedState } from "@nyte-ai/sdk/react";
+import type { ChatsRunView, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import {
+  failureNotice,
+  retryLabel,
+  runFailure,
+  runIsActive,
+  runSpan,
+  runState,
+  secondsUntil,
+  stepMessages,
+  waitingLabel,
+} from "@nyte-ai/sdk/view";
+import type { Message } from "@nyte-ai/sdk/view";
+import { useConnection, useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
-import { useSessions } from "../computers/live.ts";
 import { Button } from "../ui/button.tsx";
+import { DEVICE } from "../ui/device.ts";
 import { Inset, Screen } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
-import { iconSizes, space, textStyles, useTheme } from "../ui/theme.ts";
+import { runStateTones } from "../ui/run-state.ts";
+import { useSecondClock } from "../ui/second-clock.ts";
+import { StatusGlyph } from "../ui/status-glyph.tsx";
+import { iconSizes, space, textStyles, textTones, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
-import { stopRun } from "./chat-actions.ts";
+import { agentStatus, runAgentState, running, spokenStatus } from "./agent-status.ts";
+import { useChildTasks, useStopRun } from "./chat-tasks.tsx";
 import { ChatFolder } from "./reply-links.tsx";
 import { RunSheetRow } from "./run-sheet-row.tsx";
-import { activityFor } from "./transcript.ts";
-import type { WorkRow } from "./transcript.ts";
-import { useChatRow } from "./use-chat-row.ts";
-import { useChatView } from "./use-chat-view.ts";
-import { DEVICE } from "../ui/device.ts";
+import type { RunSheetScope } from "./run-sheet-row.tsx";
 
 const STEP_ESTIMATE = 48;
 
+const NOTHING_WAITS: ReadonlySet<string> = new Set();
+
 type RunSheetLoad =
-  | { kind: "content"; row: WorkRow }
+  | { kind: "content"; messages: readonly Message[] }
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
-/** The run's full history stays available after the compact activity line disappears. */
-export function RunSheetScreen({
-  session,
-  head,
-  work,
-}: {
-  session: SessionId;
-  head: HeadName | undefined;
-  work: string;
-}) {
-  const host = useHost();
-  const chat = useChatView(session, head);
-  const folder = useChatRow(session).row?.workspace;
-  const away = hostUnavailableReason(useHostStatus(chat.fresh).status, host.host.name);
-
-  const subagents =
-    useSessions(host.client, { parents: { kind: "children", session } })?.sessions ?? [];
-
-  const load = runSheetLoad(chat.view, work, away);
-  const frozen = !chat.fresh;
+/**
+ * Every step of one turn, as its run took them, with how the run stands: opened from the live
+ * status, it stays after the compact activity line is gone. Stop ends the run while it goes.
+ */
+export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) {
+  const connection = useConnection();
+  const turns = useTurnsFeed(connection, chat);
+  const work = useWorkFeed(connection, chat, turn);
+  const { agents, frozen } = useChildTasks(chat);
+  const snapshot = turns.status === "ready" ? turns.data : undefined;
+  const info = snapshot?.turns.find((entry) => entry.id === turn);
+  const run =
+    info === undefined ? undefined : snapshot?.runs.find((entry) => entry.id === info.run);
+  const away = hostUnavailableReason(
+    useHostStatus(work.status === "ready" && !frozen).status,
+    useHost().host.name,
+  );
+  const load = runSheetLoad(work, run, info?.answer?.id, away);
+  const live = run !== undefined && runIsActive(run) && !frozen;
+  const stop = useStopRun();
+  const scope: RunSheetScope = { chat, folder: snapshot?.chat.folder, agents, frozen };
 
   const stopFooter =
-    load.kind === "content" && load.row.state.kind === "live" && !frozen ? (
+    load.kind === "content" && live ? (
       <Inset>
         <html.div style={styles.footer}>
           <Button
@@ -58,23 +74,15 @@ export function RunSheetScreen({
             systemImage="stop.fill"
             variant="secondary"
             destructive
-            busy={chat.stopping}
-            onPress={() =>
-              stopRun({
-                client: host.client,
-                session,
-                head,
-                away,
-                newerHost: host.newerHost,
-              })
-            }
+            busy={stop.stopping === run.id || run.status === "stopping"}
+            onPress={() => stop.stop(chat, run.id)}
           />
         </html.div>
       </Inset>
     ) : undefined;
 
   return (
-    <ChatFolder value={folder}>
+    <ChatFolder value={scope.folder}>
       <Screen
         top={load.kind === "content" ? "under-header" : "inset"}
         centered={load.kind !== "content"}
@@ -92,21 +100,26 @@ export function RunSheetScreen({
         </Stack.Toolbar>
         {load.kind === "content" ? (
           <LegendList
-            data={load.row.steps}
+            data={load.messages}
+            ListHeaderComponent={
+              run === undefined ? undefined : (
+                <Inset start="sheet" end="sheet">
+                  <RunStatus run={run} frozen={frozen} />
+                </Inset>
+              )
+            }
             ListEmptyComponent={
               <Inset start="sheet" end="sheet">
                 <html.div style={styles.empty}>
                   <html.span style={textStyles.meta}>
-                    {load.row.state.kind === "live" && !frozen
-                      ? "No steps yet"
-                      : "No steps recorded"}
+                    {live ? "No steps yet" : "No steps recorded"}
                   </html.span>
                 </html.div>
               </Inset>
             }
-            keyExtractor={(step) => step.id}
-            getItemType={(step) => step.kind}
-            extraData={[subagents, frozen]}
+            keyExtractor={(message) => message.id}
+            getItemType={(message) => message.partKind}
+            extraData={scope}
             estimatedItemSize={STEP_ESTIMATE}
             recycleItems={false}
             contentInsetAdjustmentBehavior="automatic"
@@ -115,7 +128,7 @@ export function RunSheetScreen({
             contentContainerStyle={{ paddingBottom: space.turn }}
             renderItem={({ item }) => (
               <Inset start="sheet" end="sheet">
-                <RunSheetRow step={item} session={session} subagents={subagents} frozen={frozen} />
+                <RunSheetRow message={item} scope={scope} />
               </Inset>
             )}
           />
@@ -128,18 +141,30 @@ export function RunSheetScreen({
 }
 
 function runSheetLoad(
-  view: HeadView | undefined,
-  work: string,
+  work: FeedState<ChatsWorkChange>,
+  run: ChatsRunView | undefined,
+  answer: IdEntry | undefined,
   away: string | undefined,
 ): RunSheetLoad {
-  if (view === undefined && away !== undefined) {
+  if (work.status === "ready") {
+    const live = work.data.live;
+
+    return {
+      kind: "content",
+      messages: stepMessages({
+        steps: work.data.steps,
+        live: live !== undefined && (run === undefined || live.run === run.id) ? live.items : [],
+        answer,
+        run: runState(run),
+      }).filter((message) => message.partKind !== "canvas"),
+    };
+  }
+
+  if (away !== undefined) {
     return { kind: "unavailable", title: `Not saved on this ${DEVICE}`, description: away };
   }
 
-  if (view === undefined) return { kind: "loading" };
-  const row = activityFor(view, work);
-
-  if (row === undefined) {
+  if (work.status === "error") {
     return {
       kind: "unavailable",
       title: "Not in this chat",
@@ -147,7 +172,39 @@ function runSheetLoad(
     };
   }
 
-  return { kind: "content", row };
+  return { kind: "loading" };
+}
+
+function RunStatus({ run, frozen }: { run: ChatsRunView; frozen: boolean }) {
+  const state = runAgentState(run, frozen);
+  const retry = state === "retrying" ? run.retry : undefined;
+  const now = useSecondClock(running(state));
+  const status = agentStatus({ state, ...runSpan(run), now });
+  const failure = runFailure(run);
+  const note =
+    retry !== undefined
+      ? retryLabel(retry, secondsUntil(retry.until, now))
+      : failure !== undefined
+        ? failureNotice(failure).text
+        : runIsActive(run)
+          ? waitingLabel(run.waiting, NOTHING_WAITS)
+          : undefined;
+
+  return (
+    <html.div
+      style={styles.status}
+      aria-label={[spokenStatus(status), note].filter(Boolean).join(", ")}
+    >
+      <StatusGlyph status={state} size="status" />
+      <html.div style={styles.statusText}>
+        <html.span style={[textStyles.content, textTones.secondaryLabel]}>
+          <html.span style={textTones[runStateTones[state]]}>{status.word}</html.span>
+          {status.rest}
+        </html.span>
+        {note === undefined ? null : <html.span style={textStyles.meta}>{note}</html.span>}
+      </html.div>
+    </html.div>
+  );
 }
 
 function RunSheetPlaceholder({ load }: { load: Exclude<RunSheetLoad, { kind: "content" }> }) {
@@ -167,6 +224,14 @@ function RunSheetPlaceholder({ load }: { load: Exclude<RunSheetLoad, { kind: "co
 const styles = css.create({
   empty: { display: "flex", justifyContent: "center", paddingBlock: space.turn },
   footer: { display: "flex", flexDirection: "column", paddingTop: space.slot },
+  status: {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.glyphLabel,
+    paddingBlock: space.control,
+  },
+  statusText: { display: "flex", flexDirection: "column", flexShrink: 1, minWidth: 0 },
   centered: {
     display: "flex",
     flexDirection: "column",

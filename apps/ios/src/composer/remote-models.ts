@@ -1,67 +1,66 @@
-import { useState } from "react";
-import type { ModelInfo } from "@nyte-ai/sdk";
-import { useQuery } from "@tanstack/react-query";
-import { describeHostError } from "../computers/connection.ts";
-import { useHost } from "../computers/host-context.tsx";
-import { modelsRecord } from "../store/records.ts";
-import type { ProviderListing } from "./model-sections.ts";
+import type { StoreDefault } from "@nyte-ai/sdk/server";
+import {
+  modelTriggerLabel,
+  sessionModel,
+  supportedThinkingLevel,
+  toModelCatalog,
+} from "@nyte-ai/sdk/view";
+import type { ModelCatalog, ModelChoice, SessionModel } from "@nyte-ai/sdk/view";
+import { useServerFeeds } from "../inbox/server-feeds.tsx";
 
-type ModelCatalogState =
-  | { kind: "loading" }
-  | { kind: "failed"; message: string }
-  | {
-      kind: "ready";
-      models: readonly ModelInfo[];
-      providers: readonly ProviderListing[];
-      defaultModel: ModelInfo | undefined;
-    };
+/** The server's models from `models.watch`, as pickers read them. */
+export type ModelsRead =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly message: string }
+  | { readonly kind: "ready"; readonly catalog: ModelCatalog; readonly defaults: StoreDefault };
 
-/** The host's models: the saved catalog at once, then the host's own once it answers, which is saved in turn. */
-export function useModelCatalog() {
-  const { client, newerHost, store } = useHost();
-  const [saved] = useState(() => modelsRecord.read(store.records));
+/** The server's models and the default new chats start on, from the one shared `models.watch`. */
+export function useModels(): ModelsRead {
+  const models = useServerFeeds().models;
 
-  const query = useQuery({
-    queryKey: ["models"],
-    queryFn: async () => {
-      const catalog = await client.models.list();
+  switch (models.status) {
+    case "idle":
+    case "loading":
+      return { kind: "loading" };
+    case "error":
+      return { kind: "failed", message: models.message };
+    case "ready":
+      return { kind: "ready", catalog: toModelCatalog(models.data), defaults: models.data.default };
+    default: {
+      const exhaustive: never = models;
 
-      const value = {
-        models: catalog.providers.flatMap((provider) => provider.models),
-        providers: catalog.providers.map((provider): ProviderListing => ({
-          id: provider.id,
-          name: provider.name,
-          signedIn: provider.credential !== "missing" && provider.credential !== "failed",
-          listings: provider.listings,
-        })),
-        defaultRef: catalog.default ?? undefined,
-      };
+      return exhaustive;
+    }
+  }
+}
 
-      modelsRecord.write(store.records, { savedAt: Date.now(), value });
+/** The catalog's option for `choice`, with the switches its variant turns on. */
+export function chosenModel(models: ModelsRead, choice: ModelChoice | undefined): SessionModel {
+  return sessionModel(models.kind === "ready" ? models.catalog : undefined, choice);
+}
 
-      return value;
-    },
-    initialData: saved?.value,
-    initialDataUpdatedAt: saved?.savedAt,
-  });
+/** What a model chip says: the model's name and, as the desktop's picker words it, its effort and switches. */
+export interface ModelChipLabel {
+  readonly name: string;
+  readonly detail: string | undefined;
+}
 
-  const data = query.data;
+/** The chip's words for `choice`, or undefined while the models load. A model the catalog lacks shows its id. */
+export function modelChipLabel(
+  models: ModelsRead,
+  choice: ModelChoice | undefined,
+): ModelChipLabel | undefined {
+  if (models.kind === "loading") return undefined;
+  const chosen = chosenModel(models, choice);
+  const unknown = choice?.model;
 
-  const catalog: ModelCatalogState =
-    data !== undefined
-      ? {
-          kind: "ready",
-          models: data.models,
-          providers: data.providers,
-          defaultModel: data.models.find(
-            (model) =>
-              model.ref.provider === data.defaultRef?.provider &&
-              model.ref.id === data.defaultRef.id,
-          ),
-        }
-      : query.status === "error"
-        ? { kind: "failed", message: describeHostError(query.error, newerHost) }
-        : { kind: "loading" };
+  if (chosen.option === undefined && unknown !== undefined) {
+    return { name: unknown.id, detail: undefined };
+  }
 
-  return { catalog, refresh: query.refetch };
+  return modelTriggerLabel(
+    chosen.option,
+    supportedThinkingLevel(chosen.option, chosen.thinking),
+    chosen.modes,
+  );
 }

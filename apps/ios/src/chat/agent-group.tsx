@@ -1,52 +1,36 @@
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import { Link } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { SUBAGENT_TITLE } from "@nyte-ai/plugin/client/presentation";
-import type { SessionInfo } from "@nyte-ai/sdk";
+import type { ToolMessage } from "@nyte-ai/sdk/view";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Disclosure } from "../ui/row.tsx";
 import { runStateTones } from "../ui/run-state.ts";
-import type { RunState } from "../ui/run-state.ts";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { opacities, sizes, space, textStyles, textTones } from "../ui/theme.ts";
 import { useShown } from "../workspace/pane.ts";
-import { useActiveChat } from "./active-chat.tsx";
 import { useActivityElapsed } from "./activity-timing.ts";
 import {
-  agentState,
   agentStatus,
+  callAgent,
   finishedWords,
   running,
   settled,
   spokenStatus,
 } from "./agent-status.ts";
-import type { AgentEntry, AgentsRow } from "./transcript.ts";
-import { liveRun } from "./view-helpers.ts";
-
-/** A subagent as a row draws it: the call that started it, its session row once read, and its state. */
-export interface Agent {
-  readonly entry: AgentEntry;
-  readonly child: SessionInfo | undefined;
-  readonly state: RunState;
-}
+import type { Agent } from "./agent-status.ts";
+import { useChatTasks } from "./chat-tasks.tsx";
 
 /**
- * Subagents this chat started together. Each one still working, waiting on the person or failed
- * has its own row; finished ones fold into one line that opens to them, once there are two.
+ * Subagents this chat started together, from the calls that started them. Each one still working,
+ * waiting on the person or failed has its own row; finished ones fold into one line that opens to
+ * them, once there are two.
  */
-export function AgentGroup({ row }: { row: AgentsRow }) {
-  const chat = useActiveChat();
-  const frozen = !chat.chat.fresh;
+export function AgentGroup({ calls }: { calls: readonly ToolMessage[] }) {
+  const tasks = useChatTasks();
   const [open, setOpen] = useState(false);
-
-  const agents = row.agents.map((entry): Agent => {
-    const child = chat.children.find((candidate) => candidate.id === entry.child);
-
-    return { entry, child, state: agentState(child, entry, frozen) };
-  });
-
+  const agents = calls.map((call) => callAgent(call, tasks.agents, tasks.frozen));
   const done = agents.filter((agent) => settled(agent.state));
   const folds = agents.length > 1 && done.length > 1;
   const going = folds ? agents.filter((agent) => !settled(agent.state)) : agents;
@@ -55,7 +39,7 @@ export function AgentGroup({ row }: { row: AgentsRow }) {
     <Inset>
       <html.div style={styles.group}>
         {going.map((agent) => (
-          <AgentRow key={agent.entry.id} agent={agent} />
+          <AgentRow key={agent.id} agent={agent} />
         ))}
         {folds ? (
           <FinishedLine
@@ -64,9 +48,7 @@ export function AgentGroup({ row }: { row: AgentsRow }) {
             onToggle={() => setOpen(!open)}
           />
         ) : null}
-        {folds && open
-          ? done.map((agent) => <AgentRow key={agent.entry.id} agent={agent} />)
-          : null}
+        {folds && open ? done.map((agent) => <AgentRow key={agent.id} agent={agent} />) : null}
       </html.div>
     </Inset>
   );
@@ -75,39 +57,48 @@ export function AgentGroup({ row }: { row: AgentsRow }) {
 /** One subagent: its state's mark, its title, and how it stands. It opens the subagent's chat. */
 export function AgentRow({ agent }: { agent: Agent }) {
   const shown = useShown();
-  const startedAt =
-    agent.child !== undefined && running(agent.state) ? liveRun(agent.child)?.startedAt : undefined;
+  const startedAt = running(agent.state) ? agent.startedAt : undefined;
   const elapsed = useActivityElapsed(shown ? startedAt : undefined);
-  const title = agent.child?.name ?? agent.entry.title ?? SUBAGENT_TITLE;
   const status = agentStatus({
-    child: agent.child,
     state: agent.state,
+    startedAt: agent.startedAt,
+    endedAt: agent.endedAt,
     now: (startedAt ?? 0) + elapsed,
     minutes: true,
   });
+  const label = `${agent.title}, ${spokenStatus(status)}`;
+  const body = (pressed: boolean) => (
+    <html.div style={[styles.row, pressed && styles.pressed]}>
+      <html.div style={styles.mark}>
+        <StatusGlyph status={agent.state} size="activity" />
+      </html.div>
+      <html.div style={styles.text}>
+        <html.span style={[textStyles.cardButton, styles.title]}>{agent.title}</html.span>
+        <html.span style={[textStyles.meta, styles.status]}>
+          <html.span style={textTones[runStateTones[agent.state]]}>{status.word}</html.span>
+          {status.rest}
+        </html.span>
+      </html.div>
+      {agent.child === undefined ? null : <Disclosure />}
+    </html.div>
+  );
+
+  if (agent.child === undefined) {
+    return (
+      <View accessible accessibilityLabel={label}>
+        {body(false)}
+      </View>
+    );
+  }
 
   return (
-    <Link href={`/chat/${agent.entry.child}`} asChild>
+    <Link href={`/chat/${agent.child}`} asChild>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={`${title}, ${spokenStatus(status)}`}
+        accessibilityLabel={label}
         accessibilityHint="Opens its chat"
       >
-        {({ pressed }) => (
-          <html.div style={[styles.row, pressed && styles.pressed]}>
-            <html.div style={styles.mark}>
-              <StatusGlyph status={agent.state} size="activity" />
-            </html.div>
-            <html.div style={styles.text}>
-              <html.span style={[textStyles.cardButton, styles.title]}>{title}</html.span>
-              <html.span style={[textStyles.meta, styles.status]}>
-                <html.span style={textTones[runStateTones[agent.state]]}>{status.word}</html.span>
-                {status.rest}
-              </html.span>
-            </html.div>
-            <Disclosure />
-          </html.div>
-        )}
+        {({ pressed }) => body(pressed)}
       </Pressable>
     </Link>
   );

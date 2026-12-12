@@ -1,81 +1,112 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Keyboard, Pressable } from "react-native";
 import { router } from "expo-router";
 import type { Href } from "expo-router";
 import { css, html } from "react-strict-dom";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import {
-  condensedCommand,
   formatWholeDuration,
-  SUBAGENT_TITLE,
-  toolNoun,
+  toolLineText,
+  toolLineWords,
+  toolOutput,
   toolStatus,
-  toolSubject,
-  toolTitle,
   toolVerbs,
-} from "@nyte-ai/plugin/client/presentation";
-import type { ToolTense, ToolTone } from "@nyte-ai/plugin/client/presentation";
-import type { SessionId, SessionInfo, ToolClass, ToolOutcome } from "@nyte-ai/sdk";
+  withWholeResult,
+} from "@nyte-ai/sdk/view";
+import type {
+  ChildTask,
+  Message,
+  ToolLineWords,
+  ToolMessage,
+  ToolPartState,
+  ToolTone,
+} from "@nyte-ai/sdk/view";
 import { DiffStat } from "../changes/diff-stat.tsx";
+import { useConnection, useHost } from "../computers/host-context.tsx";
 import { ActivityIcon } from "../ui/activity-icon.tsx";
 import { Disclosure } from "../ui/row.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import type { RunState } from "../ui/run-state.ts";
 import { cards, opacities, sizes, space, textStyles, textTones } from "../ui/theme.ts";
 import { AgentRow } from "./agent-group.tsx";
-import { agentState } from "./agent-status.ts";
+import { callAgent, SUBAGENT_TITLE } from "./agent-status.ts";
 import { Markdown } from "./markdown.tsx";
 import { ToolOutput } from "./tool-output.tsx";
-import type { Step, ToolStep } from "./transcript.ts";
-import { useWholeToolState } from "./use-whole-tool-state.ts";
 
 const LINE = 36;
 
-/** One step in the run sheet: a thought in muted text, or a tool line with its output folded. */
-export function RunSheetRow({
-  step,
-  session,
-  subagents,
-  frozen,
-}: {
-  step: Step;
-  session: SessionId;
-  subagents: readonly SessionInfo[];
-  frozen: boolean;
-}) {
-  if (step.kind === "tool") {
-    return <ToolLine step={step} session={session} subagents={subagents} frozen={frozen} />;
-  }
-
-  return (
-    <html.div style={styles.thought}>
-      <html.span style={[textStyles.content, textTones.secondaryLabel]}>
-        {step.streaming ? "Thinking" : "Thought"}
-        {step.took === undefined ? null : (
-          <html.span style={styles.emphasis}>{` ${formatWholeDuration(step.took)}`}</html.span>
-        )}
-      </html.span>
-      {step.text === "" ? null : (
-        <Markdown text={step.text} streaming={step.streaming && !frozen} ink="secondaryLabel" />
-      )}
-    </html.div>
-  );
+/** What every row of one run sheet shares: its chat, folder, subagents and whether it is live. */
+export interface RunSheetScope {
+  readonly chat: IdChat;
+  readonly folder: string | undefined;
+  readonly agents: readonly ChildTask[];
+  /** The server isn't live, so running steps are only as last seen. */
+  readonly frozen: boolean;
 }
 
-function ToolLine({
-  step,
-  session,
-  subagents,
-  frozen,
-}: {
-  step: ToolStep;
-  session: SessionId;
-  subagents: readonly SessionInfo[];
-  frozen: boolean;
-}) {
-  const tool = useWholeToolState(session, step) ?? step.state;
-  const status = toolStatus(step);
-  const toolClass = tool.class;
-  const glyph = toneGlyph(status.tone, frozen);
+/**
+ * One step in the run sheet: a thought in muted text, what the agent wrote between its tools, a
+ * compaction, or a tool line with its output folded.
+ */
+export function RunSheetRow({ message, scope }: { message: Message; scope: RunSheetScope }) {
+  switch (message.partKind) {
+    case "tool":
+      return <ToolLine message={message} scope={scope} />;
+    case "thinking": {
+      const streaming = message.status.kind === "live";
+      const took =
+        message.status.kind === "settled" && message.status.endedAt !== undefined
+          ? message.status.endedAt - message.at
+          : undefined;
+
+      return (
+        <html.div style={styles.thought}>
+          <html.span style={[textStyles.content, textTones.secondaryLabel]}>
+            {streaming ? "Thinking" : "Thought"}
+            {took === undefined ? null : (
+              <html.span style={styles.emphasis}>{` ${formatWholeDuration(took)}`}</html.span>
+            )}
+          </html.span>
+          {message.state.markdown === "" ? null : (
+            <Markdown
+              text={message.state.markdown}
+              streaming={streaming && !scope.frozen}
+              ink="secondaryLabel"
+            />
+          )}
+        </html.div>
+      );
+    }
+    case "text":
+      return message.state.markdown === "" ? null : (
+        <html.div style={styles.thought}>
+          <Markdown
+            text={message.state.markdown}
+            streaming={message.status.kind === "live" && !scope.frozen}
+          />
+        </html.div>
+      );
+    case "compaction":
+      return (
+        <html.div style={styles.line}>
+          <html.span style={[textStyles.content, textTones.secondaryLabel]}>
+            Compacted the conversation
+          </html.span>
+        </html.div>
+      );
+    case "canvas":
+      return null;
+  }
+}
+
+function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetScope }) {
+  const status = toolStatus(message);
+  const toolClass = message.state.class;
+  const showsOutput =
+    toolClass.kind === "shell" || toolClass.kind === "custom" || status.tone === "failure";
+  const tool = useWholeResult(scope.chat, message, showsOutput);
+  const glyph = toneGlyph(status.tone, scope.frozen);
   const icon =
     glyph === undefined ? (
       <ActivityIcon kind="tool" />
@@ -83,27 +114,15 @@ function ToolLine({
       <StatusGlyph status={glyph} size="status" />
     );
 
-  const child =
-    toolClass.kind === "delegate"
-      ? subagents.find((candidate) =>
-          toolClass.child === null
-            ? candidate.call === tool.call
-            : candidate.id === toolClass.child,
-        )
-      : undefined;
+  if (toolClass.kind === "delegate" && toolClass.child !== null) {
+    const agent = callAgent(message, scope.agents, scope.frozen);
 
-  if (toolClass.kind === "delegate" && child !== undefined) {
-    if (toolClass.role === "task" || toolClass.role === "create") {
-      const entry = { id: step.id, child: child.id, title: toolClass.title, task: undefined, step };
-
-      return <AgentRow agent={{ entry, child, state: agentState(child, entry, frozen) }} />;
-    }
-
-    const name = child.name ?? toolClass.title ?? SUBAGENT_TITLE;
+    if (toolClass.role === "task" || toolClass.role === "create") return <AgentRow agent={agent} />;
+    const name = agent.title === SUBAGENT_TITLE ? (toolClass.title ?? SUBAGENT_TITLE) : agent.title;
     const verb = toolVerbs(toolClass)[status.tense === "running" ? "running" : "past"];
 
     return (
-      <OpeningLine href={`/chat/${child.id}`} label={`${verb} ${name}`}>
+      <OpeningLine href={`/chat/${toolClass.child}`} label={`${verb} ${name}`}>
         {icon}
         <html.span style={[textStyles.body, textTones.secondaryLabel, styles.words]}>
           {`${verb} `}
@@ -113,39 +132,33 @@ function ToolLine({
     );
   }
 
-  const changes =
-    tool.phase === "settled" && tool.changes !== null && toolClass.kind === "edit"
-      ? { path: toolClass.path, added: tool.changes.added, removed: tool.changes.removed }
-      : undefined;
-
-  const progress = tool.phase === "running" ? tool.progress?.text : undefined;
-  const settled = tool.phase === "settled" ? readOutput(tool.outcome) : undefined;
-  const output = progress === undefined || progress === "" ? settled : progress;
-  const showsOutput =
-    toolClass.kind === "shell" || toolClass.kind === "custom" || status.tone === "failure";
+  const words = toolLineWords(toolClass, status.tense, scope.folder);
   const detail = status.word ?? (toolClass.kind === "shell" ? toolClass.description : undefined);
-  const words = <ToolWords toolClass={toolClass} tense={status.tense} detail={detail} />;
+  const line = <ToolWords words={words} detail={detail} />;
 
-  if (changes !== undefined) {
+  if (tool.phase === "settled" && tool.changes !== null && toolClass.kind === "edit") {
     return (
       <OpeningLine
-        href={{ pathname: "/changes/[id]", params: { id: session, path: changes.path } }}
-        label={`${toolTitle(toolClass, status.tense)}. View changes`}
+        href={{ pathname: "/changes/[id]", params: { id: scope.chat, path: toolClass.path } }}
+        label={`${toolLineText(words)}. View changes`}
       >
         {icon}
-        {words}
-        <DiffStat added={changes.added} removed={changes.removed} />
+        {line}
+        <DiffStat added={tool.changes.added} removed={tool.changes.removed} />
       </OpeningLine>
     );
   }
+
+  const progress = tool.phase === "running" ? tool.progress?.text : undefined;
+  const output = progress === undefined || progress === "" ? toolOutput(tool) : progress;
 
   return (
     <html.div style={styles.tool}>
       <html.div style={styles.line}>
         {icon}
-        {words}
+        {line}
       </html.div>
-      {showsOutput && output !== undefined && output !== "" ? (
+      {showsOutput && output !== "" ? (
         <ToolOutput
           command={toolClass.kind === "shell" ? toolClass.command : undefined}
           text={output}
@@ -156,35 +169,39 @@ function ToolLine({
   );
 }
 
-function ToolWords({
-  toolClass,
-  tense,
-  detail,
-}: {
-  toolClass: ToolClass;
-  tense: ToolTense;
-  detail: string | undefined;
-}) {
-  const named = toolClass.kind === "custom" || toolClass.kind === "delegate";
-  const verb = named || tense === "none" ? undefined : toolVerbs(toolClass)[tense];
-  const noun = named || tense !== "none" ? undefined : toolNoun(toolClass);
-  const subject = named ? undefined : toolSubject(toolClass);
-
+function ToolWords({ words, detail }: { words: ToolLineWords; detail: string | undefined }) {
   return (
     <html.span style={[textStyles.body, textTones.secondaryLabel, styles.words]}>
-      {named ? toolTitle(toolClass, tense) : null}
-      {verb === undefined ? null : `${verb} `}
-      {subject === undefined ? null : (
-        <html.span style={[textStyles.mono, textTones.label]}>
-          {toolClass.kind === "shell" ? condensedCommand(subject, undefined) : subject}
+      {words.verb === undefined ? null : `${words.verb}${words.subject === undefined ? "" : " "}`}
+      {words.subject === undefined ? null : (
+        <html.span style={[words.code && textStyles.mono, textTones.label]}>
+          {words.subject}
         </html.span>
       )}
-      {noun === undefined ? null : ` ${noun}`}
+      {words.noun === undefined ? null : ` ${words.noun}`}
       {detail === undefined ? null : (
         <html.span style={textStyles.content}>{` · ${detail}`}</html.span>
       )}
     </html.span>
   );
+}
+
+function useWholeResult(chat: IdChat, message: ToolMessage, shown: boolean): ToolPartState {
+  const connection = useConnection();
+  const host = useHost().host.id;
+  const result = message.result;
+  const reads = shown && message.elided === true && result !== undefined;
+  const query = useQuery({
+    queryKey: ["entries.read", host, chat, result],
+    queryFn: async () =>
+      (await connection.call("entries.read", { chat, entry: result ?? "" })).entry,
+    enabled: reads,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  return reads && query.data !== undefined
+    ? withWholeResult(message.state, query.data)
+    : message.state;
 }
 
 function OpeningLine({
@@ -226,32 +243,6 @@ function toneGlyph(tone: ToolTone, frozen: boolean): RunState | undefined {
     case "success":
     case "stopped":
       return undefined;
-    default: {
-      const exhaustive: never = tone;
-
-      return exhaustive;
-    }
-  }
-}
-
-function readOutput(outcome: ToolOutcome): string | undefined {
-  switch (outcome.kind) {
-    case "ok":
-      return outcome.content
-        .flatMap((item) => (item.kind === "text" ? [item.text] : []))
-        .join("\n");
-    case "failed":
-      return outcome.message;
-    case "rejected":
-      return outcome.reason;
-    case "interrupted":
-    case "stopped":
-      return undefined;
-    default: {
-      const exhaustive: never = outcome;
-
-      return exhaustive;
-    }
   }
 }
 

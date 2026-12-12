@@ -1,14 +1,14 @@
 /**
- * The most attachments one message carries, photos and files together. The host keeps each one as
- * its own blob, so this bounds the strip and one turn's images, not a request budget.
+ * The most attachments one message carries, photos and files together. Each uploads on its own, so
+ * this bounds the strip and one turn's images, not a request budget.
  */
 export const MAX_ATTACHMENTS = 10;
 
 /**
- * The most bytes one attachment may hold: the host's upload limit, `proto.MaxUploadBytes` in the
- * server, checked as the data lane reads the body.
+ * The most bytes one attachment may hold: the server's limit on a `PUT /api/attachments`,
+ * `uploadLimit` in `server/attachments`.
  */
-export const MAX_FILE_BYTES = 8 * 1024 * 1024;
+export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 /** How many more attachments fit beside `photos` photos and `files` files, staged or on their way. */
 export function attachmentRoom(counts: { photos: number; files: number }): number {

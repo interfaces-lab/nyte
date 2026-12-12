@@ -7,22 +7,15 @@ import {
   font,
   foregroundStyle,
   frame,
-  navigationBarTitleDisplayMode,
-  navigationTitle,
   pickerStyle,
   resizable,
   shapes,
   tag,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
 import { settingsTile, tileTints, useTheme } from "../ui/theme.ts";
-import type { Theme, TileTint } from "../ui/theme.ts";
+import type { TileTint } from "../ui/theme.ts";
 import type { Setting } from "./preferences.ts";
-
-export function pageModifiers(title: string, theme: Theme) {
-  return [navigationTitle(title), navigationBarTitleDisplayMode("inline"), tint(theme.link)];
-}
 
 /** Only the top-level form uses a colored tile. */
 export function TileLabel({

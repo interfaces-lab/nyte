@@ -6,9 +6,10 @@ import { Stack } from "expo-router/stack";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { captureRef } from "react-native-view-shot";
-import type { SessionId } from "@nyte-ai/sdk";
+import type { IdChat } from "@nyte-ai/sdk/server";
 import { useStagedPhotos } from "../composer/drafts.ts";
 import { prepareImage } from "../media/attachments.ts";
+import { discardAttachment } from "../media/files-picker.ts";
 import type { StagedPhoto } from "../media/staged-photos.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
@@ -26,15 +27,12 @@ interface Size {
   readonly height: number;
 }
 
-/** Markup for a photo staged in a chat's composer, or New Agent's without `sessionId`. */
-export function AnnotateScreen({
-  sessionId,
-  photoId,
-}: {
-  sessionId: SessionId | undefined;
-  photoId: string;
-}) {
-  const staged = useStagedPhotos(sessionId);
+/**
+ * Markup for a photo staged in a chat's composer, or New Agent's without `chat`. Saving draws the
+ * markup into a new copy of the photo, and the copy it replaces is deleted.
+ */
+export function AnnotateScreen({ chat, photoId }: { chat: IdChat | undefined; photoId: string }) {
+  const staged = useStagedPhotos(chat);
   const photo = staged.photos.find((candidate) => candidate.id === photoId);
 
   if (photo === undefined) {
@@ -47,13 +45,16 @@ export function AnnotateScreen({
     <DarkScheme>
       <MarkupEditor
         photo={photo}
-        onSave={(markup) =>
+        onSave={(markup) => {
+          const replaced = photo.markup?.drawn.uri;
           staged.update((current) =>
             current.map((candidate) =>
               candidate.id === photo.id ? { ...candidate, markup } : candidate,
             ),
-          )
-        }
+          );
+
+          if (replaced !== undefined) discardAttachment(replaced);
+        }}
       />
     </DarkScheme>
   );

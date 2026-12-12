@@ -1,12 +1,8 @@
 import { savedRecord } from "../store/saved.ts";
 import type { KeyValue } from "../store/saved.ts";
-import type { TranscriptRow } from "./transcript.ts";
+import type { TranscriptItem } from "./transcript-items.ts";
 
-export interface MeasuredItem {
-  readonly messageId: string;
-  readonly row: TranscriptRow;
-  readonly afterWork: boolean;
-}
+export type MeasuredItem = TranscriptItem;
 
 interface Measurement {
   readonly key: string;
@@ -51,26 +47,17 @@ function chatHeights(value: unknown): value is ChatHeights {
   );
 }
 
-/** Scoped within a host's own store. Width includes any pane and reading-column constraints. */
-export function heightScope(
-  session: string,
-  head: string | undefined,
-  width: number,
-  fontScale: number,
-  font: string,
-) {
-  return JSON.stringify([session, head, width, fontScale, font]);
+/** Scoped within a server's own store. Width includes any pane and reading-column constraints. */
+export function heightScope(chat: string, width: number, fontScale: number, font: string) {
+  return JSON.stringify([chat, width, fontScale, font]);
 }
 
 function revision({ row, afterWork }: MeasuredItem): number | undefined {
   let text: string;
   if (row.kind === "answer" && !row.streaming) {
     text = row.text;
-  } else if (row.kind === "user" && row.delivery.kind === "sent") {
-    const content = row.content;
-    if (typeof content === "string") text = content;
-    else if (content.length === 1 && content[0]?.kind === "text") text = content[0].text;
-    else return undefined;
+  } else if (row.kind === "user" && row.delivery.kind === "sent" && row.files.length === 0) {
+    text = row.text;
   } else {
     return undefined;
   }

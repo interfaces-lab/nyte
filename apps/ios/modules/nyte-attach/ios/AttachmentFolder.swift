@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Where the composer keeps its attachments until they are sent: one folder each under
 /// Application Support, so a draft survives a relaunch and removing an attachment removes its
 /// folder. nyte-quick-look's Files picker keeps its copies in the same place, and its
-/// `readPickedFile` and `removePickedFile` read and remove anything kept here.
+/// `removePickedFile` removes anything kept here.
 enum AttachmentFolder {
   static let root = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
     ?? FileManager.default.temporaryDirectory)
@@ -33,6 +33,21 @@ enum AttachmentFolder {
     }
 
     return ReceivedFile(file: file, type: type)
+  }
+
+  /// Moves `source`, such as a photo another module wrote to the caches, into a new folder as `name`.
+  static func move(_ source: URL, name: String) throws -> ReceivedFile {
+    let folder = try make()
+    let file = folder.appendingPathComponent(safeName(name), isDirectory: false)
+
+    do {
+      try FileManager.default.moveItem(at: source, to: file)
+    } catch {
+      remove(folder)
+      throw error
+    }
+
+    return ReceivedFile(file: file, type: nil)
   }
 
   /// Removes a folder `make` made, and nothing outside the root.

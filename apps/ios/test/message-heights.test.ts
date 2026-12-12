@@ -14,7 +14,7 @@ function reopen(data: Map<string, string>): KeyValue {
   };
 }
 
-const scope = heightScope("a", undefined, 420, 1, "system");
+const scope = heightScope("a", 420, 1, "system");
 
 function answer(id: string, text = "Sample message", streaming = false): MeasuredItem {
   return { messageId: id, row: { kind: "answer", id, text, streaming }, afterWork: false };
@@ -55,23 +55,28 @@ describe("transcript measurement history", () => {
     cache.save(storage, scope);
     const revised: MeasuredItem = {
       ...item,
-      row: { kind: "answer", id: "a", text: "Sample message", streaming: false, activity: "run:a" },
+      row: {
+        kind: "answer",
+        id: "a",
+        text: "Sample message",
+        streaming: false,
+        activity: "entry_a",
+      },
     };
     expect(matchingHeights(storage, scope, [revised])).toEqual([]);
   });
 
-  it("isolates host, session, head, column width, font and Dynamic Type", () => {
+  it("isolates the chat, column width, font and Dynamic Type", () => {
     const cache = createMessageHeights();
     const storage = reopen(new Map());
     cache.remember(scope, answer("a"), 90);
     cache.save(storage, scope);
     expect(matchingHeights(reopen(new Map()), scope, [answer("a")])).toEqual([]);
     for (const other of [
-      heightScope("b", undefined, 420, 1, "system"),
-      heightScope("a", "other", 420, 1, "system"),
-      heightScope("a", undefined, 380, 1, "system"),
-      heightScope("a", undefined, 420, 1.2, "system"),
-      heightScope("a", undefined, 420, 1, "monospaced"),
+      heightScope("b", 420, 1, "system"),
+      heightScope("a", 380, 1, "system"),
+      heightScope("a", 420, 1.2, "system"),
+      heightScope("a", 420, 1, "monospaced"),
     ]) {
       expect(matchingHeights(storage, other, [answer("a")])).toEqual([]);
     }

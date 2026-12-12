@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   FILE_LINK,
   LOOPBACK_LINK,
+  fileLinkPath,
+  fileName,
   onLoopback,
   linkTarget,
   placeInFolder,
@@ -101,7 +103,7 @@ describe("placeInFolder", () => {
     expect(placeInFolder("~/notes.md", root)).toEqual({ kind: "outside" });
   });
 
-  it("refuses an absolute path when the host doesn't say where the folder is", () => {
+  it("refuses an absolute path when the chat's folder isn't known", () => {
     expect(placeInFolder("/Users/me/repo/a.ts", undefined)).toEqual({ kind: "outside" });
   });
 
@@ -109,5 +111,18 @@ describe("placeInFolder", () => {
     expect(placeInFolder("src/", undefined)).toEqual({ kind: "folder" });
     expect(placeInFolder(".", undefined)).toEqual({ kind: "folder" });
     expect(placeInFolder(root, root)).toEqual({ kind: "folder" });
+  });
+});
+
+describe("file link paths", () => {
+  it("drops the scheme, fragment and line suffix of a path:line link", () => {
+    expect(fileLinkPath("src/a%20b.ts:12")).toBe("src/a b.ts");
+    expect(fileLinkPath("file:///Users/me/repo/a.ts:3:4-9#top")).toBe("/Users/me/repo/a.ts");
+  });
+
+  it("names a file by its last part", () => {
+    expect(fileName("src/chat/a.ts")).toBe("a.ts");
+    expect(fileName("src/")).toBe("src");
+    expect(fileName("a.ts")).toBe("a.ts");
   });
 });

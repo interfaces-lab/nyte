@@ -5,22 +5,30 @@ import {
   useActivityFeed,
   useChatsFeed,
   useConnectionState,
+  useModelsFeed,
   useWatchLimit,
   useWorkspacesFeed,
 } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import type { ActivityListed, ChatsListChange, WorkspacesWorkspaceList } from "@nyte-ai/sdk/server";
+import type {
+  ActivityListed,
+  ChatsListChange,
+  ModelsView,
+  WorkspacesWorkspaceList,
+} from "@nyte-ai/sdk/server";
 import { useHost } from "../computers/host-context.tsx";
 
 /**
- * The server's chat list, what waits on the owner and the folders, each watched once for every
- * screen, the sidebar, the tray and the banner.
+ * The server's chat list, what waits on the owner, the folders and the models, each watched once
+ * for every screen, the sidebar, the tray, the banner and the composer.
  */
 export interface ServerFeeds {
   readonly connection: Connection;
   readonly chats: FeedState<ChatsListChange & { readonly limit: number }>;
   readonly activity: FeedState<ActivityListed>;
   readonly workspaces: FeedState<WorkspacesWorkspaceList>;
+  /** The providers, their models and the default new chats start on. */
+  readonly models: FeedState<ModelsView>;
   /** How many root chats the watch asks for; the snapshot's own `limit` trails it while more load. */
   readonly limit: number;
   /** Watches more of the older chats once the current page is in. */
@@ -42,6 +50,7 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
   const chats = useChatsFeed(connection, watch.limit);
   const activity = useActivityFeed(connection);
   const workspaces = useWorkspacesFeed(connection);
+  const models = useModelsFeed(connection);
 
   return (
     <Feeds
@@ -50,6 +59,7 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
         chats,
         activity,
         workspaces,
+        models,
         limit: watch.limit,
         loadMore: () => watch.loadMore(chats),
         awaySince: open ? undefined : since(),

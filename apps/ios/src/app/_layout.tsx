@@ -136,15 +136,15 @@ function HostTree({ runtime, hosts }: { runtime: HostRuntime; hosts: readonly Sa
             <Stack.Screen
               name="model"
               options={{
-                ...formSheet(theme, [0.5, 1]),
+                ...formSheet(theme, [0.4, 1]),
                 headerShown: true,
                 contentStyle: { backgroundColor: theme.elevated },
               }}
             />
-            <Stack.Screen name="connection" options={formSheet(theme, [0.5, 1])} />
+            <Stack.Screen name="connection" options={formSheet(theme, [0.4, 1])} />
             <Stack.Screen name="connect" options={formSheet(theme, [1])} />
-            <Stack.Screen name="pair" options={formSheet(theme, [0.5, 1])} />
-            <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.5, 1])} />
+            <Stack.Screen name="pair" options={formSheet(theme, [0.4, 1])} />
+            <Stack.Screen name="hosts/[id]" options={formSheet(theme, [0.33, 1])} />
             <Stack.Screen name="scan" options={SCANNER} />
             <Stack.Protected guard={false} redirectTo="/">
               <Stack.Screen name="welcome" />
@@ -182,7 +182,7 @@ function PairingStack() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.paper } }}>
       <Stack.Screen name="welcome" />
       <Stack.Screen name="connect" options={formSheet(theme, [1])} />
-      <Stack.Screen name="pair" options={formSheet(theme, [0.5, 1])} />
+      <Stack.Screen name="pair" options={formSheet(theme, [0.4, 1])} />
       <Stack.Screen name="scan" options={SCANNER} />
       <Stack.Protected guard={false} redirectTo="/welcome">
         <Stack.Screen name="(inbox)" />

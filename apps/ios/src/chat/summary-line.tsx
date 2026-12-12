@@ -7,7 +7,7 @@ import { opacities, space, textStyles, textTones } from "../ui/theme.ts";
 import { Markdown } from "./markdown.tsx";
 import { lineHitSlop, transcript } from "./transcript-sizes.ts";
 
-/** A summary of earlier context, folded to one muted line that opens to the text. */
+/** The summary a compaction wrote of the context before it, folded to one muted line that opens to the text. */
 export function SummaryLine({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -15,7 +15,7 @@ export function SummaryLine({ text }: { text: string }) {
     <Inset>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Conversation summary"
+        accessibilityLabel="Earlier context summarized"
         accessibilityState={{ expanded }}
         hitSlop={lineHitSlop}
         onPress={() => setExpanded(!expanded)}
@@ -23,7 +23,7 @@ export function SummaryLine({ text }: { text: string }) {
         {({ pressed }) => (
           <html.div style={[styles.line, pressed && styles.pressed]}>
             <html.span style={[textStyles.content, textTones.secondaryLabel]}>
-              Conversation summary
+              Earlier context summarized
             </html.span>
             <Glyph
               name={expanded ? "chevron.up" : "chevron.down"}

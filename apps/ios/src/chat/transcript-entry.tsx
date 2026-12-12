@@ -1,5 +1,6 @@
 import { css, html } from "react-strict-dom";
 import { space } from "../ui/theme.ts";
+import { useChatPresentation } from "./active-chat.tsx";
 import { AgentGroup } from "./agent-group.tsx";
 import { AnswerText, RelayedMessage } from "./answer-text.tsx";
 import { CanvasCard } from "./canvas-card.tsx";
@@ -8,7 +9,7 @@ import { Marker } from "./marker.tsx";
 import { ParentMessage } from "./parent-message.tsx";
 import { SummaryLine } from "./summary-line.tsx";
 import { Timestamp } from "./timestamp.tsx";
-import type { TranscriptRow } from "./transcript.ts";
+import type { TranscriptRow } from "./transcript-items.ts";
 import { UserMessage } from "./user-message.tsx";
 import { WorkLine } from "./work-line.tsx";
 
@@ -23,36 +24,49 @@ export function TranscriptEntry({ row, afterWork }: { row: TranscriptRow; afterW
 
 function EntryContent({ row }: { row: TranscriptRow }) {
   switch (row.kind) {
+    case "earlier":
+      return <Marker>Loading earlier messages</Marker>;
+    case "unread":
+      return <Marker>New</Marker>;
     case "time":
       return <Timestamp at={row.at} />;
     case "user":
       return <UserMessage row={row} />;
     case "parent":
-      return <ParentMessage text={row.text} />;
+      return <ParentMessage text={row.text} parent={row.parent} />;
     case "relayed":
-      return row.from.kind === "job" ? (
-        <JobReportLine job={row.from.job} text={row.text} />
-      ) : (
-        <RelayedMessage from={row.from} text={row.text} />
-      );
+      return <RelayedMessage from={row.from} text={row.text} />;
     case "answer":
-      return <AnswerText text={row.text} streaming={row.streaming} activity={row.activity} />;
+      return (
+        <AnswerText
+          text={row.text}
+          streaming={row.streaming}
+          activity={row.activity}
+          fork={row.fork}
+        />
+      );
     case "work":
       return <WorkLine row={row} />;
     case "agents":
-      return <AgentGroup row={row} />;
+      return <AgentGroup calls={row.messages} />;
     case "canvas":
-      return <CanvasCard row={row} />;
+      return <ChatCanvas row={row} />;
     case "summary":
       return <SummaryLine text={row.text} />;
     case "marker":
       return <Marker>{row.text}</Marker>;
+    case "jobs":
+      return <JobReportLine run={row.run} />;
     default: {
       const exhaustive: never = row;
 
       return exhaustive;
     }
   }
+}
+
+function ChatCanvas({ row }: { row: Extract<TranscriptRow, { kind: "canvas" }> }) {
+  return <CanvasCard view={row.view} canvases={useChatPresentation().canvases} />;
 }
 
 const styles = css.create({
