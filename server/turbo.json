@@ -4,11 +4,11 @@
   "tasks": {
     "build": {
       "command": ["sh", "-c", "sh scripts/embed-webui.sh && sh scripts/build.sh"],
-      "dependsOn": ["^build", "@nyte-ai/renderer#build"],
+      "dependsOn": ["^build", "@nyte-ai/desktop#build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/renderer/dist/**",
+        "$TURBO_ROOT$/apps/desktop/out/renderer/**",
         "!webui/dist/**",
         "webui/dist/.gitkeep",
         "!nyte"

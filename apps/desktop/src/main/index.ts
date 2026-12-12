@@ -1,414 +1,50 @@
-import "./startup.ts";
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  Menu,
-  nativeTheme,
-  powerMonitor,
-  powerSaveBlocker,
-  screen,
-  shell,
-} from "electron";
-import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir, release } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, Menu, nativeTheme, screen, session, shell } from "electron";
+import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
+import type {
+  ShellAppInfo,
+  ShellMenuCommand,
+  ShellUpdateStatus,
+} from "../shared/bridge-contract.ts";
+import { buildApplicationMenu } from "./app-menu.ts";
+import { startBrowserService } from "./browser-service.ts";
+import type { BrowserServiceHandle } from "./browser-service.ts";
+import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
+import type { LocalProxyHandle } from "./local-proxy.ts";
+import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 import { macOSWindowChrome, windowBackgroundColor } from "./window-chrome.ts";
-import { mkdir } from "node:fs/promises";
-import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
-import {
-  APPS_ARGUMENT,
-  BROWSER_FOCUS_CHANNEL,
-  BROWSER_SHOWN_CHANNEL,
-  CALL_CHANNEL,
-  HOST_PORT_CHANNEL,
-  CANVAS_SHELL_ARGUMENT,
-  HOST_EVENT_CHANNEL,
-  LAUNCH_WINDOWS_ARGUMENT,
-  MACHINE_NAME_ARGUMENT,
-  MAIN_OPERATION_PATHS,
-  TERMINAL_NOTIFICATION_CHANNEL,
-  THEME_PREFERENCE_CHANNEL,
-  UNSAVED_EDITS_CHANNEL,
-  VIEWING_CHANNEL,
-  WINDOW_APP_ARGUMENT,
-  WINDOW_CLOSE_CHANNEL,
-  WINDOW_FULLSCREEN_CHANNEL,
-  WINDOW_ID_ARGUMENT,
-  WINDOW_OPEN_ARGUMENT,
-  WINDOW_PAINTED_CHANNEL,
-  WINDOW_WORKSPACE_CHANNEL,
-  WINDOW_ZOOM_CHANNEL,
-} from "../shared/ipc.ts";
-import type { CallHandler, CallRequest, CallTable, MainCallPath } from "../shared/ipc.ts";
-import type { HostEvent } from "@nyte-ai/app/contract/bridge.ts";
-import type { CanvasPreviewer } from "@nyte-ai/plugin/core/canvas-preview";
-import { APP_MENU_COMMAND_CHANNEL, APP_MENU_READY_CHANNEL } from "../shared/app-menu.ts";
-import {
-  applicationMenuTemplate,
-  applyViewCommand,
-  createMenuCommandDelivery,
-  menuItemForKey,
-  menuItemRepeats,
-  performMenuRole,
-} from "./app-menu.ts";
-import { createUnsavedEdits } from "./unsaved-edits.ts";
-import { safeExternalUrl } from "./native/external-url.ts";
-import { openInBrowser } from "./native/open-in-browser.ts";
-import { Alerts } from "./alerts.ts";
-import { BrowserSurfaces } from "./browser/browser.ts";
-import { BrowserHistoryStore } from "./browser/browser-history.ts";
-import { showContextMenu, showEditableMenu } from "./native/context-menu.ts";
-import { callIpc, callTable } from "../shared/ipc-call.ts";
-import type { CallRoute } from "../shared/ipc-call.ts";
-import { localFonts } from "./native/fonts.ts";
-import { rendererScheme } from "../shared/renderer-scheme.ts";
-import { offscreenCanvasPreviewer } from "./canvas-preview.ts";
-import { canvasShellUrl, mediaOrigin, registerRenderer } from "./renderer-protocol.ts";
-import { adoptStagedCli, inspectBundledCli, stageCli } from "./native/cli.ts";
-import { confirmExternal, installStagedCli, pickFolder } from "./dialogs.ts";
-import { ExpectedHostError, retainDiagnostic } from "../shared/errors.ts";
-import { findPackagedBuild } from "../shared/desktop-builds.ts";
-import { throwForRenderer } from "../host/desktop-host.ts";
-import type { DesktopHost } from "../host/desktop-host.ts";
-import { bridgeHostPort, startHostRuntime } from "./host-runtime.ts";
-import { createHostTray } from "./host-tray.ts";
-import type { HostTray } from "./host-tray.ts";
-import type { HostRuntime } from "./host-runtime.ts";
-import type { HostWindow, WindowEnd } from "../shared/host-window.ts";
-import { DEFAULT_DESKTOP_SETTINGS } from "@nyte-ai/app/contract/desktop-settings.ts";
-import { LaunchStateStore, openingFrame, windowsAfterClose } from "./launch-state.ts";
-import { registerUpdates } from "./updates/updates.ts";
-import { createOpenWith } from "./open-with.ts";
-import type { DesktopApp } from "@nyte-ai/app/contract/desktop-app.ts";
-import type { DesktopWindowOpen } from "@nyte-ai/app/contract/desktop-window.ts";
-import { besideBounds, createAppSwitch, windowsAppDetails, windowTitle } from "./apps.ts";
-import {
-  browserFocus,
-  browserShown,
-  terminalNotice,
-  themePreference,
-  unsavedEditsHeld,
-  viewedChat,
-  windowWorkspace,
-} from "../shared/ipc-inputs.ts";
-import { createWindowWorkspaces } from "../shared/window-workspace.ts";
 
-interface NyteWindow {
-  readonly windowId: string;
-  readonly app: DesktopApp;
-  readonly window: BrowserWindow;
-  readonly menuCommands: ReturnType<typeof createMenuCommandDelivery>;
-  readonly present: () => void;
-  shown: boolean;
-}
-
-const windows = new Map<HostWindow, NyteWindow>();
-
-let desktopHost: DesktopHost | undefined;
-
-let hostRuntime: HostRuntime | undefined;
-
-let hostTray: HostTray | undefined;
-
-let rendererUrl: string;
-
-let canvasShell: string;
-
-let previewCanvas: CanvasPreviewer;
-
-let previewsOpen = new AbortController();
-
-const build = app.isPackaged ? findPackagedBuild(app.getName()) : null;
-
-app.setName(build?.name ?? "Nyte (Dev)");
-
-app.setPath(
-  "userData",
-  app.commandLine.getSwitchValue("user-data-dir") ||
-    join(app.getPath("appData"), build?.name ?? "Nyte Dev"),
-);
-
-if (build === null ? process.env["NYTE_HOME"] === undefined : build.homeInUserData) {
-  process.env["NYTE_HOME"] = join(app.getPath("userData"), "nyte");
-}
-
-const launchState = new LaunchStateStore(join(app.getPath("userData"), "launch-state.json"));
-
-const home = build?.homeInUserData === true ? app.getPath("userData") : homedir();
-
-const nyteHome = process.env["NYTE_HOME"] ?? join(home, ".nyte");
-
-if (process.platform === "linux") app.commandLine.appendSwitch("gtk-version", "3");
-
-function emitHostEvent(event: HostEvent, window?: HostWindow): void {
-  for (const [id, entry] of windows) {
-    if ((window === undefined || id === window) && !entry.window.isDestroyed()) {
-      entry.window.webContents.send(HOST_EVENT_CHANNEL, event);
-    }
-  }
-}
-
-function currentWindow(): NyteWindow | undefined {
-  return [...windows.values()].at(-1);
-}
-
-function reveal(entry: NyteWindow): void {
-  if (!entry.shown) return;
-  const { window } = entry;
-
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
-}
-
-let settings = DEFAULT_DESKTOP_SETTINGS;
-
-let forwardingSurface: string | undefined;
-
-const browserHistory = new BrowserHistoryStore(
-  join(app.getPath("userData"), "browser-history.json"),
-);
-
-const browserSurfaces = new BrowserSurfaces({
-  settings: () => settings,
-  history: browserHistory,
-  window: (id) =>
-    (id === undefined ? undefined : windows.get(id))?.window ?? currentWindow()?.window,
-  emit: emitHostEvent,
-  filterListPath: app.isPackaged
-    ? join(process.resourcesPath, "adblock.bin")
-    : join(app.getAppPath(), "resources", "adblock.generated.bin"),
-  windowShown: (window) => windows.get(window.webContents.id)?.shown ?? false,
-  pagePreload: join(import.meta.dirname, "../preload/browser-page.js"),
-  forwardKey: ({ surface, window, contents, key }) => {
-    const entry = windows.get(window);
-
-    if (entry === undefined || entry.window.isDestroyed()) return;
-    const menu = Menu.getApplicationMenu();
-
-    const item =
-      menu === null ? undefined : menuItemForKey(menu, key, process.platform === "darwin");
-
-    if (item === undefined) {
-      emitHostEvent({ kind: "browser_key", surface, key }, window);
-
-      return;
-    }
-
-    if (key.repeat && !menuItemRepeats(item)) return;
-    forwardingSurface = surface;
-
-    try {
-      const performed = performMenuRole(item.role ?? "", {
-        app,
-        window: entry.window,
-        contents,
-        sendAction: (action) => Menu.sendActionToFirstResponder(action),
-      });
-
-      if (!performed) item.click(undefined, entry.window, entry.window.webContents);
-    } finally {
-      forwardingSurface = undefined;
-    }
-  },
-});
-
-const alerts = new Alerts(() => settings, {
-  focused: () =>
-    [...windows].find(([, entry]) => !entry.window.isDestroyed() && entry.window.isFocused())?.[0],
-  latest: () => (currentWindow() ?? restoreWindows()).window.webContents.id,
-  reveal: (window) => {
-    const entry = windows.get(window);
-
-    if (entry !== undefined) reveal(entry);
-  },
-  send: (window, event) => emitHostEvent(event, window),
-});
-
-const unsavedEdits = createUnsavedEdits((options, id) => {
-  const window = id === undefined ? undefined : windows.get(id)?.window;
-
-  return window === undefined
-    ? dialog.showMessageBoxSync(options)
-    : dialog.showMessageBoxSync(window, options);
-});
-
-const windowWorkspaces = createWindowWorkspaces();
-
-const openWith = createOpenWith({
-  host: startedHost,
-  windows: () => [...windows].flatMap(([id, entry]) => (entry.app === "code" ? [id] : [])),
-  workspace: (window) => windowWorkspaces.workspace(window),
-  send: (window, path) => windows.get(window)?.menuCommands.dispatch({ kind: "open-file", path }),
-  open: (opening) => createWindow("code", { opening }),
-  failed: (path, message) => dialog.showErrorBox(`Couldn't open ${basename(path)}`, message),
-});
-
-const switchApp = createAppSwitch({
-  windows: () => windows,
-  workspace: (window) => windowWorkspaces.workspace(window),
-  arrive: (entry, subject) => entry.menuCommands.dispatch({ kind: "arrive", subject }),
-  open: (app, opening, beside) => {
-    const bounds = beside.window.getBounds();
-    const workArea = screen.getDisplayMatching(bounds).workArea;
-    createWindow(app, { opening, bounds: besideBounds(bounds, workArea, MIN_WIDTH) });
-  },
-});
-
-let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
-
-const updatesReady = Promise.withResolvers<void>();
-
-let awakeBlocker: number | undefined;
-
-function keepAwake(awake: boolean): void {
-  if (awake) {
-    awakeBlocker ??= powerSaveBlocker.start("prevent-app-suspension");
-
-    return;
-  }
-
-  if (awakeBlocker === undefined) return;
-  powerSaveBlocker.stop(awakeBlocker);
-  awakeBlocker = undefined;
-}
-
-function startedHost(): DesktopHost {
-  if (desktopHost === undefined) throw new Error("The host connects when Electron is ready.");
-
-  return desktopHost;
-}
-
-const mainCalls: CallTable = {
-  "host.fonts": () => localFonts(),
-  "host.pickWorkspace": async (window) => {
-    const picked = await pickFolder(windows.get(window)?.window);
-
-    if (picked === undefined) return { kind: "cancelled" };
-
-    return startedHost()
-      .call(window, "host.openWorkspace", { path: picked })
-      .catch(throwForRenderer);
-  },
-  "host.pickFolder": (window) => pickFolder(windows.get(window)?.window),
-  "host.updates.state": async () => updates?.state() ?? { kind: "idle" },
-  "host.updates.check": async () => updates?.click(),
-  "host.updates.channel": async () => {
-    await updatesReady.promise;
-
-    return updates?.channel() ?? "stable";
-  },
-  "host.updates.setChannel": async (_window, { channel }) => {
-    await updatesReady.promise;
-
-    if (updates === undefined) {
-      throw new ExpectedHostError({ code: "unavailable", message: "Updates are not ready." });
-    }
-
-    return updates.setChannel(channel);
-  },
-  "host.hostProcess.state": async () => hostRuntime?.hostProcess.state() ?? { kind: "offline" },
-  "host.hostProcess.confirm": async (window, { action }) =>
-    hostRuntime?.hostProcess.confirm(action, windows.get(window)?.window),
-  "host.hostProcess.start": async () => hostRuntime?.hostProcess.start(),
-  "host.bundledCli": async () =>
-    inspectBundledCli({
-      resources: process.resourcesPath,
-      packaged: app.isPackaged,
-      appVersion: app.getVersion(),
-    }),
-  "host.openExternal": async (_window, { url }) => void shell.openExternal(safeExternalUrl(url)),
-  "host.confirmExternal": (window, { url }) =>
-    confirmExternal(safeExternalUrl(url), windows.get(window)?.window),
-  "host.revealPath": async (_window, { path }) => shell.showItemInFolder(path),
-  "host.openInBrowser": async (_window, { path }) => openInBrowser(path),
-  "host.openPluginsFolder": async () => {
-    const folder = join(home, ".nyte", "plugins");
-    await mkdir(folder, { recursive: true });
-    const failure = await shell.openPath(folder);
-
-    if (failure !== "") throw new Error(failure);
-  },
-  "host.contextMenu": (window, input) =>
-    showContextMenu({ window: windows.get(window)?.window, input }),
-  "host.browser.open": async (window, input) => browserSurfaces.open(input, window),
-  "host.browser.navigate": async (_window, input) => browserSurfaces.navigate(input),
-  "host.browser.menu": (window, input) => browserSurfaces.menu(input, window),
-  "host.browser.perform": (window, input) => browserSurfaces.perform(input, window),
-  "host.browser.close": async (window, input) => browserSurfaces.close(input, window),
-  "host.browser.captureFrame": (_window, input) => browserSurfaces.captureFrame(input),
-  "host.browser.design": async (_window, input) => browserSurfaces.design(input),
-  "host.browser.find": (_window, input) => browserSurfaces.find(input),
-  "host.browser.cancelDownload": async (_window, input) => browserSurfaces.cancelDownload(input),
-  "host.browser.login": async (_window, input) => browserSurfaces.login(input),
-  "host.browser.history": (_window, input) => browserSurfaces.history(input),
-  "host.browser.forgetHistory": (_window, input) => browserSurfaces.forgetHistory(input),
-  "host.browser.guests": async (window) => browserSurfaces.guests(window),
-  "host.browser.attach": async (window, input) => browserSurfaces.attach(input, window),
-  "host.browser.setEntered": async (window, input) => browserSurfaces.setEntered(input, window),
-  "host.switchApp": async (window, input) => switchApp(window, input),
-  "host.openSettings": async (_window, input) => {
-    const shown =
-      [...windows.values()].findLast((entry) => entry.app === "nyte") ?? createWindow("nyte");
-
-    shown.menuCommands.dispatch({ kind: "action", action: "settings.open", input });
-  },
-} satisfies { readonly [P in MainCallPath]: CallHandler<P> };
-
-const mainRoute: CallRoute = (window, path, input) => callTable(mainCalls, window, path, input);
-
-const hostRoute: CallRoute = (window, path, input) =>
-  startedHost().call(window, path, input).catch(throwForRenderer);
-
-const mainPaths: ReadonlySet<string> = new Set(MAIN_OPERATION_PATHS);
-
-function startHost(): DesktopHost {
-  const runtime = startHostRuntime({
-    build,
-    home,
-    nyteHome,
-    hostEntry: new URL("./nyte-host.js", import.meta.url),
-    agent: browserSurfaces.agent,
-    preview: (request, signal) => previewCanvas(request, signal),
-    previewSignal: () => previewsOpen.signal,
-    openChat: (session) => alerts.openChat(session),
-    mediaOrigin: mediaOrigin(rendererScheme(build)),
-    emitHostEvent,
-    keepAwake,
-    settingsChanged: (next) => {
-      settings = next;
-      browserSurfaces.settingsChanged();
-    },
-    alert: (delivery) => alerts.agent(delivery),
-    badge: (count) => alerts.badge(count),
-    linkChanged: (state) => {
-      hostTray?.refresh();
-      openWith.reachable(state.kind === "open");
-    },
-    hostProcessChanged: (state) => emitHostEvent({ kind: "host_process_changed", state }),
-    registrationChanged: () => hostTray?.refresh(),
-  });
-
-  hostRuntime = runtime;
-
-  return runtime.desktop;
-}
-
-function senderWindow(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): NyteWindow {
-  const entry = windows.get(event.sender.id);
-
-  if (
-    entry === undefined ||
-    event.sender !== entry.window.webContents ||
-    event.senderFrame !== entry.window.webContents.mainFrame
-  ) {
-    throw new Error("IPC request did not come from a Nyte window");
-  }
-
-  return entry;
-}
+const nyteHome =
+  process.env["NYTE_HOME"] ?? join(homedir(), app.isPackaged ? ".nyte" : ".nyte-dev");
+const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
+const rawRendererDist = process.env["NYTE_RENDERER_DIST"];
+const explicitRendererDist =
+  rawRendererDist !== undefined && rawRendererDist.trim() !== "" ? rawRendererDist : undefined;
+const rendererDistPath = explicitRendererDist ?? resolve(import.meta.dirname, "../renderer");
+const rendererHtmlPath = join(rendererDistPath, "index.html");
+const rendererHtmlUrl = pathToFileURL(rendererHtmlPath);
+
+const MIN_WIDTH = 500;
+const MIN_HEIGHT = 520;
+const REVEAL_SAFETY_MS = 350;
+
+const windowPresenters = new WeakMap<BrowserWindow, () => void>();
+
+let unregisterOsVerbs: (() => void) | undefined;
+let browserService: BrowserServiceHandle | undefined;
+let localProxy: LocalProxyHandle | undefined;
+
+const earlyProxy: Promise<LocalProxyHandle | undefined> =
+  process.env["NYTE_RENDERER_URL"] === undefined
+    ? startLocalProxy({
+        socketPath: join(nyteHome, "server", "nyte.sock"),
+        rendererDist: explicitRendererDist,
+      })
+    : Promise.resolve(undefined);
 
 function placeWindowButtons(window: BrowserWindow): void {
   if (process.platform !== "darwin" || window.isDestroyed()) return;
@@ -416,454 +52,267 @@ function placeWindowButtons(window: BrowserWindow): void {
 }
 
 function sendFullscreen(window: BrowserWindow): void {
-  if (process.platform !== "darwin" || window.isDestroyed()) return;
-  window.webContents.send(WINDOW_FULLSCREEN_CHANNEL, window.isFullScreen());
+  if (window.isDestroyed()) return;
+  window.webContents.send(SHELL_CHANNELS.onFullscreenChange, window.isFullScreen());
 }
 
-function onChecked<T>(
-  channel: string,
-  validator: { Check(value: unknown): value is T },
-  handle: (value: T, entry: NyteWindow, window: HostWindow) => void,
-): void {
-  ipcMain.on(channel, (event, value: unknown) => {
-    const entry = senderWindow(event);
-
-    if (validator.Check(value)) handle(value, entry, event.sender.id);
-  });
+function sendZoom(window: BrowserWindow, factor: number): void {
+  if (window.isDestroyed()) return;
+  window.webContents.send(SHELL_CHANNELS.onZoomChange, factor);
 }
 
-function registerIpc(): void {
-  if (process.platform === "darwin") {
-    ipcMain.on(WINDOW_ZOOM_CHANNEL, (event) => placeWindowButtons(senderWindow(event).window));
+function openExternalLink(url: string): void {
+  void Promise.try(() => shell.openExternal(safeExternalUrl(url))).catch(() => undefined);
+}
+
+function navigationAllowed(url: string): boolean {
+  const configuredUrl = process.env["NYTE_RENDERER_URL"];
+
+  try {
+    const parsed = new URL(url);
+
+    if (configuredUrl !== undefined) {
+      return parsed.origin === new URL(configuredUrl).origin;
+    }
+
+    if (localProxy !== undefined) {
+      return parsed.origin === localProxy.origin;
+    }
+
+    return parsed.protocol === "file:" && parsed.pathname === rendererHtmlUrl.pathname;
+  } catch {
+    return false;
+  }
+}
+
+function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
+  if (targetUrl !== undefined && navigationAllowed(targetUrl)) {
+    void window.loadURL(targetUrl);
+
+    return;
   }
 
-  ipcMain.on(WINDOW_PAINTED_CHANNEL, (event) => senderWindow(event).present());
-  ipcMain.on(WINDOW_CLOSE_CHANNEL, (event) => senderWindow(event).window.close());
-  ipcMain.on(APP_MENU_READY_CHANNEL, (event) => senderWindow(event).menuCommands.ready());
-  onChecked(THEME_PREFERENCE_CHANNEL, themePreference, (theme) => {
-    nativeTheme.themeSource = theme;
-    launchState.setTheme(theme);
-  });
-  onChecked(BROWSER_SHOWN_CHANNEL, browserShown, (message, _entry, window) =>
-    browserSurfaces.setShown(message, window),
-  );
-  onChecked(BROWSER_FOCUS_CHANNEL, browserFocus, (message, _entry, window) =>
-    browserSurfaces.setFocus(message, window),
-  );
-  onChecked(VIEWING_CHANNEL, viewedChat, (viewed, _entry, window) =>
-    alerts.viewing(window, viewed),
-  );
-  onChecked(TERMINAL_NOTIFICATION_CHANNEL, terminalNotice, (notice, _entry, window) =>
-    alerts.terminal(window, notice),
-  );
-  onChecked(UNSAVED_EDITS_CHANNEL, unsavedEditsHeld, (held, _entry, window) =>
-    unsavedEdits.report(window, held),
-  );
-  onChecked(WINDOW_WORKSPACE_CHANNEL, windowWorkspace, (shown, entry, window) => {
-    const workspace = shown ?? undefined;
-    windowWorkspaces.shown(window, workspace?.path);
-    entry.window.setTitle(windowTitle(entry.app, workspace?.path));
-    launchState.keepWindow(entry.windowId, entry.app, workspace);
-  });
+  const configuredUrl = process.env["NYTE_RENDERER_URL"];
 
-  ipcMain.on(HOST_PORT_CHANNEL, (event, nonce: unknown) => {
-    senderWindow(event);
+  if (configuredUrl !== undefined) {
+    void window.loadURL(configuredUrl);
 
-    if (typeof nonce !== "string" || hostRuntime === undefined) return;
-    event.sender.postMessage(HOST_PORT_CHANNEL, nonce, [bridgeHostPort(hostRuntime.dial)]);
-  });
+    return;
+  }
 
-  ipcMain.handle(CALL_CHANNEL, async (event, request: CallRequest) => {
-    senderWindow(event);
+  if (localProxy !== undefined) {
+    void window.loadURL(localProxy.origin);
 
-    return callIpc(mainPaths.has(request.path) ? mainRoute : hostRoute, event.sender.id, request);
-  });
+    return;
+  }
+
+  if (existsSync(rendererHtmlPath)) {
+    void window.loadFile(rendererHtmlPath);
+
+    return;
+  }
+
+  void window.loadURL("about:blank");
 }
 
-function onScreen(bounds: Electron.Rectangle): boolean {
-  return screen
-    .getAllDisplays()
-    .some(
-      ({ workArea }) =>
-        bounds.x < workArea.x + workArea.width &&
-        bounds.x + bounds.width > workArea.x &&
-        bounds.y < workArea.y + workArea.height &&
-        bounds.y + bounds.height > workArea.y,
-    );
-}
-
-const MIN_WIDTH = 500;
-
-function createWindow(
-  app: DesktopApp,
-  input: {
-    readonly windowId?: string;
-    readonly opening?: DesktopWindowOpen;
-    readonly bounds?: Electron.Rectangle;
-  } = {},
-): NyteWindow {
-  const windowId = input.windowId ?? randomUUID();
-  const opening = input.opening;
-
-  const frame = openingFrame({
-    own: launchState.frame(windowId),
-    last: launchState.window(),
-    first: windows.size === 0,
-    onScreen,
-  });
-
-  launchState.keepWindow(windowId, app, opening?.workspace);
-
-  const options: Electron.BrowserWindowConstructorOptions = {
-    ...frame.bounds,
-    ...input.bounds,
-    title: windowTitle(app, opening?.workspace?.path),
+function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
+  const parentBounds =
+    parent !== undefined && !parent.isDestroyed() ? parent.getBounds() : undefined;
+  const window = new BrowserWindow({
+    width: parentBounds?.width ?? 1280,
+    height: parentBounds?.height ?? 820,
+    ...(parentBounds === undefined ? {} : { x: parentBounds.x + 24, y: parentBounds.y + 24 }),
     minWidth: MIN_WIDTH,
-    minHeight: 520,
+    minHeight: MIN_HEIGHT,
     show: false,
+    title: "Nyte",
     backgroundColor: windowBackgroundColor(),
+    ...(process.platform === "darwin" ? macOSWindowChrome() : {}),
     webPreferences: {
-      preload: join(import.meta.dirname, "../preload/index.js"),
-      additionalArguments: [
-        `${CANVAS_SHELL_ARGUMENT}=${canvasShell}`,
-        `${MACHINE_NAME_ARGUMENT}=${hostname().split(".")[0] ?? ""}`,
-        `${WINDOW_ID_ARGUMENT}=${windowId}`,
-        `${WINDOW_APP_ARGUMENT}=${app}`,
-        ...(windows.size === 0 && (opening === undefined || opening.kind === "app")
-          ? [`${LAUNCH_WINDOWS_ARGUMENT}=${launchState.windows().join(",")}`]
-          : []),
-        ...(opening === undefined ? [] : [`${WINDOW_OPEN_ARGUMENT}=${JSON.stringify(opening)}`]),
-        `${APPS_ARGUMENT}=${build === null ? "nyte,code,studio" : "nyte,code"}`,
-      ],
+      preload: preloadPath,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
-      webviewTag: true,
     },
-  };
-
-  if (process.platform === "darwin") Object.assign(options, macOSWindowChrome());
-  const created = new BrowserWindow(options);
-  const id = created.webContents.id;
-
-  if (process.platform === "win32") {
-    created.setAppDetails(windowsAppDetails(app, build?.appId ?? "ai.nyte.dev", process.execPath));
-  }
-
-  const entry: NyteWindow = {
-    windowId,
-    app,
-    window: created,
-    menuCommands: createMenuCommandDelivery({
-      openWindow: () => reveal(entry),
-      send: (command) => created.webContents.send(APP_MENU_COMMAND_CHANNEL, command),
-    }),
-    present: () => {
-      if (entry.shown || created.isDestroyed()) return;
-
-      if (frame.maximized) created.maximize();
-      created.show();
-
-      if (opening?.kind === "app") created.focus();
-
-      if (frame.fullscreen) created.setFullScreen(true);
-
-      if (performance.getEntriesByName("nyte:window-shown").length === 0) {
-        performance.mark("nyte:window-shown");
-      }
-      entry.shown = true;
-    },
-    shown: false,
-  };
-
-  windows.set(id, entry);
-  created.on("focus", () => {
-    windows.delete(id);
-    windows.set(id, entry);
   });
 
-  const windowEnded = (end: WindowEnd): void => {
-    browserSurfaces.releaseWindow(id);
-    windowWorkspaces.windowEnded(id, end);
-    alerts.windowEnded(id, end);
-    unsavedEdits.windowEnded(id);
-    entry.menuCommands.windowEnded();
+  let shown = false;
+  let revealTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const present = (): void => {
+    if (revealTimer !== undefined) {
+      clearTimeout(revealTimer);
+      revealTimer = undefined;
+    }
+    if (shown || window.isDestroyed()) return;
+    shown = true;
+    window.show();
   };
 
-  created.webContents.on("render-process-gone", () => windowEnded("crashed"));
-  created.on("page-title-updated", (event) => event.preventDefault());
-  const placeButtons = (): void => placeWindowButtons(created);
+  windowPresenters.set(window, present);
 
+  window.once("ready-to-show", () => {
+    if (shown) return;
+    revealTimer = setTimeout(present, REVEAL_SAFETY_MS);
+  });
+
+  window.webContents.once("did-fail-load", present);
+  window.on("page-title-updated", (event) => event.preventDefault());
+
+  const placeButtons = (): void => placeWindowButtons(window);
   const fullscreenChanged = (): void => {
-    placeWindowButtons(created);
-    sendFullscreen(created);
+    placeWindowButtons(window);
+    sendFullscreen(window);
+  };
+  const zoomChanged = (): void => {
+    placeWindowButtons(window);
+    sendZoom(window, window.webContents.getZoomFactor());
   };
 
-  created.webContents.on("did-finish-load", fullscreenChanged);
-  created.webContents.on("zoom-changed", placeButtons);
-  created.on("move", placeButtons);
-  created.on("resize", placeButtons);
-  created.on("enter-full-screen", fullscreenChanged);
-  created.on("leave-full-screen", fullscreenChanged);
+  window.webContents.on("did-finish-load", () => {
+    fullscreenChanged();
+    sendZoom(window, window.webContents.getZoomFactor());
+  });
+  window.webContents.on("zoom-changed", zoomChanged);
+  window.on("move", placeButtons);
+  window.on("resize", placeButtons);
+  window.on("enter-full-screen", fullscreenChanged);
+  window.on("leave-full-screen", fullscreenChanged);
   screen.on("display-metrics-changed", placeButtons);
-  created.webContents.on("did-navigate", () => windowEnded("navigated"));
 
   const updateWindowBackground = (): void => {
-    created.setBackgroundColor(windowBackgroundColor());
+    if (window.isDestroyed()) return;
+    window.setBackgroundColor(windowBackgroundColor());
 
     if (process.platform === "darwin") {
-      created.setVibrancy(nativeTheme.shouldUseHighContrastColors ? null : "sidebar");
+      window.setVibrancy(nativeTheme.shouldUseHighContrastColors ? null : "sidebar");
     }
   };
 
   nativeTheme.on("updated", updateWindowBackground);
-  created.once("ready-to-show", () => {
-    setTimeout(entry.present, 4000);
+
+  window.on("closed", () => {
+    if (revealTimer !== undefined) {
+      clearTimeout(revealTimer);
+      revealTimer = undefined;
+    }
+    nativeTheme.off("updated", updateWindowBackground);
+    screen.off("display-metrics-changed", placeButtons);
   });
 
-  created.webContents.setWindowOpenHandler(({ url }) => {
-    void Promise.try(() => shell.openExternal(safeExternalUrl(url))).catch(() => undefined);
+  window.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
+    openExternalLink(nextUrl);
 
     return { action: "deny" };
   });
-  created.webContents.on("context-menu", (_event, params) => showEditableMenu(created, params));
-  browserSurfaces.hostGuests(created);
-  created.webContents.on("will-navigate", (event, url) => {
-    if (url !== created.webContents.getURL()) event.preventDefault();
+
+  window.webContents.on("will-navigate", (event, nextUrl) => {
+    if (nextUrl === window.webContents.getURL() || navigationAllowed(nextUrl)) return;
+    event.preventDefault();
+    openExternalLink(nextUrl);
   });
 
-  windowWorkspaces.opened(id, opening?.workspace?.path);
-  void created.loadURL(rendererUrl);
+  loadRenderer(window, url);
 
-  created.on("close", (event) => {
-    if (!quitting && !unsavedEdits.mayClose(id)) {
-      event.preventDefault();
+  return window;
+}
 
-      return;
-    }
+function createTab(parent?: BrowserWindow, url?: string): BrowserWindow {
+  const anchor = parent ?? BrowserWindow.getFocusedWindow() ?? undefined;
+  const next = createWindow(anchor, url);
 
-    const bounds = created.getNormalBounds();
+  if (process.platform === "darwin" && anchor !== undefined && !anchor.isDestroyed()) {
+    anchor.addTabbedWindow(next);
+  }
 
-    launchState.setWindow(windowId, {
-      bounds: {
-        x: Math.round(bounds.x),
-        y: Math.round(bounds.y),
-        width: Math.round(bounds.width),
-        height: Math.round(bounds.height),
+  return next;
+}
+
+function dispatchMenuCommand(command: ShellMenuCommand): void {
+  const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+
+  if (target === undefined || target.isDestroyed()) return;
+  target.webContents.send(SHELL_CHANNELS.onMenuCommand, command);
+}
+
+function getAppInfo(): ShellAppInfo {
+  const osName =
+    process.platform === "darwin" ? `macOS ${release()}` : `${process.platform} ${release()}`;
+
+  return {
+    name: app.getName() || "Nyte",
+    version: app.getVersion() || "0.0.0",
+    os: osName,
+    arch: process.arch,
+    electron: process.versions.electron ?? "",
+    chrome: process.versions.chrome ?? "",
+  };
+}
+
+async function checkForUpdates(): Promise<ShellUpdateStatus> {
+  if (!app.isPackaged) {
+    return { status: "unavailable" };
+  }
+
+  return { status: "idle" };
+}
+
+void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
+  localProxy = startedProxy;
+
+  unregisterOsVerbs = registerOsVerbs({
+    createWindow,
+    createTab,
+    checkForUpdates,
+    getAppInfo,
+    onWindowReady: (window) => {
+      windowPresenters.get(window)?.();
+    },
+    onZoomUpdated: (window, factor) => {
+      placeWindowButtons(window);
+      sendZoom(window, factor);
+    },
+  });
+
+  if (localProxy !== undefined) {
+    installProxyCredential(session.defaultSession.webRequest, localProxy);
+  }
+
+  createWindow();
+
+  Menu.setApplicationMenu(
+    buildApplicationMenu({
+      name: app.getName() || "Nyte",
+      dispatch: dispatchMenuCommand,
+      newWindow: () => {
+        createWindow(BrowserWindow.getFocusedWindow() ?? undefined);
       },
-      maximized: created.isMaximized(),
-      fullscreen: created.isFullScreen(),
-    });
-  });
-
-  created.on("closed", () => {
-    nativeTheme.off("updated", updateWindowBackground);
-    screen.off("display-metrics-changed", placeButtons);
-    windows.delete(id);
-
-    const saved = windowsAfterClose(launchState.windows(), windowId, {
-      quitting,
-      remaining: windows.size,
-    });
-
-    if (saved !== undefined) launchState.setWindows(saved);
-    windowEnded("closed");
-
-    if (windows.size === 0) {
-      previewsOpen.abort();
-      previewsOpen = new AbortController();
-    }
-  });
-
-  return entry;
-}
-
-function restoreWindows(): NyteWindow {
-  const opened = launchState.windows().map((windowId) => {
-    const kept = launchState.reopening(windowId);
-
-    return createWindow(kept.app, { windowId, opening: kept.opening });
-  });
-
-  return opened[0] ?? createWindow("nyte");
-}
-
-function showHostTray(): void {
-  if (process.platform !== "darwin" || hostRuntime === undefined) return;
-
-  hostTray = createHostTray({
-    agent: hostRuntime.agent,
-    link: hostRuntime.link,
-    checkForUpdates: () => void updates?.click(),
-    openApp: () => {
-      app.focus({ steal: true });
-      const window = currentWindow();
-
-      if (window === undefined) restoreWindows();
-      else reveal(window);
-    },
-    openSettings: () => {
-      app.focus({ steal: true });
-      const window = currentWindow() ?? restoreWindows();
-      window.menuCommands.dispatch({ kind: "action", action: "settings.open", input: {} });
-    },
-  });
-}
-
-let quitting = false;
-
-function confirmQuit(): boolean {
-  quitting ||= unsavedEdits.mayQuit();
-
-  return quitting;
-}
-
-let shuttingDown: Promise<void> | undefined;
-
-let shutDown = false;
-
-function shutdown(): Promise<void> {
-  shuttingDown ??= Promise.race([
-    Promise.allSettled([browserHistory.flush(), hostRuntime?.close()]),
-    new Promise((resolve) => setTimeout(resolve, 5000)),
-  ]).then(() => {
-    shutDown = true;
-  });
-
-  return shuttingDown;
-}
-
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  const scheme = rendererScheme(build);
-
-  const shellRoot = app.isPackaged
-    ? join(process.resourcesPath, "canvas")
-    : join(app.getAppPath(), "..", "canvas", "dist", "shell");
-
-  rendererUrl = registerRenderer({
-    scheme,
-    shellRoot,
-    host: () => hostRuntime?.bytes,
-  });
-  canvasShell = canvasShellUrl(scheme);
-  previewCanvas = offscreenCanvasPreviewer(
-    scheme,
-    shellRoot,
-    join(import.meta.dirname, "../preload/canvas-preview.js"),
+      checkForUpdates: () => {
+        void checkForUpdates();
+      },
+    }),
   );
 
-  app.on("open-file", (event, path) => {
-    event.preventDefault();
-    openWith.add(path);
+  if (process.env["NYTE_DISABLE_BROWSER_SERVICE"] !== "1") {
+    browserService = startBrowserService({ nyteHome });
+  }
+});
+
+app.on("will-quit", () => {
+  browserService?.stop();
+  browserService = undefined;
+  void localProxy?.close();
+  localProxy = undefined;
+  unregisterOsVerbs?.();
+  unregisterOsVerbs = undefined;
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+app.on("activate", () => {
+  void app.whenReady().then(() => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
-
-  app.on("second-instance", () => reveal(currentWindow() ?? restoreWindows()));
-
-  void app.whenReady().then(async () => {
-    performance.mark("nyte:electron-ready");
-    nativeTheme.themeSource = launchState.theme();
-    registerIpc();
-
-    if (!app.isPackaged && process.platform === "darwin") {
-      app.dock?.setIcon(join(app.getAppPath(), "resources", "icon.png"));
-    }
-
-    desktopHost = startHost();
-    powerMonitor.on("suspend", () => desktopHost?.suspend());
-    powerMonitor.on("resume", () => hostRuntime?.resume());
-
-    const menu = Menu.buildFromTemplate(
-      applicationMenuTemplate({
-        platform: process.platform,
-        name: app.getName(),
-        dispatch: (command) => (currentWindow() ?? restoreWindows()).menuCommands.dispatch(command),
-        newWindow: () => createWindow("nyte"),
-        developer: !app.isPackaged,
-        view: (command, window) => {
-          const host = [...windows].find(([, entry]) => entry.window === window)?.[0];
-          const surface = forwardingSurface ?? browserSurfaces.focused(host);
-
-          if (surface !== undefined) {
-            browserSurfaces.navigate({ surface, action: command });
-
-            return;
-          }
-
-          if (window instanceof BrowserWindow) applyViewCommand(window.webContents, command);
-        },
-        appInfo: () => ({
-          name: app.getName(),
-          version: app.getVersion(),
-          electron: process.versions.electron,
-          chrome: process.versions.chrome,
-          os: `${process.platform === "darwin" ? "macOS" : process.platform} ${process.getSystemVersion()}`,
-          arch: process.arch,
-        }),
-      }),
-    );
-
-    const updateItem = menu.getMenuItemById("check-for-updates");
-
-    if (updateItem !== null) {
-      updates = await registerUpdates({
-        publish: (state) => emitHostEvent({ kind: "update_changed", state }),
-        publishChannel: (channel) => emitHostEvent({ kind: "update_channel_changed", channel }),
-        item: updateItem,
-        activity: () => startedHost().updateActivity(),
-        confirmQuit,
-        beforeRelaunch: () => {
-          quitting = true;
-
-          return shutdown();
-        },
-      });
-    }
-
-    updatesReady.resolve();
-    showHostTray();
-    restoreWindows();
-    openWith.ready();
-
-    const cli =
-      app.isPackaged && process.platform !== "win32"
-        ? stageCli({
-            resources: process.resourcesPath,
-            stages: join(app.getPath("userData"), "cli"),
-          })
-        : undefined;
-
-    const cliItem = menu.getMenuItemById("install-cli");
-
-    if (cli !== undefined && cliItem !== null) {
-      cliItem.visible = true;
-      cliItem.click = () => void installStagedCli(home, cli);
-    }
-
-    Menu.setApplicationMenu(menu);
-    void cli
-      ?.then((staged) => adoptStagedCli(home, staged, app.getVersion()))
-      .catch((cause: unknown) => retainDiagnostic({ correlationId: "desktop-cli-stage", cause }));
-  });
-
-  app.on("before-quit", (event) => {
-    if (shutDown) return;
-    event.preventDefault();
-
-    if (!confirmQuit()) return;
-    void shutdown().then(() => {
-      if (updates?.installOnQuit() !== true) app.quit();
-    });
-  });
-
-  app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
-  });
-
-  app.on("activate", () => {
-    void app.whenReady().then(() => {
-      if (windows.size === 0) restoreWindows();
-    });
-  });
-}
+});

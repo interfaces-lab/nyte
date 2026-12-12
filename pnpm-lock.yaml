@@ -360,6 +360,67 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@fontsource-variable/jetbrains-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@nyte-ai/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@nyte-ai/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@stylexjs/stylex':
+        specifier: ^0.19.2
+        version: 0.19.2
+      motion:
+        specifier: ^15.0.1
+        version: 15.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.65.2
+        version: 1.65.2
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      '@vitejs/plugin-react':
+        specifier: ^6.3.1
+        version: 6.3.1(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.158.0)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+      electron:
+        specifier: ^45.6.1
+        version: 45.6.1(supports-color@8.1.1)
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+
+  apps/desktop-legacy:
+    dependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.337
         version: 0.3.337(@anthropic-ai/sdk@1.17.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
@@ -633,104 +694,6 @@ importers:
       central-icons:
         specifier: npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88
         version: '@central-icons-react/round-outlined-radius-2-stroke-1.5@1.2.88(react@19.3.0)'
-
-  apps/renderer:
-    dependencies:
-      '@dnd-kit/core':
-        specifier: ^6.3.1
-        version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@fontsource-variable/jetbrains-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@nyte-ai/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
-      '@nyte-ai/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      '@stylexjs/stylex':
-        specifier: ^0.19.2
-        version: 0.19.2
-      '@tanstack/react-virtual':
-        specifier: ^3.14.32
-        version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@tiptap/core':
-        specifier: ^3.35.2
-        version: 3.35.2(@tiptap/pm@3.35.2)
-      '@tiptap/pm':
-        specifier: ^3.35.2
-        version: 3.35.2
-      '@tiptap/react':
-        specifier: ^3.35.2
-        version: 3.35.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      motion:
-        specifier: ^15.0.1
-        version: 15.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
-      torph:
-        specifier: ^0.2.0
-        version: 0.2.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-    devDependencies:
-      '@playwright/test':
-        specifier: ^1.65.2
-        version: 1.65.2
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/react':
-        specifier: ^19.3.3
-        version: 19.3.3
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.3)
-      '@vitejs/plugin-react':
-        specifier: ^6.3.1
-        version: 6.3.1(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.158.0)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
-      electron:
-        specifier: ^45.6.1
-        version: 45.6.1(supports-color@8.1.1)
-      typescript:
-        specifier: 'catalog:'
-        version: 7.1.1-rc
-      vite:
-        specifier: ^8.4.1
-        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
-
-  apps/shell:
-    dependencies:
-      '@nyte-ai/sdk':
-        specifier: workspace:*
-        version: link:../../packages/sdk
-      ws:
-        specifier: ^8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
-      electron:
-        specifier: ^45.6.1
-        version: 45.6.1(supports-color@8.1.1)
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
-      typescript:
-        specifier: 'catalog:'
-        version: 7.1.1-rc
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
 
   apps/tui:
     dependencies:
@@ -18791,7 +18754,7 @@ snapshots:
   rolldown@1.2.19:
     dependencies:
       '@oxc-project/types': 0.156.0
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.1
     optionalDependencies:
       '@rolldown/binding-android-arm-eabi': 1.2.19
       '@rolldown/binding-android-arm64': 1.2.19

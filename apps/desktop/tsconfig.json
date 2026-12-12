@@ -2,14 +2,10 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "jsx": "react-jsx",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "lib": ["ESNext", "DOM"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "skipLibCheck": true,
-    "target": "ES2026",
-    "types": ["vite/client", "node"],
-    "customConditions": ["nyte-source"]
+    "types": ["node"]
   },
-  "include": ["src", "lint", "electron.vite.config.ts", "electron-builder.config.ts"]
+  "include": ["src/main", "src/preload", "src/shared", "scripts", "vite.config.ts", "vitest.config.ts"]
 }

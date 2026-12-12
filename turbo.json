@@ -46,7 +46,7 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
       "outputs": ["dist/nyte", "dist/nyte.exe", "dist/nyte.version"]
     },
-    "@nyte-ai/desktop#build": {
+    "@nyte-ai/desktop-legacy#build": {
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "passThroughEnv": ["NYTE_WARN_BUDGETS"],
@@ -58,7 +58,7 @@
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false
     },
-    "@nyte-ai/desktop#package": {
+    "@nyte-ai/desktop-legacy#package": {
       "dependsOn": ["build", "server#build", "@nyte-ai/tui#build", "@nyte-ai/agent#build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "cache": false

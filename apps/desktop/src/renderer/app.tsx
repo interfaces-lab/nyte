@@ -1,0 +1,365 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type {
+  ActivityRecord,
+  ChatsRow,
+  IdChat,
+  StoreModel,
+  StoreThinking,
+} from "@nyte-ai/sdk/server";
+import { Loader } from "@nyte-ai/ui/loader";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
+import type { ReactElement } from "react";
+import {
+  useActivityFeed,
+  useChatsFeed,
+  useConnectionState,
+  useModelsFeed,
+  useWorkspacesFeed,
+} from "./feeds/use-feed.ts";
+import { getShellBridge } from "./lib/shell-bridge.ts";
+import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
+import { ChatScreen } from "./screens/chat-screen.tsx";
+import { NewChatScreen } from "./screens/new-chat-screen.tsx";
+import type { ShellAppInfo } from "../shared/bridge-contract.ts";
+import { ShellLayout, SIDEBAR_DEFAULT_WIDTH } from "./shell/shell-layout.tsx";
+import {
+  activeWindowTab,
+  buildTabItems,
+  initialWindowTabs,
+  reduceTabs,
+} from "./shell/tab-state.ts";
+import type { OpenTabIntent, TabAction, WindowTabsState } from "./shell/tab-state.ts";
+import { useWindowCommands } from "./shell/use-window-commands.ts";
+import { ChatSearch } from "./sidebar/chat-search.tsx";
+import { Sidebar } from "./sidebar/sidebar.tsx";
+import type { SidebarDraft } from "./sidebar/sidebar.tsx";
+
+const styles = create({
+  banner: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space.s3,
+    flexShrink: 0,
+    paddingBlock: space.s2,
+    color: role.contentPrimary,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
+  },
+});
+
+const fire = (work: Promise<unknown>): void => {
+  void work.catch(() => undefined);
+};
+
+const nextTabId = (): string => `tab_${crypto.randomUUID()}`;
+
+function setWindowTitle(title: string | undefined): void {
+  const label = title?.trim();
+  getShellBridge().setWindowTitle(
+    label !== undefined && label.length > 0 ? `${label} — Nyte` : "Nyte",
+  );
+}
+
+async function stepZoom(delta: number): Promise<void> {
+  const bridge = getShellBridge();
+  const next = Math.min(2, Math.max(0.5, Math.round(((await bridge.getZoom()) + delta) * 10) / 10));
+  await bridge.setZoom(next);
+}
+
+function combinedChats(
+  recent: readonly ChatsRow[],
+  pinned: readonly ChatsRow[] | undefined,
+): readonly ChatsRow[] {
+  if (pinned === undefined || pinned.length === 0) return recent;
+  const byId = new Map<IdChat, ChatsRow>();
+  for (const row of pinned) byId.set(row.id, row);
+  for (const row of recent) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
+
+function summarizeBlockedActivities(records: readonly ActivityRecord[]): {
+  readonly blockedChatIds: ReadonlySet<IdChat>;
+  readonly askByChatId: ReadonlyMap<IdChat, string>;
+  readonly count: number;
+  readonly urgent: boolean;
+} {
+  const blockedChatIds = new Set<IdChat>();
+  const askByChatId = new Map<IdChat, string>();
+  let count = 0;
+  let urgent = false;
+
+  for (const record of records) {
+    if (record.state !== "blocked") continue;
+    count += 1;
+    if (record.kind === "permission" || record.kind === "question" || record.kind === "secret") {
+      urgent = true;
+    }
+    if (record.chat !== undefined) {
+      blockedChatIds.add(record.chat);
+      const label = record.title ?? record.msg;
+      if (label !== undefined && label.length > 0 && !askByChatId.has(record.chat)) {
+        askByChatId.set(record.chat, label);
+      }
+    }
+  }
+
+  return { blockedChatIds, askByChatId, count, urgent };
+}
+
+export interface AppProps {
+  readonly connection: Connection;
+  readonly initialChatId?: IdChat;
+  readonly initialTabPreview?: boolean;
+  readonly initialSidebarOpen?: boolean;
+  readonly initialSearchOpen?: boolean;
+}
+
+export function App({
+  connection,
+  initialChatId,
+  initialTabPreview = false,
+  initialSidebarOpen = true,
+  initialSearchOpen = false,
+}: AppProps): ReactElement {
+  const [tabs, setTabs] = useState<WindowTabsState>(() => {
+    const base = initialWindowTabs("tab-initial", initialChatId);
+    if (!initialTabPreview || initialChatId === undefined) return base;
+    return {
+      ...base,
+      tabs: base.tabs.map((tab) => ({ ...tab, preview: true })),
+    };
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH);
+  const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
+  const [draftFolder, setDraftFolder] = useState<string | undefined>();
+  const [draftModel, setDraftModel] = useState<StoreModel | undefined>();
+  const [draftThinking, setDraftThinking] = useState<StoreThinking | undefined>();
+  const [aboutInfo, setAboutInfo] = useState<ShellAppInfo | undefined>();
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const connectionState = useConnectionState(connection);
+  const chatsFeed = useChatsFeed(connection);
+  const activityFeed = useActivityFeed(connection);
+  const modelsFeed = useModelsFeed(connection);
+  const workspacesFeed = useWorkspacesFeed(connection);
+
+  const chats =
+    chatsFeed.status === "ready" ? combinedChats(chatsFeed.data.chats, chatsFeed.data.pinned) : [];
+  const activityRecords = activityFeed.status === "ready" ? activityFeed.data.records : [];
+  const modelsView = modelsFeed.status === "ready" ? modelsFeed.data : undefined;
+  const workspaces = workspacesFeed.status === "ready" ? workspacesFeed.data.workspaces : [];
+
+  const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
+  const blocked = summarizeBlockedActivities(activityRecords);
+
+  const activeTab = activeWindowTab(tabs);
+  const selectedChatId = activeTab.place.kind === "chat" ? activeTab.place.chatId : undefined;
+  const activeDraftId = activeTab.place.kind === "blank" ? activeTab.id : undefined;
+  const activeChat =
+    selectedChatId === undefined ? undefined : chats.find((row) => row.id === selectedChatId);
+
+  const mac = getShellBridge().platform === "darwin";
+
+  const dispatchTabs = (action: TabAction): void => {
+    setTabs((current) => reduceTabs(current, action, nextTabId));
+  };
+
+  const activeTitle = activeChat?.title;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
+  useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
+
+  const openChat = (chatId: IdChat, intent: OpenTabIntent = "preview"): void => {
+    dispatchTabs({ kind: "open", place: { kind: "chat", chatId }, intent });
+  };
+
+  const startNewChat = (): void => {
+    dispatchTabs({ kind: "new-tab" });
+    composerRef.current?.focus();
+  };
+
+  const pickFolder = async (): Promise<void> => {
+    const picked = await getShellBridge().pickFolder(activeChat?.folder ?? draftFolder);
+    if (picked === null || picked.length === 0) return;
+    setDraftFolder(picked);
+    fire(connection.call("workspaces.add", { id: `ws_${crypto.randomUUID()}`, path: picked }));
+  };
+
+  const runMenuCommand = (command: ShellMenuCommand): void => {
+    const bridge = getShellBridge();
+    switch (command) {
+      case "about":
+        fire(bridge.getAppInfo().then(setAboutInfo));
+        break;
+      case "new-chat":
+        startNewChat();
+        break;
+      case "new-tab":
+        dispatchTabs({ kind: "new-tab" });
+        break;
+      case "close-tab":
+        setTabs((current) =>
+          reduceTabs(current, { kind: "close-tab", tabId: activeWindowTab(current).id }, nextTabId),
+        );
+        break;
+      case "reopen-tab":
+        dispatchTabs({ kind: "reopen-tab" });
+        break;
+      case "search":
+        setSearchOpen((open) => !open);
+        break;
+      case "toggle-sidebar":
+        setSidebarOpen((open) => !open);
+        break;
+      case "focus-composer":
+        composerRef.current?.focus();
+        break;
+      case "zoom-in":
+        fire(stepZoom(0.1));
+        break;
+      case "zoom-out":
+        fire(stepZoom(-0.1));
+        break;
+      case "zoom-reset":
+        fire(bridge.resetZoom());
+        break;
+    }
+  };
+
+  useWindowCommands({ onMenuCommand: runMenuCommand, onTabAction: dispatchTabs }, mac);
+
+  const drafts: readonly SidebarDraft[] = tabs.tabs.flatMap((tab) =>
+    tab.place.kind === "blank" ? [{ id: tab.id, updatedAt: tab.place.startedAt }] : [],
+  );
+
+  const tabItems = buildTabItems(tabs, chats, blocked.blockedChatIds);
+
+  const connectionBanner =
+    connectionState.kind === "connecting" || connectionState.kind === "away" ? (
+      <div role="status" {...props(styles.banner)}>
+        <Loader />
+        <span>Can&rsquo;t reach the host. Reconnecting&hellip;</span>
+      </div>
+    ) : undefined;
+
+  return (
+    <>
+      <ShellLayout
+        sidebarOpen={sidebarOpen}
+        sidebarWidth={sidebarWidth}
+        onSidebarWidthChange={setSidebarWidth}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        mac={mac}
+        blockedCount={blocked.count}
+        blockedUrgent={blocked.urgent}
+        banner={connectionBanner}
+        about={aboutInfo}
+        onCloseAbout={() => setAboutInfo(undefined)}
+        tabStrip={{
+          tabs: tabItems,
+          activeTabId: tabs.activeTabId,
+          onActivate: (tabId) => dispatchTabs({ kind: "activate-tab", tabId }),
+          onClose: (tabId) => dispatchTabs({ kind: "close-tab", tabId }),
+          onKeep: (tabId) => dispatchTabs({ kind: "keep-tab", tabId }),
+          onNewTab: () => dispatchTabs({ kind: "new-tab" }),
+          onCloseOthers: (tabId) => dispatchTabs({ kind: "close-others", tabId }),
+          onCloseToRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
+        }}
+        sidebar={
+          <Sidebar
+            chats={chats}
+            drafts={drafts}
+            selectedChatId={selectedChatId}
+            activeDraftId={activeDraftId}
+            blockedChatIds={blocked.blockedChatIds}
+            askByChatId={blocked.askByChatId}
+            pinnedChatIds={pinnedChatIds}
+            mac={mac}
+            onNewChat={startNewChat}
+            onOpenSearch={() => setSearchOpen(true)}
+            onOpenFolder={() => fire(pickFolder())}
+            onSelectChat={(chatId, intent) => openChat(chatId, intent)}
+            onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
+            onDeleteDraft={(draftId) => dispatchTabs({ kind: "close-tab", tabId: draftId })}
+            onPinChat={(chatId, pinned) =>
+              fire(connection.call("chats.update", { chat: chatId, pinned }))
+            }
+            onArchiveChat={(chatId, archived) =>
+              fire(
+                connection.call("chats.archive", { chat: chatId, archived }).then(() => {
+                  if (archived) dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+                }),
+              )
+            }
+            onDeleteChat={(chatId) =>
+              fire(
+                connection.call("chats.delete", { chat: chatId }).then(() => {
+                  dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
+                }),
+              )
+            }
+            onRenameChat={(chatId, title) =>
+              fire(connection.call("chats.update", { chat: chatId, title }))
+            }
+            onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
+            onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
+          />
+        }
+      >
+        {selectedChatId === undefined ? (
+          <NewChatScreen
+            connection={connection}
+            folder={draftFolder}
+            workspaces={workspaces}
+            modelsView={modelsView}
+            model={draftModel}
+            thinking={draftThinking}
+            disabled={connectionState.kind !== "open"}
+            inputRef={composerRef}
+            onSelectFolder={setDraftFolder}
+            onPickFolder={() => fire(pickFolder())}
+            onSelectModel={(model, thinking) => {
+              setDraftModel(model);
+              setDraftThinking(thinking);
+            }}
+            onSelectThinking={setDraftThinking}
+            onCreatedChat={(chatId) => openChat(chatId, "here")}
+          />
+        ) : (
+          <ChatScreen
+            key={selectedChatId}
+            connection={connection}
+            chatId={selectedChatId}
+            fallbackFolder={activeChat?.folder ?? draftFolder}
+            modelsView={modelsView}
+            activityRecords={activityRecords}
+            disabled={connectionState.kind !== "open"}
+            inputRef={composerRef}
+            onMarkRead={(chatId) => {
+              const row = chats.find((item) => item.id === chatId);
+              if (row?.unread === true) {
+                fire(connection.call("chats.mark_read", { chat: chatId, sequence: row.sequence }));
+              }
+            }}
+          />
+        )}
+      </ShellLayout>
+      <ChatSearch
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        chats={chats}
+        blockedChatIds={blocked.blockedChatIds}
+        mac={mac}
+        onSelectChat={(chatId) => openChat(chatId, "permanent")}
+        onNewChat={startNewChat}
+        onOpenFolder={() => fire(pickFolder())}
+      />
+    </>
+  );
+}

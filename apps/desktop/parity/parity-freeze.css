@@ -1,0 +1,32 @@
+/* Deterministic motion freeze for pixel-diff parity runs. */
+*,
+*::before,
+*::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  caret-color: transparent !important;
+  scroll-behavior: auto !important;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Paper has no desktop behind the window, so the vibrancy backdrop resolves to the
+   opaque chrome and surface colours. Popups keep their glass. */
+:root {
+  --nyte-window-wash: var(--nyte-bg-chrome);
+  --nyte-sidebar-material: transparent;
+  --nyte-surface-material: var(--nyte-bg-base);
+}

@@ -1,0 +1,374 @@
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
+import { Command } from "@nyte-ai/ui/command";
+import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
+import { Kbd } from "@nyte-ai/ui/kbd";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { Tabs } from "@nyte-ai/ui/tabs";
+import { props } from "@stylexjs/stylex";
+import { useState } from "react";
+import type { ReactElement } from "react";
+import {
+  chatDisplayTitle,
+  formatTimeAgo,
+  parseTimestampMs,
+  taskStateForChat,
+} from "../lib/format.ts";
+import { useNowMinute } from "../lib/use-now-minute.ts";
+import { TaskMark } from "../shared/task-mark.tsx";
+import { chatSearchStyles as styles } from "./chat-search.stylex.ts";
+
+const SEARCH_TABS = ["all", "chats", "actions", "settings"] as const;
+
+export type ChatSearchTab = (typeof SEARCH_TABS)[number];
+
+const TAB_LABELS = {
+  all: "All",
+  chats: "Chats",
+  actions: "Actions",
+  settings: "Settings",
+} as const satisfies Readonly<Record<ChatSearchTab, string>>;
+
+export interface ChatSearchAction {
+  readonly key: string;
+  readonly label: string;
+  readonly keywords: string;
+  readonly icon: IconName;
+  readonly group: "actions" | "settings";
+  readonly shortcut: readonly string[];
+  readonly run: () => void;
+}
+
+export interface ChatSearchProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly chats: readonly ChatsRow[];
+  readonly blockedChatIds?: ReadonlySet<IdChat>;
+  readonly mac: boolean;
+  readonly onSelectChat: (chatId: IdChat) => void;
+  readonly onNewChat?: () => void;
+  readonly onOpenFolder?: () => void;
+  readonly onOpenSettings?: (section?: string) => void;
+  readonly onOpenCustomize?: () => void;
+  readonly onQueryChange?: (query: string) => void;
+}
+
+function normalizeQuery(value: string): string {
+  return value.trim().normalize("NFC").toLocaleLowerCase();
+}
+
+function matchesSearchWords(fields: readonly string[], query: string): boolean {
+  const needle = normalizeQuery(query);
+  if (needle.length === 0) return true;
+  const haystack = normalizeQuery(fields.join(" "));
+  return needle.split(/\s+/u).every((word) => haystack.includes(word));
+}
+
+function rankLabel(label: string, query: string): 0 | 1 | 2 {
+  const normalizedLabel = normalizeQuery(label);
+  const needle = normalizeQuery(query);
+  if (needle.length === 0 || normalizedLabel.startsWith(needle)) return 0;
+  return normalizedLabel.includes(needle) ? 1 : 2;
+}
+
+function primaryShortcut(key: string, mac: boolean): readonly string[] {
+  return [mac ? "⌘" : "Ctrl", key];
+}
+
+function parseSearchTab(value: unknown): ChatSearchTab | undefined {
+  for (const tab of SEARCH_TABS) {
+    if (tab === value) return tab;
+  }
+  return undefined;
+}
+
+export function buildSearchActions({
+  mac,
+  onNewChat,
+  onOpenFolder,
+  onOpenSettings,
+  onOpenCustomize,
+}: {
+  readonly mac: boolean;
+  readonly onNewChat?: () => void;
+  readonly onOpenFolder?: () => void;
+  readonly onOpenSettings?: (section?: string) => void;
+  readonly onOpenCustomize?: () => void;
+}): readonly ChatSearchAction[] {
+  const actions: ChatSearchAction[] = [];
+
+  if (onNewChat !== undefined) {
+    actions.push({
+      key: "new-chat",
+      label: "New Chat",
+      keywords: "start create conversation session",
+      icon: "new-chat",
+      group: "actions",
+      shortcut: primaryShortcut("N", mac),
+      run: onNewChat,
+    });
+  }
+
+  if (onOpenFolder !== undefined) {
+    actions.push({
+      key: "open-folder",
+      label: "Open Folder…",
+      keywords: "workspace directory choose",
+      icon: "folder-open",
+      group: "actions",
+      shortcut: primaryShortcut("O", mac),
+      run: onOpenFolder,
+    });
+  }
+
+  if (onOpenSettings !== undefined) {
+    actions.push(
+      {
+        key: "general-settings",
+        label: "General Settings",
+        keywords: "preferences configuration",
+        icon: "settings",
+        group: "settings",
+        shortcut: [],
+        run: () => onOpenSettings("general"),
+      },
+      {
+        key: "appearance-settings",
+        label: "Appearance",
+        keywords: "theme color interface",
+        icon: "canvas-grid",
+        group: "settings",
+        shortcut: [],
+        run: () => onOpenSettings("appearance"),
+      },
+      {
+        key: "providers-settings",
+        label: "Providers",
+        keywords: "providers api key sign in anthropic openai default reasoning",
+        icon: "box-3d",
+        group: "settings",
+        shortcut: [],
+        run: () => onOpenSettings("providers"),
+      },
+      {
+        key: "profile-settings",
+        label: "Profile",
+        keywords: "account github nyte email login sign in remote access",
+        icon: "user",
+        group: "settings",
+        shortcut: [],
+        run: () => onOpenSettings("profile"),
+      },
+    );
+  }
+
+  if (onOpenCustomize !== undefined) {
+    actions.push({
+      key: "customize-settings",
+      label: "Customize",
+      keywords: "agents skills rules mcp",
+      icon: "customize",
+      group: "settings",
+      shortcut: [],
+      run: onOpenCustomize,
+    });
+  }
+
+  return actions;
+}
+
+export function filterSearchChats(chats: readonly ChatsRow[], query: string): readonly ChatsRow[] {
+  const navigable = chats.filter((chat) => chat.parent === undefined && chat.archived !== true);
+  if (query.trim().length === 0) return navigable;
+
+  return navigable
+    .filter((chat) => matchesSearchWords([chatDisplayTitle(chat), chat.folder ?? ""], query))
+    .toSorted(
+      (left, right) =>
+        rankLabel(chatDisplayTitle(left), query) - rankLabel(chatDisplayTitle(right), query),
+    );
+}
+
+export function filterSearchActions(
+  actions: readonly ChatSearchAction[],
+  tab: ChatSearchTab,
+  query: string,
+): readonly ChatSearchAction[] {
+  if (tab === "chats") return [];
+  const filtered = actions.filter(
+    (action) =>
+      (tab === "all" || tab === action.group) &&
+      matchesSearchWords([action.label, action.keywords, action.group], query),
+  );
+  if (query.trim().length === 0) return filtered;
+
+  return filtered.toSorted(
+    (left, right) => rankLabel(left.label, query) - rankLabel(right.label, query),
+  );
+}
+
+function emptySearchMessage(tab: ChatSearchTab, needle: string, mac: boolean): string {
+  if (needle.length === 0) return "No chats yet";
+
+  const missed = {
+    all: `Nothing matches "${needle}".`,
+    chats: `No chats match "${needle}".`,
+    actions: `No actions match "${needle}".`,
+    settings: `No settings match "${needle}".`,
+  }[tab];
+
+  return `${missed} Press ${mac ? "Return" : "Enter"} to clear the search.`;
+}
+
+export function ChatSearch({
+  open,
+  onOpenChange,
+  chats,
+  blockedChatIds,
+  mac,
+  onSelectChat,
+  onNewChat,
+  onOpenFolder,
+  onOpenSettings,
+  onOpenCustomize,
+  onQueryChange,
+}: ChatSearchProps): ReactElement {
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<ChatSearchTab>("all");
+  const [previousOpen, setPreviousOpen] = useState(open);
+  const now = useNowMinute();
+
+  if (open !== previousOpen) {
+    setPreviousOpen(open);
+    if (open) {
+      setTab("all");
+      setQuery("");
+    }
+  }
+
+  const needle = query.trim();
+  const includeChats = tab === "all" || tab === "chats";
+  const shownChats = includeChats ? filterSearchChats(chats, query) : [];
+
+  const allActions = buildSearchActions({
+    mac,
+    onNewChat,
+    onOpenFolder,
+    onOpenSettings,
+    onOpenCustomize,
+  });
+  const shownActions = filterSearchActions(allActions, tab, query);
+
+  const [bestAction] = shownActions;
+  const actionsFirst =
+    needle.length > 0 &&
+    bestAction !== undefined &&
+    rankLabel(bestAction.label, query) <
+      Math.min(...shownChats.map((chat) => rankLabel(chatDisplayTitle(chat), query)));
+
+  const chatIds = shownChats.map((chat) => chat.id);
+  const actionKeys = shownActions.map((action) => action.key);
+  const rows = actionsFirst ? [...actionKeys, ...chatIds] : [...chatIds, ...actionKeys];
+  const clearable = rows.length === 0 && needle.length > 0;
+
+  const updateQuery = (next: string): void => {
+    setQuery(next);
+    onQueryChange?.(next);
+  };
+
+  const runAndClose = (action: () => void): void => {
+    onOpenChange(false);
+    action();
+  };
+
+  const chatGroup = shownChats.length > 0 && (
+    <Command.Group heading={needle.length > 0 ? "Chats" : "Recent chats"}>
+      {shownChats.map((chat) => (
+        <Command.Item
+          key={chat.id}
+          value={chat.id}
+          leading={
+            <TaskMark
+              state={taskStateForChat(chat, blockedChatIds)}
+              unread={chat.unread === true}
+            />
+          }
+          meta={
+            <span {...props(styles.chatLine)}>
+              {formatTimeAgo(parseTimestampMs(chat.updated_at), now)}
+            </span>
+          }
+          onClick={() => runAndClose(() => onSelectChat(chat.id))}
+        >
+          <span {...props(styles.chatLine)}>{chatDisplayTitle(chat)}</span>
+        </Command.Item>
+      ))}
+    </Command.Group>
+  );
+
+  const actionGroup = shownActions.length > 0 && (
+    <Command.Group heading={tab === "all" ? "Actions" : TAB_LABELS[tab]}>
+      {shownActions.map((action) => (
+        <Command.Item
+          key={action.key}
+          value={action.key}
+          leading={<Icon name={action.icon} size="md" />}
+          shortcut={action.shortcut}
+          onClick={() => runAndClose(action.run)}
+        >
+          {action.label}
+        </Command.Item>
+      ))}
+    </Command.Group>
+  );
+
+  return (
+    <Command.Root open={open} onOpenChange={onOpenChange}>
+      <Command.Popup
+        title="Search chats and actions"
+        items={rows}
+        value={query}
+        onValueChange={updateQuery}
+      >
+        <Command.Input
+          aria-label="Search"
+          placeholder="Search chats and actions…"
+          trailing={<Kbd keys={primaryShortcut("K", mac)} variant="plain" />}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing || !clearable) return;
+            event.preventDefault();
+            updateQuery("");
+          }}
+        />
+        <Tabs.Root
+          variant="plain"
+          value={tab}
+          xstyle={[styles.tabsBar, hairline.blockEnd]}
+          onValueChange={(value) => {
+            const parsed = parseSearchTab(value);
+            if (parsed !== undefined) setTab(parsed);
+          }}
+        >
+          <Tabs.List aria-label="Search categories" xstyle={styles.tabs}>
+            {SEARCH_TABS.map((option) => (
+              <Tabs.Tab key={option} value={option} variant="bare" xstyle={[text.base, styles.tab]}>
+                {TAB_LABELS[option]}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </Tabs.Root>
+        <div role="status" {...props(srOnly)}>
+          {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
+        </div>
+        <Command.List aria-label={TAB_LABELS[tab]}>
+          <Command.Empty>{emptySearchMessage(tab, needle, mac)}</Command.Empty>
+          {actionsFirst ? actionGroup : chatGroup}
+          {actionsFirst ? chatGroup : actionGroup}
+        </Command.List>
+        <Command.Footer />
+      </Command.Popup>
+    </Command.Root>
+  );
+}

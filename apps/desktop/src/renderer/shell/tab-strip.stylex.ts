@@ -1,0 +1,98 @@
+import { button, control, glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create } from "@stylexjs/stylex";
+import { tab } from "../theme/schema.stylex.ts";
+
+export const tabStripStyles = create({
+  strip: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1,
+    flex: 1,
+    minWidth: 0,
+    height: "100%",
+    WebkitAppRegion: "drag",
+  },
+  list: { display: "flex", flex: "0 1 auto", minWidth: 0, height: "100%" },
+  scroller: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s0_5,
+    minWidth: 0,
+    overflowX: "auto",
+    overflowY: "hidden",
+    scrollbarWidth: "none",
+    WebkitAppRegion: "no-drag",
+  },
+  slot: {
+    display: "flex",
+    flex: "none",
+    minWidth: tab.minWidth,
+    maxWidth: tab.maxWidth,
+    WebkitAppRegion: "initial",
+  },
+  tab: {
+    "--_close-opacity": {
+      default: "0",
+      ":hover": { [media.hover]: "1" },
+      ":focus-within": "1",
+    },
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    flex: 1,
+    minWidth: 0,
+    height: control.heightMd,
+    borderRadius: button.radiusMd,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { [media.hover]: role.fillTertiary },
+    },
+    color: {
+      default: role.contentSecondary,
+      ":hover": { [media.hover]: role.contentPrimary },
+    },
+  },
+  tabClosable: { paddingInlineEnd: space.s1 },
+  tabActive: {
+    backgroundColor: {
+      default: role.fillSecondary,
+      ":hover": { [media.hover]: role.fillSecondary },
+    },
+    color: role.contentPrimary,
+  },
+  tabButton: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: space.s1_5,
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    height: "100%",
+    paddingBlock: 0,
+    paddingInlineStart: space.s2_5,
+    paddingInlineEnd: space.s1_5,
+    borderRadius: button.radiusMd,
+    fontFamily: type.fontSans,
+    fontSize: type.fontBase,
+    lineHeight: type.leadingBase,
+    letterSpacing: type.letterBase,
+    cursor: "default",
+    userSelect: "none",
+  },
+  tabButtonUnclosable: { paddingInlineEnd: space.s2_5 },
+  glyph: {
+    display: { default: "grid", ":empty": "none" },
+    placeItems: "center",
+    width: glyph.md,
+    height: glyph.md,
+    flexShrink: 0,
+  },
+  label: { flex: 1, minWidth: 0 },
+  labelUnread: { fontWeight: type.weightMedium, color: role.contentPrimary },
+  labelPreview: { fontStyle: "italic" },
+  close: { display: "inline-flex", flexShrink: 0, opacity: "var(--_close-opacity)" },
+  closeVisible: { opacity: 1 },
+  control: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
+});

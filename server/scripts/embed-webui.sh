@@ -5,7 +5,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 server_dir=$(CDPATH='' cd -- "${script_dir}/.." && pwd)
 repo_dir=$(CDPATH='' cd -- "${server_dir}/.." && pwd)
 
-src="${repo_dir}/apps/renderer/dist"
+src="${repo_dir}/apps/desktop/out/renderer"
 dst="${server_dir}/webui/dist"
 
 mkdir -p "${dst}"

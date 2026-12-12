@@ -1,8 +1,9 @@
 import { nativeTheme } from "electron";
+import type { BrowserWindowConstructorOptions } from "electron";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
 
-export function macOSWindowChrome(): Partial<Electron.BrowserWindowConstructorOptions> {
-  const options: Partial<Electron.BrowserWindowConstructorOptions> = {
+export function macOSWindowChrome(): Partial<BrowserWindowConstructorOptions> {
+  const options: Partial<BrowserWindowConstructorOptions> = {
     acceptFirstMouse: true,
     hasShadow: true,
     titleBarOverlay: true,

@@ -8,14 +8,14 @@
     "build:server": "turbo build --filter=server",
     "build:tui": "turbo build --filter=@nyte-ai/tui",
     "install:tui": "sh scripts/install-nyte.sh",
-    "install:desktop": "node apps/desktop/scripts/install-desktop.mjs",
-    "package": "turbo package --filter=@nyte-ai/tui --filter=@nyte-ai/desktop",
+    "install:desktop": "node apps/desktop-legacy/scripts/install-desktop.mjs",
+    "package": "turbo package --filter=@nyte-ai/tui --filter=@nyte-ai/desktop-legacy",
     "package:tui": "turbo package --filter=@nyte-ai/tui",
     "clean": "turbo clean",
     "dev:tui": "pnpm --filter @nyte-ai/tui dev",
     "dev:web": "pnpm --filter @nyte-ai/web dev",
     "dev:live": "pnpm --filter @nyte-ai/tui dev:live",
-    "dev:desktop": "pnpm --filter @nyte-ai/desktop dev",
+    "dev:desktop": "pnpm --filter @nyte-ai/desktop-legacy dev",
     "dev:ios": "pnpm --filter @nyte-ai/ios dev",
     "format": "turbo run //#format:ts format",
     "format:ts": "oxfmt --check",
@@ -31,7 +31,7 @@
     "test:scripts": "node --test 'scripts/**/*.test.mjs'",
     "profile:test": "node scripts/profile-test.mjs",
     "e2e:web": "pnpm --dir apps/app e2e",
-    "e2e:desktop": "pnpm --dir apps/desktop e2e",
+    "e2e:desktop": "pnpm --dir apps/desktop-legacy e2e",
     "typecheck": "turbo typecheck",
     "check": "pnpm format && pnpm lint && pnpm typecheck",
     "test": "echo 'Run tests from a package: pnpm --dir packages/<name> test' >&2 && exit 1",
@@ -51,7 +51,7 @@
   "release": {
     "packages": [
       "@nyte-ai/tui",
-      "@nyte-ai/desktop",
+      "@nyte-ai/desktop-legacy",
       "@nyte-ai/ios"
     ]
   },

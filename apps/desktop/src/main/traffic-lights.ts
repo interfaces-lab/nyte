@@ -1,10 +1,16 @@
 import { release } from "node:os";
-import { macOSWindowButtonHeight } from "@nyte-ai/app/contract/window-buttons.ts";
 
-const TITLEBAR_HEIGHT = 40;
+export const TITLEBAR_HEIGHT = 40;
 
-export function macOSTrafficLightPosition(zoomFactor: number): Electron.Point {
-  const diameter = macOSWindowButtonHeight(release());
+export function macOSWindowButtonHeight(darwinRelease: string): number {
+  return Number.parseFloat(darwinRelease) >= 25 ? 14 : 16;
+}
+
+export function macOSTrafficLightPosition(
+  zoomFactor: number,
+  darwinRelease: string = release(),
+): Electron.Point {
+  const diameter = macOSWindowButtonHeight(darwinRelease);
 
   return {
     x: Math.floor((TITLEBAR_HEIGHT - diameter) / 2) + 1,

@@ -1,12 +1,10 @@
-import { stylex } from "@nyte-ai/app/vite";
+import { stylex } from "@nyte-ai/ui/stylex";
 import { defaultClientConditions } from "vite";
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [stylex.rollup({ devMode: "css-only" })],
-  resolve: { conditions: ["nyte-source", ...defaultClientConditions] },
-  test: {
-    setupFiles: ["src/shared/fixtures/isolated-home.ts"],
-    exclude: [...configDefaults.exclude, "e2e/**"],
+  resolve: {
+    conditions: ["nyte-source", ...defaultClientConditions],
   },
 });

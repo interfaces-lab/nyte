@@ -1,195 +1,217 @@
-import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
-import { APP_MENU_COMMAND_CHANNEL, APP_MENU_READY_CHANNEL } from "../shared/app-menu.ts";
-import type {
-  AppMenuCommand,
-  BrowserFocusMessage,
-  BrowserShownMessage,
-  HostEvent,
-} from "@nyte-ai/app/contract/bridge.ts";
+import { contextBridge, ipcRenderer } from "electron";
+import type { IpcRendererEvent } from "electron";
 import {
-  APPS_ARGUMENT,
-  BROWSER_FOCUS_CHANNEL,
-  BROWSER_SHOWN_CHANNEL,
-  CALL_CHANNEL,
-  CANVAS_SHELL_ARGUMENT,
-  HOST_EVENT_CHANNEL,
-  HOST_PORT_CHANNEL,
-  LAUNCH_WINDOWS_ARGUMENT,
-  MACHINE_NAME_ARGUMENT,
-  TERMINAL_NOTIFICATION_CHANNEL,
-  THEME_PREFERENCE_CHANNEL,
-  UNSAVED_EDITS_CHANNEL,
-  VIEWING_CHANNEL,
-  WINDOW_CLOSE_CHANNEL,
-  WINDOW_FULLSCREEN_CHANNEL,
-  WINDOW_APP_ARGUMENT,
-  WINDOW_ID_ARGUMENT,
-  WINDOW_OPEN_ARGUMENT,
-  WINDOW_PAINTED_CHANNEL,
-  WINDOW_WORKSPACE_CHANNEL,
-  WINDOW_ZOOM_CHANNEL,
-} from "../shared/ipc.ts";
+  parseShellAppInfo,
+  parseShellLaunchAgentStatus,
+  parseShellMenuCommand,
+  parseShellResolvedTheme,
+  parseShellThemeState,
+  parseShellUpdateStatus,
+  SHELL_CHANNELS,
+} from "../shared/bridge-contract.ts";
 import type {
-  CallInput,
-  CallOutput,
-  CallPath,
-  CallReplyFor,
-  DesktopBridge,
-} from "../shared/ipc.ts";
-import { bridgeError } from "@nyte-ai/app/contract/errors.ts";
-import { DESKTOP_APPS, parseDesktopApp } from "@nyte-ai/app/contract/desktop-app.ts";
+  ShellBridge,
+  ShellContextMenuItem,
+  ShellMenuCommand,
+  ShellNotification,
+  ShellPickFilesOptions,
+  ShellResolvedTheme,
+  ShellTheme,
+} from "../shared/bridge-contract.ts";
 
-function call<P extends CallPath>(
-  path: P,
-): (...input: [CallInput<P>] extends [undefined] ? [] : [CallInput<P>]) => Promise<CallOutput<P>> {
-  return async (...[input]): Promise<CallOutput<P>> => {
-    const result: CallReplyFor<P> = await ipcRenderer.invoke(CALL_CHANNEL, { path, input });
-
-    if (!result.ok) throw bridgeError(result.error);
-
-    return result.value;
-  };
+async function invokeUnknown(channel: string, ...args: readonly unknown[]): Promise<unknown> {
+  return ipcRenderer.invoke(channel, ...args);
 }
 
-function argumentValue(name: string): string | undefined {
-  return process.argv.find((argument) => argument.startsWith(`${name}=`))?.slice(name.length + 1);
-}
-
-const canvasShell = argumentValue(CANVAS_SHELL_ARGUMENT);
-
-const windowId = argumentValue(WINDOW_ID_ARGUMENT);
-
-if (windowId === undefined) throw new Error("The main process names every window it opens.");
-
-const launchWindows = argumentValue(LAUNCH_WINDOWS_ARGUMENT);
-
-const offered = argumentValue(APPS_ARGUMENT)?.split(",") ?? [];
-
-const bridge = {
-  clientSurface: "desktop",
-  apps: DESKTOP_APPS.filter((app) => offered.includes(app)),
+const bridge: ShellBridge = {
   platform: process.platform,
-  machineName: argumentValue(MACHINE_NAME_ARGUMENT),
-  window: {
-    id: windowId,
-    app: parseDesktopApp(argumentValue(WINDOW_APP_ARGUMENT)),
-    launch:
-      launchWindows === undefined
-        ? undefined
-        : { windowIds: launchWindows.split(",").filter((id) => id !== "") },
-    open: argumentValue(WINDOW_OPEN_ARGUMENT),
-    reloaded: performance
-      .getEntriesByType("navigation")
-      .some((entry) => entry instanceof PerformanceNavigationTiming && entry.type === "reload"),
+
+  async pickFolder(defaultPath?: string) {
+    const result = await invokeUnknown(SHELL_CHANNELS.pickFolder, defaultPath);
+
+    return typeof result === "string" ? result : null;
   },
-  windowPainted: () => ipcRenderer.send(WINDOW_PAINTED_CHANNEL),
-  ...(canvasShell === undefined ? {} : { canvasShell }),
-  host: {
-    onMenuCommand(listener: (command: AppMenuCommand) => void) {
-      const wrapped = (_event: unknown, command: AppMenuCommand): void => listener(command);
-      ipcRenderer.on(APP_MENU_COMMAND_CHANNEL, wrapped);
-      ipcRenderer.send(APP_MENU_READY_CHANNEL);
 
-      return () => ipcRenderer.removeListener(APP_MENU_COMMAND_CHANNEL, wrapped);
-    },
-    setThemePreference: (preference) => ipcRenderer.send(THEME_PREFERENCE_CHANNEL, preference),
-    openPort: (nonce: string) => ipcRenderer.send(HOST_PORT_CHANNEL, nonce),
-    endpoint: call("host.endpoint"),
-    restore: call("host.restore"),
-    fonts: call("host.fonts"),
-    openWorkspace: call("host.openWorkspace"),
-    registerWorkspace: call("host.registerWorkspace"),
-    pickWorkspace: call("host.pickWorkspace"),
-    pickFolder: call("host.pickFolder"),
-    updates: {
-      state: call("host.updates.state"),
-      check: call("host.updates.check"),
-      channel: call("host.updates.channel"),
-      setChannel: call("host.updates.setChannel"),
-    },
-    hostProcess: {
-      state: call("host.hostProcess.state"),
-      confirm: call("host.hostProcess.confirm"),
-      start: call("host.hostProcess.start"),
-    },
-    bundledCli: call("host.bundledCli"),
-    server: {
-      state: call("host.server.state"),
-      connect: call("host.server.connect"),
-      disconnect: call("host.server.disconnect"),
-    },
-    openExternal: call("host.openExternal"),
-    confirmExternal: call("host.confirmExternal"),
-    revealPath: call("host.revealPath"),
-    openInBrowser: call("host.openInBrowser"),
-    openPluginsFolder: call("host.openPluginsFolder"),
-    pathForFile: (file: File) => webUtils.getPathForFile(file),
-    contextMenu: call("host.contextMenu"),
-    browser: {
-      open: call("host.browser.open"),
-      navigate: call("host.browser.navigate"),
-      menu: call("host.browser.menu"),
-      perform: call("host.browser.perform"),
-      close: call("host.browser.close"),
-      captureFrame: call("host.browser.captureFrame"),
-      design: call("host.browser.design"),
-      find: call("host.browser.find"),
-      cancelDownload: call("host.browser.cancelDownload"),
-      login: call("host.browser.login"),
-      history: call("host.browser.history"),
-      forgetHistory: call("host.browser.forgetHistory"),
-      setFocus: (message: BrowserFocusMessage) => ipcRenderer.send(BROWSER_FOCUS_CHANNEL, message),
-      guests: call("host.browser.guests"),
-      attach: call("host.browser.attach"),
-      setShown: (message: BrowserShownMessage) => ipcRenderer.send(BROWSER_SHOWN_CHANNEL, message),
-      setEntered: call("host.browser.setEntered"),
-    },
-    attention: {
-      viewing: (session) => ipcRenderer.send(VIEWING_CHANNEL, session),
-      notify: (input) => ipcRenderer.send(TERMINAL_NOTIFICATION_CHANNEL, input),
-    },
-    setUnsavedEdits: (held) => ipcRenderer.send(UNSAVED_EDITS_CHANNEL, held),
-    setWorkspace: (workspace) => ipcRenderer.send(WINDOW_WORKSPACE_CHANNEL, workspace),
-    closeWindow: () => ipcRenderer.send(WINDOW_CLOSE_CHANNEL),
-    switchApp: call("host.switchApp"),
-    openSettings: call("host.openSettings"),
-    onEvent(listener: (event: HostEvent) => void) {
-      const wrapped = (_event: unknown, event: HostEvent): void => listener(event);
-      ipcRenderer.on(HOST_EVENT_CHANNEL, wrapped);
+  async pickFiles(options?: ShellPickFilesOptions) {
+    const result = await invokeUnknown(SHELL_CHANNELS.pickFiles, options);
 
-      return () => ipcRenderer.removeListener(HOST_EVENT_CHANNEL, wrapped);
-    },
+    if (!Array.isArray(result)) return [];
+
+    return result.filter((entry): entry is string => typeof entry === "string");
   },
-} satisfies DesktopBridge;
 
-contextBridge.exposeInMainWorld("nyte", bridge);
-
-ipcRenderer.on(HOST_PORT_CHANNEL, (event, nonce: string) =>
-  window.postMessage({ channel: HOST_PORT_CHANNEL, nonce }, "*", event.ports),
-);
-
-let windowZoomFactor: number | undefined;
-
-function syncWindowZoom(): void {
-  const zoomFactor = webFrame.getZoomFactor();
-
-  if (zoomFactor === windowZoomFactor) return;
-  windowZoomFactor = zoomFactor;
-  document.documentElement.style.setProperty("--nyte-window-zoom", String(zoomFactor));
-  ipcRenderer.send(WINDOW_ZOOM_CHANNEL);
-}
-
-window.addEventListener("resize", syncWindowZoom);
-
-ipcRenderer.on(WINDOW_FULLSCREEN_CHANNEL, (_event, fullscreen: boolean) =>
-  document.documentElement.toggleAttribute("data-fullscreen", fullscreen),
-);
-
-window.addEventListener(
-  "DOMContentLoaded",
-  () => {
-    document.documentElement.dataset["platform"] = process.platform;
-    syncWindowZoom();
+  async openExternal(url: string) {
+    await invokeUnknown(SHELL_CHANNELS.openExternal, url);
   },
-  { once: true },
-);
+
+  async revealInFolder(path: string) {
+    await invokeUnknown(SHELL_CHANNELS.revealInFolder, path);
+  },
+
+  async openPath(path: string) {
+    await invokeUnknown(SHELL_CHANNELS.openPath, path);
+  },
+
+  async showContextMenu(items: readonly ShellContextMenuItem[], x?: number, y?: number) {
+    const result = await invokeUnknown(SHELL_CHANNELS.showContextMenu, items, x, y);
+
+    return typeof result === "string" ? result : null;
+  },
+
+  async readClipboardText() {
+    const result = await invokeUnknown(SHELL_CHANNELS.readClipboardText);
+
+    return typeof result === "string" ? result : "";
+  },
+
+  async writeClipboardText(text: string) {
+    await invokeUnknown(SHELL_CHANNELS.writeClipboardText, text);
+  },
+
+  async getTheme() {
+    const parsed = parseShellThemeState(await invokeUnknown(SHELL_CHANNELS.getTheme));
+
+    return parsed ?? { preference: "system", resolved: "light" };
+  },
+
+  async setTheme(theme: ShellTheme) {
+    await invokeUnknown(SHELL_CHANNELS.setTheme, theme);
+  },
+
+  onThemeChange(listener: (resolved: ShellResolvedTheme) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      const resolved = parseShellResolvedTheme(payload);
+
+      if (resolved !== undefined) listener(resolved);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onThemeChange, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onThemeChange, wrapped);
+    };
+  },
+
+  async newWindow(url?: string) {
+    await invokeUnknown(SHELL_CHANNELS.newWindow, url);
+  },
+
+  closeWindow() {
+    ipcRenderer.send(SHELL_CHANNELS.closeWindow);
+  },
+
+  minimizeWindow() {
+    ipcRenderer.send(SHELL_CHANNELS.minimizeWindow);
+  },
+
+  toggleMaximizeWindow() {
+    ipcRenderer.send(SHELL_CHANNELS.toggleMaximizeWindow);
+  },
+
+  focusWindow() {
+    ipcRenderer.send(SHELL_CHANNELS.focusWindow);
+  },
+
+  setWindowTitle(title: string) {
+    ipcRenderer.send(SHELL_CHANNELS.setWindowTitle, title);
+  },
+
+  startWindowDrag() {
+    ipcRenderer.send(SHELL_CHANNELS.startWindowDrag);
+  },
+
+  windowReady() {
+    ipcRenderer.send(SHELL_CHANNELS.windowReady);
+  },
+
+  onFullscreenChange(listener: (fullscreen: boolean) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      if (typeof payload === "boolean") listener(payload);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onFullscreenChange, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onFullscreenChange, wrapped);
+    };
+  },
+
+  async newTab(url?: string) {
+    await invokeUnknown(SHELL_CHANNELS.newTab, url);
+  },
+
+  async getZoom() {
+    const result = await invokeUnknown(SHELL_CHANNELS.getZoom);
+
+    return typeof result === "number" && Number.isFinite(result) ? result : 1;
+  },
+
+  async setZoom(factor: number) {
+    await invokeUnknown(SHELL_CHANNELS.setZoom, factor);
+  },
+
+  async resetZoom() {
+    await invokeUnknown(SHELL_CHANNELS.resetZoom);
+  },
+
+  onZoomChange(listener: (factor: number) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      if (typeof payload === "number" && Number.isFinite(payload)) listener(payload);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onZoomChange, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onZoomChange, wrapped);
+    };
+  },
+
+  async notify(input: ShellNotification) {
+    await invokeUnknown(SHELL_CHANNELS.notify, input);
+  },
+
+  onMenuCommand(listener: (command: ShellMenuCommand) => void) {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+      const command = parseShellMenuCommand(payload);
+
+      if (command !== undefined) listener(command);
+    };
+
+    ipcRenderer.on(SHELL_CHANNELS.onMenuCommand, wrapped);
+
+    return () => {
+      ipcRenderer.removeListener(SHELL_CHANNELS.onMenuCommand, wrapped);
+    };
+  },
+
+  async getAppInfo() {
+    const parsed = parseShellAppInfo(await invokeUnknown(SHELL_CHANNELS.getAppInfo));
+
+    return (
+      parsed ?? {
+        name: "Nyte",
+        version: "0.0.0",
+        os: process.platform,
+        arch: process.arch,
+        electron: process.versions.electron ?? "",
+        chrome: process.versions.chrome ?? "",
+      }
+    );
+  },
+
+  async checkForUpdates() {
+    const parsed = parseShellUpdateStatus(await invokeUnknown(SHELL_CHANNELS.checkForUpdates));
+
+    return parsed ?? { status: "unavailable" };
+  },
+
+  async getLaunchAgentStatus() {
+    const parsed = parseShellLaunchAgentStatus(
+      await invokeUnknown(SHELL_CHANNELS.getLaunchAgentStatus),
+    );
+
+    return parsed ?? { installed: false, path: "" };
+  },
+};
+
+contextBridge.exposeInMainWorld("nyteShell", bridge);

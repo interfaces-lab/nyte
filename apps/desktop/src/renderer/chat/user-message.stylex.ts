@@ -1,0 +1,130 @@
+import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, keyframes } from "@stylexjs/stylex";
+import { conversation } from "../theme/schema.stylex.ts";
+
+const userPendingIn = keyframes({
+  from: { opacity: 0, transform: "translateY(4px)" },
+  to: { opacity: 1, transform: "translateY(0)" },
+});
+
+export const userMessageStyles = create({
+  row: {
+    pointerEvents: "auto",
+    position: "relative",
+    boxSizing: "border-box",
+    width: "100%",
+    minWidth: 0,
+    paddingTop: space.s2_5,
+    marginBottom: space.s1,
+  },
+  pending: {
+    "--_user-prompt-color": role.contentTertiary,
+    animationName: {
+      default: userPendingIn,
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
+    animationDuration: motion.durationSlow,
+    animationTimingFunction: motion.easeOut,
+  },
+  bubble: {
+    boxSizing: "border-box",
+    display: "block",
+    width: "100%",
+    minWidth: 0,
+    paddingBlock: space.s2,
+    paddingInline: space.s2_5,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: role.strokeTertiary,
+      ":has(:focus-visible)": role.strokeSecondary,
+      ':hover:has([data-slot="row-primary"])': {
+        [media.hover]: role.strokeSecondary,
+      },
+    },
+    borderRadius: radius.card,
+    backgroundColor: role.bgMuted,
+    color: `var(--_user-prompt-color, ${role.contentPrimary})`,
+    fontSize: type.fontLg,
+    lineHeight: type.leadingLg,
+    letterSpacing: conversation.letterSpacing,
+    textAlign: "start",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    userSelect: "text",
+    cursor: { default: null, ':has([data-slot="row-primary"])': appearance.cursorInteractive },
+    outlineStyle: "none",
+    transitionProperty: "border-color, box-shadow",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  metaRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space.s1,
+    marginTop: space.s1,
+  },
+  branchSwitcher: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s0_5,
+    color: role.contentTertiary,
+    fontVariantNumeric: "tabular-nums",
+  },
+  chevronPrev: {
+    display: "inline-flex",
+    transform: "rotate(180deg)",
+  },
+  edit: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.s1_5,
+    width: "100%",
+    minWidth: 0,
+  },
+  editFrame: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space.s1_5,
+    paddingBlock: space.s2,
+    paddingInline: space.s2_5,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: role.strokeSecondary,
+    borderRadius: radius.card,
+    backgroundColor: role.bgMuted,
+  },
+  editTextarea: {
+    width: "100%",
+    minHeight: type.leadingLg,
+    maxHeight: 240,
+    padding: 0,
+    borderStyle: "none",
+    backgroundColor: "transparent",
+    color: role.contentPrimary,
+    fontFamily: type.fontSans,
+    fontSize: type.fontLg,
+    lineHeight: type.leadingLg,
+    letterSpacing: conversation.letterSpacing,
+    resize: "none",
+    outlineStyle: "none",
+  },
+  editActions: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space.s1_5,
+  },
+  editError: {
+    minWidth: 0,
+    paddingInlineStart: space.s1,
+    color: role.contentSecondary,
+    fontSize: type.fontXs,
+    lineHeight: type.leadingXs,
+  },
+});

@@ -1,0 +1,56 @@
+import { defineConsts } from "@stylexjs/stylex";
+import "./tokens.stylex.ts";
+
+export const shell = defineConsts({
+  titlebarHeight: "var(--nyte-titlebar-height)",
+  trafficLightInset: "var(--nyte-titlebar-traffic-light-inset)",
+  cardInset: "var(--nyte-shell-card-inset)",
+  regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
+  cardRadius: "var(--nyte-shell-card-radius)",
+});
+
+export const tab = defineConsts({
+  minWidth: "var(--nyte-tab-min-width)",
+  maxWidth: "var(--nyte-tab-max-width)",
+});
+
+export const conversation = defineConsts({
+  measure: "var(--nyte-conversation-measure)",
+  paragraphGap: "var(--nyte-prose-paragraph-gap)",
+  gutter: "var(--nyte-conversation-gutter)",
+  turnGap: "var(--nyte-conversation-turn-gap)",
+  rowGap: "var(--nyte-conversation-row-gap)",
+  rowMinHeight: "var(--nyte-conversation-row-min-height)",
+  letterSpacing: "-0.018em",
+  composerNewChatRadius: "var(--nyte-composer-new-chat-radius)",
+  composerExpandedRadius: "var(--nyte-composer-expanded-radius)",
+  composerFooterSegmentMaxWidth: "var(--nyte-composer-footer-segment-max-width)",
+});
+
+export const tray = defineConsts({
+  radius: "var(--nyte-tray-radius)",
+  gap: "var(--nyte-tray-gap)",
+  paddingInline: "var(--nyte-tray-padding-inline)",
+  headerHeight: "var(--nyte-tray-header-height)",
+  rowHeight: "var(--nyte-tray-row-height)",
+  rowInset: "var(--nyte-tray-row-inset)",
+});
+
+export const sidebar = defineConsts({
+  handleWidth: "var(--nyte-sidebar-handle-width)",
+  slideOffset: "var(--nyte-sidebar-slide-offset)",
+  resizeDuration: "var(--nyte-sidebar-resize-duration)",
+  resizeDelay: "var(--nyte-sidebar-resize-delay)",
+  resizeEasing: "var(--nyte-sidebar-resize-easing)",
+  rowHeight: "var(--nyte-sidebar-row-height)",
+  askRowHeight: "var(--nyte-sidebar-ask-row-height)",
+  gutter: "var(--nyte-sidebar-gutter)",
+  rowPaddingInline: "var(--nyte-sidebar-row-padding-inline)",
+  rowGap: "var(--nyte-sidebar-row-gap)",
+  sectionGap: "var(--nyte-sidebar-section-gap)",
+  listGap: "var(--nyte-sidebar-list-gap)",
+  iconSlot: "var(--nyte-sidebar-icon-slot)",
+  headerInset: "var(--nyte-sidebar-header-inset)",
+  trailingWidth: "var(--nyte-sidebar-trailing-width)",
+  metaWidth: "var(--nyte-sidebar-meta-width)",
+});
