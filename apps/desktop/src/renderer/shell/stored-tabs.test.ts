@@ -41,6 +41,7 @@ const kept = after([
     place: { kind: "customize", section: "skills", folder: "/work" },
     intent: "permanent",
   },
+  { kind: "activate-tab", tabId: "tab_1" },
   { kind: "new-tab" },
   { kind: "close-tab", tabId: "tab_1" },
   { kind: "activate-tab", tabId: "tab_2" },

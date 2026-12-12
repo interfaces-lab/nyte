@@ -57,6 +57,25 @@ test("switching Customize's tab keeps its folder, and a new folder replaces it",
   });
 });
 
+test("New Chat from Customize turns that tab into the new chat instead of adding one", () => {
+  const alone = run(initialWindowTabs("first"), [
+    { kind: "open", place: CUSTOMIZE, intent: "permanent" },
+    { kind: "new-tab" },
+    { kind: "open", place: CUSTOMIZE, intent: "permanent" },
+    { kind: "new-tab" },
+  ]);
+
+  expect(alone.tabs).toHaveLength(1);
+  expect(activeWindowTab(alone).place.kind).toBe("blank");
+
+  const beside = run(initialWindowTabs("first", "chat_a"), [
+    { kind: "open", place: CUSTOMIZE, intent: "permanent" },
+    { kind: "new-tab" },
+  ]);
+
+  expect(beside.tabs.map((tab) => tab.place.kind)).toEqual(["chat", "blank"]);
+});
+
 test("a closed Customize tab reopens", () => {
   const state = run(initialWindowTabs("first", "chat_a"), [
     { kind: "open", place: CUSTOMIZE, intent: "permanent" },

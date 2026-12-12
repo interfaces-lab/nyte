@@ -210,6 +210,9 @@ function openPlace(
       state.tabs.find((tab) => tab.id === state.activeTabId && reusable(tab)) ??
       state.tabs.find(reusable);
     if (blank !== undefined) return activate(state, blank.id);
+    if (active.place.kind === "customize") {
+      return replaceTab(state, { ...active, place: blankPlace(), preview: false });
+    }
     const created: WindowTab = { id: createId(), place: blankPlace(), preview: false };
     return activate({ ...state, tabs: [...state.tabs, created] }, created.id);
   }
