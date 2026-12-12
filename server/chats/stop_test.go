@@ -1,6 +1,7 @@
 package chats_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -82,8 +83,50 @@ func gone(pid int) bool {
 	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
-//nolint:paralleltest // It times the stop, so it doesn't run beside the package's other tests.
+// interrupted makes a named pipe for a command that ignores SIGTERM. The
+// command writes its PID to it, then a line on each SIGTERM, and holds it
+// open until it is killed. It answers with the PID, and sends name's events
+// to events as they happen: that it got SIGTERM, then that it was killed.
+func interrupted(t *testing.T, name string, events chan<- string) (fifo string, follow func() int) {
+	t.Helper()
+
+	fifo = filepath.Join(t.TempDir(), name)
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return fifo, func() int {
+		t.Helper()
+
+		pipe, err := os.Open(fifo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pipe.Close() })
+
+		lines := bufio.NewScanner(pipe)
+		if !lines.Scan() {
+			t.Fatalf("%s's command ended before it wrote its PID", name)
+		}
+		pid, err := strconv.Atoi(lines.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		go func() {
+			for lines.Scan() {
+				events <- name + " got SIGTERM"
+			}
+			events <- name + " was killed"
+		}()
+
+		return pid
+	}
+}
+
 func TestStoppingAParentStopsItsChildrenAtOnce(t *testing.T) {
+	t.Parallel()
+
 	s := start(t)
 	s.chat = newID("chat")
 	s.Owner().Call("chats.create", params{"id": s.chat, "folder": t.TempDir()}).AssertOK()
@@ -92,31 +135,58 @@ func TestStoppingAParentStopsItsChildrenAtOnce(t *testing.T) {
 
 	parent := s.held
 
+	// Each command outlives its SIGTERM until the server kills it, so a stop
+	// that ended one child before interrupting the next would show a kill
+	// before the last SIGTERM.
+	const children = 3
+	events := make(chan string, 4*children)
+
 	var groups []int
 
-	for i := range 3 {
+	for i := range children {
 		call := fmt.Sprintf("c%d", i)
 		parent.Append(enginetest.ToolCall(call, "delegate", params{"task": "task " + call, "background": true})).AssertOK()
 		delegated(t, parent.Call("tools.call", params{"call": call}))
 
-		fifo, pid := pidFifo(t, call)
+		fifo, follow := interrupted(t, call, events)
 		child := s.engine.Claim()
-		child.Append(enginetest.ToolCall("sh", "shell", params{"command": `trap '' TERM; echo $$ > '` + fifo + `'; exec sleep 600`})).AssertOK()
+		child.Append(enginetest.ToolCall("sh", "shell", params{"command": `exec 3>'` + fifo + `'; trap 'echo term >&3' TERM; echo $$ >&3; while :; do sleep 600 3>&- & wait; done`})).AssertOK()
 		child.Watch("tools.call", params{"call": "sh"})
-		groups = append(groups, pid())
+		groups = append(groups, follow())
 	}
 
-	began := time.Now()
 	s.Owner().Call("runs.stop", params{"chat": s.chat, "run": parent.ID}).AssertOK()
-
-	if took := time.Since(began); took > 2500*time.Millisecond {
-		t.Errorf("stopping a run whose 3 children each ran a command that ignores SIGTERM took %v, want under 2.5s", took)
-	}
 
 	for _, group := range groups {
 		if !gone(-group) {
 			t.Errorf("process group %d was left running after runs.stop answered", group)
 		}
+	}
+
+	var seen []string
+
+	for killed := 0; killed < children; {
+		select {
+		case event := <-events:
+			seen = append(seen, event)
+			if strings.HasSuffix(event, "killed") {
+				killed++
+			}
+		case <-time.After(nytetest.Patience):
+			t.Fatalf("after runs.stop answered, the children's commands showed only %q", seen)
+		}
+	}
+
+	interruptedFirst := map[string]bool{}
+	for _, event := range seen {
+		if strings.HasSuffix(event, "killed") {
+			break
+		}
+		interruptedFirst[event] = true
+	}
+
+	if len(interruptedFirst) != children {
+		t.Errorf("the children's commands saw %q, want all %d interrupted before the first was killed", seen, children)
 	}
 }
 

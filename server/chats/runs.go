@@ -114,6 +114,7 @@ type working struct {
 	head       id.Entry
 	ended      context.Context
 	end        context.CancelFunc
+	endedAs    store.Run
 	ending     bool
 	calls      map[string]*ToolCall
 	unsaved    map[string]unsavedCalls
@@ -128,6 +129,15 @@ type working struct {
 	open     []Part
 	answered map[string]Entry
 	edits    []Edit
+}
+
+// endAs ends the claim, which answers with run, the run as it stood when it
+// was first asked to end. The caller holds c.mu.
+func (w *working) endAs(run store.Run) {
+	if w.ended.Err() == nil {
+		w.endedAs = run
+	}
+	w.end()
 }
 
 func (w *working) seed(nodes []store.Node[Message]) {
@@ -441,32 +451,31 @@ func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, e
 	if taken.Run.Before == "" {
 		if taken.Run.Before = c.folders.Snapshot(ctx, work.folder); taken.Run.Before != "" {
 			if err := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunBefore(ctx, tx, taken.Run, taken.Run.Before) }); err != nil {
-				return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
+				return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 			}
 		}
 	}
 	var err error
 	if taken.Instructions, err = c.resources.Instructions(ctx, work.folder); err != nil {
-		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
+		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 	}
 	if side := taken.Chat.Side; side != nil {
 		section, sideErr := c.sideSection(ctx, *side)
 		if sideErr != nil {
-			return claimResult{}, c.dropped(ctx, taken.Run.ID, work, sideErr)
+			return claimResult{}, c.dropped(ctx, taken.Run, work, sideErr)
 		}
 		taken.Instructions.Sections = append(taken.Instructions.Sections, section)
 	}
 	if err = emit(*taken); err != nil {
-		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, err)
+		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 	}
 
 	select {
 	case <-work.ended.Done():
 	case <-ctx.Done():
-		return claimResult{}, c.dropped(ctx, taken.Run.ID, work, ctx.Err())
+		return claimResult{}, c.dropped(ctx, taken.Run, work, ctx.Err())
 	}
-	run, err := requireRun(context.WithoutCancel(ctx), c.store, taken.Run.ID)
-	return claimResult{Run: &run}, err
+	return claimResult{Run: &work.endedAs}, nil
 }
 
 func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, emit func(holdEvent) error) (api.None, error) {
@@ -536,11 +545,11 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 	}
 }
 
-func (c *Chats) dropped(ctx context.Context, run id.Run, work *working, cause error) error {
+func (c *Chats) dropped(ctx context.Context, run store.Run, work *working, cause error) error {
 	if errors.Is(context.Cause(ctx), api.ErrStopping) {
 		return cause
 	}
-	if kept, err := c.keepOnDrop(ctx, run, work); kept || err != nil {
+	if kept, err := c.keepOnDrop(ctx, run.ID, work); kept || err != nil {
 		return errors.Join(cause, err)
 	}
 	return errors.Join(cause, c.end(ctx, run, store.RunFailed, "interrupted: the engine let go of the run before finishing it", ""))
@@ -759,7 +768,7 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 			return runResult{}, apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", run.ID, openID)
 		}
 	}
-	if endErr := c.end(ctx, run.ID, outcome, p.Error, failure); endErr != nil {
+	if endErr := c.end(ctx, run, outcome, p.Error, failure); endErr != nil {
 		return runResult{}, endErr
 	}
 	run, err = requireRun(context.WithoutCancel(ctx), c.store, p.Run)
@@ -1014,7 +1023,7 @@ func (c *Chats) force(ctx context.Context, run id.Run) error {
 // runs for them are canceled. It doesn't wait for any of them to let go.
 func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 	ctx = context.WithoutCancel(ctx)
-	going := false
+	var going *store.Run
 	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		now, err := requireRun(ctx, tx, run.ID)
 		if err != nil || !now.Status.Live() {
@@ -1026,15 +1035,18 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 		if now.Status == store.RunQueued {
 			return c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped})
 		}
-		going = true
-		if now.Status.Stopping() {
-			return nil
+		if !now.Status.Stopping() {
+			if statusErr := store.SetRunStatus(ctx, tx, now, store.RunStopping, "", ""); statusErr != nil {
+				return statusErr
+			}
+			now.Status, now.Error, now.Failure = store.RunStopping, "", ""
 		}
-		return store.SetRunStatus(ctx, tx, now, store.RunStopping, "", "")
+		going = &now
+		return nil
 	}); err != nil {
 		return nil, err
 	}
-	if !going {
+	if going == nil {
 		s := newSettling()
 		close(s.done)
 		return s, nil
@@ -1057,7 +1069,7 @@ func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 		first = append(first, halted)
 	}
 
-	s := c.settle(ctx, run.ID, store.RunStopped, "", "", first)
+	s := c.settle(ctx, *going, store.RunStopped, "", "", first)
 	s.timed.Do(func() { go c.confirm(ctx, run.ID, s) })
 	return s, errors.Join(errs...)
 }
@@ -1084,18 +1096,20 @@ func (c *Chats) confirm(ctx context.Context, run id.Run, s *settling) {
 	})
 }
 
-func (c *Chats) end(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, failure store.Failure) error {
+func (c *Chats) end(ctx context.Context, run store.Run, outcome store.RunStatus, reason string, failure store.Failure) error {
 	s := c.settle(ctx, run, outcome, reason, failure, nil)
 	<-s.done
 	return s.err
 }
 
-// settle ends run's claim and interrupts its holds and tools, then concludes
-// it once they have let go and the runs in first have settled. A run that
-// was stopped reads stopped before its after snapshot is taken. A run
-// already settling keeps the settling it has.
-func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus, reason string, failure store.Failure, first []*settling) *settling {
+// settle ends the claim of asked, the run as it stands when asked to end,
+// and interrupts its holds and tools, then concludes it once they have let
+// go and the runs in first have settled. A run that was stopped reads
+// stopped before its after snapshot is taken. A run already settling keeps
+// the settling it has.
+func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunStatus, reason string, failure store.Failure, first []*settling) *settling {
 	ctx = context.WithoutCancel(ctx)
+	run := asked.ID
 	c.mu.Lock()
 	work := c.working[run]
 	if work != nil && work.settling != nil {
@@ -1106,7 +1120,7 @@ func (c *Chats) settle(ctx context.Context, run id.Run, outcome store.RunStatus,
 	s := newSettling()
 	if work != nil {
 		work.settling, work.ending = s, true
-		work.end()
+		work.endAs(asked)
 	}
 	c.mu.Unlock()
 

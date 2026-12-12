@@ -248,7 +248,7 @@ func (c *Chats) letGo(ctx context.Context, run id.Run) (bool, error) {
 
 		work.ending = true
 		work.draft = draft{after: work.draft.after}
-		work.end()
+		work.endAs(saved)
 		c.sleep.letGo[run] = work
 		chat = &work.chat
 
