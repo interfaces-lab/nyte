@@ -2,21 +2,18 @@ import type { FileTree, FileTreeBatchOperation, GitStatusEntry } from "@nyte-ai/
 import type { Events } from "@nyte-ai/sdk/server";
 import { treeStatus } from "../diff/git-pierre.ts";
 
-/** Draws a folder in a tree from the server's two watches of it. */
 export interface TreeFeed {
-  /** Applies one `files.watch` event: the paths, and which of them are dimmed as ignored. */
   files(event: Events<"files.watch">): void;
-  /** Applies one `git.watch` event: the status of each path under the folder. */
   status(event: Events<"git.watch">): void;
 }
 
-/**
- * Feeds a tree its paths from `files.watch` and its statuses from `git.watch`. The tree holds one
- * status per path, so a file's git status wins over ignored. git names paths from the
- * repository's root and the tree from `folder`, the one both watches were given, which may be a
- * folder inside the repository.
- */
-export function createTreeFeed(model: FileTree, folder: string): TreeFeed {
+export function createTreeFeed(
+  model: FileTree,
+  folder: string,
+  options: {
+    readonly keepOpen?: (paths: readonly string[]) => readonly string[];
+  } = {},
+): TreeFeed {
   const ignored = new Set<string>();
   const statuses = new Map<string, GitStatusEntry["status"]>();
 
@@ -46,7 +43,10 @@ export function createTreeFeed(model: FileTree, folder: string): TreeFeed {
         ignored.clear();
 
         for (const path of event.ignored) ignored.add(path);
-        model.resetPaths([...event.files, ...event.ignored]);
+        const paths = [...event.files, ...event.ignored];
+
+        if (options.keepOpen === undefined) model.resetPaths(paths);
+        else model.resetPaths(paths, { initialExpandedPaths: options.keepOpen(paths) });
         model.setGitStatus(
           [...new Set([...statuses.keys(), ...ignored])].flatMap((path) => shown(path) ?? []),
         );

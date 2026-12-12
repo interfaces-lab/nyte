@@ -23,7 +23,7 @@
     "./data/query-client.ts": "./src/data/query-client.ts",
     "./diff/diff.stylex.ts": "./src/diff/diff.stylex.ts",
     "./code/appearance.ts": "./src/code/appearance.ts",
-    "./code/code-app.tsx": "./src/code/code-app.tsx",
+    "./code/app.tsx": "./src/code/app.tsx",
     "./code/settings/device.ts": "./src/code/settings/device.ts",
     "./editor/file-code-view.tsx": "./src/editor/file-code-view.tsx",
     "./editor/file-editor.tsx": "./src/editor/file-editor.tsx",

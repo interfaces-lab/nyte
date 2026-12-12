@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { resolve } from "node:path";
 import { defaultClientConditions } from "vite";
+import type { Plugin } from "vite";
 import { shareCentralIconBase, stylex } from "@nyte-ai/app/vite";
 
 export default defineConfig({
@@ -35,6 +36,13 @@ export default defineConfig({
         lightningcssOptions: { targets: { chrome: 152 << 16 } },
       }),
       react({ compiler: true }),
+      {
+        name: "nyte:serve-devtools",
+        apply: "serve",
+        transformIndexHtml: () => [
+          { tag: "script", attrs: { type: "module", src: "/devtools.ts" }, injectTo: "body" },
+        ],
+      } satisfies Plugin,
     ],
     optimizeDeps: {
       exclude: ["@nyte-ai/ui", "@nyte-ai/app"],

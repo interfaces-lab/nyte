@@ -1,0 +1,241 @@
+import { Button } from "@nyte-ai/ui/button";
+import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
+import type { SymbolKindName } from "@nyte-ai/ui/editor/symbol-kind";
+import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { Input } from "@nyte-ai/ui/input";
+import { Row } from "@nyte-ai/ui/row";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, props } from "@stylexjs/stylex";
+import { useState } from "react";
+import type { ReactElement } from "react";
+import { baseName } from "./format.ts";
+import { enclosingSymbolIndex } from "./symbols.ts";
+
+interface OutlineEntry {
+  readonly name: string;
+  readonly kind: SymbolKindName;
+  readonly detail?: string;
+  readonly line: number;
+  readonly endLine: number;
+  readonly depth: number;
+}
+
+interface OutlineProps {
+  readonly path: string | undefined;
+  readonly symbols: readonly OutlineEntry[];
+  readonly caretLine?: number;
+  readonly onSelectLine: (line: number) => void;
+}
+
+const MAX_INDENT_DEPTH = 6;
+const INDENT_STEP_PX = 12;
+
+function matchesFilter(symbol: OutlineEntry, terms: readonly string[]): boolean {
+  if (terms.length === 0) return true;
+  const haystack = `${symbol.name} ${symbol.detail ?? ""}`.toLowerCase();
+
+  return terms.every((term) => haystack.includes(term));
+}
+
+export function OutlineSection({
+  open,
+  onToggle,
+  ...outline
+}: OutlineProps & {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  return (
+    <section
+      aria-label="Outline"
+      {...props(styles.section, open && styles.sectionOpen, hairline.blockStart)}
+    >
+      <Button
+        size="xs"
+        variant="ghost"
+        icon={open ? "chevron-down" : "chevron-right"}
+        aria-expanded={open}
+        xstyle={styles.sectionToggle}
+        onClick={onToggle}
+      >
+        Outline
+      </Button>
+      {open && <Outline {...outline} />}
+    </section>
+  );
+}
+
+function Outline({ path, symbols, caretLine, onSelectLine }: OutlineProps): ReactElement {
+  const [filterState, setFilterState] = useState<{
+    readonly path: string | undefined;
+    readonly value: string;
+  }>({ path, value: "" });
+
+  const filter = filterState.path === path ? filterState.value : "";
+  const trimmed = filter.trim().toLowerCase();
+  const terms = trimmed === "" ? [] : trimmed.split(/\s+/u);
+  const activeIndex = enclosingSymbolIndex(symbols, caretLine);
+  const activeSymbol = activeIndex === undefined ? undefined : symbols[activeIndex];
+  const filtered =
+    terms.length === 0 ? symbols : symbols.filter((symbol) => matchesFilter(symbol, terms));
+  const fileName = path === undefined ? undefined : baseName(path);
+
+  if (path === undefined) {
+    return (
+      <div {...props(styles.root)}>
+        <p {...props(text.sm, styles.empty)}>Open a file to inspect its structure.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div {...props(styles.root)}>
+      <div {...props(styles.header)}>
+        <div title={path} {...props(styles.fileIdentity)}>
+          <FileTypeIcon path={path} />
+          <span {...props(text.sm, truncate, styles.fileName)}>{fileName}</span>
+        </div>
+        <span {...props(styles.count)}>{symbols.length}</span>
+      </div>
+      {symbols.length > 0 && (
+        <div {...props(styles.controls)}>
+          <Input
+            size="sm"
+            type="search"
+            aria-label="Filter symbols"
+            placeholder="Filter symbols…"
+            value={filter}
+            onValueChange={(value) => setFilterState({ path, value })}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              const first = filtered[0];
+
+              if (first === undefined) return;
+              event.preventDefault();
+              onSelectLine(first.line);
+            }}
+          />
+        </div>
+      )}
+      {filtered.length === 0 ? (
+        <p {...props(text.sm, styles.empty)}>No symbols found.</p>
+      ) : (
+        <ul aria-label="File structure" {...props(styles.list)}>
+          {filtered.map((symbol, index) => {
+            const active = symbol === activeSymbol;
+            const depth =
+              terms.length === 0 ? Math.min(Math.max(symbol.depth, 0), MAX_INDENT_DEPTH) : 0;
+
+            return (
+              <li
+                key={`${symbol.name}:${String(symbol.line)}:${String(symbol.depth)}:${String(index)}`}
+              >
+                <Row interactive selected={active} xstyle={styles.row(depth)}>
+                  <Row.Primary
+                    aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
+                    aria-current={active ? "location" : undefined}
+                    onClick={() => onSelectLine(symbol.line)}
+                  >
+                    <Row.Leading>
+                      <SymbolKindGlyph kind={symbol.kind} />
+                    </Row.Leading>
+                    <Row.Label>{symbol.name}</Row.Label>
+                    {symbol.detail !== undefined && symbol.detail !== "" && (
+                      <span {...props(truncate, styles.detail)}>{symbol.detail}</span>
+                    )}
+                    <Row.Meta>{symbol.line}</Row.Meta>
+                  </Row.Primary>
+                </Row>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const styles = create({
+  section: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    minHeight: 0,
+    padding: space.s1,
+  },
+  sectionOpen: {
+    flex: "0 1 40%",
+  },
+  sectionToggle: {
+    alignSelf: "flex-start",
+  },
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+    gap: space.s1_5,
+    paddingBlockStart: space.s1,
+  },
+  header: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    paddingInline: space.s2,
+    flexShrink: 0,
+  },
+  fileIdentity: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    flex: 1,
+    minWidth: 0,
+  },
+  fileName: {
+    color: role.contentPrimary,
+    fontWeight: type.weightMedium,
+  },
+  count: {
+    flexShrink: 0,
+    color: role.contentTertiary,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
+    fontVariantNumeric: "tabular-nums",
+  },
+  controls: {
+    paddingInline: space.s2,
+    flexShrink: 0,
+  },
+  list: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+    margin: 0,
+    paddingInline: space.s1_5,
+    paddingBlockStart: 0,
+    paddingBlockEnd: space.s2,
+    gap: space.px,
+    listStyle: "none",
+    overflowY: "auto",
+  },
+  row: (depth: number) => ({
+    paddingInlineStart: `calc(${space.s2} + ${String(depth * INDENT_STEP_PX)}px)`,
+  }),
+  detail: {
+    maxWidth: "40%",
+    color: role.contentTertiary,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
+  },
+  empty: {
+    margin: 0,
+    paddingBlock: space.s2,
+    paddingInline: space.s2_5,
+    color: role.contentTertiary,
+    textWrap: "pretty",
+  },
+});

@@ -8,6 +8,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { chatListStyles as rail } from "../../chat-list/chat-list.stylex.ts";
 import { FontFamilySelect, fontSelectGroups } from "../../settings/font-family-select.tsx";
+import { ThemeImport, ThemePicker } from "../../settings/themes.tsx";
 import type { FontOption } from "../../settings/font-family-select.tsx";
 import {
   NumberRow,
@@ -21,11 +22,10 @@ import { settingsPatterns } from "../../theme/settings-patterns.stylex.ts";
 import { codeFontFamily, localFontFamily, localFontSelection } from "../../theme/fonts.ts";
 import type { CodeFont } from "../../theme/fonts.ts";
 import { useDeviceSetting } from "./device.ts";
-import type { CodeSettings, DeviceSetting, LocalFonts } from "./device.ts";
+import type { DeviceSetting, DeviceSettings, LocalFonts } from "./device.ts";
 import { search, shows, where } from "./model.ts";
 import type { Found, SettingsCatalog, SettingsEntry, Unlocked } from "./model.ts";
 
-/** Which page the settings show, or what they were searched for. */
 export interface SettingsPlace {
   readonly category: string;
   readonly query: string;
@@ -40,11 +40,10 @@ const CODE_FONT_OPTIONS = [
   },
 ] as const satisfies readonly FontOption<CodeFont>[];
 
-function useUnlocked(settings: CodeSettings): Unlocked {
+function useUnlocked(settings: DeviceSettings): Unlocked {
   return { developer: useDeviceSetting(settings.developerMode) };
 }
 
-/** The settings' half of the sidebar: back to the files, search, and the categories. */
 export function SettingsNavigation({
   catalog,
   settings,
@@ -53,7 +52,7 @@ export function SettingsNavigation({
   onClose,
 }: {
   readonly catalog: SettingsCatalog;
-  readonly settings: CodeSettings;
+  readonly settings: DeviceSettings;
   readonly place: SettingsPlace;
   readonly onPlace: (place: SettingsPlace) => void;
   readonly onClose: () => void;
@@ -122,14 +121,13 @@ export function SettingsNavigation({
   );
 }
 
-/** The settings' half of the card: the chosen category's sections, or what a search found. */
 export function SettingsContent({
   catalog,
   settings,
   place,
 }: {
   readonly catalog: SettingsCatalog;
-  readonly settings: CodeSettings;
+  readonly settings: DeviceSettings;
   readonly place: SettingsPlace;
 }): ReactElement {
   const unlocked = useUnlocked(settings);
@@ -208,7 +206,7 @@ function Control({
   settings,
 }: {
   readonly entry: SettingsEntry;
-  readonly settings: CodeSettings;
+  readonly settings: DeviceSettings;
 }): ReactElement {
   const control = entry.control;
   const copy = { title: entry.title, description: entry.description };
@@ -222,6 +220,10 @@ function Control({
       return <NumberRow {...copy} setting={control.setting} min={control.min} max={control.max} />;
     case "font":
       return <FontRow entry={entry} setting={control.setting} fonts={() => settings.fonts()} />;
+    case "theme":
+      return <ThemePicker scheme={control.scheme} store={control.store} />;
+    case "theme-import":
+      return <ThemeImport store={control.store} />;
     case "view":
       return <control.View entry={entry} />;
     default: {

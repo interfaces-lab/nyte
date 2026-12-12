@@ -1,4 +1,6 @@
-import type { CodeSettings } from "./device.ts";
+import type { ThemeStore } from "../../settings/themes.tsx";
+import { PIERRE_THEMES } from "./device.ts";
+import type { DeviceSettings } from "./device.ts";
 import { choice } from "./model.ts";
 import type { SettingsCatalog } from "./model.ts";
 import {
@@ -9,8 +11,14 @@ import {
   VersionView,
 } from "./server-views.tsx";
 
-/** Every setting a Code window has: this Mac's, from the device file, and the server's, drawn from its API. */
-export function codeCatalog(settings: CodeSettings): SettingsCatalog {
+export function settingsCatalog(settings: DeviceSettings): SettingsCatalog {
+  const themes: ThemeStore = {
+    choices: settings.themes,
+    imported: settings.importedThemes,
+    fallback: PIERRE_THEMES,
+  };
+  const themeKeywords = ["theme", "colors", "syntax", "highlighting", "pierre", "vs code", "iterm"];
+
   return [
     {
       id: "server",
@@ -77,6 +85,58 @@ export function codeCatalog(settings: CodeSettings): SettingsCatalog {
                 { value: "light", label: "Light" },
                 { value: "dark", label: "Dark" },
               ]),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "themes",
+      title: "Themes",
+      icon: "circles",
+      sections: [
+        {
+          id: "light-theme",
+          title: "Light mode",
+          description: "The colors of the window and its code in light mode.",
+          keywords: [...themeKeywords, "light mode"],
+          entries: [
+            {
+              id: "light-theme-picker",
+              title: "Light mode theme",
+              description: "The theme light mode uses.",
+              keywords: [...themeKeywords, "light mode"],
+              control: { kind: "theme", scheme: "light", store: themes },
+            },
+          ],
+        },
+        {
+          id: "dark-theme",
+          title: "Dark mode",
+          description: "The colors of the window and its code in dark mode.",
+          keywords: [...themeKeywords, "dark mode"],
+          entries: [
+            {
+              id: "dark-theme-picker",
+              title: "Dark mode theme",
+              description: "The theme dark mode uses.",
+              keywords: [...themeKeywords, "dark mode"],
+              control: { kind: "theme", scheme: "dark", store: themes },
+            },
+          ],
+        },
+        {
+          id: "import-theme",
+          title: "Import",
+          description: "Themes from VS Code and iTerm2.",
+          keywords: [...themeKeywords, "import", "itermcolors", "color theme"],
+          entries: [
+            {
+              id: "import-theme-file",
+              title: "Import a VS Code or iTerm2 theme",
+              description: "Nyte adds it to light or dark mode by its background color.",
+              keywords: [...themeKeywords, "import", "file", "itermcolors", "json"],
+              control: { kind: "theme-import", store: themes },
             },
           ],
         },

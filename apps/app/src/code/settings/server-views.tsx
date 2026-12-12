@@ -8,14 +8,13 @@ import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { SettingsRow } from "../../settings-rows/rows.tsx";
 import { settingsStyles } from "../../settings-rows/settings.stylex.ts";
+import { errorMessage, LANGUAGE_STATE_LABELS } from "../format.ts";
 import type { SettingsEntry } from "./model.ts";
 
-/** What the views drawn from the server's API need: the connection, and where this window is. */
 export interface SettingsScope {
   readonly connection: Connection;
   readonly folder: string;
   readonly home: string;
-  /** The file the editor shows, relative to `folder`. */
   readonly active: string | null;
 }
 
@@ -29,17 +28,12 @@ function useScope(): SettingsScope {
   return scope;
 }
 
-/** A view's props: the setting it draws, for its title and description. */
 export interface ViewProps {
   readonly entry: SettingsEntry;
 }
 
 function Value({ children }: { readonly children: ReactNode }): ReactElement {
   return <span {...props(settingsStyles.rowValue)}>{children}</span>;
-}
-
-function failure(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 function connectionText(state: ConnectionState): string {
@@ -83,7 +77,7 @@ export function VersionView({ entry }: ViewProps): ReactElement {
     connection.call("server.version", {}, { signal: stop.signal }).then(
       (answer) => setVersion(`${answer.version} (${answer.build})`),
       (cause: unknown) => {
-        if (!stop.signal.aborted) setVersion(failure(cause));
+        if (!stop.signal.aborted) setVersion(errorMessage(cause));
       },
     );
 
@@ -118,7 +112,7 @@ export function TailscaleView({ entry }: ViewProps): ReactElement {
 
   const ask = (answer: Promise<TailscaleStatus>): void => {
     setMessage(null);
-    answer.then(setStatus, (cause: unknown) => setMessage(failure(cause)));
+    answer.then(setStatus, (cause: unknown) => setMessage(errorMessage(cause)));
   };
 
   useMountEffect(() => ask(connection.call("server.tailscale.status", {})));
@@ -141,13 +135,6 @@ export function TailscaleView({ entry }: ViewProps): ReactElement {
     </SettingsRow>
   );
 }
-
-const LANGUAGE_STATES = {
-  starting: "Starting",
-  ready: "Ready",
-  failed: "Failed",
-  missing: "Not installed",
-} as const;
 
 export function LanguageServersView({ entry }: ViewProps): ReactElement {
   const { active } = useScope();
@@ -173,7 +160,7 @@ function LanguageServers({ entry, path }: ViewProps & { readonly path: string })
     setMessage(null);
     connection.call("language.status", { folder, path }).then(
       (answer) => setServers(answer.servers),
-      (cause: unknown) => setMessage(failure(cause)),
+      (cause: unknown) => setMessage(errorMessage(cause)),
     );
   };
 
@@ -198,7 +185,7 @@ function LanguageServers({ entry, path }: ViewProps & { readonly path: string })
           title={server.name}
           description={server.message ?? server.root}
         >
-          <Value>{LANGUAGE_STATES[server.state]}</Value>
+          <Value>{LANGUAGE_STATE_LABELS[server.state]}</Value>
         </SettingsRow>
       ))}
     </>

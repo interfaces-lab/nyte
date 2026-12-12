@@ -1,9 +1,10 @@
 import type { IconName } from "@nyte-ai/ui/icon";
 import type { ComponentType } from "react";
 import type { CodeFont } from "../../theme/fonts.ts";
+import type { ColorScheme } from "../../theme/vscode-theme.ts";
+import type { ThemeStore } from "../../settings/themes.tsx";
 import type { DeviceSetting } from "./device.ts";
 
-/** What has to be on for a section or setting to show: today only Developer Mode. */
 export type Requirement = "developer";
 
 interface Option<T extends string> {
@@ -11,7 +12,6 @@ interface Option<T extends string> {
   readonly label: string;
 }
 
-/** How a setting is changed: a control bound to a device setting, or a view drawn from the server's API. */
 export type Control =
   | { readonly kind: "switch"; readonly setting: DeviceSetting<boolean> }
   | {
@@ -26,9 +26,10 @@ export type Control =
       readonly max: number;
     }
   | { readonly kind: "font"; readonly setting: DeviceSetting<CodeFont> }
+  | { readonly kind: "theme"; readonly scheme: ColorScheme; readonly store: ThemeStore }
+  | { readonly kind: "theme-import"; readonly store: ThemeStore }
   | { readonly kind: "view"; readonly View: ComponentType<{ readonly entry: SettingsEntry }> };
 
-/** A choice among `options` for `setting`: a value that is none of them is not set. */
 export function choice<T extends string>(
   setting: DeviceSetting<T>,
   options: readonly [Option<T>, ...Option<T>[]],
@@ -49,14 +50,12 @@ export function choice<T extends string>(
   };
 }
 
-/** One setting, as Rex's settings reference lists one: a name, what it does, the words that find it, and how it's changed. */
 export interface SettingsEntry {
   readonly id: string;
   readonly title: string;
   readonly description: string;
   readonly keywords: readonly string[];
   readonly needs?: Requirement;
-  /** The switch that has to be on for this setting to show. */
   readonly shownWhile?: DeviceSetting<boolean>;
   readonly control: Control;
 }
@@ -77,22 +76,18 @@ export interface SettingsCategory {
   readonly sections: readonly SettingsSection[];
 }
 
-/** Every setting, by category and section. */
 export type SettingsCatalog = readonly SettingsCategory[];
 
-/** A setting search found, and where it lives. */
 export interface Found {
   readonly category: SettingsCategory;
   readonly section: SettingsSection;
   readonly entry: SettingsEntry;
 }
 
-/** What is on, for `needs`: whether Developer Mode is. */
 export interface Unlocked {
   readonly developer: boolean;
 }
 
-/** Whether a section or setting shows, given what is on. */
 export function shows(
   item: { readonly needs?: Requirement; readonly shownWhile?: DeviceSetting<boolean> },
   unlocked: Unlocked,
@@ -102,7 +97,6 @@ export function shows(
   return item.shownWhile === undefined || item.shownWhile.get();
 }
 
-/** Where a setting lives, as Rex's reference writes it: "In Settings > Editor > Typography." */
 export function where(found: Pick<Found, "category" | "section">): string {
   return `In Settings > ${found.category.title} > ${found.section.title}.`;
 }
@@ -111,10 +105,6 @@ function words(text: string): string {
   return text.toLocaleLowerCase();
 }
 
-/**
- * The settings that match every word of `query`, in catalog order. A word matches a setting's
- * title, description or keywords, or its section's title or keywords, or its category's title.
- */
 export function search(
   catalog: SettingsCatalog,
   query: string,
