@@ -1,5 +1,6 @@
 import { Icon } from "@nyte-ai/ui/icon";
-import { radius } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -24,7 +25,11 @@ const styles = create({
     backgroundColor: role.fillTertiary,
     color: role.contentTertiary,
   },
+  removed: { padding: space.s1, textAlign: "center" },
 });
+
+/** Why a thumbnail shows no image: still loading, failed to load, or no longer kept by the server. */
+export type ImageMissing = "loading" | "failed" | "removed";
 
 export function ImagePreview(input: {
   readonly src: string;
@@ -49,18 +54,37 @@ export function ImagePreview(input: {
 
 export function ImagePlaceholder(input: {
   readonly name: string;
-  readonly failed: boolean;
+  readonly missing: ImageMissing;
   readonly compact?: boolean;
 }): ReactElement {
+  const box = [styles.box, styles.placeholder, input.compact === true && styles.compact];
+
+  if (input.missing === "removed") {
+    return (
+      <span {...props(styles.frame, hairline.controlRing)}>
+        <span
+          role="img"
+          aria-label={`${input.name} was removed to save space`}
+          title="Removed to save space"
+          {...props(text.xs, ...box, styles.removed)}
+        >
+          Image removed
+        </span>
+      </span>
+    );
+  }
+
+  const failed = input.missing === "failed";
+
   return (
     <span {...props(styles.frame, hairline.controlRing)}>
       <span
-        role={input.failed ? "img" : undefined}
-        aria-label={input.failed ? `${input.name} failed to load` : undefined}
-        aria-hidden={input.failed ? undefined : true}
-        {...props(styles.box, styles.placeholder, input.compact && styles.compact)}
+        role={failed ? "img" : undefined}
+        aria-label={failed ? `${input.name} failed to load` : undefined}
+        aria-hidden={failed ? undefined : true}
+        {...props(...box)}
       >
-        {input.failed && <Icon name="warning" size={input.compact === true ? "xs" : "md"} />}
+        {failed && <Icon name="warning" size={input.compact === true ? "xs" : "md"} />}
       </span>
     </span>
   );
