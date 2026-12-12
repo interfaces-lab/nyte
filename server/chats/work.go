@@ -44,6 +44,21 @@ type Step struct {
 	Outcome   Outcome        `json:"outcome,omitzero"`
 	Edits     []EditView     `json:"edits,omitzero"`
 	More      int            `json:"more_edits,omitzero"`
+	Calls     []CallView     `json:"calls,omitzero" jsonschema:"the calls the tool made inside its own with tools.nest, such as a script's, in the order they started, the first 64; entries.read on result has up to 256"`
+	MoreCalls int            `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
+}
+
+// CallView is a call a tool made inside its own, as a step shows it.
+type CallView struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Label     string         `json:"label"`
+	Tool      *ToolView      `json:"tool,omitzero"`
+	Input     api.JSONObject `json:"input,omitzero" jsonschema:"left out when over 512 bytes"`
+	Outcome   Outcome        `json:"outcome,omitzero" jsonschema:"absent while it runs"`
+	Text      string         `json:"text,omitzero" jsonschema:"the last 512 bytes of its result, when its outcome isn't ok"`
+	Child     *id.Chat       `json:"child,omitzero"`
+	CreatedAt time.Time      `json:"created_at"`
 }
 
 type EditView struct {
@@ -137,7 +152,7 @@ func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryRes
 	return entryResult{Entry: read}, nil
 }
 
-func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []Step {
+func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, live *working) []Step {
 	switch message.Role {
 	case RoleAssistant:
 		var steps []Step
@@ -158,6 +173,9 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 				called := Step{Key: "call:" + part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: line, Tool: view}
 				if len(part.Input) <= stepLimit {
 					called.Input = part.Input
+				}
+				if live != nil {
+					called.Calls, called.MoreCalls = c.callViews(c.runningInside(live, part.ID))
 				}
 				calls[part.ID] = called
 				steps = append(steps, called)
@@ -183,6 +201,7 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 			}
 			called.Edits = append(called.Edits, EditView{Path: edit.Path, Status: edit.Status, Added: edit.Added, Removed: edit.Removed})
 		}
+		called.Calls, called.MoreCalls = c.callViews(message.Calls, message.MoreCalls)
 		calls[message.Call] = called
 		return []Step{called}
 	case RoleCompaction:
@@ -190,6 +209,38 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step) []S
 		return []Step{{Key: entry.String(), Entry: entry, Kind: StepCompaction, Text: text, Clipped: whole}}
 	}
 	return nil
+}
+
+// runningInside is what the call named holds of the calls made inside it,
+// while live runs it or keeps them for its unsaved result.
+func (c *Chats) runningInside(live *working, call string) ([]NestedCall, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if running := live.calls[call]; running != nil {
+		return slices.Clone(running.nest.calls), running.nest.more
+	}
+	kept := live.unsaved[call]
+	return kept.calls, kept.more
+}
+
+func (c *Chats) callViews(calls []NestedCall, more int) ([]CallView, int) {
+	if len(calls) == 0 {
+		return nil, more
+	}
+	shown := calls[:min(len(calls), stepCalls)]
+	views := make([]CallView, len(shown))
+	for i, call := range shown {
+		view, line := c.present(call.Name, call.Input)
+		views[i] = CallView{ID: call.ID, Name: call.Name, Label: line, Tool: view, Outcome: call.Outcome, Child: call.Child, CreatedAt: call.At}
+		if len(call.Input) <= callBytes {
+			views[i].Input = call.Input
+		}
+		if call.Outcome != OutcomeOK {
+			from, _ := tail([]byte(call.Text), callBytes)
+			views[i].Text = call.Text[from:]
+		}
+	}
+	return views, more + len(calls) - len(shown)
 }
 
 func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange, error) {
@@ -229,6 +280,16 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 			grouped[len(grouped)-1] = append(grouped[len(grouped)-1], entry)
 		}
 
+		run, live, err := store.LiveRun(ctx, from, chat.ID)
+		if err != nil {
+			return err
+		}
+		var running *working
+		if live && end == len(path) {
+			liveID = &run.ID
+			running = c.workOf(run.ID)
+		}
+
 		found, used, start := key.Before == "", 0, len(grouped)
 		var steps []Step
 		var earlier string
@@ -257,7 +318,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 			calls := map[string]Step{}
 			for _, group := range batch {
 				for _, entry := range group {
-					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls) {
+					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
 						s.CreatedAt = bodies[s.Entry].At
 						if idx, ok := byKey[s.Key]; ok {
 							merged[idx] = s
@@ -293,15 +354,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 			steps = []Step{}
 		}
 
-		run, live, err := store.LiveRun(ctx, from, chat.ID)
-		if err != nil {
-			return err
-		}
-
 		change = WorkChange{Head: chat.Head, Steps: steps, Earlier: earlier}
-		if live && end == len(path) {
-			liveID = &run.ID
-		}
 		return nil
 	})
 	if err != nil {

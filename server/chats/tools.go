@@ -22,11 +22,12 @@ const (
 	ToolRender   ToolKind = "render"
 	ToolAsk      ToolKind = "ask"
 	ToolDelegate ToolKind = "delegate"
+	ToolScript   ToolKind = "script"
 	ToolOther    ToolKind = "other"
 )
 
 func (ToolKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolOther}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolScript, ToolOther}}
 }
 
 type ToolView struct {

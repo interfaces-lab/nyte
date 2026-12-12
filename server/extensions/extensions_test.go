@@ -467,6 +467,35 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	servers().Count("servers", 1).Equals("servers.0.name", "files")
 }
 
+func TestACodeOnlyToolIsListedForScriptsNotTheModel(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	hidden := greet("other")
+	hidden["name"], hidden["exposure"] = "lookup", "code"
+	extensiontest.Register(app, params{"name": "hello", "tools": []params{greet("other"), hidden}})
+
+	exposure := map[string]string{}
+	for _, tool := range app.Engine().Call("tools.list", params{}).Decode[[]struct {
+		Name     string `json:"name"`
+		Exposure string `json:"exposure"`
+	}]("tools") {
+		exposure[tool.Name] = tool.Exposure
+	}
+	if exposure["lookup"] != "code" || exposure["greet"] != "" || exposure["shell"] != "" {
+		t.Errorf("tools.list has the exposures %v, want lookup code and the rest offered to the model", exposure)
+	}
+
+	app.Owner().Call("mcp.add", params{"name": "design", "command": "design-mcp"}).AssertOK()
+	app.Owner().Call("mcp.add", params{"name": "files", "command": "files-mcp", "exposure": "direct"}).AssertOK()
+	app.Owner().Call("mcp.add", params{"name": "bad", "command": "x", "exposure": "hidden"}).AssertCode(api.CodeBadRequest)
+	app.Engine().Call("mcp.list", params{}).JSON().
+		Count("servers", 2).
+		Equals("servers.0.exposure", "codemode").
+		Equals("servers.1.exposure", "direct")
+	app.Engine().Watch("mcp.watch", params{}).Next().Equals("servers.0.exposure", "codemode")
+}
+
 func TestCommandOptionsFollowTheRegistrationAndRunAsText(t *testing.T) {
 	t.Parallel()
 	app := nytetest.New(t)

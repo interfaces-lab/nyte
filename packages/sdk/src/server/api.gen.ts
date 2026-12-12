@@ -78,6 +78,17 @@ export interface ChatsBranch {
   index: number;
   count: number;
 }
+export interface ChatsCallView {
+  id: string;
+  name: string;
+  label: string;
+  tool?: ChatsToolView;
+  input?: ApiJSONObject;
+  outcome?: ChatsOutcome;
+  text?: string;
+  child?: IdChat;
+  created_at: string;
+}
 export interface ChatsCard {
   files: StoreChangedFile[];
   more?: number;
@@ -162,6 +173,17 @@ export interface ChatsMessage {
   edits?: ChatsEdit[];
   from?: IdChat;
   usage?: StoreUsage;
+  calls?: ChatsNestedCall[];
+  more_calls?: number;
+}
+export interface ChatsNestedCall {
+  id: string;
+  name: string;
+  input?: ApiJSONObject;
+  outcome: ChatsOutcome;
+  text?: string;
+  child?: IdChat;
+  at: string;
 }
 export interface ChatsNode {
   id: IdEntry;
@@ -232,9 +254,11 @@ export interface ChatsStep {
   outcome?: ChatsOutcome;
   edits?: ChatsEditView[];
   more_edits?: number;
+  calls?: ChatsCallView[];
+  more_calls?: number;
 }
 export type ChatsStepKind = "text" | "thinking" | "tool" | "compaction";
-export type ChatsToolKind = "read" | "list" | "search" | "edit" | "shell" | "fetch" | "browse" | "render" | "ask" | "delegate" | "other";
+export type ChatsToolKind = "read" | "list" | "search" | "edit" | "shell" | "fetch" | "browse" | "render" | "ask" | "delegate" | "script" | "other";
 export interface ChatsToolView {
   kind: ChatsToolKind;
   title?: string;
@@ -293,6 +317,7 @@ export interface ExtensionsCommandOption {
   label: string;
   description?: string;
 }
+export type ExtensionsExposure = "model" | "code";
 export interface ExtensionsListed {
   name: string;
   description: string;
@@ -302,6 +327,7 @@ export interface ExtensionsListed {
   completes?: boolean;
   source: string;
 }
+export type ExtensionsMCPExposure = "direct" | "codemode";
 export interface ExtensionsMCPServer {
   name: string;
   command?: string;
@@ -311,6 +337,7 @@ export interface ExtensionsMCPServer {
   url?: string;
   headers?: { [k: string]: string };
   disabled?: boolean;
+  exposure?: ExtensionsMCPExposure;
 }
 export type ExtensionsMCPState = "starting" | "connected" | "failed" | "off";
 export interface ExtensionsMCPView {
@@ -322,6 +349,7 @@ export interface ExtensionsMCPView {
   url?: string;
   headers?: { [k: string]: string };
   disabled?: boolean;
+  exposure?: ExtensionsMCPExposure;
   state: ExtensionsMCPState;
   error?: string;
   tools: string[];
@@ -353,6 +381,7 @@ export interface ExtensionsTool {
   kind?: ChatsToolKind;
   subject?: string;
   extension?: string;
+  exposure?: ExtensionsExposure;
 }
 export type IdChat = string;
 export type IdEntry = string;
@@ -1914,6 +1943,19 @@ export interface Methods {
       tools: ExtensionsTool[];
     };
   };
+  "tools.nest": {
+    params: {
+      run: IdRun;
+      parent: string;
+      name: string;
+      input: ApiJSONObject;
+    };
+    result: {
+      call: string;
+      output: string;
+      outcome: ChatsOutcome;
+    };
+  };
   "tools.run": {
     params: {
       run: IdRun;
@@ -2432,6 +2474,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "tools.list": {
     "repeatable": true
   },
+  "tools.nest": {},
   "tools.run": {},
   "turns.list": {
     "repeatable": true
@@ -2468,4 +2511,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "b25cb8591e14";
+export const schemaHash = "11a3c8808f7d";

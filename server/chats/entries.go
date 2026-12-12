@@ -67,15 +67,17 @@ type Part struct {
 }
 
 type Message struct {
-	Child   *id.Chat `json:"child,omitzero"`
-	Role    Role     `json:"role"`
-	Parts   []Part   `json:"parts"`
-	Call    string   `json:"call,omitzero"`
-	Name    string   `json:"name,omitzero"`
-	Outcome Outcome  `json:"outcome,omitzero"`
-	Edits   []Edit   `json:"edits,omitzero"`
-	From    *id.Chat `json:"from,omitzero"`
-	Usage   *Usage   `json:"usage,omitzero"`
+	Child     *id.Chat     `json:"child,omitzero"`
+	Role      Role         `json:"role"`
+	Parts     []Part       `json:"parts"`
+	Call      string       `json:"call,omitzero"`
+	Name      string       `json:"name,omitzero"`
+	Outcome   Outcome      `json:"outcome,omitzero"`
+	Edits     []Edit       `json:"edits,omitzero"`
+	From      *id.Chat     `json:"from,omitzero"`
+	Usage     *Usage       `json:"usage,omitzero"`
+	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
+	MoreCalls int          `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
 }
 
 type Usage = store.Usage

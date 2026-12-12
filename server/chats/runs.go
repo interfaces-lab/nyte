@@ -112,7 +112,8 @@ type working struct {
 	ended      context.Context
 	end        context.CancelFunc
 	ending     bool
-	calls      map[string]struct{}
+	calls      map[string]*ToolCall
+	unsaved    map[string]unsavedCalls
 	tools      sync.WaitGroup
 	draft      draft
 	settling   *settling
@@ -373,7 +374,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 		running = run.ID
 		asked, end := context.WithCancel(context.Background())
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]struct{}{}}
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}}
 		start := len(path)
 		for start > 0 && path[start-1].Run == run.ID {
 			start--
@@ -403,6 +404,10 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			Model:    cmp.Or(chat.Model, chosen.Model),
 			Thinking: cmp.Or(chat.Thinking, chosen.Thinking),
 			Compact:  run.Compact,
+		}
+		// A model reads none of the calls a tool made inside its own.
+		for i := range taken.History {
+			taken.History[i].Message.Calls, taken.History[i].Message.MoreCalls = nil, 0
 		}
 		if taken.Model == nil {
 			return nil
@@ -672,9 +677,9 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			return err
 		}
 		c.mu.Lock()
-		_, serverRunning := work.calls[p.Call]
+		running := work.calls[p.Call]
 		c.mu.Unlock()
-		if serverRunning {
+		if running != nil && !running.direct {
 			return apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
 		}
 		answered := resultMessage(called, text, cmp.Or(p.Outcome, OutcomeOK), edits)
@@ -1173,12 +1178,13 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 
 	var open []Part
 	var edits []Edit
+	var unsaved map[string]unsavedCalls
 	if end.work != nil {
 		if syncErr := c.ensureSynced(ctx, tx, run.ID, end.work); syncErr != nil {
 			return syncErr
 		}
 		c.mu.Lock()
-		open, edits = slices.Clone(end.work.open), slices.Clone(end.work.edits)
+		open, edits, unsaved = slices.Clone(end.work.open), slices.Clone(end.work.edits), end.work.unsaved
 		c.mu.Unlock()
 	} else {
 		entries, readErr := store.RunEntries[Message](ctx, tx, run.ID)
@@ -1192,6 +1198,9 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	head := chat.Head
 	for _, call := range open {
 		unknown := resultMessage(call, "No result was saved for this call before its run ended. The tool may or may not have run.", OutcomeUnknown, nil)
+		if inside, ok := unsaved[call.ID]; ok {
+			unknown.Calls, unknown.MoreCalls = settledCalls(inside.calls), inside.more
+		}
 		added, appendErr := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), unknown)
 		if appendErr != nil {
 			return appendErr

@@ -1582,7 +1582,7 @@
           "required": ["servers"]
         }
       },
-      "description": "Read the MCP servers the owner added, each with how it is started, whether it is disabled, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's.",
+      "description": "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -2652,11 +2652,46 @@
           "required": ["tools"]
         }
       },
-      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate or other), title what to call it, subject the input property naming what a call acts on, and extension the extension that runs it. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run.",
+      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
       "repeatable": true
+    },
+    "tools.nest": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "run": { "$ref": "#/$defs/id.Run" },
+            "parent": {
+              "type": "string",
+              "description": "the ID of the call to run it inside, which the run is running now"
+            },
+            "name": { "type": "string" },
+            "input": { "$ref": "#/$defs/api.JSONObject" }
+          },
+          "required": ["run", "parent", "name", "input"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "description": "the ID the server gave the call: parent's, a colon and its number"
+            },
+            "output": { "type": "string" },
+            "outcome": { "$ref": "#/$defs/chats.Outcome" }
+          },
+          "required": ["call", "output", "outcome"]
+        }
+      },
+      "description": "Run a tool inside an open tool call, for a tool that calls tools, such as a script. Only the connection running parent may call it: the one holding the run's claim, or the extension answering parent. The server names the call parent's ID, a colon and its number from 0, runs it as tools.call would, and records it on parent's result, not as a step of its own: work.watch shows it in the step's calls, and entries.read in the result's. A call made inside a nested call is refused. Files it writes count as parent's. It is canceled when parent ends, and its outcome is then stopped.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["engine"]
     },
     "tools.run": {
       "type": "object",
@@ -3047,6 +3082,27 @@
       },
       "required": ["index", "count"]
     },
+    "chats.CallView": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "tool": { "$ref": "#/$defs/chats.ToolView" },
+        "input": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "left out when over 512 bytes"
+        },
+        "outcome": { "$ref": "#/$defs/chats.Outcome", "description": "absent while it runs" },
+        "text": {
+          "type": "string",
+          "description": "the last 512 bytes of its result, when its outcome isn't ok"
+        },
+        "child": { "$ref": "#/$defs/id.Chat" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["id", "name", "label", "created_at"]
+    },
     "chats.Card": {
       "type": "object",
       "properties": {
@@ -3172,9 +3228,34 @@
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
         "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Edit" } },
         "from": { "$ref": "#/$defs/id.Chat" },
-        "usage": { "$ref": "#/$defs/store.Usage" }
+        "usage": { "$ref": "#/$defs/store.Usage" },
+        "calls": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.NestedCall" },
+          "description": "on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"
+        },
+        "more_calls": {
+          "type": "integer",
+          "description": "how many calls it made past those in calls"
+        }
       },
       "required": ["role", "parts"]
+    },
+    "chats.NestedCall": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "the parent call's ID, a colon and the call's number among its nested calls, from 0"
+        },
+        "name": { "type": "string" },
+        "input": { "$ref": "#/$defs/api.JSONObject", "description": "left out when over 2 KB" },
+        "outcome": { "$ref": "#/$defs/chats.Outcome" },
+        "text": { "type": "string", "description": "the last 2 KB of its result" },
+        "child": { "$ref": "#/$defs/id.Chat", "description": "the chat it delegated to" },
+        "at": { "type": "string" }
+      },
+      "required": ["id", "name", "outcome", "at"]
     },
     "chats.Node": {
       "type": "object",
@@ -3266,7 +3347,16 @@
         "result": { "$ref": "#/$defs/id.Entry" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
         "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.EditView" } },
-        "more_edits": { "type": "integer" }
+        "more_edits": { "type": "integer" },
+        "calls": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.CallView" },
+          "description": "the calls the tool made inside its own with tools.nest, such as a script's, in the order they started, the first 64; entries.read on result has up to 256"
+        },
+        "more_calls": {
+          "type": "integer",
+          "description": "how many calls it made past those in calls"
+        }
       },
       "required": ["created_at", "key", "entry", "kind"]
     },
@@ -3284,6 +3374,7 @@
         "render",
         "ask",
         "delegate",
+        "script",
         "other"
       ]
     },
@@ -3396,6 +3487,7 @@
       },
       "required": ["value", "label"]
     },
+    "extensions.Exposure": { "type": "string", "enum": ["model", "code"] },
     "extensions.Listed": {
       "type": "object",
       "properties": {
@@ -3428,6 +3520,7 @@
       },
       "required": ["name", "description", "source"]
     },
+    "extensions.MCPExposure": { "type": "string", "enum": ["direct", "codemode"] },
     "extensions.MCPServer": {
       "type": "object",
       "properties": {
@@ -3455,7 +3548,11 @@
           "description": "headers sent with every request to url",
           "additionalProperties": { "type": "string" }
         },
-        "disabled": { "type": "boolean", "description": "kept, but not started" }
+        "disabled": { "type": "boolean", "description": "kept, but not started" },
+        "exposure": {
+          "$ref": "#/$defs/extensions.MCPExposure",
+          "description": "how the model reaches its tools: direct, offered to the model as tools of their own, or codemode, called only from codemode scripts, which find them with searchTools(); codemode when left out"
+        }
       },
       "required": ["name"]
     },
@@ -3488,6 +3585,10 @@
           "additionalProperties": { "type": "string" }
         },
         "disabled": { "type": "boolean", "description": "kept, but not started" },
+        "exposure": {
+          "$ref": "#/$defs/extensions.MCPExposure",
+          "description": "how the model reaches its tools: direct, offered to the model as tools of their own, or codemode, called only from codemode scripts, which find them with searchTools(); codemode when left out"
+        },
         "state": { "$ref": "#/$defs/extensions.MCPState" },
         "error": { "type": "string", "description": "why it failed" },
         "tools": {
@@ -3574,6 +3675,10 @@
         "extension": {
           "type": "string",
           "description": "the extension that runs it; absent for the server's own tools"
+        },
+        "exposure": {
+          "$ref": "#/$defs/extensions.Exposure",
+          "description": "who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"
         }
       },
       "required": ["name", "description", "input"]
@@ -4571,6 +4676,7 @@
     "terminals.write",
     "tools.call",
     "tools.list",
+    "tools.nest",
     "tools.run",
     "turns.list",
     "turns.watch",
@@ -4624,7 +4730,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "b25cb8591e14",
+  "hash": "11a3c8808f7d",
   "services": {
     "type": "object",
     "properties": {

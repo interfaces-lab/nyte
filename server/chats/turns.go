@@ -29,6 +29,8 @@ const (
 	cardFiles    = 10
 	cardBytes    = 2 << 10
 	stepEdits    = 20
+	stepCalls    = 64
+	callBytes    = 512
 	liveItems    = 64
 	folderLimit  = 1 << 10
 	inboxItems   = 10

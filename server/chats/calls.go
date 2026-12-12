@@ -1,13 +1,22 @@
 package chats
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
+)
+
+const (
+	nestedRecords = 256
+	nestedInput   = 2 << 10
+	nestedText    = 2 << 10
 )
 
 type ToolCall struct {
@@ -19,10 +28,46 @@ type ToolCall struct {
 	run     store.Run
 	work    *working
 	release func()
+	cancel  context.CancelFunc
 	child   *id.Chat
-	edits   []Edit
-	writes  []Write
 	direct  bool
+	saved   bool
+
+	// parent is the call this one runs inside, and record its place in
+	// parent's nest.calls, or -1 when it is only counted.
+	parent *ToolCall
+	record int
+
+	// Guarded by chats.mu: the calls nested in it write to them.
+	edits  []Edit
+	writes []Write
+	nest   nesting
+}
+
+// nesting is what a call holds of the calls made inside it.
+type nesting struct {
+	calls  []NestedCall
+	more   int
+	made   int
+	closed bool
+	inside sync.WaitGroup
+}
+
+// NestedCall is the record of a call a tool made inside its own call with
+// tools.nest, kept on the parent's result.
+type NestedCall struct {
+	ID      string         `json:"id" jsonschema:"the parent call's ID, a colon and the call's number among its nested calls, from 0"`
+	Name    string         `json:"name"`
+	Input   api.JSONObject `json:"input,omitzero" jsonschema:"left out when over 2 KB"`
+	Outcome Outcome        `json:"outcome"`
+	Text    string         `json:"text,omitzero" jsonschema:"the last 2 KB of its result"`
+	Child   *id.Chat       `json:"child,omitzero" jsonschema:"the chat it delegated to"`
+	At      time.Time      `json:"at"`
+}
+
+type unsavedCalls struct {
+	calls []NestedCall
+	more  int
 }
 
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
@@ -63,61 +108,189 @@ func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, ca
 	return c.bindTool(ctx, work, started)
 }
 
+// StartNested starts a call of the tool name inside parent, a call the
+// server is running for run now, as tools.nest does. The caller must hold
+// run's claim or, as answers tells by parent's tool, be answering parent.
+// Settle records the call's result on parent's, not as an entry.
+func (c *Chats) StartNested(ctx context.Context, engine api.Engine, run id.Run, parent, name string, input api.JSONObject, answers func(tool string) bool) (*ToolCall, error) {
+	saved, err := requireRun(ctx, c.store, run)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	work := c.working[run]
+	var outer *ToolCall
+	if work != nil {
+		outer = work.calls[parent]
+	}
+	c.mu.Unlock()
+
+	switch {
+	case saved.Status == store.RunQueued:
+		return nil, apiErrf(api.CodeConflict, "run %s hasn't been claimed yet", run)
+	case saved.Status != store.RunRunning || work == nil:
+		return nil, ended(run, string(saved.Status))
+	case outer == nil:
+		return nil, apiErrf(api.CodeNotFound, "run %s is running no tool call %q", run, parent)
+	case outer.parent != nil:
+		return nil, apiErrf(api.CodeConflict, "tool call %q runs inside %q, and a call made inside a nested call is refused", parent, outer.parent.ID)
+	case work.connection != engine.Connection && !answers(outer.Name):
+		return nil, apiErrf(api.CodeDenied, "only the connection holding run %s's claim, or the one answering %q, can run tools inside it", run, parent)
+	}
+
+	started := &ToolCall{Folder: outer.Folder, chats: c, run: saved, work: work, parent: outer, record: -1}
+	started.Part = Part{Type: PartToolCall, Name: name, Input: input}
+	if _, err := c.bindTool(ctx, work, started); err != nil {
+		return nil, err
+	}
+	c.store.Wake(saved.Chat)
+	return started, nil
+}
+
 func (c *Chats) bindTool(ctx context.Context, work *working, started *ToolCall) (*ToolCall, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if work.ending {
 		return nil, ended(started.run.ID, "ending")
 	}
-	if !started.direct {
-		if _, running := work.calls[started.ID]; running {
-			return nil, apiErrf(api.CodeConflict, "the server already started tool call %q", started.ID)
+	outer := started.parent
+	if outer != nil {
+		if outer.nest.closed {
+			return nil, apiErrf(api.CodeConflict, "tool call %q is finishing, so it runs no more calls inside it", outer.ID)
 		}
-		work.calls[started.ID] = struct{}{}
+		started.ID = fmt.Sprintf("%s:%d", outer.ID, outer.nest.made)
+	}
+	if !started.direct && work.calls[started.ID] != nil {
+		return nil, apiErrf(api.CodeConflict, "the server already started tool call %q", started.ID)
+	}
+	registered := started.ID != "" && work.calls[started.ID] == nil
+	if registered {
+		work.calls[started.ID] = started
+	}
+	if outer != nil {
+		outer.nest.made++
+		if len(outer.nest.calls) < nestedRecords {
+			kept := NestedCall{ID: started.ID, Name: started.Name, At: time.Now().UTC()}
+			if len(started.Input) <= nestedInput {
+				kept.Input = started.Input
+			}
+			started.record = len(outer.nest.calls)
+			outer.nest.calls = append(outer.nest.calls, kept)
+		} else {
+			outer.nest.more++
+		}
+		outer.nest.inside.Add(1)
 	}
 	work.tools.Add(1)
 
 	running, cancel := context.WithCancel(ctx)
 	unhook := context.AfterFunc(work.ended, cancel)
-	started.Context = running
+	unhookOuter := func() bool { return false }
+	if outer != nil {
+		unhookOuter = context.AfterFunc(outer.Context, cancel)
+	}
+	started.Context, started.cancel = running, cancel
 	started.release = sync.OnceFunc(func() {
+		started.closeNest()
 		unhook()
+		unhookOuter()
 		cancel()
 		if !started.direct || started.ID != "" {
 			c.mu.Lock()
-			if !started.direct {
+			if registered {
 				delete(work.calls, started.ID)
+			}
+			if !started.direct && !started.saved && len(started.nest.calls)+started.nest.more > 0 {
+				work.unsaved[started.ID] = unsavedCalls{calls: started.nest.calls, more: started.nest.more}
 			}
 			work.draft.forget(started.ID)
 			c.mu.Unlock()
 			c.store.Wake(started.run.Chat)
+		}
+		if outer != nil {
+			outer.nest.inside.Done()
 		}
 		work.tools.Done()
 	})
 	return started, nil
 }
 
-func (t *ToolCall) Chat() id.Chat   { return t.run.Chat }
-func (t *ToolCall) Run() id.Run     { return t.run.ID }
+// closeNest refuses calls inside t from now on, cancels those running and
+// waits for them to end.
+func (t *ToolCall) closeNest() {
+	t.chats.mu.Lock()
+	t.nest.closed = true
+	t.chats.mu.Unlock()
+	t.cancel()
+	t.nest.inside.Wait()
+}
+
+func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
+func (t *ToolCall) Run() id.Run   { return t.run.ID }
+func (t *ToolCall) Release()      { t.release() }
+
+// Writes are the files a call tools.run started wrote, itself and inside
+// it. Read them once the call is released.
 func (t *ToolCall) Writes() []Write { return t.writes }
-func (t *ToolCall) Release()        { t.release() }
 
 func (t *ToolCall) Progress(output string) {
-	if t.ID != "" {
+	if t.ID != "" && t.parent == nil {
 		t.chats.extendDraft(t.run, t.ID, LiveTool, output)
 	}
 }
 
+// Wrote records a file the call wrote. A nested call's writes are its
+// parent's.
 func (t *ToolCall) Wrote(write Write) {
+	if t.parent != nil {
+		t.parent.Wrote(write)
+		return
+	}
+	var recorded []Edit
+	if !t.direct {
+		recorded = t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})
+	}
+	t.chats.mu.Lock()
+	defer t.chats.mu.Unlock()
 	if t.direct {
 		t.writes = append(t.writes, write)
 		return
 	}
-	t.edits = append(t.edits, t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})...)
+	t.edits = append(t.edits, recorded...)
+}
+
+// Settle records a nested call's result on its parent and lets the call go.
+func (t *ToolCall) Settle(text string, outcome Outcome) {
+	defer t.release()
+	if t.record < 0 {
+		return
+	}
+	from, _ := tail([]byte(text), nestedText)
+	t.chats.mu.Lock()
+	kept := &t.parent.nest.calls[t.record]
+	kept.Outcome, kept.Text, kept.Child = outcome, text[from:], t.child
+	t.chats.mu.Unlock()
+}
+
+// nested is what t holds of the calls made inside it now. A call still
+// running reads unknown.
+func (t *ToolCall) nested() ([]NestedCall, int) {
+	t.chats.mu.Lock()
+	defer t.chats.mu.Unlock()
+	return settledCalls(t.nest.calls), t.nest.more
+}
+
+func settledCalls(running []NestedCall) []NestedCall {
+	kept := slices.Clone(running)
+	for i := range kept {
+		kept[i].Outcome = cmp.Or(kept[i].Outcome, OutcomeUnknown)
+	}
+	return kept
 }
 
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	defer t.release()
+	t.closeNest()
 
 	var entry Entry
 	ctx := context.WithoutCancel(t.Context)
@@ -132,10 +305,12 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		}
 		message := resultMessage(t.Part, text, outcome, t.edits)
 		message.Child = t.child
+		message.Calls, message.MoreCalls = t.nested()
 		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
 		return err
 	})
 	if err == nil {
+		t.saved = true
 		t.chats.commitEntry(t.work, t.work, entry, "")
 	}
 	t.work.writeMu.Unlock()

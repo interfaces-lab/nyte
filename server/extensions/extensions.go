@@ -37,6 +37,19 @@ type Tool struct {
 	Kind        chats.ToolKind `json:"kind,omitzero" jsonschema:"what the tool does, for a client to choose how to show it; other when left out"`
 	Subject     string         `json:"subject,omitzero" jsonschema:"the input property that names what a call acts on, such as path, command or url; a client shows its value beside the title"`
 	Extension   string         `json:"extension,omitzero" jsonschema:"the extension that runs it; absent for the server's own tools"`
+	Exposure    Exposure       `json:"exposure,omitzero" jsonschema:"who calls it: model, offered to the model, or code, reached only from a tool that runs tools with tools.nest, such as a script; model when left out"`
+}
+
+// Exposure says who calls a tool: the model, or only code a tool runs.
+type Exposure string
+
+const (
+	ExposureModel Exposure = "model"
+	ExposureCode  Exposure = "code"
+)
+
+func (Exposure) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{ExposureModel, ExposureCode}}
 }
 
 type Command struct {
@@ -125,15 +138,16 @@ type commandResult struct {
 }
 
 type registration struct {
-	name     string
-	tools    []Tool
-	commands []Command
-	accepts  map[string]*jsonschema.Resolved
-	sections []resources.Section
-	skills   []resources.Skill
-	answerer api.Answerer
-	ctx      context.Context
-	cancel   context.CancelFunc
+	name       string
+	connection uint64
+	tools      []Tool
+	commands   []Command
+	accepts    map[string]*jsonschema.Resolved
+	sections   []resources.Section
+	skills     []resources.Skill
+	answerer   api.Answerer
+	ctx        context.Context
+	cancel     context.CancelFunc
 }
 
 type snapshot struct {
@@ -187,7 +201,7 @@ func (e *Extensions) Methods() []api.Method {
 		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.", e.register),
 		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
 		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
-		api.Define("mcp.list", "Read the MCP servers the owner added, each with how it is started, whether it is disabled, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's.", e.mcpList, api.Repeatable),
+		api.Define("mcp.list", "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model.", e.mcpList, api.Repeatable),
 		api.Stream("mcp.watch", "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
 		api.Define("mcp.add", "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected.", e.mcpAdd),
 		api.Define("mcp.remove", "Remove an MCP server. The engine stops it and its tools leave tools.list. Removing one that isn't there changes nothing.", e.mcpRemove),
@@ -195,7 +209,7 @@ func (e *Extensions) Methods() []api.Method {
 	}
 }
 
-func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emit func(Registered) error) (api.None, error) {
+func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest, emit func(Registered) error) (api.None, error) {
 	answerer, ok := e.service.Peer(ctx)
 	if !ok {
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: the connection doesn't serve extension; connect with ?serve=extension so the server can run the extension's tools and commands")
@@ -212,11 +226,12 @@ func (e *Extensions) register(ctx context.Context, _ api.Engine, m Manifest, emi
 	}
 
 	mine := &registration{
-		name:     m.Name,
-		tools:    make([]Tool, len(m.Tools)),
-		commands: slices.Clone(m.Commands),
-		accepts:  make(map[string]*jsonschema.Resolved, len(m.Tools)),
-		answerer: answerer,
+		name:       m.Name,
+		connection: engine.Connection,
+		tools:      make([]Tool, len(m.Tools)),
+		commands:   slices.Clone(m.Commands),
+		accepts:    make(map[string]*jsonschema.Resolved, len(m.Tools)),
+		answerer:   answerer,
 	}
 	for i, tool := range m.Tools {
 		var schema jsonschema.Schema
@@ -379,6 +394,15 @@ func (e *Extensions) Added() resources.Added {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.snap.added
+}
+
+// Answers reports whether the extension that runs tool now is registered
+// on connection, which answers its calls.
+func (e *Extensions) Answers(tool string, connection uint64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.byTool[tool]
+	return r != nil && r.connection == connection
 }
 
 func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) (output string, outcome chats.Outcome, edits []chats.Write, ok bool) {

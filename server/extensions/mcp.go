@@ -1,6 +1,7 @@
 package extensions
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -20,10 +21,20 @@ const (
 	MCPConnected MCPState = "connected"
 	MCPFailed    MCPState = "failed"
 	MCPOff       MCPState = "off"
+
+	MCPDirect   MCPExposure = "direct"
+	MCPCodemode MCPExposure = "codemode"
 )
 
 func (MCPState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{MCPStarting, MCPConnected, MCPFailed, MCPOff}}
+}
+
+// MCPExposure says how a model reaches an MCP server's tools.
+type MCPExposure string
+
+func (MCPExposure) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{MCPDirect, MCPCodemode}}
 }
 
 type MCPServer struct {
@@ -36,6 +47,7 @@ type MCPServer struct {
 	URL      string            `json:"url,omitzero" jsonschema:"an http or https address serving MCP over streamable HTTP; give it or command"`
 	Headers  map[string]string `json:"headers,omitzero" jsonschema:"headers sent with every request to url"`
 	Disabled bool              `json:"disabled,omitzero" jsonschema:"kept, but not started"`
+	Exposure MCPExposure       `json:"exposure,omitzero" jsonschema:"how the model reaches its tools: direct, offered to the model as tools of their own, or codemode, called only from codemode scripts, which find them with searchTools(); codemode when left out"`
 }
 
 type MCPView struct {
@@ -77,6 +89,7 @@ func (e *Extensions) mcpViews(ctx context.Context) (mcpResult, <-chan struct{}, 
 	views := make([]MCPView, len(kept))
 	for i, s := range kept {
 		view := MCPView{MCPServer: s, State: MCPStarting}
+		view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
 		if s.Disabled {
 			view.State = MCPOff
 		} else if r := e.byName[MCPPrefix+s.Name]; r != nil {

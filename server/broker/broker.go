@@ -73,6 +73,23 @@ type runToolParams struct {
 	Input api.JSONObject `json:"input"`
 }
 
+type nestParams struct {
+	api.Object
+
+	Run    id.Run         `json:"run"`
+	Parent string         `json:"parent" jsonschema:"the ID of the call to run it inside, which the run is running now"`
+	Name   string         `json:"name"`
+	Input  api.JSONObject `json:"input"`
+}
+
+type nestResult struct {
+	api.Object
+
+	Call    string        `json:"call" jsonschema:"the ID the server gave the call: parent's, a colon and its number"`
+	Output  string        `json:"output"`
+	Outcome chats.Outcome `json:"outcome"`
+}
+
 type runToolResult struct {
 	api.Object
 
@@ -115,8 +132,9 @@ func New(conversations *chats.Chats, files *workspace.Workspace, shells *termina
 
 func (b *Broker) Methods() []api.Method {
 	return []api.Method{
-		api.Define("tools.list", "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate or other), title what to call it, subject the input property naming what a call acts on, and extension the extension that runs it. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run.", b.list, api.Repeatable),
+		api.Define("tools.list", "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run.", b.list, api.Repeatable),
 		api.Define("tools.call", "Run one of the run's open tool calls and record its result. The call must already be saved by runs.append; its part names the tool and carries the input. Only the connection holding the run's claim can call it, and each call runs once: calling it again is refused. The request stays open while the tool runs and answers with the result's entry. A tool the server doesn't run, or input the tool doesn't accept, is recorded as an error result, so the model can correct it; tools.list names the tools, and runs.result records a tool the engine ran itself. The tool's processes are ended when the request is canceled, or when the run is stopped, fails or is let go; what the tool printed until then is the result.", b.call),
+		api.Define("tools.nest", "Run a tool inside an open tool call, for a tool that calls tools, such as a script. Only the connection running parent may call it: the one holding the run's claim, or the extension answering parent. The server names the call parent's ID, a colon and its number from 0, runs it as tools.call would, and records it on parent's result, not as a step of its own: work.watch shows it in the step's calls, and entries.read in the result's. A call made inside a nested call is refused. Files it writes count as parent's. It is canceled when parent ends, and its outcome is then stopped.", b.nest),
 		api.Define("tools.run", "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits. Used by external engines bridging broker tools over MCP. Streams live output under call when provided and cancels on runs.stop.", b.runTool),
 	}
 }
@@ -158,10 +176,23 @@ func (b *Broker) runTool(ctx context.Context, engine api.Engine, p runToolParams
 	if err != nil {
 		return runToolResult{}, err
 	}
-	defer call.Release()
 
 	output, outcome := b.execute(call, p.Name, p.Input)
+	call.Release()
 	return runToolResult{Output: output, Outcome: outcome, Edits: call.Writes()}, nil
+}
+
+func (b *Broker) nest(ctx context.Context, engine api.Engine, p nestParams) (nestResult, error) {
+	call, err := b.chats.StartNested(ctx, engine, p.Run, p.Parent, p.Name, p.Input, func(tool string) bool {
+		return b.extensions.Answers(tool, engine.Connection)
+	})
+	if err != nil {
+		return nestResult{}, err
+	}
+
+	output, outcome := b.execute(call, p.Name, p.Input)
+	call.Settle(output, outcome)
+	return nestResult{Call: call.ID, Output: output, Outcome: outcome}, nil
 }
 
 func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject) (string, chats.Outcome) {
