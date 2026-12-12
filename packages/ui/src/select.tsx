@@ -338,6 +338,12 @@ export function SelectItem({
   readonly description?: ReactNode;
   readonly variant?: "default" | "danger";
 }): ReactElement {
+  const label = (
+    <SelectPrimitive.ItemText {...props(truncate, styles.itemText)}>
+      {children}
+    </SelectPrimitive.ItemText>
+  );
+
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -361,14 +367,10 @@ export function SelectItem({
         </SelectPrimitive.ItemIndicator>
       </span>
       {description === undefined ? (
-        <SelectPrimitive.ItemText {...props(truncate, styles.itemText)}>
-          {children}
-        </SelectPrimitive.ItemText>
+        label
       ) : (
         <span {...props(styles.itemBody)}>
-          <SelectPrimitive.ItemText {...props(truncate, styles.itemText)}>
-            {children}
-          </SelectPrimitive.ItemText>
+          {label}
           <span {...props(text.sm, styles.itemDescription)}>{description}</span>
         </span>
       )}

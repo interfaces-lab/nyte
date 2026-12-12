@@ -135,18 +135,6 @@ function ruleSelectors(scope: string | readonly string[] | undefined): string[] 
     .filter((entry) => entry.length > 0);
 }
 
-function ruleFloor(
-  scope: string | readonly string[] | undefined,
-  floor: number,
-  tertiaryFloor: number,
-): number {
-  const selectors = ruleSelectors(scope);
-
-  return selectors.length > 0 && selectors.every((selector) => COMMENT_SCOPE.test(selector))
-    ? tertiaryFloor
-    : floor;
-}
-
 function textmateTheme(
   name: string,
   vscode: VSCodeTheme,
@@ -161,11 +149,11 @@ function textmateTheme(
     const settings = { ...rule.settings };
 
     if (foreground !== undefined) {
-      settings.foreground = meetLuminance(
-        foreground,
-        ruleFloor(rule.scope, floor, tertiaryFloor),
-        light,
-      );
+      const selectors = ruleSelectors(rule.scope);
+      const comment =
+        selectors.length > 0 && selectors.every((selector) => COMMENT_SCOPE.test(selector));
+
+      settings.foreground = meetLuminance(foreground, comment ? tertiaryFloor : floor, light);
     }
 
     return {
