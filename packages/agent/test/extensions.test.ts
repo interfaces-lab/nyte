@@ -502,8 +502,19 @@ test("question refuses options with the same label before asking anything", asyn
   );
 });
 
-test("stopping the run ends a question's wait and withdraws its record", async () => {
-  await expect.poll(toolNames).toContain("question");
+test.each([
+  {
+    tool: "question",
+    kind: "question",
+    input: { questions: [{ header: "Wait", question: "Will anyone answer?", options: [] }] },
+  },
+  {
+    tool: "request_secret",
+    kind: "secret",
+    input: { name: "WAITING_KEY", label: "Waiting key", reason: "To test Stop." },
+  },
+])("stopping the run ends $tool's wait and withdraws its record", async ({ tool, kind, input }) => {
+  await expect.poll(toolNames).toContain(tool);
 
   const { rig } = active();
   const watch = new AbortController();
@@ -514,21 +525,19 @@ test("stopping the run ends a question's wait and withdraws its record", async (
       {},
       { signal: AbortSignal.any([stopping.signal, watch.signal]) },
     )) {
-      seen.push(records.filter((record) => record.kind === "question"));
+      seen.push(records.filter((record) => record.kind === kind));
     }
   })().catch(() => undefined);
 
   try {
-    const asking = callTool("question", {
-      questions: [{ header: "Wait", question: "Will anyone answer?", options: [] }],
-    });
+    const asking = callTool(tool, input);
 
     void asking.catch(() => undefined);
 
     await expect.poll(() => seen.at(-1)?.length ?? 0).toBe(1);
     const record = seen.at(-1)?.[0];
 
-    if (record?.chat === undefined || record.run === undefined) throw new Error("No question.");
+    if (record?.chat === undefined || record.run === undefined) throw new Error("No record.");
     await rig.server.call("runs.stop", { chat: record.chat, run: record.run });
 
     const settled = await asking.then(

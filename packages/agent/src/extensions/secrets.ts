@@ -76,6 +76,7 @@ export const secretsExtension = (): Extension => ({
       );
       return { output: `The owner gave ${label}. It is in ${path}.` };
     }
+    if (signal.aborted) return { output: "Stopped before the owner answered.", outcome: "stopped" };
     return err("The request was withdrawn before the owner answered.");
   },
 });
