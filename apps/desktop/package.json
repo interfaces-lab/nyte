@@ -6,6 +6,7 @@
   "type": "module",
   "main": "./out/main/launch.js",
   "scripts": {
+    "adblock": "node scripts/build-adblock.mjs",
     "build": "vite build && node scripts/build-main.mjs",
     "build:dev": "NODE_ENV=development vite build --mode development --minify false --outDir ../../out/renderer-dev",
     "dev": "pnpm build:dev && node scripts/build-main.mjs && NYTE_RENDERER_DIST=$PWD/out/renderer-dev electron .",
@@ -21,6 +22,7 @@
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@ghostery/adblocker": "^2.20.3",
     "@nyte-ai/canvas": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
     "@nyte-ai/ui": "workspace:*",

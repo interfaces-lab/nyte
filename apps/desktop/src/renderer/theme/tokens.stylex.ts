@@ -75,6 +75,8 @@ export const layout = defineVars({
   "--nyte-image-thumbnail-size": "80px",
   "--nyte-image-thumbnail-compact-size": "64px",
   "--nyte-image-viewer-width": "960px",
+  "--nyte-image-viewer-dial-min-width": "96px",
+  "--nyte-image-viewer-dial-max-width": "360px",
   "--nyte-image-viewer-footer-height":
     "calc(var(--nyte-control-height-lg) + var(--nyte-space-unit) * 2)",
   "--nyte-image-viewer-compact-footer-height":

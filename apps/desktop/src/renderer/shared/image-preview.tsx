@@ -5,6 +5,7 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { ImageViewer } from "../images/image-viewer.tsx";
+import type { ImageMarkup } from "../images/image-viewer.tsx";
 import { imageViewer } from "../theme/schema.stylex.ts";
 
 const styles = create({
@@ -30,9 +31,10 @@ export function ImagePreview(input: {
   readonly name: string;
   readonly compact?: boolean;
   readonly onError?: () => void;
+  readonly markup?: ImageMarkup;
 }): ReactElement {
   return (
-    <ImageViewer src={input.src} name={input.name}>
+    <ImageViewer src={input.src} name={input.name} markup={input.markup}>
       <span {...props(styles.frame, hairline.controlRing)}>
         <img
           src={input.src}

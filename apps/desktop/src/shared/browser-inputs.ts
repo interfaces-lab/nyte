@@ -18,7 +18,13 @@ const designView = strict({
 });
 
 export const BROWSER_CALL_INPUTS = {
-  open: Compile(strict({ surface: nonEmpty, url: Type.String() })),
+  open: Compile(
+    strict({
+      surface: nonEmpty,
+      url: Type.String(),
+      owner: Type.Optional(Type.Union([nonEmpty, Type.Null()])),
+    }),
+  ),
   navigate: Compile(
     strict({
       surface: nonEmpty,
@@ -28,6 +34,7 @@ export const BROWSER_CALL_INPUTS = {
         "reload",
         "hard-reload",
         "stop",
+        "trust-certificate",
         "zoom-in",
         "zoom-out",
         "zoom-reset",
@@ -35,11 +42,65 @@ export const BROWSER_CALL_INPUTS = {
       ]),
     }),
   ),
+  menu: Compile(
+    strict({
+      surface: nonEmpty,
+      bookmarksVisible: Type.Boolean(),
+      x: Type.Integer(),
+      y: Type.Integer(),
+      owner: Type.Union([nonEmpty, Type.Null()]),
+    }),
+  ),
+  perform: Compile(
+    strict({
+      surface: nonEmpty,
+      action: Type.Enum([
+        "screenshot",
+        "copy-url",
+        "clear-history",
+        "clear-cookies",
+        "clear-cache",
+      ]),
+      owner: Type.Union([nonEmpty, Type.Null()]),
+    }),
+  ),
   close: Compile(strict({ surface: nonEmpty })),
   design: Compile(
     strict({
       surface: nonEmpty,
       change: Type.Union([strict({ kind: Type.Literal("on") }), designOff, designView]),
+    }),
+  ),
+  find: Compile(
+    strict({
+      surface: nonEmpty,
+      text: Type.String({ maxLength: 1024 }),
+      direction: Type.Enum(["next", "previous"]),
+    }),
+  ),
+  cancelDownload: Compile(strict({ surface: nonEmpty, id: nonEmpty })),
+  login: Compile(
+    strict({
+      surface: nonEmpty,
+      credentials: Type.Optional(
+        strict({
+          username: Type.String({ maxLength: 1024 }),
+          password: Type.String({ maxLength: 1024 }),
+        }),
+      ),
+    }),
+  ),
+  history: Compile(strict({ owner: Type.Union([nonEmpty, Type.Null()]) })),
+  forgetHistory: Compile(
+    strict({ owner: Type.Union([nonEmpty, Type.Null()]), url: Type.String({ maxLength: 8192 }) }),
+  ),
+  shield: Compile(
+    strict({
+      surface: nonEmpty,
+      change: Type.Union([
+        strict({ kind: Type.Literal("everywhere"), block: Type.Boolean() }),
+        strict({ kind: Type.Literal("host"), block: Type.Boolean() }),
+      ]),
     }),
   ),
   attach: Compile(

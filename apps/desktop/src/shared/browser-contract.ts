@@ -5,6 +5,9 @@ export interface BrowserSurfaceState {
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
   readonly secure: "https" | "http" | "none";
+  /** Whether the ad blocker filters this page; `unavailable` when the build has no filter lists. */
+  readonly blocking: "on" | "paused" | "off" | "unavailable";
+  readonly blocked: number;
   readonly error: BrowserPageError | undefined;
   readonly agentHolders: number;
   readonly fullscreen: boolean;
@@ -15,7 +18,44 @@ export interface BrowserSurfaceState {
 export interface BrowserPageError {
   readonly code: number;
   readonly description: string;
+  /** A local host whose certificate this computer doesn't trust, which the person may trust for this run. */
+  readonly untrustedHost?: string;
 }
+
+export interface BrowserDownload {
+  readonly id: string;
+  readonly url: string;
+  readonly filename: string;
+  readonly path: string;
+  readonly received: number;
+  readonly total: number;
+  readonly state: "progressing" | "completed" | "cancelled" | "interrupted";
+}
+
+export interface BrowserFindResult {
+  readonly active: number;
+  readonly total: number;
+}
+
+export interface BrowserHistoryEntry {
+  readonly url: string;
+  readonly title: string;
+  readonly visitedAt: number;
+  readonly visits: number;
+}
+
+export type BrowserAction =
+  | "screenshot"
+  | "copy-url"
+  | "clear-history"
+  | "clear-cookies"
+  | "clear-cache";
+
+export type BrowserMenuAction = BrowserAction | "hard-reload" | "toggle-bookmarks";
+
+export type BrowserShieldChange =
+  | { readonly kind: "everywhere"; readonly block: boolean }
+  | { readonly kind: "host"; readonly block: boolean };
 
 export type BrowserNavigationAction =
   | "back"
@@ -23,6 +63,7 @@ export type BrowserNavigationAction =
   | "reload"
   | "hard-reload"
   | "stop"
+  | "trust-certificate"
   | "zoom-in"
   | "zoom-out"
   | "zoom-reset"
@@ -68,6 +109,14 @@ export type BrowserEvent =
   | { kind: "browser_open_tab"; surface: string; url: string; background: boolean }
   | { kind: "browser_key"; surface: string; key: BrowserKey }
   | { kind: "browser_design_pick"; surface: string; pick: BrowserDesignPick }
+  | { kind: "browser_download"; surface: string; download: BrowserDownload }
+  | { kind: "browser_login_requested"; surface: string; host: string; realm: string }
+  | {
+      kind: "browser_history_changed";
+      /** The folder whose Browser tabs share this history. */
+      owner: string | null;
+      entries: readonly BrowserHistoryEntry[];
+    }
   | {
       kind: "browser_agent_opened";
       /** The chat whose agent opened the page; its folder's workbench shows it. */
@@ -125,10 +174,35 @@ export interface BrowserDesignPick {
 }
 
 export interface BrowserBridge {
-  open(input: { surface: string; url: string }): Promise<BrowserSurfaceState>;
+  open(input: {
+    surface: string;
+    url: string;
+    owner?: string | null;
+  }): Promise<BrowserSurfaceState>;
   navigate(input: { surface: string; action: BrowserNavigationAction }): Promise<void>;
+  menu(input: {
+    surface: string;
+    bookmarksVisible: boolean;
+    x: number;
+    y: number;
+    owner: string | null;
+  }): Promise<BrowserMenuAction | undefined>;
+  perform(input: { surface: string; action: BrowserAction; owner: string | null }): Promise<void>;
   close(input: { surface: string }): Promise<void>;
   design(input: { surface: string; change: BrowserDesignChange }): Promise<void>;
+  find(input: {
+    surface: string;
+    text: string;
+    direction: "next" | "previous";
+  }): Promise<BrowserFindResult>;
+  cancelDownload(input: { surface: string; id: string }): Promise<void>;
+  login(input: {
+    surface: string;
+    credentials?: { username: string; password: string };
+  }): Promise<void>;
+  history(input: { owner: string | null }): Promise<readonly BrowserHistoryEntry[]>;
+  forgetHistory(input: { owner: string | null; url: string }): Promise<void>;
+  shield(input: { surface: string; change: BrowserShieldChange }): Promise<void>;
   setFocus(message: BrowserFocusMessage): void;
   guests(): Promise<readonly BrowserGuest[]>;
   attach(input: { surface: string; webContentsId: number; generation: number }): Promise<void>;
@@ -139,8 +213,16 @@ export interface BrowserBridge {
 export const BROWSER_CHANNELS = {
   open: "nyte-browser:open",
   navigate: "nyte-browser:navigate",
+  menu: "nyte-browser:menu",
+  perform: "nyte-browser:perform",
   close: "nyte-browser:close",
   design: "nyte-browser:design",
+  find: "nyte-browser:find",
+  cancelDownload: "nyte-browser:cancel-download",
+  login: "nyte-browser:login",
+  history: "nyte-browser:history",
+  forgetHistory: "nyte-browser:forget-history",
+  shield: "nyte-browser:shield",
   setFocus: "nyte-browser:set-focus",
   guests: "nyte-browser:guests",
   attach: "nyte-browser:attach",

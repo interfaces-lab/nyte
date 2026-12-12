@@ -7,6 +7,7 @@ import type {
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { Loader } from "@nyte-ai/ui/loader";
+import { toast } from "@nyte-ai/ui/toast";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -462,6 +463,17 @@ export function App({
               onRemoveWorkspace={async (workspace) =>
                 (await connection.call("workspaces.remove", { workspace })).kind
               }
+              onUpdateWorkspace={(workspace, change) =>
+                void connection
+                  .call("workspaces.update", { workspace, ...change })
+                  .catch((cause: unknown) =>
+                    toast.add({
+                      type: "error",
+                      title: "Couldn't change the folder.",
+                      description: cause instanceof Error ? cause.message : String(cause),
+                    }),
+                  )
+              }
               onSelectChat={(chatId, intent) => openChat(chatId, intent)}
               onSelectDraft={(draftId) => dispatchTabs({ kind: "activate-tab", tabId: draftId })}
               onDeleteDraft={(draftId) => {
@@ -502,6 +514,8 @@ export function App({
             placed={placedSettings}
             catalog={modelsView === undefined ? undefined : toDesktopCatalog(modelsView)}
             catalogError={modelsFeed.status === "error" ? modelsFeed.message : undefined}
+            modelsView={modelsView}
+            workspaces={workspaces}
             onClose={closeSettings}
           />
         )}
@@ -536,6 +550,7 @@ export function App({
               onSelectModel={(model, thinking) => {
                 setDraftModel(model);
                 setDraftThinking(thinking);
+                fire(connection.call("models.set_default", { model, thinking }));
               }}
               onCreatedChat={(chatId) => openChat(chatId, "here")}
             />

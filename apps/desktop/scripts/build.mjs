@@ -79,7 +79,10 @@ const compiled =
   shouldPackage &&
   (process.env.TURBO_HASH !== undefined || args.includes("--compiled"));
 
-const stages = [{ title: "Electron", run: () => pnpm("exec", "install-electron") }];
+const stages = [
+  { title: "Electron", run: () => pnpm("exec", "install-electron") },
+  { title: "Ad-block lists", run: () => node("scripts/build-adblock.mjs") },
+];
 
 if (!compiled) {
   if (assets === undefined) {

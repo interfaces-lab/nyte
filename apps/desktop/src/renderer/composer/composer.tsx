@@ -473,6 +473,22 @@ export function Composer({
                   src={attachment.previewUrl}
                   name={attachment.name}
                   compact={!messageEdit}
+                  markup={
+                    onFilesSelected === undefined || onRemoveAttachment === undefined
+                      ? undefined
+                      : {
+                          label: "Replace Attachment",
+                          apply: async (file, signal) => {
+                            const error = await onFilesSelected([{ file, kind: "file" }], signal);
+
+                            if (error !== undefined) throw new Error(error);
+                            onRemoveAttachment(attachment.id);
+                            areaRef.current?.focus();
+
+                            return areaRef.current?.readElement() ?? undefined;
+                          },
+                        }
+                  }
                 />
               ) : (
                 <span {...props(text.sm, composerStyles.attachmentFile)}>

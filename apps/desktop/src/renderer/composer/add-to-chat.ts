@@ -10,6 +10,8 @@ let receiver: ChatExcerptReceiver | undefined;
 
 export const NO_CHAT = "Open a chat, then try again.";
 
+export const ADD_TO_CHAT_LABEL = "Add to Chat";
+
 export function receiveChatExcerpts(receive: ChatExcerptReceiver): () => void {
   receiver = receive;
 

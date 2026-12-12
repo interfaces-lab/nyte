@@ -140,6 +140,7 @@ const mac = {
     { from: "resources/icon-day.png", to: "icon-day.png" },
     { from: "resources/trayTemplate.png", to: "trayTemplate.png" },
     { from: "resources/trayTemplate@2x.png", to: "trayTemplate@2x.png" },
+    { from: "resources/adblock.generated.bin", to: "adblock.bin" },
   ],
   sign: (options) =>
     sign({

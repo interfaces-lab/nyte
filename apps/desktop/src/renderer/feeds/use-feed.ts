@@ -54,7 +54,7 @@ export function subscribeSnapshot<T>(
   };
 }
 
-function useSnapshotFeed<T>(
+export function useSnapshotFeed<T>(
   key: string | undefined,
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
   deps: readonly unknown[],
