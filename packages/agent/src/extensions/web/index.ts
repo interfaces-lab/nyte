@@ -41,7 +41,7 @@ function parseSearchInput(input: ApiJSONObject): string {
 
 /**
  * `web_fetch`, and `web_search` through the provider the setting `web.search.provider` names
- * (Exa unless set), keyed from that provider's secret setting `web.search.key.<id>` or on its
+ * (Parallel unless set), keyed from that provider's secret setting `web.search.key.<id>` or on its
  * keyless route without one. Both send through `fetch` only.
  */
 export const webExtension = (

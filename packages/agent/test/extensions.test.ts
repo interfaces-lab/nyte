@@ -584,15 +584,17 @@ test("web_fetch tells the model why a page failed", async () => {
   );
 });
 
-test("web_search goes to Exa without a key, then to the provider and key the owner set", async () => {
+test("web_search goes to Parallel without a key, then to the provider and key the owner set", async () => {
   await expect.poll(toolNames).toContain("web_search");
 
   const { rig } = active();
-  const text = "Title: Nyte\nURL: https://nyte.test\nPublished: N/A\nText: A harness for agents.";
+  const structuredContent = {
+    results: [{ url: "https://nyte.test", title: "Nyte", excerpts: ["A harness for agents."] }],
+  };
 
   searchReply = () =>
     new Response(
-      `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [], structuredContent } })}\n\n`,
     );
   searched.length = 0;
 
@@ -602,7 +604,7 @@ test("web_search goes to Exa without a key, then to the provider and key the own
   expect(keyless.result.parts[0]?.text).toBe(
     "## [Nyte](https://nyte.test)\n\nA harness for agents.",
   );
-  expect(searched.map((sent) => sent.url)).toEqual(["https://mcp.exa.ai/mcp"]);
+  expect(searched.map((sent) => sent.url)).toEqual(["https://search.parallel.ai/mcp"]);
 
   searchReply = () =>
     new Response(

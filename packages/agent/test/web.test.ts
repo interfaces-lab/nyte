@@ -133,15 +133,15 @@ describe("web_search", () => {
     ).toBe("No search results found. Try a different query.");
   });
 
-  it("falls back to Exa for a provider it doesn't ship, and names the key setting on a 429", async () => {
+  it("falls back to Parallel for a provider it doesn't ship, and names the key setting on a 429", async () => {
     const { sent, fetch } = recording("slow down", 429);
 
     await expect(
       webSearch({ query: "nyte", provider: "bing", key: () => undefined, fetch, signal }),
     ).rejects.toThrow(
-      "Exa is rate limiting searches (HTTP 429). Try again later. The owner can set an API key for Exa in the setting web.search.key.exa.",
+      "Parallel is rate limiting searches (HTTP 429). Try again later. The owner can set an API key for Parallel in the setting web.search.key.parallel.",
     );
-    expect(sent[0]?.url).toBe("https://mcp.exa.ai/mcp");
+    expect(sent[0]?.url).toBe("https://search.parallel.ai/mcp");
   });
 });
 

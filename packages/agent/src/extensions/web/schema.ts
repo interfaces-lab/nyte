@@ -20,7 +20,7 @@ export const PROVIDERS = [
 
 export type ShippedProvider = (typeof PROVIDERS)[number]["id"];
 
-export const DEFAULT_PROVIDER: ShippedProvider = "exa";
+export const DEFAULT_PROVIDER: ShippedProvider = "parallel";
 
 export const DEFAULT_FETCH_SECONDS = 30;
 
