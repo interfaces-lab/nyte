@@ -1,9 +1,24 @@
-import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { create } from "@stylexjs/stylex";
+import {
+  clipboardPreview,
+  control,
+  glyph,
+  media,
+  radius,
+  space,
+  target,
+} from "@nyte-ai/ui/styles/schema.stylex";
+import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create, when } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 
+const CHIP_LABEL_FADE =
+  "linear-gradient(to right, black calc(100% - 28px), transparent calc(100% - 8px))";
+
 const COMPOSER_COMPACT_HEIGHT = 40;
+
+const USER_PROMPT_PADDING_BLOCK = 8;
+
+const USER_PROMPT_PADDING_INLINE = 10;
 const IMAGE_THUMBNAIL_SIZE = 80;
 
 const FAST_TRANSITION = {
@@ -44,6 +59,7 @@ export const composerStyles = create({
   frameFollowUpExpanded: {
     borderRadius: conversation.composerExpandedRadius,
   },
+  frameMessageEdit: { borderRadius: radius.card },
   attachments: {
     display: "flex",
     gap: space.s2,
@@ -58,6 +74,10 @@ export const composerStyles = create({
   },
   attachmentsNewChat: {
     paddingBlockStart: space.s4,
+  },
+  attachmentsMessageEdit: {
+    marginInline: USER_PROMPT_PADDING_INLINE,
+    paddingBlockStart: USER_PROMPT_PADDING_BLOCK,
   },
   attachment: {
     position: "relative",
@@ -119,42 +139,54 @@ export const composerStyles = create({
     alignItems: "center",
     gap: space.s2,
   },
-  editor: {
-    display: "flex",
-    alignItems: "baseline",
-    width: "100%",
-    minWidth: 0,
-  },
-  editorCompact: {
-    gridArea: "editor",
-    minWidth: 64,
-    overflow: "clip",
-  },
   input: {
-    boxSizing: "border-box",
-    display: "block",
+    "--_selection-band": role.fillPrimary,
+    "--_selection-edge": role.strokeSecondary,
+    "--_selection-ink": role.contentPrimary,
     width: "100%",
     minWidth: 80,
     flex: 1,
     minHeight: type.leadingLg,
     maxHeight: 200,
-    margin: 0,
-    padding: 0,
-    borderStyle: "none",
-    backgroundColor: "transparent",
-    outlineStyle: "none",
-    resize: "none",
     overflowY: "auto",
     overscrollBehavior: "contain",
-    color: role.contentPrimary,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
     caretColor: role.contentPrimary,
-    fontFamily: type.fontSans,
+    "[data-empty='true']::before": {
+      content: "attr(data-placeholder)",
+      position: "absolute",
+      color: role.contentTertiary,
+      pointerEvents: "none",
+    },
+    outline: "none",
+    color: role.contentPrimary,
     fontSize: type.fontLg,
     lineHeight: type.leadingLg,
-    letterSpacing: type.letterLg,
-    "::placeholder": {
-      color: role.contentTertiary,
-    },
+  },
+  editorHost: { position: "relative", flex: 1, minWidth: 64 },
+  editorParagraph: { margin: 0 },
+  reference: {
+    display: "inline-block",
+    maxWidth: "100%",
+    verticalAlign: "baseline",
+    whiteSpace: "nowrap",
+  },
+  referenceWrapper: { whiteSpace: "normal" },
+  composerUrlPill: {
+    color: role.contentSecondary,
+    backgroundColor: role.bgMutedTranslucent,
+    borderRadius: radius.control,
+    paddingInline: space.s1,
+    paddingBlock: 0,
+    textDecorationLine: "none",
+  },
+  readOnly: {
+    outlineStyle: "none",
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    userSelect: "text",
   },
   inputNewChat: {
     letterSpacing: conversation.letterSpacing,
@@ -163,25 +195,135 @@ export const composerStyles = create({
     paddingBlockStart: space.s2_5,
     paddingInline: space.s3,
   },
-  inputNewChatAttached: {
-    minHeight: 54,
-    maxHeight: 340,
-    paddingBlockStart: 0,
-  },
+  inputNewChatAttached: { minHeight: 54, maxHeight: 340, paddingBlockStart: 0 },
   inputCompact: {
-    minWidth: 0,
     minHeight: COMPOSER_COMPACT_HEIGHT - 2,
-    height: COMPOSER_COMPACT_HEIGHT - 2,
     paddingBlock: space.s1_5,
     paddingBlockStart: space.s2,
+    minWidth: 0,
     overflowX: "auto",
     overflowY: "hidden",
-    whiteSpace: "nowrap",
+    "[data-empty='true']::before": {
+      width: "100%",
+      overflow: "hidden",
+      textOverflow: "clip",
+      whiteSpace: "nowrap",
+    },
   },
-  inputExpanded: {
+  editor: {
+    display: "flex",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    columnGap: space.s1,
+    width: "100%",
+    minWidth: 0,
+    fontSize: type.fontLg,
+    lineHeight: type.leadingLg,
+    letterSpacing: type.letterLg,
+  },
+  editorCompact: {
+    gridArea: "editor",
+    minWidth: 64,
+    overflow: "clip",
+    flexWrap: "nowrap",
+  },
+  editorExpanded: {
     paddingBlockStart: space.s2_5,
     paddingBlockEnd: space.s2,
     paddingInline: space.s3,
+  },
+  editorMessageEdit: {
+    paddingBlock: USER_PROMPT_PADDING_BLOCK,
+    paddingInline: USER_PROMPT_PADDING_INLINE,
+  },
+  editorCollapsed: { maxHeight: `calc(${type.leadingLg} + 14px)` },
+  mentionChip: {
+    position: "relative",
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "baseline",
+    verticalAlign: "baseline",
+    gap: space.s0_5,
+    paddingInline: space.s1_5,
+    borderRadius: radius.pill,
+    backgroundColor: {
+      default: role.fillTertiary,
+      [when.ancestor("[data-composer-selected]")]: "var(--_selection-band)",
+    },
+    boxShadow: {
+      default: null,
+      [when.ancestor("[data-composer-selected]")]: "inset 0 0 0 1px var(--_selection-edge)",
+    },
+    color: {
+      default: role.contentSecondary,
+      [when.ancestor("[data-composer-selected]")]: "var(--_selection-ink)",
+    },
+    fontSize: "inherit",
+    fontWeight: type.weightRegular,
+    lineHeight: type.leadingBase,
+    whiteSpace: "nowrap",
+  },
+  mentionChipLabel: {
+    display: "inline-flex",
+    alignItems: "baseline",
+    WebkitMaskImage: "var(--_chip-label-mask)",
+    maskImage: "var(--_chip-label-mask)",
+  },
+  mentionChipLeading: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    flexShrink: 0,
+    width: "1em",
+    height: "1em",
+    marginInlineEnd: space.s1,
+  },
+  mentionChipRemovable: {
+    "--_chip-remove-opacity": {
+      default: "0",
+      ":hover": { [media.hover]: "1" },
+      ":has(:focus-visible)": "1",
+      "@media (hover: none)": "1",
+    },
+    "--_chip-remove-pointer-events": {
+      default: "none",
+      ":hover": { [media.hover]: "auto" },
+      ":has(:focus-visible)": "auto",
+      "@media (hover: none)": "auto",
+    },
+    "--_chip-label-mask": {
+      default: "none",
+      ":hover": { [media.hover]: CHIP_LABEL_FADE },
+      ":has(:focus-visible)": CHIP_LABEL_FADE,
+      "@media (hover: none)": CHIP_LABEL_FADE,
+    },
+  },
+  mentionChipRemove: {
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    opacity: "var(--_chip-remove-opacity)",
+    pointerEvents: "var(--_chip-remove-pointer-events)",
+    transitionProperty: "opacity",
+    transitionDuration: motion.durationFast,
+    transitionTimingFunction: motion.easeOut,
+  },
+  mentionChipRemoveButton: { marginInlineEnd: 0 },
+  clipboardPreview: {
+    display: "block",
+    maxWidth: clipboardPreview.maxWidth,
+    maxHeight: clipboardPreview.maxHeight,
+    overflowY: "auto",
+  },
+  clipboardText: {
+    overflowWrap: "anywhere",
+    color: role.contentSecondary,
+    fontFamily: type.fontMono,
+    whiteSpace: "pre-wrap",
   },
   controls: {
     display: "flex",
@@ -223,6 +365,100 @@ export const composerStyles = create({
     maxWidth: 220,
     overflow: "clip",
     "--_model-detail-display": { default: "inline", "@container (max-width: 480px)": "none" },
+  },
+  suggestionMenu: {
+    display: "flex",
+    flexDirection: "column",
+    width: "var(--anchor-width)",
+    maxHeight: "min(280px, var(--available-height))",
+    padding: 0,
+    overflow: "clip",
+    opacity: 1,
+    scale: 1,
+  },
+  suggestionList: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    padding: space.s1_5,
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    scrollbarWidth: "none",
+    "::-webkit-scrollbar": { display: "none" },
+  },
+  suggestionItem: { cursor: appearance.cursorInteractive, userSelect: "none" },
+  suggestionIcon: { color: role.contentSecondary },
+  suggestionLabel: { flex: "0 1 auto" },
+  suggestionDescription: { flex: 1 },
+  suggestionMatch: { color: role.contentAccent, fontWeight: "inherit" },
+  suggestionSeparator: {
+    flexShrink: 0,
+    height: 1,
+    marginBlock: space.s0_5,
+    backgroundColor: role.strokeQuaternary,
+  },
+  suggestionEmpty: {
+    minHeight: COMPOSER_COMPACT_HEIGHT,
+    display: "flex",
+    alignItems: "center",
+    paddingInline: space.s3,
+    color: role.contentSecondary,
+  },
+  suggestionPreview: {
+    width: 280,
+    maxWidth: "none",
+    maxHeight: "min(300px, var(--available-height))",
+    visibility: {
+      default: "visible",
+      "[data-side='top']": "hidden",
+      "[data-side='bottom']": "hidden",
+    },
+    padding: space.s2_5,
+    overflowY: "auto",
+    opacity: 1,
+    scale: 1,
+  },
+  suggestionPreviewTitle: {
+    color: role.contentPrimary,
+    fontWeight: type.weightMedium,
+  },
+  suggestionPreviewAttribution: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1,
+    marginBlockStart: space.s1_5,
+    color: role.contentSecondary,
+  },
+  suggestionPreviewIcon: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: glyph.sm,
+    height: glyph.sm,
+  },
+  suggestionPreviewDescription: {
+    marginBlockStart: space.s2,
+    color: role.contentSecondary,
+    overflowWrap: "anywhere",
+    textWrap: "pretty",
+  },
+  suggestionPreviewPath: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+  },
+  suggestionPreviewPathRow: { paddingInline: 0 },
+  suggestionPreviewPathFolder: { color: role.contentSecondary },
+  suggestionPreviewGuide: {
+    display: "flex",
+    alignSelf: "stretch",
+    flexShrink: 0,
+    width: `calc(${glyph.md} + ${space.s0_5} - ${space.s1_5})`,
+  },
+  suggestionPreviewGuideLine: {
+    width: 1,
+    marginInlineStart: `calc(${glyph.md} / 2)`,
   },
   sendActions: {
     display: "flex",

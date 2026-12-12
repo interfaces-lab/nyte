@@ -19,6 +19,7 @@ import {
   useModelsFeed,
   useWorkspacesFeed,
 } from "./feeds/use-feed.ts";
+import type { ComposerFocus } from "./composer/composer.tsx";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import { ChatScreen } from "./screens/chat-screen.tsx";
@@ -142,7 +143,7 @@ export function App({
   const [draftModel, setDraftModel] = useState<StoreModel | undefined>();
   const [draftThinking, setDraftThinking] = useState<StoreThinking | undefined>();
   const [aboutInfo, setAboutInfo] = useState<ShellAppInfo | undefined>();
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ComposerFocus>(null);
 
   const connectionState = useConnectionState(connection);
   const chatsFeed = useChatsFeed(connection);

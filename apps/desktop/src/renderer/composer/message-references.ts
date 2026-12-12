@@ -1,11 +1,10 @@
-import { parseCitation } from "@nyte-ai/plugin/client/presentation";
-import type { UserContent } from "@nyte-ai/sdk";
-import { ExcerptSourceType } from "@nyte-ai/schema";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { mentionFileAt, mentionFileSchema } from "../data/files.ts";
-import type { MentionFile } from "../data/files.ts";
+import { ExcerptSourceType } from "./excerpt-source.ts";
+import type { ExcerptSource } from "./excerpt-source.ts";
+import { mentionFileAt, mentionFileSchema } from "./mention-files.ts";
+import type { MentionFile } from "./mention-files.ts";
 
 export const messageReferenceSchema = Type.Union([
   Type.ReadonlyObject(
@@ -249,7 +248,11 @@ export function referenceTitle(reference: MessageReference): string | undefined 
   }
 }
 
-export type ContentPart = Exclude<UserContent, string>[number];
+export type ContentPart =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "reference"; readonly path: string }
+  | { readonly kind: "skill"; readonly name: string; readonly location: string }
+  | { readonly kind: "excerpt"; readonly source: ExcerptSource; readonly text: string };
 
 export function referencePart(reference: MessageReference): ContentPart | null {
   switch (reference.kind) {
@@ -269,38 +272,6 @@ export function referencePart(reference: MessageReference): ContentPart | null {
       return exhaustive;
     }
   }
-}
-
-export function contentDraftText(content: UserContent): string {
-  if (typeof content === "string") return content;
-
-  return content
-    .map((part) => {
-      switch (part.kind) {
-        case "text":
-          return part.text;
-        case "reference": {
-          const url = new URL("file:///");
-
-          url.pathname = part.path;
-
-          return `@${url.href}`;
-        }
-
-        case "skill":
-          return referenceText({ kind: "skill", name: part.name, path: part.location });
-        case "excerpt":
-          return referenceText({ kind: "excerpt", source: part.source, text: part.text });
-        case "file":
-          return "";
-        default: {
-          const exhaustive: never = part;
-
-          return exhaustive;
-        }
-      }
-    })
-    .join("");
 }
 
 export function sameReference(left: MessageReference, right: MessageReference): boolean {
@@ -445,65 +416,4 @@ export function messageParts(text: string, options: DraftParseOptions): readonly
   }
 
   return parts;
-}
-
-export function draftPreviewText(text: string): string {
-  const visible = messageParts(text, { files: new Map(), complete: true })
-    .map((part) => (part.kind === "text" ? part.text : referenceLabel(part.reference)))
-    .join("")
-    .trim();
-
-  return visible.split(/\r?\n/u)[0] || "Draft";
-}
-
-interface WorkspaceFileIndex {
-  readonly byPath: ReadonlyMap<string, MentionFile>;
-  readonly byLabel: ReadonlyMap<string, MentionFile>;
-}
-
-let indexed:
-  | { readonly files: readonly MentionFile[]; readonly index: WorkspaceFileIndex }
-  | undefined;
-
-function workspaceFileIndex(files: readonly MentionFile[]): WorkspaceFileIndex {
-  if (indexed?.files === files) return indexed.index;
-  const byPath = new Map<string, MentionFile>();
-  const byLabel = new Map<string, MentionFile>();
-  const ambiguous = new Set<string>();
-
-  for (const file of files) {
-    byPath.set(file.displayPath, file);
-
-    if (byLabel.has(file.label)) ambiguous.add(file.label);
-    byLabel.set(file.label, file);
-  }
-
-  for (const label of ambiguous) byLabel.delete(label);
-  const index = { byPath, byLabel };
-  indexed = { files, index };
-
-  return index;
-}
-
-export function inlineCodeReference(
-  text: string,
-  files: readonly MentionFile[],
-): MessageReference | undefined {
-  if (files.length === 0) return undefined;
-  const citation = parseCitation(text);
-  const path = citation.path;
-
-  if (path === "" || /[\s*?{}[\]]/u.test(path)) return undefined;
-  const index = workspaceFileIndex(files);
-
-  const file =
-    index.byPath.get(path) ??
-    index.byPath.get(`${path}/`) ??
-    (path.includes("/") ? undefined : index.byLabel.get(path));
-
-  if (file === undefined) return undefined;
-
-  if (file.kind === "folder" || citation.lines === null) return { kind: "file", file };
-
-  return { kind: "file", file, lines: citation.lines };
 }

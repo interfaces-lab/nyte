@@ -1,39 +1,52 @@
-const NO_FOLDER_FILES = "Open a workspace to read its files";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { Type } from "typebox";
+import type { Static } from "typebox";
+import { useEffect, useState } from "react";
 
-export async function filesFor(workspace: WorkspaceId | undefined): Promise<FilesApi> {
-  if (workspace === undefined) throw new Error(NO_FOLDER_FILES);
+async function scanFiles(connection: Connection, folder: string): Promise<readonly MentionFile[]> {
+  const listed = await connection.call("files.list", { folder });
 
-  return available(await (await connected()).workspace(workspace).files());
+  return listed.files.map((path) =>
+    mentionFile(listed.root, {
+      path: path.replace(/\/$/u, ""),
+      kind: path.endsWith("/") ? "directory" : "file",
+    }),
+  );
 }
 
-async function scanFiles(folder: SelectedWorkspace | undefined): Promise<readonly MentionFile[]> {
-  if (folder === undefined) throw new Error(NO_FOLDER_FILES);
-  await startupReadsReleased();
-  const files = await filesFor(folder.id);
-  const entries: MentionFile[] = [];
-
-  for await (const frame of files.scan({ ignored: "exclude" })) {
-    if (frame.kind === "entries") {
-      entries.push(...frame.entries.map((entry) => mentionFile(folder.path, entry)));
-    }
-  }
-
-  return entries;
+interface MentionFilesRead {
+  readonly key: string;
+  readonly data?: readonly MentionFile[];
+  readonly isError: boolean;
 }
 
-export function mentionFilesOptions(folder: SelectedWorkspace | undefined, enabled: boolean) {
-  return {
-    queryKey: keys.mentionFiles(folder?.id),
-    queryFn: () => scanFiles(folder),
-    enabled,
-    staleTime: 10_000,
-    refetchOnMount: true,
-    refetchOnWindowFocus: true,
-  } as const;
-}
+export function useMentionFiles(
+  connection: Connection,
+  folder: string | undefined,
+  enabled: boolean,
+): { readonly data?: readonly MentionFile[]; readonly isError: boolean } {
+  const key = enabled && folder !== undefined ? folder : "";
+  const [read, setRead] = useState<MentionFilesRead>({ key: "", isError: false });
 
-export function useMentionFiles(folder: SelectedWorkspace | undefined, enabled: boolean) {
-  return useQuery(mentionFilesOptions(folder, enabled));
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- lists the folder's files once each time the composer starts needing them
+  useEffect(() => {
+    if (key === "") return undefined;
+    let current = true;
+    scanFiles(connection, key).then(
+      (data) => {
+        if (current) setRead({ key, data, isError: false });
+      },
+      () => {
+        if (current) setRead({ key, isError: true });
+      },
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [connection, key]);
+
+  return read.key === key ? read : { isError: false };
 }
 
 export const mentionFileSchema = Type.ReadonlyObject(
@@ -50,7 +63,7 @@ export type MentionFile = Static<typeof mentionFileSchema>;
 
 export function mentionFile(
   root: string,
-  entry: Pick<FileEntryView, "path" | "kind">,
+  entry: { readonly path: string; readonly kind: "file" | "directory" },
 ): MentionFile {
   const kind = entry.kind === "directory" ? "folder" : "file";
 

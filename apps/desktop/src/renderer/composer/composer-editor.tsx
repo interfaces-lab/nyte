@@ -6,7 +6,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";
-import type { MentionFile } from "../../data/files.ts";
+import type { MentionFile } from "./mention-files.ts";
 import {
   clearComposerHistory,
   COMPOSER_RESTORE,
@@ -20,24 +20,24 @@ import {
   replaceComposerText,
   restoreComposerDocument,
   sameComposerDocument,
-} from "../../panes/composer-document.ts";
+} from "./composer-document.ts";
 import type {
   ComposerCompletion,
   ComposerDocumentState,
   ComposerSubmission,
-} from "../../panes/composer-document.ts";
+} from "./composer-document.ts";
 import {
   createComposerEditor,
   EditorViewLifetime,
   focusComposer,
   useComposerLinkHandlers,
 } from "./composer-surface.tsx";
-import { clipboardReferenceFromPaste } from "../../references/message-references.ts";
-import type { MessageReference } from "../../references/message-references.ts";
+import { clipboardReferenceFromPaste } from "./message-references.ts";
+import type { MessageReference } from "./message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 import { IME_KEY_CODE } from "./composer-keys.ts";
-import { transferredFiles } from "../../references/composer-file-drop.ts";
-import type { ComposerFile } from "../../references/composer-file-drop.ts";
+import { transferredFiles } from "./composer-file-drop.ts";
+import type { ComposerFile } from "./composer-file-drop.ts";
 
 export interface ComposerEditorHandle {
   readElement(): HTMLElement | null;

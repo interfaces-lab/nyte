@@ -12,10 +12,18 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, Ref } from "react";
-import { Composer } from "../composer/composer.tsx";
-import type { ComposerAttachment, ComposerSubmitPayload } from "../composer/composer.tsx";
+import { attachmentsFromFiles, Composer } from "../composer/composer.tsx";
+import type {
+  ComposerAttachment,
+  ComposerFocus,
+  ComposerSubmitPayload,
+} from "../composer/composer.tsx";
+import type { ComposerDocumentState } from "../composer/composer-document.ts";
+import { composerSource } from "../composer/composer-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
-import { useCatalogFeed, useGitFeed } from "../feeds/use-feed.ts";
+import { useMentionFiles } from "../composer/mention-files.ts";
+import { useSuggestionCatalog } from "../composer/suggestion-catalog.ts";
+import { useGitFeed } from "../feeds/use-feed.ts";
 
 const styles = create({
   screen: {
@@ -40,6 +48,8 @@ const styles = create({
   },
 });
 
+const EMPTY_DRAFT: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
+
 export interface NewChatScreenProps {
   readonly connection: Connection;
   readonly folder: string | undefined;
@@ -48,28 +58,12 @@ export interface NewChatScreenProps {
   readonly model: StoreModel | undefined;
   readonly thinking: StoreThinking | undefined;
   readonly disabled?: boolean;
-  readonly inputRef?: Ref<HTMLTextAreaElement>;
+  readonly inputRef?: Ref<ComposerFocus>;
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
   readonly onSelectModel: (model: StoreModel, thinking: StoreThinking) => void;
   readonly onSelectThinking: (thinking: StoreThinking) => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
-}
-
-function attachmentsFromFiles(files: readonly File[]): readonly ComposerAttachment[] {
-  return files.map((file) => {
-    const id = `att_${crypto.randomUUID()}`;
-    if (file.type.startsWith("image/")) {
-      return {
-        kind: "image",
-        id,
-        name: file.name,
-        previewUrl: URL.createObjectURL(file),
-        file,
-      };
-    }
-    return { kind: "file", id, name: file.name, file };
-  });
 }
 
 export function NewChatScreen({
@@ -84,16 +78,15 @@ export function NewChatScreen({
   onSelectFolder,
   onPickFolder,
   onSelectModel,
-  onSelectThinking,
   onCreatedChat,
 }: NewChatScreenProps): ReactElement {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
   const [error, setError] = useState<string | undefined>();
 
-  const catalogFeed = useCatalogFeed(connection, folder);
+  const suggestionCatalog = useSuggestionCatalog(connection, folder);
+  const mentions = useMentionFiles(connection, folder, true);
   const gitFeed = useGitFeed(connection, folder);
-  const skills = catalogFeed.status === "ready" ? catalogFeed.data.skills : undefined;
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
@@ -111,7 +104,7 @@ export function NewChatScreen({
         id: `entry_${crypto.randomUUID()}`,
         text: payload.text,
       });
-      setDraft("");
+      setDraft(EMPTY_DRAFT);
       setAttachments([]);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
@@ -131,15 +124,17 @@ export function NewChatScreen({
         />
         <Composer
           variant="new-chat"
-          value={draft}
-          onValueChange={setDraft}
+          document={draft}
+          onDocumentChange={setDraft}
           onSubmit={(payload) => void handleSubmit(payload)}
           disabled={disabled}
           modelsView={modelsView}
           model={model}
           thinking={thinking}
           onSelectModel={onSelectModel}
-          onSelectThinking={onSelectThinking}
+          onStarModel={(model, starred) =>
+            void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
+          }
           attachments={attachments}
           onAttachFiles={(files) =>
             setAttachments((current) => [...current, ...attachmentsFromFiles(files)])
@@ -147,7 +142,13 @@ export function NewChatScreen({
           onRemoveAttachment={(id) =>
             setAttachments((current) => current.filter((item) => item.id !== id))
           }
-          skills={skills}
+          suggestionCatalog={
+            suggestionCatalog.status === "ready"
+              ? { status: "ready", data: { ...suggestionCatalog.data, commands: [] } }
+              : suggestionCatalog
+          }
+          mentionFiles={composerSource(mentions.data, mentions.isError)}
+          folder={folder}
           inputRef={inputRef}
         />
         {error !== undefined && (

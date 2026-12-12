@@ -1,3 +1,6 @@
+import { Type } from "typebox";
+import type { Static } from "typebox";
+
 export const ExcerptSourceType = Type.Union([
   Type.Object({
     kind: Type.Literal("diff"),
@@ -20,7 +23,7 @@ export const ExcerptSourceType = Type.Union([
       }),
     ),
   }),
-  Type.Object({ kind: Type.Literal("chat"), session: idSchema<"session">(), title: Type.String() }),
+  Type.Object({ kind: Type.Literal("chat"), session: Type.String(), title: Type.String() }),
   Type.Object({
     kind: Type.Literal("design"),
     path: Type.String(),
@@ -40,4 +43,4 @@ export const ExcerptSourceType = Type.Union([
  * names the element at the area's centre. A `chat` is a side chat brought
  * back into its parent: the side chat's `session` and `title`, its conversation as the text.
  */
-export type ExcerptSource = Decoded<typeof ExcerptSourceType>;
+export type ExcerptSource = Static<typeof ExcerptSourceType>;

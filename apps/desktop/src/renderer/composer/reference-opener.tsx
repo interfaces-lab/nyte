@@ -1,5 +1,4 @@
 import { createContext, use } from "react";
-import type { PartId, SessionId } from "@nyte-ai/sdk";
 import type { MessageReference } from "./message-references.ts";
 
 type OpenableReference =
@@ -8,8 +7,8 @@ type OpenableReference =
   | { readonly kind: "changes"; readonly path: string | null }
   | {
       readonly kind: "canvas";
-      readonly sessionId: SessionId;
-      readonly part: PartId;
+      readonly sessionId: string;
+      readonly part: string;
       readonly title: string;
     };
 

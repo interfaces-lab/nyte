@@ -1,6 +1,9 @@
-import { completionTrigger, findCommandArgument } from "@nyte-ai/plugin/client/presentation";
-import type { CommandInfo, SkillInfo } from "@nyte-ai/sdk";
-import type { ComposerDocumentState } from "../../panes/composer-document.ts";
+import type {
+  ExtensionsListed as CommandInfo,
+  ResourcesSkill as SkillInfo,
+} from "@nyte-ai/sdk/server";
+import { completionTrigger, findCommandArgument } from "./completion-trigger.ts";
+import type { ComposerDocumentState } from "./composer-document.ts";
 import { composerEnterAction } from "./composer-keys.ts";
 import type { SuggestionFrecency } from "./composer-recent.ts";
 import { fuzzyMatch } from "./composer-suggestion-ranking.ts";
@@ -10,8 +13,8 @@ import type {
   MentionRecency,
   MentionSuggestion,
 } from "./composer-suggestion-ranking.ts";
-import { CONVERSATION_MENTION } from "../../references/message-references.ts";
-import type { MessageReference } from "../../references/message-references.ts";
+import { CONVERSATION_MENTION } from "./message-references.ts";
+import type { MessageReference } from "./message-references.ts";
 
 interface SkillSuggestion {
   readonly kind: "skill";
@@ -217,7 +220,7 @@ export function suggestionReference(
 ): MessageReference {
   switch (suggestion.kind) {
     case "skill":
-      return { kind: "skill", name: suggestion.skill.name, path: suggestion.skill.location };
+      return { kind: "skill", name: suggestion.skill.name, path: suggestion.skill.path };
     case "mention":
       return CONVERSATION_MENTION;
     case "file":

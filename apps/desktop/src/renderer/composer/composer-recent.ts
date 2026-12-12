@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
-import { persisted } from "../../lib/storage.ts";
+import { persisted } from "./storage.ts";
 
 const MAX_RECENT = 100;
 

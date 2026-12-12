@@ -1,11 +1,20 @@
-import type { ModelRef, ProviderUsage, Thinking } from "@nyte-ai/sdk";
-import { availableModes, modelWithModes, selectedModes } from "@nyte-ai/schema";
-import type { ModelMode, ModelThinkingLevel } from "@nyte-ai/schema/model";
-import { MODEL_MODES, MODEL_THINKING_LEVELS } from "@nyte-ai/schema/model";
-import type { DesktopCatalog, DesktopModelOption, ProviderStatus } from "../data/catalog.ts";
+import type {
+  ModelsProvider,
+  StoreModel as ModelRef,
+  StoreThinking as Thinking,
+} from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
+import type { DesktopCatalog, DesktopModelOption, ProviderStatus } from "./model-catalog.ts";
+import {
+  availableModes,
+  MODEL_MODES,
+  MODEL_THINKING_LEVELS,
+  modelWithModes,
+  selectedModes,
+} from "./model-modes.ts";
+import type { ModelMode, ModelThinkingLevel } from "./model-modes.ts";
 
-export function selectedModelOption(
+function selectedModelOption(
   options: readonly DesktopModelOption[],
   model: ModelRef | undefined,
 ): { readonly option: DesktopModelOption; readonly modes: readonly ModelMode[] } | undefined {
@@ -43,14 +52,6 @@ export function sessionModel(
   };
 }
 
-export function draftModel(
-  choice: { readonly model: ModelRef } | undefined,
-  project: { readonly models: { readonly coordinator: ModelRef | null } } | undefined,
-  defaults: { readonly model: ModelRef } | undefined,
-): ModelRef | undefined {
-  return choice?.model ?? project?.models.coordinator ?? defaults?.model;
-}
-
 export function modelRefFor(option: DesktopModelOption, modes: readonly ModelMode[]): ModelRef {
   return modelWithModes(option.info, modes);
 }
@@ -70,19 +71,6 @@ export function supportedModes(
 
 function modeLabels(modes: readonly ModelMode[]): string[] {
   return MODEL_MODES.filter((mode) => modes.includes(mode)).map((mode) => MODE_LABELS[mode]);
-}
-
-export function modelDisplayName(
-  catalog: DesktopCatalog | undefined,
-  model: ModelRef | undefined,
-): string | undefined {
-  if (model === undefined) return undefined;
-
-  const selected = selectedModelOption(catalog?.models ?? [], model);
-
-  if (selected === undefined) return model.id;
-
-  return [selected.option.name, ...modeLabels(selected.modes)].join(" ");
 }
 
 const PROVIDER_ICONS = new Map<string, IconName>(
@@ -110,7 +98,7 @@ const PROVIDER_ICONS = new Map<string, IconName>(
   } satisfies Record<string, IconName>),
 );
 
-export function providerIcon(providerId: string): IconName {
+function providerIcon(providerId: string): IconName {
   return PROVIDER_ICONS.get(providerId) ?? "model-generic";
 }
 
@@ -153,20 +141,16 @@ export function supportedThinkingLevel(
 }
 
 export function usageLine(
-  usage: readonly ProviderUsage[] | undefined,
+  providers: readonly ModelsProvider[] | undefined,
   option: DesktopModelOption,
 ): string | undefined {
-  const provider = usage?.find((entry) => entry.provider === option.provider);
+  const provider = providers?.find((entry) => entry.id === option.provider);
 
-  if (provider?.state.kind !== "ready" || provider.state.stale) return undefined;
+  const fullest = provider?.limits?.windows.toSorted((a, b) => b.used_percent - a.used_percent)[0];
 
-  const fullest = provider.state.limits
-    .filter((limit) => limit.limit > 0)
-    .toSorted((a, b) => b.used / b.limit - a.used / a.limit)[0];
+  if (provider === undefined || fullest === undefined) return undefined;
 
-  if (fullest === undefined) return undefined;
-
-  return `${provider.name} · ${fullest.label} limit ${String(Math.round((fullest.used / fullest.limit) * 100))}% used`;
+  return `${provider.name} · ${fullest.label} limit ${String(Math.round(fullest.used_percent))}% used`;
 }
 
 interface TriggerLabel {
@@ -227,7 +211,7 @@ export function pickerGroups(
           {
             id: provider.id,
             label: provider.name,
-            disconnected: provider.credential === "missing",
+            disconnected: !provider.configured,
             options,
           },
         ];

@@ -1,5 +1,5 @@
-import { mentionFile } from "../../data/files.ts";
-import type { MentionFile } from "../../data/files.ts";
+import { mentionFile } from "./mention-files.ts";
+import type { MentionFile } from "./mention-files.ts";
 
 const MAX_FILE_SUGGESTIONS = 20;
 

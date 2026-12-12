@@ -1,4 +1,4 @@
-import type { MentionFile } from "../data/files.ts";
+import type { MentionFile } from "./mention-files.ts";
 
 interface MentionPreviewRow {
   readonly kind: "folder" | "file";

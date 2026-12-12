@@ -1,38 +1,48 @@
 import type { ReactElement } from "react";
-import type { SessionId } from "@nyte-ai/sdk";
-import { Button } from "@nyte-ai/ui/button";
-import { useCatalog } from "../../data/catalog.ts";
-import { useConfigureSession, useSessionChoice } from "../../data/sessions.ts";
-import { ModelPicker } from "../../models/model-picker.tsx";
-import { modelRefFor, sessionModel } from "../../models/model-picker-state.ts";
+import type { ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import { toDesktopCatalog } from "./model-catalog.ts";
+import { ModelPicker } from "./model-picker.tsx";
+import { modelRefFor, sessionModel } from "./model-picker-state.ts";
 
-export function SessionModelChip({ sessionId }: { sessionId: SessionId }): ReactElement {
-  const catalog = useCatalog();
-  const choice = useSessionChoice(sessionId);
-  const configure = useConfigureSession(sessionId);
-  const model = sessionModel(catalog.data, choice);
+export function SessionModelChip({
+  modelsView,
+  model,
+  thinking,
+  disabled = false,
+  onSelect,
+  onStar,
+}: {
+  readonly modelsView: ModelsView | undefined;
+  /** The chat's own model; without one the chat runs the server's default. */
+  readonly model: StoreModel | undefined;
+  readonly thinking: StoreThinking | undefined;
+  readonly disabled?: boolean;
+  readonly onSelect?: (model: StoreModel, thinking: StoreThinking) => void;
+  readonly onStar?: (model: StoreModel, starred: boolean) => void;
+}): ReactElement {
+  const catalog = modelsView === undefined ? undefined : toDesktopCatalog(modelsView);
+  const choice =
+    model === undefined
+      ? { model: modelsView?.default.model, thinking: thinking ?? modelsView?.default.thinking }
+      : { model, thinking };
+  const selected = sessionModel(catalog, choice);
 
   return (
-    <>
-      <ModelPicker
-        catalog={catalog.data}
-        current={model.option}
-        thinkingLevel={model.thinking}
-        modes={model.modes}
-        loading={catalog.isPending}
-        disabled={catalog.isError}
-        onChange={(change) =>
-          configure.mutate({
-            model: modelRefFor(change.option, change.modes),
-            thinking: change.thinkingLevel,
-          })
-        }
-      />
-      {catalog.isError && (
-        <Button size="sm" onClick={() => void catalog.refetch()} loading={catalog.isFetching}>
-          Retry Models
-        </Button>
-      )}
-    </>
+    <ModelPicker
+      catalog={catalog}
+      current={selected.option}
+      thinkingLevel={selected.thinking}
+      modes={selected.modes}
+      loading={modelsView === undefined}
+      disabled={disabled || onSelect === undefined}
+      onChange={(change) =>
+        onSelect?.(modelRefFor(change.option, change.modes), change.thinkingLevel)
+      }
+      onStar={
+        onStar === undefined
+          ? undefined
+          : (option, starred) => onStar({ provider: option.provider, id: option.id }, starred)
+      }
+    />
   );
 }

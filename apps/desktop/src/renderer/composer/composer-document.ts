@@ -6,16 +6,16 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { Command, Transaction } from "@tiptap/pm/state";
 import { Value } from "typebox/value";
-import { completionTrigger } from "@nyte-ai/plugin/client/presentation";
-import type { CompletionTrigger } from "@nyte-ai/plugin/client/presentation";
-import type { ContentPart, MessageReference } from "../references/message-references.ts";
-import type { MentionFile } from "../data/files.ts";
+import { completionTrigger } from "./completion-trigger.ts";
+import type { CompletionTrigger } from "./completion-trigger.ts";
+import type { ContentPart, MessageReference } from "./message-references.ts";
+import type { MentionFile } from "./mention-files.ts";
 import {
   messageParts,
   messageReferenceSchema,
   referencePart,
   referenceText,
-} from "../references/message-references.ts";
+} from "./message-references.ts";
 
 export const COMPOSER_RESTORE = "composerRestore";
 

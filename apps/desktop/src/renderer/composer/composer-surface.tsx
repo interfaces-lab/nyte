@@ -19,11 +19,10 @@ import {
   ComposerText,
   composerReference,
   composerReferencesPlugin,
-} from "../../panes/composer-document.ts";
-import type { MentionFile } from "../../data/files.ts";
-import { openConversationLink } from "../../markdown/external-link.ts";
-import { messageParts } from "../../references/message-references.ts";
-import { useReferenceOpener } from "../../references/reference-opener.tsx";
+} from "./composer-document.ts";
+import type { MentionFile } from "./mention-files.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { messageParts } from "./message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 
@@ -95,14 +94,16 @@ function linkDecorations(doc: ProseMirrorNode): DecorationSet {
 }
 
 export function useComposerLinkHandlers() {
-  const opener = useReferenceOpener();
-
   const intercept = (event: MouseEvent): void => {
     const link = event.target instanceof Element ? event.target.closest("a") : null;
 
     if (link === null) return;
     event.preventDefault();
-    openConversationLink(link.href, opener);
+    const url = URL.parse(link.href);
+
+    if (url?.protocol === "http:" || url?.protocol === "https:") {
+      void getShellBridge().openExternal(url.href);
+    }
   };
 
   return {

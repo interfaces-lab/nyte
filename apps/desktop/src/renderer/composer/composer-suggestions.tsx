@@ -5,7 +5,6 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Popover } from "@nyte-ai/ui/popover";
 import { PreviewCard, PreviewCardContent } from "@nyte-ai/ui/preview-card";
 import { Row } from "@nyte-ai/ui/row";
-import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   Fragment,
   useDeferredValue,
@@ -16,14 +15,13 @@ import {
   useReducer,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type { ReactElement, RefObject } from "react";
-import type { MentionFile } from "../../data/files.ts";
-import type { CommandCompletion, SessionCatalogView } from "@nyte-ai/sdk";
+import type { MentionFile } from "./mention-files.ts";
+import type { ExtensionsListed, ResourcesSkill } from "@nyte-ai/sdk/server";
 import { Icon } from "@nyte-ai/ui/icon";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import type { ComposerCompletion, ComposerDocumentState } from "../../panes/composer-document.ts";
+import type { ComposerCompletion, ComposerDocumentState } from "./composer-document.ts";
 import type { ComposerComboboxState, ComposerEditorHandle } from "./composer-editor.tsx";
 import {
   rememberSuggestion,
@@ -53,27 +51,24 @@ import type {
   SuggestionSources,
   SuggestionToken,
 } from "./composer-suggestion-menu.ts";
-import { useChatFolder } from "../../chats/index.ts";
-import { activeEditorFile } from "../../workbench/model.ts";
-import { useWorkbenchViewKey } from "../../workbench/paths.ts";
-import { workbench } from "../../workbench/store.ts";
-import { mentionPreviewRows } from "../../references/mention-preview.ts";
-import { sameReference } from "../../references/message-references.ts";
-import type { MessageReference } from "../../references/message-references.ts";
+import { mentionPreviewRows } from "./mention-preview.ts";
+import { sameReference } from "./message-references.ts";
+import type { MessageReference } from "./message-references.ts";
 import { composerStyles } from "./composer.stylex.ts";
 
 const NONE: readonly never[] = [];
 
-const NYTE_COMMAND_OWNERS = new Set(["", "rename", "web"]);
+const NYTE_COMMAND_OWNERS = new Set(["", "server", "rename", "web"]);
 
 type ComposerSource<T> =
   | { readonly status: "loading" }
   | { readonly status: "error" }
   | { readonly status: "ready"; readonly data: T };
 
-export type ComposerSuggestionCatalog = ComposerSource<
-  Pick<SessionCatalogView, "commands" | "skills">
->;
+export type ComposerSuggestionCatalog = ComposerSource<{
+  readonly commands: readonly ExtensionsListed[];
+  readonly skills: readonly ResourcesSkill[];
+}>;
 
 export type ComposerMentionFiles = ComposerSource<readonly MentionFile[]>;
 
@@ -151,7 +146,7 @@ function SuggestionPreview({
     );
   }
   const skill = suggestion.kind === "skill" ? suggestion.skill : undefined;
-  const owner = suggestion.kind === "plugin-command" ? suggestion.command.owner : "";
+  const owner = suggestion.kind === "plugin-command" ? suggestion.command.source : "";
 
   return (
     <>
@@ -168,7 +163,7 @@ function SuggestionPreview({
         <span aria-hidden="true" {...props(composerStyles.suggestionPreviewIcon)}>
           <Icon name={suggestion.icon} size="xs" />
         </span>
-        {skill?.location ?? `Created by ${NYTE_COMMAND_OWNERS.has(owner) ? "Nyte" : owner}`}
+        {skill?.path ?? `Created by ${NYTE_COMMAND_OWNERS.has(owner) ? "Nyte" : owner}`}
       </div>
       <div {...props(text.base, composerStyles.suggestionPreviewDescription)}>
         {suggestion.description}
@@ -186,10 +181,7 @@ interface ComposerSuggestionsOptions {
   readonly hasConversationContext: boolean;
   readonly references: readonly MessageReference[];
   readonly onCommand?: () => void;
-  readonly completeCommand?: (
-    name: string,
-    prefix: string,
-  ) => Promise<readonly CommandCompletion[]>;
+  readonly root: string | undefined;
 }
 
 interface ComposerSuggestions {
@@ -221,22 +213,13 @@ export function useComposerSuggestions({
   hasConversationContext,
   references,
   onCommand,
-  completeCommand,
+  root,
 }: ComposerSuggestionsOptions): ComposerSuggestions {
   const listRef = useRef<HTMLDivElement>(null);
   const [activeOption, setActiveOption] = useState<HTMLDivElement | null>(null);
   const [{ token: menu, active }, dispatch] = useReducer(nextMenu, CLOSED_MENU);
   const popupId = useId();
   const deferredQuery = useDeferredValue(menu?.query ?? "");
-  const root = useChatFolder()?.path;
-  const viewKey = useWorkbenchViewKey(root);
-
-  const workbenchView = useSyncExternalStore(
-    workbench.subscribe,
-    () => (menu?.kind === "mention" ? workbench.getView(viewKey) : undefined),
-    () => undefined,
-  );
-
   const commands =
     suggestionCatalog.status === "ready" && onCommand !== undefined
       ? suggestionCatalog.data.commands
@@ -248,22 +231,7 @@ export function useComposerSuggestions({
   const recent = useRecentSuggestions();
   const frecency = useSuggestionFrecency();
 
-  const recency = useMemo(
-    () => ({
-      accepted: recent,
-      opened:
-        workbenchView === undefined
-          ? NONE
-          : [
-              ...new Set(
-                [activeEditorFile(workbenchView), ...workbenchView.tabs].flatMap((tab) =>
-                  tab?.kind === "file" ? [tab.path] : [],
-                ),
-              ),
-            ],
-    }),
-    [recent, workbenchView],
-  );
+  const recency = useMemo(() => ({ accepted: recent, opened: NONE }), [recent]);
 
   const known = useMemo(
     () => (scanning && root !== undefined ? knownMentionFiles(root, recency) : files),
@@ -287,31 +255,29 @@ export function useComposerSuggestions({
   const kind = menu?.kind;
   const argument = menu?.kind === "argument" ? menu : undefined;
 
-  const completion = useQuery({
-    queryKey: ["command-completion", argument?.command, argument?.query],
-    queryFn:
-      argument === undefined || completeCommand === undefined
-        ? skipToken
-        : async ({ signal }) => {
-            await new Promise((resolve) => setTimeout(resolve, 120));
-            signal.throwIfAborted();
-            const answer = await completeCommand(argument.command, argument.query);
+  const options =
+    argument === undefined
+      ? undefined
+      : commands.find((command) => command.name === argument.command)?.options;
 
-            return answer.map((option): ArgumentSuggestion => ({
-              kind: "argument",
-              id: `argument:${option.value}`,
-              label: option.label,
-              description: option.description ?? "",
-              icon: "command",
-              value: option.value,
-            }));
-          },
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === argument?.command ? previous : undefined,
-    gcTime: 0,
-  });
+  const completion = {
+    data: options
+      ?.filter(
+        (option) =>
+          option.value.startsWith(argument?.query ?? "") ||
+          option.label.startsWith(argument?.query ?? ""),
+      )
+      .map((option): ArgumentSuggestion => ({
+        kind: "argument",
+        id: `argument:${option.value}`,
+        label: option.label,
+        description: option.description ?? "",
+        icon: "command",
+        value: option.value,
+      })),
+  };
 
-  const answered = completion.isError || (completion.isSuccess && !completion.isPlaceholderData);
+  const answered = true;
 
   const listed = useMemo(
     () =>
@@ -326,14 +292,12 @@ export function useComposerSuggestions({
   const typedInFull = listed.some(
     (suggestion) =>
       suggestion.kind === "plugin-command" &&
-      !suggestion.command.takesText &&
+      suggestion.command.takes_text !== true &&
       suggestion.label.toLocaleLowerCase() === deferredQuery.trim().toLocaleLowerCase(),
   );
 
   const open =
-    menu !== undefined &&
-    !typedInFull &&
-    (menu.kind !== "argument" || completeCommand !== undefined);
+    menu !== undefined && !typedInFull && (menu.kind !== "argument" || options !== undefined);
 
   const activeIndex = Math.max(
     0,
@@ -384,7 +348,7 @@ export function useComposerSuggestions({
       editor?.replaceText(token.start, token.end, suggestion.value);
     } else if (suggestion.kind === "plugin-command") {
       const runs =
-        !suggestion.command.takesText &&
+        suggestion.command.takes_text !== true &&
         onCommand !== undefined &&
         references.length === 0 &&
         `${text.slice(0, token.start)}${text.slice(token.end)}`.trim() === "";
@@ -451,7 +415,7 @@ export function useComposerSuggestions({
       return {
         label: `/${argument.command} suggestions`,
         busy: !answered,
-        status: completion.error?.message ?? (empty ? waiting : undefined),
+        status: empty ? waiting : undefined,
       };
     }
 

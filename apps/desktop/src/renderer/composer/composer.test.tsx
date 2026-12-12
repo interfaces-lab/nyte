@@ -1,9 +1,14 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
 import type { ModelsView, StoreItem } from "@nyte-ai/sdk/server";
+import { act } from "react";
+import type { ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
-import { ModelChip } from "./model-chip.tsx";
+import { SessionModelChip } from "./composer-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {
@@ -57,13 +62,40 @@ const SAMPLE_MODELS_VIEW: ModelsView = {
   ],
 };
 
+const EMPTY = { text: "", selectionStart: 0, selectionEnd: 0 };
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const mounted: (() => void)[] = [];
+
+afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+});
+
+function render(element: ReactElement): string {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => root.render(element));
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  return host.innerHTML;
+}
+
 function makeQueuedItem(id: string, text: string): StoreItem {
   return { id, delivery: "queue", text };
 }
 
-describe("ModelChip", () => {
+describe("SessionModelChip", () => {
   it("formats default model name and thinking level from ModelsView", () => {
-    const html = renderToStaticMarkup(<ModelChip modelsView={SAMPLE_MODELS_VIEW} />);
+    const html = renderToStaticMarkup(
+      <SessionModelChip modelsView={SAMPLE_MODELS_VIEW} model={undefined} thinking={undefined} />,
+    );
 
     expect(html).toContain("Claude Sonnet 4.5");
     expect(html).toContain("Medium");
@@ -72,7 +104,7 @@ describe("ModelChip", () => {
 
   it("formats explicit model and high thinking level", () => {
     const html = renderToStaticMarkup(
-      <ModelChip
+      <SessionModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-sonnet-4-5" }}
         thinking="high"
@@ -86,7 +118,7 @@ describe("ModelChip", () => {
 
   it("omits thinking detail when thinking is off or unsupported", () => {
     const offHtml = renderToStaticMarkup(
-      <ModelChip
+      <SessionModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-sonnet-4-5" }}
         thinking="off"
@@ -97,7 +129,7 @@ describe("ModelChip", () => {
     expect(offHtml).not.toContain("Off");
 
     const unsupportedHtml = renderToStaticMarkup(
-      <ModelChip
+      <SessionModelChip
         modelsView={SAMPLE_MODELS_VIEW}
         model={{ provider: "anthropic", id: "claude-haiku-4-5" }}
         thinking="high"
@@ -108,26 +140,30 @@ describe("ModelChip", () => {
     expect(unsupportedHtml).not.toContain("High");
   });
 
-  it("falls back to first configured model when default is missing and handles undefined view", () => {
+  it("asks for a model when the chat has none and the server has no default, and while models load", () => {
     const noDefaultView: ModelsView = {
       ...SAMPLE_MODELS_VIEW,
       default: {},
     };
-    const fallbackHtml = renderToStaticMarkup(<ModelChip modelsView={noDefaultView} />);
-    expect(fallbackHtml).toContain("Claude Sonnet 4.5");
+    const noDefaultHtml = renderToStaticMarkup(
+      <SessionModelChip modelsView={noDefaultView} model={undefined} thinking={undefined} />,
+    );
+    expect(noDefaultHtml).toContain("Choose a model");
 
-    const emptyHtml = renderToStaticMarkup(<ModelChip modelsView={undefined} />);
+    const emptyHtml = renderToStaticMarkup(
+      <SessionModelChip modelsView={undefined} model={undefined} thinking={undefined} />,
+    );
     expect(emptyHtml).toContain("Choose a model");
   });
 });
 
 describe("Composer", () => {
   it("renders new-chat variant with default placeholder and disabled send when empty", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       <Composer
         variant="new-chat"
-        value=""
-        onValueChange={() => undefined}
+        document={EMPTY}
+        onDocumentChange={() => undefined}
         onSubmit={() => undefined}
       />,
     );
@@ -140,11 +176,11 @@ describe("Composer", () => {
   });
 
   it("renders follow-up idle vs running states with Stop and Send buttons", () => {
-    const idleHtml = renderToStaticMarkup(
+    const idleHtml = render(
       <Composer
         variant="follow-up"
-        value=""
-        onValueChange={() => undefined}
+        document={EMPTY}
+        onDocumentChange={() => undefined}
         onSubmit={() => undefined}
       />,
     );
@@ -153,13 +189,13 @@ describe("Composer", () => {
     expect(idleHtml).toContain('data-testid="send-button"');
     expect(idleHtml).not.toContain('data-testid="stop-button"');
 
-    const runningEmptyHtml = renderToStaticMarkup(
+    const runningEmptyHtml = render(
       <Composer
         variant="follow-up"
-        value=""
+        document={EMPTY}
         running
         onStop={() => undefined}
-        onValueChange={() => undefined}
+        onDocumentChange={() => undefined}
         onSubmit={() => undefined}
       />,
     );
@@ -169,13 +205,13 @@ describe("Composer", () => {
     expect(runningEmptyHtml).toContain('aria-label="Stop response"');
     expect(runningEmptyHtml).not.toContain('data-testid="send-button"');
 
-    const runningWithTextHtml = renderToStaticMarkup(
+    const runningWithTextHtml = render(
       <Composer
         variant="follow-up"
-        value="Check dark mode too"
+        document={{ text: "Check dark mode too", selectionStart: 19, selectionEnd: 19 }}
         running
         onStop={() => undefined}
-        onValueChange={() => undefined}
+        onDocumentChange={() => undefined}
         onSubmit={() => undefined}
       />,
     );
@@ -186,11 +222,11 @@ describe("Composer", () => {
   });
 
   it("renders attachments with remove actions", () => {
-    const html = renderToStaticMarkup(
+    const html = render(
       <Composer
         variant="follow-up"
-        value=""
-        onValueChange={() => undefined}
+        document={EMPTY}
+        onDocumentChange={() => undefined}
         onSubmit={() => undefined}
         attachments={[
           { kind: "file", id: "f1", name: "notes.md" },

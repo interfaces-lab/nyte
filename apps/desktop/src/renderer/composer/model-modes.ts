@@ -1,3 +1,5 @@
+import type { ModelsView, StoreModel as ModelRef } from "@nyte-ai/sdk/server";
+
 export const MODEL_THINKING_LEVELS = [
   "off",
   "minimal",
@@ -8,15 +10,18 @@ export const MODEL_THINKING_LEVELS = [
   "max",
 ] as const;
 
-export type ThinkingLevel = Exclude<ModelThinkingLevel, "off">;
-
 export type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
-
-export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 
 export const MODEL_MODES = ["fast", "daybreak"] as const;
 
 export type ModelMode = (typeof MODEL_MODES)[number];
+
+/** A base model and the models that run it with switches on, as `models.watch` lists them. */
+export interface ModelInfo {
+  readonly ref: ModelRef;
+  readonly variants: readonly { readonly modes: readonly ModelMode[]; readonly ref: ModelRef }[];
+}
+
 /** The switches `info` offers, in `MODEL_MODES` order. */
 export function availableModes(info: ModelInfo): readonly ModelMode[] {
   return MODEL_MODES.filter((mode) =>
@@ -47,14 +52,20 @@ export function selectedModes(info: ModelInfo, ref: ModelRef): readonly ModelMod
     )?.modes ?? null
   );
 }
-export function enabledModels(catalog: ModelCatalogView): readonly ModelInfo[] {
-  return catalog.providers.flatMap((provider) =>
-    signedIn(provider)
-      ? provider.models.filter((model) => provider.listings[model.ref.id] !== "hidden")
-      : [],
+export function enabledModels(catalog: ModelsView): ReadonlySet<string> {
+  const hidden = new Set(
+    catalog.listings
+      .filter((listing) => listing.hidden === true)
+      .map((listing) => `${listing.model.provider}/${listing.model.id}`),
+  );
+
+  return new Set(
+    catalog.providers.flatMap((provider) =>
+      provider.configured
+        ? provider.models
+            .map((model) => `${provider.id}/${model.id}`)
+            .filter((key) => !hidden.has(key))
+        : [],
+    ),
   );
 }
-function signedIn(provider: ModelCatalogView["providers"][number]): boolean {
-  return provider.credential !== "missing" && provider.credential !== "failed";
-}
-

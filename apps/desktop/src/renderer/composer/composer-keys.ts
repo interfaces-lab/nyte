@@ -1,7 +1,12 @@
-import type { Delivery } from "@nyte-ai/sdk";
-import { modifierKeyLabel } from "../../lib/format.ts";
-import type { RunningMessagePreference } from "../../preferences/index.ts";
-import type { RecallDirection } from "./composer-history.ts";
+import type { StoreDelivery as Delivery } from "@nyte-ai/sdk/server";
+
+type RunningMessagePreference = Delivery;
+
+type RecallDirection = "older" | "newer";
+
+function modifierKeyLabel(mac: boolean): string {
+  return mac ? "⌘" : "Ctrl+";
+}
 
 type EnterKeyState = Pick<
   KeyboardEvent,

@@ -1,9 +1,7 @@
 import { create, props, when } from "@stylexjs/stylex";
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import { availableModes } from "@nyte-ai/schema";
-import type { ModelMode, ModelThinkingLevel } from "@nyte-ai/schema/model";
-import { MODEL_MODES } from "@nyte-ai/schema/model";
+import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
@@ -29,12 +27,10 @@ import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { appActions } from "../data/app-actions.ts";
-import { useSetListing } from "../data/catalog.ts";
-import type { DesktopCatalog, DesktopModelOption } from "../data/catalog.ts";
-import { useAccountLimits } from "../data/usage.ts";
-import { preferences, useSetting } from "../preferences/index.ts";
-import { showsSettingsSection } from "../settings-sections/sections.ts";
+import type { DesktopCatalog, DesktopModelOption } from "./model-catalog.ts";
+import { availableModes, MODEL_MODES } from "./model-modes.ts";
+import type { ModelMode, ModelThinkingLevel } from "./model-modes.ts";
+import { modelSettings } from "./model-settings.ts";
 import {
   MODE_LABELS,
   modelIcon,
@@ -68,6 +64,7 @@ const PARAMETER_WIDTH = `min(${menu.parameterWidth}, var(--available-width))`;
 
 const styles = create({
   trigger: { maxWidth: "100%", flexShrink: 1 },
+  label: { display: "flex", minWidth: 0 },
   name: { minWidth: 0 },
   triggerDetail: {
     display: "var(--_model-detail-display, inline)",
@@ -75,6 +72,7 @@ const styles = create({
     color: role.contentSecondary,
     whiteSpace: "nowrap",
   },
+  chevron: { display: "inline-flex", color: role.contentTertiary },
   popup: {
     width: MODEL_WIDTH,
     minWidth: MODEL_WIDTH,
@@ -148,8 +146,7 @@ const styles = create({
 });
 
 export const ComposerPicker = createContext<
-  | { readonly keyShortcuts: string; readonly editor: () => HTMLElement | null | undefined }
-  | undefined
+  { readonly editor: () => HTMLElement | null | undefined } | undefined
 >(undefined);
 
 interface OrderWhenOpened {
@@ -167,6 +164,8 @@ export function ModelPicker({
   open: openProp,
   onOpenChange,
   onChange,
+  onStar,
+  onManageProviders,
 }: {
   catalog: DesktopCatalog | undefined;
   current: DesktopModelOption | undefined;
@@ -177,9 +176,11 @@ export function ModelPicker({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onChange: (change: ModelPickerChange) => void;
+  onStar?: (option: DesktopModelOption, starred: boolean) => void;
+  onManageProviders?: () => void;
 }): ReactElement {
   const composer = use(ComposerPicker);
-  const saved = useSetting(preferences.modelSettings);
+  const saved = useSyncExternalStore(modelSettings.subscribe, modelSettings.get, modelSettings.get);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
@@ -209,7 +210,7 @@ export function ModelPicker({
   };
 
   const choose = (option: DesktopModelOption, next: Settings) => {
-    preferences.modelSettings.set({
+    modelSettings.set({
       ...saved,
       [option.key]: {
         thinking: next.thinking,
@@ -236,18 +237,22 @@ export function ModelPicker({
         <MenuTrigger
           render={
             <Button
+              variant="ghost"
               size="sm"
               disabled={disabled}
               loading={loading}
-              aria-keyshortcuts={composer?.keyShortcuts}
               aria-description={`Model: ${[label.name, label.detail].filter(Boolean).join(", ")}`}
               xstyle={styles.trigger}
             >
-              <span {...props(truncate, styles.name)}>{label.name}</span>
-              {label.detail !== undefined && (
-                <span {...props(styles.triggerDetail)}>{label.detail}</span>
-              )}
-              <Icon name="chevron-down" size="2xs" />
+              <span {...props(styles.label)}>
+                <span {...props(truncate, styles.name)}>{label.name}</span>
+                {label.detail !== undefined && (
+                  <span {...props(styles.triggerDetail)}>{`\u00A0${label.detail}`}</span>
+                )}
+              </span>
+              <span {...props(styles.chevron)}>
+                <Icon name="chevron-down" size="2xs" />
+              </span>
             </Button>
           }
         />
@@ -296,20 +301,18 @@ export function ModelPicker({
                           setOpen(false);
                         }}
                         onChange={(next) => choose(option, next)}
+                        onStar={onStar}
+                        providers={catalog?.providers}
                       />
                     );
                   })}
                 </MenuGroup>
               ))}
             </div>
-            {showsSettingsSection("providers") && (
+            {onManageProviders !== undefined && (
               <div {...props(styles.footer)}>
                 <MenuSeparator />
-                <MenuItem
-                  variant="quiet"
-                  icon="settings"
-                  onClick={() => appActions.run("settings.open", { page: "providers" })}
-                >
+                <MenuItem variant="quiet" icon="settings" onClick={onManageProviders}>
                   Manage Providers…
                 </MenuItem>
               </div>
@@ -328,13 +331,12 @@ function Empty({
   readonly catalog: DesktopCatalog | undefined;
   readonly query: string;
 }): ReactElement {
-  const credentials = new Set(catalog?.providers.map((provider) => provider.credential));
-  const connected = [...credentials].some((state) => state !== "missing" && state !== "unknown");
+  const connected = catalog?.providers.some((provider) => provider.configured) === true;
 
   const [title, hint] =
     query.trim() !== ""
       ? [`No models match "${query.trim()}"`]
-      : credentials.has("unknown")
+      : catalog?.connected !== true
         ? ["No models available"]
         : connected
           ? ["Every model is hidden", "Enable models in Settings › Providers."]
@@ -357,6 +359,8 @@ function ModelRow({
   onEditing,
   onPick,
   onChange,
+  onStar,
+  providers,
 }: {
   readonly option: DesktopModelOption;
   readonly current: boolean;
@@ -366,8 +370,9 @@ function ModelRow({
   readonly onEditing: (open: boolean) => void;
   readonly onPick: () => void;
   readonly onChange: (next: Settings) => void;
+  readonly onStar: ((option: DesktopModelOption, starred: boolean) => void) | undefined;
+  readonly providers: readonly ModelsProvider[] | undefined;
 }): ReactElement {
-  const setListing = useSetListing();
   const levels = thinkingLevelsFor(option);
   const offered = availableModes(option.info);
   const starred = option.listing === "favorite";
@@ -424,7 +429,7 @@ function ModelRow({
         </PreviewCardTrigger>
         {peeks && (
           <PreviewCardContent side="right" align="start" sideOffset={14} xstyle={styles.card}>
-            <ModelCard option={option} settings={settings} />
+            <ModelCard option={option} settings={settings} providers={providers} />
           </PreviewCardContent>
         )}
       </PreviewCard>
@@ -469,19 +474,12 @@ function ModelRow({
             {MODE_LABELS[mode]}
           </MenuSwitchItem>
         ))}
-        {offered.length !== 0 && <MenuSeparator />}
-        <MenuItem
-          layout="plain"
-          closeOnClick={false}
-          onClick={() =>
-            setListing.mutate({
-              models: [{ provider: option.provider, id: option.id }],
-              listing: starred ? "shown" : "favorite",
-            })
-          }
-        >
-          {starred ? "Unstar" : "Star"}
-        </MenuItem>
+        {offered.length !== 0 && onStar !== undefined && <MenuSeparator />}
+        {onStar !== undefined && (
+          <MenuItem layout="plain" closeOnClick={false} onClick={() => onStar(option, !starred)}>
+            {starred ? "Unstar" : "Star"}
+          </MenuItem>
+        )}
       </MenuSubContent>
     </MenuSub>
   );
@@ -490,11 +488,13 @@ function ModelRow({
 function ModelCard({
   option,
   settings,
+  providers,
 }: {
   readonly option: DesktopModelOption;
   readonly settings: Settings;
+  readonly providers: readonly ModelsProvider[] | undefined;
 }): ReactElement {
-  const usage = usageLine(useAccountLimits().data?.accounts, option);
+  const usage = usageLine(providers, option);
 
   const reasoning =
     thinkingLevelsFor(option).length > 1

@@ -1,10 +1,8 @@
 import { create, keyframes } from "@stylexjs/stylex";
-import { control, glyph, layer, media, radius, row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { layer, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 const USER_PROMPT_PADDING_BLOCK = 8;
-
-const USER_IMAGES_GAP = 8;
 
 export const USER_MESSAGE_PREVIEW_LINES = 3.5;
 
@@ -14,16 +12,6 @@ const userPendingIn = keyframes({
 });
 
 const USER_PREVIEW_BLEED_TOP = 2;
-
-const CHANGES_BORDER = 1;
-
-const CHANGES_PADDING_BLOCK = space.s2;
-
-const CHANGES_GAP = space.s0_5;
-
-const CHANGES_LEADING = type.leadingBase;
-
-const CHANGES_REVIEW_BLEED = space.s0_5;
 
 export const messageStyles = create({
   end: {
@@ -53,7 +41,7 @@ export const bubbleStyles = create({
       },
     },
     borderRadius: radius.card,
-    backgroundColor: role.bgElevated,
+    backgroundColor: role.bgMuted,
     boxShadow: "var(--_user-prompt-shadow, none)",
     color: `var(--_user-prompt-color, ${role.contentPrimary})`,
     textAlign: "start",
@@ -72,20 +60,23 @@ export const bubbleStyles = create({
 });
 
 export const turnStyles = create({
+  userSticky: {
+    position: "sticky",
+    zIndex: layer.stickyContent,
+    top: 0,
+    containerType: "scroll-state",
+  },
   userRow: {
     pointerEvents: "auto",
-    position: { default: "sticky", "[data-sticky-disabled='true']": "relative" },
-    zIndex: { default: layer.stickyContent, "[data-sticky-disabled='true']": "auto" },
-    top: 0,
     boxSizing: "border-box",
     width: "100%",
     minWidth: 0,
     paddingTop: space.s2_5,
     marginBottom: space.s1,
-    backgroundColor: { default: null, "[data-sticky-active='true']": role.bgBase },
+    backgroundColor: { default: null, "@container scroll-state(stuck: top)": role.bgBase },
     "--_user-prompt-shadow": {
       default: "none",
-      "[data-sticky-active='true']": shadow.shadowSm,
+      "@container scroll-state(stuck: top)": shadow.shadowSm,
     },
   },
   userPending: {
@@ -111,12 +102,6 @@ export const turnStyles = create({
     maskImage: `linear-gradient(to bottom, #000 calc(100% - calc(${type.leadingLg} * ${(USER_MESSAGE_PREVIEW_LINES % 1) + 1} + ${USER_PROMPT_PADDING_BLOCK}px)), transparent 100%)`,
   },
   userPreviewToggle: { marginBlockStart: space.s1 },
-  userImages: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: USER_IMAGES_GAP,
-    paddingBlockEnd: USER_IMAGES_GAP,
-  },
   userEdit: {
     display: "flex",
     flexDirection: "column",

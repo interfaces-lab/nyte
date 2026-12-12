@@ -1,32 +1,40 @@
 import type {
   ModelsView,
-  ResourcesSkill,
   StoreDelivery,
+  StoreFile,
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubContent,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "@nyte-ai/ui/menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
-import type { ChangeEvent, FormEvent, KeyboardEvent, ReactElement, Ref } from "react";
+import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import type { ReactElement, Ref } from "react";
+import { flushSync } from "react-dom";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import type { ComposerDocumentState } from "./composer-document.ts";
+import { ComposerEditor } from "./composer-editor.tsx";
+import type { ComposerEditorHandle } from "./composer-editor.tsx";
+import { composerKey, draftEmpty, enterBehavior, submissionDelivery } from "./composer-keys.ts";
+import type { KeyAction, KeySituation, SubmitAction } from "./composer-keys.ts";
+import { useComposerSuggestions } from "./composer-suggestions.tsx";
+import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./composer-suggestions.tsx";
 import { composerStyles } from "./composer.stylex.ts";
-import { ModelChip } from "./model-chip.tsx";
+import { messageParts } from "./message-references.ts";
+import type { MessageReference } from "./message-references.ts";
+import { SessionModelChip } from "./composer-model-chip.tsx";
+import { ComposerPicker } from "./model-picker.tsx";
 
-const IME_KEY_CODE = 229;
+const NO_SUGGESTIONS: ComposerSuggestionCatalog = {
+  status: "ready",
+  data: { commands: [], skills: [] },
+};
+
+const NO_FILES: ComposerMentionFiles = { status: "ready", data: [] };
 
 export type ComposerVariant = "new-chat" | "follow-up";
 
@@ -45,17 +53,38 @@ export type ComposerAttachment =
       readonly file?: File;
     };
 
+export function attachmentsFromFiles(files: readonly File[]): readonly ComposerAttachment[] {
+  return files.map((file) => {
+    const id = `att_${crypto.randomUUID()}`;
+    if (file.type.startsWith("image/")) {
+      return { kind: "image", id, name: file.name, previewUrl: URL.createObjectURL(file), file };
+    }
+    return { kind: "file", id, name: file.name, file };
+  });
+}
+
 export interface ComposerSubmitPayload {
+  /** The message as the server takes it: references as their tokens, pasted text inlined. */
   readonly text: string;
   readonly delivery: StoreDelivery;
   readonly attachments: readonly ComposerAttachment[];
 }
 
+/** What a screen can do with its composer from outside: move the caret into it. */
+export interface ComposerFocus {
+  focus(options?: FocusOptions): void;
+}
+
+interface ComposerEditing {
+  readonly kind: "message";
+  readonly onCancel: () => void;
+}
+
 export interface ComposerProps {
   readonly variant: ComposerVariant;
-  readonly value: string;
-  readonly onValueChange: (value: string) => void;
-  readonly onSubmit: (payload: ComposerSubmitPayload) => void;
+  readonly document: ComposerDocumentState;
+  readonly onDocumentChange: (document: ComposerDocumentState) => void;
+  readonly onSubmit: (payload: ComposerSubmitPayload) => void | Promise<void>;
   readonly running?: boolean;
   readonly stopping?: boolean;
   readonly onStop?: () => void;
@@ -64,33 +93,23 @@ export interface ComposerProps {
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
   readonly onSelectModel?: (model: StoreModel, thinking: StoreThinking) => void;
-  readonly onSelectThinking?: (thinking: StoreThinking) => void;
+  readonly onStarModel?: (model: StoreModel, starred: boolean) => void;
   readonly attachments?: readonly ComposerAttachment[];
+  readonly keptFiles?: readonly StoreFile[];
+  readonly onKeptFileRemove?: (file: StoreFile) => void;
   readonly onAttachFiles?: (files: readonly File[]) => void;
   readonly onRemoveAttachment?: (id: string) => void;
-  readonly skills?: readonly ResourcesSkill[];
-  readonly inputRef?: Ref<HTMLTextAreaElement>;
-}
-
-function mergeRefs<T>(
-  primary: Ref<T> | undefined,
-  secondary: Ref<T> | undefined,
-): (node: T | null) => void {
-  return (node) => {
-    for (const ref of [primary, secondary]) {
-      if (typeof ref === "function") {
-        ref(node);
-      } else if (ref !== undefined && ref !== null) {
-        ref.current = node;
-      }
-    }
-  };
+  readonly suggestionCatalog?: ComposerSuggestionCatalog;
+  readonly mentionFiles?: ComposerMentionFiles;
+  readonly folder?: string;
+  readonly editing?: ComposerEditing;
+  readonly inputRef?: Ref<ComposerFocus>;
 }
 
 export function Composer({
   variant,
-  value,
-  onValueChange,
+  document,
+  onDocumentChange,
   onSubmit,
   running = false,
   stopping = false,
@@ -100,106 +119,205 @@ export function Composer({
   model,
   thinking,
   onSelectModel,
-  onSelectThinking,
+  onStarModel,
   attachments = [],
+  keptFiles = [],
+  onKeptFileRemove,
   onAttachFiles,
   onRemoveAttachment,
-  skills = [],
+  suggestionCatalog = NO_SUGGESTIONS,
+  mentionFiles = NO_FILES,
+  folder,
+  editing,
   inputRef,
 }: ComposerProps): ReactElement {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const frameRef = useRef<HTMLFormElement>(null);
+  const areaRef = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [wrapped, setWrapped] = useState(false);
+  const [editorNeedsExpansion, setEditorNeedsExpansion] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [references, setReferences] = useState<readonly MessageReference[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const claimed = useRef(false);
+  const mac = getShellBridge().platform === "darwin";
+  const [picker] = useState(() => ({ editor: () => areaRef.current?.readElement() }));
 
-  const isNewChat = variant === "new-chat";
-  const hasAttachments = attachments.length > 0;
-  const hasSubmission = value.trim().length > 0 || hasAttachments;
-  const isMultiline = value.includes("\n") || wrapped;
-  const compact = !isNewChat && !hasAttachments && !isMultiline;
-  const expandedFollowUp = !isNewChat && !compact;
-  const placeholder = isNewChat
+  useImperativeHandle(
+    inputRef,
+    () => ({ focus: (options) => areaRef.current?.focus(options) }),
+    [],
+  );
+
+  const attached = attachments.length > 0 || keptFiles.length > 0;
+  const commandsEnabled = editing === undefined && !attached;
+  const newChat = variant === "new-chat";
+  const messageEdit = editing?.kind === "message";
+
+  const suggestionMenu = useComposerSuggestions({
+    editorRef: areaRef,
+    anchorRef: frameRef,
+    side: newChat || messageEdit ? "bottom" : "top",
+    suggestionCatalog,
+    mentionFiles,
+    hasConversationContext: false,
+    references,
+    onCommand: commandsEnabled ? () => void submit("submit") : undefined,
+    root: folder,
+  });
+
+  const holdsSubmission = (draft: string, held: readonly MessageReference[]): boolean =>
+    draft.trim() !== "" || attached || held.some((reference) => reference.kind !== "mention");
+
+  const hasSubmission = holdsSubmission(document.text, references);
+  const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
+  const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
+  const compact = !newChat && !expanded;
+  const followUpCard = !newChat && !collapsed && (expanded || attached || editing !== undefined);
+
+  const send = enterBehavior(
+    editing?.kind === "message"
+      ? { kind: "editing-message" }
+      : running
+        ? { kind: "running", preference: "steer" }
+        : { kind: "idle" },
+    mac,
+  );
+
+  const placeholder = newChat
     ? "Ask Nyte, or type / for skills and @ for context"
-    : running
-      ? "Steer without stopping"
+    : messageEdit
+      ? "Edit message"
       : "Add a follow-up";
 
-  const submit = (delivery: StoreDelivery): void => {
-    if (disabled || !hasSubmission) return;
-    setWrapped(false);
-    if (textareaRef.current !== null) {
-      textareaRef.current.style.height = "";
-    }
-    onSubmit({
-      text: value,
-      delivery,
-      attachments,
-    });
-  };
+  const resizeEditor = useEffectEvent((): void => {
+    const area = areaRef.current?.readElement();
 
-  const handleFormSubmit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    submit("steer");
-  };
+    if (newChat || area === null || area === undefined) return;
 
-  const handleChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
-    const element = event.currentTarget;
-    const nextValue = element.value;
+    if (area.textContent.length === 0) {
+      setEditorNeedsExpansion(false);
 
-    let nextCompact = compact;
-    if (!isNewChat) {
-      if (nextValue.length === 0) {
-        setWrapped(false);
-        nextCompact = !hasAttachments;
-      } else if (
-        compact &&
-        (nextValue.includes("\n") || element.scrollWidth > element.clientWidth)
-      ) {
-        setWrapped(true);
-        nextCompact = false;
-      }
-    }
-
-    onValueChange(nextValue);
-    if (nextCompact) {
-      element.style.height = "";
-    } else {
-      element.style.height = "auto";
-      element.style.height = `${String(element.scrollHeight)}px`;
-    }
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing || event.keyCode === IME_KEY_CODE) return;
-
-    if (event.key === "Enter") {
-      if (event.shiftKey) return;
-      event.preventDefault();
-      if (event.repeat || disabled || !hasSubmission) return;
-
-      submit(running && (event.metaKey || event.ctrlKey) ? "queue" : "steer");
       return;
     }
 
-    if (event.key === "Escape" && running && !hasSubmission && !disabled && onStop !== undefined) {
-      event.preventDefault();
-      onStop();
+    if (editorNeedsExpansion) return;
+
+    const typography = getComputedStyle(area);
+
+    const contentHeight =
+      area.scrollHeight -
+      Number.parseFloat(typography.paddingTop) -
+      Number.parseFloat(typography.paddingBottom);
+
+    if (contentHeight > Number.parseFloat(typography.lineHeight) * 1.5) {
+      setEditorNeedsExpansion(true);
     }
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- observes frame and editor sizes before paint; the observer's first report arrives after the frame's own layout, so the first read forces none
+  useLayoutEffect(() => {
+    const area = areaRef.current?.readElement();
+    const frame = frameRef.current;
+
+    if (area === null || area === undefined || frame === null) return undefined;
+
+    const measure = (): void => {
+      setNarrow(frame.getBoundingClientRect().width < 320);
+      resizeEditor();
+    };
+
+    const observer = new ResizeObserver(() => flushSync(measure));
+    observer.observe(area);
+    observer.observe(frame);
+
+    return () => observer.disconnect();
+  }, [variant, editorNeedsExpansion]);
+
+  const submit = async (action: SubmitAction): Promise<void> => {
+    const area = areaRef.current;
+
+    if (disabled || claimed.current || area === null) return;
+    const submission = area.read();
+
+    if (!holdsSubmission(submission.text, submission.references)) return;
+
+    if (frameRef.current?.contains(window.document.activeElement)) {
+      area.focus({ preventScroll: true });
+    }
+
+    const sent = messageParts(submission.text, { complete: true })
+      .map((part) => {
+        if (part.kind === "text") return part.text;
+        return part.reference.kind === "clipboard" ? part.reference.body : part.source;
+      })
+      .join("")
+      .trim();
+
+    claimed.current = true;
+    setSubmitting(true);
+
+    return Promise.resolve(
+      onSubmit({ text: sent, delivery: submissionDelivery(action, send.delivery), attachments }),
+    ).finally(() => {
+      claimed.current = false;
+      setSubmitting(false);
+    });
   };
 
-  const insertText = (token: string): void => {
-    const separator = value === "" || /\s$/u.test(value) ? "" : " ";
-    onValueChange(`${value}${separator}${token}`);
-    textareaRef.current?.focus();
+  const keySituation = (from: KeySituation["from"]): KeySituation => {
+    const shown = areaRef.current?.read();
+
+    return {
+      from,
+      disabled,
+      submitting,
+      editing: editing !== undefined,
+      empty:
+        draftEmpty(shown?.text ?? document.text, attachments.length) &&
+        (shown?.references ?? references).length === 0,
+      steerQueued: false,
+      trayOpen: false,
+      menuOpen: suggestionMenu.open,
+      canStop: running && onStop !== undefined && !stopping,
+      canRecall: false,
+      canCycleMode: false,
+    };
+  };
+
+  const runKey = (action: KeyAction, event: KeyboardEvent): void => {
+    if (action.kind === "pass") return;
+
+    event.preventDefault();
+
+    if (action.kind === "submit") void submit(action.action);
+    else if (action.kind === "cancel-edit") editing?.onCancel();
+    else if (action.kind === "stop") onStop?.();
   };
 
   return (
     <form
-      onSubmit={handleFormSubmit}
+      data-composer-frame={variant}
+      ref={frameRef}
+      aria-label="Message"
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+      onKeyDown={(event) => {
+        if (composerKey(keySituation("form"), event.nativeEvent).kind !== "cancel-edit") return;
+        event.preventDefault();
+        event.stopPropagation();
+        editing?.onCancel();
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit("submit");
+      }}
       {...props(
         composerStyles.frame,
-        isNewChat && composerStyles.frameNewChat,
+        newChat && composerStyles.frameNewChat,
         compact && composerStyles.frameFollowUpCompact,
-        expandedFollowUp && composerStyles.frameFollowUpExpanded,
+        followUpCard && composerStyles.frameFollowUpExpanded,
+        messageEdit && composerStyles.frameMessageEdit,
       )}
     >
       {onAttachFiles !== undefined && (
@@ -217,11 +335,37 @@ export function Composer({
           }}
         />
       )}
-      {hasAttachments && (
+      {!collapsed && attached && (
         <ul
           aria-label="Attachments"
-          {...props(composerStyles.attachments, isNewChat && composerStyles.attachmentsNewChat)}
+          {...props(
+            composerStyles.attachments,
+            newChat && composerStyles.attachmentsNewChat,
+            messageEdit && composerStyles.attachmentsMessageEdit,
+          )}
         >
+          {keptFiles.map((file) => (
+            <li key={file.path} {...props(surfaceTheme.gray, composerStyles.attachment)}>
+              <span title={file.name} {...props(text.sm, composerStyles.attachmentFile)}>
+                <Icon name="file" size="sm" />
+                <span {...props(truncate)}>{file.name}</span>
+              </span>
+              {onKeptFileRemove !== undefined && (
+                <span {...props(composerStyles.attachmentRemove)}>
+                  <Button
+                    size="2xs"
+                    variant="solid"
+                    pill
+                    iconOnly
+                    icon="x"
+                    aria-label={`Remove ${file.name}`}
+                    disabled={disabled}
+                    onClick={() => onKeptFileRemove(file)}
+                  />
+                </span>
+              )}
+            </li>
+          ))}
           {attachments.map((attachment) => (
             <li key={attachment.id} {...props(surfaceTheme.gray, composerStyles.attachment)}>
               {attachment.kind === "image" ? (
@@ -259,35 +403,59 @@ export function Composer({
       <div
         {...props(
           composerStyles.layout,
-          isNewChat && composerStyles.layoutNewChat,
+          newChat && composerStyles.layoutNewChat,
           compact && composerStyles.layoutCompact,
         )}
       >
         <div {...props(composerStyles.editor, compact && composerStyles.editorCompact)}>
-          <textarea
-            ref={mergeRefs(textareaRef, inputRef)}
-            rows={1}
-            aria-label="Message"
-            placeholder={placeholder}
-            value={value}
+          <ComposerEditor
+            ref={areaRef}
+            label="Message"
+            className={
+              props(
+                composerStyles.input,
+                newChat && composerStyles.inputNewChat,
+                newChat && attachments.length > 0 && composerStyles.inputNewChatAttached,
+                compact && composerStyles.inputCompact,
+                collapsed && composerStyles.editorCollapsed,
+                expanded && composerStyles.editorExpanded,
+                messageEdit && composerStyles.editorMessageEdit,
+              ).className
+            }
+            files={suggestionMenu.files}
+            combobox={suggestionMenu.combobox}
+            placeholder={send.placeholder ?? placeholder}
+            document={document}
             disabled={disabled}
-            onChange={handleChange}
-            onKeyDown={handleKeyDown}
-            {...props(
-              composerStyles.input,
-              isNewChat && composerStyles.inputNewChat,
-              isNewChat && hasAttachments && composerStyles.inputNewChatAttached,
-              compact && composerStyles.inputCompact,
-              expandedFollowUp && composerStyles.inputExpanded,
-            )}
+            onReferencesChange={setReferences}
+            onDocumentChange={(next, completion) => {
+              onDocumentChange(next);
+
+              if (next.text.length === 0) setEditorNeedsExpansion(false);
+
+              suggestionMenu.onCompletionChange(completion, next);
+            }}
+            onFilesSelected={
+              onAttachFiles === undefined
+                ? undefined
+                : (files) => {
+                    onAttachFiles(files.map((item) => item.file));
+                    return Promise.resolve(undefined);
+                  }
+            }
+            onKeyDown={(event) => {
+              if (suggestionMenu.onKeyDown(event)) return;
+              runKey(composerKey(keySituation("editor"), event), event);
+            }}
           />
         </div>
+        {suggestionMenu.menu}
         <div
           {...props(
             composerStyles.controls,
-            isNewChat && composerStyles.controlsNewChat,
+            newChat && composerStyles.controlsNewChat,
             compact && composerStyles.controlsCompact,
-            expandedFollowUp && composerStyles.controlsExpanded,
+            expanded && composerStyles.controlsExpanded,
           )}
         >
           <Menu>
@@ -305,33 +473,18 @@ export function Composer({
               />
             </span>
             <MenuContent
-              side={isNewChat ? "bottom" : "top"}
+              side={newChat || messageEdit ? "bottom" : "top"}
               xstyle={composerStyles.addMenu}
-              finalFocus={() => textareaRef.current}
+              finalFocus={() => areaRef.current?.readElement()}
             >
-              {skills.length > 0 ? (
-                <MenuSub>
-                  <MenuSubTrigger icon="skills" meta="/">
-                    Skills
-                  </MenuSubTrigger>
-                  <MenuSubContent>
-                    {skills.map((skill) => (
-                      <MenuItem
-                        key={skill.path}
-                        icon="skills"
-                        onClick={() => insertText(`/${skill.name} `)}
-                      >
-                        {skill.name}
-                      </MenuItem>
-                    ))}
-                  </MenuSubContent>
-                </MenuSub>
-              ) : (
-                <MenuItem icon="skills" meta="/" onClick={() => insertText("/")}>
-                  Skills
-                </MenuItem>
-              )}
-              <MenuItem icon="more" meta="@" onClick={() => insertText("@")}>
+              <MenuItem
+                icon={commandsEnabled ? "command" : "skills"}
+                meta="/"
+                onClick={() => suggestionMenu.insertTrigger("/")}
+              >
+                {commandsEnabled ? "Commands and skills" : "Skills"}
+              </MenuItem>
+              <MenuItem icon="more" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
                 Mention Context
               </MenuItem>
               {onAttachFiles !== undefined && (
@@ -345,14 +498,16 @@ export function Composer({
             </MenuContent>
           </Menu>
           <span {...props(composerStyles.modelSlot, compact && composerStyles.modelSlotCompact)}>
-            <ModelChip
-              modelsView={modelsView}
-              model={model}
-              thinking={thinking}
-              disabled={disabled}
-              onSelectModel={onSelectModel}
-              onSelectThinking={onSelectThinking}
-            />
+            <ComposerPicker value={messageEdit ? undefined : picker}>
+              <SessionModelChip
+                modelsView={modelsView}
+                model={model}
+                thinking={thinking}
+                disabled={disabled || submitting}
+                onSelect={onSelectModel}
+                onStar={onStarModel}
+              />
+            </ComposerPicker>
           </span>
           <span {...props(composerStyles.sendActions, compact && composerStyles.sendCompact)}>
             {running && (
@@ -370,18 +525,19 @@ export function Composer({
                 onClick={onStop}
               />
             )}
-            {(!running || hasSubmission) && (
+            {(!running || hasSubmission || submitting) && (
               <Button
                 iconOnly
                 icon="arrow-up"
-                aria-label="Send message"
-                title={running ? "Steer (Enter)" : "Send Message (Enter)"}
+                aria-label={send.label}
+                title={send.title}
                 data-testid="send-button"
                 type="submit"
                 variant="solid"
                 tone="primary"
                 pill
                 disabled={disabled || !hasSubmission}
+                loading={submitting}
               />
             )}
           </span>

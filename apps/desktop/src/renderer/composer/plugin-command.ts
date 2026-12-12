@@ -1,4 +1,4 @@
-import type { CommandInfo } from "@nyte-ai/sdk";
+import type { ExtensionsListed as CommandInfo } from "@nyte-ai/sdk/server";
 
 export interface ParsedPluginCommand {
   readonly name: string;
