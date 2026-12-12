@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
 	"reflect"
@@ -119,7 +120,7 @@ func New(conversations *chats.Chats, files *workspace.Workspace, shells *termina
 		bind(extensions.Tool{Name: "await", Kind: chats.ToolDelegate, Title: "Await", Subject: "chat", Description: "Wait for a subagent this chat started to finish, and answer with its report: the last thing it wrote. timeout is in seconds; when it passes, the answer says it is still working, and its report arrives as a message later. A report await took doesn't also arrive as a message."}, b.await),
 		bind(extensions.Tool{Name: "read_agent", Kind: chats.ToolDelegate, Title: "Read agent", Subject: "chat", Description: "Read a subagent's transcript, newest last, keeping the last 64 KB: what it was asked, what it wrote and the tools it called."}, b.readAgent),
 		bind(extensions.Tool{Name: "stop", Kind: chats.ToolDelegate, Title: "Stop agent", Subject: "chat", Description: "Stop a subagent this chat started, and answer once it has stopped. A stopped subagent sends no report; send gives it work again."}, b.stop),
-		bind(extensions.Tool{Name: "read", Kind: chats.ToolRead, Title: "Read", Subject: "path", Description: "Read a text file as it is on disk. A relative path starts from the chat's folder, or from the owner's home in a chat with none, and ~ is the owner's home. Each line comes back as its number, a tab and its text, so a reply can cite path:line; copy text for edit without the number and the tab. It reads up to 2000 lines or 32 KB from offset, cuts any line longer than 2000 bytes and says how much it cut, and when the file goes on, ends by saying how many lines are left and the offset to continue from. A file that isn't text is refused."}, b.readFile),
+		bind(extensions.Tool{Name: "read", Kind: chats.ToolRead, Title: "Read", Subject: "path", Description: "Read a text file or an image as it is on disk. A relative path starts from the chat's folder, or from the owner's home in a chat with none, and ~ is the owner's home. Each line comes back as its number, a tab and its text, so a reply can cite path:line; copy text for edit without the number and the tab. It reads up to 2000 lines or 32 KB from offset, cuts any line longer than 2000 bytes and says how much it cut, and when the file goes on, ends by saying how many lines are left and the offset to continue from. A PNG, JPEG, GIF or WebP image comes back as the image, to look at, scaled to fit 2000 pixels a side; any other file that isn't text is refused."}, b.readFile),
 		bind(extensions.Tool{Name: "list", Kind: chats.ToolList, Title: "List", Subject: "path", Description: "List a folder, one entry per line in name order, a folder's name ending in /. Entries git ignores are left out and named on the last line, unless the folder listed is itself ignored. It shows up to 500 entries unless limit says otherwise. A relative path starts from the chat's folder, or from the owner's home in a chat with none, and ~ is the owner's home."}, b.listFolder),
 		bind(extensions.Tool{Name: "edit", Kind: chats.ToolEdit, Title: "Edit", Subject: "path", Description: "Change a file's text: replace old with new, where old is text the file has exactly once, or everywhere with all. Leave old out to make a new file whose text is new, with the folders above it. The file is written as the call runs, and the change is recorded as this chat's. Prefer it to shell for changing files: the owner sees what it changed."}, b.edit),
 		bind(extensions.Tool{Name: "shell", Kind: chats.ToolShell, Title: "Shell", Subject: "command", Description: "Run a command line with /bin/sh in the chat's folder and return what it printed, stdout and stderr together, keeping the last 64 KB. A command that exits with anything but 0 is an error. Processes it leaves in the background end when it returns. With background, the command runs as a job in a terminal of this chat: if it is still running after a second, the call returns with the job's ID and its output so far, and the job goes on after this run ends, until it exits or is stopped. Read it or stop it with job; the owner sees it and can stop it too."}, b.shell),
@@ -207,16 +208,28 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 	shown := &streamed{show: call.Progress, canceled: call.Context.Done()}
 	defer shown.stop()
 
-	output, outcome, edits, ok := b.extensions.Run(call.Context, extensions.Call{Tool: name, Input: input, Chat: call.Chat(), Run: call.Run(), Call: call.ID, Folder: call.Folder}, func(chunk string) {
+	result, ok := b.extensions.Run(call.Context, extensions.Call{Tool: name, Input: input, Chat: call.Chat(), Run: call.Run(), Call: call.ID, Folder: call.Folder}, func(chunk string) {
 		_, _ = shown.Write([]byte(chunk))
 	})
 	if !ok {
 		return fmt.Sprintf("The server runs no tool named %q, and no extension registered one.", name), chats.OutcomeError
 	}
-	for _, edit := range edits {
+	for _, edit := range result.Edits {
 		call.Wrote(edit)
 	}
-	return output, outcome
+	said := []string{result.Output}
+	for _, returned := range result.Images {
+		data, err := base64.StdEncoding.DecodeString(returned.Data)
+		line := ""
+		if err == nil {
+			line, err = call.Image(data, returned.Name)
+		}
+		if err != nil {
+			line = fmt.Sprintf("[An image the tool returned was left out: %v.]", err)
+		}
+		said = append(said, line)
+	}
+	return strings.Join(slices.DeleteFunc(said, func(line string) bool { return line == "" }), "\n\n"), result.Outcome
 }
 
 func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall, I) (string, chats.Outcome)) tool {

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -46,6 +47,7 @@ type Step struct {
 	More      int            `json:"more_edits,omitzero"`
 	Calls     []CallView     `json:"calls,omitzero" jsonschema:"the calls the tool made inside its own with tools.nest, such as a script's, in the order they started, the first 64; entries.read on result has up to 256"`
 	MoreCalls int            `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
+	Images    []store.File   `json:"images,omitzero" jsonschema:"the images the tool returned, which the model saw with its result; the attachments path serves each by its path"`
 }
 
 // CallView is a call a tool made inside its own, as a step shows it.
@@ -192,7 +194,12 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 		called.Child = message.Child
 		called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
 		called.Text, called.Clipped = clip(spoken(message), stepLimit)
-		called.Edits, called.More = nil, 0
+		called.Edits, called.More, called.Images = nil, 0, nil
+		for _, part := range message.Parts {
+			if part.Type == PartFile && strings.HasPrefix(part.Mime, "image/") {
+				called.Images = append(called.Images, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
+			}
+		}
 		paths := cardBytes
 		for i, edit := range message.Edits {
 			if paths -= jsonSize(edit.Path) + 40; i == stepEdits || paths < 0 {

@@ -47,7 +47,7 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		"long.txt":  long + "\nshort\n",
 		"many.txt":  numberedText(2500, strconv.Itoa),
 		"wide.txt":  numberedText(100, func(int) string { return wide }),
-		"image.png": "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+		"data.bin":  "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f",
 		"sub/a.txt": "a\n",
 	})
 
@@ -69,7 +69,7 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		{name: "reading on from where it was cut", input: params{"path": "many.txt", "offset": 2001}, outcome: "ok", says: numbered(2001, 2500, strconv.Itoa)},
 		{name: "a file past 32 KB is cut at a whole line and says how to go on", input: params{"path": "wide.txt"}, outcome: "ok", says: numbered(1, wideShown, func(int) string { return wide }) + fmt.Sprintf("\n… %d more lines; continue with offset %d.", 100-wideShown, wideShown+1)},
 		{name: "a long line is cut on a whole character and says how much", input: params{"path": "long.txt"}, outcome: "ok", says: "     1\t" + long[:1999] + "… [1002 more bytes on this line]\n     2\tshort"},
-		{name: "a file that isn't text is refused", input: params{"path": "image.png"}, outcome: "error", says: "image.png is not text: it is 16 bytes of binary data"},
+		{name: "a file that isn't text is refused", input: params{"path": "data.bin"}, outcome: "error", says: "data.bin is not text: it is 16 bytes of binary data"},
 		{name: "a folder is an error that points to list", input: params{"path": "sub"}, outcome: "error", says: "sub is a folder; list shows what is in it."},
 		{name: "a missing file is an error", input: params{"path": "gone.txt"}, outcome: "error", says: "gone.txt is not there."},
 	}

@@ -134,7 +134,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing.",
+      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing. While the message is on its way, another act on the question is a conflict. When the message can't be put in the chat, the call fails and the question stays, late, for another answer, unless the chat is gone: then the question is withdrawn and the call is not found.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -150,7 +150,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer. The record stays in activity.watch, marked late, and the activity.notify call that held it answers; the owner's answer then reaches the chat as activity.act says, though the connection that asked has gone. Only the connection holding the record may leave it. A record that has already taken an act is not found, and the act still reaches the call that holds it.",
+      "description": "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer. The record stays in activity.watch, marked late, and the activity.notify call that held it answers; the owner's answer then reaches the chat as activity.act says, though the connection that asked has gone. Only the connection holding the record may leave it. A record that has already taken an act is not found, and the act still reaches the call that holds it. Deleting the chat withdraws its late questions; archiving it keeps them.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -3292,7 +3292,10 @@
       "type": "object",
       "properties": {
         "type": { "$ref": "#/$defs/chats.PartType" },
-        "text": { "type": "string" },
+        "text": {
+          "type": "string",
+          "description": "a text or thinking part's text; on an image a tool returned, how it was scaled to send to the model"
+        },
         "id": { "type": "string" },
         "name": { "type": "string" },
         "input": { "$ref": "#/$defs/api.JSONObject" },
@@ -3375,6 +3378,11 @@
         "more_calls": {
           "type": "integer",
           "description": "how many calls it made past those in calls"
+        },
+        "images": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/store.File" },
+          "description": "the images the tool returned, which the model saw with its result; the attachments path serves each by its path"
         }
       },
       "required": ["created_at", "key", "entry", "kind"]
@@ -3507,6 +3515,14 @@
       "required": ["value", "label"]
     },
     "extensions.Exposure": { "type": "string", "enum": ["model", "code"] },
+    "extensions.Image": {
+      "type": "object",
+      "properties": {
+        "data": { "type": "string", "description": "the image's bytes in base64" },
+        "name": { "type": "string", "description": "a file name to show it by" }
+      },
+      "required": ["data"]
+    },
     "extensions.Listed": {
       "type": "object",
       "properties": {
@@ -4750,7 +4766,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "e70781bb3441",
+  "hash": "fdd022efeec8",
   "services": {
     "type": "object",
     "properties": {
@@ -4861,12 +4877,17 @@
                     "type": "array",
                     "items": { "$ref": "#/$defs/chats.Write" },
                     "description": "the files the call wrote, each with its text before and after, for the run's change card"
+                  },
+                  "images": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/extensions.Image" },
+                    "description": "images for the model to see with the result, at most 8: PNG, JPEG, GIF or WebP of up to 20 MB each, scaled to fit 2000 pixels a side; one the server can't keep is named in the result's text instead"
                   }
                 },
                 "required": ["output"]
               }
             },
-            "description": "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short) and the files it wrote. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own.",
+            "description": "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own.",
             "required": ["params", "events", "result"],
             "additionalProperties": false,
             "callers": ["engine"]

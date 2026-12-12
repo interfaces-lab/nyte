@@ -256,6 +256,7 @@ export interface ChatsStep {
   more_edits?: number;
   calls?: ChatsCallView[];
   more_calls?: number;
+  images?: StoreFile[];
 }
 export type ChatsStepKind = "text" | "thinking" | "tool" | "compaction";
 export type ChatsToolKind = "read" | "list" | "search" | "edit" | "shell" | "fetch" | "browse" | "render" | "ask" | "delegate" | "script" | "other";
@@ -318,6 +319,10 @@ export interface ExtensionsCommandOption {
   description?: string;
 }
 export type ExtensionsExposure = "model" | "code";
+export interface ExtensionsImage {
+  data: string;
+  name?: string;
+}
 export interface ExtensionsListed {
   name: string;
   description: string;
@@ -2099,6 +2104,7 @@ export interface Services {
         output: string;
         outcome?: ChatsOutcome;
         edits?: ChatsWrite[];
+        images?: ExtensionsImage[];
       };
     };
     "extension.command": {
@@ -2518,4 +2524,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "e70781bb3441";
+export const schemaHash = "fdd022efeec8";

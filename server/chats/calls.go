@@ -42,6 +42,10 @@ type ToolCall struct {
 	edits  []Edit
 	writes []Write
 	nest   nesting
+	// imaged counts the images taken for the result, kept and still being
+	// kept; images are those kept.
+	imaged int
+	images []Part
 }
 
 // nesting is what a call holds of the calls made inside it.
@@ -306,6 +310,9 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		message := resultMessage(t.Part, text, outcome, t.edits)
 		message.Child = t.child
 		message.Calls, message.MoreCalls = t.nested()
+		t.chats.mu.Lock()
+		message.Parts = append(message.Parts, t.images...)
+		t.chats.mu.Unlock()
 		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
 		return err
 	})

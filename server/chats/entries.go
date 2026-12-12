@@ -56,7 +56,7 @@ func (Outcome) JSONSchema() *jsonschema.Schema {
 
 type Part struct {
 	Type      PartType       `json:"type"`
-	Text      string         `json:"text,omitzero"`
+	Text      string         `json:"text,omitzero" jsonschema:"a text or thinking part's text; on an image a tool returned, how it was scaled to send to the model"`
 	ID        string         `json:"id,omitzero"`
 	Name      string         `json:"name,omitzero"`
 	Input     api.JSONObject `json:"input,omitzero"`
@@ -357,7 +357,7 @@ func checkParts(parts []Part) error {
 				called[part.ID] = true
 			}
 		case PartFile:
-			problem = "a file part comes only with one of the owner's messages, from the files sent with it"
+			problem = "a file part comes only from the files sent with one of the owner's messages, or the images a tool returns with its result"
 		}
 		if problem != "" {
 			return apiErrf(api.CodeBadRequest, "runs.append: parts[%d]: %s", i, problem)

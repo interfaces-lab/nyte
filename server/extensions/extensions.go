@@ -120,6 +120,21 @@ type toolResult struct {
 	Output  string        `json:"output"`
 	Outcome chats.Outcome `json:"outcome,omitzero" jsonschema:"ok when left out"`
 	Edits   []chats.Write `json:"edits,omitzero" jsonschema:"the files the call wrote, each with its text before and after, for the run's change card"`
+	Images  []Image       `json:"images,omitzero" jsonschema:"images for the model to see with the result, at most 8: PNG, JPEG, GIF or WebP of up to 20 MB each, scaled to fit 2000 pixels a side; one the server can't keep is named in the result's text instead"`
+}
+
+// Image is an image a tool returned.
+type Image struct {
+	Data string `json:"data" jsonschema:"the image's bytes in base64"`
+	Name string `json:"name,omitzero" jsonschema:"a file name to show it by"`
+}
+
+// Result is what an extension's tool answered for a call.
+type Result struct {
+	Output  string
+	Outcome chats.Outcome
+	Edits   []chats.Write
+	Images  []Image
 }
 
 type commandParams struct {
@@ -178,7 +193,7 @@ func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *
 	served := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
 	return &Extensions{
 		store: s, settings: owned, chats: conversations, service: served,
-		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](served, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short) and the files it wrote. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
+		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](served, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
 		cmdCall:   api.DefineCallback[commandParams, commandResult](served, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
@@ -405,18 +420,18 @@ func (e *Extensions) Answers(tool string, connection uint64) bool {
 	return r != nil && r.connection == connection
 }
 
-func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) (output string, outcome chats.Outcome, edits []chats.Write, ok bool) {
+func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) (Result, bool) {
 	owner, calling, finish := e.open(ctx, e.byTool, c.Tool)
 	if owner == nil {
-		return "", "", nil, false
+		return Result{}, false
 	}
 	defer finish()
 	var instance any
 	if err := json.Unmarshal(c.Input, &instance); err != nil {
-		return "The input isn't JSON: " + err.Error(), chats.OutcomeError, nil, true
+		return Result{Output: "The input isn't JSON: " + err.Error(), Outcome: chats.OutcomeError}, true
 	}
 	if err := owner.accepts[c.Tool].Validate(instance); err != nil {
-		return "The input doesn't fit " + c.Tool + ": " + err.Error(), chats.OutcomeError, nil, true
+		return Result{Output: "The input doesn't fit " + c.Tool + ": " + err.Error(), Outcome: chats.OutcomeError}, true
 	}
 	answer, err := e.toolCall.CallOn(calling, owner.answerer, toolParams{
 		Extension: owner.name,
@@ -434,15 +449,15 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 
 	switch {
 	case errors.Is(context.Cause(calling), errWithdrawn) && ctx.Err() == nil:
-		return fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.name, c.Tool), chats.OutcomeUnknown, nil, true
+		return Result{Output: fmt.Sprintf("The extension %s stopped offering %s before the call finished, so whether it took effect is unknown.", owner.name, c.Tool), Outcome: chats.OutcomeUnknown}, true
 	case err == nil:
-		return answer.Output, cmp.Or(answer.Outcome, chats.OutcomeOK), answer.Edits, true
+		return Result{Output: answer.Output, Outcome: cmp.Or(answer.Outcome, chats.OutcomeOK), Edits: answer.Edits, Images: answer.Images}, true
 	case errors.Is(err, api.ErrAnswererGone), errors.Is(err, api.ErrUnanswered):
-		return fmt.Sprintf("The extension %s went away before %s finished, so whether it took effect is unknown.", owner.name, c.Tool), chats.OutcomeUnknown, nil, true
+		return Result{Output: fmt.Sprintf("The extension %s went away before %s finished, so whether it took effect is unknown.", owner.name, c.Tool), Outcome: chats.OutcomeUnknown}, true
 	case ctx.Err() != nil:
-		return "Stopped before it finished.", chats.OutcomeStopped, nil, true
+		return Result{Output: "Stopped before it finished.", Outcome: chats.OutcomeStopped}, true
 	default:
-		return err.Error(), chats.OutcomeError, nil, true
+		return Result{Output: err.Error(), Outcome: chats.OutcomeError}, true
 	}
 }
 

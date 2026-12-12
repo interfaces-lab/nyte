@@ -68,7 +68,11 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	defer file.Close()
 
 	lines := bufio.NewReaderSize(file, 64<<10)
-	if head, _ := lines.Peek(binaryWithin); bytes.IndexByte(head, 0) >= 0 {
+	head, _ := lines.Peek(binaryWithin)
+	if mime := chats.ImageType(head); mime != "" {
+		return readImage(call, input.Path, filepath.Base(path), lines, mime, info.Size())
+	}
+	if bytes.IndexByte(head, 0) >= 0 {
 		return fmt.Sprintf("%s is not text: it is %d bytes of binary data, and read shows only text.", input.Path, info.Size()), chats.OutcomeError
 	}
 
@@ -133,6 +137,22 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 		rest++
 	}
 	return fmt.Sprintf("%s\n… %d more %s; continue with offset %d.", shown.String(), rest, noun(rest, "line", "lines"), number+1), chats.OutcomeOK
+}
+
+// readImage answers with the image a file holds, for the model to see.
+func readImage(call *chats.ToolCall, shown, name string, file io.Reader, mime string, size int64) (string, chats.Outcome) {
+	if size > chats.ImageBytes {
+		return fmt.Sprintf("%s is an image, %s, of %.1f MB, and read shows images of up to %d MB.", shown, mime, float64(size)/(1<<20), chats.ImageBytes>>20), chats.OutcomeError
+	}
+	data, err := io.ReadAll(io.LimitReader(file, chats.ImageBytes+1))
+	if err != nil {
+		return fmt.Sprintf("Couldn't read %s: %v", shown, err), chats.OutcomeError
+	}
+	said, err := call.Image(data, name)
+	if err != nil {
+		return fmt.Sprintf("%s is an image, %s, that can't be shown: %v.", shown, mime, err), chats.OutcomeError
+	}
+	return strings.TrimSpace(fmt.Sprintf("%s is an image, %s, %d bytes. %s", shown, mime, len(data), said)), chats.OutcomeOK
 }
 
 // nextLine reads the next line without its line ending, keeping at most keep
