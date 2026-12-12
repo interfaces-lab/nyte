@@ -50,6 +50,11 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "custom", label: "paper: get_screenshot" },
   ],
   ["an unknown tool keeps its name", tool("thread_list"), { kind: "custom", label: "thread_list" }],
+  [
+    "a script reads as the codemode card's class, whatever its tool is named",
+    tool("run_js", { tool: { kind: "script", title: "Script", extension: "codemode" } }),
+    { kind: "custom", label: "codemode" },
+  ],
 ])("%s", (_name, step, expected) => {
   expect(toolClass(step)).toEqual(expected);
 });
@@ -76,4 +81,91 @@ test("a call left open by the owner's stop reads as stopped, and a clipped resul
     true,
     "entry_2",
   ]);
+});
+
+test("a script's calls become its nested messages, settled, failed or still running", () => {
+  const calls = (run: "running" | "stopped") =>
+    stepMessages({
+      steps: [
+        tool("codemode", {
+          tool: { kind: "script", title: "Script", extension: "codemode" },
+          input: { code: "return 1" },
+          calls: [
+            {
+              id: "toolu_1:0",
+              name: "mcp_paper_get_selection",
+              label: "mcp_paper_get_selection",
+              tool: { kind: "other", title: "Get selection", extension: "mcp_paper" },
+              input: { frame: "a" },
+              outcome: "ok",
+              created_at: "2026-12-11T16:58:02.000Z",
+            },
+            {
+              id: "toolu_1:1",
+              name: "shell",
+              label: "$ exit 3",
+              tool: { kind: "shell", title: "Shell" },
+              input: { command: "exit 3" },
+              outcome: "error",
+              text: "Exit code 3.",
+              created_at: "2026-12-11T16:58:03.000Z",
+            },
+            {
+              id: "toolu_1:2",
+              name: "shell",
+              label: "$ sleep 9",
+              tool: { kind: "shell", title: "Shell" },
+              created_at: "2026-12-11T16:58:04.000Z",
+            },
+          ],
+          more_calls: 4,
+        }),
+      ],
+      live: [],
+      answer: undefined,
+      run,
+    })[0];
+
+  const running = calls("running");
+
+  expect(running?.partKind === "tool" && running.moreCalls).toBe(4);
+  expect(
+    running?.partKind === "tool" &&
+      running.calls?.map(({ id, state, status }) => ({
+        id,
+        class: state.class,
+        phase: state.phase,
+        outcome: state.phase === "settled" ? state.outcome : undefined,
+        status: status.kind,
+      })),
+  ).toEqual([
+    {
+      id: "toolu_1:0",
+      class: { kind: "custom", label: "paper: Get selection" },
+      phase: "settled",
+      outcome: { kind: "ok", content: [] },
+      status: "settled",
+    },
+    {
+      id: "toolu_1:1",
+      class: { kind: "shell", command: "exit 3" },
+      phase: "settled",
+      outcome: { kind: "failed", message: "Exit code 3." },
+      status: "settled",
+    },
+    {
+      id: "toolu_1:2",
+      class: { kind: "shell", command: "sleep 9" },
+      phase: "running",
+      outcome: undefined,
+      status: "live",
+    },
+  ]);
+
+  const stopped = calls("stopped");
+
+  expect(stopped?.partKind === "tool" && stopped.calls?.[2]?.status).toEqual({
+    kind: "failed",
+    failure: { class: "aborted", message: "" },
+  });
 });

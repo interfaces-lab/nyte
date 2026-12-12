@@ -1,3 +1,15 @@
+import { props } from "@stylexjs/stylex";
+import type { ReactElement, ReactNode } from "react";
+import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
+import { Spinner } from "@nyte-ai/ui/spinner";
+import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
+import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
+import { activityStyles } from "../shimmer.stylex.ts";
+import { MorphText } from "../../shared/morph-text.tsx";
+import { toolCardStyles } from "./tool-card.stylex.ts";
+
 export function ToolVerb({
   running,
   children,

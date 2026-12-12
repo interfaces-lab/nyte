@@ -1,15 +1,18 @@
 import { create, props } from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import { isJsonObject } from "@nyte-ai/schema";
-import { codemodeParameters } from "@nyte-ai/plugin/codemode/schema";
-import { readMcpCall } from "@nyte-ai/plugin/client/presentation";
-import type { ToolMessage } from "@nyte-ai/plugin/client/presentation";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { ToolCard, ToolMark, ToolVerb, brandName, toolCardStyles } from "./tool-card.tsx";
+import { useTranscriptScope } from "../transcript-context.ts";
+import type { ToolClass } from "../work-to-messages.ts";
+import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
+import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
-import { checked, toolFacts } from "./tool-facts.ts";
+import { toolFacts } from "./tool-facts.ts";
+import { readMcpCall } from "./tool-words.ts";
+import type { ToolMessage } from "./tool-words.ts";
 
 const styles = create({
   calls: {
@@ -21,6 +24,15 @@ const styles = create({
   code: { paddingBlock: space.s2, paddingInline: space.s2, overflowX: "auto", whiteSpace: "pre" },
 });
 
+const CLASS_ICONS = {
+  read: "file-text",
+  list: "folder",
+  edit: "pencil",
+  shell: "console",
+  delegate: "agent",
+  custom: "bolt",
+} as const satisfies Readonly<Record<ToolClass["kind"], IconName>>;
+
 export function ScriptCallView({
   message,
   calls,
@@ -28,7 +40,11 @@ export function ScriptCallView({
   readonly message: ToolMessage;
   readonly calls: readonly ToolMessage[];
 }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const source = useScriptSource(message, open);
   const { status, running } = toolFacts(message);
+  const more = message.moreCalls ?? 0;
+  const count = calls.length + more;
 
   const places = [...new Set(calls.map((call) => callName(call).place))].filter(
     (place) => place !== undefined,
@@ -38,12 +54,13 @@ export function ScriptCallView({
     <ToolCard
       label="Script"
       mark={<ToolMark icon="script" />}
+      onOpenChange={setOpen}
       title={
         <>
           <ToolVerb running={running}>{running ? "Running script" : "Ran script"}</ToolVerb>
-          {calls.length > 0 && (
+          {count > 0 && (
             <span {...props(toolCardStyles.muted)}>
-              {calls.length} {calls.length === 1 ? "call" : "calls"}
+              {count} {count === 1 ? "call" : "calls"}
               {places.length > 0 && ` in ${places.join(", ")}`}
             </span>
           )}
@@ -56,13 +73,12 @@ export function ScriptCallView({
             {calls.map((call) => (
               <ScriptCallRow key={call.id} call={call} />
             ))}
+            {more > 0 && <span {...props(text.sm, toolCardStyles.muted)}>+{more} more</span>}
           </div>
         )
       }
     >
-      <pre {...props(toolCardStyles.mono, styles.code)}>
-        {checked(codemodeParameters, message.state.args)?.code}
-      </pre>
+      <pre {...props(toolCardStyles.mono, styles.code)}>{source}</pre>
     </ToolCard>
   );
 }
@@ -75,9 +91,13 @@ function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
   return (
     <div {...props(toolCardStyles.stack)}>
       <div {...props(toolCardStyles.line)}>
-        <ToolMark brand={name.server} icon="mcp" running={running} />
+        <ToolMark
+          brand={name.server}
+          icon={name.server === undefined ? CLASS_ICONS[call.state.class.kind] : "mcp"}
+          running={running}
+        />
         <span {...props(toolCardStyles.subject)}>{name.title}</span>
-        {isJsonObject(args) && (
+        {args !== null && (
           <span {...props(toolCardStyles.muted)}>
             {Object.values(args)
               .map((value) => JSON.stringify(value))
@@ -102,4 +122,33 @@ function callName(call: ToolMessage) {
   return mcp === null
     ? { title: call.state.name, server: undefined, place: undefined }
     : { title: mcp.title, server: mcp.server, place: brandName(mcp.server) };
+}
+
+function useScriptSource(message: ToolMessage, open: boolean): string | undefined {
+  const scope = useTranscriptScope();
+  const [read, setRead] = useState<string>();
+  const shown = message.state.args?.["code"];
+  const entry = message.entry;
+  const reads = open && typeof shown !== "string";
+  const call = message.state.call.replace(/^call:/u, "");
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole source once the card opens
+  useEffect(() => {
+    if (!reads || scope === undefined || entry === undefined) return;
+
+    void scope.readEntry(entry).then(
+      (held) => {
+        const part = held.message.parts.find(
+          (made) => made.type === "tool_call" && made.id === call,
+        );
+        const code = part?.input?.["code"];
+
+        if (typeof code === "string") setRead(code);
+      },
+      () => undefined,
+    );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- an entry never changes, so its id names the read
+  }, [reads, scope, entry]);
+
+  return typeof shown === "string" ? shown : read;
 }

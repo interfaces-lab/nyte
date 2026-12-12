@@ -253,6 +253,72 @@ describe("ChatTranscript", () => {
     expect(html).not.toContain("Run stopped.");
   });
 
+  it("shows a script's nested calls in its card, with their servers, failures and the rest counted", () => {
+    const turn: ChatsTurn = {
+      id: "turn_script",
+      run: "run_script",
+      created_at: "2026-12-11T16:58:00.000Z",
+      sequence: "6",
+      text: "Count the frames",
+      work: { steps: 1, calls: 1 },
+    };
+    const runs: readonly ChatsRunView[] = [
+      {
+        id: "run_script",
+        status: "completed",
+        created_at: "2026-12-11T16:58:00.000Z",
+        ended_at: "2026-12-11T16:58:09.000Z",
+      },
+    ];
+    const work = readyWork("turn_script", [
+      {
+        key: "call:s1",
+        entry: "e1",
+        created_at: "2026-12-11T16:58:01.000Z",
+        kind: "tool",
+        name: "codemode",
+        label: "codemode",
+        tool: { kind: "script", title: "Script", extension: "codemode" },
+        input: { code: "return (await tools.mcp_paper_list_frames({})).length;" },
+        result: "r1",
+        outcome: "ok",
+        text: "12",
+        calls: [
+          {
+            id: "s1:0",
+            name: "mcp_paper_list_frames",
+            label: "mcp_paper_list_frames",
+            tool: { kind: "read", title: "List frames", extension: "mcp_paper" },
+            input: { page: "Home" },
+            outcome: "ok",
+            created_at: "2026-12-11T16:58:02.000Z",
+          },
+          {
+            id: "s1:1",
+            name: "shell",
+            label: "$ exit 3",
+            tool: { kind: "shell", title: "Shell" },
+            input: { command: "exit 3" },
+            outcome: "error",
+            text: "Exit code 3.",
+            created_at: "2026-12-11T16:58:03.000Z",
+          },
+        ],
+        more_calls: 2,
+      },
+    ]);
+
+    const html = renderToStaticMarkup(<ChatTranscript turns={[turn]} runs={runs} work={work} />);
+
+    expect(html).toContain('aria-label="Script"');
+    expect(html).toContain("4 calls in paper");
+    expect(html).toContain("List frames");
+    expect(html).toContain("&quot;Home&quot;");
+    expect(html).toContain("· Failed");
+    expect(html).toContain("Exit code 3.");
+    expect(html).toContain("+2 more");
+  });
+
   it("ends a failed run's turn with its failure notice", () => {
     const turn: ChatsTurn = {
       id: "turn_fail",

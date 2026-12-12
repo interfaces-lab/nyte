@@ -1,4 +1,5 @@
 import type {
+  ChatsCallView,
   ChatsEditView,
   ChatsLiveItem,
   ChatsRunView,
@@ -86,13 +87,20 @@ interface PartBase {
   readonly status: PartStatus;
 }
 
+export type ToolPart = PartBase & {
+  readonly partKind: "tool";
+  readonly state: ToolPartState;
+  readonly elided?: boolean;
+  readonly result?: IdEntry;
+  /** The entry holding the call, whose part carries its whole input. */
+  readonly entry?: IdEntry;
+  /** The calls the tool made inside its own, such as a script's, and how many more it made. */
+  readonly calls?: readonly ToolPart[];
+  readonly moreCalls?: number;
+};
+
 export type Message =
-  | (PartBase & {
-      readonly partKind: "tool";
-      readonly state: ToolPartState;
-      readonly elided?: boolean;
-      readonly result?: IdEntry;
-    })
+  | ToolPart
   | (PartBase & {
       readonly partKind: "text" | "thinking" | "compaction";
       readonly state: { readonly markdown: string };
@@ -114,12 +122,15 @@ const DELEGATE_TOOLS = new Map<string, DelegateRole>([
   ["stop", "stop"],
 ]);
 
-function inputText(step: ChatsStep, key: string): string | undefined {
+function inputText(step: Pick<ChatsStep, "input">, key: string): string | undefined {
   const value = step.input?.[key];
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
-function labelSubject(step: ChatsStep, separator: string): string | undefined {
+function labelSubject(
+  step: Pick<ChatsStep, "name" | "label">,
+  separator: string,
+): string | undefined {
   const label = step.label ?? "";
   const prefix = `${step.name ?? ""}${separator}`;
   if (!label.startsWith(prefix)) return undefined;
@@ -132,7 +143,9 @@ function labelSubject(step: ChatsStep, separator: string): string | undefined {
  * input. A step the server can't classify (an engine's own tool that no extension presents)
  * falls back to its name, which reads as "Ran <name>".
  */
-export function toolClass(step: ChatsStep): ToolClass {
+export function toolClass(
+  step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
+): ToolClass {
   const name = step.name ?? "";
 
   const kind = step.tool?.kind ?? OLD_TOOL_KINDS.get(name) ?? name;
@@ -177,6 +190,8 @@ export function toolClass(step: ChatsStep): ToolClass {
         child: step.child ?? null,
       };
     }
+    case "script":
+      return { kind: "custom", label: "codemode" };
     default:
       break;
   }
@@ -236,7 +251,7 @@ export function runFailure(run: ChatsRunView | undefined): Failure | undefined {
   return { class: failureClass, message };
 }
 
-function toolOutcome(step: ChatsStep, run: RunState): ToolOutcome {
+function toolOutcome(step: Pick<ChatsStep, "text" | "outcome">, run: RunState): ToolOutcome {
   const text = step.text ?? "";
   switch (step.outcome) {
     case "error":
@@ -261,6 +276,27 @@ function openStatus(run: RunState): PartStatus {
     case "completed":
       return { kind: "failed", failure: { class: "runner", message: "" } };
   }
+}
+
+function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
+  const state = {
+    call: call.id,
+    name: call.name,
+    args: call.input ?? null,
+    class: toolClass(call),
+  };
+
+  return {
+    kind: "part",
+    id: call.id,
+    at: parseTimestampMs(call.created_at),
+    partKind: "tool",
+    status: call.outcome === undefined ? openStatus(run) : { kind: "settled", endedAt: undefined },
+    state:
+      call.outcome === undefined
+        ? { ...state, phase: "running", progress: null }
+        : { ...state, phase: "settled", outcome: toolOutcome(call, run), changes: null, edits: [] },
+  };
 }
 
 export interface TurnWork {
@@ -323,7 +359,14 @@ export function stepMessages({ steps, live, answer, run }: TurnWork): readonly M
           at,
           partKind: "tool",
           elided: (step.clipped ?? 0) > 0,
+          entry: step.entry,
           ...(step.result === undefined ? {} : { result: step.result }),
+          ...(step.calls === undefined
+            ? {}
+            : {
+                calls: step.calls.map((nested) => nestedMessage(nested, run)),
+                moreCalls: step.more_calls ?? 0,
+              }),
           status: done ? settled : openStatus(run),
           state: done
             ? {

@@ -36,7 +36,7 @@ export function StepEntryView({
 }): ReactElement {
   switch (entry.kind) {
     case "tool":
-      return <ToolCallView message={entry.message} cwd={cwd} />;
+      return <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} />;
     case "thinking": {
       if (thinkingOnly) {
         const thought = thoughtProse(entry.message, entry.markdown, titled);

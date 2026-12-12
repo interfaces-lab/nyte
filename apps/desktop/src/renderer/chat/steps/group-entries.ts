@@ -13,6 +13,7 @@ export type StepEntry =
       readonly kind: "tool";
       readonly key: string;
       readonly message: ToolMessage;
+      readonly calls: readonly ToolMessage[];
     };
 
 export function stepEntries(
@@ -45,7 +46,7 @@ export function stepEntries(
       continue;
     }
 
-    entries.push({ kind: "tool", key: message.id, message });
+    entries.push({ kind: "tool", key: message.id, message, calls: message.calls ?? [] });
   }
 
   return entries;

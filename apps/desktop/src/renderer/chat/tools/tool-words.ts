@@ -190,6 +190,32 @@ export function customTool(label: string): CustomTool {
   return { verbs: RAN, name: label };
 }
 
+/**
+ * An MCP call's server and tool title, or null when the tool isn't an MCP tool. The server names
+ * MCP tools `mcp_<server>_<tool>`, which the transcript labels `<server>: <title>`; older chats
+ * name them `mcp__<server>__<tool>`.
+ *
+ * @category presentation
+ */
+export function readMcpCall(
+  name: string,
+  label: string,
+): { readonly server: string; readonly title: string } | null {
+  const at = label.indexOf(": ");
+
+  if (name.startsWith("mcp_") && !name.startsWith("mcp__") && at > 0) {
+    return { server: label.slice(0, at), title: label.slice(at + 2) };
+  }
+
+  const named = MCP_NAME.exec(name)?.groups;
+
+  if (named?.server === undefined || named.name === undefined) return null;
+
+  return at > 0
+    ? { server: label.slice(0, at), title: label.slice(at + 2) }
+    : { server: named.server, title: named.name };
+}
+
 export function toolVerbs(toolClass: ToolClass): ToolVerbs {
   switch (toolClass.kind) {
     case "read":

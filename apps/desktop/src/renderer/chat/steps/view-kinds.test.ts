@@ -28,6 +28,12 @@ function settledTool(id: string, toolClass: ToolClass, text = ""): ToolMessage {
 
 const read = (id: string) => settledTool(id, { kind: "read", path: "src/a.ts" });
 
+function script(id: string, calls: readonly ToolMessage[]): ToolMessage {
+  const message = settledTool(id, { kind: "custom", label: "codemode" });
+
+  return { ...message, state: { ...message.state, name: "codemode" }, calls };
+}
+
 function running(message: StepMessage): StepMessage {
   return { ...message, status: LIVE };
 }
@@ -59,6 +65,13 @@ test.each<[string, readonly StepMessage[], boolean, "entry" | "group", string | 
     undefined,
   ],
   [
+    "a script draws its entry alone, holding the calls it made",
+    [script("s", [{ ...read("s:0"), id: "s:0" }])],
+    false,
+    "entry",
+    "tool",
+  ],
+  [
     "a blank thought beside one tool leaves the tool alone",
     [thought("a", "  "), read("b")],
     false,
@@ -72,6 +85,9 @@ test.each<[string, readonly StepMessage[], boolean, "entry" | "group", string | 
 
   expect(view.kind).toBe(kind);
   expect(view.kind === "entry" ? view.entry.kind : undefined).toBe(entry);
+  expect(view.kind === "entry" && view.entry.kind === "tool" ? view.entry.calls : []).toEqual(
+    messages.flatMap((message) => (message.partKind === "tool" ? (message.calls ?? []) : [])),
+  );
 });
 
 test.each<[string, readonly StepMessage[], readonly StepMessage[]]>([
