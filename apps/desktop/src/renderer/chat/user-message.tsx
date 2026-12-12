@@ -13,6 +13,9 @@ import type { IdEntry, ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sd
 import { Button } from "@nyte-ai/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Composer } from "../composer/composer.tsx";
+import { attachComposerFiles } from "../composer/composer-files.ts";
+import type { UploadFile } from "../composer/composer-files.ts";
+import type { ComposerFile } from "../composer/file-drop.ts";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
 import type {
   ComposerMentionFiles,
@@ -21,7 +24,7 @@ import type {
 import { messageParts, referenceLabel } from "../composer/message-references.ts";
 import { MorphText } from "../shared/morph-text.tsx";
 import { useTranscriptControls, useTranscriptScope } from "./transcript-context.ts";
-import { UserMessageText } from "./user-message-text.tsx";
+import { BlobImage, UserMessageText, messageImages } from "./user-message-text.tsx";
 import {
   USER_MESSAGE_PREVIEW_LINES,
   bubbleStyles,
@@ -117,6 +120,8 @@ export interface MessageEditing {
   readonly branchModel: BranchModelPicker;
   readonly sources: UserMessageSources;
   readonly onStarModel: (model: StoreModel, starred: boolean) => void;
+  /** Puts an attached file on the server's host, as the chat's composer does. */
+  readonly upload: UploadFile;
   readonly onEdit: (
     entry: IdEntry,
     content: ComposerContent,
@@ -150,9 +155,11 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const editorRef = useRef<ComposerFocus | null>(null);
+  const editGeneration = useRef(0);
   const transcript = useTranscriptControls();
   const scope = useTranscriptScope();
   const original = content.text;
+  const images = messageImages(content.files);
 
   const canDismissEdit = edit !== undefined && dismissible(edit, opened, branchModel);
 
@@ -172,6 +179,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
 
     if (text === undefined) return;
     const whole = { ...content, text };
+    editGeneration.current += 1;
     flushSync(() => {
       setOpened(whole);
       setEdit(beginEdit(whole, branchModel));
@@ -188,10 +196,34 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     setEdit((current) => (current === undefined ? current : nextEdit(current, event)));
   };
 
+  const addFiles = async (
+    upload: UploadFile,
+    files: readonly ComposerFile[],
+    signal?: AbortSignal,
+  ): Promise<string | undefined> => {
+    const generation = editGeneration.current;
+
+    const patchSameEdit = (event: UserEditEvent): void => {
+      if (generation === editGeneration.current) patchEdit(event);
+    };
+
+    patchSameEdit({ kind: "reading", delta: 1 });
+
+    return attachComposerFiles({ files, upload })
+      .then((result) => {
+        signal?.throwIfAborted();
+        patchSameEdit({ kind: "attached", attachments: result.attachments, error: result.error });
+
+        return result.error;
+      })
+      .finally(() => patchSameEdit({ kind: "reading", delta: -1 }));
+  };
+
   const save = async (submission: ComposerSubmitPayload): Promise<void> => {
     if (edit === undefined || onEdit === undefined) return;
     const draft: ComposerContent = {
       text: submission.text,
+      attachments: edit.attachments,
       files: edit.kept,
     };
     const decision = decideSave(edit, draft);
@@ -229,6 +261,13 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           <BubbleContent
             render={<Row variant="bare" data-testid="turn-user" xstyle={bubbleStyles.default} />}
           >
+            {images.length > 0 && (
+              <div {...props(turnStyles.userImages)}>
+                {images.map((item) => (
+                  <BlobImage key={item.path} file={item} />
+                ))}
+              </div>
+            )}
             {original !== "" && (
               <UserMessagePreview expandable={onEdit === undefined}>
                 <UserMessageText text={original} />
@@ -288,8 +327,17 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               suggestionCatalog={sources?.suggestionCatalog}
               mentionFiles={sources?.mentionFiles}
               folder={sources?.folder}
+              attachments={edit.attachments}
               keptFiles={edit.kept}
               onKeptFileRemove={(file) => patchEdit({ kind: "removed-kept", file })}
+              attachmentBusy={edit.attachmentReads !== 0}
+              attachmentError={edit.attachmentError}
+              onFilesSelected={
+                editing === undefined
+                  ? undefined
+                  : (files, signal) => addFiles(editing.upload, files, signal)
+              }
+              onRemoveAttachment={(id) => patchEdit({ kind: "removed-attachment", id })}
               modelsView={branchModel?.catalog}
               model={edit.model}
               thinking={edit.thinkingLevel}
@@ -298,7 +346,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
               }
               onStarModel={editing?.onStarModel}
               inputRef={editorRef}
-              editing={{ onCancel: cancel }}
+              editing={{ kind: "message", onCancel: cancel }}
             />
           </div>
         )}

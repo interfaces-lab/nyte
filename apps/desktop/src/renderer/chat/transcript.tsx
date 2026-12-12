@@ -24,14 +24,18 @@ import { Prose } from "../shared/prose.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
-import { TranscriptControlsContext, TranscriptScopeContext } from "./transcript-context.ts";
+import {
+  TranscriptControlsContext,
+  TranscriptScopeContext,
+  useTranscriptScope,
+} from "./transcript-context.ts";
 import type { TranscriptScope } from "./transcript-context.ts";
 import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
 import { failureNotice, showsTool } from "./tools/tool-words.ts";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { runFailure, runState, stepMessages } from "./work-to-messages.ts";
-import { ToolCallView } from "./tools/tool-call.tsx";
+import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import { displayTranscriptParts } from "./turn-parts.ts";
 import type { TranscriptDisplayPart } from "./turn-parts.ts";
@@ -86,6 +90,7 @@ function TurnPart({
   readonly onOpenUrl: ((url: string) => void) | undefined;
 }): ReactElement | null {
   const openFile = useFileOpener();
+  const parent = useTranscriptScope()?.chatId;
 
   switch (part.kind) {
     case "step": {
@@ -117,13 +122,7 @@ function TurnPart({
       );
     }
     case "agents":
-      return (
-        <>
-          {part.messages.map((message) => (
-            <ToolCallView key={message.id} message={message} cwd={cwd} />
-          ))}
-        </>
-      );
+      return <SubagentGroupView messages={part.messages} parent={parent} />;
     case "response":
       return (
         <Prose
@@ -268,13 +267,14 @@ export function ChatTranscript({
 
                   return (
                     <section key={turn.id} data-turn-id={turn.id} {...props(transcriptStyles.turn)}>
-                      {turn.text !== undefined && turn.text !== "" && (
+                      {((turn.text !== undefined && turn.text !== "") ||
+                        (turn.files ?? []).length > 0) && (
                         <div
                           data-row-key={`prompt:${turn.id}`}
                           {...props(transcriptStyles.row, userMessageStyles.userSticky)}
                         >
                           <UserMessageView
-                            content={{ text: turn.text, files: turn.files ?? [] }}
+                            content={{ text: turn.text ?? "", files: turn.files ?? [] }}
                             entry={turn.id}
                             clipped={turn.clipped !== undefined}
                             editing={turn.from === undefined ? messageEditing : undefined}

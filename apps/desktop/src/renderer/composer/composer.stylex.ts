@@ -19,7 +19,6 @@ const COMPOSER_COMPACT_HEIGHT = 40;
 const USER_PROMPT_PADDING_BLOCK = 8;
 
 const USER_PROMPT_PADDING_INLINE = 10;
-const IMAGE_THUMBNAIL_SIZE = 80;
 
 const FAST_TRANSITION = {
   transitionDuration: {
@@ -60,6 +59,25 @@ export const composerStyles = create({
     borderRadius: conversation.composerExpandedRadius,
   },
   frameMessageEdit: { borderRadius: radius.card },
+  frameDragging: {
+    borderColor: role.strokeTertiary,
+    boxShadow: `0 0 0 2px ${role.strokeAccent}`,
+  },
+  dropGuard: {
+    position: "absolute",
+    zIndex: 10,
+    inset: 0,
+    borderRadius: "inherit",
+  },
+  editingIndicator: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    marginInline: `${space.s3} ${space.s2_5}`,
+    paddingBlockStart: space.s1_5,
+    color: role.contentSecondary,
+  },
+  queuedText: { flex: 1, minWidth: 0 },
   attachments: {
     display: "flex",
     gap: space.s2,
@@ -90,18 +108,6 @@ export const composerStyles = create({
       "@media (hover: none)": 1,
     },
   },
-  attachmentImageFrame: {
-    position: "relative",
-    display: "inline-flex",
-    borderRadius: radius.control,
-  },
-  attachmentImageBox: {
-    display: "block",
-    width: IMAGE_THUMBNAIL_SIZE,
-    height: IMAGE_THUMBNAIL_SIZE,
-    borderRadius: radius.control,
-    objectFit: "cover",
-  },
   attachmentFile: {
     display: "inline-flex",
     alignItems: "center",
@@ -124,6 +130,9 @@ export const composerStyles = create({
     transitionProperty: "opacity",
     ...FAST_TRANSITION,
   },
+  attachmentStatus: { display: "flex", alignItems: "center", gap: space.s1_5 },
+  attachmentNote: { marginInline: space.s3, color: role.contentSecondary },
+  attachmentNoteNewChat: { marginBlockStart: space.s2_5 },
   layout: {
     display: "flex",
     flexDirection: "column",

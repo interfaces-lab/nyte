@@ -4,6 +4,8 @@ import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.
 
 const USER_PROMPT_PADDING_BLOCK = 8;
 
+const USER_IMAGES_GAP = 8;
+
 export const USER_MESSAGE_PREVIEW_LINES = 3.5;
 
 const userPendingIn = keyframes({
@@ -87,6 +89,12 @@ export const turnStyles = create({
     },
     animationDuration: motion.durationSlow,
     animationTimingFunction: motion.easeOut,
+  },
+  userImages: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: USER_IMAGES_GAP,
+    paddingBlockEnd: USER_IMAGES_GAP,
   },
   userPreview: { display: "block", minWidth: 0 },
   userPreviewCollapsed: {

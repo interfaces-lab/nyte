@@ -1,8 +1,6 @@
-import { nyte } from "../../contract/nyte.ts";
-import type { ComposerEditorHandle } from "./composer-editor.tsx";
-import { mentionFileAt } from "../../data/files.ts";
-import type { ComposerFile } from "../../references/composer-file-drop.ts";
-import type { ComposerImageAttachment } from "../../panes/session-view-state.ts";
+import type { IdChat, StoreFile } from "@nyte-ai/sdk/server";
+import type { ComposerAttachment } from "./composer.tsx";
+import type { ComposerFile } from "./file-drop.ts";
 
 const INLINE_IMAGE_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   ["bmp", "image/bmp"],
@@ -29,56 +27,96 @@ function inlineImageType(file: File): string | undefined {
   return INLINE_IMAGE_TYPE_BY_EXTENSION.get(file.name.slice(dot + 1).toLowerCase());
 }
 
-export function imageAttachment(
-  name: string,
-  mimeType: string,
-  bytes: Uint8Array,
-): ComposerImageAttachment {
-  return {
-    id: crypto.randomUUID(),
-    name,
-    content: { type: "image", data: bytes.toBase64(), mimeType },
+/** Puts one file on the server's host; the path it answers is what `chats.send` names. */
+export type UploadFile = (file: File) => Promise<StoreFile>;
+
+function landedFile(body: unknown): StoreFile | undefined {
+  return typeof body === "object" &&
+    body !== null &&
+    "path" in body &&
+    typeof body.path === "string" &&
+    "name" in body &&
+    typeof body.name === "string" &&
+    "mime" in body &&
+    typeof body.mime === "string" &&
+    "size" in body &&
+    typeof body.size === "number"
+    ? { path: body.path, name: body.name, mime: body.mime, size: body.size }
+    : undefined;
+}
+
+function refusal(body: unknown): string | undefined {
+  return typeof body === "object" &&
+    body !== null &&
+    "message" in body &&
+    typeof body.message === "string"
+    ? body.message
+    : undefined;
+}
+
+/** `PUT /api/attachments`: the server keeps the bytes under the chat and answers the file. */
+export function attachmentUploader(chat: IdChat, put: typeof fetch = fetch): UploadFile {
+  return async (file) => {
+    const query = new URLSearchParams({ chat, id: crypto.randomUUID(), name: file.name });
+    const response = await put(`/api/attachments?${query.toString()}`, {
+      method: "PUT",
+      body: file,
+    });
+    const body: unknown = await response.json().catch(() => undefined);
+    const landed = response.ok ? landedFile(body) : undefined;
+
+    if (landed !== undefined) return landed;
+
+    throw new Error(refusal(body) ?? `The server answered ${String(response.status)}.`);
   };
+}
+
+/** `GET /api/attachments`: the bytes of a file a message in the chat carries. */
+export function attachmentUrl(chat: IdChat, path: string): string {
+  return `/api/attachments?${new URLSearchParams({ chat, path }).toString()}`;
 }
 
 export async function attachComposerFiles(args: {
   readonly files: readonly ComposerFile[];
-  readonly editor: ComposerEditorHandle | null;
+  readonly upload: UploadFile;
 }): Promise<{
-  readonly attachments: readonly ComposerImageAttachment[];
+  readonly attachments: readonly ComposerAttachment[];
   readonly error: string | undefined;
 }> {
-  const images: { readonly file: File; readonly mimeType: string }[] = [];
-  const unreachable: string[] = [];
+  const uploads: File[] = [];
+  const folders: string[] = [];
 
   for (const { kind, file } of args.files) {
-    const mimeType = kind === "file" ? inlineImageType(file) : undefined;
-
-    if (mimeType !== undefined) {
-      images.push({ file, mimeType });
-      continue;
-    }
-    const path = nyte.host.pathForFile(file);
-
-    if (path === "") unreachable.push(file.name);
-    else args.editor?.insertReference({ kind: "file", file: mentionFileAt(path, kind) });
+    if (kind === "folder") folders.push(file.name);
+    else uploads.push(file);
   }
 
   const results = await Promise.allSettled(
-    images.map(async ({ file, mimeType }) =>
-      imageAttachment(file.name, mimeType, new Uint8Array(await file.arrayBuffer())),
-    ),
+    uploads.map(async (file): Promise<ComposerAttachment> => {
+      const upload = await args.upload(file);
+      const id = crypto.randomUUID();
+
+      return inlineImageType(file) === undefined
+        ? { kind: "file", id, name: file.name, upload }
+        : { kind: "image", id, name: file.name, previewUrl: URL.createObjectURL(file), upload };
+    }),
   );
 
   const attachments = results.flatMap((result) =>
     result.status === "fulfilled" ? [result.value] : [],
   );
 
+  const failed = results.flatMap((result, index) =>
+    result.status === "rejected" ? [{ name: uploads[index]?.name, cause: result.reason }] : [],
+  );
+
+  const reason = failed[0]?.cause instanceof Error ? ` ${failed[0].cause.message}` : "";
+
   const error =
-    attachments.length !== images.length
-      ? "Some images could not be read."
-      : unreachable.length > 0
-        ? `Save ${unreachable.join(", ")} to disk, then attach ${unreachable.length === 1 ? "it" : "them"} again.`
+    failed.length > 0
+      ? `Couldn't upload ${failed.map((item) => item.name).join(", ")}.${reason}`
+      : folders.length > 0
+        ? `${folders.join(", ")} ${folders.length === 1 ? "is a folder" : "are folders"}; mention ${folders.length === 1 ? "it" : "them"} with @ instead.`
         : undefined;
 
   return { attachments, error };
@@ -117,14 +155,14 @@ export function nextIntake(intake: Intake, event: IntakeEvent): Intake {
 
 export async function takeFiles(input: {
   readonly files: readonly ComposerFile[];
-  readonly editor: ComposerEditorHandle | null;
+  readonly upload: UploadFile;
   readonly signal: AbortSignal | undefined;
   readonly step: (event: IntakeEvent) => void;
-  readonly attach: (attachments: readonly ComposerImageAttachment[]) => void;
+  readonly attach: (attachments: readonly ComposerAttachment[]) => void;
 }): Promise<string | undefined> {
   input.step({ kind: "reading" });
 
-  return attachComposerFiles({ files: input.files, editor: input.editor })
+  return attachComposerFiles({ files: input.files, upload: input.upload })
     .then((result) => {
       input.signal?.throwIfAborted();
 

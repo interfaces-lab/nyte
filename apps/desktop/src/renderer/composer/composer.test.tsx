@@ -229,8 +229,19 @@ describe("Composer", () => {
         onDocumentChange={() => undefined}
         onSubmit={() => undefined}
         attachments={[
-          { kind: "file", id: "f1", name: "notes.md" },
-          { kind: "image", id: "i1", name: "shot.png", previewUrl: "data:image/png;base64,AA==" },
+          {
+            kind: "file",
+            id: "f1",
+            name: "notes.md",
+            upload: { path: "/up/notes.md", name: "notes.md", mime: "text/markdown", size: 4 },
+          },
+          {
+            kind: "image",
+            id: "i1",
+            name: "shot.png",
+            previewUrl: "data:image/png;base64,AA==",
+            upload: { path: "/up/shot.png", name: "shot.png", mime: "image/png", size: 4 },
+          },
         ]}
         onRemoveAttachment={() => undefined}
       />,

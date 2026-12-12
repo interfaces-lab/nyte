@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type {
   ActivityRecord,
+  ChatsRow,
   IdChat,
   IdEntry,
   ModelsView,
@@ -9,6 +10,7 @@ import type {
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { create, props } from "@stylexjs/stylex";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
@@ -16,25 +18,34 @@ import { ChatTranscript } from "../chat/transcript.tsx";
 import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
 import { SecretCard } from "../chat/secret-card.tsx";
+import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
+import type { Subagents } from "../chat/tools/subagent-call.tsx";
 import type { MessageEditing } from "../chat/user-message.tsx";
-import { attachmentsFromFiles, Composer } from "../composer/composer.tsx";
-import type {
-  ComposerAttachment,
-  ComposerFocus,
-  ComposerSubmitPayload,
-} from "../composer/composer.tsx";
-import type { ComposerDocumentState } from "../composer/draft-document.ts";
+import { Composer } from "../composer/composer.tsx";
+import {
+  attachmentUploader,
+  NO_INTAKE,
+  nextIntake,
+  takeFiles,
+} from "../composer/composer-files.ts";
+import { bindComposerFileDrop } from "../composer/file-drop.ts";
+import type { ComposerFile } from "../composer/file-drop.ts";
+import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
+import { EDIT_ENDED_NOTICES, EMPTY_DRAFT, nextDraft, shownView } from "../composer/queued-edit.ts";
+import type { ComposerDraftEvent } from "../composer/queued-edit.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { useGitFeed, useTurnsFeed } from "../feeds/use-feed.ts";
+import { useCatalogFeed, useGitFeed, useTurnsFeed } from "../feeds/use-feed.ts";
+import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { useTranscriptTurns, useTurnWork } from "../feeds/use-transcript-feed.ts";
 import { runIsActive } from "../lib/format.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { conversation, tray } from "../theme/schema.stylex.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
 
 const styles = create({
   stage: {
@@ -65,7 +76,8 @@ const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
 
-const EMPTY_DRAFT: ComposerDocumentState = { text: "", selectionStart: 0, selectionEnd: 0 };
+const errorText = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
 
 export interface ChatScreenProps {
   readonly connection: Connection;
@@ -73,6 +85,9 @@ export interface ChatScreenProps {
   readonly fallbackFolder?: string;
   readonly modelsView: ModelsView | undefined;
   readonly activityRecords: readonly ActivityRecord[];
+  /** The `chats.watch` rows: a child chat is there while its run goes. */
+  readonly chats?: readonly ChatsRow[];
+  readonly onOpenChat?: Subagents["open"];
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
   readonly onMarkRead?: (chatId: IdChat) => void;
@@ -84,13 +99,30 @@ export function ChatScreen({
   fallbackFolder,
   modelsView,
   activityRecords,
+  chats = [],
+  onOpenChat,
   disabled = false,
   inputRef,
   onMarkRead,
 }: ChatScreenProps): ReactElement {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
+  const [intake, setIntake] = useState(NO_INTAKE);
+  const composerView = shownView(draft);
+  const queuedEdit = draft.edit;
+  const patchDraft = (event: ComposerDraftEvent): void =>
+    setDraft((current) => nextDraft(current, event));
+  const notify = (error: string | undefined): void =>
+    setIntake((current) =>
+      nextIntake(current, error === undefined ? { kind: "cleared" } : { kind: "read", error }),
+    );
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [upload] = useState(() => attachmentUploader(chatId));
   const transcript = useRef<TranscriptHandle>(null);
+  const [listChildren] = useState(
+    () =>
+      async (parent: IdChat): Promise<readonly ChatsRow[]> =>
+        (await connection.call("chats.list", { parent })).chats,
+  );
 
   const turnsFeed = useTurnsFeed(connection, chatId);
   const snapshot = turnsFeed.status === "ready" ? turnsFeed.data : undefined;
@@ -106,7 +138,8 @@ export function ChatScreen({
   const latestWork = work.get(shown.turns.at(-1)?.id ?? "");
   const live =
     (latestWork?.status === "ready" ? latestWork.data.live : undefined) ?? snapshot?.live;
-  const suggestionCatalog = useSuggestionCatalog(connection, folder);
+  const catalog = useCatalogFeed(connection, folder);
+  const suggestionCatalog = useSuggestionCatalog(connection, catalog);
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = composerSource(mentions.data, mentions.isError);
   const gitFeed = useGitFeed(connection, folder);
@@ -124,6 +157,27 @@ export function ChatScreen({
   const inbox = snapshot?.inbox ?? [];
   const steeredItems = inbox.filter((item) => item.delivery === "steer");
   const queuedItems = inbox.filter((item) => item.delivery === "queue");
+  const editedGone =
+    queuedEdit !== undefined &&
+    !queuedEdit.saving &&
+    snapshot !== undefined &&
+    !inbox.some((item) => item.id === queuedEdit.item.id);
+
+  if (editedGone) {
+    setDraft(nextDraft(draft, { kind: "lost" }));
+    setIntake(nextIntake(intake, { kind: "read", error: EDIT_ENDED_NOTICES.sent }));
+  }
+
+  const subagents: Subagents = {
+    live: chats,
+    blocked: new Set(
+      activityRecords.flatMap((record) =>
+        record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
+      ),
+    ),
+    list: listChildren,
+    open: (child, parent, row) => onOpenChat?.(child, parent, row),
+  };
 
   const chatActivities = activityRecords.filter(
     (record) => record.state === "blocked" && (record.chat === undefined || record.chat === chatId),
@@ -158,29 +212,86 @@ export function ChatScreen({
     await connection.call("activity.act", params);
   };
 
-  const handleSubmit = (payload: ComposerSubmitPayload): void => {
-    setDraft(EMPTY_DRAFT);
-    setAttachments([]);
+  const addFiles = (
+    files: readonly ComposerFile[],
+    signal?: AbortSignal,
+  ): Promise<string | undefined> =>
+    takeFiles({
+      files,
+      upload,
+      signal,
+      step: (event) => setIntake((current) => nextIntake(current, event)),
+      attach: (taken) => patchDraft({ kind: "attached", attachments: taken }),
+    });
+
+  const saveQueuedEdit = async (payload: ComposerSubmitPayload): Promise<void> => {
+    if (queuedEdit === undefined || queuedEdit.saving) return;
+    patchDraft({ kind: "save" });
+    notify(undefined);
+
+    try {
+      await connection.call("inbox.edit", {
+        chat: chatId,
+        item: queuedEdit.item.id,
+        text: payload.text,
+        files: [
+          ...queuedEdit.kept.map((file) => ({ path: file.path })),
+          ...payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
+        ],
+        delivery: payload.delivery,
+      });
+      patchDraft({ kind: "saved" });
+    } catch (cause: unknown) {
+      const ended =
+        cause instanceof ServerError
+          ? cause.code === "conflict"
+            ? EDIT_ENDED_NOTICES.sent
+            : cause.code === "not_found"
+              ? EDIT_ENDED_NOTICES.missing
+              : undefined
+          : undefined;
+
+      patchDraft({ kind: ended === undefined ? "refused" : "lost" });
+      notify(ended ?? errorText(cause));
+    }
+    inputRef?.current?.focus({ preventScroll: true });
+  };
+
+  const handleSubmit = (payload: ComposerSubmitPayload): void | Promise<void> => {
+    if (queuedEdit !== undefined) return saveQueuedEdit(payload);
+    const sentView = draft.composer;
+    patchDraft({ kind: "sent" });
+    notify(undefined);
     transcript.current?.follow();
     const id: IdEntry = `entry_${crypto.randomUUID()}`;
-    const command = parseSlashCommand(
-      payload.text,
-      suggestionCatalog.status === "ready" ? suggestionCatalog.data.commands : [],
-    );
-    fire(
+    const command =
+      payload.attachments.length > 0
+        ? undefined
+        : parseSlashCommand(
+            payload.text,
+            suggestionCatalog.status === "ready" ? suggestionCatalog.data.commands : [],
+          );
+    const sent =
       command === undefined
         ? connection.call("chats.send", {
             chat: chatId,
             id,
             text: payload.text,
             delivery: payload.delivery,
+            files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
           })
         : connection.call("commands.run", {
             chat: chatId,
             id,
             name: command.name,
             text: command.argument,
-          }),
+          });
+    fire(
+      sent.catch((cause: unknown) => {
+        if (payload.attachments.length === 0) return;
+        patchDraft({ kind: "unsent", view: sentView });
+        notify(errorText(cause));
+      }),
     );
   };
 
@@ -208,6 +319,7 @@ export function ChatScreen({
     branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: snapshot?.chat.thinking },
     sources: { suggestionCatalog, mentionFiles, folder },
     onStarModel: handleStarModel,
+    upload,
     onEdit: async (entry, content, choice) => {
       if (
         choice.model !== undefined &&
@@ -226,45 +338,50 @@ export function ChatScreen({
         id: `entry_${crypto.randomUUID()}`,
         entry,
         text: content.text,
-        files: content.files.map((file) => ({ path: file.path })),
+        files: [
+          ...content.files.map((file) => ({ path: file.path })),
+          ...content.attachments.map((attachment) => ({ path: attachment.upload.path })),
+        ],
       });
     },
   };
 
   return (
-    <div {...props(styles.stage)}>
-      <ChatTranscript
-        ref={transcript}
-        turns={shown.turns}
-        runs={shown.runs}
-        work={work}
-        live={live}
-        steered={steeredItems}
-        cwd={folder}
-        files={mentions.data}
-        loading={turnsFeed.status === "loading"}
-        error={turnsFeed.status === "error" ? turnsFeed.message : undefined}
-        loadEarlier={shown.loadEarlier}
-        loadPatch={loadPatch}
-        messageEditing={messageEditing}
-        scope={{
-          chatId,
-          readEntry: async (entry) =>
-            (await connection.call("entries.read", { chat: chatId, entry })).entry,
-        }}
-        onOpenFile={() => undefined}
-        onScrollToLatest={() => inputRef?.current?.focus()}
-        onFork={(entryId) =>
-          fire(
-            connection.call("chats.fork", {
-              chat: chatId,
-              entry: entryId,
-              id: `chat_${crypto.randomUUID()}`,
-            }),
-          )
-        }
-        onOpenUrl={(url) => fire(getShellBridge().openExternal(url))}
-      />
+    <div ref={setStage} {...props(styles.stage)}>
+      <SubagentsContext value={subagents}>
+        <ChatTranscript
+          ref={transcript}
+          turns={shown.turns}
+          runs={shown.runs}
+          work={work}
+          live={live}
+          steered={steeredItems}
+          cwd={folder}
+          files={mentions.data}
+          loading={turnsFeed.status === "loading"}
+          error={turnsFeed.status === "error" ? turnsFeed.message : undefined}
+          loadEarlier={shown.loadEarlier}
+          loadPatch={loadPatch}
+          messageEditing={messageEditing}
+          scope={{
+            chatId,
+            readEntry: async (entry) =>
+              (await connection.call("entries.read", { chat: chatId, entry })).entry,
+          }}
+          onOpenFile={() => undefined}
+          onScrollToLatest={() => inputRef?.current?.focus()}
+          onFork={(entryId) =>
+            fire(
+              connection.call("chats.fork", {
+                chat: chatId,
+                entry: entryId,
+                id: `chat_${crypto.randomUUID()}`,
+              }),
+            )
+          }
+          onOpenUrl={(url) => fire(getShellBridge().openExternal(url))}
+        />
+      </SubagentsContext>
       <div {...props(styles.dock)}>
         {currentApproval !== undefined && (
           <ApprovalCard
@@ -292,6 +409,13 @@ export function ChatScreen({
         )}
         <QueuedTray
           items={queuedItems}
+          editingId={queuedEdit?.item.id}
+          editBlock={queuedEdit === undefined ? null : "editing"}
+          onEdit={(item) => {
+            notify(undefined);
+            patchDraft({ kind: "edit", item });
+            inputRef?.current?.focus();
+          }}
           enterSteers={activeRun !== undefined}
           onSteer={() => fire(connection.call("inbox.deliver", { chat: chatId }))}
           onRemove={(item) => fire(connection.call("inbox.remove", { chat: chatId, item }))}
@@ -299,8 +423,8 @@ export function ChatScreen({
         <div {...props(styles.composerGroup)}>
           <Composer
             variant="follow-up"
-            document={draft}
-            onDocumentChange={setDraft}
+            document={composerView.document}
+            onDocumentChange={(document) => patchDraft({ kind: "typed", document })}
             onSubmit={handleSubmit}
             running={activeRun !== undefined}
             stopping={activeRun?.status === "stopping"}
@@ -311,12 +435,27 @@ export function ChatScreen({
             thinking={snapshot?.chat.thinking}
             onSelectModel={handleSelectModel}
             onStarModel={handleStarModel}
-            attachments={attachments}
-            onAttachFiles={(files) =>
-              setAttachments((current) => [...current, ...attachmentsFromFiles(files)])
-            }
-            onRemoveAttachment={(id) =>
-              setAttachments((current) => current.filter((item) => item.id !== id))
+            attachments={composerView.attachments}
+            keptFiles={queuedEdit?.kept}
+            onKeptFileRemove={(file) => patchDraft({ kind: "removed-kept", file })}
+            attachmentBusy={intake.reads !== 0}
+            attachmentError={intake.error}
+            onFilesSelected={addFiles}
+            onRemoveAttachment={(id) => {
+              patchDraft({ kind: "detached", id });
+              notify(undefined);
+            }}
+            editing={
+              queuedEdit === undefined
+                ? undefined
+                : {
+                    kind: "queued",
+                    delivery: queuedEdit.item.delivery,
+                    onCancel: () => {
+                      patchDraft({ kind: "edit-cancelled" });
+                      notify(undefined);
+                    },
+                  }
             }
             suggestionCatalog={suggestionCatalog}
             mentionFiles={mentionFiles}
@@ -326,6 +465,34 @@ export function ChatScreen({
           <ComposerFooterBar repository={repository} />
         </div>
       </div>
+      {folder !== undefined &&
+        catalog.status === "ready" &&
+        trustWithheld(folder, catalog.data, mentions.data) && (
+          <TrustOffer key={folder} connection={connection} folder={folder} />
+        )}
+      <TrustDialogHost />
+      {stage !== null && (
+        <FileDrop
+          element={stage}
+          onFiles={(files) => {
+            if (!disabled) void addFiles(files);
+          }}
+        />
+      )}
     </div>
   );
+}
+
+function FileDrop({
+  element,
+  onFiles,
+}: {
+  readonly element: HTMLElement;
+  readonly onFiles: (files: readonly ComposerFile[]) => void;
+}): null {
+  const drop = useEffectEvent(onFiles);
+
+  useMountEffect(() => bindComposerFileDrop({ element, onFiles: drop }));
+
+  return null;
 }

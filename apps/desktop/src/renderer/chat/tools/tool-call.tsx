@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import type { ToolMessage } from "./tool-words.ts";
 import { EditCallView } from "./edit-call.tsx";
 import { ShellCallView } from "./shell-call.tsx";
+import { SubagentLineView } from "./subagent-call.tsx";
 import { ToolLineView } from "./tool-line.tsx";
 
 export function ToolCallView({
@@ -20,6 +21,7 @@ export function ToolCallView({
     case "edit":
       return <EditCallView message={message} toolClass={toolClass} cwd={cwd} />;
     case "delegate":
+      return <SubagentLineView toolClass={toolClass} message={message} />;
     case "custom":
     case "read":
     case "list":

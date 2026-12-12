@@ -1,3 +1,5 @@
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { Button } from "@nyte-ai/ui/button";
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -18,6 +20,26 @@ export interface TitlebarProps {
   readonly blockedCount?: number;
   readonly blockedUrgent?: boolean;
   readonly onBellClick?: () => void;
+  /** The chat that started the open one; the titlebar offers a way back to it. */
+  readonly parentChatId?: IdChat;
+  readonly onOpenParent?: (parent: IdChat) => void;
+}
+
+function ParentLink({
+  parent,
+  onOpen,
+}: {
+  readonly parent: IdChat;
+  readonly onOpen: (parent: IdChat) => void;
+}): ReactElement {
+  return (
+    <Button
+      iconOnly
+      icon="arrow-left"
+      aria-label="Back to parent chat"
+      onClick={() => onOpen(parent)}
+    />
+  );
 }
 
 function readWindowFocused(): boolean {
@@ -42,6 +64,8 @@ export function Titlebar({
   blockedCount = 0,
   blockedUrgent = false,
   onBellClick,
+  parentChatId,
+  onOpenParent,
 }: TitlebarProps): ReactElement {
   const focused = useSyncExternalStore(watchWindowFocus, readWindowFocused, () => true);
   const toggleLabel = `${sidebarOpen ? "Hide" : "Show"} sidebar`;
@@ -77,6 +101,11 @@ export function Titlebar({
         </span>
       </span>
       <div {...props(styles.contentArea)}>
+        {parentChatId !== undefined && onOpenParent !== undefined && (
+          <span {...props(styles.control)}>
+            <ParentLink parent={parentChatId} onOpen={onOpenParent} />
+          </span>
+        )}
         <span {...props(styles.center)}>
           <TabStrip {...tabStrip} mac={mac} />
         </span>

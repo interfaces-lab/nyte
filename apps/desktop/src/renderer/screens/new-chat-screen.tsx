@@ -10,9 +10,15 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement, Ref } from "react";
-import { attachmentsFromFiles, Composer } from "../composer/composer.tsx";
+import { Composer } from "../composer/composer.tsx";
+import {
+  attachmentUploader,
+  NO_INTAKE,
+  nextIntake,
+  takeFiles,
+} from "../composer/composer-files.ts";
 import type {
   ComposerAttachment,
   ComposerFocus,
@@ -23,7 +29,8 @@ import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { useGitFeed } from "../feeds/use-feed.ts";
+import { useCatalogFeed, useGitFeed } from "../feeds/use-feed.ts";
+import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 
 const styles = create({
   screen: {
@@ -81,16 +88,24 @@ export function NewChatScreen({
 }: NewChatScreenProps): ReactElement {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
+  const [intake, setIntake] = useState(NO_INTAKE);
   const [error, setError] = useState<string | undefined>();
+  const draftChat = useRef<IdChat | undefined>(undefined);
+  const claimChat = (): IdChat => {
+    draftChat.current ??= `chat_${crypto.randomUUID()}`;
 
-  const suggestionCatalog = useSuggestionCatalog(connection, folder);
+    return draftChat.current;
+  };
+
+  const catalog = useCatalogFeed(connection, folder);
+  const suggestionCatalog = useSuggestionCatalog(connection, catalog);
   const mentions = useMentionFiles(connection, folder);
   const gitFeed = useGitFeed(connection, folder);
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
     setError(undefined);
-    const chatId: IdChat = `chat_${crypto.randomUUID()}`;
+    const chatId = claimChat();
     try {
       await connection.call("chats.create", {
         id: chatId,
@@ -102,9 +117,12 @@ export function NewChatScreen({
         chat: chatId,
         id: `entry_${crypto.randomUUID()}`,
         text: payload.text,
+        files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
       });
       setDraft(EMPTY_DRAFT);
       setAttachments([]);
+      setIntake(NO_INTAKE);
+      draftChat.current = undefined;
       onCreatedChat(chatId);
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -135,12 +153,21 @@ export function NewChatScreen({
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
           }
           attachments={attachments}
-          onAttachFiles={(files) =>
-            setAttachments((current) => [...current, ...attachmentsFromFiles(files)])
+          attachmentBusy={intake.reads !== 0}
+          attachmentError={intake.error}
+          onFilesSelected={(files, signal) =>
+            takeFiles({
+              files,
+              upload: attachmentUploader(claimChat()),
+              signal,
+              step: (event) => setIntake((current) => nextIntake(current, event)),
+              attach: (taken) => setAttachments((current) => [...current, ...taken]),
+            })
           }
-          onRemoveAttachment={(id) =>
-            setAttachments((current) => current.filter((item) => item.id !== id))
-          }
+          onRemoveAttachment={(id) => {
+            setAttachments((current) => current.filter((item) => item.id !== id));
+            setIntake((current) => nextIntake(current, { kind: "cleared" }));
+          }}
           suggestionCatalog={
             suggestionCatalog.status === "ready"
               ? { status: "ready", data: { ...suggestionCatalog.data, commands: [] } }
@@ -156,6 +183,12 @@ export function NewChatScreen({
           </div>
         )}
       </div>
+      {folder !== undefined &&
+        catalog.status === "ready" &&
+        trustWithheld(folder, catalog.data, mentions.data) && (
+          <TrustOffer key={folder} connection={connection} folder={folder} />
+        )}
+      <TrustDialogHost />
     </div>
   );
 }

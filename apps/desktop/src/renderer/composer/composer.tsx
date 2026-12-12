@@ -7,15 +7,19 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
+import { Loader } from "@nyte-ai/ui/loader";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
+import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import type { ReactElement, Ref } from "react";
+import type { DragEvent, ReactElement, Ref } from "react";
 import { flushSync } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { BlobImage } from "../chat/user-message-text.tsx";
+import { ImagePreview } from "../shared/image-preview.tsx";
+import { carriesFiles, transferredFiles } from "./file-drop.ts";
+import type { ComposerFile } from "./file-drop.ts";
 import type { ComposerDocumentState } from "./draft-document.ts";
 import { ComposerEditor } from "./editor.tsx";
 import type { ComposerEditorHandle } from "./editor.tsx";
@@ -38,30 +42,21 @@ const NO_FILES: ComposerMentionFiles = { status: "ready", data: [] };
 
 export type ComposerVariant = "new-chat" | "follow-up";
 
+/** A file the composer has put on the server's host; a send names `upload.path`. */
 export type ComposerAttachment =
   | {
       readonly kind: "image";
       readonly id: string;
       readonly name: string;
       readonly previewUrl: string;
-      readonly file?: File;
+      readonly upload: StoreFile;
     }
   | {
       readonly kind: "file";
       readonly id: string;
       readonly name: string;
-      readonly file?: File;
+      readonly upload: StoreFile;
     };
-
-export function attachmentsFromFiles(files: readonly File[]): readonly ComposerAttachment[] {
-  return files.map((file) => {
-    const id = `att_${crypto.randomUUID()}`;
-    if (file.type.startsWith("image/")) {
-      return { kind: "image", id, name: file.name, previewUrl: URL.createObjectURL(file), file };
-    }
-    return { kind: "file", id, name: file.name, file };
-  });
-}
 
 export interface ComposerSubmitPayload {
   /** The message as the server takes it: references as their tokens, pasted text inlined. */
@@ -75,9 +70,16 @@ export interface ComposerFocus {
   focus(options?: FocusOptions): void;
 }
 
-interface ComposerEditing {
-  readonly onCancel: () => void;
-}
+type ComposerEditing =
+  | {
+      readonly kind: "queued";
+      readonly delivery: StoreDelivery;
+      readonly onCancel: () => void;
+    }
+  | {
+      readonly kind: "message";
+      readonly onCancel: () => void;
+    };
 
 export interface ComposerProps {
   readonly variant: ComposerVariant;
@@ -96,7 +98,12 @@ export interface ComposerProps {
   readonly attachments?: readonly ComposerAttachment[];
   readonly keptFiles?: readonly StoreFile[];
   readonly onKeptFileRemove?: (file: StoreFile) => void;
-  readonly onAttachFiles?: (files: readonly File[]) => void;
+  readonly attachmentBusy?: boolean;
+  readonly attachmentError?: string;
+  readonly onFilesSelected?: (
+    files: readonly ComposerFile[],
+    signal?: AbortSignal,
+  ) => Promise<string | undefined>;
   readonly onRemoveAttachment?: (id: string) => void;
   readonly suggestionCatalog?: ComposerSuggestionCatalog;
   readonly mentionFiles?: ComposerMentionFiles;
@@ -122,7 +129,9 @@ export function Composer({
   attachments = [],
   keptFiles = [],
   onKeptFileRemove,
-  onAttachFiles,
+  attachmentBusy = false,
+  attachmentError,
+  onFilesSelected,
   onRemoveAttachment,
   suggestionCatalog = NO_SUGGESTIONS,
   mentionFiles = NO_FILES,
@@ -133,6 +142,7 @@ export function Composer({
   const frameRef = useRef<HTMLFormElement>(null);
   const areaRef = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState<"files">();
   const [editorNeedsExpansion, setEditorNeedsExpansion] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -151,7 +161,7 @@ export function Composer({
   const attached = attachments.length > 0 || keptFiles.length > 0;
   const commandsEnabled = editing === undefined && !attached;
   const newChat = variant === "new-chat";
-  const messageEdit = editing !== undefined;
+  const messageEdit = editing?.kind === "message";
 
   const suggestionMenu = useComposerSuggestions({
     editorRef: areaRef,
@@ -164,6 +174,11 @@ export function Composer({
     root: folder,
   });
 
+  const canAttach = onFilesSelected !== undefined;
+
+  const dropKind = (event: DragEvent): "files" | undefined =>
+    !disabled && canAttach && carriesFiles(event) ? "files" : undefined;
+
   const holdsSubmission = (draft: string, held: readonly MessageReference[]): boolean =>
     draft.trim() !== "" || attached || held.some((reference) => reference.kind !== "mention");
 
@@ -171,14 +186,19 @@ export function Composer({
   const collapsed = !newChat && narrow && !focused && !messageEdit && !submitting;
   const expanded = !newChat && !collapsed && (editorNeedsExpansion || messageEdit);
   const compact = !newChat && !expanded;
-  const followUpCard = !newChat && !collapsed && (expanded || attached);
+  const followUpCard =
+    !newChat &&
+    !collapsed &&
+    (expanded || attached || attachmentError !== undefined || editing !== undefined);
 
   const send = enterBehavior(
-    messageEdit
-      ? { kind: "editing-message" }
-      : running
-        ? { kind: "running", preference: "steer" }
-        : { kind: "idle" },
+    editing?.kind === "queued"
+      ? { kind: "editing-queued", delivery: editing.delivery }
+      : messageEdit
+        ? { kind: "editing-message" }
+        : running
+          ? { kind: "running", preference: "steer" }
+          : { kind: "idle" },
     mac,
   );
 
@@ -235,7 +255,7 @@ export function Composer({
   const submit = async (action: SubmitAction): Promise<void> => {
     const area = areaRef.current;
 
-    if (disabled || claimed.current || area === null) return;
+    if (disabled || claimed.current || attachmentBusy || area === null) return;
     const submission = area.read();
 
     if (!holdsSubmission(submission.text, submission.references)) return;
@@ -270,7 +290,7 @@ export function Composer({
       from,
       disabled,
       submitting,
-      editing: messageEdit,
+      editing: editing !== undefined,
       empty:
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
@@ -282,6 +302,31 @@ export function Composer({
       canCycleMode: false,
     };
   };
+
+  const editingIndicator =
+    editing?.kind !== "queued" || collapsed ? undefined : (
+      <div {...props(text.sm, composerStyles.editingIndicator)}>
+        <Icon name="pencil" size="sm" />
+        <span role="status" {...props(truncate, composerStyles.queuedText)}>
+          Editing queued message
+        </span>
+        <Button
+          size="xs"
+          iconOnly
+          icon="x"
+          aria-label="Cancel editing"
+          title="Cancel Editing (Esc)"
+          disabled={submitting}
+          onClick={editing.onCancel}
+        />
+      </div>
+    );
+
+  const note = [
+    text.sm,
+    composerStyles.attachmentNote,
+    newChat && attachments.length === 0 && composerStyles.attachmentNoteNewChat,
+  ];
 
   return (
     <form
@@ -300,15 +345,45 @@ export function Composer({
         event.preventDefault();
         void submit("submit");
       }}
+      onDragEnter={(event) => {
+        event.preventDefault();
+        setDragging(dropKind(event));
+      }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        const kind = dropKind(event);
+        event.dataTransfer.dropEffect = kind === "files" ? "copy" : "none";
+
+        if (kind !== undefined) setDragging(kind);
+      }}
+      onDragLeave={(event) => {
+        const nextTarget = event.relatedTarget;
+
+        if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+        setDragging(undefined);
+      }}
+      onDropCapture={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(undefined);
+
+        if (dropKind(event) === "files") {
+          void onFilesSelected?.(transferredFiles(event.dataTransfer));
+        }
+      }}
+      onDragEnd={() => setDragging(undefined)}
       {...props(
+        dragging && intent.primary,
         composerStyles.frame,
         newChat && composerStyles.frameNewChat,
         compact && composerStyles.frameFollowUpCompact,
         followUpCard && composerStyles.frameFollowUpExpanded,
         messageEdit && composerStyles.frameMessageEdit,
+        dragging && composerStyles.frameDragging,
       )}
     >
-      {onAttachFiles !== undefined && (
+      {dragging === "files" && <span aria-hidden="true" {...props(composerStyles.dropGuard)} />}
+      {canAttach && (
         <input
           ref={fileInputRef}
           type="file"
@@ -317,12 +392,18 @@ export function Composer({
           tabIndex={-1}
           hidden
           onChange={(event) => {
-            const picked = Array.from(event.currentTarget.files ?? []);
+            const picked = Array.from(event.currentTarget.files ?? [], (file) => ({
+              file,
+              kind: "file" as const,
+            }));
+
             event.currentTarget.value = "";
-            if (picked.length > 0) onAttachFiles(picked);
+
+            if (picked.length > 0) void onFilesSelected(picked);
           }}
         />
       )}
+      {editingIndicator}
       {!collapsed && attached && (
         <ul
           aria-label="Attachments"
@@ -334,10 +415,14 @@ export function Composer({
         >
           {keptFiles.map((file) => (
             <li key={file.path} {...props(surfaceTheme.gray, composerStyles.attachment)}>
-              <span title={file.name} {...props(text.sm, composerStyles.attachmentFile)}>
-                <Icon name="file" size="sm" />
-                <span {...props(truncate)}>{file.name}</span>
-              </span>
+              {file.mime.startsWith("image/") ? (
+                <BlobImage file={file} compact={!messageEdit} />
+              ) : (
+                <span title={file.name} {...props(text.sm, composerStyles.attachmentFile)}>
+                  <Icon name="file" size="sm" />
+                  <span {...props(truncate)}>{file.name}</span>
+                </span>
+              )}
               {onKeptFileRemove !== undefined && (
                 <span {...props(composerStyles.attachmentRemove)}>
                   <Button
@@ -357,13 +442,11 @@ export function Composer({
           {attachments.map((attachment) => (
             <li key={attachment.id} {...props(surfaceTheme.gray, composerStyles.attachment)}>
               {attachment.kind === "image" ? (
-                <span {...props(composerStyles.attachmentImageFrame, hairline.controlRing)}>
-                  <img
-                    src={attachment.previewUrl}
-                    alt={attachment.name}
-                    {...props(composerStyles.attachmentImageBox)}
-                  />
-                </span>
+                <ImagePreview
+                  src={attachment.previewUrl}
+                  name={attachment.name}
+                  compact={!messageEdit}
+                />
               ) : (
                 <span {...props(text.sm, composerStyles.attachmentFile)}>
                   <Icon name="file" size="sm" />
@@ -388,6 +471,17 @@ export function Composer({
           ))}
         </ul>
       )}
+      {!collapsed && attachmentBusy && (
+        <div role="status" {...props(note, composerStyles.attachmentStatus)}>
+          <Loader />
+          Reading attachments…
+        </div>
+      )}
+      {!collapsed && attachmentError !== undefined && (
+        <div role="alert" {...props(note, intent.danger)}>
+          {attachmentError}
+        </div>
+      )}
       <div
         {...props(
           composerStyles.layout,
@@ -403,7 +497,9 @@ export function Composer({
               props(
                 composerStyles.input,
                 newChat && composerStyles.inputNewChat,
-                newChat && attachments.length > 0 && composerStyles.inputNewChatAttached,
+                newChat &&
+                  (attachments.length > 0 || attachmentError !== undefined) &&
+                  composerStyles.inputNewChatAttached,
                 compact && composerStyles.inputCompact,
                 collapsed && composerStyles.editorCollapsed,
                 expanded && composerStyles.editorExpanded,
@@ -412,7 +508,9 @@ export function Composer({
             }
             files={suggestionMenu.files}
             combobox={suggestionMenu.combobox}
-            placeholder={send.placeholder ?? placeholder}
+            placeholder={
+              dragging === "files" ? "Drop here to attach…" : (send.placeholder ?? placeholder)
+            }
             document={document}
             disabled={disabled}
             onReferencesChange={setReferences}
@@ -423,14 +521,7 @@ export function Composer({
 
               suggestionMenu.onCompletionChange(completion, next);
             }}
-            onFilesSelected={
-              onAttachFiles === undefined
-                ? undefined
-                : (files) => {
-                    onAttachFiles(files.map((item) => item.file));
-                    return Promise.resolve(undefined);
-                  }
-            }
+            onFilesSelected={onFilesSelected}
             onKeyDown={(event) => {
               if (suggestionMenu.onKeyDown(event)) return;
               const action = composerKey(keySituation("editor"), event);
@@ -482,7 +573,7 @@ export function Composer({
               <MenuItem icon="more" meta="@" onClick={() => suggestionMenu.insertTrigger("@")}>
                 Mention Context
               </MenuItem>
-              {onAttachFiles !== undefined && (
+              {canAttach && (
                 <>
                   <MenuSeparator />
                   <MenuItem icon="paperclip" onClick={() => fileInputRef.current?.click()}>
@@ -531,7 +622,7 @@ export function Composer({
                 variant="solid"
                 tone="primary"
                 pill
-                disabled={disabled || !hasSubmission}
+                disabled={disabled || attachmentBusy || !hasSubmission}
                 loading={submitting}
               />
             )}

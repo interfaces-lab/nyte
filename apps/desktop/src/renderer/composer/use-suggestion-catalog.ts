@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ExtensionsListed } from "@nyte-ai/sdk/server";
+import type { ExtensionsListed, ResourcesCatalog } from "@nyte-ai/sdk/server";
 import { useEffect, useState } from "react";
-import { useCatalogFeed } from "../feeds/use-feed.ts";
+import type { FeedState } from "../feeds/use-feed.ts";
 import type { ComposerSuggestionCatalog } from "./use-suggestions.tsx";
 
 type CommandsRead =
@@ -11,13 +11,12 @@ type CommandsRead =
 
 /**
  * What `/` offers in a folder: the server's commands from `commands.list`, read once, and the
- * folder's skills from `catalog.watch`, which follows the folder.
+ * folder's skills from the screen's `catalog.watch`, which follows the folder.
  */
 export function useSuggestionCatalog(
   connection: Connection,
-  folder: string | undefined,
+  catalog: FeedState<ResourcesCatalog>,
 ): ComposerSuggestionCatalog {
-  const catalog = useCatalogFeed(connection, folder);
   const [commands, setCommands] = useState<CommandsRead>({ status: "loading" });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the server's command list once per connection

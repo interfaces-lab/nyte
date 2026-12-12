@@ -1,0 +1,405 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type {
+  ChatsChange,
+  ChatsRow,
+  ChatsWorkChange,
+  ResourcesCatalog,
+  StoreItem,
+} from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ChatScreen } from "./chat-screen.tsx";
+import type { ChatScreenProps } from "./chat-screen.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const CHAT = "chat_parent";
+const FOLDER = "/work/repo";
+
+const shot = {
+  path: "/srv/attachments/chat_parent/a/shot.png",
+  name: "shot.png",
+  mime: "image/png",
+  size: 3,
+};
+
+interface Fake {
+  readonly calls: { readonly method: string; readonly params: Record<string, unknown> }[];
+  readonly connection: Connection;
+}
+
+function never<T>(signal: AbortSignal | undefined): AsyncIterable<T> {
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () =>
+        new Promise<IteratorResult<T>>((resolve) =>
+          signal?.addEventListener("abort", () => resolve({ value: undefined, done: true })),
+        ),
+    }),
+  };
+}
+
+function once<T>(value: T, signal: AbortSignal | undefined): AsyncIterable<T> {
+  let sent = false;
+  const rest = never<T>(signal)[Symbol.asyncIterator]();
+
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => {
+        if (sent) return rest.next();
+        sent = true;
+
+        return Promise.resolve({ value, done: false });
+      },
+    }),
+  };
+}
+
+function fakeConnection(options: {
+  readonly snapshot: ChatsChange;
+  readonly catalog?: ResourcesCatalog;
+  readonly work?: ChatsWorkChange;
+  readonly children?: readonly ChatsRow[];
+  readonly answer?: (method: string, params: Record<string, unknown>) => unknown;
+}): Fake {
+  const calls: Fake["calls"] = [];
+  const stub = {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    outbox: {},
+    wake: () => undefined,
+    close: () => undefined,
+    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) => {
+      const signal = call?.signal;
+
+      if (method === "turns.watch") return once(options.snapshot, signal);
+
+      if (method === "catalog.watch" && options.catalog !== undefined) {
+        return once(options.catalog, signal);
+      }
+
+      if (method === "work.watch" && options.work !== undefined) return once(options.work, signal);
+
+      return never(signal);
+    },
+    call: (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      const answered = options.answer?.(method, params);
+
+      if (answered instanceof Error) return Promise.reject(answered);
+
+      if (answered !== undefined) return Promise.resolve(answered);
+
+      switch (method) {
+        case "commands.list":
+          return Promise.resolve({ commands: [] });
+        case "files.list":
+          return Promise.resolve({ root: FOLDER, files: [] });
+        case "chats.list":
+          return Promise.resolve({ chats: options.children ?? [] });
+        default:
+          return Promise.resolve({});
+      }
+    },
+  };
+
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the calls and watches the chat screen makes.
+  return { calls, connection: stub as unknown as Connection };
+}
+
+function snapshot(inbox: readonly StoreItem[] = [], turns: ChatsChange["turns"] = []): ChatsChange {
+  return {
+    read_through: "0",
+    chat: { id: CHAT, title: "Parent", folder: FOLDER, held: false },
+    turns,
+    runs: turns.map((turn) => ({
+      id: turn.run,
+      status: "completed",
+      created_at: turn.created_at,
+    })),
+    inbox: [...inbox],
+  };
+}
+
+const mounted: (() => void)[] = [];
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function render(fake: Fake, props: Partial<ChatScreenProps> = {}): Promise<HTMLElement> {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() =>
+    root.render(
+      <ChatScreen
+        connection={fake.connection}
+        chatId={CHAT}
+        modelsView={undefined}
+        activityRecords={[]}
+        {...props}
+      />,
+    ),
+  );
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  await settle();
+
+  return host;
+}
+
+function mainComposer(host: HTMLElement): HTMLFormElement {
+  const form = [
+    ...host.querySelectorAll<HTMLFormElement>('form[data-composer-frame="follow-up"]'),
+  ].at(-1);
+
+  if (form === undefined) throw new Error("no composer");
+
+  return form;
+}
+
+async function pick(form: HTMLFormElement, file: File): Promise<void> {
+  const input = form.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (input === null) throw new Error("no file input");
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
+async function submit(form: HTMLFormElement): Promise<void> {
+  await act(async () => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+function stubUpload(): { readonly urls: string[] } {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", (input: string | URL | Request) => {
+    urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+
+    return Promise.resolve(Response.json(shot));
+  });
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot" }));
+
+  return { urls };
+}
+
+test("a picked file uploads to the chat, shows in the composer, and the send names its path", async () => {
+  const upload = stubUpload();
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake);
+  const form = mainComposer(host);
+
+  await pick(form, new File(["png"], "shot.png", { type: "image/png" }));
+
+  expect(upload.urls[0]).toMatch(
+    /^\/api\/attachments\?chat=chat_parent&id=[0-9a-f-]{36}&name=shot.png$/u,
+  );
+  expect(form.querySelector('img[alt="shot.png"]')?.getAttribute("src")).toBe("blob:shot");
+
+  await submit(form);
+
+  const sent = fake.calls.find((call) => call.method === "chats.send");
+  expect(sent?.params).toMatchObject({ chat: CHAT, text: "", files: [{ path: shot.path }] });
+  expect(form.querySelector('img[alt="shot.png"]')).toBeNull();
+});
+
+test("a send the server refuses brings its files back with the reason", async () => {
+  stubUpload();
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    answer: (method) =>
+      method === "chats.send" ? new ServerError("bad_request", "shot.png is gone") : undefined,
+  });
+  const host = await render(fake);
+  const form = mainComposer(host);
+
+  await pick(form, new File(["png"], "shot.png", { type: "image/png" }));
+  await submit(form);
+
+  expect(form.querySelector('img[alt="shot.png"]')).not.toBeNull();
+  expect(form.querySelector('[role="alert"]')?.textContent).toBe("shot.png is gone");
+});
+
+test("editing a queued message sends inbox.edit with its kept files and the new ones", async () => {
+  stubUpload();
+  const kept = { path: "/srv/kept.png", name: "kept.png", mime: "image/png", size: 1 };
+  const fake = fakeConnection({
+    snapshot: snapshot([{ id: "entry_q1", delivery: "queue", text: "Then test.", files: [kept] }]),
+  });
+  const host = await render(fake);
+
+  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]');
+  await act(async () => edit?.click());
+  await settle();
+
+  const form = mainComposer(host);
+  expect(form.textContent).toContain("Editing queued message");
+  expect(form.textContent).toContain("Then test.");
+
+  await pick(form, new File(["png"], "shot.png", { type: "image/png" }));
+  await submit(form);
+
+  const edited = fake.calls.find((call) => call.method === "inbox.edit");
+  expect(edited?.params).toEqual({
+    chat: CHAT,
+    item: "entry_q1",
+    text: "Then test.",
+    files: [{ path: kept.path }, { path: shot.path }],
+    delivery: "queue",
+  });
+  expect(fake.calls.some((call) => call.method === "chats.send")).toBe(false);
+  expect(mainComposer(host).textContent).not.toContain("Editing queued message");
+});
+
+test("an untrusted folder with its own skills asks once, and Trust Folder calls workspace.trust", async () => {
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    catalog: {
+      trusted: false,
+      context_files: [],
+      skills: [
+        { name: "lint", description: "", scope: "project", path: `${FOLDER}/.agents/skills/lint` },
+      ],
+    },
+  });
+  await render(fake);
+
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Trust Folder");
+  expect(dialog?.textContent).toContain(FOLDER);
+
+  const trust = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Trust Folder",
+  );
+  await act(async () => trust?.click());
+  await settle();
+
+  expect(fake.calls.find((call) => call.method === "workspace.trust")?.params).toEqual({
+    folder: FOLDER,
+    trusted: true,
+  });
+});
+
+test("a delegate step shows its child as an agent row that opens the child next to its parent", async () => {
+  const child: ChatsRow = {
+    id: "chat_child",
+    title: "Audit lint rules",
+    parent: CHAT,
+    created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T10:05:00Z",
+    sequence: "2",
+    status: "failed",
+  };
+  const turn = {
+    id: "entry_turn",
+    run: "run_1",
+    created_at: "2026-12-11T10:00:00Z",
+    sequence: "1",
+    text: "Audit the lint rules.",
+    work: { steps: 1, calls: 1, failed: 0 },
+  };
+  const fake = fakeConnection({
+    snapshot: snapshot([], [turn]),
+    work: {
+      steps: [
+        {
+          key: "call:1",
+          entry: "entry_call",
+          created_at: "2026-12-11T10:00:01Z",
+          kind: "tool",
+          name: "task",
+          label: "task: Audit lint rules",
+          tool: { kind: "delegate", title: "Task" },
+          input: { task: "Audit lint rules" },
+          child: "chat_child",
+          result: "entry_result",
+          outcome: "ok",
+        },
+      ],
+    },
+    children: [child],
+  });
+  const opened: unknown[] = [];
+  const host = await render(fake, { onOpenChat: (...args) => opened.push(args) });
+
+  const row = host.querySelector<HTMLElement>('[data-subagent-row="chat_child"]');
+  expect(row?.textContent).toContain("Audit lint rules");
+  expect(row?.textContent).toContain("Failed");
+  expect(
+    fake.calls.some((call) => call.method === "chats.list" && call.params["parent"] === CHAT),
+  ).toBe(true);
+
+  await act(async () => row?.click());
+
+  expect(opened).toEqual([["chat_child", CHAT, child]]);
+});
+
+test("a sent message shows its images, and an edit sends chats.edit with kept and new files", async () => {
+  stubUpload();
+  const kept = { path: "/srv/kept.png", name: "kept.png", mime: "image/png", size: 1 };
+  const turn = {
+    id: "entry_turn",
+    run: "run_1",
+    created_at: "2026-12-11T10:00:00Z",
+    sequence: "1",
+    text: "Match this.",
+    files: [kept],
+    work: { steps: 0, calls: 0, failed: 0 },
+  };
+  const fake = fakeConnection({ snapshot: snapshot([], [turn]), work: { steps: [] } });
+  const host = await render(fake);
+
+  const bubble = host.querySelector<HTMLElement>('[data-testid="turn-user"]');
+  expect(bubble?.querySelector('img[alt="kept.png"]')?.getAttribute("src")).toBe(
+    "/api/attachments?chat=chat_parent&path=%2Fsrv%2Fkept.png",
+  );
+
+  const begin = [...(bubble?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Edit Message",
+  );
+  await act(async () =>
+    begin?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })),
+  );
+  await settle();
+
+  const edit = host.querySelector<HTMLFormElement>("[data-sticky-user-message] form");
+  if (edit === null) throw new Error("no edit composer");
+  expect(edit.querySelector('img[alt="kept.png"]')).not.toBeNull();
+
+  await pick(edit, new File(["png"], "shot.png", { type: "image/png" }));
+  await submit(edit);
+
+  expect(fake.calls.find((call) => call.method === "chats.edit")?.params).toMatchObject({
+    chat: CHAT,
+    entry: "entry_turn",
+    text: "Match this.",
+    files: [{ path: kept.path }, { path: shot.path }],
+  });
+});

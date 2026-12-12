@@ -80,6 +80,9 @@ function queuedItemPreview(item: StoreItem): string {
 
 export interface QueuedTrayProps {
   readonly items: readonly StoreItem[];
+  readonly editingId?: IdEntry;
+  readonly editBlock?: "editing" | null;
+  readonly onEdit?: (item: StoreItem) => void;
   readonly enterSteers: boolean;
   readonly onSteer: (item: StoreItem) => void;
   readonly onRemove: (id: IdEntry) => void;
@@ -87,6 +90,9 @@ export interface QueuedTrayProps {
 
 export function QueuedTray({
   items,
+  editingId,
+  editBlock = null,
+  onEdit,
   enterSteers,
   onSteer,
   onRemove,
@@ -94,6 +100,8 @@ export function QueuedTray({
   if (items.length === 0) return null;
 
   const count = items.length;
+  const editBlocked =
+    editBlock === "editing" ? "Finish editing the queued message first." : undefined;
 
   return (
     <TraySurface label="Queued messages">
@@ -114,6 +122,7 @@ export function QueuedTray({
                 data-queue-row={item.id}
                 revealActions
                 interactive
+                selected={editingId === item.id}
                 xstyle={styles.row}
               >
                 <Row.Primary render={<div />} xstyle={styles.primary}>
@@ -123,21 +132,33 @@ export function QueuedTray({
                     </span>
                   </Row.Body>
                 </Row.Primary>
-                <Row.Actions xstyle={styles.rowActions}>
-                  <Button
-                    iconOnly
-                    icon="arrow-up"
-                    aria-label="Steer"
-                    title="Sends without stopping the agent"
-                    onClick={() => onSteer(item)}
-                  />
-                  <Button
-                    iconOnly
-                    icon="trash"
-                    aria-label="Remove queued message"
-                    onClick={() => onRemove(item.id)}
-                  />
-                </Row.Actions>
+                {editingId !== item.id && (
+                  <Row.Actions xstyle={styles.rowActions}>
+                    {onEdit !== undefined && (
+                      <Button
+                        iconOnly
+                        icon="pencil"
+                        aria-label="Edit queued message"
+                        disabled={editBlock !== null}
+                        disabledReason={editBlocked}
+                        onClick={() => onEdit(item)}
+                      />
+                    )}
+                    <Button
+                      iconOnly
+                      icon="arrow-up"
+                      aria-label="Steer"
+                      title="Sends without stopping the agent"
+                      onClick={() => onSteer(item)}
+                    />
+                    <Button
+                      iconOnly
+                      icon="trash"
+                      aria-label="Remove queued message"
+                      onClick={() => onRemove(item.id)}
+                    />
+                  </Row.Actions>
+                )}
               </Row>
             );
           })}

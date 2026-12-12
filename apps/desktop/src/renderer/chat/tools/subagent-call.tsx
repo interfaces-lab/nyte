@@ -1,58 +1,130 @@
-import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import type { MessageSource, SessionId, ToolClass, UserContent } from "@nyte-ai/sdk";
-import {
-  agentGroupSummary,
-  callTaskState,
-  taskEnded,
-  taskLabel,
-  toolNoun,
-  toolStatus,
-  toolVerbs,
-} from "@nyte-ai/plugin/client/presentation";
-import type { TaskState, ToolMessage } from "@nyte-ai/plugin/client/presentation";
-import { TextRoll } from "../../components/text-roll.tsx";
-import { TaskMark } from "../../components/task-mark.tsx";
+import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
-import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
 import { Row } from "@nyte-ai/ui/row";
 import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { useCatalog } from "../../data/catalog.ts";
-import { useSessionActivity, useSessionChoice } from "../../data/sessions.ts";
-import {
-  childTitle,
-  delegateKey,
-  findTask,
-  useChat,
-  useChatTasks,
-  useChildTasks,
-  useTask,
-} from "../../chats/index.ts";
-import type { Chat, ChildTask, Task } from "../../chats/index.ts";
-import { windowTabs } from "../../tabs/window-tabs.ts";
-import { useChatWindow } from "../../window/index.ts";
-import { modelDisplayName, modelIcon, THINKING_LABELS } from "../../models/model-picker-state.ts";
-import { activityStyles } from "../transcript/activity.stylex.ts";
-import { useTranscriptScope } from "../transcript/transcript.tsx";
-import { proseStyles } from "../../markdown/prose.stylex.ts";
-import type { AgentCitation } from "../../markdown/prose.tsx";
-import { openJobOutput } from "./job-output.ts";
-import { toolCardStyles } from "./tool-card.tsx";
+import { taskStateForChat } from "../../lib/format.ts";
+import { TaskMark, taskLabel } from "../../shared/task-mark.tsx";
+import type { TaskState } from "../../shared/task-mark.tsx";
+import { MorphText } from "../../shared/morph-text.tsx";
+import { activityStyles } from "../shimmer.stylex.ts";
+import { useTranscriptScope } from "../transcript-context.ts";
+import type { ToolClass } from "../work-to-messages.ts";
+import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { excerptText, outputExcerpt } from "./tool-output.tsx";
-import { useWholeToolState } from "./whole-tool-state.ts";
+import { useFullResult } from "./use-full-result.ts";
 import { toolFacts } from "./tool-facts.ts";
-import { useCommitCount } from "../../lib/work-counts.ts";
-import { MorphText } from "../../components/morph-text.tsx";
+import { toolNoun, toolStatus, toolVerbs } from "./tool-words.ts";
+import type { ToolMessage, ToolStatus } from "./tool-words.ts";
 
 type DelegateToolClass = Extract<ToolClass, { readonly kind: "delegate" }>;
+
+const SUBAGENT_TITLE = "Subagent";
+
+/**
+ * NEW GLUE standing in for the old `chats/` directory: the child chats a chat's agents started.
+ * `live` is the `chats.watch` snapshot, which carries a child while its run goes; `list` reads
+ * `chats.list{parent}`, which carries every child, settled ones included.
+ */
+export interface Subagents {
+  readonly live: readonly ChatsRow[];
+  readonly blocked: ReadonlySet<IdChat>;
+  readonly list: (parent: IdChat) => Promise<readonly ChatsRow[]>;
+  /** Opens a child chat in a tab next to its parent, with its row when one was read. */
+  readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
+}
+
+export const SubagentsContext = createContext<Subagents | undefined>(undefined);
+
+/**
+ * A parent's children: listed once, and listed again whenever one of them starts, stops or
+ * changes state in the live snapshot. The live row wins over the listed one.
+ */
+export function useChildRows(parent: IdChat | undefined): readonly ChatsRow[] {
+  const subagents = useContext(SubagentsContext);
+  const live =
+    parent === undefined ? [] : (subagents?.live.filter((row) => row.parent === parent) ?? []);
+  const changed = live.map((row) => `${row.id}:${row.status ?? ""}:${row.title}`).join(" ");
+  const [listed, setListed] = useState<{
+    readonly parent: IdChat | undefined;
+    readonly rows: readonly ChatsRow[];
+  }>({ parent: undefined, rows: [] });
+  const list = subagents?.list;
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads chats.list{parent} again each time the live snapshot shows a child start, settle or rename
+  useEffect(() => {
+    if (parent === undefined || list === undefined) return undefined;
+    let current = true;
+    list(parent).then(
+      (rows) => {
+        if (current) setListed({ parent, rows });
+      },
+      () => undefined,
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [parent, list, changed]);
+
+  const rows = listed.parent === parent ? listed.rows : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  for (const row of live) byId.set(row.id, row);
+
+  return [...byId.values()].toSorted((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+function childTitle(chat: ChatsRow | undefined, delegated: string | null = null): string {
+  return chat?.title ?? delegated ?? SUBAGENT_TITLE;
+}
+
+const CALL_STATES = {
+  running: "working",
+  attention: "waiting",
+  failure: "failed",
+  success: "done",
+  stopped: "done",
+} as const satisfies Readonly<Record<ToolStatus["tone"], TaskState>>;
+
+function callTaskState(status: ToolStatus): TaskState {
+  return CALL_STATES[status.tone];
+}
+
+function taskEnded(state: TaskState): boolean {
+  return state === "done" || state === "failed";
+}
+
+export function agentGroupSummary(states: readonly TaskState[]): {
+  readonly title: string;
+  readonly detail: string | undefined;
+} {
+  const total = states.length;
+  const going = states.filter((state) => !taskEnded(state)).length;
+  const done = taskLabel("done").toLowerCase();
+
+  if (going > 0) {
+    return {
+      title: `Running ${String(total)} agents…`,
+      detail: going === total ? undefined : `(${String(total - going)} ${done})`,
+    };
+  }
+  const failed = states.filter((state) => state === "failed").length;
+
+  return {
+    title: `${String(total)} agents ${done}`,
+    detail: failed === 0 ? undefined : `· ${String(failed)} ${taskLabel("failed").toLowerCase()}`,
+  };
+}
 
 const styles = create({
   row: {
@@ -87,7 +159,6 @@ const styles = create({
   },
   titleRow: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
   title: { minWidth: 0, color: role.contentPrimary },
-  model: { flexShrink: 2, minWidth: 0, color: role.contentSecondary },
   status: { display: "flex", minWidth: 0, color: role.contentSecondary },
   detailsRow: { display: "flex", alignItems: "center", gap: space.s1 },
   agent: { minWidth: 0, maxWidth: "100%" },
@@ -141,8 +212,12 @@ const styles = create({
   },
 });
 
-function openChild(child: SessionId): void {
-  windowTabs.openChat(child, "next-to-parent");
+function useOpenChild(): Subagents["open"] | undefined {
+  return useContext(SubagentsContext)?.open;
+}
+
+function useBlocked(): ReadonlySet<IdChat> | undefined {
+  return useContext(SubagentsContext)?.blocked;
 }
 
 function AgentIcon(): ReactElement {
@@ -176,35 +251,16 @@ function AgentLink({
   );
 }
 
-function SubagentModel({ session }: { readonly session: SessionId }): ReactElement | null {
-  const catalog = useCatalog();
-  const choice = useSessionChoice(session);
-  const name = modelDisplayName(catalog.data, choice?.model);
-
-  if (name === undefined) return null;
-
-  return <span {...props(truncate, styles.model)}>{name}</span>;
-}
-
 function SubagentStatusLine({
   state,
   words,
-  watched,
-  cwd,
 }: {
   readonly state: TaskState;
   readonly words: string;
-  readonly watched: SessionId | undefined;
-  readonly cwd: string | undefined;
 }): ReactElement {
-  const activity = useSessionActivity(watched, cwd);
-
   return (
     <span {...props(styles.status, state === "waiting" && intent.warning)}>
-      <TextRoll
-        text={activity ?? words}
-        itemStyle={state === "working" ? activityStyles.shimmer : undefined}
-      />
+      <span {...props(truncate, state === "working" && activityStyles.shimmer)}>{words}</span>
     </span>
   );
 }
@@ -212,20 +268,23 @@ function SubagentStatusLine({
 function SubagentRow({
   title,
   task,
+  child,
+  parent,
   callState,
-  cwd,
   xstyle,
 }: {
   readonly title: string;
-  readonly task: ChildTask | undefined;
+  readonly task: ChatsRow | undefined;
+  readonly child: IdChat | undefined;
+  readonly parent: IdChat | undefined;
   readonly callState: TaskState;
-  readonly cwd: string | undefined;
   readonly xstyle: StyleXStyles;
 }): ReactElement {
-  useCommitCount("render:agent-row");
-  const id = task?.id;
-  const unread = useChatWindow((snapshot) => id !== undefined && snapshot.unread.has(id));
-  const state = task?.state ?? callState;
+  const open = useOpenChild();
+  const blocked = useBlocked();
+  const id = task?.id ?? child;
+  const unread = task?.unread === true;
+  const state = task === undefined ? callState : taskStateForChat(task, blocked);
   const words = task === undefined && state === "working" ? "Starting up" : taskLabel(state);
 
   const content = (
@@ -236,35 +295,29 @@ function SubagentRow({
       <span {...props(styles.text)}>
         <span {...props(styles.titleRow)}>
           <span {...props(truncate, styles.title)}>{title}</span>
-          {id !== undefined && <SubagentModel session={id} />}
         </span>
-        <SubagentStatusLine
-          state={state}
-          words={words}
-          watched={state === "working" ? id : undefined}
-          cwd={cwd}
-        />
+        <SubagentStatusLine state={state} words={words} />
       </span>
     </>
   );
 
-  if (id === undefined) return <div {...props(styles.row, xstyle)}>{content}</div>;
+  if (id === undefined || parent === undefined || open === undefined) {
+    return <div {...props(styles.row, xstyle)}>{content}</div>;
+  }
 
   return (
-    <Row.Primary onClick={() => openChild(id)} xstyle={[styles.row, xstyle, focus.ring]}>
+    <Row.Primary
+      data-subagent-row={id}
+      onClick={() => open(id, parent, task)}
+      xstyle={[styles.row, xstyle, focus.ring]}
+    >
       {content}
     </Row.Primary>
   );
 }
 
-function SubagentNestedRows({
-  session,
-  cwd,
-}: {
-  readonly session: SessionId;
-  readonly cwd: string | undefined;
-}): ReactElement | null {
-  const children = useChildTasks(session);
+function SubagentNestedRows({ session }: { readonly session: IdChat }): ReactElement | null {
+  const children = useChildRows(session);
 
   if (children.length === 0) return null;
 
@@ -273,10 +326,11 @@ function SubagentNestedRows({
       {children.map((child) => (
         <SubagentRow
           key={child.id}
-          title={child.title}
+          title={childTitle(child)}
           task={child}
-          callState={child.state}
-          cwd={cwd}
+          child={child.id}
+          parent={session}
+          callState="done"
           xstyle={styles.nestedRow}
         />
       ))}
@@ -284,57 +338,60 @@ function SubagentNestedRows({
   );
 }
 
-function asChild(task: Task | undefined): ChildTask | undefined {
-  return task?.kind === "child" ? task : undefined;
+function findChild(rows: readonly ChatsRow[], toolClass: DelegateToolClass): ChatsRow | undefined {
+  return toolClass.child === null ? undefined : rows.find((row) => row.id === toolClass.child);
 }
 
 export function SubagentCallView({
   message,
   toolClass,
-  cwd,
+  task,
+  parent,
 }: {
   readonly message: ToolMessage;
   readonly toolClass: DelegateToolClass;
-  readonly cwd: string | undefined;
+  readonly task: ChatsRow | undefined;
+  readonly parent: IdChat | undefined;
 }): ReactElement {
-  useCommitCount("render:agent-call");
-  const session = useTranscriptScope()?.sessionId;
-  const task = asChild(useTask(session, delegateKey(toolClass, message.state.call)));
+  const child = task?.id ?? toolClass.child ?? undefined;
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <SubagentRow
-        title={task?.title ?? childTitle(undefined, toolClass.title)}
+        title={childTitle(task, toolClass.title)}
         task={task}
+        child={child}
+        parent={parent}
         callState={callTaskState(toolStatus(message))}
-        cwd={cwd}
         xstyle={styles.header}
       />
-      {task !== undefined && <SubagentNestedRows session={task.id} cwd={cwd} />}
+      {child !== undefined && <SubagentNestedRows session={child} />}
     </div>
   );
 }
 
 export function SubagentGroupView({
   messages,
-  cwd,
+  parent,
 }: {
   readonly messages: readonly ToolMessage[];
-  readonly cwd: string | undefined;
+  readonly parent: IdChat | undefined;
 }): ReactElement {
-  useCommitCount("render:agent-group");
-  const session = useTranscriptScope()?.sessionId;
-  const tasks = useChatTasks(session);
+  const blocked = useBlocked();
+  const tasks = useChildRows(parent);
 
-  const states = messages.map((message) => {
+  const rows = messages.flatMap((message) => {
     const toolClass = message.state.class;
 
-    const task =
-      toolClass.kind === "delegate"
-        ? findTask(tasks, delegateKey(toolClass, message.state.call))
-        : undefined;
+    return toolClass.kind === "delegate" ? [{ message, toolClass }] : [];
+  });
 
-    return task?.state ?? callTaskState(toolStatus(message));
+  const states = rows.map(({ message, toolClass }) => {
+    const task = findChild(tasks, toolClass);
+
+    return task === undefined
+      ? callTaskState(toolStatus(message))
+      : taskStateForChat(task, blocked);
   });
 
   const summary = agentGroupSummary(states);
@@ -342,7 +399,7 @@ export function SubagentGroupView({
 
   return (
     <div {...props(toolCardStyles.stack)}>
-      {messages.length > 1 && (
+      {rows.length > 1 && (
         <div {...props(toolLineStyles.line)}>
           <span {...props(toolLineStyles.action, going && activityStyles.shimmer)}>
             <MorphText text={summary.title} />
@@ -352,13 +409,15 @@ export function SubagentGroupView({
           )}
         </div>
       )}
-      {messages.map((message) => {
-        const toolClass = message.state.class;
-
-        return toolClass.kind === "delegate" ? (
-          <SubagentCallView key={message.id} message={message} toolClass={toolClass} cwd={cwd} />
-        ) : null;
-      })}
+      {rows.map(({ message, toolClass }) => (
+        <SubagentCallView
+          key={message.id}
+          message={message}
+          toolClass={toolClass}
+          task={findChild(tasks, toolClass)}
+          parent={parent}
+        />
+      ))}
     </div>
   );
 }
@@ -371,17 +430,17 @@ export function SubagentLineView({
   readonly message: ToolMessage;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const state = useWholeToolState(message, open);
+  const openChild = useOpenChild();
+  const parent = useTranscriptScope()?.chatId;
+  const state = useFullResult(message, open);
   const { status, running, verb, ...facts } = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),
     output: "progress-while-unsettled",
   });
   const output = excerptText(outputExcerpt(facts.output));
-  const session = useTranscriptScope()?.sessionId;
-  const task = asChild(useTask(session, delegateKey(toolClass, message.state.call)));
-  const child = task?.id ?? toolClass.child ?? undefined;
-  const label = task?.title ?? childTitle(undefined, toolClass.title);
+  const child = toolClass.child ?? undefined;
+  const label = childTitle(undefined, toolClass.title);
   const expandable = output.trim() !== "";
 
   const line = (
@@ -407,7 +466,13 @@ export function SubagentLineView({
             <MorphText text={verb} />
           </span>
         ))}
-      <AgentLink open={child === undefined ? undefined : () => openChild(child)}>
+      <AgentLink
+        open={
+          child === undefined || parent === undefined || openChild === undefined
+            ? undefined
+            : () => openChild(child, parent, undefined)
+        }
+      >
         <AgentIcon />
         {label}
       </AgentLink>
@@ -438,175 +503,3 @@ export function SubagentLineView({
     </Collapsible.Root>
   );
 }
-
-function reportTitle(content: UserContent): string {
-  const words =
-    typeof content === "string"
-      ? content
-      : content.flatMap((item) => (item.kind === "text" ? [item.text] : [])).join("");
-
-  return words.split("\n")[0] ?? "";
-}
-
-export function SubagentReportLine({
-  source,
-  content,
-  held,
-}: {
-  readonly source: Extract<MessageSource, { readonly kind: "child" | "job" }>;
-  readonly content: UserContent;
-  readonly held: boolean;
-}): ReactElement {
-  const session = useTranscriptScope()?.sessionId;
-
-  const task = useTask(
-    session,
-    source.kind === "child"
-      ? { kind: "child", id: source.session }
-      : { kind: "job", id: source.job },
-  );
-
-  const job = task?.kind === "job" ? task.job : undefined;
-
-  const state =
-    source.kind === "child" ? (source.end === "failed" ? "failed" : "done") : task?.state;
-
-  const open =
-    source.kind === "child"
-      ? () => openChild(source.session)
-      : job === undefined || job === null || session === undefined
-        ? undefined
-        : () => openJobOutput(session, job);
-
-  return (
-    <div {...props(toolLineStyles.line, open !== undefined && toolLineStyles.clickable)}>
-      {state !== undefined && (
-        <span {...props(state === "failed" && intent.danger, toolLineStyles.action)}>
-          <MorphText text={taskLabel(state)} />
-        </span>
-      )}
-      <AgentLink open={open}>
-        {source.kind === "child" ? (
-          <>
-            <AgentIcon />
-            {task?.title ?? childTitle(undefined)}
-          </>
-        ) : (
-          (task?.title ?? reportTitle(content))
-        )}
-      </AgentLink>
-      {source.kind === "job" && (task === undefined || job === null) && (
-        <span {...props(toolLineStyles.outcome)}>· Output no longer available</span>
-      )}
-      {held && (
-        <span {...props(intent.warning, toolLineStyles.outcome)}>
-          · Held until your next message
-        </span>
-      )}
-    </div>
-  );
-}
-
-const citationStyles = create({
-  popup: { maxWidth: "min(280px, var(--available-width))" },
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space.s1_5,
-  },
-  title: { fontWeight: type.weightMedium },
-  detail: {
-    display: "grid",
-    gridTemplateColumns: "16px minmax(0, 1fr)",
-    alignItems: "center",
-    columnGap: space.s2,
-    color: role.contentSecondary,
-  },
-});
-
-function CitationModel({ session }: { readonly session: SessionId }): ReactElement | null {
-  const catalog = useCatalog();
-  const choice = useSessionChoice(session);
-  const model = choice?.model;
-  const thinkingLevel = choice?.thinking;
-  const name = modelDisplayName(catalog.data, model);
-
-  if (model === undefined || name === undefined) return null;
-
-  return (
-    <span {...props(citationStyles.detail)}>
-      <Icon name={modelIcon(model)} size="xs" />
-      <span {...props(truncate)}>
-        {thinkingLevel === undefined || thinkingLevel === "off"
-          ? name
-          : `${name} ${THINKING_LABELS[thinkingLevel]}`}
-      </span>
-    </span>
-  );
-}
-
-function CitationFolder({ chat }: { readonly chat: Chat }): ReactElement | null {
-  const location = chat.location;
-
-  if (location.kind !== "folder") return null;
-  const branch = location.worktree?.branch;
-
-  return (
-    <span title={location.path} {...props(citationStyles.detail)}>
-      <Icon name={branch === undefined ? "folder" : "git-branch"} size="xs" />
-      <span {...props(truncate)}>{branch ?? location.name}</span>
-    </span>
-  );
-}
-
-export function SubagentCitation({
-  session,
-  label,
-}: {
-  readonly session: SessionId;
-  readonly label: string;
-}): ReactElement {
-  const found = useChat(session);
-  const chat = found.kind === "ready" ? found.chat : undefined;
-  const title = childTitle(chat);
-  const name = label === "" || label === session ? title : label;
-  const state = chat?.mark ?? "done";
-
-  const link = (
-    <a
-      href={`agent:${session}`}
-      data-citation="agent"
-      {...props(intent.primary, proseStyles.link)}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openChild(session);
-      }}
-    >
-      <span {...props(proseStyles.linkLead)}>
-        <span aria-hidden="true" {...props(proseStyles.linkIcon)}>
-          {state === "done" ? <Icon name="agent" size="xs" /> : <TaskMark state={state} />}
-        </span>
-        {name}
-      </span>
-    </a>
-  );
-
-  if (chat === undefined) return link;
-
-  return (
-    <PreviewCard>
-      <PreviewCardTrigger delay={400} render={link} />
-      <PreviewCardContent side="bottom" align="start" xstyle={citationStyles.popup}>
-        <div {...props(text.sm, citationStyles.card)}>
-          <span {...props(citationStyles.title)}>{title}</span>
-          <CitationFolder chat={chat} />
-          <CitationModel session={session} />
-        </div>
-      </PreviewCardContent>
-    </PreviewCard>
-  );
-}
-
-/** Draws Markdown's `agent:` links as a {@link SubagentCitation}. */
-export const citeSubagent: AgentCitation = (citation) => <SubagentCitation {...citation} />;

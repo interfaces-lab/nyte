@@ -23,9 +23,17 @@ const branch: BranchModelPicker = {
   thinkingLevel: "off",
 };
 
+const image = {
+  kind: "image",
+  id: "i1",
+  name: "shot.png",
+  previewUrl: "blob:shot",
+  upload: { path: "/uploads/shot.png", name: "shot.png", mime: "image/png", size: 3 },
+} as const;
+
 const opened = beginEdit(content, branch);
 
-const draft = (text: string) => ({ text, files: [] });
+const draft = (text: string) => ({ text, attachments: [], files: [] });
 
 test("an edit opens on the message's text with the caret at its end, its files kept and the branch's model", () => {
   expect(opened).toMatchObject({
@@ -54,7 +62,29 @@ test.each<[string, readonly UserEditEvent[], boolean]>([
     ],
     true,
   ],
+  [
+    "an added image keeps it open",
+    [{ kind: "attached", attachments: [image], error: undefined }],
+    false,
+  ],
+  [
+    "an image removed again closes",
+    [
+      { kind: "attached", attachments: [image], error: undefined },
+      { kind: "removed-attachment", id: "i1" },
+    ],
+    true,
+  ],
   ["a removed file keeps it open", [{ kind: "removed-kept", file }], false],
+  ["an image still being read keeps it open", [{ kind: "reading", delta: 1 }], false],
+  [
+    "the read finishing closes",
+    [
+      { kind: "reading", delta: 1 },
+      { kind: "reading", delta: -1 },
+    ],
+    true,
+  ],
   [
     "another model keeps it open",
     [{ kind: "model", change: { option: model("opus"), thinkingLevel: "off" } }],
