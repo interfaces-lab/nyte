@@ -11,7 +11,7 @@ The popular answer is to move your workspace into someone else's cloud so any de
 Nyte separates the server from the screen. One open server runs on your machine, keeping your chats, tools, and live workspace in one place, while desktop, terminal, web, and phone connect to it as views.
 
 1. **A portable server on your machine.** It runs locally with no Nyte account and no cloud relay between your devices. Your code, chats, and credentials stay on hardware you control, and you decide who connects.
-2. **One workspace for you and the agent.** Your editor and your agents share the same open files, unsaved edits included, alongside the same language servers, terminals, and git. When an agent changes something, you see it live like a collaborator's edit and can undo it.
+2. **One workspace for you and the agent.** Your editor and your agents share the same files, language servers, terminals, and git. When an agent changes something, you see it live like a collaborator's edit.
 3. **Any client, any provider, one self-describing protocol.** Bring your own model provider and choose which model or agent runs each task. Connect external agents over the Agent Client Protocol, bring tools over MCP, inspect every method directly from the server, and write extensions once so they work in every client.
 
 ## Where it goes

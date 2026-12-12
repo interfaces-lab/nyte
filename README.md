@@ -4,8 +4,6 @@
 </h1>
 
 <p align="center">
-  Coding agents that keep working after you close the window.
-  <br />
   A desktop app, a terminal client and an iOS app, all on one host.
   <br />
   <a href="#about">About</a>
