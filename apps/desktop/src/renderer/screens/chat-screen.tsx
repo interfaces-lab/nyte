@@ -33,6 +33,7 @@ import { SubagentsContext, useSubagentRows } from "../chat/tools/subagent-call.t
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
 import {
+  chatContext,
   describeChildren,
   describeJobs,
   EDIT_ENDED_NOTICES,
@@ -72,7 +73,6 @@ import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
-import { chatContext } from "../composer/context-meter.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";

@@ -1,4 +1,5 @@
-import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
+import { completionTrigger } from "@nyte-ai/sdk/view";
+import type { ComposerDocumentState, CompletionTrigger } from "@nyte-ai/sdk/view";
 import { combineTransactionSteps, Extension, getChangedRanges, Node } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
@@ -7,8 +8,6 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { Command, Transaction } from "@tiptap/pm/state";
 import { Value } from "typebox/value";
-import { completionTrigger } from "./menu-trigger.ts";
-import type { CompletionTrigger } from "./menu-trigger.ts";
 import type { ContentPart, MessageReference } from "./message-references.ts";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import {

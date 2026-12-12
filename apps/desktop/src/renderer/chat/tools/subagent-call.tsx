@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
@@ -12,15 +12,18 @@ import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
+  taskEnded,
   taskLabel,
   taskStateForChat,
   toolFacts,
   toolNoun,
   toolStatus,
+  toolTaskState,
   toolVerbs,
 } from "@nyte-ai/sdk/view";
+import { useChildRows as useSdkChildRows } from "@nyte-ai/sdk/react";
 import { TaskMark } from "../../shared/task-mark.tsx";
-import type { TaskState, ToolClass, ToolMessage, ToolStatus } from "@nyte-ai/sdk/view";
+import type { TaskState, ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { MorphText } from "../../shared/morph-text.tsx";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
@@ -61,57 +64,13 @@ export function useSubagentRows(
   subagents: Subagents | undefined,
   parent: IdChat | undefined,
 ): readonly ChatsRow[] {
-  const live =
-    parent === undefined ? [] : (subagents?.live.filter((row) => row.parent === parent) ?? []);
-  const changed = live.map((row) => `${row.id}:${row.status ?? ""}:${row.title}`).join(" ");
-  const [listed, setListed] = useState<{
-    readonly parent: IdChat | undefined;
-    readonly rows: readonly ChatsRow[];
-  }>({ parent: undefined, rows: [] });
-  const list = subagents?.list;
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads chats.list{parent} again each time the live snapshot shows a child start, settle or rename
-  useEffect(() => {
-    if (parent === undefined || list === undefined) return undefined;
-    let current = true;
-    list(parent).then(
-      (rows) => {
-        if (current) setListed({ parent, rows });
-      },
-      () => undefined,
-    );
-
-    return () => {
-      current = false;
-    };
-  }, [parent, list, changed]);
-
-  const rows = listed.parent === parent ? listed.rows : [];
-  const byId = new Map(rows.map((row) => [row.id, row]));
-
-  for (const row of live) byId.set(row.id, row);
-
-  return [...byId.values()].toSorted((a, b) => a.created_at.localeCompare(b.created_at));
+  return useSdkChildRows(subagents?.live ?? NO_ROWS, parent, subagents?.list);
 }
+
+const NO_ROWS: readonly ChatsRow[] = [];
 
 function childTitle(chat: ChatsRow | undefined, delegated: string | null = null): string {
   return chat?.title ?? delegated ?? SUBAGENT_TITLE;
-}
-
-const CALL_STATES = {
-  running: "working",
-  attention: "waiting",
-  failure: "failed",
-  success: "done",
-  stopped: "done",
-} as const satisfies Readonly<Record<ToolStatus["tone"], TaskState>>;
-
-function callTaskState(status: ToolStatus): TaskState {
-  return CALL_STATES[status.tone];
-}
-
-function taskEnded(state: TaskState): boolean {
-  return state === "done" || state === "failed";
 }
 
 export function agentGroupSummary(states: readonly TaskState[]): {
@@ -372,7 +331,7 @@ export function SubagentCallView({
         task={task}
         child={child}
         parent={parent}
-        callState={callTaskState(toolStatus(message))}
+        callState={toolTaskState(toolStatus(message))}
         xstyle={styles.header}
       />
       {child !== undefined && <SubagentNestedRows session={child} />}
@@ -400,7 +359,7 @@ export function SubagentGroupView({
     const task = findChild(tasks, toolClass);
 
     return task === undefined
-      ? callTaskState(toolStatus(message))
+      ? toolTaskState(toolStatus(message))
       : taskStateForChat(task, blocked);
   });
 

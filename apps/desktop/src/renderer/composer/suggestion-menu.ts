@@ -2,17 +2,11 @@ import type {
   ExtensionsListed as CommandInfo,
   ResourcesSkill as SkillInfo,
 } from "@nyte-ai/sdk/server";
-import { completionTrigger, findCommandArgument } from "./menu-trigger.ts";
-import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
+import { completionTrigger, findCommandArgument, rankSlashChoices } from "@nyte-ai/sdk/view";
+import type { ComposerDocumentState, MentionRecency } from "@nyte-ai/sdk/view";
 import { composerEnterAction } from "./key-bindings.ts";
 import type { SuggestionFrecency } from "./recent-picks.ts";
-import { fuzzyMatch } from "@nyte-ai/sdk/view";
-import type {
-  FileSuggestion,
-  MentionRanking,
-  MentionRecency,
-  MentionSuggestion,
-} from "./suggestion-ranking.ts";
+import type { FileSuggestion, MentionRanking, MentionSuggestion } from "./suggestion-ranking.ts";
 import { CONVERSATION_MENTION } from "./message-references.ts";
 import type { MessageReference } from "./message-references.ts";
 
@@ -118,18 +112,6 @@ export function liveToken(
   return { kind: menu.kind, start: menu.start, end: from + token.end, query: token.query };
 }
 
-function slashTier(query: string, label: string, description: string): number | undefined {
-  if (query === "" || label === query) return 0;
-
-  if (label.startsWith(query)) return 1;
-
-  if (label.includes(query)) return 2;
-
-  if (fuzzyMatch(query, label)) return 3;
-
-  return description.includes(query) ? 4 : undefined;
-}
-
 export interface SuggestionSources {
   readonly commands: readonly CommandInfo[];
   readonly skills: readonly SkillInfo[];
@@ -147,8 +129,6 @@ export function suggestionsFor(
   if (kind === "mention") {
     return sources.mentions(rawQuery, sources.hasConversationContext, sources.recency);
   }
-  const query = rawQuery.trim().toLocaleLowerCase();
-
   const listed: readonly SlashSuggestion[] = [
     ...sources.commands.map((command): SlashSuggestion => ({
       kind: "plugin-command",
@@ -168,25 +148,7 @@ export function suggestionsFor(
     })),
   ];
 
-  return listed
-    .flatMap((suggestion, order) => {
-      const tier = slashTier(
-        query,
-        suggestion.label.toLocaleLowerCase(),
-        suggestion.description.toLocaleLowerCase(),
-      );
-
-      return tier === undefined
-        ? []
-        : [{ suggestion, order, tier, weight: sources.frecency[suggestion.id] ?? -Infinity }];
-    })
-    .sort(
-      (left, right) =>
-        left.tier - right.tier || right.weight - left.weight || left.order - right.order,
-    )
-    .map(({ suggestion, weight }) =>
-      query === "" && Number.isFinite(weight) ? { ...suggestion, recent: true } : suggestion,
-    );
+  return rankSlashChoices(listed, rawQuery, sources.frecency);
 }
 
 export function startsGroup(previous: ComposerSuggestion, next: ComposerSuggestion): boolean {

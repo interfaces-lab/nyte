@@ -1,3 +1,4 @@
+import { skillReferenceText } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
@@ -120,7 +121,7 @@ export function referenceText(reference: MessageReference): string {
         ? `@${reference.file.url}`
         : `@${reference.file.url}#L${String(reference.lines.start)}-${String(reference.lines.end)}`;
     case "skill":
-      return `[$${reference.name}](${reference.path})`;
+      return skillReferenceText(reference);
     case "mention":
       return CONVERSATION_MENTION_TEXT;
     case "clipboard":

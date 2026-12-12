@@ -22,16 +22,16 @@ import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import {
   changesRowView,
-  displayTranscriptParts,
   failureNotice,
   firstUnread,
-  observeVisit,
   parseTimestampMs,
   runFailure,
   runState,
   showsTool,
-  stepMessages,
   stepRowView,
+  transcriptPartKey,
+  transcriptTurns,
+  visitBoundary,
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { Prose } from "../shared/prose.tsx";
@@ -49,7 +49,7 @@ import { MarkdownAnswer } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
-import type { Reply, TranscriptDisplayPart } from "@nyte-ai/sdk/view";
+import type { TranscriptDisplayPart } from "@nyte-ai/sdk/view";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
@@ -57,8 +57,7 @@ import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 import { RecoveryAction } from "./turn-recovery.tsx";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
-import { LiveTurn, RetryMarker, waitingLabel } from "./live-turn.tsx";
-import type { LiveRowFacts } from "./live-turn.tsx";
+import { LiveTurn, RetryMarker } from "./live-turn.tsx";
 
 export interface TranscriptHandle {
   /** Rule 2: sending follows the end. */
@@ -87,10 +86,6 @@ export interface ChatTranscriptProps {
   readonly onOpenUrl?: (url: string) => void;
   readonly onScrollToLatest?: () => void;
   readonly loadPatch?: (path: string) => Promise<string>;
-}
-
-function partKey(part: TranscriptDisplayPart): string {
-  return part.kind === "part" ? part.message.id : `${part.kind}:${part.messages[0]?.id ?? ""}`;
 }
 
 function TurnPart({
@@ -189,11 +184,9 @@ export function ChatTranscript({
   const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
-  const canvases = transcriptScope?.canvases;
-  const runsById = new Map(runs.map((run) => [run.id, run]));
-  const liveItems = live?.items ?? [];
   const lastTurn = turns.at(-1);
-  const joinsTurn = lastTurn !== undefined && runState(runsById.get(lastTurn.run)) === "running";
+  const joinsTurn =
+    lastTurn !== undefined && runState(runs.find((run) => run.id === lastTurn.run)) === "running";
   const steeredRows = steered.map((item) => (
     <div
       key={item.id}
@@ -204,70 +197,12 @@ export function ChatTranscript({
     </div>
   ));
 
-  const shownTurns = turns.map((turn, index) => {
-    const latest = index === turns.length - 1;
-    const run = runsById.get(turn.run);
-    const state = runState(run);
-    const working = latest && state === "running";
-    const feed = work.get(turn.id);
-    const steps = feed?.status === "ready" ? feed.data.steps : [];
-    const messages =
-      feed?.status === "ready"
-        ? stepMessages({
-            steps,
-            live: working ? liveItems : [],
-            answer: turn.answer?.id,
-            run: state,
-            canvases: canvases?.byCall,
-          })
-        : [];
-    const parts = displayTranscriptParts(messages);
-    const retry = working ? run?.retry : undefined;
-    const inFlight = messages.some((message) =>
-      message.partKind === "tool"
-        ? message.state.phase === "running" && message.status.kind === "live"
-        : message.status.kind === "live",
-    );
-    const agents = new Set(
-      messages.flatMap((message) =>
-        message.partKind === "tool" &&
-        message.state.phase === "running" &&
-        message.state.class.kind === "delegate" &&
-        message.state.class.role === "task" &&
-        message.state.class.child !== null
-          ? [message.state.class.child]
-          : [],
-      ),
-    );
-    const liveRow: LiveRowFacts = {
-      state: !working
-        ? "idle"
-        : parts.at(-1)?.kind === "step" && (retry === undefined || inFlight)
-          ? "grouped"
-          : "planning",
-      planning: working && retry === undefined && !inFlight,
-      newest: messages.at(-1)?.id,
-      thought: undefined,
-      waiting: working ? waitingLabel(run?.waiting, agents) : undefined,
-    };
-    const written = new Map(steps.map((step) => [step.key, Number(step.sequence)]));
-    const replies: Reply[] = parts.flatMap((part) =>
-      part.kind === "response"
-        ? part.messages.map((message) => ({
-            id: message.id,
-            at: written.get(message.id) ?? Number.NaN,
-            row: partKey(part),
-          }))
-        : [],
-    );
-    if (turn.answer !== undefined) {
-      replies.push({
-        id: turn.answer.id,
-        at: Number(turn.answer.sequence),
-        row: `answer:${turn.answer.id}`,
-      });
-    }
-    return { turn, latest, run, working, parts, replies, retry, liveRow };
+  const shownTurns = transcriptTurns({
+    turns,
+    runs,
+    work,
+    live,
+    canvases: transcriptScope?.canvases?.byCall,
   });
 
   const [visit, setVisit] = useState<number | null>();
@@ -275,21 +210,13 @@ export function ChatTranscript({
   const replies = shownTurns
     .flatMap((shown) => shown.replies)
     .filter((reply) => Number.isFinite(reply.at));
-  const settled =
-    !loading &&
-    readThrough !== undefined &&
-    turns.every((turn) => {
-      const status = work.get(turn.id)?.status;
-      return status === "ready" || status === "error";
-    });
-  const opened = !settled
-    ? undefined
-    : visit === undefined
-      ? readThrough === "0"
-        ? null
-        : Number(readThrough)
-      : visit;
-  const observed = opened === undefined ? visit : observeVisit(opened, looking, replies);
+  const observed = visitBoundary({
+    visit,
+    readThrough,
+    settled: !loading && shownTurns.every((shown) => shown.loaded),
+    looking,
+    replies,
+  });
   if (observed !== visit) setVisit(observed);
   const unread = firstUnread(observed, replies)?.row;
 
@@ -339,8 +266,9 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {shownTurns.map(({ turn, latest, run, working, parts, retry, liveRow }, index) => {
-                  const lastOfRun = turns[index + 1]?.run !== turn.run;
+                {shownTurns.map((shown) => {
+                  const { turn, latest, run, working, parts, retry, lastOfRun } = shown;
+                  const liveRow = shown.live;
                   const durationMs =
                     run?.ended_at !== undefined
                       ? Math.max(
@@ -378,9 +306,12 @@ export function ChatTranscript({
                       )}
 
                       {parts.map((part, partIndex) => (
-                        <Fragment key={partKey(part)}>
-                          {unread === partKey(part) && <UnreadDivider />}
-                          <div data-row-key={partKey(part)} {...props(transcriptStyles.row)}>
+                        <Fragment key={transcriptPartKey(part)}>
+                          {unread === transcriptPartKey(part) && <UnreadDivider />}
+                          <div
+                            data-row-key={transcriptPartKey(part)}
+                            {...props(transcriptStyles.row)}
+                          >
                             <TurnPart
                               part={part}
                               running={

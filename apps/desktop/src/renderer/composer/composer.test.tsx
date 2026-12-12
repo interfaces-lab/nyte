@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
-import { ContextMeter, chatContext } from "./context-meter.tsx";
+import { chatContext } from "@nyte-ai/sdk/view";
+import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
 

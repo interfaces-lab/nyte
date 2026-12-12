@@ -1,5 +1,11 @@
 import { create, props } from "@stylexjs/stylex";
-import { condensedCommand, formatStepDuration, toolFacts, toolVerbs } from "@nyte-ai/sdk/view";
+import {
+  condensedCommand,
+  formatStepDuration,
+  terminalText,
+  toolFacts,
+  toolVerbs,
+} from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
@@ -13,7 +19,6 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { activityStyles } from "../shimmer.stylex.ts";
-import { terminalText } from "./terminal-text.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome, toolLineStyles } from "./tool-line.tsx";
 import { useFullResult } from "./use-full-result.ts";

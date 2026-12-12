@@ -1,26 +1,7 @@
-import type { ToolMessage, ToolOutcome, ToolPartState } from "@nyte-ai/sdk/view";
+import { withWholeResult } from "@nyte-ai/sdk/view";
+import type { ToolMessage, ToolPartState } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { useTranscriptScope } from "../transcript-context.ts";
-
-function wholeOutcome(outcome: ToolOutcome, text: string): ToolOutcome {
-  switch (outcome.kind) {
-    case "ok":
-      return {
-        kind: "ok",
-        content: [
-          ...(text === "" ? [] : [{ kind: "text" as const, text }]),
-          ...outcome.content.filter((content) => content.kind === "file"),
-        ],
-      };
-    case "failed":
-      return { kind: "failed", message: text };
-    case "rejected":
-      return { kind: "rejected", reason: text };
-    case "stopped":
-    case "interrupted":
-      return outcome;
-  }
-}
 
 export function useFullResult(message: ToolMessage, open: boolean): ToolPartState {
   const scope = useTranscriptScope();
@@ -34,14 +15,7 @@ export function useFullResult(message: ToolMessage, open: boolean): ToolPartStat
 
     void scope.readEntry(result).then(
       (read) => {
-        const state = message.state;
-
-        if (state.phase !== "settled") return;
-        const text = read.message.parts
-          .flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : []))
-          .join("\n\n");
-
-        setWhole({ ...state, outcome: wholeOutcome(state.outcome, text) });
+        if (message.state.phase === "settled") setWhole(withWholeResult(message.state, read));
       },
       () => undefined,
     );

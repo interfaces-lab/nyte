@@ -7,6 +7,7 @@ import { Input } from "@nyte-ai/ui/input";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
+import { intent } from "@nyte-ai/ui/surface-theme";
 import type { Restyle } from "@nyte-ai/ui/styles/contracts";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -17,6 +18,7 @@ import {
   chatDisplayTitle,
   formatTimeAgo,
   parseTimestampMs,
+  rowFailure,
   rowMark,
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
@@ -279,6 +281,7 @@ function ChatRow({
   pinned,
   mark,
   ask,
+  askFailed = false,
   now,
   showUpdated = true,
   onSelect,
@@ -292,6 +295,7 @@ function ChatRow({
   readonly pinned: boolean;
   readonly mark: TaskState;
   readonly ask?: string;
+  readonly askFailed?: boolean;
   readonly now: number;
   readonly showUpdated?: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
@@ -391,7 +395,9 @@ function ChatRow({
         ) : (
           <Row.Body>
             <span {...props(styles.chatTitleLine)}>{titleLine}</span>
-            <Row.Description xstyle={styles.chatAsk}>{ask}</Row.Description>
+            <Row.Description xstyle={[askFailed && intent.danger, styles.chatAsk]}>
+              {ask}
+            </Row.Description>
           </Row.Body>
         )}
       </Row.Primary>
@@ -508,6 +514,7 @@ export function Sidebar({
 
   const renderChat = (chat: ChatsRow, showUpdated: boolean): ReactElement => {
     const mark = rowState(chat);
+    const failure = rowFailure(chat, mark);
     return (
       <ChatRow
         key={chat.id}
@@ -515,7 +522,10 @@ export function Sidebar({
         selected={chat.id === selectedChatId && activeDraftId === undefined}
         pinned={pinnedChatIds?.has(chat.id) ?? chat.pinned === true}
         mark={mark}
-        ask={askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id))}
+        ask={
+          askByChatId?.get(chat.id) ?? backgroundAsk(mark, background.get(chat.id)) ?? failure?.text
+        }
+        askFailed={failure?.tone === "danger"}
         now={now}
         showUpdated={showUpdated}
         onSelect={onSelectChat}

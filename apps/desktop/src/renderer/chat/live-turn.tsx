@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import type { ChatsRetry, ChatsWaiting } from "@nyte-ai/sdk/server";
+import type { ChatsRetry } from "@nyte-ai/sdk/server";
 import { Marker, MarkerContent } from "@nyte-ai/ui/marker";
 import { conversation } from "../theme/schema.stylex.ts";
 import { activityStyles } from "./shimmer.stylex.ts";
@@ -10,6 +10,7 @@ import { stepGroupStyles } from "./steps/group.stylex.ts";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { MorphText } from "../shared/morph-text.tsx";
 import { PLANNING_LABEL, planningLabel, SLOW_PLANNING_MS } from "@nyte-ai/sdk/view";
+import type { LiveRowFacts } from "@nyte-ai/sdk/view";
 
 export const liveTurnStyles = create({
   root: {
@@ -21,37 +22,6 @@ export const liveTurnStyles = create({
   },
   waiting: { visibility: "hidden" },
 });
-
-export type LiveRowState = "idle" | "planning" | "grouped";
-
-/** NEW GLUE standing in for the old `LiveRowFacts`: the run's waiting reason replaces `awaiting`. */
-export interface LiveRowFacts {
-  readonly state: LiveRowState;
-  readonly planning: boolean;
-  readonly newest: string | undefined;
-  readonly thought: string | undefined;
-  readonly waiting: string | undefined;
-}
-
-/**
- * NEW GLUE standing in for the old `useAwaitLabel`: what the run says it waits on, as the live row
- * reads it. A subagent whose delegate call is still running shows in its agents row instead.
- */
-export function waitingLabel(
-  waiting: ChatsWaiting | undefined,
-  shown: ReadonlySet<string>,
-): string | undefined {
-  switch (waiting?.on) {
-    case "owner":
-      return "Waiting for your answer";
-    case "subagent":
-      return waiting.chat !== undefined && shown.has(waiting.chat)
-        ? undefined
-        : `Waiting on ${waiting.title ?? "subagent"}`;
-    case undefined:
-      return undefined;
-  }
-}
 
 export function LiveTurn({ live }: { live: LiveRowFacts }): ReactElement | null {
   if (live.state === "idle") return null;

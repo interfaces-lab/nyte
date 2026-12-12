@@ -102,7 +102,12 @@ describe("Sidebar", () => {
       makeChat("c_working", { title: "Keep pinned chats visible", status: "running" }),
       makeChat("c_done", { title: "Port StyleX sidebar tokens", status: "completed" }),
       makeChat("c_waiting", { title: "Review release approval flow", waiting: 1 }),
-      makeChat("c_failed", { title: "Fix WebSocket reconnect backoff", status: "failed" }),
+      makeChat("c_failed", {
+        title: "Fix WebSocket reconnect backoff",
+        status: "failed",
+        error: "429 Too Many Requests",
+        failure: "rate_limit",
+      }),
       makeChat("c_unread", { title: "Verify sidebar keyboard navigation", unread: true }),
       makeChat("c_archived", { title: "Archived thread", archived: true }),
       makeChat("c_subagent", { title: "Subagent thread", parent: "c_working" }),
@@ -133,6 +138,7 @@ describe("Sidebar", () => {
     expect(html).toContain("Port StyleX sidebar tokens");
     expect(html).toContain('aria-label="Waiting for you"');
     expect(html).toContain('aria-label="Failed"');
+    expect(html).toContain("Rate limit reached. Try again shortly.");
     expect(html).toContain('aria-label="Unread"');
     expect(html).toContain('aria-label="Unpin Keep pinned chats visible"');
     expect(html).toContain('aria-label="Archive Keep pinned chats visible"');

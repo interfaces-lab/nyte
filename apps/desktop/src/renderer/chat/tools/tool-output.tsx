@@ -1,7 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { terminalText } from "./terminal-text.ts";
+import { terminalText } from "@nyte-ai/sdk/view";
 
 const EDGE = 16_384;
 

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { ModelsView, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
-import { modelRefFor, sessionModel, toModelCatalog } from "@nyte-ai/sdk/view";
+import { chatModelChoice, modelRefFor, sessionModel, toModelCatalog } from "@nyte-ai/sdk/view";
 import { ModelPicker } from "./picker.tsx";
 
 export function ChatModelChip({
@@ -20,11 +20,7 @@ export function ChatModelChip({
   readonly onStar?: (model: StoreModel, starred: boolean) => void;
 }): ReactElement {
   const catalog = modelsView === undefined ? undefined : toModelCatalog(modelsView);
-  const choice =
-    model === undefined
-      ? { model: modelsView?.default.model, thinking: thinking ?? modelsView?.default.thinking }
-      : { model, thinking };
-  const selected = sessionModel(catalog, choice);
+  const selected = sessionModel(catalog, chatModelChoice(modelsView?.default, { model, thinking }));
 
   return (
     <ModelPicker
