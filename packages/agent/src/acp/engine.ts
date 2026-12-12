@@ -720,6 +720,11 @@ export function antigravityEngine(options: AntigravityEngineOptions): Antigravit
     },
 
     async run(turn, signal) {
+      if (turn.readOnly === true) {
+        throw new Error(
+          "A side chat only reads, and this agent runs tools of its own that can change files. Pick a model Nyte runs itself for the side chat.",
+        );
+      }
       const cwd = turn.chat.folder && turn.chat.folder.length > 0 ? turn.chat.folder : os.homedir();
       const userEntries = asked(turn);
       const isCompaction = turn.compaction !== undefined;

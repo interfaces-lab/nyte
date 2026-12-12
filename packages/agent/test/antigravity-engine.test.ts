@@ -85,6 +85,18 @@ test("reuses warm ACP session across turns and switches model in-session", async
   expect(reply2).toContain("hello turn two");
 });
 
+test("a side chat on an agent that runs its own tools fails, saying why", async () => {
+  const main = await followNewChat(rig.server, stopping.signal, { folder });
+  const side = await followNewChat(rig.server, stopping.signal, { side_of: main.chat });
+
+  await sendTo(rig.server, side.chat, "what is it doing?");
+  const { run, landed } = await settle(rig.server, side.chat, side.events);
+
+  expect(run.status).toBe("failed");
+  expect(run.error).toContain("A side chat only reads");
+  expect(landed).toEqual(["user: what is it doing?"]);
+});
+
 test("fs/read_text_file reads the file on disk, never an editor's unsaved text", async () => {
   const filePath = path.join(folder, "draft.ts");
   writeFileSync(filePath, "export const disk = true;\n", "utf8");

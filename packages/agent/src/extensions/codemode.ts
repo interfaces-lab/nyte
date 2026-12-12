@@ -145,7 +145,7 @@ async function runScript(
     throw error;
   }
 
-  const { tools: listed } = await server.call("tools.list", {}, { signal });
+  const { tools: listed } = await server.call("tools.list", { run: call.run }, { signal });
   const callable = listed.filter((tool) => tool.name !== TOOL);
   const catalog = discoveryCatalog(callable, namespaces);
 

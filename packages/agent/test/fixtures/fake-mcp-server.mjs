@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 
-const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const send = (message) =>
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
@@ -39,6 +40,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
       break;
     default:
-      if (message.id !== undefined) send({ id: message.id, error: { code: -32_601, message: "no" } });
+      if (message.id !== undefined)
+        send({ id: message.id, error: { code: -32_601, message: "no" } });
   }
 });

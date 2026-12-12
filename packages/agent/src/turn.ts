@@ -99,11 +99,16 @@ export interface Turn {
    * replace with `chats.title`.
    */
   readonly untitled?: boolean;
+  /**
+   * True when the run may only read: a side chat's, or a subagent's a side chat started. `tools`
+   * lists only the tools that read, and an engine whose harness runs tools of its own refuses it.
+   */
+  readonly readOnly?: boolean;
   /** Latest entry ID observed or written by this turn. */
   lastEntry(): IdEntry;
   /**
    * Lists the tools a run can call, the server's and the extensions' registered now, to offer them
-   * to a model, read once for the turn. `callTool` runs one.
+   * to a model, read once for the turn: only those that read when `readOnly`. `callTool` runs one.
    */
   tools(): Promise<ExtensionsTool[]>;
   /**
@@ -223,6 +228,7 @@ export function openTurn(
       instructions: claimed.instructions,
       compaction: claimed.compact,
       untitled: claimed.untitled,
+      readOnly: claimed.read_only,
 
       lastEntry() {
         return last?.id ?? claimed.run.input;
@@ -230,7 +236,7 @@ export function openTurn(
 
       tools() {
         listed ??= server
-          .call("tools.list", {}, { signal })
+          .call("tools.list", { run }, { signal })
           .then(({ tools }) => tools)
           .catch((error: unknown) => {
             listed = undefined;

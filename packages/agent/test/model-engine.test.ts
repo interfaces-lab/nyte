@@ -399,6 +399,34 @@ test("a code tool isn't offered to the model, and a script it writes calls it", 
   expect(names).not.toContain("secret_word");
 });
 
+test("a side chat's model is told the chat beside it and offered only the tools that read", async () => {
+  const main = await followNewChat(rig.server, stopping.signal);
+
+  await sendTo(rig.server, main.chat, "plan the move");
+  await settle(rig.server, main.chat, main.events);
+
+  const side = await followNewChat(rig.server, stopping.signal, { side_of: main.chat });
+
+  await sendTo(rig.server, side.chat, "why move?");
+  expect((await settle(rig.server, side.chat, side.events)).landed).toEqual([
+    "user: why move?",
+    "assistant: Echo: why move?",
+  ]);
+
+  const system = fake.transcripts.at(-1)?.[0];
+  const told = system?.role === "system" ? system.content : "";
+  const names =
+    system !== undefined && "toolsAdded" in system
+      ? (system.toolsAdded ?? []).map((tool) => tool.name)
+      : [];
+
+  expect(told).toContain("<0030-side-chat>");
+  expect(told).toContain("User: plan the move\n\nAssistant: Echo: plan the move");
+  expect(names).toEqual(expect.arrayContaining(["read", "list", "codemode"]));
+  expect(names).not.toContain("shell");
+  expect(names).not.toContain("edit");
+});
+
 test("an image an MCP tool returns reaches the model as an image, and again when the chat is replayed", async () => {
   const shot =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
