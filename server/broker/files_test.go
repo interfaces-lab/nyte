@@ -37,8 +37,7 @@ func numbered(from, through int, line func(int) string) string {
 
 func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 	t.Parallel()
-	folder, elsewhere := realTempDir(t), realTempDir(t)
-	write(t, elsewhere, map[string]string{"secret.txt": "not yours\n"})
+	folder := realTempDir(t)
 	long := "a" + strings.Repeat("é", 1500)
 	wide := strings.Repeat("w", 1000)
 	write(t, folder, map[string]string{
@@ -51,14 +50,10 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		"image.png": "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
 		"sub/a.txt": "a\n",
 	})
-	if err := os.Symlink(filepath.Join(elsewhere, "secret.txt"), filepath.Join(folder, "escape.txt")); err != nil {
-		t.Fatal(err)
-	}
 
 	wideShown := ((32 << 10) + 1) / (len(fmt.Sprintf("%6d\t%s", 1, wide)) + 1)
 	cases := []struct {
 		name    string
-		folder  string
 		input   params
 		outcome string
 		says    string
@@ -74,31 +69,70 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		{name: "reading on from where it was cut", input: params{"path": "many.txt", "offset": 2001}, outcome: "ok", says: numbered(2001, 2500, strconv.Itoa)},
 		{name: "a file past 32 KB is cut at a whole line and says how to go on", input: params{"path": "wide.txt"}, outcome: "ok", says: numbered(1, wideShown, func(int) string { return wide }) + fmt.Sprintf("\n… %d more lines; continue with offset %d.", 100-wideShown, wideShown+1)},
 		{name: "a long line is cut on a whole character and says how much", input: params{"path": "long.txt"}, outcome: "ok", says: "     1\t" + long[:1999] + "… [1002 more bytes on this line]\n     2\tshort"},
-		{name: "a relative path out of the folder is refused", input: params{"path": "../" + filepath.Base(elsewhere) + "/secret.txt"}, outcome: "error", says: "is outside this chat's folder, " + folder},
-		{name: "an absolute path out of the folder is refused", input: params{"path": filepath.Join(elsewhere, "secret.txt")}, outcome: "error", says: "is outside this chat's folder, " + folder},
-		{name: "a link out of the folder is refused", input: params{"path": "escape.txt"}, outcome: "error", says: "path escapes from parent"},
 		{name: "a file that isn't text is refused", input: params{"path": "image.png"}, outcome: "error", says: "image.png is not text: it is 16 bytes of binary data"},
 		{name: "a folder is an error that points to list", input: params{"path": "sub"}, outcome: "error", says: "sub is a folder; list shows what is in it."},
 		{name: "a missing file is an error", input: params{"path": "gone.txt"}, outcome: "error", says: "gone.txt is not there."},
-		{name: "a chat with no folder has nothing to read", folder: "-", input: params{"path": "/etc/hosts"}, outcome: "error", says: "This chat has no folder"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			in := folder
-			if c.folder == "-" {
-				in = ""
-			}
-			saved := calling(t, in, "read", c.input).call().End().Decode[message]("entry.message")
+			saved := calling(t, folder, "read", c.input).call().End().Decode[message]("entry.message")
 			if saved.Outcome != c.outcome || !strings.Contains(saved.text(), c.says) {
 				t.Errorf("read %v answered %s:\n%s\nwant %s with:\n%s", c.input, saved.Outcome, clip(saved.text()), c.outcome, clip(c.says))
 			}
 			if c.outcome == "ok" && saved.text() != c.says {
 				t.Errorf("read %v answered:\n%s\nwant exactly:\n%s", c.input, clip(saved.text()), clip(c.says))
 			}
-			if strings.Contains(saved.text(), "not yours") {
-				t.Errorf("read %v showed a file outside the folder", c.input)
+		})
+	}
+}
+
+func TestReadAndListReachPastTheChatsFolder(t *testing.T) {
+	t.Parallel()
+	folder, elsewhere := realTempDir(t), realTempDir(t)
+	write(t, folder, map[string]string{"notes.txt": "mine\n"})
+	write(t, elsewhere, map[string]string{"other.txt": "theirs\n", "sub/deep.txt": "deep\n", "debug.log": "log\n"})
+	if err := os.Symlink(filepath.Join(elsewhere, "other.txt"), filepath.Join(folder, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		folder  string
+		home    map[string]string
+		tool    string
+		input   params
+		outcome string
+		says    string
+	}{
+		{name: "an absolute path outside the folder reads", folder: folder, tool: "read", input: params{"path": filepath.Join(elsewhere, "other.txt")}, outcome: "ok", says: "     1\ttheirs"},
+		{name: "a relative path out of the folder reads", folder: folder, tool: "read", input: params{"path": "../" + filepath.Base(elsewhere) + "/other.txt"}, outcome: "ok", says: "     1\ttheirs"},
+		{name: "a link out of the folder reads where it leads", folder: folder, tool: "read", input: params{"path": "link.txt"}, outcome: "ok", says: "     1\ttheirs"},
+		{name: "~/ is the owner's home", folder: folder, home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "~/profile.txt"}, outcome: "ok", says: "     1\tat home"},
+		{name: "a chat with no folder reads relative to the home", home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "profile.txt"}, outcome: "ok", says: "     1\tat home"},
+		{name: "a chat with no folder reads absolute paths", tool: "read", input: params{"path": filepath.Join(elsewhere, "other.txt")}, outcome: "ok", says: "     1\ttheirs"},
+		{name: "a missing file outside the folder is an error", folder: folder, tool: "read", input: params{"path": filepath.Join(elsewhere, "gone.txt")}, outcome: "error", says: filepath.Join(elsewhere, "gone.txt") + " is not there."},
+		{name: "a missing file in the home is an error", tool: "read", input: params{"path": "~/gone.txt"}, outcome: "error", says: "~/gone.txt is not there."},
+		{name: "an absolute folder outside a repository lists everything", folder: folder, tool: "list", input: params{"path": elsewhere}, outcome: "ok", says: "debug.log\nother.txt\nsub/"},
+		{name: "a chat with no folder lists the home", home: map[string]string{"profile.txt": "at home\n", "notes/a.txt": "a\n"}, tool: "list", input: params{}, outcome: "ok", says: "notes/\nprofile.txt"},
+		{name: "~ lists the home", folder: folder, home: map[string]string{"profile.txt": "at home\n"}, tool: "list", input: params{"path": "~"}, outcome: "ok", says: "profile.txt"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := connect(t)
+			write(t, s.app.UserHome(), c.home)
+			create := params{}
+			if c.folder != "" {
+				create["folder"] = c.folder
+			}
+			made := s.start("go", create)
+			made.makes(enginetest.ToolCall("c1", c.tool, c.input))
+			saved := made.call().End().Decode[message]("entry.message")
+			if saved.Outcome != c.outcome || saved.text() != c.says {
+				t.Errorf("%s %v answered %s:\n%s\nwant %s:\n%s", c.tool, c.input, saved.Outcome, saved.text(), c.outcome, c.says)
 			}
 		})
 	}
@@ -155,7 +189,6 @@ func TestListShowsAFolderAndLeavesOutWhatGitIgnores(t *testing.T) {
 		{name: "limit cuts the entries and says how many are left", input: params{"limit": 2}, outcome: "ok", says: ".gitignore\nREADME.md\n… 2 more entries; pass a larger limit to see them.\nLeft out because git ignores them: build/, debug.log."},
 		{name: "an empty folder says so", input: params{"path": "empty"}, outcome: "ok", says: "empty is empty."},
 		{name: "a file is an error that points to read", input: params{"path": "README.md"}, outcome: "error", says: "README.md is a file; read shows what is in it."},
-		{name: "a path out of the folder is refused", input: params{"path": ".."}, outcome: "error", says: ".. is outside this chat's folder, " + r.Dir},
 		{name: "a missing folder is an error", input: params{"path": "gone"}, outcome: "error", says: "gone is not there."},
 	}
 

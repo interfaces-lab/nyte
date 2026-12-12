@@ -316,7 +316,7 @@ func registry(opts Options, serverID string, doing *activity.Activity, conversat
 		doing.Methods(),
 		conversations.Methods(),
 		choices.Methods(),
-		broker.New(conversations, files, shells, doing, added).Methods(),
+		broker.New(conversations, files, shells, doing, added, opts.Home).Methods(),
 		owned.Methods(),
 		added.Methods(),
 		kept.Methods(),

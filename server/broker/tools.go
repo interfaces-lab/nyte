@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -147,13 +146,9 @@ type shellInput struct {
 }
 
 func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
-	dir := cmp.Or(input.Dir, call.Folder)
+	dir := cmp.Or(input.Dir, call.Folder, b.home)
 	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "Can't find the home folder to run in: " + err.Error(), chats.OutcomeError
-		}
-		dir = home
+		return "This chat has no folder and the owner's home is unknown; give cwd.", chats.OutcomeError
 	}
 	if !filepath.IsAbs(dir) {
 		return fmt.Sprintf("cwd is %q; give an absolute path", dir), chats.OutcomeError

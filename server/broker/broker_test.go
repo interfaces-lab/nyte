@@ -100,6 +100,7 @@ type liveItem struct {
 
 type session struct {
 	t      *testing.T
+	app    *nytetest.App
 	owner  *nytetest.Client
 	engine *enginetest.Engine
 }
@@ -113,7 +114,7 @@ type turn struct {
 func connect(t *testing.T) *session {
 	t.Helper()
 	app := nytetest.New(t)
-	return &session{t: t, owner: app.Owner(), engine: enginetest.New(app)}
+	return &session{t: t, app: app, owner: app.Owner(), engine: enginetest.New(app)}
 }
 
 func (s *session) next() *turn {

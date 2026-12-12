@@ -377,6 +377,52 @@ func Ignored(ctx context.Context, root string, paths []string) (map[string]bool,
 	return ignored, nil
 }
 
+// IgnoredIn answers which entries of dir git ignores, by name with a folder's
+// ending in /, and whether git ignores dir itself. Outside a repository git
+// ignores nothing.
+func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	out, err := ask(ctx, resolved, nil, nil, "rev-parse", "--show-toplevel")
+	if _, ok := errors.AsType[*gitError](err); ok {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	top := strings.TrimSuffix(string(out), "\n")
+	rel, err := filepath.Rel(top, resolved)
+	if err != nil {
+		return nil, false, err
+	}
+
+	// git ls-files run from inside an ignored folder fails, so ask from the top.
+	var asked []string
+	prefix := ""
+	if rel != "." {
+		asked, prefix = []string{rel}, filepath.ToSlash(rel)+"/"
+	}
+	ignored, err := Ignored(ctx, top, asked)
+	if err != nil {
+		return nil, false, err
+	}
+	whole := false
+	for i := range len(prefix) {
+		if prefix[i] == '/' && ignored[prefix[:i+1]] {
+			whole = true
+		}
+	}
+	below := map[string]bool{}
+	for path := range ignored {
+		if name, ok := strings.CutPrefix(path, prefix); ok && name != "" {
+			below[name] = true
+		}
+	}
+	return below, whole, nil
+}
+
 func (l *listing) walk(root, start string, ignored map[string]bool, limit int) {
 	for queue := []string{start}; len(queue) > 0; queue = queue[1:] {
 		dir := queue[0]

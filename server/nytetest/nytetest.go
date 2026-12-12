@@ -91,6 +91,9 @@ func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, clock: &Clock{t: tb, armed: make(chan struct{})}}
 	a.owner = &Client{app: a, socket: filepath.Join(sockets, "o")}
 	a.engine = &Client{app: a, socket: filepath.Join(sockets, "e")}
+	if err := os.Mkdir(a.UserHome(), 0o700); err != nil {
+		tb.Fatal(err)
+	}
 
 	tb.Cleanup(a.Close)
 	a.start()
@@ -108,7 +111,8 @@ func (a *App) Engine() *Client { return a.engine }
 // Home is the server's home, where its store and its state are kept.
 func (a *App) Home() string { return a.home }
 
-// UserHome is the isolated user directory where the server looks for skills.
+// UserHome is the server's isolated owner's home: where it looks for skills,
+// and where a chat with no folder runs and reads.
 func (a *App) UserHome() string { return filepath.Join(a.home, "user") }
 
 // Clock times the server's waits that the test decides.

@@ -31,7 +31,7 @@ const (
 )
 
 type readInput struct {
-	Path   string `json:"path" jsonschema:"the file, relative to the chat's folder or an absolute path inside it"`
+	Path   string `json:"path" jsonschema:"the file, as an absolute path, relative to the chat's folder, or starting with ~ for the owner's home"`
 	Offset int    `json:"offset,omitzero" jsonschema:"the first line to read, counting from 1; 1 when left out"`
 	Limit  int    `json:"limit,omitzero" jsonschema:"how many lines to read; 2000 when left out"`
 }
@@ -40,20 +40,15 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	if input.Offset < 0 || input.Limit < 0 {
 		return "offset and limit count lines from 1.", chats.OutcomeError
 	}
-	rel, refused := inFolder(call.Folder, input.Path)
+	path, refused := b.resolve(call, input.Path)
 	if refused != "" {
 		return refused, chats.OutcomeError
 	}
-	root, err := os.OpenRoot(call.Folder)
-	if err != nil {
-		return "Couldn't open the chat's folder: " + err.Error(), chats.OutcomeError
-	}
-	defer root.Close()
 	failed := func(err error) (string, chats.Outcome) {
 		return fmt.Sprintf("Couldn't read %s: %v", input.Path, err), chats.OutcomeError
 	}
 
-	info, err := root.Stat(rel)
+	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return input.Path + " is not there.", chats.OutcomeError
@@ -66,7 +61,7 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	case info.Size() == 0:
 		return input.Path + " is empty.", chats.OutcomeOK
 	}
-	file, err := root.Open(rel)
+	file, err := os.Open(path) //nolint:gosec // Reading any file the server can read is what read is for.
 	if err != nil {
 		return failed(err)
 	}
@@ -185,7 +180,7 @@ func cutLine(line []byte, cut int) string {
 }
 
 type listInput struct {
-	Path  string `json:"path,omitzero" jsonschema:"the folder to list, relative to the chat's folder or an absolute path inside it; the chat's folder when left out"`
+	Path  string `json:"path,omitzero" jsonschema:"the folder to list, as an absolute path, relative to the chat's folder, or starting with ~ for the owner's home; the chat's folder when left out"`
 	Limit int    `json:"limit,omitzero" jsonschema:"how many entries to show; 500 when left out"`
 }
 
@@ -194,17 +189,12 @@ func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input lis
 		return "limit counts entries from 1.", chats.OutcomeError
 	}
 	shownPath := cmp.Or(input.Path, ".")
-	dir, refused := inFolder(call.Folder, input.Path)
+	dir, refused := b.resolve(call, input.Path)
 	if refused != "" {
 		return refused, chats.OutcomeError
 	}
-	root, err := os.OpenRoot(call.Folder)
-	if err != nil {
-		return "Couldn't open the chat's folder: " + err.Error(), chats.OutcomeError
-	}
-	defer root.Close()
 
-	switch info, statErr := root.Stat(dir); {
+	switch info, statErr := os.Stat(dir); {
 	case errors.Is(statErr, fs.ErrNotExist):
 		return shownPath + " is not there.", chats.OutcomeError
 	case statErr != nil:
@@ -212,30 +202,14 @@ func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input lis
 	case !info.IsDir():
 		return shownPath + " is a file; read shows what is in it.", chats.OutcomeError
 	}
-	opened, err := root.Open(dir)
-	if err != nil {
-		return fmt.Sprintf("Couldn't list %s: %v", shownPath, err), chats.OutcomeError
-	}
-	entries, err := opened.ReadDir(-1)
-	opened.Close()
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Sprintf("Couldn't list %s: %v", shownPath, err), chats.OutcomeError
 	}
 
-	var asked []string
-	prefix := ""
-	if dir != "." {
-		asked, prefix = []string{dir}, dir+"/"
-	}
-	ignored, err := workspace.Ignored(ctx, call.Folder, asked)
+	ignored, ignoredHere, err := workspace.IgnoredIn(ctx, dir)
 	if err != nil {
 		return "Couldn't ask git what it ignores: " + err.Error(), chats.OutcomeError
-	}
-	ignoredHere := ignored["./"]
-	for i := range len(prefix) {
-		if prefix[i] == '/' && ignored[prefix[:i+1]] {
-			ignoredHere = true
-		}
 	}
 
 	var names, left []string
@@ -249,7 +223,7 @@ func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input lis
 		case !entry.Type().IsRegular() && entry.Type()&fs.ModeSymlink == 0:
 			continue
 		}
-		if !ignoredHere && ignored[prefix+name] {
+		if !ignoredHere && ignored[name] {
 			left = append(left, name)
 		} else {
 			names = append(names, name)
@@ -286,24 +260,23 @@ func noun(n int, one, many string) string {
 	return many
 }
 
-// inFolder resolves path within the chat's folder, as a path relative to it,
-// or says why it can't.
-func inFolder(folder, path string) (string, string) {
-	if folder == "" {
-		return "", "This chat has no folder; read and list reach only inside a chat's folder."
-	}
-	rel := filepath.Clean(cmp.Or(path, "."))
-	if filepath.IsAbs(rel) {
-		abs := rel
-		rel, _ = filepath.Rel(folder, abs)
-		if !filepath.IsLocal(rel) {
-			if resolved, err := filepath.EvalSymlinks(folder); err == nil {
-				rel, _ = filepath.Rel(resolved, abs)
-			}
+// resolve answers path as an absolute path, or says why it can't. ~ is the
+// owner's home, and a relative path starts from the chat's folder, or from the
+// home in a chat with none, as shell's commands do.
+func (b *Broker) resolve(call *chats.ToolCall, path string) (string, string) {
+	path = cmp.Or(path, ".")
+	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {
+		if b.home == "" {
+			return "", "The owner's home is unknown, so " + path + " leads nowhere; give an absolute path."
 		}
+		return filepath.Join(b.home, rest), ""
 	}
-	if !filepath.IsLocal(rel) {
-		return "", fmt.Sprintf("%s is outside this chat's folder, %s; read and list reach only inside it.", path, folder)
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), ""
 	}
-	return rel, ""
+	base := cmp.Or(call.Folder, b.home)
+	if base == "" {
+		return "", "This chat has no folder and the owner's home is unknown, so " + path + " leads nowhere; give an absolute path."
+	}
+	return filepath.Join(base, path), ""
 }
