@@ -73,6 +73,39 @@ func TestTheOwnerSetsAValueAndASecretsValueIsNeverShown(t *testing.T) {
 	}
 }
 
+func TestNullPutsASettingBackAndLeavesASecretWithNoValue(t *testing.T) {
+	t.Parallel()
+
+	owner, svc := start(t, []settings.Declaration{
+		{ID: "app.count", Title: "Count", Type: settings.TypeInteger, Default: api.JSON("2")},
+		{ID: "app.key", Title: "Key", Type: settings.TypeSecret},
+	})
+	w := owner.Watch("settings.watch", params{})
+	shown(w)
+
+	owner.Call("settings.set", params{"id": "app.count", "value": 4}).AssertOK()
+	shown(w)
+	owner.Call("settings.set", params{"id": "app.key", "value": "sk-123"}).AssertOK()
+	if key := shown(w)["app.key"]; !key.Set {
+		t.Fatalf("after saving it, app.key shows as %+v, want it set", key)
+	}
+
+	owner.Call("settings.set", params{"id": "app.key", "value": nil}).AssertOK()
+	if key := shown(w)["app.key"]; key.Set {
+		t.Fatalf("after removing it, app.key shows as %+v, want it unset", key)
+	}
+	owner.Call("settings.set", params{"id": "app.count", "value": nil}).AssertOK()
+	if count := shown(w)["app.count"]; count.Set || string(count.Value) != "2" {
+		t.Fatalf("after setting it to null, app.count shows as %+v, want its default, 2", count)
+	}
+	values, _, err := svc.Values(t.Context(), settings.Server)
+	if _, kept := values["app.key"]; err != nil || kept || string(values["app.count"]) != "2" {
+		t.Fatalf("Values = %v, %v; want no key and the count's default", values, err)
+	}
+
+	owner.Call("settings.set", params{"id": "app.key", "value": nil}).AssertOK()
+}
+
 func TestAValueThatDoesntFitItsSettingIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -90,7 +123,7 @@ func TestAValueThatDoesntFitItsSettingIsRefused(t *testing.T) {
 		{"id": "val.count", "value": 6},
 		{"id": "val.count", "value": 2.5},
 		{"id": "val.choice", "value": "c"},
-		{"id": "val.body", "value": nil},
+		{"id": "val.body", "value": 3},
 	} {
 		owner.Call("settings.set", bad).AssertCode(api.CodeBadRequest)
 	}

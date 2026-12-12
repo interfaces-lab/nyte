@@ -295,6 +295,67 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 }
 
+func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	r.Write("notes.txt", "notes\n")
+	r.Write("src/a.go", "package a\n")
+	r.Write("src/deep/b.go", "package deep\n")
+	r.Commit("first")
+
+	if err := os.Chmod(filepath.Join(r.Dir, "src", "a.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a.go", filepath.Join(r.Dir, "src", "link.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	server := nytetest.New(t).Owner()
+	events := server.Watch("files.watch", params{"folder": r.Dir})
+	seen := func(what string, cursor workspace.Cursor, want ...string) {
+		t.Helper()
+		event := events.Until(func(*nytetest.JSON) bool {
+			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+		})
+		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
+			t.Errorf("the event with %s has the cursor %d, after %d, which the copy answered", what, got, cursor)
+		}
+	}
+	seen("the first listing", ^workspace.Cursor(0), "notes.txt", "src/", "src/a.go", "src/deep/", "src/deep/b.go", "src/link.go")
+
+	file := server.Call("files.copy", params{"folder": r.Dir, "from": "notes.txt", "to": "kept/notes copy.txt"}).Decode[workspace.Cursor]("cursor")
+	seen("the copied file and its folder", file, "kept/", "kept/notes copy.txt", "notes.txt", "src/", "src/a.go", "src/deep/", "src/deep/b.go", "src/link.go")
+
+	folder := server.Call("files.copy", params{"folder": r.Dir, "from": "src", "to": "src copy"}).Decode[workspace.Cursor]("cursor")
+	seen("the copied folder", folder, "kept/", "kept/notes copy.txt", "notes.txt", "src copy/", "src copy/a.go", "src copy/deep/", "src copy/deep/b.go", "src copy/link.go", "src/", "src/a.go", "src/deep/", "src/deep/b.go", "src/link.go")
+
+	for path, want := range map[string]string{"kept/notes copy.txt": "notes\n", "src copy/a.go": "package a\n", "src copy/deep/b.go": "package deep\n"} {
+		if got, err := os.ReadFile(filepath.Join(r.Dir, path)); err != nil || string(got) != want {
+			t.Errorf("%s holds %q (%v), want %q", path, got, err, want)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(r.Dir, "src copy", "a.go")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("the copy of an executable file has the mode %v (%v), want 0755", info.Mode().Perm(), err)
+	}
+	if target, err := os.Readlink(filepath.Join(r.Dir, "src copy", "link.go")); err != nil || target != "a.go" {
+		t.Errorf("the copy of a link points at %q (%v), want a link to a.go", target, err)
+	}
+
+	for what, input := range map[string]params{
+		"a path that is taken":        {"folder": r.Dir, "from": "notes.txt", "to": "src/a.go"},
+		"a folder copied into itself": {"folder": r.Dir, "from": "src", "to": "src/deep/src"},
+	} {
+		t.Log(what)
+		server.Call("files.copy", input).AssertCode(api.CodeConflict)
+	}
+	server.Call("files.copy", params{"folder": r.Dir, "from": "gone.txt", "to": "here.txt"}).AssertCode(api.CodeNotFound)
+	server.Call("files.copy", params{"folder": r.Dir, "from": "notes.txt", "to": "../out.txt"}).AssertCode(api.CodeBadRequest)
+
+	if got, _ := onDisk(t, r.Dir, r); !slices.Equal(got, server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files")) || slices.Contains(got, "src/deep/src/") || slices.Contains(got, "here.txt") {
+		t.Errorf("after the refused copies the disk has %q, want nothing new", got)
+	}
+}
+
 func TestSearchFindsTheSameWithEitherTool(t *testing.T) {
 	r := gittest.New(t)
 	r.Write(".gitignore", "ignored.txt\n")

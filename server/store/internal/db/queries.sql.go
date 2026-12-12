@@ -732,6 +732,17 @@ func (q *Queries) ExitTerminal(ctx context.Context, arg ExitTerminalParams) erro
 	return err
 }
 
+const firstSpent = `-- name: FirstSpent :one
+SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs WHERE usage != '' AND copied = 0
+`
+
+func (q *Queries) FirstSpent(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, firstSpent)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getBlob = `-- name: GetBlob :one
 SELECT value, version FROM blobs WHERE name = ?1
 `
@@ -2105,6 +2116,54 @@ func (q *Queries) SnapshotRoots(ctx context.Context, since string) ([]string, er
 			return nil, err
 		}
 		items = append(items, root)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const spending = `-- name: Spending :many
+SELECT created_at, chat, provider, model, usage FROM runs
+WHERE usage != '' AND copied = 0 AND created_at >= ?1 AND created_at < ?2
+ORDER BY created_at
+`
+
+type SpendingParams struct {
+	Since string
+	Until string
+}
+
+type SpendingRow struct {
+	CreatedAt string
+	Chat      id.Chat
+	Provider  string
+	Model     string
+	Usage     string
+}
+
+func (q *Queries) Spending(ctx context.Context, arg SpendingParams) ([]SpendingRow, error) {
+	rows, err := q.db.QueryContext(ctx, spending, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpendingRow
+	for rows.Next() {
+		var i SpendingRow
+		if err := rows.Scan(
+			&i.CreatedAt,
+			&i.Chat,
+			&i.Provider,
+			&i.Model,
+			&i.Usage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

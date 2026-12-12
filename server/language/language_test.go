@@ -1,13 +1,19 @@
 package language_test
 
 import (
+	"bufio"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +123,139 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 	}
 
 	owner.Call("language.request", params{"folder": dir, "path": "notes.nope", "method": "textDocument/hover", "params": params{}}).AssertCode(api.CodeNotFound)
+}
+
+// TestMain runs the test binary as a language server when a test starts it
+// as one: a server that is asked for diagnostics, as tsgo is, and never
+// publishes them on its own.
+func TestMain(m *testing.M) {
+	if os.Getenv("NYTE_TEST_LANGUAGE_SERVER") == "pull" {
+		servePulledDiagnostics(os.Stdin, os.Stdout)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func servePulledDiagnostics(in io.Reader, out io.Writer) {
+	type message struct {
+		ID     jsontext.Value `json:"id,omitzero"`
+		Method string         `json:"method"`
+		Params struct {
+			TextDocument struct {
+				URI  string `json:"uri"`
+				Text string `json:"text"`
+			} `json:"textDocument"`
+			ContentChanges []struct {
+				Text string `json:"text"`
+			} `json:"contentChanges"`
+		} `json:"params"`
+	}
+	texts := map[string]string{}
+	reader := bufio.NewReader(in)
+	for {
+		var length int
+		for {
+			header, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if header == "\r\n" {
+				break
+			}
+			if value, ok := strings.CutPrefix(header, "Content-Length: "); ok {
+				length, _ = strconv.Atoi(strings.TrimSpace(value))
+			}
+		}
+		body := make([]byte, length)
+		if _, err := io.ReadFull(reader, body); err != nil {
+			return
+		}
+		var got message
+		if err := json.Unmarshal(body, &got); err != nil {
+			return
+		}
+		var result any
+		switch got.Method {
+		case "exit":
+			return
+		case "initialize":
+			result = map[string]any{"capabilities": map[string]any{"textDocumentSync": 1, "diagnosticProvider": map[string]any{}}}
+		case "textDocument/didOpen":
+			texts[got.Params.TextDocument.URI] = got.Params.TextDocument.Text
+		case "textDocument/didChange":
+			for _, change := range got.Params.ContentChanges {
+				texts[got.Params.TextDocument.URI] = change.Text
+			}
+		case "textDocument/diagnostic":
+			items := []any{}
+			for line, text := range strings.Split(texts[got.Params.TextDocument.URI], "\n") {
+				if strings.Contains(text, "wrong") {
+					at := map[string]int{"line": line, "character": 0}
+					items = append(items, map[string]any{"range": map[string]any{"start": at, "end": at}, "message": "wrong"})
+				}
+			}
+			result = map[string]any{"kind": "full", "items": items}
+		}
+		if len(got.ID) == 0 {
+			continue
+		}
+		reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": got.ID, "result": result})
+		if _, err := fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(reply), reply); err != nil {
+			return
+		}
+	}
+}
+
+func TestDiagnosticsFollowUnsavedTextAnEditorSharesAfterTheyBegan(t *testing.T) {
+	t.Parallel()
+	dir := workspaceDir(t, nil)
+	bin := filepath.Join(dir, "node_modules", ".bin")
+	if err := os.MkdirAll(filepath.Join(dir, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		filepath.Join(bin, "gopls"):          "#!/bin/sh\nNYTE_TEST_LANGUAGE_SERVER=pull exec '" + self + "'\n",
+		filepath.Join(dir, "app", "go.mod"):  "module example.com/app\n",
+		filepath.Join(dir, "app", "main.go"): "package main\n",
+	} {
+		if err := os.WriteFile(name, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	wrongLines := func(snapshot *nytetest.JSON) []int {
+		var lines []int
+		for _, diagnostic := range snapshot.Decode[struct {
+			Diagnostics []struct {
+				Range struct {
+					Start position `json:"start"`
+				} `json:"range"`
+			} `json:"diagnostics"`
+		}]("").Diagnostics {
+			lines = append(lines, diagnostic.Range.Start.Line)
+		}
+		return lines
+	}
+
+	owner := nytetest.New(t).Owner()
+	diagnostics := owner.Watch("language.diagnostics", params{"folder": dir, "path": "app/main.go"})
+	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return len(wrongLines(snapshot)) == 0 })
+
+	owner.Call("documents.change", params{
+		"folder": dir, "path": "app/main.go", "version": 1,
+		"changes": []params{{"text": "package main\n\nvar wrong = 1\n"}},
+	}).AssertOK()
+	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return slices.Equal(wrongLines(snapshot), []int{2}) })
+
+	owner.Call("documents.reload", params{"folder": dir, "path": "app/main.go"}).AssertOK()
+	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return len(wrongLines(snapshot)) == 0 })
 }
 
 func TestTokensTellAPackageFromATypeAndAParameterFromAField(t *testing.T) {

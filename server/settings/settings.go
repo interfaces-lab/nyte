@@ -112,7 +112,7 @@ type setParams struct {
 func (s *Settings) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("settings.watch", "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes; replace what you hold. Cancel the request to stop.", s.watch, api.Repeatable),
-		api.Define("settings.set", "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default puts it back. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.", s.set),
+		api.Define("settings.set", "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default, or to null, puts it back: a secret set to null has no value again. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.", s.set),
 	}
 }
 
@@ -251,7 +251,8 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	if err := value.Compact(); err != nil {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "settings.set: value isn't JSON"}
 	}
-	if err := fits(d, value); err != nil {
+	unset := value.Kind() == 'n'
+	if err := fits(d, value); !unset && err != nil {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("settings.set: %s %v", p.ID, err)}
 	}
 
@@ -259,7 +260,7 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 		return api.None{}, err
 	}
 	existing, had := s.values[p.ID]
-	reset := bytes.Equal(value, d.Default)
+	reset := unset || bytes.Equal(value, d.Default)
 	if (reset && !had) || (had && bytes.Equal(existing, value)) {
 		return api.None{}, nil
 	}

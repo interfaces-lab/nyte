@@ -923,6 +923,30 @@
       "additionalProperties": false,
       "callers": ["engine"]
     },
+    "files.copy": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "from": { "type": "string" },
+            "to": { "type": "string" }
+          },
+          "required": ["folder", "from", "to"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
+          "required": ["cursor"]
+        }
+      },
+      "description": "Copy a file, or a folder with everything in it, making the folders above where the copy goes. A path that is already taken is a conflict, and so is a folder copied into itself. A symbolic link is copied as a link. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "files.follow": {
       "type": "object",
       "properties": {
@@ -1486,6 +1510,45 @@
       },
       "description": "Follow a folder's repository. Replace your view on every event, including the initial one. repository includes the worktree root, HEAD, branch, upstream and current operation. It is absent while there is no repository. files lists dirty paths in order, up to 500 files or 64 KiB of rows. more counts the omitted files. Read git.status for all of them. Compare a file's id to tell when to refresh its patch, even if its status is unchanged. A file has status, which says in one word how it differs from HEAD: added, deleted, modified, renamed, untracked or conflicted, where what is in the folder wins over what is staged. Beside it are the parts: index, how the index differs from HEAD; worktree, how the file differs from the index, with untracked for a file the index doesn't know; or conflict when it is unmerged. The cursor identifies the state after a write. Cancel the request to stop. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "github.create_pull_request": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "type": "string" },
+            "title": { "type": "string" },
+            "body": { "type": "string" },
+            "draft": { "type": "boolean" }
+          },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.PullRequestOpened" }
+      },
+      "description": "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them. Push the branch first. Without a title or a body, gh fills what is missing from the branch's commits; draft opens it as a draft. GitHub holds one open pull request per branch, so sending the call again is safe: when one is open, outcome is exists and it is that one, with nothing opened. Otherwise outcome is created. gh missing or signed out, no GitHub remote, HEAD on no branch, and what gh refuses come back as a conflict that says why. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "github.status": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "type": "string" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.GitHub" }
+      },
+      "description": "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to. gh is ready, with that account's login; missing when gh isn't installed; signed_out when it has no github.com account; or failed, with problem saying why. repository is the GitHub repository a remote points at, upstream, github and origin before any other, and is absent when no remote points at github.com. pull_request is the branch's pull request as gh pr view finds it, open or the latest closed or merged one, with its checks, each pending, passed, failed or skipped; the branch is HEAD's, as owner:branch when it tracks a fork. It is absent when gh isn't ready, there is no repository, HEAD is on no branch, or the branch has none; problem says why when gh couldn't read it. Nothing is cached: each call asks GitHub again. folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -2583,7 +2646,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default puts it back. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.",
+      "description": "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max. A choice must be one of its choices. Setting one to its default, or to null, puts it back: a secret set to null has no value again. The value is kept until it is set again, also while its extension is away, and an extension is sent its new values as they change.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2984,6 +3047,35 @@
       },
       "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "usage.list": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": "string",
+              "description": "the first day to read, such as 2026-12-01; without it, from the first run that spent"
+            },
+            "until": {
+              "type": "string",
+              "description": "the last day to read, such as 2026-12-31; without it, today"
+            },
+            "zone": {
+              "type": "string",
+              "description": "the IANA time zone the days are counted in, such as Europe/Berlin; without it, the server's"
+            }
+          },
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/chats.UsageList" }
+      },
+      "description": "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them. A run counts on the day it was claimed, in zone, and toward the chat the owner started: a subagent's or a side chat's run counts toward the chat it was started from. A run a fork copied counts only once, in the chat it ran in. chats names each chat the entries count toward, with its title and folder; first is the day the first run that spent anything was claimed, to offer all of it. A day that isn't a date, until before since, or a zone the server doesn't know is refused.",
+      "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
@@ -3969,6 +4061,37 @@
         "earlier": { "$ref": "#/$defs/id.Entry" }
       },
       "required": ["turns", "runs"]
+    },
+    "chats.UsageChat": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id.Chat" },
+        "title": { "type": "string" },
+        "folder": { "type": "string" }
+      },
+      "required": ["id", "title"]
+    },
+    "chats.UsageEntry": {
+      "type": "object",
+      "properties": {
+        "day": { "type": "string" },
+        "chat": { "$ref": "#/$defs/id.Chat" },
+        "model": { "$ref": "#/$defs/store.Model" },
+        "usage": { "$ref": "#/$defs/store.Usage" }
+      },
+      "required": ["day", "chat", "model", "usage"]
+    },
+    "chats.UsageList": {
+      "type": "object",
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/chats.UsageEntry" } },
+        "chats": { "type": "array", "items": { "$ref": "#/$defs/chats.UsageChat" } },
+        "first": {
+          "type": "string",
+          "description": "the day the first run that spent anything was claimed, in zone"
+        }
+      },
+      "required": ["entries", "chats"]
     },
     "chats.WaitKind": { "type": "string", "enum": ["owner", "subagent"] },
     "chats.Waiting": {
@@ -4958,6 +5081,19 @@
       },
       "required": ["path", "status", "id", "added", "removed"]
     },
+    "workspace.Check": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "state": { "$ref": "#/$defs/workspace.CheckState" },
+        "url": { "type": "string" }
+      },
+      "required": ["name", "state"]
+    },
+    "workspace.CheckState": {
+      "type": "string",
+      "enum": ["pending", "passed", "failed", "skipped"]
+    },
     "workspace.Commit": {
       "type": "object",
       "properties": {
@@ -5018,6 +5154,28 @@
       },
       "required": ["path", "matches"]
     },
+    "workspace.GHState": { "type": "string", "enum": ["ready", "missing", "signed_out", "failed"] },
+    "workspace.GitHub": {
+      "type": "object",
+      "properties": {
+        "gh": { "$ref": "#/$defs/workspace.GHState" },
+        "login": { "type": "string" },
+        "problem": { "type": "string" },
+        "repository": { "$ref": "#/$defs/workspace.GitHubRepository" },
+        "pull_request": { "$ref": "#/$defs/workspace.PullRequest" }
+      },
+      "required": ["gh"]
+    },
+    "workspace.GitHubRepository": {
+      "type": "object",
+      "properties": {
+        "owner": { "type": "string" },
+        "name": { "type": "string" },
+        "remote": { "type": "string" },
+        "url": { "type": "string" }
+      },
+      "required": ["owner", "name", "remote", "url"]
+    },
     "workspace.Listed": {
       "type": "object",
       "properties": {
@@ -5039,6 +5197,7 @@
       },
       "required": ["line", "column", "length", "text"]
     },
+    "workspace.OpenedOutcome": { "type": "string", "enum": ["created", "exists"] },
     "workspace.Outcome": {
       "type": "string",
       "enum": ["pushed", "up_to_date", "rejected", "failed", "unknown"]
@@ -5048,6 +5207,31 @@
       "properties": { "line": { "type": "integer" }, "character": { "type": "integer" } },
       "required": ["line", "character"]
     },
+    "workspace.PullRequest": {
+      "type": "object",
+      "properties": {
+        "number": { "type": "integer" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "state": { "$ref": "#/$defs/workspace.PullRequestState" },
+        "draft": { "type": "boolean" },
+        "head": { "type": "string" },
+        "base": { "type": "string" },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/workspace.Check" } }
+      },
+      "required": ["number", "title", "url", "state", "head", "base", "checks"]
+    },
+    "workspace.PullRequestOpened": {
+      "type": "object",
+      "properties": {
+        "outcome": { "$ref": "#/$defs/workspace.OpenedOutcome" },
+        "number": { "type": "integer" },
+        "url": { "type": "string" },
+        "title": { "type": "string" }
+      },
+      "required": ["outcome", "number", "url"]
+    },
+    "workspace.PullRequestState": { "type": "string", "enum": ["open", "closed", "merged"] },
     "workspace.Push": {
       "type": "object",
       "properties": {
@@ -5190,6 +5374,7 @@
     "entries.list",
     "entries.read",
     "extensions.register",
+    "files.copy",
     "files.follow",
     "files.list",
     "files.mkdir",
@@ -5215,6 +5400,8 @@
     "git.status",
     "git.unstage",
     "git.watch",
+    "github.create_pull_request",
+    "github.status",
     "inbox.deliver",
     "inbox.edit",
     "inbox.move",
@@ -5289,6 +5476,7 @@
     "tools.run",
     "turns.list",
     "turns.watch",
+    "usage.list",
     "work.list",
     "work.watch",
     "workspace.trust",
@@ -5339,7 +5527,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "af5ca57f9082",
+  "hash": "bfbc5c6a6c86",
   "services": {
     "type": "object",
     "properties": {

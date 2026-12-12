@@ -393,6 +393,22 @@ export interface ChatsTurns {
   runs: ChatsRunView[];
   earlier?: IdEntry;
 }
+export interface ChatsUsageChat {
+  id: IdChat;
+  title: string;
+  folder?: string;
+}
+export interface ChatsUsageEntry {
+  day: string;
+  chat: IdChat;
+  model: StoreModel;
+  usage: StoreUsage;
+}
+export interface ChatsUsageList {
+  entries: ChatsUsageEntry[];
+  chats: ChatsUsageChat[];
+  first?: string;
+}
 export type ChatsWaitKind = "owner" | "subagent";
 export interface ChatsWaiting {
   on: ChatsWaitKind;
@@ -878,6 +894,12 @@ export interface WorkspaceChanged {
   patch?: string;
   limit?: number;
 }
+export interface WorkspaceCheck {
+  name: string;
+  state: WorkspaceCheckState;
+  url?: string;
+}
+export type WorkspaceCheckState = "pending" | "passed" | "failed" | "skipped";
 export interface WorkspaceCommit {
   id: string;
   parents: string[];
@@ -917,6 +939,20 @@ export interface WorkspaceFound {
   path: string;
   matches: WorkspaceMatch[];
 }
+export type WorkspaceGHState = "ready" | "missing" | "signed_out" | "failed";
+export interface WorkspaceGitHub {
+  gh: WorkspaceGHState;
+  login?: string;
+  problem?: string;
+  repository?: WorkspaceGitHubRepository;
+  pull_request?: WorkspacePullRequest;
+}
+export interface WorkspaceGitHubRepository {
+  owner: string;
+  name: string;
+  remote: string;
+  url: string;
+}
 export interface WorkspaceListed {
   cursor: ApiCursor;
   root: string;
@@ -930,11 +966,29 @@ export interface WorkspaceMatch {
   length: number;
   text: string;
 }
+export type WorkspaceOpenedOutcome = "created" | "exists";
 export type WorkspaceOutcome = "pushed" | "up_to_date" | "rejected" | "failed" | "unknown";
 export interface WorkspacePosition {
   line: number;
   character: number;
 }
+export interface WorkspacePullRequest {
+  number: number;
+  title: string;
+  url: string;
+  state: WorkspacePullRequestState;
+  draft?: boolean;
+  head: string;
+  base: string;
+  checks: WorkspaceCheck[];
+}
+export interface WorkspacePullRequestOpened {
+  outcome: WorkspaceOpenedOutcome;
+  number: number;
+  url: string;
+  title?: string;
+}
+export type WorkspacePullRequestState = "open" | "closed" | "merged";
 export interface WorkspacePush {
   id: IdPush;
   root: string;
@@ -1355,6 +1409,16 @@ export interface Methods {
     events: ExtensionsRegistered;
     result: {};
   };
+  "files.copy": {
+    params: {
+      folder: string;
+      from: string;
+      to: string;
+    };
+    result: {
+      cursor: ApiCursor;
+    };
+  };
   "files.follow": {
     params: {
       folder: string;
@@ -1593,6 +1657,21 @@ export interface Methods {
     };
     events: WorkspaceChange;
     result: {};
+  };
+  "github.create_pull_request": {
+    params: {
+      folder: string;
+      title?: string;
+      body?: string;
+      draft?: boolean;
+    };
+    result: WorkspacePullRequestOpened;
+  };
+  "github.status": {
+    params: {
+      folder: string;
+    };
+    result: WorkspaceGitHub;
   };
   "inbox.deliver": {
     params: {
@@ -2189,6 +2268,14 @@ export interface Methods {
     events: ChatsChange;
     result: {};
   };
+  "usage.list": {
+    params: {
+      since?: string;
+      until?: string;
+      zone?: string;
+    };
+    result: ChatsUsageList;
+  };
   "work.list": {
     params: {
       chat: IdChat;
@@ -2509,6 +2596,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "extensions.register": {
     "stream": true
   },
+  "files.copy": {},
   "files.follow": {
     "repeatable": true,
     "stream": true
@@ -2566,6 +2654,12 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "git.watch": {
     "repeatable": true,
     "stream": true
+  },
+  "github.create_pull_request": {
+    "repeatable": true
+  },
+  "github.status": {
+    "repeatable": true
   },
   "inbox.deliver": {
     "repeatable": true
@@ -2738,6 +2832,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "usage.list": {
+    "repeatable": true
+  },
   "work.list": {
     "repeatable": true
   },
@@ -2766,4 +2863,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "af5ca57f9082";
+export const schemaHash = "bfbc5c6a6c86";

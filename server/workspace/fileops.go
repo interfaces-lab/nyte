@@ -297,6 +297,74 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 	})
 }
 
+func (w *Workspace) copy(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
+	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+		w.writing.Lock()
+		defer w.writing.Unlock()
+		if _, err := root.Lstat(p.From); err != nil {
+			return refusal(err, p.From)
+		}
+		if _, err := root.Lstat(p.To); err == nil {
+			return &api.Error{Code: api.CodeConflict, Message: p.To + " is already there"}
+		}
+		if rel, err := filepath.Rel(filepath.Clean(p.From), filepath.Clean(p.To)); err == nil && filepath.IsLocal(rel) {
+			return &api.Error{Code: api.CodeConflict, Message: p.To + " is inside " + p.From + ", which can't be copied into itself"}
+		}
+		if err := root.MkdirAll(filepath.Dir(p.To), 0o755); err != nil {
+			return refusal(err, p.To)
+		}
+		if err := copyEntry(root, p.From, p.To); err != nil {
+			_ = root.RemoveAll(p.To)
+			return refusal(err, p.To)
+		}
+		return nil
+	})
+}
+
+func copyEntry(root *os.Root, from, to string) error {
+	info, err := root.Lstat(from)
+	if err != nil {
+		return err
+	}
+	switch {
+	case info.Mode()&fs.ModeSymlink != 0:
+		target, linkErr := root.Readlink(from)
+		if linkErr != nil {
+			return linkErr
+		}
+		return root.Symlink(target, to)
+	case info.IsDir():
+		if mkErr := root.Mkdir(to, info.Mode().Perm()); mkErr != nil {
+			return mkErr
+		}
+		dir, openErr := root.Open(from)
+		if openErr != nil {
+			return openErr
+		}
+		entries, readErr := dir.ReadDir(-1)
+		if closed := errors.Join(readErr, dir.Close()); closed != nil {
+			return closed
+		}
+		for _, entry := range entries {
+			if copyErr := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); copyErr != nil {
+				return copyErr
+			}
+		}
+		return nil
+	}
+	src, err := root.Open(from)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := root.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	return errors.Join(err, dst.Close())
+}
+
 func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
 	return w.mutate(ctx, p.Folder, func(root *os.Root, dir string) error {
 		trash, err := exec.LookPath("trash")

@@ -214,6 +214,14 @@ UPDATE runs SET provider = sqlc.arg(provider), model = sqlc.arg(model) WHERE id 
 -- name: SetRunExternal :exec
 UPDATE runs SET external = 1 WHERE id = sqlc.arg(id);
 
+-- name: Spending :many
+SELECT created_at, chat, provider, model, usage FROM runs
+WHERE usage != '' AND copied = 0 AND created_at >= sqlc.arg(since) AND created_at < sqlc.arg(until)
+ORDER BY created_at;
+
+-- name: FirstSpent :one
+SELECT CAST(COALESCE(MIN(created_at), '') AS TEXT) FROM runs WHERE usage != '' AND copied = 0;
+
 -- name: Enqueue :exec
 INSERT INTO inbox (id, chat, delivery, text, source, files, place)
 VALUES (

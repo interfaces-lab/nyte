@@ -282,3 +282,50 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 	}
 	return run, true, nil
 }
+
+// Spent is what one run spent: when it was claimed, its chat, the model it
+// ran on and the tokens and cost its responses added up to.
+type Spent struct {
+	At    time.Time
+	Chat  id.Chat
+	Model Model
+	Usage Usage
+}
+
+// Spending reads what the runs claimed from since until before until spent,
+// oldest first. A run a fork copied spent nothing of its own and is left out.
+func Spending(ctx context.Context, from Reader, since, until time.Time) ([]Spent, error) {
+	// created_at sorts as text only to the second, so read a second either
+	// side and keep what falls within.
+	rows, err := from.queries().Spending(ctx, db.SpendingParams{Since: timestamp(since.Add(-time.Second)), Until: timestamp(until.Add(time.Second))})
+	if err != nil {
+		return nil, err
+	}
+	spent := make([]Spent, 0, len(rows))
+	for _, row := range rows {
+		at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("run of chat %s: %w", row.Chat, err)
+		}
+		if at.Before(since) || !at.Before(until) {
+			continue
+		}
+		usage, err := decodeJSON[Usage](row.Usage)
+		if err != nil {
+			return nil, fmt.Errorf("run of chat %s: %w", row.Chat, err)
+		}
+		spent = append(spent, Spent{At: at, Chat: row.Chat, Model: Model{Provider: row.Provider, ID: row.Model}, Usage: *usage})
+	}
+	return spent, nil
+}
+
+// FirstSpent answers when the first run that spent anything was claimed, and
+// false when none has.
+func FirstSpent(ctx context.Context, from Reader) (time.Time, bool, error) {
+	first, err := from.queries().FirstSpent(ctx)
+	if err != nil || first == "" {
+		return time.Time{}, false, err
+	}
+	at, err := time.Parse(time.RFC3339Nano, first)
+	return at, err == nil, err
+}

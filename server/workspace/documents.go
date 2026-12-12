@@ -98,7 +98,11 @@ func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), 
 		}
 		w.documents[file] = doc
 		t.hold()
-		t.stir()
+		for root, other := range w.trees {
+			if rel, relErr := filepath.Rel(root, file); relErr == nil && filepath.IsLocal(rel) {
+				other.stir()
+			}
+		}
 	}
 	doc.followers++
 	w.mu.Unlock()
