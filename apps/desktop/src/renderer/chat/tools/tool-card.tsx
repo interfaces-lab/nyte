@@ -1,0 +1,85 @@
+export function ToolVerb({
+  running,
+  children,
+}: {
+  readonly running: boolean;
+  readonly children: string;
+}): ReactElement {
+  return (
+    <span {...props(toolCardStyles.verb, running && activityStyles.shimmer)}>
+      <MorphText text={children} />
+    </span>
+  );
+}
+
+const BRANDS = new Map<string | undefined, { readonly icon: IconName; readonly label?: string }>([
+  ["linear", { icon: "linear", label: "Linear" }],
+  ["github", { icon: "github", label: "GitHub" }],
+  ["github.com", { icon: "github" }],
+  ["slack", { icon: "slack", label: "Slack" }],
+  ["react.dev", { icon: "react" }],
+  ["cloudflare", { icon: "cloudflare", label: "Cloudflare" }],
+]);
+
+export function brandName(name: string): string {
+  return BRANDS.get(name)?.label ?? name;
+}
+
+export function ToolMark({
+  icon,
+  brand,
+  running = false,
+  small = false,
+}: {
+  readonly icon: IconName;
+  readonly brand?: string;
+  readonly running?: boolean;
+  readonly small?: boolean;
+}): ReactElement {
+  return (
+    <span aria-hidden="true" {...props(toolCardStyles.glyph, small && toolCardStyles.glyphXs)}>
+      {running ? (
+        <Spinner />
+      ) : (
+        <Icon name={BRANDS.get(brand)?.icon ?? icon} size={small ? "xs" : "sm"} />
+      )}
+    </span>
+  );
+}
+
+export function ToolCard({
+  label,
+  mark,
+  title,
+  aside,
+  preview,
+  onOpenChange,
+  children,
+}: {
+  readonly label: string;
+  readonly mark: ReactNode;
+  readonly title: ReactNode;
+  readonly aside?: string;
+  readonly preview?: ReactNode;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <Collapsible.Root onOpenChange={onOpenChange}>
+      <div role="group" aria-label={label} {...props(toolCardStyles.card, hairline.ring)}>
+        <Collapsible.Trigger variant="plain" xstyle={[toolCardStyles.header, focus.ringInset]}>
+          {mark}
+          <span {...props(toolCardStyles.title)}>{title}</span>
+          {aside !== undefined && <span {...props(toolCardStyles.aside)}>{aside}</span>}
+          <span aria-hidden="true" {...props(toolCardStyles.chevron)}>
+            <Icon name="chevron-up-down" size="xs" />
+          </span>
+        </Collapsible.Trigger>
+        {preview}
+        <Collapsible.Panel data-tool-body>
+          <div {...props(toolCardStyles.stack, hairline.blockStart)}>{children}</div>
+        </Collapsible.Panel>
+      </div>
+    </Collapsible.Root>
+  );
+}
