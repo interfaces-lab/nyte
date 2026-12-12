@@ -1,6 +1,7 @@
-import type { ActivityOption, ActivityRecord, Params } from "@nyte-ai/sdk/server";
+import { create, props } from "@stylexjs/stylex";
+import { useContext, useId, useRef, useState } from "react";
+import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
-import { Input } from "@nyte-ai/ui/input";
 import {
   Questionnaire,
   QuestionnaireChoice,
@@ -10,352 +11,234 @@ import {
   QuestionnaireItem,
   QuestionnaireTitle,
 } from "@nyte-ai/ui/questionnaire";
-import { props } from "@stylexjs/stylex";
-import { useId, useState } from "react";
-import type { ReactElement } from "react";
-import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
-import { questionCardStyles } from "./question-card.stylex.ts";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { windowTabs } from "../../tabs/window-tabs.ts";
+import { proseStyles } from "../../markdown/prose.stylex.ts";
+import { tray } from "../../theme/schema.stylex.ts";
+import { Tray } from "./tray.tsx";
+import { QuestionDockContext } from "./questions-state.ts";
+import type { QuestionDock } from "./questions-state.ts";
+import { MorphText } from "../../components/morph-text.tsx";
 
-interface QuestionField {
-  readonly header: string;
-  readonly question: string;
-  readonly options: readonly ActivityOption[];
-  readonly multiple: boolean;
-}
+const styles = create({
+  questionnaire: { marginInline: `calc(-1 * ${tray.rowInset})` },
+  header: {
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space.s2,
+    paddingInlineEnd: space.s1_5,
+  },
+  summary: { flex: 1 },
+  progress: { display: "flex", alignItems: "center", gap: space.px },
+  choices: { flex: "1 1 auto", overflowY: "auto", overscrollBehavior: "contain" },
+});
 
-type FieldAnswerState =
-  | { readonly kind: "single"; readonly selected: string | undefined; readonly text: string }
-  | { readonly kind: "multiple"; readonly selected: readonly string[]; readonly text: string };
-
-type SubmissionState =
-  | { readonly kind: "idle" }
-  | { readonly kind: "pending" }
-  | { readonly kind: "sent" }
-  | { readonly kind: "failed"; readonly message: string };
-
-const DISMISS_ACTION_IDS = new Set(["dismiss", "skip", "cancel", "decline", "deny"]);
-
-function collectFieldAnswers(state: FieldAnswerState): string[] {
-  const trimmed = state.text.trim();
-  if (state.kind === "multiple") {
-    return [...new Set([...state.selected, ...(trimmed !== "" ? [trimmed] : [])])];
-  }
-  if (state.selected !== undefined) return [state.selected];
-  return trimmed !== "" ? [trimmed] : [];
-}
-
-export interface QuestionCardProps {
-  readonly record: ActivityRecord;
-  readonly disabled?: boolean;
-  readonly onAct: (params: Params<"activity.act">) => Promise<void>;
-}
-
-export function QuestionCard({
-  record,
-  disabled = false,
-  onAct,
-}: QuestionCardProps): ReactElement | null {
+function QuestionCard({
+  dock,
+  disabled,
+}: {
+  readonly dock: QuestionDock;
+  readonly disabled: boolean;
+}): ReactElement {
   const id = useId();
-  const actions = record.actions ?? [];
-  const typedQuestions = record.questions ?? [];
-  const typedAnswers = typedQuestions.length > 0;
-  const header = record.title?.trim() || "Question";
-  const questions: readonly QuestionField[] = typedAnswers
-    ? typedQuestions.map((field) => ({
-        header: field.header ?? header,
-        question: field.question,
-        options: field.options ?? [],
-        multiple: field.multiple === true,
-      }))
-    : [
-        {
-          header,
-          question: record.msg?.trim() || header,
-          options: actions.map((action) => ({ label: action.label })),
-          multiple: false,
-        },
-      ];
-  const [current, setCurrent] = useState(0);
+  const origin = dock.origin;
   const [collapsed, setCollapsed] = useState(false);
-  const [answers, setAnswers] = useState<readonly FieldAnswerState[]>(() =>
-    questions.map((field): FieldAnswerState =>
-      field.multiple
-        ? { kind: "multiple", selected: [], text: "" }
-        : { kind: "single", selected: undefined, text: "" },
-    ),
-  );
-  const [submission, setSubmission] = useState<SubmissionState>({ kind: "idle" });
+  const blocked = disabled || dock.pending || dock.settled;
+  const multiple = dock.field.multiple === true;
+  const fieldName = `${dock.request.part}:${dock.current}`;
+  const restoreFocus = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
 
-  const total = questions.length;
-  const field = questions[current];
-  const answerState = answers[current];
+  const carryFocus = (form: HTMLFormElement): (() => void) => {
+    if (restoreFocus.current && !form.contains(document.activeElement)) {
+      form.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    }
 
-  if (field === undefined || answerState === undefined) return null;
-
-  const last = current === total - 1;
-  const blocked = disabled || submission.kind === "pending" || submission.kind === "sent";
-  const fieldName = `${record.id}:${String(current)}`;
-  const noOptions = field.options.length === 0;
-  const showFreeText = typedAnswers || noOptions;
-
-  const updateCurrentField = (next: FieldAnswerState): void => {
-    setAnswers((prev) => prev.map((entry, index) => (index === current ? next : entry)));
+    return () => {
+      restoreFocus.current = card.current?.contains(document.activeElement) === true;
+    };
   };
-
-  const handleSelectOption = (label: string): void => {
-    if (answerState.kind === "multiple") {
-      const exists = answerState.selected.includes(label);
-      const selected = exists
-        ? answerState.selected.filter((item) => item !== label)
-        : [...answerState.selected, label];
-      updateCurrentField({ kind: "multiple", selected, text: answerState.text });
-      return;
-    }
-    updateCurrentField({ kind: "single", selected: label, text: "" });
-  };
-
-  const handleTextChange = (nextText: string): void => {
-    if (answerState.kind === "multiple") {
-      updateCurrentField({ kind: "multiple", selected: answerState.selected, text: nextText });
-      return;
-    }
-    updateCurrentField({
-      kind: "single",
-      selected: nextText.trim() === "" ? answerState.selected : undefined,
-      text: nextText,
-    });
-  };
-
-  const handleDismiss = async (): Promise<void> => {
-    setSubmission({ kind: "pending" });
-    const dismissAction = actions.find((action) => DISMISS_ACTION_IDS.has(action.id.toLowerCase()));
-    const params: Params<"activity.act"> =
-      dismissAction !== undefined
-        ? { id: record.id, action: dismissAction.id }
-        : { id: record.id, dismiss: true };
-
-    try {
-      await onAct(params);
-      setSubmission({ kind: "sent" });
-    } catch (cause: unknown) {
-      setSubmission({
-        kind: "failed",
-        message: cause instanceof Error ? cause.message : "Couldn't dismiss question.",
-      });
-    }
-  };
-
-  const handleAdvance = async (): Promise<void> => {
-    if (!last) {
-      setCurrent(current + 1);
-      return;
-    }
-
-    const collected = answers.map(collectFieldAnswers);
-    setSubmission({ kind: "pending" });
-
-    let params: Params<"activity.act">;
-    if (typedAnswers) {
-      params = { id: record.id, answers: collected };
-    } else {
-      const chosen = collected[0]?.[0] ?? "";
-      const matchedAction = actions.find((action) => action.label === chosen);
-      params =
-        matchedAction === undefined
-          ? { id: record.id, text: chosen }
-          : { id: record.id, action: matchedAction.id };
-    }
-
-    try {
-      await onAct(params);
-      setSubmission({ kind: "sent" });
-    } catch (cause: unknown) {
-      setSubmission({
-        kind: "failed",
-        message: cause instanceof Error ? cause.message : "Couldn't send answers.",
-      });
-    }
-  };
-
-  const answeredFlags = answers.map((entry) => collectFieldAnswers(entry).length > 0);
 
   return (
-    <TraySurface label="Questions">
-      <TrayCard
-        data-part="ask/question"
-        data-testid="activity-card"
-        data-record-id={record.id}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || blocked || event.repeat || event.nativeEvent.isComposing) {
-            return;
-          }
-          if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === "Enter") {
-            event.preventDefault();
-            void handleAdvance();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            void handleDismiss();
-          }
+    <Tray.Card
+      ref={card}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || blocked || event.repeat || event.nativeEvent.isComposing) {
+          return;
+        }
+
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === "Enter") {
+          event.preventDefault();
+          void dock.advance();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          void dock.dismiss();
+        }
+      }}
+    >
+      <Questionnaire
+        key={fieldName}
+        ref={carryFocus}
+        aria-labelledby={`${id}-title`}
+        item={fieldName}
+        items={[
+          {
+            name: fieldName,
+            required: false,
+            choices: dock.field.options.map((_, index) => ({
+              value: String(index),
+              disabled: blocked,
+            })),
+          },
+        ]}
+        shortcuts={collapsed ? undefined : "numbers"}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!blocked && !dock.last) void dock.advance();
         }}
+        xstyle={styles.questionnaire}
       >
-        <Questionnaire
-          key={fieldName}
+        <QuestionnaireItem
+          name={fieldName}
+          multiple={multiple}
+          required={false}
           aria-labelledby={`${id}-title`}
-          item={fieldName}
-          items={[
-            {
-              name: fieldName,
-              required: false,
-              choices: field.options.map((_, index) => ({
-                value: String(index),
-                disabled: blocked,
-              })),
-            },
-          ]}
-          shortcuts={collapsed ? undefined : "numbers"}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!blocked && (!last || noOptions)) void handleAdvance();
-          }}
-          xstyle={questionCardStyles.questionnaire}
         >
-          <QuestionnaireItem
-            name={fieldName}
-            multiple={field.multiple}
-            required={false}
-            aria-labelledby={`${id}-title`}
-          >
-            <div {...props(questionCardStyles.header)}>
-              <QuestionnaireDescription render={<span />} xstyle={questionCardStyles.summary}>
-                {total === 1 ? "Question" : `${String(current + 1)} of ${String(total)} questions`}
-              </QuestionnaireDescription>
-              {total > 1 && (
-                <div {...props(questionCardStyles.progress)}>
-                  {questions.map((item, index) => (
-                    <Button
-                      key={index}
-                      size="2xs"
-                      iconOnly
-                      icon={answeredFlags[index] ? "checkmark" : undefined}
-                      variant={index === current ? "outline" : "ghost"}
-                      aria-label={`${item.header}, question ${String(index + 1)}`}
-                      aria-current={index === current ? "step" : undefined}
-                      disabled={blocked}
-                      onClick={() => setCurrent(index)}
-                    >
-                      {answeredFlags[index] ? undefined : index + 1}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <Button
-                size="2xs"
-                iconOnly
-                icon={collapsed ? "chevron-right" : "chevron-down"}
-                aria-label={collapsed ? "Show choices" : "Hide choices"}
-                aria-expanded={!collapsed}
-                disabled={blocked}
-                onClick={() => setCollapsed((open) => !open)}
-              />
-            </div>
-            <QuestionnaireTitle render={<h2 />} id={`${id}-title`} aria-live="polite" aria-atomic>
-              {field.question}
-            </QuestionnaireTitle>
-            <QuestionnaireDescription>Asked by this chat</QuestionnaireDescription>
-            {record.late === true && (
-              <QuestionnaireDescription>
-                This chat kept going. You can still answer.
-              </QuestionnaireDescription>
-            )}
-            <QuestionnaireChoices
-              hidden={collapsed || field.options.length === 0}
-              role={field.multiple ? "group" : "radiogroup"}
-              aria-labelledby={`${id}-title`}
-              aria-busy={submission.kind === "pending"}
-              xstyle={questionCardStyles.choices}
-            >
-              {field.options.map((option, index) => {
-                const checked =
-                  answerState.kind === "multiple"
-                    ? answerState.selected.includes(option.label)
-                    : answerState.selected === option.label;
-                return (
-                  <QuestionnaireChoice
-                    key={option.label}
-                    value={String(index)}
-                    checked={checked}
+          <div {...props(styles.header)}>
+            <QuestionnaireDescription render={<span />} xstyle={styles.summary}>
+              {dock.total === 1 ? "Question" : `${dock.current + 1} of ${dock.total} questions`}
+            </QuestionnaireDescription>
+            {dock.total > 1 && (
+              <div {...props(styles.progress)}>
+                {dock.request.questions.map((field, index) => (
+                  <Button
+                    key={index}
+                    size="2xs"
+                    iconOnly
+                    icon={dock.answered[index] ? "checkmark" : undefined}
+                    variant={index === dock.current ? "outline" : "ghost"}
+                    aria-label={`${field.header}, question ${index + 1}`}
+                    aria-current={index === dock.current ? "step" : undefined}
                     disabled={blocked}
-                    onChange={() => handleSelectOption(option.label)}
+                    onClick={() => dock.jump(index)}
                   >
-                    <span>{option.label}</span>
-                    {option.description !== undefined && option.description !== "" && (
-                      <QuestionnaireChoiceDescription>
-                        {option.description}
-                      </QuestionnaireChoiceDescription>
-                    )}
-                  </QuestionnaireChoice>
-                );
-              })}
-            </QuestionnaireChoices>
-            {showFreeText && !collapsed && (
-              <div {...props(questionCardStyles.freeText)}>
-                <Input
-                  type="text"
-                  size="sm"
-                  value={answerState.text}
-                  disabled={blocked}
-                  aria-labelledby={noOptions ? `${id}-title` : undefined}
-                  aria-label={noOptions ? undefined : "Type your own answer"}
-                  placeholder="Type your own answer"
-                  data-testid="activity-text-input"
-                  onValueChange={handleTextChange}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                    event.preventDefault();
-                    void handleAdvance();
-                  }}
-                />
+                    {dock.answered[index] ? undefined : index + 1}
+                  </Button>
+                ))}
               </div>
             )}
-          </QuestionnaireItem>
-        </Questionnaire>
-        <TrayActions
-          start={
-            <Button size="sm" disabled={blocked} onClick={() => void handleDismiss()}>
-              Dismiss
-            </Button>
-          }
-        >
-          {current > 0 && (
             <Button
-              size="sm"
-              variant="outline"
+              size="2xs"
+              iconOnly
+              icon={collapsed ? "chevron-right" : "chevron-down"}
+              aria-label={collapsed ? "Show choices" : "Hide choices"}
+              aria-expanded={!collapsed}
               disabled={blocked}
-              onClick={() => setCurrent(current - 1)}
-            >
-              Back
-            </Button>
+              onClick={() => setCollapsed(!collapsed)}
+            />
+          </div>
+          <QuestionnaireTitle render={<h2 />} id={`${id}-title`} aria-live="polite" aria-atomic>
+            {dock.field.question}
+          </QuestionnaireTitle>
+          <QuestionnaireDescription>
+            Asked by{" "}
+            {origin === undefined ? (
+              "this chat"
+            ) : (
+              <Button
+                variant="link"
+                type="button"
+                onClick={() => windowTabs.openChat(origin.sessionId, "next-to-parent")}
+              >
+                <span {...props(srOnly)}>Open </span>
+                <span {...props(proseStyles.webLink)}>{origin.title}</span>
+                <span {...props(srOnly)}> chat</span>
+              </Button>
+            )}
+          </QuestionnaireDescription>
+          {dock.request.late && (
+            <QuestionnaireDescription>
+              {origin?.title ?? "This chat"} kept going. You can still answer.
+            </QuestionnaireDescription>
           )}
+          <QuestionnaireChoices
+            hidden={collapsed || dock.field.options.length === 0}
+            role={multiple ? "group" : "radiogroup"}
+            aria-labelledby={`${id}-title`}
+            aria-busy={dock.pending}
+            xstyle={styles.choices}
+          >
+            {dock.field.options.map((option, index) => (
+              <QuestionnaireChoice
+                key={option.label}
+                value={String(index)}
+                checked={dock.isSelected(option.label)}
+                disabled={blocked}
+                onChange={() => dock.select(option.label)}
+              >
+                <span>{option.label}</span>
+                {option.description !== "" && (
+                  <QuestionnaireChoiceDescription>
+                    {option.description}
+                  </QuestionnaireChoiceDescription>
+                )}
+              </QuestionnaireChoice>
+            ))}
+          </QuestionnaireChoices>
+        </QuestionnaireItem>
+      </Questionnaire>
+      <Tray.Actions
+        start={
+          <Button size="sm" disabled={blocked} onClick={() => void dock.dismiss()}>
+            Dismiss
+          </Button>
+        }
+      >
+        {dock.current > 0 && (
           <Button
             size="sm"
-            variant={last ? "solid" : "outline"}
-            type="button"
+            variant="outline"
             disabled={blocked}
-            aria-keyshortcuts="Meta+Enter Control+Enter"
-            data-testid="activity-submit"
-            onClick={() => void handleAdvance()}
+            onClick={() => dock.jump(dock.current - 1)}
           >
-            {last ? "Submit" : "Next"}
+            Back
           </Button>
-        </TrayActions>
-        {submission.kind === "pending" && <TrayStatus role="status">Sending answers…</TrayStatus>}
-        {submission.kind === "sent" && <TrayStatus role="status">Answers sent.</TrayStatus>}
-        {submission.kind === "failed" && (
-          <TrayStatus role="alert" data-testid="activity-error">
-            {submission.message}
-          </TrayStatus>
         )}
-      </TrayCard>
-    </TraySurface>
+        <Button
+          size="sm"
+          variant={dock.last ? "solid" : "outline"}
+          type="button"
+          onClick={() => void dock.advance()}
+          disabled={blocked}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+        >
+          <MorphText text={dock.last ? "Submit" : "Next"} />
+        </Button>
+      </Tray.Actions>
+      {dock.pending && <Tray.Status role="status">Sending answers…</Tray.Status>}
+      {dock.settled && <Tray.Status role="status">Answers sent.</Tray.Status>}
+      {dock.error !== undefined && <Tray.Status role="alert">{dock.error}</Tray.Status>}
+    </Tray.Card>
+  );
+}
+
+export function QuestionTray({
+  disabled,
+  viewport,
+}: {
+  readonly disabled: boolean;
+  readonly viewport: HTMLElement | null;
+}): ReactElement {
+  const dock = useContext(QuestionDockContext);
+
+  return (
+    <Tray open={dock !== undefined} label="Questions" viewport={viewport}>
+      {dock !== undefined && (
+        <QuestionCard key={dock.request.part} dock={dock} disabled={disabled} />
+      )}
+    </Tray>
   );
 }
