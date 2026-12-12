@@ -51,7 +51,14 @@ import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { parseSlashCommand } from "../composer/slash-command.ts";
 import { QueuedTray } from "../composer/queued-tray.tsx";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
-import { useCatalogFeed, useGitFeed, useTerminalsFeed, useTurnsFeed } from "../feeds/use-feed.ts";
+import {
+  useCanvasesFeed,
+  useCatalogFeed,
+  useGitFeed,
+  useTerminalsFeed,
+  useTurnsFeed,
+} from "../feeds/use-feed.ts";
+import { canvasesByCall } from "../canvas/canvas-context.ts";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { useTranscriptTurns, useTurnWork } from "../feeds/use-transcript-feed.ts";
 import { runIsActive } from "../lib/format.ts";
@@ -217,6 +224,7 @@ export function ChatScreen({
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
   const terminalsFeed = useTerminalsFeed(connection, chatId);
+  const canvasesFeed = useCanvasesFeed(connection, chatId);
   const cleared = useChatTrays((trays) => trays.cleared.get(chatId) ?? NONE_CLEARED);
   const kept = useChatTrays((trays) => trays.views.get(chatId) ?? CLOSED_TRAY);
   const terminals = listTerminals(
@@ -417,6 +425,13 @@ export function ChatScreen({
             chatId,
             readEntry: async (entry) =>
               (await connection.call("entries.read", { chat: chatId, entry })).entry,
+            canvases: {
+              chat: chatId,
+              byCall: canvasesByCall(
+                canvasesFeed.status === "ready" ? canvasesFeed.data.canvases : [],
+              ),
+              read: (canvas) => connection.call("canvas.read", { chat: chatId, canvas }),
+            },
           }}
           onOpenFile={
             folder === undefined

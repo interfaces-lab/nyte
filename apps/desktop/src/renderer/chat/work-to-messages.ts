@@ -1,4 +1,5 @@
 import type {
+  CanvasView,
   ChatsCallView,
   ChatsEditView,
   ChatsLiveItem,
@@ -108,13 +109,15 @@ export type Message =
   | (PartBase & {
       readonly partKind: "text" | "thinking" | "compaction";
       readonly state: { readonly markdown: string };
-    });
+    })
+  | (PartBase & { readonly partKind: "canvas"; readonly state: CanvasView });
 
 const OLD_TOOL_KINDS = new Map<string, string>([
   ["bash", "shell"],
   ["write", "edit"],
   ["task", "delegate"],
   ["create", "delegate"],
+  ["canvas_render", "render"],
 ]);
 
 const DELEGATE_TOOLS = new Map<string, DelegateRole>([
@@ -196,6 +199,13 @@ export function toolClass(
     }
     case "script":
       return { kind: "custom", label: "codemode" };
+    case "render": {
+      const subject = labelSubject(step, " ");
+      const title = inputText(step, "title") ?? (subject?.startsWith("{") ? undefined : subject);
+      if (title === undefined) break;
+      const updates = typeof step.input?.["canvas"] === "string";
+      return { kind: "custom", label: `${updates ? "Updating" : "Rendering"} ${title}` };
+    }
     default:
       break;
   }
@@ -319,10 +329,12 @@ export interface TurnWork {
   /** The turn's answer; its text renders as the reply, not as a step. */
   readonly answer: IdEntry | undefined;
   readonly run: RunState;
+  /** The chat's canvases by the call that first drew each; each shows right after its call. */
+  readonly canvases?: ReadonlyMap<string, CanvasView>;
 }
 
 /** The turn's steps, then its unsaved live thinking and text, as messages in order. */
-export function stepMessages({ steps, live, answer, run }: TurnWork): readonly Message[] {
+export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): readonly Message[] {
   const progress = new Map(
     live.flatMap((item) => (item.kind === "tool" ? [[`call:${item.id}`, item.text]] : [])),
   );
@@ -401,6 +413,17 @@ export function stepMessages({ steps, live, answer, run }: TurnWork): readonly M
                 progress: progress.has(step.key) ? { text: progress.get(step.key) ?? "" } : null,
               },
         });
+        const drawn = canvases?.get(step.key.replace(/^call:/u, ""));
+        if (drawn !== undefined) {
+          messages.push({
+            kind: "part",
+            id: `canvas:${drawn.canvas}`,
+            at,
+            status: settled,
+            partKind: "canvas",
+            state: drawn,
+          });
+        }
         break;
       }
     }

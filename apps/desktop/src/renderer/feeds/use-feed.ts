@@ -1,6 +1,7 @@
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
 import type {
   ActivityListed,
+  CanvasCanvases,
   ChatsChange,
   ChatsListChange,
   ChatsWorkChange,
@@ -132,6 +133,17 @@ export function useTerminalsFeed(
   return useSnapshotFeed(
     chatId === undefined ? undefined : `terminals.watch:${chatId}`,
     (signal) => connection.watch("terminals.watch", { chat: chatId }, { signal }),
+    [connection, chatId],
+  );
+}
+
+export function useCanvasesFeed(
+  connection: Connection,
+  chatId: IdChat | undefined,
+): FeedState<CanvasCanvases> {
+  return useSnapshotFeed(
+    chatId === undefined ? undefined : `canvas.watch:${chatId}`,
+    (signal) => connection.watch("canvas.watch", { chat: chatId ?? "" }, { signal }),
     [connection, chatId],
   );
 }

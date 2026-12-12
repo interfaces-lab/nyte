@@ -65,6 +65,8 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
           return singleSnapshotStream({ settings: [] }, options?.signal);
         case "mcp.watch":
           return singleSnapshotStream({ servers: [] }, options?.signal);
+        case "canvas.watch":
+          return singleSnapshotStream({ canvases: [] }, options?.signal);
         default:
           return singleSnapshotStream({}, options?.signal);
       }

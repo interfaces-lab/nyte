@@ -40,6 +40,22 @@ export function beginLogin(
   };
 }
 
+/** Starts `mcp.login` for an MCP server, which follows and ends the same way as `accounts.login`. */
+export function beginMcpLogin(connection: Connection, name: string): Login {
+  const id = `login_${crypto.randomUUID()}`;
+  const browser = LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere";
+
+  return {
+    steps: (signal) => connection.watch("mcp.login", { id, name, browser }, { signal }),
+    answer: async (value) => {
+      await connection.call("mcp.answer", { id, value });
+    },
+    cancel: async () => {
+      await connection.call("mcp.cancel", { id });
+    },
+  };
+}
+
 export interface BrowserSignIn {
   readonly url: string;
   readonly acceptsCode: boolean;

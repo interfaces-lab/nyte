@@ -1,5 +1,6 @@
 import type { ChatsEntry, IdChat, IdEntry } from "@nyte-ai/sdk/server";
 import { createContext, useContext } from "react";
+import type { ChatCanvases } from "../canvas/canvas-context.ts";
 
 /**
  * NEW GLUE, standing in for the old transcript scope: which chat the transcript shows, and how
@@ -8,6 +9,7 @@ import { createContext, useContext } from "react";
 export interface TranscriptScope {
   readonly chatId: IdChat;
   readonly readEntry: (entry: IdEntry) => Promise<ChatsEntry>;
+  readonly canvases?: ChatCanvases;
 }
 
 export const TranscriptScopeContext = createContext<TranscriptScope | undefined>(undefined);

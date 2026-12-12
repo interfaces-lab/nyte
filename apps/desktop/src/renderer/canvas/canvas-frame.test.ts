@@ -5,10 +5,11 @@ import {
   errorNotification,
   initializeRequest,
   initializedNotification,
+  libraryRequest,
   openLinkRequest,
   sizeChangedNotification,
-} from "@nyte-ai/plugin/canvas/protocol";
-import type { CanvasHostContext, ShellMessage } from "@nyte-ai/plugin/canvas/protocol";
+} from "@nyte-ai/canvas/protocol";
+import type { CanvasHostContext, ShellMessage } from "@nyte-ai/canvas/protocol";
 import { describe, expect, test } from "vitest";
 import { canvasFrameEffects, canvasFrameHeight } from "./canvas-frame.ts";
 
@@ -88,5 +89,13 @@ describe("canvas frame effects", () => {
         frame,
       ),
     ).toEqual([{ kind: "error", phase: "render", message: "x is not defined" }]);
+  });
+});
+
+describe("canvas frame libraries", () => {
+  test("hands a library request to the frame, which answers it from the inlined shell", () => {
+    expect(canvasFrameEffects(shellMessage(libraryRequest("three")), frame)).toEqual([
+      { kind: "library", name: "three" },
+    ]);
   });
 });

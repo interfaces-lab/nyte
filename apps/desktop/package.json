@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@nyte-ai/canvas": "workspace:*",
     "@nyte-ai/sdk": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",

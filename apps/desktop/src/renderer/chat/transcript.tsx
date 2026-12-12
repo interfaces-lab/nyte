@@ -42,6 +42,7 @@ import type { TranscriptDisplayPart } from "./turn-parts.ts";
 import { changesRowView, stepRowView } from "./steps/view-kinds.ts";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
+import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 
@@ -136,6 +137,9 @@ function TurnPart({
         />
       );
     case "part":
+      if (part.message.partKind === "canvas") {
+        return <TranscriptCanvasView view={part.message.state} />;
+      }
       return part.message.partKind === "compaction" ? (
         <Marker role="status" {...props(transcriptStyles.statusMarker)}>
           Chat context summarized
@@ -168,6 +172,7 @@ export function ChatTranscript({
   const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
+  const canvases = transcriptScope?.canvases;
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const liveItems = live?.items ?? [];
   const retrying = liveItems.find((item) => item.kind === "retry")?.text;
@@ -243,6 +248,7 @@ export function ChatTranscript({
                           live: working ? liveItems : [],
                           answer: turn.answer?.id,
                           run: state,
+                          canvases: canvases?.byCall,
                         })
                       : [];
                   const parts = displayTranscriptParts(messages);

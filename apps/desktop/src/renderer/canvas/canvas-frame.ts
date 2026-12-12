@@ -4,26 +4,32 @@ import {
   initializeResult,
   partStateNotification,
   renderNotification,
-} from "@nyte-ai/plugin/canvas/protocol";
+} from "@nyte-ai/canvas/protocol";
 import type {
   CanvasHostContext,
   CanvasHostInfo,
+  CanvasLibrary,
+  CanvasMeasuredHeight,
   CanvasModule,
   Json,
   JsonRpcId,
   ShellMessage,
-} from "@nyte-ai/plugin/canvas/protocol";
-import type { CanvasState } from "@nyte-ai/plugin/canvas/schema";
+} from "@nyte-ai/canvas/protocol";
 
 export type CanvasPost = ReturnType<typeof renderNotification>;
 
-export const DEFAULT_CANVAS_SHELL = "/canvas/index.html";
+/** The heights a canvas starts at: the one it drew at, or none before it has drawn. */
+interface CanvasState {
+  readonly height: number | null;
+  readonly heights?: readonly CanvasMeasuredHeight[];
+}
 
 type CanvasFrameEffect =
   | { readonly kind: "post"; readonly message: CanvasPost }
   | { readonly kind: "rendered" }
   | { readonly kind: "height"; readonly height: number }
   | { readonly kind: "open-link"; readonly id: JsonRpcId; readonly url: string }
+  | { readonly kind: "library"; readonly name: CanvasLibrary }
   | { readonly kind: "act"; readonly id: JsonRpcId; readonly action: string; readonly input: Json }
   | { readonly kind: "error"; readonly phase: "load" | "render"; readonly message: string };
 
@@ -65,7 +71,7 @@ export function canvasFrameEffects(
     case "open-link":
       return [{ kind: "open-link", id: message.id, url: message.url }];
     case "library":
-      return [];
+      return [{ kind: "library", name: message.name }];
     case "act":
       return [{ kind: "act", id: message.id, action: message.action, input: message.input }];
     case "error":
