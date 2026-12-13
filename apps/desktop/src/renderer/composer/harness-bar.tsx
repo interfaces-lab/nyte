@@ -22,14 +22,6 @@ function answererKey(answerer: Answerer): string {
   return answerer.kind === "harness" ? answerer.provider.id : answerer.kind;
 }
 
-function setPinned(provider: string, pinned: boolean): void {
-  const current = pinnedHarnesses.get();
-
-  pinnedHarnesses.set(
-    pinned ? [...current, provider] : current.filter((entry) => entry !== provider),
-  );
-}
-
 export interface HarnessBarProps {
   readonly answerer: Answerer;
   /** The harnesses this host has, as the engine found them when it started. */
@@ -111,7 +103,13 @@ export function HarnessBar({
                   layout="plain"
                   aria-label={`Keep ${provider.name} in the Row`}
                   checked={pinned.includes(provider.id)}
-                  onCheckedChange={(checked) => setPinned(provider.id, checked)}
+                  onCheckedChange={(checked) =>
+                    pinnedHarnesses.set(
+                      checked
+                        ? [...pinned, provider.id]
+                        : pinned.filter((entry) => entry !== provider.id),
+                    )
+                  }
                   xstyle={styles.pin}
                 />
               </div>

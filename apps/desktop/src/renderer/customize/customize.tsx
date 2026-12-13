@@ -21,7 +21,7 @@ import { Empty, ListLoading } from "./parts.tsx";
 import { NewSkillDialog, newSkillPlaces } from "./skill-dialog.tsx";
 import { skillGroups } from "./skill-places.ts";
 import type { SkillAnchors } from "./skill-places.ts";
-import { SkillsTab, fileOpener } from "./skills.tsx";
+import { SkillsTab } from "./skills.tsx";
 import { customizeDensity, customizeStyles as styles } from "./customize.stylex.ts";
 
 export const CUSTOMIZE_TABS = [
@@ -88,18 +88,12 @@ export function CustomizeSurface({
     skills: ready?.skills.filter((skill) => matches(query, [skill.name, skill.description])),
   } satisfies Record<CustomizeTab, readonly unknown[] | undefined>;
 
-  const attention = {
-    mcp: shown.mcp?.some(mcpNeedsAttention) ?? false,
-    skills: false,
-  } satisfies Record<CustomizeTab, boolean>;
-
   const openInEditor = (path: string, root: string): void => {
     const view = folder ?? root;
 
     setEditorView(view);
     openFile(view, path);
   };
-  const files = fileOpener(openInEditor);
   const canCreateSkill = newSkillPlaces(allGroups, anchors).length > 0;
   const editing =
     dialog?.kind === "edit-server"
@@ -139,7 +133,7 @@ export function CustomizeSurface({
                         <Tabs.Tab key={candidate.id} value={candidate.id}>
                           {candidate.label}
                           {count !== undefined && <span {...props(styles.count)}>{count}</span>}
-                          {attention[candidate.id] && (
+                          {candidate.id === "mcp" && shown.mcp?.some(mcpNeedsAttention) && (
                             <>
                               <span
                                 aria-hidden="true"
@@ -242,7 +236,7 @@ export function CustomizeSurface({
                   anchors={anchors}
                   trusted={ready.trusted}
                   term={term}
-                  files={files}
+                  onOpen={openInEditor}
                 />
               ))}
           </div>

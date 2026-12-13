@@ -1,5 +1,5 @@
 import { create, createTheme } from "@stylexjs/stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { dialog, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsDensity } from "../theme/tokens.stylex.ts";
@@ -140,7 +140,6 @@ export const customizeStyles = create({
   variable: { display: "flex", alignItems: "center", gap: space.s1_5, alignSelf: "stretch" },
   variableKey: { flexShrink: 0, width: 130 },
   variableValue: { flex: 1, minWidth: 0 },
-  code: { fontFamily: type.fontMono },
   hint: { margin: 0, color: role.contentTertiary, overflowWrap: "anywhere" },
   formError: { margin: 0, color: role.contentSecondary },
   footer: { display: "flex", alignItems: "center", gap: space.s2 },

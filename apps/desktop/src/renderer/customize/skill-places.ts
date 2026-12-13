@@ -17,7 +17,7 @@ export interface SkillAnchors {
   readonly folder: string | undefined;
 }
 
-export const SKILLS_FOLDER = ".agents/skills";
+const SKILLS_FOLDER = ".agents/skills";
 
 const SKILLS_ROOT = /[\\/]\.(?:nyte|agents|gemini)[\\/]skills(?=[\\/])/u;
 

@@ -43,14 +43,6 @@ import type { ChatPages } from "@nyte-ai/sdk/react";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 
-const CONFIRMATIONS = {
-  delete: {
-    title: "Delete Chat",
-    confirmLabel: "Delete Chat",
-    description: "The chat and its history are deleted. This can't be undone.",
-  },
-} as const;
-
 export type OpenChatIntent = "preview" | "permanent" | "background";
 
 export interface SidebarDraft {
@@ -305,7 +297,7 @@ function ChatRow({
   const updatedAt = parseTimestampMs(chat.updated_at);
 
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
-  const [confirmDialog] = useState(() => createConfirmHandle<keyof typeof CONFIRMATIONS>());
+  const [confirmDialog] = useState(() => createConfirmHandle<"delete">());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
 
   const commitRename = (): void => {
@@ -443,8 +435,10 @@ function ChatRow({
         </ContextMenuContent>
       </ContextMenu>
       <ConfirmDialog handle={confirmDialog} finalFocus={returnFocusRef}>
-        {(kind) => ({
-          ...CONFIRMATIONS[kind],
+        {() => ({
+          title: "Delete Chat",
+          confirmLabel: "Delete Chat",
+          description: "The chat and its history are deleted. This can't be undone.",
           onConfirm: () => {
             confirmDialog.close();
             onDelete(chat.id);

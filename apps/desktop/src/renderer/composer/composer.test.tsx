@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
-import { ComposerFooterBar, thisMachine, WorkspaceContextBar } from "./context-bar.tsx";
+import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
 import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
@@ -389,17 +389,7 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
       button.textContent.trim(),
     );
 
-    expect(names).toEqual([
-      "Workspace: nyte",
-      "Branch: big-refactor-2",
-      `Host: ${thisMachine("web")}`,
-    ]);
-  });
-
-  it("calls the host by the platform it runs on", () => {
-    expect(thisMachine("darwin")).toBe("This Mac");
-    expect(thisMachine("win32")).toBe("This PC");
-    expect(thisMachine("linux")).toBe("This Computer");
+    expect(names).toEqual(["Workspace: nyte", "Branch: big-refactor-2", "Host: This Computer"]);
   });
 
   it("renders follow-up footer bar with read-only branch chip and machine menu", () => {

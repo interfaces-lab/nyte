@@ -85,10 +85,6 @@ export function tabMenu(tab: TabItemView, count: number): TabMenu {
   };
 }
 
-export function tabMenuEmpty(menu: TabMenu): boolean {
-  return !menu.keepOpen && menu.chat === undefined && !menu.closable;
-}
-
 function blankPlace(): TabPlace {
   return { kind: "blank", startedAt: Date.now() };
 }

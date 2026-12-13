@@ -41,13 +41,6 @@ function parentPathHint(path: string): string | undefined {
   return trimmed.slice(0, index);
 }
 
-/** What the host chip calls the machine the app runs on. */
-export function thisMachine(platform: string): string {
-  if (platform === "darwin") return "This Mac";
-
-  return platform === "win32" ? "This PC" : "This Computer";
-}
-
 function ContextChipButton({
   size,
   icon,
@@ -127,7 +120,9 @@ function BranchChip({
 }
 
 function MachineMenu({ size }: { readonly size: ContextBarSize }): ReactElement {
-  const machine = thisMachine(getShellBridge().platform);
+  const { platform } = getShellBridge();
+  const machine =
+    platform === "darwin" ? "This Mac" : platform === "win32" ? "This PC" : "This Computer";
 
   return (
     <Menu>

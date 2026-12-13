@@ -25,32 +25,17 @@ import { customizeStyles as styles } from "./customize.stylex.ts";
 import { PLACE_LABELS, shownPath, skillFolder, skillRoot } from "./skill-places.ts";
 import type { SkillAnchors, SkillGroup } from "./skill-places.ts";
 
-/** Shows a file to the user: in the Editor, or in the system's file manager. */
-export interface FileOpener {
-  readonly open: (path: string, root: string) => void;
-  readonly reveal: ((path: string) => void) | undefined;
-}
-
-export function fileOpener(openInEditor: (path: string, root: string) => void): FileOpener {
-  const bridge = getShellBridge();
-
-  return {
-    open: openInEditor,
-    reveal: bridge.platform === "web" ? undefined : (path) => void bridge.revealInFolder(path),
-  };
-}
-
 function SkillRow({
   skill,
-  files,
+  onOpen,
   trashHandle,
 }: {
   readonly skill: ResourcesSkill;
-  readonly files: FileOpener;
+  readonly onOpen: (path: string, root: string) => void;
   readonly trashHandle: ConfirmHandle<ResourcesSkill>;
 }): ReactElement {
   const bridge = getShellBridge();
-  const open = (): void => files.open(skill.path, skillRoot(skill));
+  const open = (): void => onOpen(skill.path, skillRoot(skill));
 
   return (
     <ContextMenu>
@@ -79,8 +64,8 @@ function SkillRow({
         <ContextMenuItem layout="plain" onClick={open}>
           Open in Editor
         </ContextMenuItem>
-        {files.reveal !== undefined && (
-          <ContextMenuItem layout="plain" onClick={() => files.reveal?.(skill.path)}>
+        {bridge.platform !== "web" && (
+          <ContextMenuItem layout="plain" onClick={() => void bridge.revealInFolder(skill.path)}>
             {revealLabel(bridge.platform)}
           </ContextMenuItem>
         )}
@@ -147,14 +132,14 @@ export function SkillsTab({
   anchors,
   trusted,
   term,
-  files,
+  onOpen,
 }: {
   readonly connection: Connection;
   readonly groups: readonly SkillGroup[];
   readonly anchors: SkillAnchors;
   readonly trusted: boolean;
   readonly term: string;
-  readonly files: FileOpener;
+  readonly onOpen: (path: string, root: string) => void;
 }): ReactElement {
   const bridge = getShellBridge();
   const [trashHandle] = useState(() => createConfirmHandle<ResourcesSkill>());
@@ -199,8 +184,8 @@ export function SkillsTab({
           title={PLACE_LABELS[group.place]}
           path={shownPath(group.root, anchors)}
           actions={
-            files.reveal !== undefined && (
-              <Button size="sm" onClick={() => files.reveal?.(group.root)}>
+            bridge.platform !== "web" && (
+              <Button size="sm" onClick={() => void bridge.revealInFolder(group.root)}>
                 {revealLabel(bridge.platform)}
                 <span {...props(srOnly)}>: {shownPath(group.root, anchors)}</span>
               </Button>
@@ -211,7 +196,7 @@ export function SkillsTab({
             <TrustNotice connection={connection} folder={anchors.folder} count={folderSkills} />
           )}
           {group.skills.map((skill) => (
-            <SkillRow key={skill.path} skill={skill} files={files} trashHandle={trashHandle} />
+            <SkillRow key={skill.path} skill={skill} onOpen={onOpen} trashHandle={trashHandle} />
           ))}
         </Section>
       ))}

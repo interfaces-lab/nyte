@@ -26,7 +26,6 @@ interface TerminalView {
   attach(container: HTMLDivElement): void;
   detach(): void;
   focus(): void;
-  clear(): void;
 }
 
 const views = new Map<string, TerminalView>();
@@ -34,8 +33,6 @@ const views = new Map<string, TerminalView>();
 const pending = new Map<string, Promise<TerminalView | undefined>>();
 
 const selectionListeners = new Map<string, Set<() => void>>();
-
-const encoder = new TextEncoder();
 
 function notifySelection(id: string): void {
   for (const listener of selectionListeners.get(id) ?? []) listener();
@@ -254,13 +251,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
       surface.hide();
     },
     focus: focusInput,
-    clear() {
-      terminal.write(encoder.encode("\u001B[H\u001B[2J\u001B[3J"));
-      terminal.clearSelection();
-      disposeMarks();
-      notifySelection(id);
-      surface.draw(true);
-    },
   };
 
   views.set(id, view);
@@ -449,10 +439,6 @@ export function focusTerminal(id: string): void {
   const view = views.get(id);
 
   if (view?.element.checkVisibility()) view.focus();
-}
-
-export function clearTerminal(id: string): void {
-  views.get(id)?.clear();
 }
 
 export function copyTerminal(id: string): void {

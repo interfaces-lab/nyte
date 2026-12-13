@@ -106,11 +106,7 @@ func InsertChat(ctx context.Context, tx *Tx, chat Chat) error {
 	}
 
 	if chat.Tools != nil {
-		encoded, err := json.Marshal(chat.Tools)
-		if err != nil {
-			return err
-		}
-
+		encoded, _ := json.Marshal(chat.Tools)
 		insert.Tools = string(encoded)
 	}
 

@@ -22,7 +22,7 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { normalizeChatTitle } from "../sidebar/sidebar.tsx";
 import { taskLabel } from "@nyte-ai/sdk/view";
-import { tabMenu, tabMenuEmpty } from "./tab-state.ts";
+import { tabMenu } from "./tab-state.ts";
 import type { TabItemView, TabMenu } from "./tab-state.ts";
 import { tabStripStyles as styles } from "./tab-strip.stylex.ts";
 
@@ -247,7 +247,7 @@ export function TabStrip({
 
             return (
               <div key={tab.id} {...props(styles.slot)}>
-                {tabMenuEmpty(menu) ? (
+                {!menu.keepOpen && menu.chat === undefined && !menu.closable ? (
                   <div {...box}>{content}</div>
                 ) : (
                   <ContextMenu>
