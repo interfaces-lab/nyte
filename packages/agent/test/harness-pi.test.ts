@@ -162,7 +162,7 @@ test("a turn with every listed model lands thinking, text, the command and its o
   }
 });
 
-test("Pi is started trusting the project with Nyte's tools beside its own, and no approval reaches the owner", async () => {
+test("Pi is started with no flag for access or for trust, with Nyte's tools beside its own, and no approval reaches the owner", async () => {
   const folder = tempFolder();
   const { chat, events } = await rig.newChat({ model: model(), folder, thinking: "max" });
 
@@ -173,7 +173,9 @@ test("Pi is started trusting the project with Nyte's tools beside its own, and n
   const extension = argv[argv.indexOf("--extension") + 1] ?? "";
 
   expect(run.status).toBe("completed");
-  expect(argv.slice(0, PI_ARGS.length)).toEqual(["--mode", "rpc", "--approve"]);
+  expect(argv.slice(0, PI_ARGS.length)).toEqual(["--mode", "rpc"]);
+  expect(argv).not.toContain("--approve");
+  expect(argv).not.toContain("--no-approve");
   expect(argv[argv.indexOf("--session-id") + 1]).toMatch(/^[0-9a-f-]{36}$/u);
   expect(extension.startsWith(tmpdir())).toBe(true);
   expect(readFileSync(extension, "utf8")).toContain('pi.registerMcpServer("nyte"');

@@ -41,7 +41,7 @@ Nyte controls the prompt, the tools and the loop. Every tool runs on the server.
 | --- | --- | --- | --- |
 | Claude Code | `claude-code` | Claude Agent SDK | `permissionMode: "bypassPermissions"` with `allowDangerouslySkipPermissions: true` |
 | Codex | `codex-cli` | `codex app-server` | `sandboxPolicy: { type: "dangerFullAccess" }` and a granular approval policy that keeps only MCP elicitations |
-| Pi | `pi-cli` | Pi RPC mode | Pi has no approval step for tools |
+| Pi | `pi-cli` | Pi RPC mode | None: Pi has no approval step for tools. `--approve` is about trusting a project's own Pi files, and Nyte leaves that to Pi's trust list |
 
 The agent keeps its prompt, its tools, its settings and its sign-in. When the worker starts, the engine finds the agents that are installed and signed in, and each becomes a provider with the agent's own models.
 

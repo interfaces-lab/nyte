@@ -36,11 +36,13 @@ export interface PiOptions {
 }
 
 /**
- * What Pi is started with besides its session: RPC mode, and `--approve`, which trusts the
- * project's own Pi files for the process. The owner opened the folder in Nyte and runs agents in
- * full access there, and an untrusted project would stop to ask, which RPC mode can't answer.
+ * What Pi is started with besides its session: RPC mode, and nothing more. Pi has no approval
+ * step for tools, so full access is its default and takes no flag. `--approve` is not about
+ * tools: it trusts the project's own Pi files, and that decision stays the owner's, as Pi keeps it
+ * in its own trust list. RPC mode never stops to ask about it: a folder Pi hasn't been told to
+ * trust has its project files left out.
  */
-export const PI_ARGS = ["--mode", "rpc", "--approve"] as const;
+export const PI_ARGS = ["--mode", "rpc"] as const;
 
 /** The variables Nyte's extension for Pi reads its tools' address and token from. */
 export const PI_TOOLS_URL_ENV = "NYTE_TOOLS_URL";
