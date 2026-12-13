@@ -38,24 +38,13 @@ const CODEX: Cheap = {
   why: "GPT-6 Luna, which Codex calls its fast and affordable model, at low effort.",
 };
 
-const PI: Cheap = {
-  provider: "pi-cli",
-  pick: (provider) =>
-    provider.models.find((model) => model.id === "anthropic/claude-haiku-5-5")?.id ??
-    provider.models.find((model) => model.id === "openai/gpt-5.4-mini")?.id ??
-    provider.models.find((model) => /haiku|mini/u.test(model.id))?.id,
-  thinking: "low",
-  why: "Claude Haiku 5.5 through Anthropic, else GPT-5.4 mini through OpenAI: the smallest of the providers Pi is signed in to, at low thinking.",
-};
-
 describe.runIf(live)("the harness engine against the agents installed here", () => {
   let rig: Rig;
   let blocked: Blocked;
   let providers: ModelsProvider[];
-  const lines: string[] = [];
 
   beforeAll(async () => {
-    rig = await startRig((link) => [harnessEngine({ link, log: (line) => lines.push(line) })]);
+    rig = await startRig((link) => [harnessEngine({ link })]);
     blocked = watchBlocked(rig);
     providers = await rig.published((published) =>
       [CLAUDE, CODEX].every((cheap) =>
@@ -63,22 +52,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
       ),
     );
   }, SERVER_START_MS + TURN_MS);
-
-  const piListed = async (): Promise<string | undefined> => {
-    await expect
-      .poll(
-        () =>
-          rig.providers.published().providers.some((provider) => provider.id === "pi-cli") ||
-          lines.some((line) => line.startsWith("Pi isn't listed")),
-        { timeout: TURN_MS, interval: 200 },
-      )
-      .toBe(true);
-    providers = rig.providers.published().providers;
-
-    return providers.some((provider) => provider.id === "pi-cli")
-      ? undefined
-      : lines.filter((line) => line.startsWith("Pi")).join(" ");
-  };
 
   afterAll(async () => {
     blocked.stop();
@@ -148,17 +121,6 @@ describe.runIf(live)("the harness engine against the agents installed here", () 
   test("Codex runs a shell command in full access", () => runsAShellCommand(CODEX), TURN_MS);
 
   test("Codex writes a file with its own tool in full access", () => writesAFile(CODEX), TURN_MS);
-
-  test(
-    "Pi runs a shell command in full access",
-    async (context) => {
-      const why = await piListed();
-
-      if (why !== undefined) context.skip(`Pi isn't listed on this machine: ${why}`);
-      await runsAShellCommand(PI);
-    },
-    TURN_MS * 2,
-  );
 
   test(
     "a question Claude Code asks reaches the owner as a question, and the answer goes back",

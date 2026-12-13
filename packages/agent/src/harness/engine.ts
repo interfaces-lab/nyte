@@ -28,7 +28,6 @@ import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
 import type { Detected, Harness, HarnessSession, NyteTools, TurnSink } from "./harness.ts";
 import { nearestThinking, describeError } from "./harness.ts";
-import { pi } from "./pi.ts";
 
 export interface HarnessEngineOptions {
   /** The worker's connection outside a run, for the session checkpoints. */
@@ -37,7 +36,7 @@ export interface HarnessEngineOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Takes one line about an agent. Lines go to stderr without it. */
   readonly log?: (line: string) => void;
-  /** The agents to run, for a test that points them at fakes. Claude Code, Codex and Pi without it. */
+  /** The agents to run, for a test that points them at fakes. Claude Code and Codex without it. */
   readonly harnesses?: readonly Harness[];
   /** How long a session waits for the chat's next turn before its agent is closed. */
   readonly idleMs?: number;
@@ -68,7 +67,7 @@ type Ending = "ended" | "stopped";
 export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngine {
   const env = options.env ?? process.env;
   const log = options.log ?? ((line: string) => console.error(line));
-  const harnesses = options.harnesses ?? [claudeCode(), codex(), pi()];
+  const harnesses = options.harnesses ?? [claudeCode(), codex()];
   const idleMs = options.idleMs ?? IDLE_MS;
   const graceMs = options.stopGraceMs ?? STOP_GRACE_MS;
   const home = env["HOME"] ?? os.homedir();

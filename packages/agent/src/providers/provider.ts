@@ -72,7 +72,7 @@ export interface ProviderEngine {
 }
 
 /** The IDs of the agents each engine runs. No provider of another kind may take one. */
-export const HARNESS_IDS = ["claude-code", "codex-cli", "pi-cli"] as const;
+export const HARNESS_IDS = ["claude-code", "codex-cli"] as const;
 
 export const ACP_IDS = ["antigravity", "opencode-acp"] as const;
 
@@ -82,7 +82,6 @@ export const AGENT_IDS: ReadonlySet<string> = new Set<string>([...HARNESS_IDS, .
 export const AGENT_NAMES: ReadonlyMap<string, string> = new Map([
   ["claude-code", "the Claude Code harness"],
   ["codex-cli", "the Codex harness"],
-  ["pi-cli", "the Pi harness"],
   ["antigravity", "the Antigravity agent"],
   ["opencode-acp", "the OpenCode agent"],
 ]);

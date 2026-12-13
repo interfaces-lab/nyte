@@ -677,7 +677,7 @@ export function ProvidersSettings({
         "Harnesses",
         "Agents that run on this computer. Sign in inside the agent itself. A harness has full access to this computer.",
         groups.harnesses.length === 0
-          ? emptyNote("No harness found. Install Claude Code, Codex or Pi, and it shows here.")
+          ? emptyNote("No harness found. Install Claude Code or Codex, and it shows here.")
           : rows(groups.harnesses),
       )}
       {kindSection(
