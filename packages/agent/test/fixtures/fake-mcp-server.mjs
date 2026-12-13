@@ -40,7 +40,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
       break;
     default:
-      if (message.id !== undefined)
+      if (message.id !== undefined) {
         send({ id: message.id, error: { code: -32_601, message: "no" } });
+      }
   }
 });

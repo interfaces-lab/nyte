@@ -87,7 +87,7 @@ test("a message's lines end as a completed run with their entries", async () => 
 
     live ||= event.live?.items.some((item) => item.kind === "text" && item.text !== "") === true;
 
-    if (event.turns?.some((turn) => turn.work.steps === 1) === true) liveBeforeItsEntry ||= live;
+    if (event.turns?.some((turn) => turn.work.steps === 1)) liveBeforeItsEntry ||= live;
 
     run = ended(event);
   }
@@ -116,7 +116,7 @@ test("a message steered during a step is acted on before the lines left", async 
 
   await send(chat, `run ${command}\nsay last`);
 
-  while ((await events.next()).turns?.some((turn) => turn.work.last?.startsWith("$ ")) !== true) {
+  while (!(await events.next()).turns?.some((turn) => turn.work.last?.startsWith("$ "))) {
     continue;
   }
 
@@ -257,7 +257,7 @@ test("a background line goes on at once and reads the report when it comes", asy
   while (!reported || [...statuses.values()].some((status) => status !== "completed")) {
     const event = await events.next();
 
-    reported ||= event.turns?.some((turn) => turn.from !== undefined) === true;
+    reported ||= event.turns?.some((turn) => turn.from !== undefined);
     for (const changed of event.runs ?? []) statuses.set(changed.id, changed.status);
   }
 

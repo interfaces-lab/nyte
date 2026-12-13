@@ -165,6 +165,6 @@ switch (mode) {
   }
 
   default:
-    process.stderr.write(`unknown mode: ${String(mode)}\n`);
+    process.stderr.write(`unknown mode: ${mode}\n`);
     process.exit(2);
 }
