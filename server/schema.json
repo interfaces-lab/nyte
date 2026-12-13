@@ -863,14 +863,15 @@
         "params": {
           "type": "object",
           "properties": {
-            "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } }
+            "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } },
+            "problems": { "type": "array", "items": { "$ref": "#/$defs/models.Problem" } }
           },
           "required": ["providers"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say which providers there are, each with its sign-in methods, its accounts, its limits and its models, replacing what was published before. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
+      "description": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1903,7 +1904,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/models.View" }
       },
-      "description": "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.",
+      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1971,7 +1972,7 @@
         "events": { "$ref": "#/$defs/models.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its sign-in methods, accounts, limits and models, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
+      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4614,6 +4615,7 @@
       },
       "required": ["input_tokens_above", "input", "output", "cache_read", "cache_write"]
     },
+    "models.Kind": { "type": "string", "enum": ["api", "harness", "acp"] },
     "models.Limits": {
       "type": "object",
       "properties": {
@@ -4642,12 +4644,17 @@
       },
       "required": ["id", "name", "context_window", "max_tokens"]
     },
+    "models.Problem": {
+      "type": "object",
+      "properties": { "provider": { "type": "string" }, "message": { "type": "string" } },
+      "required": ["message"]
+    },
     "models.Provider": {
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
-        "agent": { "type": "boolean" },
+        "kind": { "$ref": "#/$defs/models.Kind" },
         "configured": { "type": "boolean" },
         "sign_in": { "type": "array", "items": { "$ref": "#/$defs/models.SignIn" } },
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/models.Account" } },
@@ -4695,6 +4702,7 @@
       "properties": {
         "connected": { "type": "boolean" },
         "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/models.Problem" } },
         "default": { "$ref": "#/$defs/store.Default" },
         "listings": { "type": "array", "items": { "$ref": "#/$defs/store.Listing" } }
       },
@@ -5736,7 +5744,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "f268e135bee0",
+  "hash": "5f789cccab68",
   "services": {
     "type": "object",
     "properties": {

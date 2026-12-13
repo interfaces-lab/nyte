@@ -555,6 +555,7 @@ export interface ModelsCostTier {
   cache_read: number;
   cache_write: number;
 }
+export type ModelsKind = "api" | "harness" | "acp";
 export interface ModelsLimits {
   plan?: string;
   windows: ModelsWindow[];
@@ -575,10 +576,14 @@ export interface ModelsModel {
   cost?: ModelsCost;
   status?: string;
 }
+export interface ModelsProblem {
+  provider?: string;
+  message: string;
+}
 export interface ModelsProvider {
   id: string;
   name: string;
-  agent?: boolean;
+  kind?: ModelsKind;
   configured: boolean;
   sign_in: ModelsSignIn[];
   accounts: ModelsAccount[];
@@ -607,6 +612,7 @@ export interface ModelsVariant {
 export interface ModelsView {
   connected: boolean;
   providers: ModelsProvider[];
+  problems?: ModelsProblem[];
   default: StoreDefault;
   listings: StoreListing[];
 }
@@ -1414,6 +1420,7 @@ export interface Methods {
   "engine.publish": {
     params: {
       providers: ModelsProvider[];
+      problems?: ModelsProblem[];
     };
     result: {};
   };
@@ -2948,4 +2955,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "f268e135bee0";
+export const schemaHash = "5f789cccab68";

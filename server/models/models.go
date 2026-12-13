@@ -21,6 +21,7 @@ type Models struct {
 
 	mu        sync.Mutex
 	providers []Provider
+	problems  []Problem
 	published bool
 	changed   chan struct{}
 	engine    engine
@@ -37,11 +38,28 @@ func (Mode) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak"}}
 }
 
+// Kind says which engine does a provider's turns: api, where Nyte runs the
+// loop and calls the model itself; harness, where an agent on this machine
+// runs the loop and Nyte drives it through its SDK; acp, where Nyte talks to
+// a CLI agent over the Agent Client Protocol.
+type Kind string
+
+const (
+	KindAPI     Kind = "api"
+	KindHarness Kind = "harness"
+	KindACP     Kind = "acp"
+)
+
+func (Kind) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{KindAPI, KindHarness, KindACP}}
+}
+
 type (
 	Provider struct {
-		ID         string    `json:"id"`
-		Name       string    `json:"name"`
-		Agent      bool      `json:"agent,omitzero"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		// Kind is absent only on the scripted provider a test engine publishes.
+		Kind       Kind      `json:"kind,omitzero"`
 		Configured bool      `json:"configured"`
 		SignIn     []SignIn  `json:"sign_in"`
 		Accounts   []Account `json:"accounts"`
@@ -104,10 +122,16 @@ type (
 		CacheRead        float64 `json:"cache_read"`
 		CacheWrite       float64 `json:"cache_write"`
 	}
+	// Problem is a provider the engine refused, or one it couldn't load, and why.
+	Problem struct {
+		Provider string `json:"provider,omitzero"`
+		Message  string `json:"message"`
+	}
 	View struct {
 		api.Object
 		Connected bool            `json:"connected"`
 		Providers []Provider      `json:"providers"`
+		Problems  []Problem       `json:"problems,omitzero"`
 		Default   store.Default   `json:"default"`
 		Listings  []store.Listing `json:"listings"`
 	}
@@ -132,8 +156,8 @@ const idLimit = 256
 
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
-		api.Define("models.list", "Read every provider once: whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.", m.list, api.Repeatable),
-		api.Stream("models.watch", "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its sign-in methods, accounts, limits and models, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.", m.watch, api.Repeatable),
+		api.Define("models.list", "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.", m.list, api.Repeatable),
+		api.Stream("models.watch", "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.", m.watch, api.Repeatable),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
 		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", forward(m.engine.refresh.Call)),
@@ -144,7 +168,7 @@ func (m *Models) Methods() []api.Method {
 		api.Define("accounts.rename", "Give one of a provider's accounts another label.", forward(m.engine.rename.Call)),
 		api.Define("accounts.remove", "Sign out of one of a provider's accounts: what it signed in with is deleted.", forward(m.engine.remove.Call)),
 		m.engine.service.Method(),
-		api.Define("engine.publish", "Say which providers there are, each with its sign-in methods, its accounts, its limits and its models, replacing what was published before. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.", m.publish),
+		api.Define("engine.publish", "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.", m.publish),
 		api.Define("blobs.read", "Read a value the engine keeps in the server's store, by its name, with the version of it this is. A name nothing was written under answers with neither. Only the engine reads a blob: this is where a provider's accounts rest, and no method gives one to the owner or to a client.", m.readBlob),
 		api.Define("blobs.write", "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given. The server never reads a value. expect is the version that was read, or absent for a name that must hold nothing yet: when the blob is no longer that, the write is refused as a conflict and changes nothing, so a writer that read, decided and wrote can't undo another's write. Without expect the write always happens. Answers with the new value's version.", m.writeBlob),
 	}
@@ -153,10 +177,10 @@ func (m *Models) Methods() []api.Method {
 func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error) {
 	connected, _ := m.engine.service.Served()
 	m.mu.Lock()
-	providers := m.providers
+	providers, problems := m.providers, m.problems
 	m.mu.Unlock()
 
-	view := View{Connected: connected, Providers: providers}
+	view := View{Connected: connected, Providers: providers, Problems: problems}
 	err := m.store.Read(ctx, func(from *store.Snapshot) error {
 		var readErr error
 		if view.Default, readErr = store.GetDefault(ctx, from); readErr != nil {

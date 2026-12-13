@@ -210,7 +210,6 @@ test("the scripted engine is a provider a chat can name", async () => {
   const view = await rig.server.call("models.list", {});
 
   expect(view.providers.find((provider) => provider.id === "scripted")).toMatchObject({
-    agent: true,
     configured: true,
     models: [{ id: "scripted" }],
   });

@@ -43,7 +43,10 @@ async function main(): Promise<void> {
     modelsStore: serverModelsStore(link),
   });
 
-  models.addProvider(SCRIPTED_PROVIDER);
+  // The scripted engine answers only for a test, which says so with NYTE_TEST=1.
+  const testing = process.env["NYTE_TEST"] === "1";
+
+  if (testing) models.addProvider(SCRIPTED_PROVIDER);
 
   const publishers = new Set<() => void>();
   const notifyPublishers = (): void => {
@@ -89,7 +92,7 @@ async function main(): Promise<void> {
     await runManager({
       socket,
       engines: [
-        scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS }),
+        ...(testing ? [scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS })] : []),
         antigravityEng,
         modelEngine({
           models,

@@ -354,7 +354,7 @@ export function createAntigravityController(options?: {
       return {
         id: ANTIGRAVITY_PROVIDER_ID,
         name: "Antigravity",
-        agent: true,
+        kind: "acp",
         configured: hasToken,
         sign_in: [{ method: "oauth", name: "Google account", subscription: true }],
         accounts: hasToken

@@ -12,6 +12,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { ANTIGRAVITY_PROVIDER_ID } from "./acp/antigravity-auth.ts";
 import type { AntigravityAuthController } from "./acp/antigravity-auth.ts";
+import { SCRIPTED_PROVIDER } from "./scripted.ts";
 
 export interface AccountsOptions {
   readonly antigravity?: AntigravityAuthController;
@@ -202,71 +203,76 @@ async function describeProviders(
   const accounts = await models.listAccounts();
   const [described, agyProvider] = await Promise.all([
     Promise.all(
-      models.getProviders().map(async (row): Promise<ModelsProvider> => {
-        const flow = row.signIn.flatMap((method) =>
-          method.method === "oauth" ? [models.getSignIn(method.flow)] : [],
-        )[0];
-        const subscribed = accounts.some(
-          (account) => account.providerId === row.id && account.active && account.type === "oauth",
-        );
-        const read = subscribed
-          ? await models.fetchAccountLimits(row.id).catch(() => undefined)
-          : undefined;
-        const limits = read?.kind === "ready" ? read.limits : undefined;
+      // A row with no wire format has no engine here unless it is the scripted provider of a test.
+      models
+        .getProviders()
+        .filter((row) => row.api !== undefined || row.id === SCRIPTED_PROVIDER.id)
+        .map(async (row): Promise<ModelsProvider> => {
+          const flow = row.signIn.flatMap((method) =>
+            method.method === "oauth" ? [models.getSignIn(method.flow)] : [],
+          )[0];
+          const subscribed = accounts.some(
+            (account) =>
+              account.providerId === row.id && account.active && account.type === "oauth",
+          );
+          const read = subscribed
+            ? await models.fetchAccountLimits(row.id).catch(() => undefined)
+            : undefined;
+          const limits = read?.kind === "ready" ? read.limits : undefined;
 
-        return {
-          id: row.id,
-          name: row.name,
-          agent: row.api === undefined ? true : undefined,
-          configured: row.signIn.length === 0 || (await models.checkAuth(row.id)) !== undefined,
-          sign_in: row.signIn.map((method) =>
-            method.method === "oauth"
-              ? {
-                  method: "oauth",
-                  name: flow?.name ?? row.name,
-                  subscription: flow?.isSubscription === true ? true : undefined,
-                }
-              : { method: "api_key", name: "API key" },
-          ),
-          accounts: accounts
-            .filter((account) => account.providerId === row.id)
-            .map(({ id, label, type, active }) => ({
-              id,
-              label,
-              method: type,
-              active: active ? true : undefined,
+          return {
+            id: row.id,
+            name: row.name,
+            kind: row.api === undefined ? undefined : "api",
+            configured: row.signIn.length === 0 || (await models.checkAuth(row.id)) !== undefined,
+            sign_in: row.signIn.map((method) =>
+              method.method === "oauth"
+                ? {
+                    method: "oauth",
+                    name: flow?.name ?? row.name,
+                    subscription: flow?.isSubscription === true ? true : undefined,
+                  }
+                : { method: "api_key", name: "API key" },
+            ),
+            accounts: accounts
+              .filter((account) => account.providerId === row.id)
+              .map(({ id, label, type, active }) => ({
+                id,
+                label,
+                method: type,
+                active: active ? true : undefined,
+              })),
+            limits:
+              limits === undefined
+                ? undefined
+                : {
+                    plan: limits.plan,
+                    observed_at: limits.observedAt,
+                    windows: limits.windows.map((window) => ({
+                      id: window.id,
+                      label: window.label,
+                      used_percent: window.usedPercent,
+                      resets_at: window.resetsAt,
+                      window_minutes: window.windowMinutes,
+                    })),
+                  },
+            models: models.getModels(row.id).map((model) => ({
+              id: model.id,
+              name: model.name,
+              context_window: model.contextWindow,
+              max_tokens: model.maxTokens,
+              images: model.input.includes("image") ? true : undefined,
+              thinking: model.reasoning
+                ? getSupportedThinkingLevels(model).map((level): StoreThinking => level)
+                : undefined,
+              modes: model.variant === undefined ? model.modes : undefined,
+              variant: model.variant,
+              steer: row.api === undefined ? undefined : true,
+              cost: modelCost(model.cost),
+              status: model.status,
             })),
-          limits:
-            limits === undefined
-              ? undefined
-              : {
-                  plan: limits.plan,
-                  observed_at: limits.observedAt,
-                  windows: limits.windows.map((window) => ({
-                    id: window.id,
-                    label: window.label,
-                    used_percent: window.usedPercent,
-                    resets_at: window.resetsAt,
-                    window_minutes: window.windowMinutes,
-                  })),
-                },
-          models: models.getModels(row.id).map((model) => ({
-            id: model.id,
-            name: model.name,
-            context_window: model.contextWindow,
-            max_tokens: model.maxTokens,
-            images: model.input.includes("image") ? true : undefined,
-            thinking: model.reasoning
-              ? getSupportedThinkingLevels(model).map((level): StoreThinking => level)
-              : undefined,
-            modes: model.variant === undefined ? model.modes : undefined,
-            variant: model.variant,
-            steer: row.api === undefined ? undefined : true,
-            cost: modelCost(model.cost),
-            status: model.status,
-          })),
-        };
-      }),
+          };
+        }),
     ),
     antigravity?.describe(signal).catch(() => undefined),
   ]);

@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -41,6 +42,7 @@ type Step struct {
 type publishParams struct {
 	api.Object
 	Providers []Provider `json:"providers"`
+	Problems  []Problem  `json:"problems,omitzero"`
 }
 
 type engine struct {
@@ -82,9 +84,17 @@ func engineFailed(err error) error {
 }
 
 func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {
+	seen := make(map[string]bool, len(p.Providers))
+	for _, provider := range p.Providers {
+		if seen[provider.ID] {
+			return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the provider %s is named twice; a provider has one ID and one kind", provider.ID)}
+		}
+		seen[provider.ID] = true
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.providers, m.published = p.Providers, true
+	m.providers, m.problems, m.published = p.Providers, p.Problems, true
 	m.wake()
 	return api.None{}, nil
 }

@@ -244,3 +244,47 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 	}
 	owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}).AssertCode(api.CodeBadRequest)
 }
+
+func TestAPublishedProviderHasOneKindAndOneID(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	provider := func(id, kind string) params {
+		return params{"id": id, "name": id, "kind": kind, "configured": true, "sign_in": []params{}, "accounts": []params{}, "models": []params{}}
+	}
+	publish := func(input params) *nytetest.Result { return app.Engine().Call("engine.publish", input) }
+
+	publish(params{
+		"providers": []params{provider("opencode", "api"), provider("claude-code", "harness"), provider("opencode-acp", "acp")},
+		"problems":  []params{{"provider": "antigravity", "message": "models.json can't take the ID of an agent"}},
+	}).AssertOK()
+
+	type listed struct {
+		Providers []struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"providers"`
+		Problems []struct {
+			Provider string `json:"provider"`
+			Message  string `json:"message"`
+		} `json:"problems"`
+	}
+	read := func() listed { return app.Owner().Call("models.list", params{}).Decode[listed]("") }
+	first := read()
+	kinds := map[string]string{}
+	for _, shown := range first.Providers {
+		kinds[shown.ID] = shown.Kind
+	}
+	if want := map[string]string{"opencode": "api", "claude-code": "harness", "opencode-acp": "acp"}; !maps.Equal(kinds, want) {
+		t.Fatalf("models.list gave the kinds %v, want %v", kinds, want)
+	}
+	if len(first.Problems) != 1 || first.Problems[0].Provider != "antigravity" {
+		t.Errorf("models.list gave the problems %+v, want the one published", first.Problems)
+	}
+
+	publish(params{"providers": []params{provider("opencode", "api"), provider("opencode", "acp")}}).AssertCode(api.CodeBadRequest)
+	publish(params{"providers": []params{provider("opencode", "agent")}}).AssertCode(api.CodeBadRequest)
+	if after := read(); len(after.Providers) != 3 {
+		t.Errorf("after two refused publishes models.list gave %d providers, want the 3 published before", len(after.Providers))
+	}
+}

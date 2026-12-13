@@ -78,6 +78,7 @@ export async function startStack(): Promise<Stack> {
   const env = {
     ...process.env,
     NYTE_HOME: home,
+    NYTE_TEST: "1",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
   };
