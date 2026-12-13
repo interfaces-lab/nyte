@@ -10,7 +10,16 @@ export const modelsSettingsStyles = create({
     borderStyle: "solid",
     borderColor: role.strokeQuaternary,
   },
-  groupToggle: { color: role.contentPrimary },
+  problems: { display: "flex", flexDirection: "column", gap: space.s2 },
+  problemProvider: { color: role.contentPrimary, fontFamily: type.fontMono },
+  stand: { display: "flex", flexDirection: "column", gap: space.s1_5 },
+  standTitle: {
+    margin: 0,
+    paddingInline: space.s1,
+    color: role.contentSecondary,
+    fontWeight: type.weightMedium,
+  },
+  none: { paddingInline: space.s1 },
   providerTitle: {
     display: "flex",
     alignItems: "center",

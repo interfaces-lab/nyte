@@ -1,12 +1,12 @@
 import { props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactElement } from "react";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { toast } from "@nyte-ai/ui/toast";
 import { answerLogin } from "./login-attempts.ts";
-import type { BrowserSignIn, DeviceCode } from "./login-attempts.ts";
+import type { BrowserSignIn, DeviceCode, LoginChoice, LoginPrompt } from "./login-attempts.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { signInStyles as styles } from "./sign-in.stylex.ts";
@@ -80,12 +80,24 @@ export function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): Rea
   );
 }
 
-function AnswerForm({ answer }: { answer: (code: string) => Promise<void> }): ReactElement {
+function AnswerForm({
+  answer,
+  label = "Code or address",
+  placeholder = "Paste the code or address",
+  submitLabel = "Finish Sign-In",
+  secret = false,
+}: {
+  answer: (code: string) => Promise<void>;
+  label?: string;
+  placeholder?: string;
+  submitLabel?: string;
+  secret?: boolean;
+}): ReactElement {
   const [code, setCode] = useState("");
 
   const send = useMutation({
     mutationFn: answer,
-    onError: () => toast.add({ type: "error", title: "Couldn't send the code. Try again." }),
+    onError: () => toast.add({ type: "error", title: "Couldn't send that. Try again." }),
   });
 
   if (send.isSuccess) {
@@ -107,10 +119,11 @@ function AnswerForm({ answer }: { answer: (code: string) => Promise<void> }): Re
     >
       <Input
         variant="code"
-        aria-label="Code or address"
+        type={secret ? "password" : undefined}
+        aria-label={label}
         autoComplete="off"
         spellCheck={false}
-        placeholder="Paste the code or address"
+        placeholder={placeholder}
         value={code}
         disabled={send.isPending}
         xstyle={styles.keyInput}
@@ -122,9 +135,74 @@ function AnswerForm({ answer }: { answer: (code: string) => Promise<void> }): Re
         loading={send.isPending}
         disabled={code.trim() === ""}
       >
-        Finish Sign-In
+        {submitLabel}
       </Button>
     </form>
+  );
+}
+
+/**
+ * A sign-in's `choose` step: what it asks and one button for each option. Nothing is answered until
+ * the user presses one, and then with that option's ID.
+ */
+export function ChoicePanel({
+  login,
+  choice,
+}: {
+  login: string;
+  choice: LoginChoice;
+}): ReactElement {
+  const title = useId();
+  const send = useMutation({
+    mutationFn: (option: string) => answerLogin(login, option),
+    onError: () => toast.add({ type: "error", title: "Couldn't send your choice. Try again." }),
+  });
+
+  return (
+    <div role="group" aria-labelledby={title} {...props(styles.deviceCodePanel)}>
+      <span id={title} {...props(text.base, styles.deviceCodeNote)}>
+        {choice.message ?? "Choose how to sign in"}
+      </span>
+      <div {...props(styles.deviceCodeRow)}>
+        {choice.options.map((option) => (
+          <Button
+            key={option.id}
+            variant="outline"
+            loading={send.isPending && send.variables === option.id}
+            disabled={send.isPending}
+            onClick={() => send.mutate(option.id)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A sign-in's `paste` step when no sign-in page asks for it: its message and a field to answer in. */
+export function PastePanel({
+  login,
+  prompt,
+}: {
+  login: string;
+  prompt: LoginPrompt;
+}): ReactElement {
+  const label = prompt.message ?? "What the sign-in asks for";
+
+  return (
+    <div {...props(styles.deviceCodePanel)}>
+      {prompt.message !== undefined && (
+        <span {...props(text.base, styles.deviceCodeNote)}>{prompt.message}</span>
+      )}
+      <AnswerForm
+        label={label}
+        placeholder={prompt.placeholder ?? "Paste it here"}
+        submitLabel="Continue"
+        secret={prompt.secret}
+        answer={(value) => answerLogin(login, value)}
+      />
+    </div>
   );
 }
 

@@ -19,50 +19,71 @@ test("a provider that signs in here is connected once configured", () => {
   expect(providerState(provider("anthropic", { configured: true }))).toBe("connected");
 });
 
-test("a provider with no way to sign in here says nothing by being configured", () => {
-  expect(providerState(provider("goose", { agent: true, configured: true, sign_in: [] }))).toBe(
+test("an API provider with no way to sign in here says nothing by being configured", () => {
+  expect(providerState(provider("local", { kind: "api", configured: true, sign_in: [] }))).toBe(
     "unknown",
   );
+  expect(providerState(provider("scripted", { configured: true, sign_in: [] }))).toBe("unknown");
 });
 
-test("the page splits providers as the old one did, popular ones in the list's order", () => {
+test("a harness is connected by being installed, and an ACP agent once it is signed in", () => {
+  expect(
+    providerState(provider("claude-code", { kind: "harness", configured: true, sign_in: [] })),
+  ).toBe("connected");
+  expect(
+    providerState(
+      provider("opencode-acp", { kind: "acp", sign_in: [{ method: "oauth", name: "OpenCode" }] }),
+    ),
+  ).toBe("disconnected");
+  expect(
+    providerState(provider("antigravity", { kind: "acp", configured: true, sign_in: [] })),
+  ).toBe("connected");
+});
+
+test("the page splits the model providers as the old one did, popular ones in the list's order", () => {
   const groups = providerGroups(
     [
-      provider("xai"),
-      provider("openai"),
-      provider("antigravity", {
+      provider("xai", { kind: "api" }),
+      provider("openai", { kind: "api" }),
+      provider("google", {
+        kind: "api",
         configured: true,
         sign_in: [{ method: "oauth", name: "Google account" }],
       }),
-      provider("anthropic"),
-      provider("goose", { configured: true, sign_in: [] }),
+      provider("anthropic", { kind: "api" }),
+      provider("local", { kind: "api", configured: true, sign_in: [] }),
+      provider("scripted", { configured: true, sign_in: [] }),
     ],
     ["anthropic", "openai", "missing"],
   );
 
-  expect(groups.connected.map((entry) => entry.id)).toEqual(["antigravity"]);
-  expect(groups.unknown.map((entry) => entry.id)).toEqual(["goose"]);
+  expect(groups.connected.map((entry) => entry.id)).toEqual(["google"]);
+  expect(groups.unknown.map((entry) => entry.id)).toEqual(["local", "scripted"]);
   expect(groups.popular.map((entry) => entry.id)).toEqual(["anthropic", "openai"]);
   expect(groups.other.map((entry) => entry.id)).toEqual(["xai"]);
+  expect(groups.harnesses).toEqual([]);
+  expect(groups.agents).toEqual([]);
 });
 
-test("agents that aren't connected wait in their own group; a connected one stays connected", () => {
+test("the harnesses and the ACP agents each have a group, apart from the model providers", () => {
   const groups = providerGroups(
     [
-      provider("goose", { agent: true, configured: true, sign_in: [] }),
-      provider("anthropic"),
-      provider("amp", { agent: true, sign_in: [{ method: "oauth", name: "Amp account" }] }),
-      provider("codex", {
-        agent: true,
+      provider("claude-code", { kind: "harness", configured: true, sign_in: [] }),
+      provider("anthropic", { kind: "api" }),
+      provider("opencode-acp", { kind: "acp", sign_in: [{ method: "oauth", name: "OpenCode" }] }),
+      provider("antigravity", {
+        kind: "acp",
         configured: true,
-        sign_in: [{ method: "oauth", name: "ChatGPT account" }],
+        sign_in: [{ method: "oauth", name: "Google account" }],
       }),
+      provider("codex-cli", { kind: "harness", configured: true, sign_in: [] }),
     ],
-    ["anthropic"],
+    ["anthropic", "codex-cli", "antigravity"],
   );
 
-  expect(groups.agents.map((entry) => entry.id)).toEqual(["goose", "amp"]);
-  expect(groups.connected.map((entry) => entry.id)).toEqual(["codex"]);
+  expect(groups.harnesses.map((entry) => entry.id)).toEqual(["claude-code", "codex-cli"]);
+  expect(groups.agents.map((entry) => entry.id)).toEqual(["opencode-acp", "antigravity"]);
+  expect(groups.connected).toEqual([]);
   expect(groups.unknown).toEqual([]);
   expect(groups.popular.map((entry) => entry.id)).toEqual(["anthropic"]);
   expect(groups.other).toEqual([]);

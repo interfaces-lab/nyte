@@ -15,7 +15,7 @@ import {
   runLogin,
   useLoginAttempt,
 } from "../account/login-attempts.ts";
-import { BrowserSignInPanel } from "../account/sign-in-panels.tsx";
+import { BrowserSignInPanel, ChoicePanel, PastePanel } from "../account/sign-in-panels.tsx";
 import { useMutation } from "../lib/use-mutation.ts";
 import { Empty, Section } from "./parts.tsx";
 import { customizeStyles as styles } from "./customize.stylex.ts";
@@ -170,8 +170,14 @@ function McpServerRow({
           </Button>
         </div>
       )}
-      {attempt?.browser !== undefined && (
-        <BrowserSignInPanel login={login} browser={attempt.browser} />
+      {attempt?.choice !== undefined ? (
+        <ChoicePanel key={attempt.choice.step} login={login} choice={attempt.choice} />
+      ) : attempt?.prompt !== undefined ? (
+        <PastePanel key={attempt.prompt.step} login={login} prompt={attempt.prompt} />
+      ) : (
+        attempt?.browser !== undefined && (
+          <BrowserSignInPanel login={login} browser={attempt.browser} />
+        )
       )}
     </div>
   );

@@ -499,7 +499,7 @@ function ModelCard({
   const reasoning =
     thinkingLevelsFor(option).length > 1
       ? ` · ${THINKING_LABELS[settings.thinking]} effort`
-      : option.agent
+      : option.kind === "harness" || option.kind === "acp"
         ? " · Sets its own reasoning"
         : "";
 

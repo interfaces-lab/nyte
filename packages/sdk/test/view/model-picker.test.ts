@@ -7,7 +7,7 @@ import type { SessionModel } from "../../src/view/model-picker.ts";
 const SWIFT: ModelOption = {
   key: "test/swift",
   provider: "test",
-  agent: false,
+  kind: "api",
   id: "swift",
   name: "swift",
   contextWindow: 1000,

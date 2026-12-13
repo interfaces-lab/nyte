@@ -7,7 +7,6 @@ import type { ReactElement, RefObject } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Button } from "@nyte-ai/ui/button";
-import { Collapsible } from "@nyte-ai/ui/collapsible";
 import {
   Menu,
   MenuContent,
@@ -28,14 +27,21 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ConnectionMenu, ConnectionRow, ConnectionStatus } from "./connection-list.tsx";
 import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
+import type { LoginMethod } from "../account/login-attempts.ts";
 import { LimitCards } from "./limits.tsx";
 import { providerGroups, providerState } from "./provider-state.ts";
 import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
 import { signInStyles } from "../account/sign-in.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { BrowserSignInPanel, DeviceCodePanel } from "../account/sign-in-panels.tsx";
-import { formatTokens, listingParams, modelSummary } from "@nyte-ai/sdk/view";
+import {
+  BrowserSignInPanel,
+  ChoicePanel,
+  DeviceCodePanel,
+  PastePanel,
+} from "../account/sign-in-panels.tsx";
+import { formatTokens, listingParams, modelSummary, runsOwnLoop } from "@nyte-ai/sdk/view";
+import { Notice } from "./usage-parts.tsx";
 
 function useSetListing(connection: Connection) {
   return useMutation({
@@ -93,7 +99,7 @@ function ModelList({
   models: readonly ModelOption[];
 }): ReactElement {
   const setListing = useSetListing(connection);
-  const agents = provider.agent === true;
+  const ownLoop = runsOwnLoop(provider.kind);
   const hidden = models.filter((option) => option.listing === "hidden");
 
   return (
@@ -128,7 +134,7 @@ function ModelList({
             <li key={option.key} {...props(styles.modelRow)}>
               <span {...props(text.base, styles.modelName, !shown && styles.modelHidden)}>
                 <span {...props(truncate)}>{option.name}</span>
-                {!agents && (
+                {!ownLoop && (
                   <span {...props(text.sm, styles.modelMeta)}>
                     {formatTokens(option.contextWindow)}
                   </span>
@@ -250,9 +256,7 @@ function ProviderRow({
   const active = accounts.find((account) => account.active === true);
 
   const login = useMutation({
-    mutationFn: (
-      method: { readonly kind: "browser" } | { readonly kind: "api_key"; readonly key: string },
-    ) => startLogin(connection, provider.id, method),
+    mutationFn: (method: LoginMethod) => startLogin(connection, provider.id, method),
     onSuccess: (outcome) => {
       if (outcome.kind === "cancelled") return;
       setKeyFormOpen(false);
@@ -299,10 +303,10 @@ function ProviderRow({
       toast.add({ type: "error", title: `Couldn't switch ${provider.name} accounts. Try again.` }),
   });
 
-  const signIn = (): void => {
+  const signIn = (method: string): void => {
     setRenameOpen(false);
     setModelsOpen(false);
-    login.mutate({ kind: "browser" });
+    login.mutate({ kind: "browser", method });
   };
 
   const addKey = (): void => {
@@ -313,46 +317,59 @@ function ProviderRow({
   };
 
   const busy = login.isPending || logout.isPending;
-  const browser = provider.sign_in.find((method) => method.method === "oauth");
+  const harness = provider.kind === "harness";
+  const agent = provider.kind === "acp";
+  const flows = provider.sign_in.filter((method) =>
+    agent ? method.method !== "api_key" : method.method === "oauth",
+  );
+  const browser = flows[0];
   const apiKey = provider.sign_in.find((method) => method.method === "api_key");
 
   const waiting =
     attempt?.cancelling === true
       ? "Cancelling"
-      : attempt?.deviceCode !== undefined
-        ? "Waiting for approval"
-        : attempt?.method === "browser"
-          ? "Waiting for the browser"
-          : undefined;
+      : attempt?.choice !== undefined
+        ? "Choose an option to continue"
+        : attempt?.prompt !== undefined
+          ? "Waiting for your answer"
+          : attempt?.deviceCode !== undefined
+            ? "Waiting for approval"
+            : attempt?.method === "browser"
+              ? "Waiting for the browser"
+              : undefined;
 
   const popular = popularProviders.find((entry) => entry.id === provider.id);
 
   const badge = disconnected && popular?.recommended === true ? "Recommended" : undefined;
 
+  const signsInHere = browser !== undefined || apiKey !== undefined;
+
   const detail =
     waiting ??
     (unknown
-      ? provider.agent === true
-        ? `Install ${provider.name} and sign in from a terminal`
-        : "Connects through the environment"
+      ? "Connects through the environment"
       : !disconnected
-        ? models.length === 0
-          ? undefined
-          : modelSummary(models)
-        : (popular?.description ??
-          (browser !== undefined && apiKey !== undefined
-            ? "Sign in, or add an API key"
-            : apiKey !== undefined
-              ? "Add an API key to connect"
-              : browser !== undefined
-                ? "Sign in to connect"
-                : provider.id === "claude-code"
-                  ? "Install Claude Code and run claude once to sign in"
-                  : provider.agent === true
-                    ? `Install ${provider.name} and sign in from a terminal`
-                    : "Connects through the environment")));
+        ? models.length > 0
+          ? modelSummary(models)
+          : harness
+            ? `No models yet. Sign in inside ${provider.name}`
+            : undefined
+        : agent
+          ? signsInHere
+            ? "Sign in to connect"
+            : `Sign in from ${provider.name} itself`
+          : (popular?.description ??
+            (browser !== undefined && apiKey !== undefined
+              ? "Sign in, or add an API key"
+              : apiKey !== undefined
+                ? "Add an API key to connect"
+                : browser !== undefined
+                  ? "Sign in to connect"
+                  : "Connects through the environment")));
 
-  const signsInHere = browser !== undefined || apiKey !== undefined;
+  const connect = agent ? "Sign In" : "Connect Provider";
+  const signInLabel = (name: string): string =>
+    flows.length > 1 ? `Sign In with ${name}` : "Sign In";
   const canSignOut = !disconnected && !unknown && signsInHere && accounts.length > 0;
   const browsable = !disconnected && !unknown && models.length > 0;
 
@@ -363,7 +380,7 @@ function ProviderRow({
       disabled={login.isPending}
       finalFocus={() => nameField.current ?? keyField.current ?? true}
     >
-      {accounts.length > 1 ? (
+      {accounts.length > 1 && !agent ? (
         <MenuGroup>
           <MenuGroupLabel>Accounts</MenuGroupLabel>
           <MenuRadioGroup value={active?.id ?? null}>
@@ -389,7 +406,7 @@ function ProviderRow({
           </MenuGroup>
         )
       )}
-      {active !== undefined && (
+      {active !== undefined && !agent && (
         <MenuItem
           icon="pencil"
           onClick={() => {
@@ -401,15 +418,21 @@ function ProviderRow({
           Rename Account…
         </MenuItem>
       )}
-      <MenuGroup>
-        <MenuGroupLabel>Add Account</MenuGroupLabel>
-        {browser !== undefined && <MenuItem onClick={signIn}>Sign In</MenuItem>}
-        {apiKey !== undefined && (
-          <MenuItem icon="key" onClick={addKey}>
-            Add API Key…
-          </MenuItem>
-        )}
-      </MenuGroup>
+      {!agent && (
+        <MenuGroup>
+          <MenuGroupLabel>Add Account</MenuGroupLabel>
+          {flows.map((flow) => (
+            <MenuItem key={flow.method} onClick={() => signIn(flow.method)}>
+              {signInLabel(flow.name)}
+            </MenuItem>
+          ))}
+          {apiKey !== undefined && (
+            <MenuItem icon="key" onClick={addKey}>
+              Add API Key…
+            </MenuItem>
+          )}
+        </MenuGroup>
+      )}
       <MenuSeparator />
       <MenuItem
         variant="danger"
@@ -418,11 +441,11 @@ function ProviderRow({
           if (active !== undefined) logout.mutate(active.id);
         }}
       >
-        {accounts.length > 1 ? "Remove Account" : "Disconnect Provider"}
+        {agent ? "Sign Out" : accounts.length > 1 ? "Remove Account" : "Disconnect Provider"}
       </MenuItem>
     </ConnectionMenu>
   ) : (
-    <ConnectionStatus tone="on">Connected</ConnectionStatus>
+    <ConnectionStatus tone="on">{harness ? "Installed" : "Connected"}</ConnectionStatus>
   );
 
   return (
@@ -445,22 +468,31 @@ function ProviderRow({
             Cancel
           </Button>
         ) : disconnected ? (
-          browser !== undefined && apiKey !== undefined ? (
+          !signsInHere ? undefined : flows.length + (apiKey === undefined ? 0 : 1) > 1 ? (
             <Menu>
               <MenuTrigger
                 render={
                   <Button variant="outline" loading={login.isPending} disabled={busy}>
-                    Connect Provider
-                    <span {...props(srOnly)}> {provider.name}</span>
+                    {connect}
+                    <span {...props(srOnly)}>
+                      {agent ? " to " : " "}
+                      {provider.name}
+                    </span>
                     <Icon name="chevron-down" size="xs" />
                   </Button>
                 }
               />
               <MenuContent align="end" finalFocus={() => keyField.current ?? true}>
-                <MenuItem onClick={signIn}>Sign In</MenuItem>
-                <MenuItem icon="key" onClick={addKey}>
-                  Add API Key…
-                </MenuItem>
+                {flows.map((flow) => (
+                  <MenuItem key={flow.method} onClick={() => signIn(flow.method)}>
+                    {signInLabel(flow.name)}
+                  </MenuItem>
+                ))}
+                {apiKey !== undefined && (
+                  <MenuItem icon="key" onClick={addKey}>
+                    Add API Key…
+                  </MenuItem>
+                )}
               </MenuContent>
             </Menu>
           ) : (
@@ -470,15 +502,19 @@ function ProviderRow({
               disabled={logout.isPending}
               aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
               onClick={() => {
-                if (browser !== undefined) login.mutate({ kind: "browser" });
-                else {
+                if (browser !== undefined) {
+                  login.mutate({ kind: "browser", method: browser.method });
+                } else {
                   login.reset();
                   setKeyFormOpen((open) => !open);
                 }
               }}
             >
-              Connect Provider
-              <span {...props(srOnly)}> {provider.name}</span>
+              {connect}
+              <span {...props(srOnly)}>
+                {agent ? " to " : " "}
+                {provider.name}
+              </span>
             </Button>
           )
         ) : (
@@ -502,7 +538,11 @@ function ProviderRow({
         )
       }
       expansion={
-        attempt?.deviceCode !== undefined ? (
+        attempt?.choice !== undefined ? (
+          <ChoicePanel key={attempt.choice.step} login={provider.id} choice={attempt.choice} />
+        ) : attempt?.prompt !== undefined ? (
+          <PastePanel key={attempt.prompt.step} login={provider.id} prompt={attempt.prompt} />
+        ) : attempt?.deviceCode !== undefined ? (
           <DeviceCodePanel deviceCode={attempt.deviceCode} />
         ) : attempt?.browser !== undefined ? (
           <BrowserSignInPanel login={provider.id} browser={attempt.browser} />
@@ -578,43 +618,74 @@ export function ProvidersSettings({
     </div>
   );
 
+  const kindSection = (
+    title: string,
+    description: string,
+    body: ReactElement | readonly (ReactElement | null)[],
+  ): ReactElement => (
+    <section aria-label={title} {...props(settingsPatterns.section)}>
+      <div {...props(settingsPatterns.sectionHeader)}>
+        <h3 {...props(settingsPatterns.sectionTitle)}>{title}</h3>
+        <p {...props(settingsPatterns.sectionDescription)}>{description}</p>
+      </div>
+      {body}
+    </section>
+  );
+
+  const emptyNote = (text: string): ReactElement => (
+    <p {...props(settingsPatterns.note, styles.none)}>{text}</p>
+  );
+
+  const stands = [
+    { title: "Connected", providers: groups.connected },
+    { title: "Set up outside Nyte", providers: groups.unknown },
+    { title: "Popular", providers: groups.popular },
+    { title: "Other", providers: groups.other },
+  ].filter((group) => group.providers.length > 0);
+
   return (
     <section {...props(styles.providers)}>
+      {catalog.problems.length > 0 && (
+        <section aria-label="Provider problems" {...props(styles.problems)}>
+          {catalog.problems.map((problem) => (
+            <Notice key={`${problem.provider ?? ""}\n${problem.message}`}>
+              {problem.provider !== undefined && (
+                <>
+                  Provider <span {...props(styles.problemProvider)}>{problem.provider}</span>{" "}
+                  isn&rsquo;t available.{" "}
+                </>
+              )}
+              {problem.message}
+            </Notice>
+          ))}
+        </section>
+      )}
       <LimitCards connection={connection} providers={catalog.providers} />
-      {[
-        { title: "Connected providers", providers: groups.connected },
-        { title: "Providers", providers: groups.unknown },
-        { title: "Popular providers", providers: groups.popular },
-        { title: "Other providers", providers: groups.other },
-      ].map((group) =>
-        group.providers.length === 0 ? null : (
-          <section key={group.title} aria-label={group.title} {...props(settingsPatterns.section)}>
-            <div {...props(settingsPatterns.sectionHeader)}>
-              <h3 {...props(settingsPatterns.sectionTitle)}>{group.title}</h3>
-            </div>
-            {rows(group.providers)}
-          </section>
-        ),
+      {kindSection(
+        "Model providers",
+        "Models that Nyte calls itself. Sign in with an API key or an account.",
+        stands.length === 0
+          ? emptyNote("No model providers available.")
+          : stands.map((group) => (
+              <section key={group.title} aria-label={group.title} {...props(styles.stand)}>
+                <h4 {...props(text.sm, styles.standTitle)}>{group.title}</h4>
+                {rows(group.providers)}
+              </section>
+            )),
       )}
-      {groups.agents.length > 0 && (
-        <Collapsible.Root
-          aria-label="Command-line agents"
-          render={<section />}
-          xstyle={settingsPatterns.section}
-        >
-          <div {...props(settingsPatterns.sectionHeader)}>
-            <h3 {...props(settingsPatterns.sectionTitle)}>
-              <Collapsible.Trigger xstyle={styles.groupToggle}>
-                Command-line agents
-                <Collapsible.Chevron />
-              </Collapsible.Trigger>
-            </h3>
-          </div>
-          <Collapsible.Panel>{rows(groups.agents)}</Collapsible.Panel>
-        </Collapsible.Root>
+      {kindSection(
+        "Harnesses",
+        "Agents that run on this computer. Sign in inside the agent itself. A harness has full access to this computer.",
+        groups.harnesses.length === 0
+          ? emptyNote("No harness found. Install Claude Code, Codex or Pi, and it shows here.")
+          : rows(groups.harnesses),
       )}
-      {catalog.providers.length === 0 && (
-        <p {...props(settingsPatterns.sectionDescription)}>No model providers available.</p>
+      {kindSection(
+        "ACP agents",
+        "Command-line agents that Nyte talks to over the Agent Client Protocol. An agent has full access to this computer.",
+        groups.agents.length === 0
+          ? emptyNote("No ACP agent found. Install Antigravity or OpenCode, and it shows here.")
+          : rows(groups.agents),
       )}
     </section>
   );

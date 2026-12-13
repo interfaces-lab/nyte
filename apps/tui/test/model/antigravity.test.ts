@@ -68,7 +68,7 @@ test("open followed by paste keeps the sign-in link visible and refreshes models
   expect(done.effects.some((effect) => effect.kind === "call")).toBe(false);
 });
 
-test("agent providers show sign-in, sign-out and limits without rename or switch items", () => {
+test("an ACP agent shows sign-in, sign-out and limits without rename or switch items", () => {
   const catalog: ModelsView = {
     connected: true,
     default: {},
@@ -77,7 +77,7 @@ test("agent providers show sign-in, sign-out and limits without rename or switch
       {
         id: "antigravity",
         name: "Antigravity",
-        agent: true,
+        kind: "acp",
         configured: true,
         sign_in: [{ method: "oauth", name: "Google account", subscription: true }],
         accounts: [{ id: "google", label: "Google account", method: "oauth", active: true }],
@@ -111,4 +111,142 @@ test("agent providers show sign-in, sign-out and limits without rename or switch
     "login:oauth",
     "remove:google",
   ]);
+});
+
+const KINDS: ModelsView = {
+  connected: true,
+  default: {},
+  listings: [],
+  problems: [
+    { provider: "claude-code", message: "models.json gives a provider the ID of an agent." },
+    { message: "models.json couldn't be read." },
+  ],
+  providers: [
+    {
+      id: "anthropic",
+      name: "Anthropic",
+      kind: "api",
+      configured: true,
+      sign_in: [{ method: "api_key", name: "API key" }],
+      accounts: [{ id: "key", label: "Work key", method: "api_key", active: true }],
+      models: [{ id: "opus", name: "Opus", context_window: 1, max_tokens: 1 }],
+    },
+    {
+      id: "claude-code",
+      name: "Claude Code",
+      kind: "harness",
+      configured: true,
+      sign_in: [],
+      accounts: [],
+      models: [{ id: "sonnet", name: "Sonnet", context_window: 1, max_tokens: 1 }],
+    },
+    {
+      id: "antigravity",
+      name: "Antigravity",
+      kind: "acp",
+      configured: true,
+      sign_in: [{ method: "oauth", name: "Google account" }],
+      accounts: [{ id: "google", label: "Google account", method: "oauth", active: true }],
+      models: [{ id: "gemini", name: "Gemini", context_window: 1, max_tokens: 1 }],
+    },
+    {
+      id: "opencode-acp",
+      name: "OpenCode",
+      kind: "acp",
+      configured: false,
+      sign_in: [{ method: "oauth", name: "OpenCode account" }],
+      accounts: [],
+      models: [],
+    },
+  ],
+};
+
+test("a model's row says when a harness or an ACP agent answers with it", () => {
+  const opened = play(
+    fresh(),
+    { kind: "models", view: KINDS },
+    { kind: "open", dialog: "models" },
+  ).state;
+  const dialog = deriveScreen(opened).dialog;
+
+  expect(dialog?.kind === "list" ? dialog.items.map((item) => item.detail) : []).toEqual([
+    "Anthropic",
+    "Claude Code · harness",
+    "Antigravity · ACP agent",
+  ]);
+});
+
+test("the provider list leaves out a harness, which signs in inside itself, and marks an ACP agent", () => {
+  const opened = play(
+    fresh(),
+    { kind: "models", view: KINDS },
+    { kind: "open", dialog: "accounts" },
+  ).state;
+  const dialog = deriveScreen(opened).dialog;
+
+  expect(
+    dialog?.kind === "list" ? dialog.items.map((item) => [item.label, item.detail]) : [],
+  ).toEqual([
+    ["Anthropic", "Work key (in use)"],
+    ["Antigravity", "ACP agent · Google account (in use)"],
+    ["OpenCode", "ACP agent · not signed in"],
+  ]);
+});
+
+test("the model and provider lists say which providers the engine refused, and why", () => {
+  for (const dialog of ["models", "accounts"] as const) {
+    const opened = play(fresh(), { kind: "models", view: KINDS }, { kind: "open", dialog }).state;
+
+    expect(deriveScreen(opened).dialog?.status).toBe(
+      "claude-code: models.json gives a provider the ID of an agent.\nmodels.json couldn't be read.",
+    );
+  }
+
+  const lost = play(
+    fresh(),
+    { kind: "models", view: { ...KINDS, connected: false } },
+    { kind: "open", dialog: "models" },
+  ).state;
+
+  expect(deriveScreen(lost).dialog?.status).toBe(
+    "No engine is connected; this is what the last one published.\nclaude-code: models.json gives a provider the ID of an agent.\nmodels.json couldn't be read.",
+  );
+});
+
+test("a sign-in's choice waits for the user, and Enter sends the ID of the option chosen", () => {
+  const choosing = play(
+    fresh(),
+    { kind: "login-started", id: "login_oc", provider: "opencode-acp" },
+    {
+      kind: "login-step",
+      id: "login_oc",
+      step: {
+        type: "choose",
+        message: "How do you want to sign in?",
+        options: [
+          { id: "account", label: "OpenCode account" },
+          { id: "key", label: "API key" },
+        ],
+      },
+    },
+  );
+  const dialog = deriveScreen(choosing.state).dialog;
+
+  expect(choosing.effects.some((effect) => effect.kind === "call")).toBe(false);
+  expect(dialog).toMatchObject({
+    kind: "list",
+    status: "How do you want to sign in?",
+    items: [
+      { id: "account", label: "OpenCode account" },
+      { id: "key", label: "API key" },
+    ],
+  });
+
+  const chosen = play(choosing.state, { kind: "move", by: 1 }, { kind: "accept" });
+
+  expect(
+    chosen.effects.flatMap((effect) =>
+      effect.kind === "call" ? [[effect.method, effect.params]] : [],
+    ),
+  ).toEqual([["accounts.answer", { id: "login_oc", value: "key" }]]);
 });

@@ -1,6 +1,11 @@
 import type { ModelsView } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { listingParams, modelSummary, toModelCatalog } from "../../src/view/model-catalog.ts";
+import {
+  listingParams,
+  modelSummary,
+  runsOwnLoop,
+  toModelCatalog,
+} from "../../src/view/model-catalog.ts";
 import { modelRefFor, pickerGroups, sessionModel } from "../../src/view/model-picker.ts";
 
 const VIEW: ModelsView = {
@@ -80,6 +85,37 @@ test("the picker lists starred models first and leaves out hidden and signed-out
       group.options.map((option) => option.id),
     ]),
   ).toEqual([["Starred", ["gpt-5"]]]);
+});
+
+test("an option carries its provider's kind, and the catalog what the engine refused", () => {
+  const model = { id: "main", name: "Main", context_window: 1000, max_tokens: 100 };
+  const provider = { configured: true, sign_in: [], accounts: [], models: [model] };
+  const problems = [{ provider: "claude-code", message: "That ID belongs to an agent." }];
+  const kinds = toModelCatalog({
+    ...VIEW,
+    problems,
+    providers: [
+      { ...provider, id: "anthropic", name: "Anthropic", kind: "api" },
+      { ...provider, id: "claude-code", name: "Claude Code", kind: "harness" },
+      { ...provider, id: "antigravity", name: "Antigravity", kind: "acp" },
+      { ...provider, id: "scripted", name: "Scripted" },
+    ],
+  });
+
+  expect(kinds.models.map((option) => [option.provider, option.kind])).toEqual([
+    ["anthropic", "api"],
+    ["claude-code", "harness"],
+    ["antigravity", "acp"],
+    ["scripted", undefined],
+  ]);
+  expect(kinds.models.map((option) => runsOwnLoop(option.kind))).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+  expect(kinds.problems).toEqual(problems);
+  expect(catalog.problems).toEqual([]);
 });
 
 test("a provider's summary counts its models, the ones shown and the starred", () => {

@@ -1,5 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ModelsStep } from "@nyte-ai/sdk/server";
+import type { ModelsStep, StoreOption } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
 import { openExternal } from "../lib/open-external.ts";
 
@@ -61,19 +61,39 @@ export interface BrowserSignIn {
   readonly acceptsCode: boolean;
 }
 
+/** A `choose` step: the sign-in waits until the user picks one of `options`. */
+export interface LoginChoice {
+  /** Which of the sign-in's steps asked, which tells a second question from the first. */
+  readonly step: number;
+  readonly message: string | undefined;
+  readonly options: readonly StoreOption[];
+}
+
+/** A `paste` step that no sign-in page asks for: the sign-in waits for what the user types. */
+export interface LoginPrompt {
+  readonly step: number;
+  readonly message: string | undefined;
+  readonly placeholder: string | undefined;
+  readonly secret: boolean;
+}
+
 interface LoginAttemptView {
   readonly attempt: string;
   readonly method: "browser" | "api_key";
   readonly deviceCode: DeviceCode | undefined;
   readonly browser: BrowserSignIn | undefined;
+  readonly choice: LoginChoice | undefined;
+  readonly prompt: LoginPrompt | undefined;
   readonly cancelling: boolean;
 }
+
+const NOTHING_ASKED = { choice: undefined, prompt: undefined } as const;
 
 type LoginOutcome = { readonly kind: "connected" } | { readonly kind: "cancelled" };
 
 interface Running {
   readonly view: LoginAttemptView;
-  readonly answer: (code: string) => Promise<void>;
+  readonly answer: (value: string) => Promise<void>;
   readonly cancel: () => void;
 }
 
@@ -99,8 +119,12 @@ function patch(key: string, attempt: string, change: Partial<LoginAttemptView>):
   }
 }
 
-type LoginMethod =
-  | { readonly kind: "browser" }
+/**
+ * How to sign in: with a key the user already typed, or by following the server's steps. `method`
+ * names which of the provider's `sign_in` methods to follow when it isn't `oauth`.
+ */
+export type LoginMethod =
+  | { readonly kind: "browser"; readonly method?: string }
   | { readonly kind: "api_key"; readonly key: string };
 
 export function startLogin(
@@ -111,7 +135,7 @@ export function startLogin(
   return runLogin(provider, method, () =>
     beginLogin(connection, {
       provider,
-      method: method.kind === "browser" ? "oauth" : "api_key",
+      method: method.kind === "browser" ? (method.method ?? "oauth") : "api_key",
       browser: LOOPBACK.has(window.location.hostname) ? "host" : "elsewhere",
     }),
   );
@@ -135,9 +159,22 @@ export async function runLogin(
       method: method.kind,
       deviceCode: undefined,
       browser: undefined,
+      ...NOTHING_ASKED,
       cancelling: false,
     },
-    answer: (code) => login.answer(code),
+    answer: async (value) => {
+      const asked = attempts.get(key)?.view;
+
+      await login.answer(value);
+      const current = attempts.get(key)?.view;
+
+      if (asked === undefined || current === undefined) return;
+      if (asked.choice === undefined && asked.prompt === undefined) return;
+
+      if (current.choice === asked.choice && current.prompt === asked.prompt) {
+        patch(key, attempt, NOTHING_ASKED);
+      }
+    },
     cancel: () => {
       patch(key, attempt, { cancelling: true });
       cancelled.resolve("cancelled");
@@ -147,7 +184,7 @@ export async function runLogin(
   });
 
   try {
-    for (;;) {
+    for (let ordinal = 0; ; ordinal += 1) {
       const next = await Promise.race([steps.next(), cancelled.promise]);
 
       if (next === "cancelled" || next.done === true) return { kind: "cancelled" };
@@ -158,13 +195,17 @@ export async function runLogin(
           if (step.url === undefined) break;
 
           if (step.code === undefined) {
-            patch(key, attempt, { browser: { url: step.url, acceptsCode: false } });
+            patch(key, attempt, {
+              ...NOTHING_ASKED,
+              browser: { url: step.url, acceptsCode: false },
+            });
             openExternal(
               step.url,
               "Couldn't open the sign-in page. Use Open Sign-In Page instead.",
             );
           } else {
             patch(key, attempt, {
+              ...NOTHING_ASKED,
               deviceCode: {
                 userCode: step.code,
                 verificationUri: step.url,
@@ -179,17 +220,34 @@ export async function runLogin(
           else {
             const browser = attempts.get(key)?.view.browser;
 
-            if (browser !== undefined) {
-              patch(key, attempt, { browser: { ...browser, acceptsCode: true } });
-            }
+            patch(
+              key,
+              attempt,
+              browser === undefined
+                ? {
+                    choice: undefined,
+                    prompt: {
+                      step: ordinal,
+                      message: step.message,
+                      placeholder: step.placeholder,
+                      secret: step.secret === true,
+                    },
+                  }
+                : { ...NOTHING_ASKED, browser: { ...browser, acceptsCode: true } },
+            );
           }
 
           break;
         case "choose":
-          if (step.options?.[0] !== undefined) await login.answer(step.options[0].id);
+          patch(key, attempt, {
+            choice: { step: ordinal, message: step.message, options: step.options ?? [] },
+            prompt: undefined,
+          });
 
           break;
         case "waiting":
+          patch(key, attempt, NOTHING_ASKED);
+
           break;
         case "done":
           return { kind: "connected" };
@@ -212,10 +270,11 @@ export function cancelLogin(key: string): void {
   attempts.get(key)?.cancel();
 }
 
-export function answerLogin(key: string, code: string): Promise<void> {
+/** Answers what the sign-in asks now: the code or text to paste, or the ID of the option chosen. */
+export function answerLogin(key: string, value: string): Promise<void> {
   const running = attempts.get(key);
 
-  return running === undefined ? Promise.resolve() : running.answer(code);
+  return running === undefined ? Promise.resolve() : running.answer(value);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -224,8 +283,13 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** The sign-in running under `key` as its row shows it, or nothing when none is running. */
+export function loginAttempt(key: string): LoginAttemptView | undefined {
+  return attempts.get(key)?.view;
+}
+
 export function useLoginAttempt(key: string): LoginAttemptView | undefined {
-  const read = (): LoginAttemptView | undefined => attempts.get(key)?.view;
+  const read = (): LoginAttemptView | undefined => loginAttempt(key);
 
   return useSyncExternalStore(subscribe, read, read);
 }

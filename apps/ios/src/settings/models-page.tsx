@@ -29,7 +29,7 @@ import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { listingParams, modelSummary } from "@nyte-ai/sdk/view";
-import { providerModels } from "./model-listing.ts";
+import { providerModels, providerTitle } from "./model-listing.ts";
 import { usePendingValue } from "./pending-value.ts";
 
 const MODELS_FOOTER =
@@ -51,7 +51,7 @@ export function ModelsPage() {
         {providers.map(({ provider, models: options }, index) => (
           <Section
             key={provider.id}
-            title={provider.name}
+            title={providerTitle(provider)}
             modifiers={index === 0 ? [firstSectionMargin] : []}
             footer={
               <Text>

@@ -1,6 +1,6 @@
 import type { ModelsStep } from "@nyte-ai/sdk/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cancelLogin, runLogin } from "./login-attempts.ts";
+import { answerLogin, cancelLogin, loginAttempt, runLogin } from "./login-attempts.ts";
 import type { Login } from "./login-attempts.ts";
 
 const opened: string[] = [];
@@ -88,19 +88,99 @@ test("an API key answers the paste step, and done connects", async () => {
   expect(login.answers).toEqual(["sk-1"]);
 });
 
-test("a browser sign-in opens the page, takes the first choice, and fails with the server's reason", async () => {
+async function asked(key: string, what: "choice" | "prompt"): Promise<void> {
+  await vi.waitFor(() => {
+    if (loginAttempt(key)?.[what] === undefined) throw new Error(`no ${what} yet`);
+  });
+}
+
+test("a choose step waits for the user, and sends the ID of the option chosen", async () => {
   const login = fakeLogin();
   login.push(
     { type: "open", url: "https://claude.ai/oauth/authorize?x=1" },
-    { type: "choose", options: [{ id: "org-1", label: "Personal" }] },
-    { type: "failed", message: "The code expired." },
+    {
+      type: "choose",
+      message: "Which organization?",
+      options: [
+        { id: "org-1", label: "Personal" },
+        { id: "org-2", label: "Work" },
+      ],
+    },
   );
+  const outcome = runLogin("anthropic", { kind: "browser" }, () => login);
 
-  await expect(runLogin("anthropic", { kind: "browser" }, () => login)).rejects.toThrow(
-    "The code expired.",
-  );
+  await asked("anthropic", "choice");
+
   expect(opened).toEqual(["https://claude.ai/oauth/authorize?x=1"]);
-  expect(login.answers).toEqual(["org-1"]);
+  expect(login.answers).toEqual([]);
+  expect(loginAttempt("anthropic")?.choice).toMatchObject({
+    message: "Which organization?",
+    options: [
+      { id: "org-1", label: "Personal" },
+      { id: "org-2", label: "Work" },
+    ],
+  });
+
+  await answerLogin("anthropic", "org-2");
+
+  expect(login.answers).toEqual(["org-2"]);
+  expect(loginAttempt("anthropic")?.choice).toBeUndefined();
+
+  login.push({ type: "failed", message: "The code expired." });
+  await expect(outcome).rejects.toThrow("The code expired.");
+  expect(login.answers).toEqual(["org-2"]);
+});
+
+test("a choice that arrives while the last answer is on its way stays to be answered", async () => {
+  const login = fakeLogin();
+  const sent = Promise.withResolvers<void>();
+  const slow: Login = {
+    ...login,
+    answer: async (value) => {
+      await login.answer(value);
+      login.push({ type: "choose", options: [{ id: "plan-pro", label: "Pro" }] });
+      await sent.promise;
+    },
+  };
+  login.push({ type: "choose", options: [{ id: "google", label: "Google account" }] });
+  const outcome = runLogin("antigravity", { kind: "browser" }, () => slow);
+
+  await asked("antigravity", "choice");
+  const first = answerLogin("antigravity", "google");
+
+  await vi.waitFor(() =>
+    expect(loginAttempt("antigravity")?.choice?.options[0]?.id).toBe("plan-pro"),
+  );
+  sent.resolve();
+  await first;
+
+  expect(loginAttempt("antigravity")?.choice?.options).toEqual([{ id: "plan-pro", label: "Pro" }]);
+  expect(login.answers).toEqual(["google"]);
+
+  login.push({ type: "done" });
+  await expect(outcome).resolves.toEqual({ kind: "connected" });
+});
+
+test("a paste step that no page asks for waits for what the user types", async () => {
+  const login = fakeLogin();
+  login.push({ type: "paste", message: "Paste your OpenCode key", secret: true });
+  const outcome = runLogin("opencode-acp", { kind: "browser", method: "opencode" }, () => login);
+
+  await asked("opencode-acp", "prompt");
+
+  expect(login.answers).toEqual([]);
+  expect(loginAttempt("opencode-acp")?.prompt).toMatchObject({
+    message: "Paste your OpenCode key",
+    secret: true,
+  });
+
+  await answerLogin("opencode-acp", "key-1");
+
+  expect(login.answers).toEqual(["key-1"]);
+  expect(loginAttempt("opencode-acp")?.prompt).toBeUndefined();
+
+  login.push({ type: "done" });
+  await expect(outcome).resolves.toEqual({ kind: "connected" });
 });
 
 test("cancelling ends the sign-in on the server too", async () => {

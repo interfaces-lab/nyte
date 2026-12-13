@@ -50,7 +50,7 @@ function catalog(credential: "configured" | "missing"): ModelCatalogView {
       {
         id: "test",
         name: "Test",
-        agent: false,
+        kind: "api",
         credential,
         methods: [],
         limits: [],

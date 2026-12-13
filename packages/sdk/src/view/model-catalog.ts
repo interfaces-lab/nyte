@@ -1,4 +1,6 @@
 import type {
+  ModelsKind,
+  ModelsProblem,
   ModelsProvider,
   ModelsView,
   StoreModel,
@@ -9,6 +11,14 @@ import type { ModelInfo } from "./model-modes.ts";
 /** A provider as `models.watch` lists it, with whether it is configured. */
 export type ProviderStatus = ModelsProvider;
 
+/**
+ * Whether a provider of this kind answers with an agent's own loop: a harness, or an agent reached
+ * over ACP. A provider with no kind, as a test engine publishes, is neither.
+ */
+export function runsOwnLoop(kind: ModelsKind | undefined): kind is "harness" | "acp" {
+  return kind === "harness" || kind === "acp";
+}
+
 /** How the owner listed a model: shown, hidden, or starred as a favorite. */
 export type ModelListing = "shown" | "hidden" | "favorite";
 
@@ -16,7 +26,8 @@ export type ModelListing = "shown" | "hidden" | "favorite";
 export interface ModelOption {
   readonly key: string;
   readonly provider: string;
-  readonly agent: boolean;
+  /** The engine that answers with it; absent only for a test engine's scripted provider. */
+  readonly kind: ModelsKind | undefined;
   readonly id: string;
   readonly name: string;
   readonly contextWindow: number;
@@ -32,6 +43,8 @@ export interface ModelCatalog {
   /** Whether an engine is there to list models at all. */
   readonly connected: boolean;
   readonly providers: readonly ProviderStatus[];
+  /** The providers the engine refused, and why. */
+  readonly problems: readonly ModelsProblem[];
   readonly models: readonly ModelOption[];
 }
 
@@ -55,7 +68,7 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
         {
           key,
           provider: provider.id,
-          agent: provider.agent === true,
+          kind: provider.kind,
           id: model.id,
           name: model.name,
           contextWindow: model.context_window,
@@ -79,6 +92,7 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
   return {
     connected: view.connected,
     providers: view.providers,
+    problems: view.problems ?? [],
     models,
   };
 }

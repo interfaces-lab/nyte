@@ -3,53 +3,69 @@ import { Button } from "@nyte-ai/ui/button";
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuSeparator,
   MenuSwitchItem,
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
 import { use, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { ManageProviders } from "../models/picker.tsx";
 import { providerIcon } from "../models/picker-state.ts";
-import { pinnedHarnesses } from "./harness.ts";
+import { pinnedAnswerers } from "./harness.ts";
 import type { Answerer } from "./harness.ts";
 import { harnessBarStyles as styles } from "./harness-bar.stylex.ts";
 
+type Kind = "harness" | "acp";
+
+const GROUPS: Readonly<Record<Kind, { readonly label: string; readonly mark?: string }>> = {
+  harness: { label: "Harnesses" },
+  acp: { label: "Agents", mark: "ACP" },
+};
+
 function answererKey(answerer: Answerer): string {
-  return answerer.kind === "harness" ? answerer.provider.id : answerer.kind;
+  return answerer.kind === "chat" || answerer.kind === "code"
+    ? answerer.kind
+    : answerer.provider.id;
 }
 
 export interface HarnessBarProps {
   readonly answerer: Answerer;
   /** The harnesses this host has, as the engine found them when it started. */
   readonly harnesses: readonly ModelsProvider[];
+  /** The ACP agents this host has installed and signed in. */
+  readonly agents: readonly ModelsProvider[];
   readonly disabled?: boolean;
   readonly onSelect: (answerer: Answerer) => void;
 }
 
 /**
- * Chat and Code, then the pinned harnesses, then more. Picking a harness by name in more
- * selects it once; its switch pins it to the row.
+ * Chat and Code, then the pinned harnesses, then the pinned ACP agents in a group of their own,
+ * then more. Picking one by name in more selects it once; its switch pins it to the row.
  */
 export function HarnessBar({
   answerer,
   harnesses,
+  agents,
   disabled = false,
   onSelect,
 }: HarnessBarProps): ReactElement {
   const pinned = useSyncExternalStore(
-    pinnedHarnesses.subscribe,
-    pinnedHarnesses.get,
-    pinnedHarnesses.get,
+    pinnedAnswerers.subscribe,
+    pinnedAnswerers.get,
+    pinnedAnswerers.get,
   );
   const manageProviders = use(ManageProviders);
   const selected = answererKey(answerer);
-  const shown = harnesses.filter(
-    (provider) => pinned.includes(provider.id) || provider.id === selected,
-  );
+  const offered: Readonly<Record<Kind, readonly ModelsProvider[]>> = {
+    harness: harnesses,
+    acp: agents,
+  };
 
   const choice = (next: Answerer, label: string, icon: Parameters<typeof Toggle>[0]["icon"]) => (
     <Toggle
@@ -66,17 +82,81 @@ export function HarnessBar({
     </Toggle>
   );
 
+  const pinnedGroup = (kind: Kind): ReactElement | null => {
+    const listed = offered[kind].filter(
+      (provider) => pinned.includes(provider.id) || provider.id === selected,
+    );
+    const shown =
+      answerer.kind === kind && !listed.some((provider) => provider.id === selected)
+        ? [...listed, answerer.provider]
+        : listed;
+    const { label, mark } = GROUPS[kind];
+
+    if (shown.length === 0) return null;
+
+    return (
+      <>
+        <span aria-hidden="true" {...props(styles.divider)} />
+        <div role="group" aria-label={label} {...props(styles.group)}>
+          {mark !== undefined && (
+            <span
+              aria-hidden="true"
+              title="Agents reached over the Agent Client Protocol"
+              {...props(text.xs, styles.mark)}
+            >
+              {mark}
+            </span>
+          )}
+          {shown.map((provider) =>
+            choice({ kind, provider }, provider.name, providerIcon(provider.id)),
+          )}
+        </div>
+      </>
+    );
+  };
+
+  const menuGroup = (kind: Kind): ReactElement | null =>
+    offered[kind].length === 0 ? null : (
+      <MenuGroup>
+        <MenuGroupLabel>{GROUPS[kind].label}</MenuGroupLabel>
+        {offered[kind].map((provider) => (
+          <div key={provider.id} {...props(styles.harness)}>
+            <MenuItem
+              icon={providerIcon(provider.id)}
+              xstyle={styles.pick}
+              onClick={() => onSelect({ kind, provider })}
+            >
+              {provider.name}
+            </MenuItem>
+            <MenuSwitchItem
+              layout="plain"
+              aria-label={`Keep ${provider.name} in the Row`}
+              checked={pinned.includes(provider.id)}
+              onCheckedChange={(checked) =>
+                pinnedAnswerers.set(
+                  checked
+                    ? [...pinned, provider.id]
+                    : pinned.filter((entry) => entry !== provider.id),
+                )
+              }
+              xstyle={styles.pin}
+            />
+          </div>
+        ))}
+      </MenuGroup>
+    );
+
+  const listsAny = harnesses.length > 0 || agents.length > 0;
+
   return (
     <div {...props(styles.row)}>
       <div role="group" aria-label="Answered By" {...props(styles.group)}>
         {choice({ kind: "chat" }, "Chat", "bubble")}
         {choice({ kind: "code" }, "Code", "console")}
-        {shown.length > 0 && <span aria-hidden="true" {...props(styles.divider)} />}
-        {shown.map((provider) =>
-          choice({ kind: "harness", provider }, provider.name, providerIcon(provider.id)),
-        )}
+        {pinnedGroup("harness")}
+        {pinnedGroup("acp")}
       </div>
-      {(harnesses.length > 0 || manageProviders !== undefined) && (
+      {(listsAny || manageProviders !== undefined) && (
         <Menu>
           <MenuTrigger
             render={
@@ -84,41 +164,19 @@ export function HarnessBar({
                 size="sm"
                 iconOnly
                 icon="more-horizontal"
-                aria-label="More Harnesses"
+                aria-label="More Harnesses and Agents"
                 disabled={disabled}
               />
             }
           />
           <MenuContent side="bottom" align="start" xstyle={styles.menu}>
-            {harnesses.map((provider) => (
-              <div key={provider.id} {...props(styles.harness)}>
-                <MenuItem
-                  icon={providerIcon(provider.id)}
-                  xstyle={styles.pick}
-                  onClick={() => onSelect({ kind: "harness", provider })}
-                >
-                  {provider.name}
-                </MenuItem>
-                <MenuSwitchItem
-                  layout="plain"
-                  aria-label={`Keep ${provider.name} in the Row`}
-                  checked={pinned.includes(provider.id)}
-                  onCheckedChange={(checked) =>
-                    pinnedHarnesses.set(
-                      checked
-                        ? [...pinned, provider.id]
-                        : pinned.filter((entry) => entry !== provider.id),
-                    )
-                  }
-                  xstyle={styles.pin}
-                />
-              </div>
-            ))}
+            {menuGroup("harness")}
+            {menuGroup("acp")}
             {manageProviders !== undefined && (
               <>
-                {harnesses.length > 0 && <MenuSeparator />}
+                {listsAny && <MenuSeparator />}
                 <MenuItem icon="plus" onClick={manageProviders}>
-                  Set Up a Harness…
+                  Set Up Harnesses and Agents…
                 </MenuItem>
               </>
             )}

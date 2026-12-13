@@ -3,6 +3,7 @@ import type { MutationState } from "@tanstack/react-query";
 import { toast } from "@nyte-ai/ui/toast";
 import { enabledModels } from "@nyte-ai/schema";
 import type { ModelCatalogView, ModelInfo, ModelListing, ModelRef, Thinking } from "@nyte-ai/sdk";
+import type { ModelsKind } from "@nyte-ai/sdk/server";
 import { connected } from "./connection.ts";
 import { keys, queryClient } from "./query-client.ts";
 import { hostWatch } from "./watches.ts";
@@ -13,7 +14,7 @@ export type ProviderStatus = ModelCatalogView["providers"][number];
 export interface DesktopModelOption {
   readonly key: string;
   readonly provider: string;
-  readonly agent: boolean;
+  readonly kind: ModelsKind | undefined;
   readonly id: string;
   readonly name: string;
   readonly contextWindow: number;
@@ -72,7 +73,7 @@ export function toDesktopCatalog(view: ModelCatalogView): DesktopCatalog {
       return {
         key: `${model.ref.provider}/${model.ref.id}`,
         provider: model.ref.provider,
-        agent: provider.agent,
+        kind: provider.kind,
         id: model.ref.id,
         name: model.name,
         contextWindow: model.contextWindow,

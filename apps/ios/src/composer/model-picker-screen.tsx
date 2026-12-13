@@ -18,7 +18,7 @@ import Animated, {
 import type { SharedValue } from "react-native-reanimated";
 import { css, html } from "react-strict-dom";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import type { IdChat, StoreThinking as ThinkingLevel } from "@nyte-ai/sdk/server";
+import type { IdChat, ModelsProvider, StoreThinking as ThinkingLevel } from "@nyte-ai/sdk/server";
 import {
   chatModelChoice,
   modelRefFor,
@@ -31,6 +31,7 @@ import type { ModelMode, ModelOption, SessionModel } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useHost, useHostStatus } from "../computers/host-context.tsx";
 import { hostUnavailableReason } from "../computers/host-status.ts";
+import { providerTitle } from "../settings/model-listing.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { Inset, useScreenInsets } from "../ui/layout.tsx";
@@ -279,10 +280,7 @@ function ModelsPage({
             ) : (
               <ModelRow
                 model={model}
-                provider={
-                  catalog.providers.find((provider) => provider.id === model.provider)?.name ??
-                  model.provider
-                }
+                provider={providerLabel(catalog.providers, model)}
                 saving={model.key === saving}
                 inactive={inactive}
                 onPress={() => onPick(model)}
@@ -293,6 +291,12 @@ function ModelsPage({
       )}
     </View>
   );
+}
+
+function providerLabel(providers: readonly ModelsProvider[], model: ModelOption): string {
+  const provider = providers.find((entry) => entry.id === model.provider);
+
+  return provider === undefined ? model.provider : providerTitle(provider, ", ");
 }
 
 function ModelWheel({

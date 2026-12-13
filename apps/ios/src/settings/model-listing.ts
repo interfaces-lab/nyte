@@ -7,6 +7,17 @@ export interface ProviderModels {
   readonly models: readonly ModelOption[];
 }
 
+/**
+ * A provider's name as a title says it, marking the ones Nyte doesn't call itself: a harness on
+ * the host, or an agent reached over ACP.
+ */
+export function providerTitle(provider: ModelsProvider, separator = " · "): string {
+  const kind =
+    provider.kind === "harness" ? "harness" : provider.kind === "acp" ? "ACP agent" : undefined;
+
+  return kind === undefined ? provider.name : `${provider.name}${separator}${kind}`;
+}
+
 /** The providers new chats can use, in the server's order, each with its models. */
 export function providerModels(catalog: ModelCatalog): readonly ProviderModels[] {
   return catalog.providers.flatMap((provider) => {

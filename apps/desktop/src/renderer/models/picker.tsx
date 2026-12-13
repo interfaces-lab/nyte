@@ -34,6 +34,7 @@ import {
   MODEL_MODES,
   modelTriggerLabel,
   pickerGroups,
+  runsOwnLoop,
   supportedModes,
   supportedThinkingLevel,
   THINKING_LABELS,
@@ -503,7 +504,7 @@ function ModelCard({
   const reasoning =
     thinkingLevelsFor(option).length > 1
       ? ` · ${THINKING_LABELS[settings.thinking]} effort`
-      : option.agent
+      : runsOwnLoop(option.kind)
         ? " · Sets its own reasoning"
         : "";
 

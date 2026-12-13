@@ -26,12 +26,13 @@ import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { HarnessBar } from "../composer/harness-bar.tsx";
 import {
-  harnessModel,
-  findHarness,
+  acpAgents,
+  firstModel,
   harnesses,
   modelsFor,
   nyteModel,
-  pinnedHarnesses,
+  pinnedAnswerers,
+  providerAnswerer,
   READING_TOOLS,
 } from "../composer/harness.ts";
 import type { Answerer } from "../composer/harness.ts";
@@ -93,7 +94,7 @@ export interface NewChatScreenProps {
   readonly onPickFolder: () => void;
   /** The model the user picked, which becomes the server's default for new chats. */
   readonly onSelectModel: (model: StoreModel, thinking: StoreThinking) => void;
-  /** A model for this new chat only, such as a harness's, which leaves the default alone. */
+  /** A model for this new chat only, such as a harness's or an ACP agent's, which leaves the default alone. */
   readonly onDraftModel: (model: StoreModel, thinking: StoreThinking) => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
@@ -130,16 +131,15 @@ export function NewChatScreen({
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
   const [nyte, setNyte] = useState<"chat" | "code">("code");
-  const harness = findHarness(modelsView, model ?? modelsView?.default.model);
-  const answerer: Answerer =
-    harness === undefined ? { kind: nyte } : { kind: "harness", provider: harness };
+  const outside = providerAnswerer(modelsView, model ?? modelsView?.default.model);
+  const answerer: Answerer = outside ?? { kind: nyte };
 
   const select = (next: Answerer): void => {
-    if (next.kind !== "harness") setNyte(next.kind);
+    if (next.kind === "chat" || next.kind === "code") setNyte(next.kind);
     const choice =
-      next.kind === "harness"
-        ? harnessModel(next.provider)
-        : harness === undefined
+      next.kind === "harness" || next.kind === "acp"
+        ? firstModel(next.provider)
+        : outside === undefined
           ? undefined
           : nyteModel(modelsView);
 
@@ -165,8 +165,7 @@ export function NewChatScreen({
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
       setFailure(undefined);
-      const oneTime =
-        answerer.kind === "harness" && !pinnedHarnesses.get().includes(answerer.provider.id);
+      const oneTime = outside !== undefined && !pinnedAnswerers.get().includes(outside.provider.id);
       const after = oneTime ? nyteModel(modelsView) : undefined;
 
       if (after !== undefined) onDraftModel(after.model, after.thinking);
@@ -182,6 +181,7 @@ export function NewChatScreen({
         <HarnessBar
           answerer={answerer}
           harnesses={harnesses(modelsView)}
+          agents={acpAgents(modelsView)}
           disabled={disabled}
           onSelect={select}
         />
@@ -197,7 +197,7 @@ export function NewChatScreen({
           modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
           model={model}
           thinking={thinking}
-          onSelectModel={answerer.kind === "harness" ? onDraftModel : onSelectModel}
+          onSelectModel={outside === undefined ? onSelectModel : onDraftModel}
           onStarModel={(model, starred) =>
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
           }

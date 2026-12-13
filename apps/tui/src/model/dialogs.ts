@@ -1,6 +1,7 @@
 import type {
   ChatsRow,
   ChatsTree,
+  ModelsProvider,
   ModelsView,
   StoreModel,
   StoreThinking,
@@ -253,6 +254,10 @@ export function modelInEffect(state: State): StoreModel | null {
   return state.model ?? state.models?.default.model ?? null;
 }
 
+function kindLabel(provider: ModelsProvider): string | null {
+  return provider.kind === "harness" ? "harness" : provider.kind === "acp" ? "ACP agent" : null;
+}
+
 function modelItems(state: State): readonly Item[] {
   const view = state.models;
 
@@ -272,6 +277,7 @@ function modelItems(state: State): readonly Item[] {
           label: `${starred ? "★ " : ""}${model.name}`,
           detail: [
             provider.name,
+            kindLabel(provider),
             byDefault !== undefined && modelKey(byDefault) === key ? "the default" : null,
             provider.configured ? null : "not signed in",
             model.status ?? null,
@@ -321,7 +327,7 @@ function providerItems(state: State, id: string): readonly Item[] {
       detail: method.subscription === true ? "uses your subscription" : "",
     })),
     ...provider.accounts.flatMap((account): Item[] =>
-      provider.agent === true
+      provider.kind === "harness" || provider.kind === "acp"
         ? [{ id: `remove:${account.id}`, label: `Sign out of ${account.label}` }]
         : [
             {
@@ -362,6 +368,17 @@ function engineStatus(catalog: ModelsView | null): string | null {
   return catalog.connected ? null : "No engine is connected; this is what the last one published.";
 }
 
+function catalogStatus(catalog: ModelsView | null): string | null {
+  const lines = [
+    engineStatus(catalog),
+    ...(catalog?.problems ?? []).map((problem) =>
+      problem.provider === undefined ? problem.message : `${problem.provider}: ${problem.message}`,
+    ),
+  ].filter((line) => line !== null);
+
+  return lines.length === 0 ? null : lines.join("\n");
+}
+
 function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
   const view = state.chat.view;
 
@@ -394,12 +411,16 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
         .map((provider): Item => ({
           id: provider.id,
           label: provider.name,
-          detail:
+          detail: [
+            kindLabel(provider),
             provider.accounts.length === 0
               ? "not signed in"
               : provider.accounts
                   .map((account) => `${account.label}${account.active === true ? " (in use)" : ""}`)
                   .join(", "),
+          ]
+            .filter((part) => part !== null)
+            .join(" · "),
           tone: provider.configured ? "foreground" : "dim",
         }));
     case "provider":
@@ -573,7 +594,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "models":
       return {
         title: "Model for new chats",
-        status: engineStatus(state.models),
+        status: catalogStatus(state.models),
         hint: "enter choose · ctrl+d make it the default · ctrl+s star · ctrl+x hide · esc close",
       };
     case "thinking":
@@ -590,7 +611,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
     case "accounts":
       return {
         title: "Providers and accounts",
-        status: engineStatus(state.models),
+        status: catalogStatus(state.models),
         hint: "type to filter · enter open · esc close",
       };
     case "provider":

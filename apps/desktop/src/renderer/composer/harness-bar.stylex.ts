@@ -30,6 +30,13 @@ export const harnessBarStyles = create({
       backgroundColor: role.strokeTertiary,
     },
   },
+  mark: {
+    flexShrink: 0,
+    paddingInline: space.s1,
+    color: role.contentTertiary,
+    whiteSpace: "nowrap",
+    userSelect: "none",
+  },
   menu: {
     minWidth: `min(${menu.width}, var(--available-width))`,
     maxWidth: `min(${menu.width}, var(--available-width))`,

@@ -76,7 +76,7 @@ function ModelList({
   models: readonly DesktopModelOption[];
 }): ReactElement {
   const setListing = useSetListing();
-  const agents = provider.agent;
+  const agents = provider.kind === "harness" || provider.kind === "acp";
   const hidden = models.filter((option) => option.listing === "hidden");
 
   return (
@@ -354,7 +354,7 @@ function ProviderRow({
               ? "Sign in to connect"
               : provider.id === "claude-code"
                 ? "Install Claude Code and run claude once to sign in"
-                : provider.agent
+                : provider.kind === "harness" || provider.kind === "acp"
                   ? `Install ${provider.name} and sign in from a terminal`
                   : "Connects through the environment")));
 

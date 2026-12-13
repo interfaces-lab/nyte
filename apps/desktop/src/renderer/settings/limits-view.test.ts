@@ -8,7 +8,7 @@ const NOW = Date.UTC(2026, 11, 12, 12, 0, 0);
 const antigravity: ModelsProvider = {
   id: "antigravity",
   name: "Antigravity",
-  agent: true,
+  kind: "acp",
   configured: true,
   sign_in: [{ method: "oauth", name: "Google account", subscription: true }],
   accounts: [{ id: "google", label: "Google account", method: "oauth", active: true }],
