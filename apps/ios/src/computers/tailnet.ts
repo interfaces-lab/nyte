@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import { createMMKV } from "react-native-mmkv";
 import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
@@ -23,8 +22,6 @@ const CONTROL_URL = "";
 
 const ROUTE_KEY = "route";
 
-const START_WITHIN_MS = 15_000;
-
 const store = createMMKV({ id: "nyte.tailscale" });
 
 const listeners = new Set<() => void>();
@@ -32,15 +29,6 @@ const listeners = new Set<() => void>();
 let state: TailnetState = { route: storedRoute(), status: nyteTailscale.status() };
 
 nyteTailscale.addListener("onStatus", (status) => publish({ ...state, status }));
-
-AppState.addEventListener("change", (next) => {
-  if (next !== "active" || state.route !== "builtIn") return;
-
-  void nyteTailscale
-    .start(CONTROL_URL)
-    .then(() => nyteTailscale.wake())
-    .catch(() => undefined);
-});
 
 apply();
 
@@ -71,23 +59,37 @@ export const tailnet = {
   },
   /** Signs this iPhone's node out of the tailnet. Hosts reached through it stop answering until the next sign-in. */
   signOut: (): Promise<void> => nyteTailscale.signOut(),
-  /** Resolves once the node is past starting, or after a while, or when `signal` aborts. */
-  settled(signal: AbortSignal): Promise<void> {
+  /** Resolves with the gate on `url` once `until` holds for it, or with undefined once `signal` aborts. */
+  waitFor<Gate extends TailnetGate>(
+    url: string,
+    signal: AbortSignal,
+    until: (gate: TailnetGate) => gate is Gate,
+  ): Promise<Gate | undefined> {
     return new Promise((resolve) => {
-      const done = (): void => {
-        clearTimeout(timer);
+      const finish = (gate: Gate | undefined): void => {
         stop();
-        signal.removeEventListener("abort", done);
-        resolve();
+        signal.removeEventListener("abort", abort);
+        resolve(gate);
       };
+      const abort = (): void => finish(undefined);
       const check = (): void => {
-        if (state.status.state !== "starting" && state.status.state !== "stopped") done();
+        const gate = tailnet.gate(url);
+        if (until(gate)) finish(gate);
       };
-      const timer = setTimeout(done, START_WITHIN_MS);
       const stop = tailnet.subscribe(check);
-      signal.addEventListener("abort", done, { once: true });
+      signal.addEventListener("abort", abort, { once: true });
       check();
     });
+  },
+  /**
+   * Brings Nyte's node back after the app was in the background or the network changed: starts it
+   * if it stopped, then has it check its proxy and rebind. Resolves at once on the Tailscale app's
+   * route.
+   */
+  async wake(): Promise<void> {
+    if (state.route !== "builtIn") return;
+    await nyteTailscale.start(CONTROL_URL);
+    await nyteTailscale.wake();
   },
   /** The HTTP status `url` answers a GET with through the node, or null when nothing answered. */
   probe: (url: string): Promise<number | null> => nyteTailscale.probe(url),
@@ -135,7 +137,15 @@ function storedRoute(): TailnetRoute | undefined {
 }
 
 function publish(next: TailnetState): void {
-  if (next.route === state.route && next.status === state.status) return;
+  const before = new Map(Object.entries(state.status));
+  const status = Object.entries(next.status);
+  if (
+    next.route === state.route &&
+    before.size === status.length &&
+    status.every(([key, value]) => before.get(key) === value)
+  ) {
+    return;
+  }
   state = next;
 
   for (const listener of listeners) listener();

@@ -17,15 +17,16 @@ export type BlockedReason =
  * How the active host stands, the one answer every connection indicator draws. `live` and
  * `syncing` have the host's answer; `syncing` is still loading what the screen shows. `connecting`
  * is the first dial since launch or a host switch. `offline` is this iPhone without a network.
- * `away` is a host that stopped answering, which the connection keeps redialling. `blocked` needs
- * the person: nothing retries it on its own.
+ * `away` is a host that stopped answering, which the connection keeps redialling; `unstable` when
+ * the host kept closing the connection soon after it opened. `blocked` needs the person: nothing
+ * retries it on its own.
  */
 export type HostStatus =
   | { readonly kind: "live" }
   | { readonly kind: "syncing" }
   | { readonly kind: "connecting"; readonly since: number }
   | { readonly kind: "offline"; readonly since: number }
-  | { readonly kind: "away"; readonly since: number; readonly retryAt: number }
+  | { readonly kind: "away"; readonly since: number; readonly unstable: boolean }
   | { readonly kind: "blocked"; readonly reason: BlockedReason };
 
 export interface StatusInput {
@@ -66,7 +67,7 @@ export function hostStatus({ state, path, fresh, since, tailnet }: StatusInput):
     case "open":
       return fresh ? { kind: "live" } : { kind: "syncing" };
     case "away":
-      return { kind: "away", since, retryAt: state.retryAt };
+      return { kind: "away", since, unstable: state.unstable };
     case "refused":
       return { kind: "blocked", reason: state.reason };
     case "connecting":
@@ -127,6 +128,14 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         glyph: "offline",
       };
     case "away": {
+      if (status.unstable) {
+        return {
+          ...quiet(`Connection to ${host} keeps dropping`, "Keeps dropping"),
+          shown: true,
+          detail: `${host} answers, then the connection closes. Nyte keeps reconnecting on its own. ${SAVED_STAY}`,
+          glyph: "warning",
+        };
+      }
       const away = now - status.since;
       const shown = away >= STATUS_GRACE_MS;
 

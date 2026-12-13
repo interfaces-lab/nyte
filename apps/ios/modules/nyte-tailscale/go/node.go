@@ -18,6 +18,21 @@ var errNotStarted = errors.New("the tailnet node isn't started")
 
 var errNotRunning = errors.New("the tailnet node isn't running")
 
+// rewatchAfter are the waits before following the node again after its IPN
+// bus fails. A bus that keeps failing through all of them stops the node with
+// the error.
+var rewatchAfter = []time.Duration{
+	250 * time.Millisecond,
+	500 * time.Millisecond,
+	time.Second,
+	2 * time.Second,
+	4 * time.Second,
+}
+
+// steadyWatch is how long a watch runs before its failure counts as a new
+// one rather than one more of a run.
+const steadyWatch = 30 * time.Second
+
 // options are what a node starts with. Dir holds its identity across
 // launches. ControlURL is the coordination server, empty for Tailscale's.
 type options struct {
@@ -158,6 +173,11 @@ func (n *node) logout(ctx context.Context) error {
 // wake has a running node open its sockets again and look for the best
 // path to its peers. iOS takes sockets away from a suspended app, so the
 // app calls it on every return to the foreground.
+//
+// The rebind also closes each DERP connection whose local address is gone,
+// and pings the rest, closing any that don't answer. Tailscale's only other
+// way, break-derp-conns, closes healthy ones too, stalling every socket
+// relayed through one while it reconnects.
 func (n *node) wake(ctx context.Context) error {
 	n.mu.Lock()
 	client, state := n.client, n.status.State
@@ -202,18 +222,35 @@ func (n *node) watch(after uint64, within time.Duration) (uint64, Status) {
 // of waiting.
 func (n *node) dial(ctx context.Context, network, address string) (net.Conn, error) {
 	n.mu.Lock()
-	server, state := n.server, n.status.State
+	server, err := n.server, n.readiness()
 	n.mu.Unlock()
 
-	if server == nil {
-		return nil, errNotStarted
-	}
-
-	if state != stateRunning {
-		return nil, errNotRunning
+	if err != nil {
+		return nil, err
 	}
 
 	return server.Dial(ctx, network, address)
+}
+
+// ready says why the node can't carry a dial now, or nil when it can.
+func (n *node) ready() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return n.readiness()
+}
+
+// readiness is ready for a caller that holds mu.
+func (n *node) readiness() error {
+	if n.server == nil {
+		return errNotStarted
+	}
+
+	if n.status.State != stateRunning {
+		return errNotRunning
+	}
+
+	return nil
 }
 
 func (n *node) local() (*local.Client, error) {
@@ -267,6 +304,41 @@ func (n *node) follow(ctx context.Context, server *tsnet.Server) error {
 	}
 	n.mu.Unlock()
 
+	// A failed watch keeps the status it last showed while it starts again,
+	// and a new watch reads the node's state afresh.
+	failures := 0
+
+	for {
+		began := time.Now()
+		err := n.watchBus(ctx, server, client)
+
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		if time.Since(began) >= steadyWatch {
+			failures = 0
+		}
+
+		if failures == len(rewatchAfter) {
+			return err
+		}
+
+		wait := time.NewTimer(rewatchAfter[failures])
+		failures++
+
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return ctx.Err()
+		case <-wait.C:
+		}
+	}
+}
+
+// watchBus shows the node's status each time Tailscale says something about
+// it, until the bus fails or ctx ends.
+func (n *node) watchBus(ctx context.Context, server *tsnet.Server, client *local.Client) error {
 	notices, err := client.WatchIPNBus(ctx, ipn.NotifyInitialState)
 	if err != nil {
 		return err

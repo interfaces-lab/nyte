@@ -626,7 +626,7 @@ SOFTWARE.
 ## Ghostty (`ghostty-org/ghostty`)
 
 - Repository: https://github.com/ghostty-org/ghostty
-- What: `apps/app/src/terminal/vt/ghostty-vt.wasm` is the signed libghostty-vt
+- What: `apps/desktop/src/renderer/terminal/vt/ghostty-vt.wasm` is the signed libghostty-vt
   WebAssembly build from Ghostty's `tip` release at the commit recorded in
   `ghostty-vt.json`, shipped unmodified. The `nyte server` binary statically
   links libghostty-vt built from that commit's signed source tarball.

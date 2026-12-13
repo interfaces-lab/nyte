@@ -75,7 +75,7 @@ function rowByKey(viewport: HTMLElement, key: string): Element | null {
 
 /**
  * NEW GLUE, not a port: drives the ported `follow-mode.ts` rules for a list that renders every
- * row, in place of the old app's virtualized `apps/app/src/chat/transcript/transcript.tsx`. Reading without an anchor holds the top
+ * row, in place of the old app's virtualized transcript. Reading without an anchor holds the top
  * visible row where it is, which the old virtualizer did by adjusting for rows above the fold.
  */
 export function useTranscriptScroll({

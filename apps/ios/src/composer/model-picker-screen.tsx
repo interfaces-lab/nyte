@@ -615,6 +615,7 @@ const styles = css.create({
   effort: {
     display: "flex",
     flexDirection: "column",
+    boxSizing: "border-box",
     height: "100%",
     justifyContent: "center",
     paddingBottom: space.section,

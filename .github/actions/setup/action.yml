@@ -100,7 +100,7 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y ripgrep xvfb
-        pnpm --dir apps/app exec playwright install-deps chromium
+        pnpm --dir apps/desktop exec playwright install-deps chromium
         if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
         fi
@@ -117,7 +117,7 @@ runs:
       shell: bash
       run: |
         echo "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/nyte-playwright" >> "$GITHUB_ENV"
-        echo "version=$(pnpm --dir apps/app exec playwright --version | tr -d '\n')" >> "$GITHUB_OUTPUT"
+        echo "version=$(pnpm --dir apps/desktop exec playwright --version | tr -d '\n')" >> "$GITHUB_OUTPUT"
     - id: browser-cache
       if: inputs.browsers != ''
       uses: actions/cache@v6
@@ -128,4 +128,4 @@ runs:
       shell: bash
       env:
         BROWSERS: ${{ inputs.browsers }}
-      run: pnpm --dir apps/app exec playwright install $BROWSERS
+      run: pnpm --dir apps/desktop exec playwright install $BROWSERS

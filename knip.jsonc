@@ -2,29 +2,15 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "ignoreWorkspaces": ["packages/lab"],
   "ignoreBinaries": ["go", "mise", "mkfifo", "pgrep", "plutil", "screencapture", "tail"],
-  "ignoreFiles": [
-    ".agents/**",
-    "server/**",
-    "packages/host/test/fixtures/language/**",
-    "apps/app/test/design-board/fixtures/**",
-  ],
+  "ignoreFiles": [".agents/**", "server/**", "packages/host/test/fixtures/language/**"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/editor-grammars.mjs"],
       "ignoreBinaries": ["playwright", "e2e"],
       // oxlint --type-check calls the tsrs binary; nothing imports it.
       "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
       "ignoreBinaries": ["wrangler"],
-    },
-    "apps/app": {
-      "entry": [
-        "lint/*.js",
-        "lint/fixtures/*.{ts,tsx}",
-        "src/shell/router-register.ts",
-        "src/settings/fixtures/*.{ts,tsx}",
-      ],
     },
     "packages/bench": {
       "entry": ["src/scenarios/*.mjs"],

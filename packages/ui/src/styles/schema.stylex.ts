@@ -156,13 +156,6 @@ export const toast = defineConsts({
   minWidth: "var(--nyte-toast-min-width)",
 });
 
-export const dialog = defineConsts({
-  width: "var(--nyte-dialog-width)",
-  padding: "var(--nyte-dialog-padding)",
-  gap: "var(--nyte-dialog-gap)",
-  radius: "var(--nyte-dialog-radius)",
-});
-
 export const layer = defineConsts({
   stickyContent: 10,
   workbench: 20,

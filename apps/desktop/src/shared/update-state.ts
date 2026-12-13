@@ -1,4 +1,3 @@
-/** From the old app's contract (apps/app/src/contract/bridge.ts). */
 export type UpdateChannel = "stable" | "nightly";
 
 export type UpdateState =

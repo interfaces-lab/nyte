@@ -77,7 +77,6 @@ const reflectGlobal = {
 };
 
 const uiSource = [
-  "apps/app/src/**",
   "apps/desktop/src/renderer/**",
   "packages/ui/src/**",
   "packages/canvas/src/**",
@@ -189,7 +188,6 @@ export default defineConfig({
         "**/*.config.{ts,mts,js,mjs}",
         "**/fixtures/**",
         "scripts/oxlint/**",
-        "apps/app/src/lib/deferred-urls.ts",
         "packages/canvas/test/probes/**",
         "apps/ios/src/app/**",
         "packages/ai/worker/index.ts",
@@ -201,7 +199,7 @@ export default defineConfig({
       rules: { "react/immutability": "off" },
     },
     {
-      files: ["apps/app/e2e/**", "apps/desktop/e2e/**"],
+      files: ["apps/desktop/e2e/**"],
       rules: {
         "eslint/no-restricted-properties": ["error", ...moduleMockProperties, fixedPageWait],
       },
@@ -255,14 +253,8 @@ export default defineConfig({
         "typescript/no-base-to-string": "off",
       },
     },
-    ...[
-      { files: ["apps/app/src/**/*.{ts,tsx}"], processPatterns: [] },
-      {
-        files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
-        processPatterns: desktopProcessImports("main", "host", "workers", "preload"),
-      },
-    ].map(({ files, processPatterns }): OxlintOverride => ({
-      files,
+    {
+      files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
       rules: {
         "react/forbid-elements": [
           "error",
@@ -272,11 +264,15 @@ export default defineConfig({
           "error",
           {
             paths: [compilerMemoImport, ...runtimeLoadImports],
-            patterns: [...uiLibraryImports, ...conceptFolderImports, ...processPatterns],
+            patterns: [
+              ...uiLibraryImports,
+              ...conceptFolderImports,
+              ...desktopProcessImports("main", "host", "workers", "preload"),
+            ],
           },
         ],
       },
-    })),
+    },
     {
       files: ["apps/ios/src/**/*.{ts,tsx}"],
       rules: {
@@ -321,10 +317,6 @@ export default defineConfig({
       rules: { "nyte-design/no-inline-style": "error" },
     },
     {
-      files: ["apps/app/src/**/*.{ts,tsx}"],
-      rules: { "nyte-code/no-cross-surface-imports": "warn" },
-    },
-    {
       files: ["apps/web/src/**/*.{ts,tsx}"],
       excludeFiles: ["apps/web/src/components/landing/hero-5/core-mosaic.tsx"],
       rules: {
@@ -344,12 +336,6 @@ export default defineConfig({
       rules: {
         "nyte-primitives/accessible-pressable": "error",
         "nyte-copy/specific-confirm-label": "error",
-      },
-    },
-    {
-      files: ["apps/app/src/**/*.test.{ts,tsx}"],
-      rules: {
-        "eslint/no-restricted-imports": ["error", { patterns: uiLibraryImports }],
       },
     },
     {

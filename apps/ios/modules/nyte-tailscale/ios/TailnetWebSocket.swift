@@ -5,13 +5,18 @@ import Foundation
 /// It opens as soon as it is made. Everything it learns arrives through `handler`, in order, on
 /// the socket's own queue, and the last event is always `closed`. TLS, certificate checks and
 /// framing are URLSession's, end to end with the host: the proxy only carries the bytes.
+///
+/// A failed receive or send only records why. The task's completion, its last delegate event,
+/// decides how the socket ended, so a receive failure that races the peer's close frame can't
+/// hide the peer's code.
 final class TailnetWebSocket: @unchecked Sendable {
   enum Event: Sendable {
     case opened
     case text(String)
     case bytes(Data)
-    /// The socket ended. `code` is the peer's close code, the code this side closed with, or 1006
-    /// when the connection ended without either.
+    /// The socket ended. `code` and `reason` are the peer's close frame, or what this side closed
+    /// with. Without either, `code` is 1006 and `reason` is the error that ended it, as
+    /// `Error.closeReason` words it.
     case closed(code: Int, reason: String)
   }
 
@@ -26,7 +31,10 @@ final class TailnetWebSocket: @unchecked Sendable {
 
   // Touched only on `queue`.
   private var task: URLSessionWebSocketTask?
+  private var opened = false
   private var closing: (code: Int, reason: String)?
+  /// The first receive or send failure, reported if nothing better explains the end.
+  private var failure: Error?
   private var ended = false
 
   init(url: URL, subprotocol: String?, handler: @escaping @Sendable (Event) -> Void) {
@@ -42,12 +50,10 @@ final class TailnetWebSocket: @unchecked Sendable {
         return
       }
       task.send(message) { [weak self] error in
-        guard let self, error != nil else {
+        guard let self, let error else {
           return
         }
-        self.queue.async {
-          self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
-        }
+        self.queue.async { self.fail(error) }
       }
     }
   }
@@ -59,7 +65,7 @@ final class TailnetWebSocket: @unchecked Sendable {
       }
 
       guard let task = self.task else {
-        self.end(code: Self.abnormalClosure, reason: "")
+        self.end(code: code, reason: reason)
         return
       }
       let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure
@@ -73,8 +79,11 @@ final class TailnetWebSocket: @unchecked Sendable {
       return
     }
 
-    guard let endpoint = try? TailnetCore.proxy() else {
-      end(code: Self.abnormalClosure, reason: "")
+    let endpoint: TailnetProxyEndpoint
+    do {
+      endpoint = try TailnetCore.proxy()
+    } catch {
+      end(code: Self.abnormalClosure, reason: error.closeReason)
       return
     }
 
@@ -110,10 +119,24 @@ final class TailnetWebSocket: @unchecked Sendable {
             break
           }
           self.receive(from: task)
-        case .failure:
-          self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
+        case .failure(let error):
+          self.fail(error)
         }
       }
+    }
+  }
+
+  /// Keeps the first failure and ends the task unless this side is closing it, so its completion
+  /// follows and ends the socket. Runs on `queue`.
+  private func fail(_ error: Error) {
+    guard !ended else {
+      return
+    }
+    if failure == nil {
+      failure = error
+    }
+    if closing == nil {
+      task?.cancel()
     }
   }
 
@@ -136,19 +159,38 @@ final class TailnetWebSocket: @unchecked Sendable {
       guard !self.ended else {
         return
       }
+      self.opened = true
       self.handler(.opened)
     }
   }
 
+  /// The peer's close frame, or the echo of this side's.
   func handleClose(code: Int, reason: String) {
     queue.async {
       self.end(code: code, reason: reason)
     }
   }
 
-  func handleComplete() {
+  /// The task's last event. A socket that never opened leaves its session behind, so the next
+  /// dial starts on fresh connections.
+  func handleComplete(error: Error?, session: URLSession) {
     queue.async {
-      self.end(code: self.closing?.code ?? Self.abnormalClosure, reason: self.closing?.reason ?? "")
+      guard !self.ended else {
+        return
+      }
+      if !self.opened, self.closing == nil {
+        TailnetSessionPool.shared.retire(session)
+      }
+
+      if let task = self.task, task.closeCode != .invalid {
+        let reason = task.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        self.end(code: task.closeCode.rawValue, reason: reason)
+      } else if let closing = self.closing {
+        self.end(code: closing.code, reason: closing.reason)
+      } else {
+        let reason = (self.failure ?? error)?.closeReason ?? "The connection ended without a close frame."
+        self.end(code: Self.abnormalClosure, reason: reason)
+      }
     }
   }
 }

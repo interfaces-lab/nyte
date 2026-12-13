@@ -67,6 +67,7 @@ const styles = css.create({
   page: (minHeight: number) => ({
     display: "flex",
     flexDirection: "column",
+    boxSizing: "border-box",
     minHeight,
     backgroundColor: tokens.paper,
   }),

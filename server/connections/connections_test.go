@@ -367,6 +367,56 @@ func TestAConnectionItsAdmissionRefusesIsNotServed(t *testing.T) {
 	}
 }
 
+func TestTheControlSocketNeverCompresses(t *testing.T) {
+	t.Parallel()
+
+	socket := serveAdmitting(t, connections.Owner, slog.New(slog.DiscardHandler))
+	conn, answer, err := websocket.Dial(t.Context(), "ws://nyte/api/control", &websocket.DialOptions{ //nolint:bodyclose // The connection owns the response of an upgrade.
+		HTTPClient:      connections.Client(socket),
+		CompressionMode: websocket.CompressionContextTakeover,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if got := answer.Header.Get("Sec-WebSocket-Extensions"); got != "" {
+		t.Errorf("the control socket accepted the extensions %q, want none: iOS fails every compressed frame", got)
+	}
+}
+
+func TestADeviceDisconnectingIsLoggedWithWhyAndHowLong(t *testing.T) {
+	t.Parallel()
+
+	logged := newRecords()
+	phone := &api.Device{Name: "phone", Login: "ada@example.com"}
+	socket := serveAdmitting(t, func(*http.Request, uint64) (api.Caller, error) {
+		return api.Owner{Device: phone}, nil
+	}, slog.New(logged))
+
+	conn := dial(t, socket)
+	_ = conn.Close(websocket.StatusNormalClosure, "done")
+
+	for deadline := time.Now().Add(within); ; runtime.Gosched() {
+		logged.kept.mu.Lock()
+		i := slices.IndexFunc(logged.kept.records, func(r slog.Record) bool { return r.Message == "a device on the tailnet disconnected" })
+		var ended slog.Record
+		if i >= 0 {
+			ended = logged.kept.records[i]
+		}
+		logged.kept.mu.Unlock()
+		if i >= 0 {
+			attrs := recordAttrs(ended)
+			if attrs["device"].String() != phone.Name || attrs["after"].Kind() != slog.KindDuration || !strings.Contains(attrs["why"].String(), "StatusNormalClosure") {
+				t.Errorf("the disconnect was logged with %v, want the device, how long it was connected and the close it ended with", attrs)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server never logged the device disconnecting")
+		}
+	}
+}
+
 func TestTheOwnerIsAdmittedOnlyOnTheirOwnSocket(t *testing.T) {
 	t.Parallel()
 

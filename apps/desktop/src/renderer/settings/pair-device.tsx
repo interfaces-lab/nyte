@@ -302,9 +302,6 @@ function QrCode({ rows }: { readonly rows: readonly string[] }): ReactElement {
 const styles = create({
   popup: {
     width: "min(300px, calc(100vw - 48px))",
-    paddingBlockStart: space.s4,
-    paddingInline: space.s3,
-    paddingBlockEnd: space.s3,
     gap: space.s3,
   },
   centered: { textAlign: "center" },

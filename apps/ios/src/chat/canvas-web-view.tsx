@@ -208,6 +208,7 @@ const styles = css.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    boxSizing: "border-box",
     minHeight: CANVAS_DEFAULT_HEIGHT,
     padding: space.slot,
   },

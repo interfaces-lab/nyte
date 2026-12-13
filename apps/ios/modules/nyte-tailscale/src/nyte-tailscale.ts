@@ -5,7 +5,8 @@ import { makeTailnetHttp } from "./tailnet-http.ts";
 /**
  * This iPhone's own device on the tailnet. `needsLogin` waits for a sign-in, and has `authURL`
  * once Tailscale has given it a sign-in page. `needsApproval` is signed in and waits for a tailnet
- * admin. `error` is a node that stopped, with why.
+ * admin. `running` means the node has its own address and tailnet and can dial; until then it is
+ * `starting`. `error` is a node that stopped, with why.
  */
 export type TailnetStatus =
   | { readonly state: "stopped" }
@@ -26,7 +27,12 @@ export type TailnetStatus =
 export declare class TailnetSocket extends SharedObject<{
   open(): void;
   message(event: { readonly data: string | Uint8Array }): void;
-  /** The last event. `code` is 1006 when the connection ended without a close code. */
+  /**
+   * The last event. A clean close carries the peer's close frame, or the one this side sent.
+   * Otherwise `code` is 1006 and `reason` is the error that ended it, as
+   * `"<NSError domain> <code>: <description>"` followed by the underlying error in parentheses when
+   * there is one, such as `"NyteTailscale 1: the tailnet node isn't running"`.
+   */
   close(event: { readonly code: number; readonly reason: string }): void;
 }> {
   constructor(url: string, subprotocol: string | null);

@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { floatingSurfaceStyles } from "./styles/floating-surface.stylex.ts";
 import { floatingMotion } from "./styles/floating-motion.stylex.ts";
 import { hairline } from "./styles/hairline.stylex.ts";
-import { dialog, layer, space } from "./styles/schema.stylex.ts";
+import { layer, radius, space } from "./styles/schema.stylex.ts";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
@@ -34,14 +34,14 @@ const styles = create({
     zIndex: layer.dialog,
     display: "flex",
     flexDirection: "column",
-    gap: dialog.gap,
-    width: `min(${dialog.width}, calc(100vw - 48px))`,
+    gap: space.s4,
+    width: "min(448px, calc(100vw - 48px))",
     maxHeight: "calc(100dvh - 48px)",
-    padding: dialog.padding,
+    padding: space.s4,
     overflowY: "auto",
     overscrollBehavior: "contain",
     containerType: "inline-size",
-    borderRadius: dialog.radius,
+    borderRadius: radius.card,
     outline: "none",
     color: role.contentPrimary,
     // WARNING: centering with `transform` makes the entrance `scale` drift the popup off-center.

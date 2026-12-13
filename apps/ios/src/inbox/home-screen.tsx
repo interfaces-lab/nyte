@@ -95,6 +95,7 @@ const styles = css.create({
   greeting: {
     display: "flex",
     flexDirection: "column",
+    boxSizing: "border-box",
     height: "100%",
     justifyContent: "center",
     paddingBottom: GREETING.below,

@@ -50,10 +50,7 @@ export function usePushRegistration(): void {
   const { connection, host } = useHost();
   const open = useConnectionState(connection).kind === "open";
   const current = useSyncExternalStore(subscribe, () => tokens);
-  const foreground = useSyncExternalStore(
-    subscribeAppState,
-    () => AppState.currentState === "active",
-  );
+  const foreground = useSyncExternalStore(subscribeAppState, inForeground);
 
   useMountEffect(collectTokens);
 
@@ -219,6 +216,14 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
   return () => listeners.delete(listener);
+}
+
+/**
+ * Whether the app holds `push.foreground`: anything but the background. A sheet, Face ID or
+ * Control Center over the app leaves it held, so coming back from them restarts nothing.
+ */
+export function inForeground(): boolean {
+  return AppState.currentState !== "background";
 }
 
 function subscribeAppState(onChange: () => void): () => void {

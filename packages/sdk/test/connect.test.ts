@@ -767,6 +767,7 @@ afterEach(() => {
 });
 
 const PROBE_MS = 3000;
+const LONGEST_FIRST_RETRY_MS = 300;
 
 test("a stream opens again when wake finds a server that stopped answering and never said it closed", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -780,7 +781,7 @@ test("a stream opens again when wake finds a server that stopped answering and n
   await vi.waitUntil(() => fake.asked.length === 1);
   fake.die();
   connection.wake();
-  await vi.advanceTimersByTimeAsync(PROBE_MS);
+  await vi.advanceTimersByTimeAsync(PROBE_MS + LONGEST_FIRST_RETRY_MS);
 
   await expect(nextGlance).resolves.toMatchObject({ done: true });
   expect(fake.asked).toEqual(["models.watch", "models.watch"]);

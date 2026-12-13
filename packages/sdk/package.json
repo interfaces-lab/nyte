@@ -27,6 +27,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
+    "happy-dom": "^21.0.4",
     "json-schema-to-typescript": "^16.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

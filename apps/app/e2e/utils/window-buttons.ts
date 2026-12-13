@@ -1,1 +1,0 @@
-export const WINDOW_BUTTON_CENTRE_TOLERANCE = 0.5;

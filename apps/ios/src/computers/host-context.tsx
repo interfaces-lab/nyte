@@ -25,7 +25,10 @@ import { tailnetGate } from "./tailnet-gate.ts";
 /** The name this iPhone asks to pair under, as the Mac lists it. */
 export const DEVICE_NAME = Constants.deviceName ?? "iPhone";
 
-/** The active host's connection and store. Both exist from launch, whether or not the host answers. */
+/**
+ * The active host's connection and store. Both exist from launch, whether or not the host answers;
+ * the connection dials only once the route to the host is up.
+ */
 export interface HostRuntime {
   readonly host: SavedHost;
   /** The app's one connection to the server, for every call, watch and send. */
@@ -65,21 +68,13 @@ let running: { readonly runtime: HostRuntime; readonly route: string | undefined
 let loaded = false;
 let opened = 0;
 let route = tailnet.snapshot().route;
-let tailnetRunning = tailnet.snapshot().status.state === "running";
 
 savedHosts.subscribe(follow);
 network.onWake(() => running?.runtime.connection.wake());
 tailnet.subscribe(() => {
-  const now = tailnet.snapshot();
-  const wasRunning = tailnetRunning;
-  tailnetRunning = now.status.state === "running";
-
-  if (route !== now.route) {
-    route = now.route;
-    follow();
-  } else if (tailnetRunning && !wasRunning) {
-    running?.runtime.connection.wake();
-  }
+  if (route === tailnet.snapshot().route) return;
+  route = tailnet.snapshot().route;
+  follow();
 });
 
 /** A {@link Dial} to the control socket at `address`, through the route this iPhone uses. */
@@ -179,6 +174,9 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
   const store = openHostStore(host.id, key);
   const connection = open(controlDial(host.address), {
     server: host.id,
+    ready: async (signal) => {
+      await tailnet.waitFor(host.address, signal, (gate) => gate.kind === "ready");
+    },
     outbox: store.outbox,
     upload: attachmentUpload({
       url: (path) => serverUrl(host.address, path),

@@ -1,8 +1,6 @@
 # UI
 
 - Load the nyte-styles skill before writing StyleX, tokens or the base stylesheet.
-- Font roles and faces follow the Fonts section of the `@nyte-ai/app` AGENTS.md.
-- Which loading indicator to show, `Spinner` or `Loader`, follows its Loading indicators section.
 - ui has no test script. An empty, zero-exit `pnpm --dir packages/ui test` is not a pass.
 
 ## Engines

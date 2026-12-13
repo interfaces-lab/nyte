@@ -37,7 +37,7 @@ import {
 import { closeSheet, firstSectionMargin, FormSheet } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
-import { PASTE_HINT, ROUTE_CHOICES, tailnetHint } from "./connect-copy.ts";
+import { ROUTE_CHOICES } from "./connect-copy.ts";
 import { displayAddress, pairingParams, parsePairingLink } from "./connection.ts";
 import type { SavedHost } from "./connection.ts";
 import { renameHost } from "./host-context.tsx";
@@ -76,9 +76,7 @@ function PasteLinkForm() {
       <Section
         modifiers={[firstSectionMargin]}
         footer={
-          problem === undefined ? (
-            <Text>{`${PASTE_HINT} ${tailnetHint(route)}`}</Text>
-          ) : (
+          problem === undefined ? undefined : (
             <HStack spacing={space.glyphLabel} alignment="firstTextBaseline">
               <Image systemName="exclamationmark.circle.fill" color={theme.errorInk} />
               <Text modifiers={[foregroundStyle(theme.errorInk)]}>{problem}</Text>

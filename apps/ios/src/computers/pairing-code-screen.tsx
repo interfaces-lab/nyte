@@ -22,7 +22,7 @@ import { controlDial, DEVICE_NAME, savePairedHost } from "./host-context.tsx";
 import { requestPairing } from "./pairing.ts";
 import type { AskToPair, PairResult } from "./pairing.ts";
 import { tailnet } from "./tailnet.ts";
-import { usesTailnet } from "./tailnet-gate.ts";
+import type { TailnetGate } from "./tailnet-gate.ts";
 
 type Stage =
   | { readonly kind: "connecting" }
@@ -143,31 +143,36 @@ async function pairWith(
   }
 }
 
+/** Waits for the node to get past starting, signing in when it asks, and dials only once it is running. */
 async function readyTailnet(address: string, signal: AbortSignal): Promise<PairResult | undefined> {
-  if (!usesTailnet(tailnet.snapshot().route ?? "builtIn", address)) return undefined;
-  await tailnet.settled(signal);
-  if (signal.aborted) return { kind: "cancelled" };
+  const gate = await tailnet.waitFor(address, signal, settled);
+  if (gate?.kind !== "signIn" && gate?.kind !== "stopped") return blocked(gate);
 
-  const gate = tailnet.gate(address);
-  switch (gate.kind) {
+  const signedIn = await tailnet.signIn();
+  if (signal.aborted) return { kind: "cancelled" };
+  if (signedIn.kind === "failed") return { kind: "tailnetStopped", message: signedIn.message };
+  if (signedIn.kind === "cancelled") return { kind: "signIn" };
+  return blocked(await tailnet.waitFor(address, signal, settled));
+}
+
+function settled(gate: TailnetGate): gate is Exclude<TailnetGate, { kind: "starting" }> {
+  return gate.kind !== "starting";
+}
+
+function blocked(
+  gate: Exclude<TailnetGate, { kind: "starting" }> | undefined,
+): PairResult | undefined {
+  switch (gate?.kind) {
+    case undefined:
+      return { kind: "cancelled" };
     case "ready":
-    case "starting":
       return undefined;
     case "approval":
       return { kind: "approval" };
+    case "signIn":
+      return { kind: "signIn" };
     case "stopped":
-    case "signIn": {
-      const signedIn = await tailnet.signIn();
-      if (signal.aborted) return { kind: "cancelled" };
-      if (signedIn.kind === "failed") return { kind: "tailnetStopped", message: signedIn.message };
-      if (signedIn.kind === "cancelled") return { kind: "signIn" };
-      await tailnet.settled(signal);
-      return tailnet.gate(address).kind === "approval" ? { kind: "approval" } : undefined;
-    }
-    default: {
-      const exhaustive: never = gate;
-      return exhaustive;
-    }
+      return { kind: "tailnetStopped", message: gate.message };
   }
 }
 

@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { networkPaths } from "../../modules/nyte-network/src/nyte-network.ts";
+import type { NetworkPath } from "../../modules/nyte-network/src/nyte-network.ts";
+import { tailnet } from "./tailnet.ts";
 
 export type Reachability =
   | { readonly kind: "online" }
@@ -14,13 +16,17 @@ const wakes = new Set<() => void>();
 
 let reachability: Reachability = ONLINE;
 
-let heard = false;
+let path: NetworkPath | undefined;
 
-networkPaths.addListener("onChange", (path) => {
-  const changed = heard;
-  heard = true;
+let backgrounded = AppState.currentState === "background";
 
-  reachability = path.satisfied
+let recovering: Promise<void> | undefined;
+
+networkPaths.addListener("onChange", (next) => {
+  const before = path;
+  path = next;
+
+  reachability = next.satisfied
     ? ONLINE
     : reachability.kind === "offline"
       ? reachability
@@ -28,16 +34,34 @@ networkPaths.addListener("onChange", (path) => {
 
   for (const listener of listeners) listener();
 
-  if (!changed || !path.satisfied) return;
-
-  for (const wake of wakes) wake();
+  if (
+    before !== undefined &&
+    next.satisfied &&
+    (!before.satisfied || before.interfaces !== next.interfaces)
+  ) {
+    recover();
+  }
 });
 
-AppState.addEventListener("change", (state) => {
-  if (state !== "active") return;
-
-  for (const wake of wakes) wake();
+AppState.addEventListener("change", (next) => {
+  if (next === "background") {
+    backgrounded = true;
+  } else if (next === "active" && backgrounded) {
+    backgrounded = false;
+    recover();
+  }
 });
+
+/** Wakes the node, then every `onWake` listener, once; a trigger while that runs joins it. */
+function recover(): void {
+  recovering ??= tailnet
+    .wake()
+    .catch(() => undefined)
+    .then(() => {
+      recovering = undefined;
+      for (const wake of wakes) wake();
+    });
+}
 
 export const network = {
   snapshot: (): Reachability => reachability,
@@ -46,7 +70,11 @@ export const network = {
 
     return () => listeners.delete(listener);
   },
-  /** Calls `listener` on every return to the foreground, and on every network path change that leaves the phone online. */
+  /**
+   * Calls `listener` after a return from the background, and after the phone comes back online
+   * or moves to other interfaces, once the tailnet node has woken for it. A sheet or Control
+   * Center over the app, or a path event that changes nothing, calls nothing.
+   */
   onWake: (listener: () => void): (() => void) => {
     wakes.add(listener);
 

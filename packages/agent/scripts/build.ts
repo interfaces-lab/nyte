@@ -14,9 +14,12 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node24",
+  // WARNING: The Claude Agent SDK reads import.meta.url, which a CommonJS bundle has none of. Without this the built worker can't load it and Claude Code is never listed.
+  banner: { js: 'const __nyteImportMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
   define: {
     NYTE_BUILT_VERSION: JSON.stringify(process.env["NYTE_RELEASE_VERSION"] ?? "dev"),
     NYTE_CODEMODE_BESIDE: "true",
+    "import.meta.url": "__nyteImportMetaUrl",
   },
   logOverride: { "empty-import-meta": "silent" },
   logLevel: "warning",

@@ -71,7 +71,7 @@ packaging command. It sets the desktop package, bundled CLI and release archive 
 
 Build the browser assets once, then package them on each target OS. Use clean checkouts at the
 same commit and lockfile, with the same `VITE_` environment variables. Leave no `.env` files in
-`apps/app` or `packages/canvas`. The packaging step refuses assets that don't match. The
+`apps/desktop` or `packages/canvas`. The packaging step refuses assets that don't match. The
 destination must not exist and must be outside the checkout.
 
 On Linux:

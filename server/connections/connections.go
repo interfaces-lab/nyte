@@ -254,17 +254,29 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		}
 
 		connLog := log
-		if owner, ok := caller.(api.Owner); ok && owner.Device != nil {
+		owner, ok := caller.(api.Owner)
+		device := ok && owner.Device != nil
+		if device {
 			connLog = log.With("device", owner.Device.Name, "login", owner.Device.Login)
-			connLog.Info("a device on the tailnet connected")
 		}
 
 		conn, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
-			CompressionMode:      websocket.CompressionContextTakeover,
-			CompressionThreshold: 512,
+			// WARNING: iOS's URLSessionWebSocketTask offers permessage-deflate but fails every compressed frame with a protocol error.
+			CompressionMode: websocket.CompressionDisabled,
 		}, liveness)
 		if err != nil {
+			if device {
+				connLog.Warn("a device on the tailnet couldn't connect", "error", err)
+			}
 			return
+		}
+		var ended error
+		if device {
+			opened := time.Now()
+			connLog.Info("a device on the tailnet connected")
+			defer func() {
+				connLog.Info("a device on the tailnet disconnected", "after", time.Since(opened).Round(time.Millisecond), "why", ended)
+			}()
 		}
 
 		s := &session{
@@ -275,7 +287,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			closed:   make(chan struct{}),
 			calls:    map[string]*outgoing{},
 		}
-		s.serve(ctx, r.Context(), offer)
+		ended = s.serve(ctx, r.Context(), offer)
 	})
 
 	return h
@@ -298,7 +310,8 @@ func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
 	_ = json.MarshalWrite(w, err)
 }
 
-func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
+// serve answers the session until it ends, and says why it ended.
+func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 	s.conn.SetReadLimit(16 << 20)
 	ctx, hangUp := context.WithCancelCause(offer.Bind(context.WithoutCancel(server), s))
 	connCtx := api.WithConnection(ctx, ctx)
@@ -368,7 +381,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 	for {
 		msgType, message, err := s.conn.Read(context.Background())
 		if err != nil {
-			return
+			return err
 		}
 
 		var (
@@ -402,8 +415,9 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 			_, running := cancels[key]
 			s.mu.Unlock()
 			if running {
-				_ = s.conn.Close(websocket.StatusPolicyViolation, "a malformed frame named a request still running")
-				return
+				const why = "a malformed frame named a request still running"
+				_ = s.conn.Close(websocket.StatusPolicyViolation, why)
+				return errors.New(why)
 			}
 			s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
 			continue
@@ -445,7 +459,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) {
 		}
 		if err != nil {
 			_ = s.conn.Close(websocket.StatusPolicyViolation, err.Error())
-			return
+			return err
 		}
 
 		var before, answered chan struct{}
@@ -666,9 +680,7 @@ func Dial(ctx context.Context, path string, services ...string) (*websocket.Conn
 		address += "?" + url.Values{"serve": services}.Encode()
 	}
 	conn, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{
-		HTTPClient:           Client(path),
-		CompressionMode:      websocket.CompressionContextTakeover,
-		CompressionThreshold: 512,
+		HTTPClient: Client(path),
 	})
 	if err != nil {
 		return nil, err

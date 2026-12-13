@@ -16,6 +16,7 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
   private let lock = NSLock()
   // Touched under `lock`.
   private var task: URLSessionTask?
+  private var session: URLSession?
   private var started = false
   private var cancelled = false
   private var watching: NSKeyValueObservation?
@@ -105,8 +106,13 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
       return
     }
     started = true
-    let made = TailnetSessionPool.shared.makeTask(endpoint: endpoint, make)
+    var used: URLSession?
+    let made = TailnetSessionPool.shared.makeTask(endpoint: endpoint) { session in
+      used = session
+      return make(session)
+    }
     task = made
+    session = used
     if let progress {
       watching = made.observe(progress, options: [.new]) { [weak self] task, _ in
         self?.report(task, progress)
@@ -134,7 +140,8 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
     emit(event: "progress", payload: ["bytes": bytes, "total": total > 0 ? total : -1])
   }
 
-  /// Settles the promise once the task ended, then lets the task go.
+  /// Settles the promise once the task ended, then lets the task go. A request that failed before
+  /// any answer leaves its session behind, so the next dial starts on fresh connections.
   private func finish(
     _ promise: Promise,
     _ response: URLResponse?,
@@ -143,16 +150,19 @@ final class TailnetTransfer: SharedObject, @unchecked Sendable {
   ) {
     lock.lock()
     let wasCancelled = cancelled
+    let used = session
     watching?.invalidate()
     watching = nil
     task = nil
+    session = nil
     lock.unlock()
 
     if let error {
-      let reason = wasCancelled || (error as? URLError)?.code == .cancelled
-        ? "The request was cancelled."
-        : error.localizedDescription
-      promise.reject(TailnetError(reason))
+      let isCancelled = wasCancelled || (error as? URLError)?.code == .cancelled
+      if !isCancelled, response == nil, let used {
+        TailnetSessionPool.shared.retire(used)
+      }
+      promise.reject(TailnetError(isCancelled ? "The request was cancelled." : error.localizedDescription))
       return
     }
     guard response is HTTPURLResponse else {

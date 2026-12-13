@@ -210,7 +210,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ripgrep xvfb
-          pnpm --dir apps/app exec playwright install-deps chromium
+          pnpm --dir apps/desktop exec playwright install-deps chromium
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi

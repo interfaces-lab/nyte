@@ -23,3 +23,11 @@ func Gate(whois func(context.Context, string) (*apitype.WhoIsResponse, error), h
 	}
 	return g
 }
+
+// Pairings reads what a Gate's pairing reports, and a channel closed when that next changes.
+func Pairings(g http.Handler) (Pairing, <-chan struct{}) {
+	p := g.(*gate).pairs
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.view(), p.woken
+}

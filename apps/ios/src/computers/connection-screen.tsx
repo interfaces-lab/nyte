@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { router } from "expo-router";
 import {
   Button,
@@ -36,6 +37,7 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const { status, copy } = useHostStatus();
   const fix = status.kind === "blocked" ? blockedFix(status.reason, host.name) : undefined;
   const now = useSecondClock(status.kind === "away");
+  const retryAt = useSyncExternalStore(connection.retry.subscribe, connection.retry.get);
   const seen = lastSeen(store);
   const answering = status.kind === "live" || status.kind === "syncing";
   const others = hosts.filter((saved) => saved.id !== host.id);
@@ -68,7 +70,7 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
         )}
         {status.kind === "away" ? (
           <LabeledContent label="Next try">
-            <Text modifiers={[monospacedDigit()]}>{nextTryLabel(status.retryAt, now)}</Text>
+            <Text modifiers={[monospacedDigit()]}>{nextTryLabel(retryAt, now)}</Text>
           </LabeledContent>
         ) : null}
       </Section>
@@ -135,8 +137,8 @@ function lastSeenLabel(at: number, now: number): string {
   return /^\d/u.test(ago) ? `${ago} ago` : ago;
 }
 
-function nextTryLabel(retryAt: number, now: number): string {
-  const seconds = Math.ceil((retryAt - now) / 1000);
+function nextTryLabel(retryAt: number | undefined, now: number): string {
+  const seconds = retryAt === undefined ? 0 : Math.ceil((retryAt - now) / 1000);
 
   return seconds > 0 ? `in ${String(seconds)}s` : "Now";
 }

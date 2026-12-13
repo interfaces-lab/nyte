@@ -1,6 +1,11 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
 import type { Connection } from "../../src/connect/index.ts";
+import { cell } from "../../src/connect/live.ts";
 import type { ChatsListChange } from "../../src/server/client.ts";
-import { createElement } from "react";
+import type { Document } from "happy-dom";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,11 +16,19 @@ import {
   useConnectionState,
   useGitFeed,
   useModelsFeed,
+  useSnapshotFeed,
   useTurnsFeed,
   useWorkFeed,
   useWorkspacesFeed,
 } from "../../src/react/use-feed.ts";
 import type { FeedState } from "../../src/react/use-feed.ts";
+
+declare const document: Document;
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 interface ControlledStream<T> {
   readonly push: (value: T) => void;
@@ -170,6 +183,61 @@ describe("subscribeSnapshot", () => {
 
     expect(updates).toEqual([{ status: "error", message: "socket closed" }]);
     stop();
+  });
+});
+
+function mount(element: ReturnType<typeof createElement>): () => void {
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(element));
+  return () => act(() => root.unmount());
+}
+
+describe("renders", () => {
+  it("an identical snapshot sent again, as after a reconnect, doesn't render the data again", async () => {
+    let stream: ControlledStream<{ readonly title: string }> | undefined;
+    const shown: unknown[] = [];
+
+    function Consumer() {
+      const feed = useSnapshotFeed(
+        "title",
+        (signal) => {
+          stream = createControlledStream(signal);
+          return stream.iterable;
+        },
+        [],
+      );
+      if (feed.status === "ready") shown.push(feed.data);
+      return null;
+    }
+
+    const unmount = mount(createElement(Consumer));
+    await act(async () => stream?.push({ title: "First" }));
+    await act(async () => stream?.push({ title: "First" }));
+    expect(shown).toEqual([{ title: "First" }]);
+
+    await act(async () => stream?.push({ title: "Second" }));
+    expect(shown).toEqual([{ title: "First" }, { title: "Second" }]);
+    unmount();
+  });
+
+  it("a selected connection state renders only when the selection changes", () => {
+    const state = cell<object>({ kind: "open" });
+    const away = (reason: string): object => ({ kind: "away", reason, since: 0, unstable: false });
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Only `state` is read by the hook.
+    const connection = { state } as unknown as Connection;
+    const seen: boolean[] = [];
+
+    function Banner() {
+      seen.push(useConnectionState(connection, (s) => s.kind === "open"));
+      return null;
+    }
+
+    const unmount = mount(createElement(Banner));
+    act(() => state.set(away("first")));
+    act(() => state.set(away("second")));
+    act(() => state.set(away("third")));
+    expect(seen).toEqual([true, false]);
+    unmount();
   });
 });
 

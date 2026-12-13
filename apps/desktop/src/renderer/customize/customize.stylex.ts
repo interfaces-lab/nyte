@@ -1,6 +1,6 @@
 import { create, createTheme } from "@stylexjs/stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { dialog, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsDensity } from "../theme/tokens.stylex.ts";
 
@@ -122,7 +122,7 @@ export const customizeStyles = create({
     backgroundColor: role.bgMutedTranslucent,
   },
   dialog: { width: "min(520px, calc(100vw - 48px))" },
-  dialogBody: { display: "flex", flexDirection: "column", gap: dialog.gap },
+  dialogBody: { display: "flex", flexDirection: "column", gap: space.s4 },
   form: { display: "flex", flexDirection: "column", gap: space.s3 },
   field: { display: "flex", alignItems: "center", gap: space.s3, minWidth: 0 },
   fieldTop: { alignItems: "flex-start" },

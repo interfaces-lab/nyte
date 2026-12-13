@@ -95,7 +95,11 @@ function Surface({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <div data-nyte-settings-surface data-nyte-scrollport="balanced" {...props(styles.content)}>
+    <div
+      data-nyte-settings-surface
+      data-nyte-scrollport="balanced"
+      {...props(styles.content, styles.unselectable)}
+    >
       <div {...props(styles.contentInner)}>
         <div {...props(styles.panel)}>
           <div {...props(styles.titleRow)}>

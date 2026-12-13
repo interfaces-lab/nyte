@@ -8,9 +8,7 @@ paths:
   - "apps/desktop/src/main/browser/**"
   - "apps/desktop/src/shared/browser-*.ts"
   - "apps/desktop/src/preload/browser-page.ts"
-  - "apps/app/src/browser/**"
-  - "apps/app/src/studio/board-pages.ts"
-  - "apps/app/src/studio/board-design.tsx"
+  - "apps/desktop/src/renderer/browser/**"
   - "packages/canvas/src/board/page-frames.ts"
 ---
 
@@ -18,8 +16,8 @@ paths:
 
 ## Ownership and boundaries
 
-- Main (`apps/desktop/src/main/browser/`) owns the page list, hosting window, and binding; it never creates web contents. Renderer (`BrowserGuestHost` in `apps/app/src/browser/browser-guests.tsx`) mounts one `<webview>` per hosted page and positions it.
-- Renderer reaches main only via `BrowserBridge` (`guests`, `attach`, `setShown` from `browser-guests.tsx`; everything else from `apps/app/src/browser/` and `apps/app/src/studio/board-pages.ts`).
+- Main (`apps/desktop/src/main/browser/`) owns the page list, hosting window, and binding; it never creates web contents. Renderer (`BrowserGuestHost` in `apps/desktop/src/renderer/browser/browser-guests.tsx`) mounts one `<webview>` per hosted page and positions it.
+- Renderer reaches main only via `BrowserBridge` (`guests`, `attach`, `setShown` from `browser-guests.tsx`; everything else from `apps/desktop/src/renderer/browser/`).
 - New page state lives on main's surface, publishes `browser_changed`, and applies via `applyBrowserEvent`. `BrowserAgent` (`apps/desktop/src/shared/browser-agent.ts`) is the agent contract; keep `browser-policy.ts` free of `electron`.
 
 ## Placement and lifecycle

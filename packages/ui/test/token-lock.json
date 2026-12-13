@@ -635,10 +635,6 @@
       "--nyte-clipboard-preview-max-width",
       "--nyte-command-bar-height",
       "--nyte-command-row-height",
-      "--nyte-dialog-gap",
-      "--nyte-dialog-padding",
-      "--nyte-dialog-radius",
-      "--nyte-dialog-width",
       "--nyte-glyph-2xs",
       "--nyte-glyph-lg",
       "--nyte-glyph-md",
@@ -791,6 +787,7 @@
       "--nyte-settings-section-gap",
       "--nyte-shell-card-inset",
       "--nyte-shell-card-radius",
+      "--nyte-shell-inset-card-radius",
       "--nyte-shell-region-padding-block-start",
       "--nyte-sidebar-action-size",
       "--nyte-sidebar-ask-row-height",
@@ -821,6 +818,7 @@
       "--nyte-tray-radius",
       "--nyte-tray-row-height",
       "--nyte-tray-row-inset",
+      "--nyte-window-radius",
       "--nyte-workbench-file-list-width",
       "--nyte-workbench-header-height",
       "--nyte-workbench-header-padding-block",
@@ -992,7 +990,6 @@
       "heightXl",
       "heightXs"
     ],
-    "ui/src/styles/schema.stylex.ts dialog": ["gap", "padding", "radius", "width"],
     "ui/src/styles/schema.stylex.ts glyph": ["2xs", "lg", "md", "sm", "xs"],
     "ui/src/styles/schema.stylex.ts input": [
       "insetLg",
@@ -1115,6 +1112,7 @@
     "app/src/theme/schema.stylex.ts shell": [
       "cardInset",
       "cardRadius",
+      "insetCardRadius",
       "regionPaddingBlockStart",
       "titlebarHeight",
       "trafficLightInset"

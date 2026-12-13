@@ -35,9 +35,22 @@ interface KeyedFeed<T> {
 const IDLE: FeedState<never> = { status: "idle" };
 const LOADING: FeedState<never> = { status: "loading" };
 
+function sameJSON(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = Object.entries(a);
+  const right = Object.entries(b);
+  return (
+    left.length === right.length &&
+    left.every(([key, value], i) => right[i]?.[0] === key && sameJSON(value, right[i]?.[1]))
+  );
+}
+
 /**
  * Reads a watch until the returned function stops it, reporting each snapshot or the error that
- * ended it.
+ * ended it. A snapshot equal to the last one reported, as a watch sends again after a reconnect,
+ * isn't reported.
  */
 export function subscribeSnapshot<T>(
   openStream: (signal: AbortSignal) => AsyncIterable<T>,
@@ -45,9 +58,12 @@ export function subscribeSnapshot<T>(
 ): () => void {
   const controller = new AbortController();
   void (async () => {
+    let shown: { readonly data: T } | undefined;
     try {
       for await (const snapshot of openStream(controller.signal)) {
         if (controller.signal.aborted) return;
+        if (shown !== undefined && sameJSON(shown.data, snapshot)) continue;
+        shown = { data: snapshot };
         onUpdate({ status: "ready", data: snapshot });
       }
     } catch (cause: unknown) {
@@ -87,13 +103,30 @@ export function useSnapshotFeed<T>(
   return entry.key === key ? entry.state : LOADING;
 }
 
-/** The connection's {@linkcode ConnectionState}, rendering again as it changes. */
-export function useConnectionState(connection: Connection): ConnectionState {
-  return useSyncExternalStore(
-    connection.state.subscribe,
-    connection.state.get,
-    connection.state.get,
-  );
+/**
+ * The connection's {@linkcode ConnectionState}, rendering again as it changes. With `select`, only
+ * what it picks, rendering again when that changes by `Object.is`, so it must not build a new
+ * object on each call.
+ *
+ * @example
+ * ```ts
+ * const open = useConnectionState(connection, (state) => state.kind === "open");
+ * ```
+ */
+export function useConnectionState(connection: Connection): ConnectionState;
+export function useConnectionState<S>(
+  connection: Connection,
+  select: (state: ConnectionState) => S,
+): S;
+export function useConnectionState<S>(
+  connection: Connection,
+  select?: (state: ConnectionState) => S,
+): ConnectionState | S {
+  const read = (): ConnectionState | S => {
+    const state = connection.state.get();
+    return select === undefined ? state : select(state);
+  };
+  return useSyncExternalStore(connection.state.subscribe, read, read);
 }
 
 async function* limitedChats(

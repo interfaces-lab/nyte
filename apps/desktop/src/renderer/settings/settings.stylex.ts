@@ -16,6 +16,7 @@ export const settingsStyles = create({
     flex: 1,
     paddingInline: sidebar.gutter,
     paddingBlock: `${space.s1_5} ${space.s3}`,
+    userSelect: "none",
   },
   back: { marginBlockEnd: sidebar.sectionGap },
   search: {
@@ -44,6 +45,7 @@ export const settingsStyles = create({
     padding: `${space.s1_5} ${space.s1}`,
     color: role.contentSecondary,
   },
+  unselectable: { userSelect: "none" },
   content: {
     flex: 1,
     minWidth: 0,

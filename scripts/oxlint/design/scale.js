@@ -49,7 +49,7 @@ export const SIZE_PROPERTIES = new Set([
 
 export const SCHEMA_PATH = "packages/ui/src/styles/schema.stylex.ts";
 
-export const APP_SCHEMA_PATH = "apps/app/src/theme/schema.stylex.ts";
+export const APP_SCHEMA_PATH = "apps/desktop/src/renderer/theme/schema.stylex.ts";
 
 export const SCHEMA_MODULE = "@nyte-ai/ui/styles/schema.stylex";
 
@@ -61,7 +61,7 @@ export const TOKENS_PATH = "packages/ui/src/styles/tokens.stylex.ts";
 
 export const ROLES_PATH = "packages/ui/src/styles/roles.stylex.ts";
 
-export const APP_TOKENS_PATH = "apps/app/src/theme/tokens.stylex.ts";
+export const APP_TOKENS_PATH = "apps/desktop/src/renderer/theme/tokens.stylex.ts";
 
 export const colorHandles = (property) => {
   if (property.startsWith("background")) {

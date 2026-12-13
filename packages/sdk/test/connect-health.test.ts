@@ -1,0 +1,455 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { open, webSocketDial } from "../src/connect/index.ts";
+import type { ConnectionState, WebSocketLike } from "../src/connect/index.ts";
+import type { ServerSocket } from "../src/server/client.ts";
+
+type Listener = (event: { readonly data: unknown }) => void;
+
+interface Request {
+  readonly id: string;
+  readonly method: string;
+  readonly params: unknown;
+}
+
+interface FakeSocket extends ServerSocket {
+  readonly requests: Request[];
+  answer(id: string, result: object): void;
+}
+
+interface FakeHost {
+  readonly sockets: FakeSocket[];
+  readonly dialledAt: number[];
+  reachable: boolean;
+  opens: boolean;
+  reply: (socket: FakeSocket, request: Request) => void;
+  readonly dial: () => ServerSocket;
+}
+
+const INFO = { version: "fake", build: "fake", id: "server_fake", name: "fake" };
+
+function fakeHost(): FakeHost {
+  const host: FakeHost = {
+    sockets: [],
+    dialledAt: [],
+    reachable: true,
+    opens: true,
+    reply: (socket, request) =>
+      socket.answer(request.id, request.method === "server.version" ? INFO : {}),
+    dial: () => {
+      const listeners: Record<"open" | "close" | "message", Listener[]> = {
+        open: [],
+        close: [],
+        message: [],
+      };
+      let readyState = 0;
+      const socket: FakeSocket = {
+        requests: [],
+        get readyState() {
+          return readyState;
+        },
+        send(data) {
+          const frame: unknown = JSON.parse(String(data));
+          if (typeof frame !== "object" || frame === null) return;
+          if (!("method" in frame) || !("id" in frame)) return;
+          const request = {
+            id: String(frame.id),
+            method: String(frame.method),
+            params: "params" in frame ? frame.params : undefined,
+          };
+          socket.requests.push(request);
+          queueMicrotask(() => host.reply(socket, request));
+        },
+        close() {
+          if (readyState === 3) return;
+          readyState = 3;
+          for (const listener of listeners.close) listener({ data: null });
+        },
+        addEventListener(type: keyof typeof listeners, listener: Listener) {
+          listeners[type].push(listener);
+        },
+        answer(id, result) {
+          if (readyState !== 1) return;
+          const data = JSON.stringify({ type: "response", id, result });
+          for (const listener of listeners.message) listener({ data });
+        },
+      };
+      host.sockets.push(socket);
+      host.dialledAt.push(Date.now());
+      const { reachable, opens } = host;
+      queueMicrotask(() => {
+        if (!reachable) return socket.close();
+        if (!opens) return;
+        readyState = 1;
+        for (const listener of listeners.open) listener({ data: null });
+      });
+      return socket;
+    },
+  };
+  return host;
+}
+
+const tick = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+const asked = (socket: FakeSocket | undefined, method: string): number =>
+  socket?.requests.filter((request) => request.method === method).length ?? 0;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("a server that closes each connection soon after it opens is dialled less and less often, and never given up on", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    socket.answer(request.id, INFO);
+    setTimeout(() => socket.close(), 30);
+  };
+  const connection = open(host.dial);
+  const unstableAtDial: number[] = [];
+  connection.state.subscribe(() => {
+    const now = connection.state.get();
+    if (now.kind === "away" && now.unstable) unstableAtDial.push(host.sockets.length);
+  });
+
+  await tick(10_000);
+  const gaps = host.dialledAt.slice(1).map((at, index) => at - (host.dialledAt[index] ?? 0));
+
+  expect(host.sockets.length).toBeLessThanOrEqual(6);
+  expect(gaps).toEqual(gaps.toSorted((a, b) => a - b));
+  expect(unstableAtDial[0]).toBe(3);
+  expect(connection.state.get()).toMatchObject({ kind: "away", unstable: true });
+
+  await tick(50_000);
+  expect(host.sockets.length).toBeLessThanOrEqual(12);
+  for (let minute = 0; minute < 5; minute += 1) {
+    const before = host.sockets.length;
+    await tick(60_000);
+    expect(host.sockets.length - before).toBeGreaterThanOrEqual(1);
+    expect(host.sockets.length - before).toBeLessThanOrEqual(12);
+  }
+  connection.close();
+});
+
+test("while unstable, a stream of wakes buys one dial at once, not a way around the wait", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    socket.answer(request.id, INFO);
+    setTimeout(() => socket.close(), 30);
+  };
+  const connection = open(host.dial);
+
+  await tick(10_000);
+  expect(connection.state.get()).toMatchObject({ kind: "away", unstable: true });
+  const before = host.sockets.length;
+  for (let wake = 0; wake < 10; wake += 1) {
+    connection.wake();
+    await tick(100);
+  }
+  expect(host.sockets).toHaveLength(before + 1);
+  expect(connection.state.get()).toMatchObject({ kind: "away", unstable: true });
+  connection.close();
+});
+
+test("a drop before the connection carried traffic for 5 s waits to dial again; a drop after redials at once and is back within a second", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+
+  await tick();
+  expect(connection.state.get().kind).toBe("open");
+  await tick(1000);
+  host.sockets[0]?.close();
+  await tick();
+  expect(host.sockets).toHaveLength(1);
+  await tick(300);
+  expect(host.sockets).toHaveLength(2);
+  expect(connection.state.get().kind).toBe("open");
+
+  await tick(5000);
+  host.sockets[1]?.close();
+  await tick();
+  expect(host.sockets).toHaveLength(2);
+  await tick(600);
+  expect(connection.state.get().kind).toBe("open");
+
+  await connection.call("chats.list", {});
+  await tick(5000);
+  host.reachable = false;
+  host.sockets[2]?.close();
+  await tick();
+  expect(host.sockets).toHaveLength(4);
+  await tick(599);
+  host.reachable = true;
+  await tick(401);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a dial that never opens is given up after 8 s and tried again", async () => {
+  const host = fakeHost();
+  host.opens = false;
+  const connection = open(host.dial);
+
+  await tick(7999);
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([0]);
+  await tick(1);
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3]);
+  await tick(300);
+  expect(host.sockets).toHaveLength(2);
+  connection.close();
+});
+
+test("a wake gives up on a dial pending more than a second and dials again", async () => {
+  const host = fakeHost();
+  host.opens = false;
+  const connection = open(host.dial);
+
+  await tick(500);
+  connection.wake();
+  await tick();
+  expect(host.sockets).toHaveLength(1);
+  await tick(600);
+  connection.wake();
+  await tick();
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 0]);
+  connection.close();
+});
+
+test("closing during a dial leaves no socket open and no timer behind", async () => {
+  const host = fakeHost();
+  host.opens = false;
+  const connection = open(host.dial);
+
+  await tick(100);
+  connection.close();
+  await tick();
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a socket that closes in the turn it answers server.version is never reported open", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    socket.answer(request.id, INFO);
+    socket.close();
+  };
+  const connection = open(host.dial);
+  const kinds: ConnectionState["kind"][] = [];
+  connection.state.subscribe(() => kinds.push(connection.state.get().kind));
+
+  await tick(2000);
+  expect(kinds).not.toContain("open");
+  expect(host.sockets.length).toBeGreaterThan(1);
+  connection.close();
+});
+
+test("failed dials while away tell state subscribers once, and retry says when the next is due", async () => {
+  const host = fakeHost();
+  host.reachable = false;
+  const lost = Date.now();
+  const connection = open(host.dial);
+  let changes = 0;
+  connection.state.subscribe(() => {
+    changes += 1;
+  });
+
+  await tick(10_000);
+  expect(host.sockets.length).toBeGreaterThanOrEqual(5);
+  expect(changes).toBe(1);
+  expect(connection.state.get()).toMatchObject({ kind: "away", since: lost, unstable: false });
+  expect(connection.retry.get()).toBeGreaterThan(Date.now());
+
+  host.reachable = true;
+  await tick(5000);
+  expect(connection.state.get().kind).toBe("open");
+  expect(changes).toBe(2);
+  expect(connection.retry.get()).toBeUndefined();
+  connection.close();
+});
+
+test("wakes in a row send one probe, a quiet wake sends none, and a late probe spares a connection that heard from the server since", async () => {
+  const host = fakeHost();
+  host.reply = (socket, request) => {
+    if (request.method !== "server.version") return socket.answer(request.id, {});
+    if (asked(socket, "server.version") === 1) socket.answer(request.id, INFO);
+  };
+  const connection = open(host.dial);
+
+  await tick(2000);
+  for (let wake = 0; wake < 10; wake += 1) connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(2);
+
+  await tick(1000);
+  await connection.call("chats.list", {});
+  await tick(2000);
+  expect(connection.state.get().kind).toBe("open");
+  expect(host.sockets).toHaveLength(1);
+
+  await connection.call("chats.list", {});
+  connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(2);
+  await tick(1000);
+  connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(3);
+  connection.close();
+});
+
+test("a caller stops waiting for the connection when its own signal aborts", async () => {
+  const host = fakeHost();
+  host.reachable = false;
+  const connection = open(host.dial);
+  const stop = new AbortController();
+  const listing = connection.call("chats.list", {}, { signal: stop.signal });
+  const glances = connection.watch("models.watch", {}, { signal: stop.signal });
+  const glance = glances[Symbol.asyncIterator]().next();
+
+  await tick(100);
+  stop.abort(new Error("left the screen"));
+  await expect(listing).rejects.toThrow("left the screen");
+  await expect(glance).resolves.toEqual({ done: true, value: undefined });
+  connection.close();
+});
+
+test("across drops each queued message is answered once and a stream opens once per connection", async () => {
+  const host = fakeHost();
+  const answered: unknown[] = [];
+  host.reply = (socket, request) => {
+    if (request.method === "models.watch") return;
+    if (request.method === "chats.send") {
+      if (socket === host.sockets[0]) return;
+      answered.push(request.params);
+    }
+    socket.answer(request.id, request.method === "server.version" ? INFO : {});
+  };
+  const connection = open(host.dial);
+  const stop = new AbortController();
+  const chat = `chat_${crypto.randomUUID()}`;
+
+  await tick();
+  void connection.watch("models.watch", {}, { signal: stop.signal })[Symbol.asyncIterator]().next();
+  const first = connection.outbox.send({ chat, text: "in flight at the drop" });
+  await tick(1000);
+  host.sockets[0]?.close();
+  const second = connection.outbox.send({ chat, text: "written while away" });
+  await tick(300);
+  await tick(1000);
+  host.sockets[1]?.close();
+  const third = connection.outbox.send({ chat, text: "written while away again" });
+  await tick(600);
+
+  expect(host.sockets.map((socket) => asked(socket, "models.watch"))).toEqual([1, 1, 1]);
+  expect(answered).toMatchObject([{ id: first }, { id: second }, { id: third }]);
+  expect(connection.outbox.get().map((item) => [item.id, item.state])).toEqual([
+    [first, "sent"],
+    [second, "sent"],
+    [third, "sent"],
+  ]);
+  stop.abort();
+  connection.close();
+});
+
+test("a dial waits on ready with no socket, deadline, backoff or new state, and goes at once when it resolves", async () => {
+  const host = fakeHost();
+  const ready = Promise.withResolvers<void>();
+  const connection = open(host.dial, { ready: () => ready.promise });
+  let changes = 0;
+  connection.state.subscribe(() => {
+    changes += 1;
+  });
+
+  await tick(20_000);
+  expect(host.sockets).toHaveLength(0);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(changes).toBe(0);
+  expect(connection.state.get().kind).toBe("connecting");
+
+  ready.resolve();
+  await tick();
+  expect(host.sockets).toHaveLength(1);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a wake while a dial waits on ready doesn't skip the backoff after it", async () => {
+  const host = fakeHost();
+  host.reachable = false;
+  const ready = Promise.withResolvers<void>();
+  const connection = open(host.dial, { ready: () => ready.promise });
+
+  await tick(1000);
+  connection.wake();
+  ready.resolve();
+  await tick();
+  expect(host.sockets).toHaveLength(1);
+  await tick(150);
+  expect(host.sockets).toHaveLength(1);
+  connection.close();
+});
+
+test("closing while a dial waits on ready aborts the wait and leaves no socket and no timer", async () => {
+  const host = fakeHost();
+  let waiting: AbortSignal | undefined;
+  const connection = open(host.dial, {
+    ready: (signal) =>
+      new Promise((_resolve, reject) => {
+        waiting = signal;
+        signal.addEventListener("abort", () => reject(signal.reason as Error));
+      }),
+  });
+
+  await tick(100);
+  connection.close();
+  await tick();
+  expect(waiting?.aborted).toBe(true);
+  expect(host.sockets).toHaveLength(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a socket's close reason becomes the away state's reason, and a new one replaces it", async () => {
+  const reasons = [
+    "NSURLErrorDomain -1200: An SSL error has occurred.",
+    "NSURLErrorDomain -1004: Could not connect to the server.",
+  ];
+  const dial = webSocketDial("wss://studio.tail1234.ts.net/api/control", {
+    create: () => closingSocket(reasons.shift() ?? ""),
+  });
+  const connection = open(dial);
+
+  await tick();
+  expect(connection.state.get()).toMatchObject({
+    kind: "away",
+    reason: "NSURLErrorDomain -1200: An SSL error has occurred.",
+  });
+  await tick(300);
+  expect(connection.state.get()).toMatchObject({
+    kind: "away",
+    reason: "NSURLErrorDomain -1004: Could not connect to the server.",
+  });
+  connection.close();
+});
+
+type Closing = (event: {
+  readonly data: unknown;
+  readonly code?: number;
+  readonly reason?: string;
+}) => void;
+
+function closingSocket(reason: string): WebSocketLike {
+  const closes: Closing[] = [];
+  queueMicrotask(() => {
+    for (const listener of closes) listener({ data: undefined, code: 1006, reason });
+  });
+  return {
+    readyState: 0,
+    binaryType: "arraybuffer",
+    send: () => undefined,
+    close: () => undefined,
+    addEventListener(type: string, listener: Closing) {
+      if (type === "close") closes.push(listener);
+    },
+  };
+}

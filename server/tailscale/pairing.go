@@ -109,6 +109,7 @@ type pairs struct {
 	devices map[string]PairedDevice
 	window  *window
 	open    map[string]map[uint64]context.CancelCauseFunc
+	live    map[string]int
 	nextID  uint64
 	woken   chan struct{}
 }
@@ -132,6 +133,7 @@ func newPairs(dir string, paired func(devices []string)) *pairs {
 		paired:  paired,
 		devices: map[string]PairedDevice{},
 		open:    map[string]map[uint64]context.CancelCauseFunc{},
+		live:    map[string]int{},
 		woken:   make(chan struct{}),
 	}
 }
@@ -165,7 +167,6 @@ func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool)
 		p.open[key] = map[uint64]context.CancelCauseFunc{}
 	}
 	p.open[key][id] = cancel
-	p.wake()
 
 	return func() {
 		p.mu.Lock()
@@ -174,8 +175,25 @@ func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool)
 		if len(p.open[key]) == 0 {
 			delete(p.open, key)
 		}
-		p.wake()
 	}, true
+}
+
+// present counts a control session of key as one of its connections until the
+// returned func runs. Other requests, such as file transfers, don't count.
+func (p *pairs) present(key string) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.live[key]++
+	p.wake()
+
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.live[key]--; p.live[key] == 0 {
+			delete(p.live, key)
+		}
+		p.wake()
+	}
 }
 
 // told tells the Paired option which devices are paired. The caller holds p.mu.
@@ -193,7 +211,7 @@ func (p *pairs) wake() {
 func (p *pairs) view() Pairing {
 	seen := Pairing{Devices: make([]PairedDevice, 0, len(p.devices))}
 	for _, device := range p.devices {
-		device.Connected = len(p.open[device.Key])
+		device.Connected = p.live[device.Key]
 		seen.Devices = append(seen.Devices, device)
 	}
 	slices.SortFunc(seen.Devices, func(a, b PairedDevice) int { return a.PairedAt.Compare(b.PairedAt) })

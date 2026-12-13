@@ -14,7 +14,14 @@ export interface TailnetSocketLike {
   addListener<Event extends keyof TailnetSocketEvents>(
     event: Event,
     listener: TailnetSocketEvents[Event],
-  ): unknown;
+  ): { remove(): void };
+  release(): void;
+}
+
+/** Why a socket closed: the peer's code and reason, or 1006 with the native error. */
+export interface SocketClose {
+  readonly code?: number;
+  readonly reason?: string;
 }
 
 /**
@@ -27,55 +34,57 @@ export interface HostSocket {
   send(data: string | Uint8Array): void;
   close(): void;
   addEventListener(type: "open", listener: () => void): void;
-  addEventListener(type: "close", listener: (event: { readonly code?: number }) => void): void;
+  addEventListener(type: "close", listener: (event: SocketClose) => void): void;
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
 
 const CONNECTING = 0;
 const OPEN = 1;
+const CLOSING = 2;
 const CLOSED = 3;
 
 /**
  * A native tailnet socket as a {@link HostSocket}: binary messages arrive as `ArrayBuffer`, and
- * nothing is sent or heard after it closes. `ready()` flushes the events the native side buffered,
- * on a microtask, once the caller has added its listeners.
+ * nothing is sent or heard once `close()` is called. `ready()` flushes the events the native side
+ * buffered, on a microtask, once the caller has added its listeners. The native object is
+ * released when it closes.
  */
 export function tailnetSocket(native: TailnetSocketLike): HostSocket {
   const opens = new Set<() => void>();
   const messages = new Set<(event: { readonly data: unknown }) => void>();
-  const closes = new Set<(event: { readonly code?: number }) => void>();
+  const closes = new Set<(event: SocketClose) => void>();
   let readyState = CONNECTING;
 
-  native.addListener("open", () => {
-    if (readyState !== CONNECTING) return;
-    readyState = OPEN;
-    for (const listener of opens) listener();
-  });
-  native.addListener("message", (event) => {
-    if (readyState !== OPEN) return;
-    const data = typeof event.data === "string" ? event.data : arrayBuffer(event.data);
-    for (const listener of messages) listener({ data });
-  });
-  native.addListener("close", (event) => {
-    if (readyState === CLOSED) return;
-    readyState = CLOSED;
-    for (const listener of closes) listener({ code: event.code });
-  });
+  const subscriptions = [
+    native.addListener("open", () => {
+      if (readyState !== CONNECTING) return;
+      readyState = OPEN;
+      for (const listener of opens) listener();
+    }),
+    native.addListener("message", (event) => {
+      if (readyState !== OPEN) return;
+      const data = typeof event.data === "string" ? event.data : arrayBuffer(event.data);
+      for (const listener of messages) listener({ data });
+    }),
+    native.addListener("close", ({ code, reason }) => {
+      readyState = CLOSED;
+      for (const subscription of subscriptions) subscription.remove();
+      native.release();
+      for (const listener of closes) listener({ code, reason });
+    }),
+  ];
 
   if (native.ready !== undefined) queueMicrotask(() => native.ready?.());
 
   function addEventListener(type: "open", listener: () => void): void;
-  function addEventListener(
-    type: "close",
-    listener: (event: { readonly code?: number }) => void,
-  ): void;
+  function addEventListener(type: "close", listener: (event: SocketClose) => void): void;
   function addEventListener(
     type: "message",
     listener: (event: { readonly data: unknown }) => void,
   ): void;
   function addEventListener(
     type: "open" | "close" | "message",
-    listener: (event: { readonly data: unknown; readonly code?: number }) => void,
+    listener: (event: { readonly data: unknown } & SocketClose) => void,
   ): void {
     if (type === "open") opens.add(() => listener({ data: undefined }));
     else if (type === "close") closes.add((event) => listener({ data: undefined, ...event }));
@@ -93,7 +102,9 @@ export function tailnetSocket(native: TailnetSocketLike): HostSocket {
       else native.sendBytes(data);
     },
     close() {
-      if (readyState !== CLOSED) native.close(1000, "");
+      if (readyState >= CLOSING) return;
+      readyState = CLOSING;
+      native.close(1000, "");
     },
     addEventListener,
   };

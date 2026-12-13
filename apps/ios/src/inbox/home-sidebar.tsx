@@ -346,6 +346,7 @@ const styles = css.create({
   panel: {
     display: "flex",
     flexDirection: "column",
+    boxSizing: "border-box",
     height: "100%",
     minHeight: 0,
     position: "relative",

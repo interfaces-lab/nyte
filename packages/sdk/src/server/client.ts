@@ -79,6 +79,7 @@ type End =
   | { readonly kind: "error"; readonly error: unknown }
   | { readonly kind: "aborted" };
 
+const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 3;
 const TAG = { cancel: 2, event: 3, response: 4, error: 5, empty: 6, def: 7, ref: 8 } as const;
@@ -138,7 +139,16 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   socket.addEventListener("open", () => opened.resolve());
   socket.addEventListener("close", shut);
 
-  const sendJSON = (frame: object): void => socket.send(JSON.stringify(frame));
+  const send = (data: string | Uint8Array): void => {
+    if (closed) return;
+    try {
+      if (socket.readyState !== OPEN) throw lost;
+      socket.send(data);
+    } catch {
+      server.close();
+    }
+  };
+  const sendJSON = (frame: object): void => send(JSON.stringify(frame));
 
   const parseJSON = (
     slice: Uint8Array,
@@ -267,25 +277,14 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       off += mBytes.length;
     }
     if (hasParams) off += encoder.encodeInto(json, buf.subarray(off)).written;
-    socket.send(buf === scratch ? buf.slice(0, off) : buf.subarray(0, off));
-  };
-
-  const whenOpen = (send: () => void): void => {
-    void opened.promise.then(
-      () => !closed && send(),
-      () => undefined,
-    );
+    send(buf === scratch ? buf.slice(0, off) : buf.subarray(0, off));
   };
 
   const cancel = (id: number): void => {
-    if (id === 0 || !pending.delete(id) || closed) return;
-    const sendCancel = (): void => {
-      if (!useBinary) return sendJSON({ type: "cancel", id: String(id) });
-      scratch[0] = TAG.cancel;
-      socket.send(scratch.slice(0, writeVarint(scratch, 1, id)));
-    };
-    if (socket.readyState === OPEN) sendCancel();
-    else whenOpen(sendCancel);
+    if (!pending.delete(id) || socket.readyState === CONNECTING) return;
+    if (!useBinary) return sendJSON({ type: "cancel", id: String(id) });
+    scratch[0] = TAG.cancel;
+    send(scratch.slice(0, writeVarint(scratch, 1, id)));
   };
 
   const start = (method: string, params: object, call: Pending): number => {
@@ -295,8 +294,13 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     }
     const id = (next += 1);
     pending.set(id, call);
-    if (socket.readyState === OPEN) sendRequest(id, method, params);
-    else whenOpen(() => pending.has(id) && sendRequest(id, method, params));
+    if (socket.readyState !== CONNECTING) sendRequest(id, method, params);
+    else {
+      void opened.promise.then(
+        () => pending.has(id) && sendRequest(id, method, params),
+        () => undefined,
+      );
+    }
     return id;
   };
 
@@ -353,6 +357,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       try {
         for (;;) {
           if (ended?.kind === "aborted") return undefined;
+          if (ended?.kind === "error" && ended.error === lost) throw lost;
           if (head === events.length) {
             if (head > 0) {
               events.length = 0;

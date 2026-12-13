@@ -613,3 +613,62 @@ func TestEnableRestartsAStoppedNode(t *testing.T) {
 		t.Fatalf("re-enable after stop = %+v, want state %q", restarted, tailscale.StateStarting)
 	}
 }
+
+func TestOnlyAControlSessionCountsAsAConnectedDevice(t *testing.T) {
+	t.Parallel()
+
+	inside, release := make(chan string), make(chan struct{})
+	gate := tailscale.Gate(func(context.Context, string) (*apitype.WhoIsResponse, error) { return phone, nil }, "nyte.test", []string{phoneKey.String()},
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			inside <- r.URL.Path
+			<-release
+		}))
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: gate, ReadHeaderTimeout: time.Second}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+
+	for _, c := range []struct {
+		path string
+		want int
+	}{{"/api/files/a.png", 0}, {"/api/control", 1}} {
+		before, woken := tailscale.Pairings(gate)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String()+c.path, http.NoBody)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			req.Host = "nyte.test"
+			if answer, err := (&http.Client{Transport: &http.Transport{}}).Do(req); err == nil {
+				_ = answer.Body.Close()
+			}
+		}()
+		<-inside
+
+		during, _ := tailscale.Pairings(gate)
+		if got := during.Devices[0].Connected; got != c.want {
+			t.Errorf("during %s the phone showed %d connections, want %d", c.path, got, c.want)
+		}
+		select {
+		case <-woken:
+			if c.want == 0 {
+				t.Errorf("%s woke the pairing watch; it should change nothing", c.path)
+			}
+		default:
+			if c.want != 0 {
+				t.Errorf("%s didn't wake the pairing watch", c.path)
+			}
+		}
+		release <- struct{}{}
+		<-done
+		if before.Devices[0].Connected != 0 {
+			t.Fatalf("the phone started with %d connections, want 0", before.Devices[0].Connected)
+		}
+	}
+}

@@ -25,7 +25,8 @@ enum TailnetCore {
     try check(NyteTailscaleLogout())
   }
 
-  /// Has a running node open its sockets again, after iOS suspended the app.
+  /// Readies the node after iOS suspended the app: the proxy greets its listener and replaces it
+  /// when iOS took it, and a running node rebinds its sockets and re-STUNs. Blocks until both are done.
   static func wake() throws {
     try check(NyteTailscaleWake())
   }
@@ -47,7 +48,8 @@ enum TailnetCore {
   }
 
   /// The loopback proxy onto the tailnet. Ask before each connection: iOS takes a suspended app's
-  /// listener away, and the answer has a new port when it did.
+  /// listener away, and the answer has a new port when it did. Throws at once while the node isn't
+  /// running, since the proxy would refuse the dial.
   static func proxy() throws -> TailnetProxyEndpoint {
     let json = Data((take(NyteTailscaleProxy()) ?? "").utf8)
 

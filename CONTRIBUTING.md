@@ -31,7 +31,7 @@ To start the documentation site, run `pnpm --dir apps/web dev`. Agents leave dev
 
 The server's SQL lives in `server/store/migrations` and `server/store/queries.sql`. sqlc turns it into typed Go in `server/store/internal/db`. After changing either, run `sqlc generate` in `server`; `pnpm lint` fails while the generated code is stale. A migration that has shipped never changes, because the store runs each file once. Add the next numbered file instead.
 
-The server's parked `vt` package links Ghostty's libghostty-vt through cgo, and `server/scripts/vt.sh` builds that library. The new server doesn't build `vt` until terminals move in. To move both the server and the app's wasm to a new Ghostty release, run `pnpm --dir apps/app update:vt [vt-X.Y.Z]`.
+The server's parked `vt` package links Ghostty's libghostty-vt through cgo, and `server/scripts/vt.sh` builds that library. The new server doesn't build `vt` until terminals move in.
 
 ## Packages
 
@@ -42,7 +42,6 @@ The server's parked `vt` package links Ghostty's libghostty-vt through cgo, and 
 | [sdk](packages/sdk) | `sdk.open` and `sdk.connect`, the one API every client uses |
 | [tui](apps/tui/README.md) | Terminal client and native binary |
 | [desktop](apps/desktop/README.md) | Electron desktop client |
-| [app](apps/app/README.md) | React interface for the desktop and web clients |
 | [canvas](packages/canvas) | Inline canvases: the `nyte/canvas` kit and the runtime every client loads it in |
 | [ios](apps/ios/README.md) | iOS companion for a remote host |
 | [ui](packages/ui/README.md) | Shared UI components and design tokens |
@@ -87,26 +86,25 @@ vercel link --repo --scope interface-co
 vercel
 ```
 
-Select `nyte-app`, `nyte-labs` or `nyte-web` in the project picker. Don't link a single project at the repository root, because `.vercel/project.json` overrides the repository picker in `.vercel/repo.json`. Git pushes don't deploy these projects. Deploy them with the CLI.
+Select `nyte-labs` or `nyte-web` in the project picker. Don't link a single project at the repository root, because `.vercel/project.json` overrides the repository picker in `.vercel/repo.json`. Git pushes don't deploy these projects. Deploy them with the CLI.
 
 | Vercel project | Root directory | Framework |
 | --- | --- | --- |
-| `nyte-app` | `apps/app` | Vite |
 | `nyte-labs` | `packages/lab` | Vite |
 | `nyte-web` | `apps/web` | TanStack Start |
 
-All three projects read source files outside their root directory. Each needs the shared `CENTRAL_LICENSE_KEY` to install Central Icons. Without it, the deployment draws Lucide icons. `.vercelignore` excludes local artifacts, secrets and unrelated demos and keeps the shared workspace dependencies. Vercel detects pnpm and the workspace build graph.
+Both projects read source files outside their root directory. Each needs the shared `CENTRAL_LICENSE_KEY` to install Central Icons. Without it, the deployment draws Lucide icons. `.vercelignore` excludes local artifacts, secrets and unrelated demos and keeps the shared workspace dependencies. Vercel detects pnpm and the workspace build graph.
 
 To deploy one project without the picker, run:
 
 ```sh
-vercel --project nyte-app --scope interface-co
+vercel --project nyte-web --scope interface-co
 ```
 
 Deployments are previews by default. Add `--prod` to update production. To inspect the upload contents without deploying, run:
 
 ```sh
-vercel deploy --dry --project nyte-app --scope interface-co --json
+vercel deploy --dry --project nyte-web --scope interface-co --json
 ```
 
 Labs deploys as a static site, so the `/core` server routes that its dev server serves don't exist in a deployment.

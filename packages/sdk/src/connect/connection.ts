@@ -10,7 +10,7 @@ export type { CallOptions, Serving } from "../server/client.ts";
 /**
  * Makes a new socket to the server's control socket each time {@linkcode open} connects or
  * reconnects, such as `webSocketDial(url)`. `serve` names the services the connection answers,
- * when it serves any.
+ * when it serves any. A `reason` on the socket's `close` event becomes the `away` state's reason.
  */
 export type Dial = (serve?: readonly string[]) => ServerSocket;
 /** What the server says about itself when a connection opens. */
@@ -24,15 +24,22 @@ export type ServerInfo = Result<"server.version">;
 export type RefusedReason = "other-server" | "unpaired";
 
 /**
- * Where a {@linkcode Connection} is. `away` retries on its own at `retryAt` (or at
- * {@linkcode Connection.wake}); `refused` and `closed` are final.
+ * Where a {@linkcode Connection} is. `away` retries on its own, sooner on
+ * {@linkcode Connection.wake}; `since` is when it lost the server and stays put across retries.
+ * `unstable` says the server kept closing the connection soon after it opened, so retries come
+ * less often: that is a fault to show, though it still retries. `refused` and `closed` are final.
  *
  * @see {@linkcode Connection.state}
  */
 export type ConnectionState =
   | { readonly kind: "connecting" }
   | { readonly kind: "open"; readonly server: ServerInfo; readonly sameSchema: boolean }
-  | { readonly kind: "away"; readonly reason: string; readonly retryAt: number }
+  | {
+      readonly kind: "away";
+      readonly reason: string;
+      readonly since: number;
+      readonly unstable: boolean;
+    }
   | { readonly kind: "refused"; readonly reason: RefusedReason; readonly message: string }
   | { readonly kind: "closed" };
 
@@ -49,6 +56,12 @@ export interface OpenOptions {
   readonly server?: string;
   /** The services this connection answers for the server, such as `canvas`. */
   readonly serving?: Serving;
+  /**
+   * Resolves when a dial can reach the server, such as once a VPN is up; each dial waits on it.
+   * The wait counts toward neither the dial deadline nor the backoff, and the state stays as it
+   * was. `signal` aborts when the connection closes.
+   */
+  readonly ready?: (signal: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -60,21 +73,40 @@ export interface OpenOptions {
 export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
   /** Where the connection is, as it changes. */
   readonly state: Live<ConnectionState>;
+  /** When the next retry is due while the connection waits to dial again, for diagnostics. */
+  readonly retry: Live<number | undefined>;
   /** Messages queued to send, kept across drops and, with an {@linkcode OutboxStore}, restarts. */
   readonly outbox: Outbox;
-  /** Retries now instead of waiting, and checks that an open connection still answers. */
+  /**
+   * Dials now instead of waiting, once per wait, and checks that an open connection still answers.
+   * Call it when the network or the route to the server changes.
+   */
   wake(): void;
 }
 
+const OPEN = 1;
 const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 5000;
+const LONGEST_UNSTABLE_RETRY_MS = 30_000;
+const UNSTABLE_AFTER_EARLY_DROPS = 3;
+const HEALTHY_AFTER_MS = 5000;
+const DIAL_DEADLINE_MS = 8000;
+const WAKE_REDIALS_AFTER_MS = 1000;
+const WAKE_QUIET_MS = 1000;
 const PROBE_MS = 3000;
+const CLOSED = "The connection to the server closed.";
+const SILENT = "The server didn't answer.";
 
 const msg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
 /**
  * Opens a connection to the server through `dial`, retrying with backoff while it is away.
+ *
+ * A connection that stayed open 5 s and carried more than its handshake is healthy; when it drops,
+ * the next dial goes at once. Every failed dial, and every drop before a connection was healthy,
+ * doubles the wait from 250 ms up to 5 s. Three such drops in a row make the connection unstable,
+ * and its waits grow up to 30 s. It never stops retrying until it is closed or refused.
  *
  * @example
  * ```ts
@@ -84,11 +116,22 @@ const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
  */
 export function open(dial: Dial, options: OpenOptions = {}): Connection {
   const state = cell<ConnectionState>({ kind: "connecting" });
+  const retry = cell<number | undefined>(undefined);
   const serve = Object.entries(options.serving ?? {}).flatMap(([name, h]) => (h ? [name] : []));
   let closed = false;
   let current: Server | null = null;
   let connecting: Promise<Server> | null = null;
+  let dialing: { readonly started: number; readonly quit: AbortController } | undefined;
+  let failures = 0;
+  let earlyDrops = 0;
+  let skipWait = false;
+  let wakeSpent = false;
+  let openedAt = 0;
+  let heardAt = -Infinity;
+  let probing = false;
+  let gated = false;
   let retryNow = (): void => undefined;
+  const ending = new AbortController();
 
   const halted = (): boolean => closed || state.get().kind === "refused";
   const stopped = (): ServerError => {
@@ -100,28 +143,64 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     );
   };
 
+  const lose = (reason: string): void => {
+    const now = state.get();
+    const unstable = earlyDrops >= UNSTABLE_AFTER_EARLY_DROPS;
+    if (now.kind === "away" && now.unstable === unstable && now.reason === reason) return;
+    state.set({
+      kind: "away",
+      reason,
+      since: now.kind === "away" ? now.since : Date.now(),
+      unstable,
+    });
+  };
+
   const drop = (server: Server, reason: string): void => {
     const active = current === server;
     if (active) current = null;
     server.close();
     if (!active || halted()) return;
-    state.set({ kind: "away", reason, retryAt: Date.now() });
+    if (heardAt > -Infinity && Date.now() - openedAt >= HEALTHY_AFTER_MS) {
+      failures = 0;
+      earlyDrops = 0;
+      wakeSpent = false;
+    } else {
+      failures += 1;
+      earlyDrops += 1;
+    }
+    lose(reason);
     void connected().catch(() => undefined);
   };
 
   const attempt = async (): Promise<Server> => {
     const socket = serve.length > 0 ? dial(serve) : dial();
     const server = connect(socket, serve.length > 0 ? options.serving : undefined);
-    socket.addEventListener("close", () => drop(server, "The connection to the server closed."));
+    const quit = new AbortController();
+    const deadline = setTimeout(
+      () => quit.abort(new ServerError("unavailable", SILENT)),
+      DIAL_DEADLINE_MS,
+    );
+    dialing = { started: Date.now(), quit };
+    let ended: string | undefined;
+    socket.addEventListener("close", (event?: { readonly reason?: string }) => {
+      if (event?.reason) ended = event.reason;
+      drop(server, ended ?? CLOSED);
+    });
+    socket.addEventListener("message", () => {
+      if (current === server) heardAt = Date.now();
+    });
     try {
-      const info = await server.call("server.version", {}).catch((cause: unknown) => {
-        if (cause instanceof ServerError && cause.code === "denied" && !closed) {
-          state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
-          throw stopped();
-        }
-        throw cause;
-      });
-      if (closed) throw stopped();
+      const info = await server
+        .call("server.version", {}, { signal: quit.signal })
+        .catch((cause: unknown) => {
+          if (cause instanceof ServerError && cause.code === "denied" && !closed) {
+            state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
+            throw stopped();
+          }
+          throw cause;
+        });
+      if (quit.signal.aborted) throw quit.signal.reason;
+      if (socket.readyState !== OPEN) throw new ServerError("unavailable", CLOSED);
       if (options.server !== undefined && info.id !== options.server) {
         state.set({
           kind: "refused",
@@ -130,40 +209,74 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         });
         throw stopped();
       }
+      connecting = null;
       current = server;
+      openedAt = Date.now();
+      heardAt = -Infinity;
       state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
       return server;
     } catch (cause) {
       server.close();
-      throw cause;
+      throw ended === undefined ? cause : new ServerError("unavailable", ended);
+    } finally {
+      clearTimeout(deadline);
+      dialing = undefined;
     }
   };
 
-  const connected = (): Promise<Server> => {
-    if (current !== null) return Promise.resolve(current);
-    return (connecting ??= (async () => {
-      try {
-        for (let wait = FIRST_RETRY_MS; ; wait = Math.min(wait * 2, LONGEST_RETRY_MS)) {
-          if (halted()) throw stopped();
-          try {
-            return await attempt();
-          } catch (cause) {
-            if (halted()) throw stopped();
-            const pause = Math.round(wait * (0.8 + Math.random() * 0.4));
-            state.set({ kind: "away", reason: msg(cause), retryAt: Date.now() + pause });
-            await new Promise<void>((resolve) => {
-              const timer = setTimeout(resolve, pause);
-              retryNow = () => {
-                clearTimeout(timer);
-                resolve();
-              };
-            });
-          }
-        }
-      } finally {
-        connecting = null;
+  const run = async (): Promise<Server> => {
+    for (;;) {
+      if (failures > 0 && !skipWait && !halted()) {
+        const longest =
+          earlyDrops >= UNSTABLE_AFTER_EARLY_DROPS ? LONGEST_UNSTABLE_RETRY_MS : LONGEST_RETRY_MS;
+        const jitter = 0.8 + Math.random() * 0.4;
+        const pause = Math.min(Math.round(FIRST_RETRY_MS * 2 ** (failures - 1) * jitter), longest);
+        retry.set(Date.now() + pause);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            wakeSpent = false;
+            retryNow();
+          }, pause);
+          retryNow = () => {
+            clearTimeout(timer);
+            retryNow = () => undefined;
+            retry.set(undefined);
+            resolve();
+          };
+        });
       }
-    })());
+      skipWait = false;
+      if (halted()) break;
+      try {
+        if (options.ready !== undefined) {
+          gated = true;
+          await options.ready(ending.signal).finally(() => {
+            gated = false;
+          });
+          if (halted()) break;
+        }
+        return await attempt();
+      } catch (cause) {
+        if (halted()) break;
+        failures += 1;
+        lose(msg(cause));
+      }
+    }
+    connecting = null;
+    throw stopped();
+  };
+
+  const connected = (signal?: AbortSignal): Promise<Server> => {
+    if (current !== null) return Promise.resolve(current);
+    const ready = (connecting ??= run());
+    if (signal === undefined) return ready;
+
+    return new Promise((resolve, reject) => {
+      const abort = (): void => reject(signal.reason);
+      if (signal.aborted) return abort();
+      signal.addEventListener("abort", abort, { once: true });
+      void ready.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    });
   };
 
   const onLost = (live: Server, method: Method, cause: unknown, signal?: AbortSignal): void => {
@@ -185,7 +298,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
 
   const call: Server["call"] = async (method, params, opts) => {
     for (;;) {
-      const live = await connected();
+      const live = await connected(opts?.signal);
       try {
         return await live.call(method, params, opts);
       } catch (cause) {
@@ -196,11 +309,13 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
 
   const watch: Server["watch"] = async function* (method, params, opts) {
     while (!aborted(opts?.signal)) {
-      const live = await connected();
+      let live: Server | undefined;
       try {
+        live = await connected(opts?.signal);
         return yield* live.watch(method, params, opts);
       } catch (cause) {
         if (aborted(opts?.signal)) return undefined;
+        if (live === undefined) throw cause;
         onLost(live, method, cause, opts?.signal);
       }
     }
@@ -209,10 +324,9 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
 
   void connected().catch(() => undefined);
 
-  const ending = new AbortController();
-
   return {
     state,
+    retry,
     outbox: createOutbox({
       call,
       ready: connected,
@@ -223,21 +337,37 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     call,
     watch,
     wake() {
-      retryNow();
       const live = current;
-      if (live === null) return;
+      if (live === null) {
+        const fresh =
+          dialing !== undefined && Date.now() - dialing.started <= WAKE_REDIALS_AFTER_MS;
+        if (gated || wakeSpent || fresh) return;
+        wakeSpent = true;
+        skipWait = true;
+        dialing?.quit.abort(new ServerError("unavailable", SILENT));
+        retryNow();
+        return;
+      }
+      if (probing || Date.now() - heardAt < WAKE_QUIET_MS) return;
+      probing = true;
+      const asked = Date.now();
       const late = new AbortController();
       const timer = setTimeout(() => late.abort(), PROBE_MS);
       live
         .call("server.version", {}, { signal: late.signal })
-        .catch((cause: unknown) =>
-          drop(live, late.signal.aborted ? "The server didn't answer." : msg(cause)),
-        )
-        .finally(() => clearTimeout(timer));
+        .catch((cause: unknown) => {
+          if (heardAt >= asked) return;
+          drop(live, late.signal.aborted ? SILENT : msg(cause));
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          probing = false;
+        });
     },
     close() {
       closed = true;
       ending.abort();
+      dialing?.quit.abort(stopped());
       if (current !== null) drop(current, "The connection was closed.");
       retryNow();
       state.set({ kind: "closed" });

@@ -16,7 +16,7 @@ const directory = mkdtempSync(join(tmpdir(), "nyte-no-boolean-variants-"));
 
 const kit = join(directory, "packages/ui/src");
 
-const app = join(directory, "apps/app/src");
+const app = join(directory, "apps/desktop/src/renderer");
 
 const sources = {
   [join(kit, "reported.tsx")]: `import type { ComponentProps } from "react";

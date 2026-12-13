@@ -392,9 +392,10 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server, name string) erro
 	defer context.AfterFunc(ctx, func() { leave(errLeftTailnet) })()
 
 	server := &http.Server{
-		Handler:           admit,
-		BaseContext:       func(net.Listener) context.Context { return joined },
-		ReadHeaderTimeout: 5 * time.Second,
+		Handler:     admit,
+		BaseContext: func(net.Listener) context.Context { return joined },
+		// net/http also bounds the TLS handshake with this; a phone's first handshake over DERP or cellular can take longer than 5s.
+		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
 
@@ -566,6 +567,9 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var caller api.Caller = api.Stranger{Device: device}
 	if untrack, ok := g.pairs.admit(device.Key, cancel); ok {
 		defer untrack()
+		if r.URL.Path == "/api/control" {
+			defer g.pairs.present(device.Key)()
+		}
 		caller = api.Owner{Device: device}
 	}
 	g.next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey{}, caller)))

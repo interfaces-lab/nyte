@@ -17,7 +17,6 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@nyte-ai/app": "workspace:*",
     "@nyte-ai/ui": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-router": "^1.171.0",

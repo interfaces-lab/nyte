@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -14,6 +15,16 @@ import (
 
 // proxyUser is the SOCKS5 username; the password is the secret.
 const proxyUser = "nyte"
+
+// probeWithin bounds the whole greeting that checks a suspect listener.
+const probeWithin = 500 * time.Millisecond
+
+// greeting is a SOCKS5 client offering only username and password, and
+// chosen is the server's answer that it takes them.
+var (
+	greeting = []byte{5, 1, 2}
+	chosen   = [2]byte{5, 2}
+)
 
 // endpoint is where the app's URLSession reaches the tailnet: a SOCKS5
 // proxy on loopback, behind a password only this process knows.
@@ -28,48 +39,79 @@ type endpoint struct {
 //
 // Any process on the phone can connect to a loopback port, so every
 // connection must present the password. iOS takes listening sockets away
-// from a suspended app, so wake marks the listener suspect and only then
-// does endpoint probe it before reusing it; steady-state calls return the
-// live endpoint without opening a throwaway probe connection.
+// from a suspended app, so wake marks the listener suspect, and the next
+// endpoint or refresh greets it before reusing it. Steady-state calls return
+// the live endpoint without opening a probe connection.
 type proxy struct {
 	dial func(ctx context.Context, network, address string) (net.Conn, error)
-	logf logger.Logf
+	// ready, when set, says why the proxy can't carry a dial now. endpoint
+	// refuses then, so a socket fails before it opens instead of reaching a
+	// proxy that would refuse it.
+	ready func() error
+	logf  logger.Logf
 
 	mu       sync.Mutex
 	listener net.Listener
 	ep       endpoint
-	suspect  bool
+	// suspected counts markSuspect calls, and checked is the count the
+	// listener was last vouched for at, by a probe or by being new. The
+	// listener is suspect while they differ, so a markSuspect that lands
+	// while a probe runs isn't lost when the probe passes.
+	suspected uint64
+	checked   uint64
 }
 
+// endpoint is the proxy to dial through, or why there's none to use now.
 func (p *proxy) endpoint() (endpoint, error) {
-	p.mu.Lock()
-
-	if p.ep.Password == "" {
-		var secret [32]byte
-		if _, err := rand.Read(secret[:]); err != nil {
-			p.mu.Unlock()
+	if p.ready != nil {
+		if err := p.ready(); err != nil {
 			return endpoint{}, err
 		}
-
-		p.ep.Username = proxyUser
-		p.ep.Password = hex.EncodeToString(secret[:])
 	}
 
-	listener := p.listener
-	ep := p.ep
-	suspect := p.suspect
+	return p.live()
+}
 
-	if listener != nil && !suspect {
+// refresh checks a suspect listener now, replacing it when it doesn't
+// answer, whether or not the node can carry a dial yet.
+func (p *proxy) refresh() error {
+	_, err := p.live()
+
+	return err
+}
+
+// markSuspect has the next endpoint or refresh greet the listener first,
+// since iOS may have taken it while the app was suspended.
+func (p *proxy) markSuspect() {
+	p.mu.Lock()
+	p.suspected++
+	p.mu.Unlock()
+}
+
+// live returns the listener's endpoint, greeting a suspect listener first
+// and replacing it when it doesn't answer, or listening when there's none.
+func (p *proxy) live() (endpoint, error) {
+	p.mu.Lock()
+
+	if err := p.secret(); err != nil {
+		p.mu.Unlock()
+		return endpoint{}, err
+	}
+
+	listener, ep, mark := p.listener, p.ep, p.suspected
+
+	if listener != nil && p.checked == mark {
 		p.mu.Unlock()
 		return ep, nil
 	}
 
 	p.mu.Unlock()
 
-	if listener != nil && suspect && answers(listener.Addr()) {
+	if listener != nil && answers(listener.Addr()) {
 		p.mu.Lock()
 		if p.listener == listener {
-			p.suspect = false
+			p.checked = max(p.checked, mark)
+			ep = p.ep
 			p.mu.Unlock()
 			return ep, nil
 		}
@@ -88,12 +130,21 @@ func (p *proxy) endpoint() (endpoint, error) {
 	return p.ep, nil
 }
 
-// markSuspect tells endpoint to verify the listener on the next dial, after
-// iOS may have reclaimed listening sockets while the app was suspended.
-func (p *proxy) markSuspect() {
-	p.mu.Lock()
-	p.suspect = true
-	p.mu.Unlock()
+// secret makes the password once per process. The caller holds mu.
+func (p *proxy) secret() error {
+	if p.ep.Password != "" {
+		return nil
+	}
+
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return err
+	}
+
+	p.ep.Username = proxyUser
+	p.ep.Password = hex.EncodeToString(secret[:])
+
+	return nil
 }
 
 // listen replaces the listener. The caller holds mu.
@@ -118,7 +169,7 @@ func (p *proxy) listen() error {
 	p.listener = listener
 	p.ep.Host = addr.IP.String()
 	p.ep.Port = addr.Port
-	p.suspect = false
+	p.checked = p.suspected
 	server := &socks5.Server{Logf: p.logf, Dialer: p.dial, Username: proxyUser, Password: p.ep.Password}
 
 	go func() {
@@ -153,13 +204,31 @@ func (l *tunedListener) Accept() (net.Conn, error) {
 	return conn, nil
 }
 
+// answers reports whether a SOCKS5 server that takes a username and password
+// answers at addr. A port that accepts but doesn't speak SOCKS5 fails, as a
+// socket iOS left half-alive after a suspension can.
 func answers(addr net.Addr) bool {
-	conn, err := net.DialTimeout("tcp", addr.String(), 250*time.Millisecond)
+	deadline := time.Now().Add(probeWithin)
+
+	conn, err := (&net.Dialer{Deadline: deadline}).Dial("tcp", addr.String())
 	if err != nil {
 		return false
 	}
 
-	_ = conn.Close()
+	defer conn.Close()
 
-	return true
+	if err := conn.SetDeadline(deadline); err != nil {
+		return false
+	}
+
+	if _, err := conn.Write(greeting); err != nil {
+		return false
+	}
+
+	var reply [2]byte
+	if _, err := io.ReadFull(conn, reply[:]); err != nil {
+		return false
+	}
+
+	return reply == chosen
 }

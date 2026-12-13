@@ -2,6 +2,9 @@ import Foundation
 
 /// Shares one `URLSession` per loopback proxy endpoint so WebSockets and HTTP transfers reuse TLS
 /// session tickets instead of negotiating a fresh session and `OperationQueue` on every dial.
+///
+/// A dial that fails before it opens, and every wake, retires the session in use: the next dial
+/// gets a new one with fresh connections, and tasks already on the old one run to their end.
 final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
   static let shared = TailnetSessionPool()
 
@@ -66,6 +69,32 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
     return (created, retired)
   }
 
+  /// Retires `session` if it is still the one in use. A session that already gave way stays
+  /// retired, so failures that land together don't retire its replacement.
+  func retire(_ session: URLSession) {
+    lock.lock()
+    guard activeSession === session else {
+      lock.unlock()
+      return
+    }
+    activeSession = nil
+    activeEndpoint = nil
+    lock.unlock()
+
+    session.finishTasksAndInvalidate()
+  }
+
+  /// Retires the session in use, if any.
+  func retireCurrent() {
+    lock.lock()
+    let retired = activeSession
+    activeSession = nil
+    activeEndpoint = nil
+    lock.unlock()
+
+    retired?.finishTasksAndInvalidate()
+  }
+
   func unregister(_ task: URLSessionWebSocketTask) {
     lock.lock()
     sockets.removeObject(forKey: task)
@@ -98,6 +127,6 @@ final class TailnetSessionPool: NSObject, URLSessionWebSocketDelegate, @unchecke
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    owner(for: task)?.handleComplete()
+    owner(for: task)?.handleComplete(error: error, session: session)
   }
 }

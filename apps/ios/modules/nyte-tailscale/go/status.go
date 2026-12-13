@@ -50,17 +50,18 @@ func describe(now *ipnstate.Status) Status {
 	}
 }
 
+// running is a running backend as the app sees it. The backend says Running
+// before its first network map gives it its own node and tailnet, and a dial
+// then fails, so until both are known the node is still starting.
 func running(now *ipnstate.Status) Status {
-	status := Status{State: stateRunning}
-
-	if now.Self != nil {
-		status.Name = strings.TrimSuffix(now.Self.DNSName, ".")
-		status.Login = now.User[now.Self.UserID].LoginName
+	if now.Self == nil || now.CurrentTailnet == nil {
+		return Status{State: stateStarting}
 	}
 
-	if now.CurrentTailnet != nil {
-		status.Tailnet = now.CurrentTailnet.Name
+	return Status{
+		State:   stateRunning,
+		Name:    strings.TrimSuffix(now.Self.DNSName, "."),
+		Tailnet: now.CurrentTailnet.Name,
+		Login:   now.User[now.Self.UserID].LoginName,
 	}
-
-	return status
 }

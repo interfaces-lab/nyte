@@ -30,7 +30,7 @@ var logf = chooseLog()
 
 var phone = newNode()
 
-var tunnel = &proxy{dial: phone.dial, logf: logf}
+var tunnel = &proxy{dial: phone.dial, ready: phone.ready, logf: logf}
 
 func main() {}
 
@@ -93,12 +93,19 @@ func NyteTailscaleLogout() *C.char {
 	return failure(phone.logout(ctx))
 }
 
-// NyteTailscaleWake has a running node open its sockets again, after the
-// app was suspended. It returns NULL, or why it couldn't.
+// NyteTailscaleWake readies the node after the app was suspended. The proxy
+// greets its listener and replaces it when iOS took it, and a running node
+// opens its sockets again and looks for its peers. It returns once both are
+// done: NULL, or why it couldn't.
 //
 //export NyteTailscaleWake
 func NyteTailscaleWake() *C.char {
 	tunnel.markSuspect()
+
+	if err := tunnel.refresh(); err != nil {
+		return failure(err)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), callWithin)
 	defer cancel()
 
@@ -120,8 +127,8 @@ func NyteTailscaleWatch(after C.uint64_t, timeoutMillis C.int32_t) *C.char {
 }
 
 // NyteTailscaleProxy returns the loopback SOCKS5 proxy onto the tailnet as
-// JSON, {"host", "port", "username", "password"}, or {"error"} when it
-// can't listen.
+// JSON, {"host", "port", "username", "password"}, or {"error"} while the
+// node isn't running or when the proxy can't listen.
 //
 //export NyteTailscaleProxy
 func NyteTailscaleProxy() *C.char {

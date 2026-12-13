@@ -15,7 +15,6 @@ const styles = create({
   popup: {
     gap: space.s3,
     width: "min(460px, calc(100vw - 48px))",
-    padding: space.s5,
   },
   title: { lineHeight: type.leadingBase },
   path: {

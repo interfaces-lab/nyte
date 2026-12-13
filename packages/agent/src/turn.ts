@@ -360,7 +360,8 @@ export function openTurn(
           { signal: callSignal },
         );
 
-        last = entries.at(-1) ?? last;
+        // WARNING: A take that waited answers with entries from before an append made meanwhile, so the latest entry only ever moves forward.
+        for (const entry of entries) seen(entry);
 
         return entries;
       },

@@ -156,15 +156,10 @@ function CameraNotice({
   onAllow: () => void;
   onManual: () => void;
 }) {
-  const copy = hasCamera ? CAMERA_OFF : NO_CAMERA;
-
   return (
     <html.div style={styles.notice}>
       <html.p role="heading" style={[textStyles.title, styles.centered]}>
-        {copy.title}
-      </html.p>
-      <html.p style={[textStyles.content, textTones.secondaryLabel, styles.centered]}>
-        {copy.body}
+        {hasCamera ? CAMERA_OFF : NO_CAMERA}
       </html.p>
       <html.div style={styles.noticeActions}>
         {hasCamera ? <Button label="Allow Camera" onPress={onAllow} /> : null}
@@ -180,6 +175,7 @@ const styles = css.create({
   screen: {
     display: "flex",
     flexDirection: "column",
+    boxSizing: "border-box",
     width: "100%",
     height: "100%",
     backgroundColor: tokens.paper,

@@ -205,6 +205,94 @@ it("closing fails every call at once, without waiting for the socket to report t
   await expect(server.call("server.version", {})).rejects.toSatisfy(unavailable);
 });
 
+function socketThat(send: (readyState: number) => void): {
+  readonly socket: ServerSocket;
+  readonly sent: unknown[];
+  readonly closing: () => void;
+} {
+  let readyState = 1;
+  const sent: unknown[] = [];
+  const socket: ServerSocket = {
+    get readyState() {
+      return readyState;
+    },
+    send(data) {
+      send(readyState);
+      sent.push(data);
+    },
+    close: () => undefined,
+    addEventListener: () => undefined,
+  };
+  return { socket, sent, closing: () => (readyState = 2) };
+}
+
+async function unhandledRejections(run: () => Promise<void>): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const record = (reason: unknown): void => void seen.push(reason);
+  process.on("unhandledRejection", record);
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    process.off("unhandledRejection", record);
+  }
+  return seen;
+}
+
+function outcome(promise: Promise<unknown>): Promise<unknown> {
+  return Promise.race([
+    promise.then(
+      () => "resolved",
+      (cause: unknown) => cause,
+    ),
+    new Promise((resolve) => setTimeout(() => resolve("still pending"), 0)),
+  ]);
+}
+
+it("a call made while an opened socket is closing fails as unavailable and sends nothing", async () => {
+  const { socket, sent, closing } = socketThat((readyState) => {
+    if (readyState !== 1) throw new Error("INVALID_STATE_ERR");
+  });
+  const server = connect(socket);
+  closing();
+
+  const unhandled = await unhandledRejections(async () => {
+    await expect(outcome(server.call("server.version", {}))).resolves.toSatisfy(unavailable);
+  });
+
+  expect(unhandled).toEqual([]);
+  expect(sent).toEqual([]);
+  await expect(outcome(server.closed)).resolves.toBe("resolved");
+});
+
+it("a send that throws fails the call as unavailable and shuts the client", async () => {
+  const { socket } = socketThat(() => {
+    throw new Error("socket gone");
+  });
+  const server = connect(socket);
+
+  const unhandled = await unhandledRejections(async () => {
+    await expect(outcome(server.call("server.version", {}))).resolves.toSatisfy(unavailable);
+  });
+
+  expect(unhandled).toEqual([]);
+  await expect(outcome(server.closed)).resolves.toBe("resolved");
+});
+
+it("an event still queued when the socket drops is not delivered after the drop", async () => {
+  const { socket, deliver, close } = mockSocket();
+  const iter = connect(socket).watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "1", type: "event", event: { stale: false } }));
+  await expect(first).resolves.toEqual({ done: false, value: { stale: false } });
+
+  deliver(JSON.stringify({ id: "1", type: "event", event: { stale: true } }));
+  close();
+
+  await expect(iter.next()).rejects.toSatisfy(unavailable);
+});
+
 it.each([
   { kind: "an error frame without its code", frame: [5, 1] },
   { kind: "a frame of a kind it doesn't know", frame: [9, 1, 0] },

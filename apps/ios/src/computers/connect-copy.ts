@@ -19,19 +19,10 @@ export const SHARE_LOCATION = "Settings › Remote Access";
 
 export const PAIR_COPY: ConnectCopy = {
   title: "Pair with Your Mac",
-  body: `On your Mac, open Nyte › ${SHARE_LOCATION} and choose Pair Device. Then scan the code it shows.`,
+  body: `On your Mac, open Nyte › ${SHARE_LOCATION} › Pair Device.`,
 };
 
-export const PASTE_HINT = `Copy the link under the code in Nyte › ${SHARE_LOCATION} on your Mac, then paste it here.`;
-
 export const CONFIRM_ON_MAC = "Confirm this code on your Mac";
-
-/** What the pairing form says about reaching the Mac, on each route. */
-export function tailnetHint(route: TailnetRoute): string {
-  return route === "builtIn"
-    ? `Nyte signs this ${DEVICE} in to Tailscale itself. Use the account your Mac uses.`
-    : `This ${DEVICE} needs the Tailscale app on, signed in to the same tailnet.`;
-}
 
 /** The route choices, as the pairing form and Settings word them. */
 export const ROUTE_CHOICES = [
@@ -82,15 +73,9 @@ export const SCAN_HINT = "Point at the pairing code on your Mac";
 
 export const INVALID_CODE = "That’s not a Nyte pairing code";
 
-export const CAMERA_OFF: ConnectCopy = {
-  title: "Camera access is off",
-  body: "Allow the camera to scan, or paste the pairing link.",
-};
+export const CAMERA_OFF = "Camera access is off";
 
-export const NO_CAMERA: ConnectCopy = {
-  title: "No camera on this device",
-  body: "Paste the pairing link from your Mac instead.",
-};
+export const NO_CAMERA = "No camera on this device";
 
 export function forgetConfirm(name: string): ConnectCopy {
   return {

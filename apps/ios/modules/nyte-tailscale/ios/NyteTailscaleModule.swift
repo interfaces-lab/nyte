@@ -6,6 +6,7 @@ public final class NyteTailscaleModule: Module {
   /// Runs the calls that wait on the core or the coordination server, one at a time.
   private let control = DispatchQueue(label: "dev.nyte.tailscale.control")
   private let watcher = TailnetWatcher()
+  private let waker = TailnetWaker()
   /// Main thread only.
   private let signIn = TailnetSignIn()
 
@@ -36,9 +37,9 @@ public final class NyteTailscaleModule: Module {
       TailnetCore.stop()
     }.runOnQueue(control)
 
-    AsyncFunction("wake") {
-      try TailnetCore.wake()
-    }.runOnQueue(control)
+    AsyncFunction("wake") { (promise: Promise) in
+      self.waker.wake(promise, on: self.control)
+    }
 
     AsyncFunction("signIn") { (controlURL: String, promise: Promise) in
       do {

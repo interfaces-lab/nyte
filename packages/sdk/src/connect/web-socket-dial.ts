@@ -1,6 +1,12 @@
 import type { ServerSocket } from "../server/client.ts";
 import type { Dial } from "./connection.ts";
 
+/** What a socket's `close` event carries, as a WebSocket's `CloseEvent` does. */
+interface Closed {
+  readonly code?: number;
+  readonly reason?: string;
+}
+
 /**
  * The part of a WebSocket {@linkcode webSocketDial} uses. A browser's, React Native's and Node's
  * global `WebSocket` all fit, and so does an app's own socket that behaves like one.
@@ -16,8 +22,10 @@ export interface WebSocketLike {
   send(data: string | Uint8Array<ArrayBuffer>): void;
   /** Closes the socket; it says so with a `close` event. */
   close(): void;
-  /** Listens for the socket opening or closing. */
-  addEventListener(type: "open" | "close", listener: () => void): void;
+  /** Listens for the socket opening. */
+  addEventListener(type: "open", listener: () => void): void;
+  /** Listens for the socket closing; `reason` says why, when the socket knows. */
+  addEventListener(type: "close", listener: (event: Closed) => void): void;
   /** Listens for frames from the server. */
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
 }
@@ -38,19 +46,21 @@ export interface WebSocketDialOptions {
 
 function serverSocket(socket: WebSocketLike): ServerSocket {
   function addEventListener(type: "open", listener: () => void): void;
-  function addEventListener(type: "close", listener: () => void): void;
+  function addEventListener(type: "close", listener: (event: Closed) => void): void;
   function addEventListener(
     type: "message",
     listener: (event: { readonly data: unknown }) => void,
   ): void;
   function addEventListener(
     type: "open" | "close" | "message",
-    listener: (() => void) | ((event: { readonly data: unknown }) => void),
+    listener: (event: { readonly data: unknown } & Closed) => void,
   ): void {
     if (type === "message") {
       socket.addEventListener("message", (event) => listener(event));
+    } else if (type === "close") {
+      socket.addEventListener("close", ({ code, reason }) => listener({ data: undefined, code, reason }));
     } else {
-      socket.addEventListener(type, () => listener({ data: undefined }));
+      socket.addEventListener("open", () => listener({ data: undefined }));
     }
   }
 

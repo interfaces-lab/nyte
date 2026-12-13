@@ -141,7 +141,8 @@ const dialog = "packages/ui/src/dialog.tsx";
 const dialogPopup = {
   file: dialog,
   options: ["tint"],
-  allow: ["width", "height", "inset", "contents", "motion"],
+  allow: ["width", "height", "inset", "motion"],
+  also: ["gap", "alignItems", "textAlign"],
 } as const;
 
 const menu = "packages/ui/src/menu.tsx";
