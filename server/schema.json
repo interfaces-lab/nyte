@@ -864,14 +864,15 @@
           "type": "object",
           "properties": {
             "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } },
-            "problems": { "type": "array", "items": { "$ref": "#/$defs/models.Problem" } }
+            "problems": { "type": "array", "items": { "$ref": "#/$defs/models.Problem" } },
+            "pending": { "type": "array", "items": { "$ref": "#/$defs/models.Kind" } }
           },
           "required": ["providers"],
           "additionalProperties": false
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
+      "description": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done, and list first the model a provider starts with: the server answers a chat that names no model with the first one it finds. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. pending names the kinds the engine is still looking for, as when an agent on this machine hasn't answered yet: the server goes on listing the providers of those kinds as they were last published in full, so the owner isn't left without a model while the engine starts. A publication with nothing pending is kept, and a server that starts again lists it until an engine publishes. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1904,7 +1905,7 @@
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/models.View" }
       },
-      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. models.watch sends the same and follows it.",
+      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model that can do a turn and isn't hidden, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1940,7 +1941,7 @@
           }
         }
       },
-      "description": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the default as it is now. Until a model is chosen here, a chat without one has none, and its run fails saying so.",
+      "description": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the choice as it is now. Until a model is chosen here, or while no provider offers the one chosen, a chat without one is answered with the default models.list names.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2205,7 +2206,7 @@
         },
         "result": { "type": "object", "properties": { "run": { "$ref": "#/$defs/store.Run" } } }
       },
-      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the server's default, and absent when none names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting. untitled says the chat still has the title its first message gave it, which chats.title can replace.",
+      "description": "Take the oldest queued run and hold it. Messages steered while it waited land first, so the history is complete. The call sends one event with the run, its chat and its history: the chat's path from its latest compaction on, which a model is given in place of every entry before it, or from the run's message when the run compacted after it; and with the model and thinking level to answer with: the chat's own, or for what the chat leaves out the default models.list names, and absent when neither names one. instructions are what the chat's folder, the owner's home and the extensions registered now add to the system prompt, as catalog.watch says where a folder's are found: sections, each placed by its order among the engine's own and wrapped in a tag of its order and ID such as <0010-project-context>, with each extension's prompts named by the extension and the prompt's ID; system, the text of .nyte/SYSTEM.md, which replaces every section; and append, the text of .nyte/APPEND_SYSTEM.md, which goes after them. It then stays open and answers with the run once it has been asked to end, so a Stop reaches the engine at once. Only the connection holding the claim can write to the run. If the call is canceled or its connection closes first, the run fails as interrupted and the chat's next waiting message starts. When the server stops under a running run that has no tool call open, the run goes back in the queue and is claimed again from the entries it saved, with the before its first claim took; one with a call open fails as interrupted, and the call's outcome is unknown. While the machine sleeps no run is handed out, and a running run with no tool call open is let go: the claim answers, its writes are refused as ended, and when the machine wakes it goes back in the queue to be claimed again from the entries it saved. One with a call open keeps its claim until the call's result is saved, and is let go then. With wait, the call waits for a run to be queued; without it, it answers with no run when none is waiting. untitled says the chat still has the title its first message gave it, which chats.title can replace.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -5744,7 +5745,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "5f789cccab68",
+  "hash": "a680ee2c4087",
   "services": {
     "type": "object",
     "properties": {

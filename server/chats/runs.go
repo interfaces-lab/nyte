@@ -387,6 +387,13 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 		if err != nil {
 			return err
 		}
+		if chat.Model == nil {
+			listings, err := store.GetListings(ctx, tx)
+			if err != nil {
+				return err
+			}
+			chosen = c.catalog.Starting(chosen, listings)
+		}
 		path, err := store.Path[Message](ctx, tx, run.Chat, *chat.Head)
 		if err != nil {
 			return err

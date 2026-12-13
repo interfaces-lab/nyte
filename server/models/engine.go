@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -43,6 +45,7 @@ type publishParams struct {
 	api.Object
 	Providers []Provider `json:"providers"`
 	Problems  []Problem  `json:"problems,omitzero"`
+	Pending   []Kind     `json:"pending,omitzero"`
 }
 
 type engine struct {
@@ -83,7 +86,7 @@ func engineFailed(err error) error {
 	}
 }
 
-func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.None, error) {
+func (m *Models) publish(ctx context.Context, _ api.Engine, p publishParams) (api.None, error) {
 	seen := make(map[string]bool, len(p.Providers))
 	for _, provider := range p.Providers {
 		if seen[provider.ID] {
@@ -93,8 +96,24 @@ func (m *Models) publish(_ context.Context, _ api.Engine, p publishParams) (api.
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.providers, m.problems, m.published = p.Providers, p.Problems, true
+	providers := slices.Clone(p.Providers)
+	for _, kept := range m.remembered {
+		if slices.Contains(p.Pending, kept.Kind) && !seen[kept.ID] {
+			providers = append(providers, kept)
+		}
+	}
+	complete := len(p.Pending) == 0 && !reflect.DeepEqual(m.remembered, p.Providers)
+	if complete {
+		m.remembered = p.Providers
+	}
+	m.providers, m.problems, m.published = providers, p.Problems, true
 	m.wake()
-	return api.None{}, nil
+	m.mu.Unlock()
+
+	if !complete {
+		return api.None{}, nil
+	}
+	return api.None{}, m.store.Write(ctx, func(tx *store.Tx) error {
+		return store.PutSetting(ctx, tx, publishedSetting, p.Providers)
+	})
 }

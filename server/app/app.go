@@ -139,6 +139,9 @@ func New(ctx context.Context, opts Options) (*App, error) {
 
 	files := workspace.New(workspace.Options{Dir: opts.Workspace})
 	choices := models.New(records)
+	if err := choices.Restore(ctx); err != nil && opts.Log != nil {
+		opts.Log.Error("couldn't bring back the providers the engine last published", "error", err)
+	}
 	folderResources := resources.New(records, opts.Home)
 	spaces := workspaces.New(records, opts.Home)
 	conversations := chats.New(records, files, opts.Version, choices, folderResources)

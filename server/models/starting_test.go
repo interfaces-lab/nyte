@@ -1,0 +1,119 @@
+package models_test
+
+import (
+	"testing"
+
+	"github.com/interfaces-lab/nyte/server/nytetest"
+	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
+)
+
+func offering(id, kind string, models ...params) params {
+	return params{"id": id, "name": id, "kind": kind, "configured": true, "sign_in": []params{}, "accounts": []params{}, "models": models}
+}
+
+func offered(id string, extra params) params {
+	model := params{"id": id, "name": id, "context_window": 1000, "max_tokens": 100}
+	for name, value := range extra {
+		model[name] = value
+	}
+	return model
+}
+
+func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	engine := enginetest.New(app)
+	publish := func(providers ...params) {
+		t.Helper()
+		app.Engine().Call("engine.publish", params{"providers": providers}).AssertOK()
+	}
+	starting := func() *nytetest.JSON {
+		t.Helper()
+		return owner.Call("models.list", params{}).JSON()
+	}
+	chat := nytetest.NewID("chat")
+	owner.Call("chats.create", params{"id": chat}).AssertOK()
+	answer := func() *enginetest.Run {
+		t.Helper()
+		owner.Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "hello"}).AssertOK()
+		run := engine.Claim()
+		run.Finish()
+		return run
+	}
+
+	signedOut := offering("idle", "api", offered("idle-1", nil))
+	signedOut["configured"] = false
+	harness := offering("claude-code", "harness", offered("opus", nil))
+	acme := offering("acme", "api",
+		offered("wide-fast", params{"variant": params{"base": "wide-1", "modes": []string{"fast"}}}),
+		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low"}),
+		offered("narrow-1", nil),
+	)
+	wide, narrow, opus := model{Provider: "acme", ID: "wide-1"}, model{Provider: "acme", ID: "narrow-1"}, model{Provider: "claude-code", ID: "opus"}
+
+	publish(signedOut)
+	starting().Missing("default.model")
+
+	publish(signedOut, harness)
+	starting().Equals("default.model", opus)
+
+	publish(harness, signedOut, acme)
+	starting().Equals("default.model", wide).Equals("default.thinking", "low")
+	answer().Equals("model", wide).Equals("thinking", "low")
+
+	owner.Call("models.set_default", params{"thinking": "high"}).AssertOK()
+	starting().Equals("default.model", wide).Equals("default.thinking", "high")
+
+	owner.Call("models.set_listing", params{"model": wide, "hidden": true}).AssertOK()
+	starting().Equals("default.model", narrow).Missing("default.thinking")
+	owner.Call("models.set_listing", params{"model": wide, "hidden": false}).AssertOK()
+
+	owner.Call("models.set_default", params{"model": opus}).AssertOK()
+	starting().Equals("default.model", opus)
+	answer().Equals("model", opus)
+
+	publish(acme)
+	starting().Equals("default.model", wide)
+	publish(acme, harness)
+	starting().Equals("default.model", opus)
+}
+
+func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	acme := offering("acme", "api", offered("wide-1", nil))
+	harness := offering("claude-code", "harness", offered("opus", nil))
+	agent := offering("opencode-acp", "acp", offered("big", nil))
+	listed := func(ids ...string) {
+		t.Helper()
+		view := app.Owner().Call("models.list", params{}).JSON().Count("providers", len(ids))
+		for at, id := range ids {
+			view.Equals("providers."+string(rune('0'+at))+".id", id)
+		}
+	}
+
+	app.Engine().Call("engine.publish", params{"providers": []params{acme, harness, agent}}).AssertOK()
+	app.Engine().Call("engine.publish", params{"providers": []params{}, "pending": []string{"harness"}}).AssertOK()
+	listed("claude-code")
+
+	app.Restart()
+	app.Owner().Call("models.list", params{}).JSON().
+		Equals("connected", false).
+		Equals("default.model", model{Provider: "acme", ID: "wide-1"})
+	listed("acme", "claude-code", "opencode-acp")
+
+	app.Engine().Call("engine.publish", params{"providers": []params{acme}, "pending": []string{"harness", "acp"}}).AssertOK()
+	listed("acme", "claude-code", "opencode-acp")
+
+	app.Engine().Call("engine.publish", params{"providers": []params{acme, harness}, "pending": []string{"acp"}}).AssertOK()
+	listed("acme", "claude-code", "opencode-acp")
+
+	app.Engine().Call("engine.publish", params{"providers": []params{acme, harness}}).AssertOK()
+	listed("acme", "claude-code")
+
+	app.Restart()
+	listed("acme", "claude-code")
+}
