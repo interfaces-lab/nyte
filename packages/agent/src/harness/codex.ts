@@ -139,7 +139,7 @@ async function connect(
   env: NodeJS.ProcessEnv,
   handlers: Handlers,
 ): Promise<AppServer> {
-  const process = await startAgent({ command, args: ["app-server"], cwd, env });
+  const process = await startAgent({ name: "Codex", command, args: ["app-server"], cwd, env });
   const rpc = connectRpc(process, { name: "Codex", versioned: false, ...handlers });
 
   const stop = async (): Promise<void> => {

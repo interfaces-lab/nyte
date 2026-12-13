@@ -231,7 +231,7 @@ async function connect(
   onEvent: (event: Record<string, unknown>) => void = (event) =>
     void answerUi(undefined, event, () => Promise.resolve()),
 ): Promise<PiRpc> {
-  const process = await startAgent({ command, args, cwd, env });
+  const process = await startAgent({ name: "Pi", command, args, cwd, env });
   const waiting = new Map<string, PromiseWithResolvers<unknown>>();
   let next = 0;
 

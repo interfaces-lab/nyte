@@ -1,12 +1,17 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const STDERR_KEPT = 4000;
 
 const KILL_GRACE_MS = 2000;
 
+const WRITE_FAILED_WAIT_MS = 1000;
+
 export interface AgentCommand {
+  /** What errors call the agent. The command's own name without it. */
+  readonly name?: string;
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd: string;
@@ -22,7 +27,11 @@ export interface AgentProcess {
   /** Resolves once the process has gone, with what it last wrote to stderr. */
   readonly exited: Promise<AgentExit>;
   readonly gone: boolean;
-  /** Writes one record. Rejects once the process has gone. */
+  /**
+   * Writes one record. Rejects once the process has gone, with how it ended and what it last
+   * said: a process that dies as it is written to fails the write first, and that failure alone
+   * says nothing a person can act on.
+   */
   write(record: unknown): Promise<void>;
   /** Closes stdin, which asks an agent to leave in order. */
   end(): void;
@@ -55,6 +64,7 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
     child.once("error", failed);
   });
 
+  const name = command.name ?? path.basename(command.command);
   let stderr = "";
   let gone = false;
 
@@ -111,17 +121,29 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
       return gone;
     },
 
-    write(record) {
-      if (gone || child.stdin.destroyed) {
-        return Promise.reject(new Error("The agent's process has gone."));
-      }
+    async write(record) {
+      const sent =
+        gone || child.stdin.destroyed
+          ? new Error("The agent's process has gone.")
+          : await new Promise<Error | undefined>((settled) => {
+              child.stdin.write(`${JSON.stringify(record)}\n`, (error) =>
+                settled(error ?? undefined),
+              );
+            });
 
-      return new Promise<void>((written, failed) => {
-        child.stdin.write(`${JSON.stringify(record)}\n`, (error) => {
-          if (error === null || error === undefined) written();
-          else failed(error);
-        });
-      });
+      if (sent === undefined) return;
+      const leaving = new AbortController();
+      const exit = await Promise.race([
+        exited,
+        sleep(WRITE_FAILED_WAIT_MS, undefined, { signal: leaving.signal }).then(
+          () => undefined,
+          () => undefined,
+        ),
+      ]);
+
+      leaving.abort();
+
+      throw exit === undefined ? sent : new Error(exitReason(name, exit), { cause: sent });
     },
 
     end() {

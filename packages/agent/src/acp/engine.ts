@@ -69,6 +69,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
   };
 
   const buildLaunch = (agent: AcpAgent, command: string, cwd: string, tree?: string) => ({
+    name: agent.name,
     command,
     args: agent.args,
     cwd,

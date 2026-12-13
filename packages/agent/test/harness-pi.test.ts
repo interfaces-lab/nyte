@@ -212,7 +212,9 @@ test("a second turn goes on in the same session, and an edited history starts a 
   await rig.ask(chat, events, "first");
   await rig.ask(chat, events, "second");
 
-  expect(starts()).toHaveLength(1);
+  expect(starts(), JSON.stringify(read().map((record) => record.argv ?? record.type))).toHaveLength(
+    1,
+  );
   expect(commands("prompt").map((command) => command["message"])).toEqual(["first", "second"]);
 
   await editAndSettle(rig, chat, events, await lastUserEntry(rig, chat), "second again");
