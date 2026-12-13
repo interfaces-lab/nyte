@@ -64,16 +64,22 @@ function mcpLoginConnection(steps: readonly ModelsStep[]): {
   return { sent, connection: stub as unknown as Connection };
 }
 
-test("a server that needs sign-in says so and offers Sign In; a connected one doesn't", () => {
+test("a server that needs sign-in offers Sign In; a connected one shows its tools instead", () => {
   const { connection } = mcpLoginConnection([]);
   const page = renderToStaticMarkup(
-    <McpServersTab connection={connection} servers={[linear, paper]} term="" />,
+    <McpServersTab
+      connection={connection}
+      servers={[linear, paper]}
+      term=""
+      onEdit={() => undefined}
+    />,
   );
   const [linearRow = "", paperRow = ""] = page.split("paper");
 
-  expect(linearRow).toContain("Needs sign-in");
   expect(linearRow).toContain("Sign In");
-  expect(paperRow).toContain("Connected");
+  expect(linearRow).toContain("https://mcp.linear.app/mcp");
+  expect(linearRow).not.toContain("tool");
+  expect(paperRow).toContain("1 tool");
   expect(paperRow).not.toContain("Sign In");
   expect(mcpNeedsAttention(linear)).toBe(true);
   expect(mcpNeedsAttention(paper)).toBe(false);
