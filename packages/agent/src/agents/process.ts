@@ -146,12 +146,12 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
   };
 }
 
-/** Why an agent's process ended, for the error a turn fails with. */
+/** How an agent's process ended and what it last said, for the error a turn or a launch fails with. */
 export function exitReason(name: string, exit: AgentExit): string {
   const how =
     exit.signal === null ? `exited with code ${exit.code}` : `was ended by ${exit.signal}`;
   const said =
     exit.stderr === "" ? "" : ` It said: ${exit.stderr.split("\n").slice(-6).join("\n")}`;
 
-  return `${name} ${how} before the turn ended.${said}`;
+  return `${name} ${how} before it was done.${said}`;
 }

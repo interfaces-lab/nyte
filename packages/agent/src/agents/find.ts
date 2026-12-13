@@ -23,23 +23,30 @@ function searched(env: NodeJS.ProcessEnv): string[] {
   return folders;
 }
 
-/** The path of the executable `name`, from PATH and the usual install folders, if it is there. */
+function runnable(candidate: string): boolean {
+  try {
+    if (!statSync(candidate).isFile()) return false;
+    accessSync(candidate, constants.X_OK);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The path of the executable `name`, from PATH and the usual install folders, if it is there. A
+ * name that is an absolute path is that file, when it can be run.
+ */
 export function findExecutable(
   name: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  for (const folder of searched(env)) {
-    const candidate = path.join(folder, name);
+  if (path.isAbsolute(name)) return runnable(name) ? name : undefined;
 
-    try {
-      if (!statSync(candidate).isFile()) continue;
-      accessSync(candidate, constants.X_OK);
-
-      return candidate;
-    } catch {}
-  }
-
-  return undefined;
+  return searched(env)
+    .map((folder) => path.join(folder, name))
+    .find((candidate) => runnable(candidate));
 }
 
 /**

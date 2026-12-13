@@ -93,8 +93,7 @@ const TOOL_RESULT_CHARACTERS = 1000;
  */
 export function replay(turn: Turn): string | undefined {
   const input = turn.history.findLastIndex((entry) => entry.id === turn.input);
-  const before = input > 0 ? turn.history.slice(0, input) : [];
-  const lines = before.flatMap((entry) => replayLine(entry));
+  const lines = said(input > 0 ? turn.history.slice(0, input) : []);
 
   if (lines.length === 0) return undefined;
 
@@ -103,6 +102,18 @@ export function replay(turn: Turn): string | undefined {
     ...lines,
     "End of the earlier conversation. The user's next message follows.",
   ].join("\n\n");
+}
+
+/**
+ * The whole of the run's history as text, for an agent asked to summarize the chat: a compaction
+ * run answers no message, so there is no input to stop before.
+ */
+export function wholeChat(turn: Turn): string {
+  return said(turn.history).join("\n\n");
+}
+
+function said(entries: readonly ChatsEntry[]): string[] {
+  return entries.flatMap((entry) => replayLine(entry));
 }
 
 function replayLine(entry: ChatsEntry): string[] {

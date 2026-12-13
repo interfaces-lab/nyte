@@ -211,6 +211,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   let watching: FSWatcher | undefined;
   let reloading: NodeJS.Timeout | undefined;
   let closed = false;
+  let configuredOnce = false;
   const limits = new Map<string, { readonly read: number; readonly limits?: ModelsLimits }>();
   const idle = new AbortController();
 
@@ -337,6 +338,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     const applied = applyModelsJson(catalog, file, reserved);
 
     providers = applied.providers;
+    configuredOnce = true;
     await show([...problems, ...applied.problems], signal);
   };
 
@@ -547,7 +549,9 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     kind: "api",
     name: "api",
 
-    owns: (id) => providers.some((each) => each.id === id),
+    // WARNING: Runs are claimed while the catalog is still loading. Until it has, every ID that isn't an agent's is taken here, and `run` waits for the load before it says a model is gone.
+    owns: (id) =>
+      !reserved.has(id) && (!configuredOnce || providers.some((each) => each.id === id)),
     list: () => listing,
 
     watch(changed) {
