@@ -77,8 +77,8 @@ func TestTheCatalogHoldsEverySkillAndTheFoldersContextFilesOnlyOnceTrusted(t *te
 		{Name: "review", Description: "Reviews diffs.", Scope: resources.ScopeUser, Path: w.home + "/.nyte/skills/review/SKILL.md"},
 		{Name: "shared", Description: "The project's.", Scope: resources.ScopeProject, Path: w.project + "/.agents/skills/shared/SKILL.md"},
 	}
-	untrusted := resources.Catalog{ContextFiles: contexts[:1], Skills: skills}
-	trusted := resources.Catalog{Trusted: true, ContextFiles: contexts, Skills: skills}
+	untrusted := resources.Catalog{Home: w.home, ContextFiles: contexts[:1], Skills: skills}
+	trusted := resources.Catalog{Home: w.home, Trusted: true, ContextFiles: contexts, Skills: skills}
 
 	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, untrusted) {

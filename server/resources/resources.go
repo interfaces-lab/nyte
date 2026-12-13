@@ -59,6 +59,7 @@ type (
 	// Catalog is the set of context files and skills available for a folder.
 	Catalog struct {
 		api.Object
+		Home         string        `json:"home,omitzero"`
 		Trusted      bool          `json:"trusted"`
 		ContextFiles []ContextFile `json:"context_files"`
 		Skills       []Skill       `json:"skills"`
@@ -104,7 +105,7 @@ func New(s *store.Store, home string) *Resources {
 	r := &Resources{store: s, home: home, cached: map[string]*cachedSkills{}}
 	r.catalogs = poll.New(func(ctx context.Context, folder string) (Catalog, error) {
 		found, err := r.find(ctx, folder, scanCatalog)
-		return found.catalog(), err
+		return found.catalog(r.home), err
 	}, func(bool, time.Duration) time.Duration { return lookEvery })
 	return r
 }
@@ -122,7 +123,7 @@ func (r *Resources) Methods() []api.Method {
 	const folder = " folder is the chat's absolute path; without one, only the home's are found."
 	return []api.Method{
 		api.Define("catalog.read", "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result."+folder, r.read, api.Repeatable),
-		api.Stream("catalog.watch", "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list; skills lists them either way. Cancel the request to stop."+folder, r.watch, api.Repeatable),
+		api.Stream("catalog.watch", "Follow what a folder brings to a chat: its context files and its skills. The call stays open and sends the whole catalog again whenever it has changed; replace what you hold. A file's change shows within a second. A context file is the first of AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD found in the .nyte folder of the owner's home (scope user), in each folder above the chat's from the root down (ancestor), and in the chat's folder (project); a file found twice, through a link or as a worktree's main checkout, counts once. Every run in the folder is given them, in that order. A skill is a folder, not a hidden one, holding a SKILL.md, in .nyte/skills, .agents/skills or .gemini/skills of the chat's folder (project) or the home (user); its name and description come from the file's front matter, the name falling back to the folder's. A folder inside a skills folder that holds its own SKILL.md, up to six folders down and leaving out hidden folders and node_modules, is a skill too, named by its path from the skills folder, such as react-native-best-practices/references/svg. A project skill hides a home skill of the same name. home is the owner's home folder, the one the user skills are found in, so a client can show those paths from it and make a skill there; it is absent when the server has none. trusted says whether the owner trusts the folder: until workspace.trust does, context_files has only the home's, and a run is given neither the folder's .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, the home's counting instead, nor its skills in its list; skills lists them either way. Cancel the request to stop."+folder, r.watch, api.Repeatable),
 		api.Define("workspace.trust", "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the list of skills a run is given. Trust touches nothing else: tools, files and the catalog's skills work the same either way. A folder nobody has decided on is untrusted. A decision covers the folders below it that have none of their own, up to the home, which is never trusted: its files are the owner's already. A run claimed after the call reads the folder as decided, and catalog.watch sends the catalog again.", r.trust),
 	}
 }
@@ -172,7 +173,7 @@ func (r *Resources) read(ctx context.Context, _ api.Owner, p folderParams) (Cata
 		return Catalog{}, err
 	}
 	found, err := r.find(ctx, folder, scanCatalog)
-	return found.catalog(), err
+	return found.catalog(r.home), err
 }
 
 func (r *Resources) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(Catalog) error) (api.None, error) {
@@ -217,12 +218,12 @@ func (r *Resources) find(ctx context.Context, folder string, mode scanMode) (sca
 	return r.scan(folder, trust, mode, r.added().Skills), nil
 }
 
-func (s scanned) catalog() Catalog {
+func (s scanned) catalog(home string) Catalog {
 	files := make([]ContextFile, len(s.contexts))
 	for i, f := range s.contexts {
 		files[i] = f.file
 	}
-	return Catalog{Trusted: s.trusted, ContextFiles: files, Skills: s.skills}
+	return Catalog{Home: home, Trusted: s.trusted, ContextFiles: files, Skills: s.skills}
 }
 
 func cleanFolder(method, folder string) (string, error) {

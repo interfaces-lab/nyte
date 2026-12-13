@@ -650,6 +650,7 @@ export interface PushTried {
   error?: string;
 }
 export interface ResourcesCatalog {
+  home?: string;
   trusted: boolean;
   context_files: ResourcesContextFile[];
   skills: ResourcesSkill[];
@@ -2947,4 +2948,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "486917f8c402";
+export const schemaHash = "f268e135bee0";
