@@ -1,9 +1,9 @@
+import os from "node:os";
+import path from "node:path";
 import process from "node:process";
-import { createModels } from "@nyte-ai/ai";
 import { extensionHost } from "@nyte-ai/sdk/server";
-import { accountsService, publishAccounts } from "./accounts.ts";
-import { createAntigravityController } from "./acp/antigravity-auth.ts";
-import { antigravityEngine } from "./acp/engine.ts";
+import { acpEngine } from "./acp/engine.ts";
+import { apiEngine } from "./api/engine.ts";
 import { browserExtension } from "./extensions/browser.ts";
 import { canvasExtension } from "./extensions/canvas.ts";
 import { codemodeExtension } from "./extensions/codemode.ts";
@@ -12,11 +12,12 @@ import { followMcp, mcpControl } from "./extensions/mcp.ts";
 import { questionExtension } from "./extensions/question.ts";
 import { secretsExtension } from "./extensions/secrets.ts";
 import { webExtension } from "./extensions/web/index.ts";
+import { harnessEngine } from "./harness/engine.ts";
 import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
-import { modelEngine } from "./model-engine.ts";
+import type { ProviderEngine } from "./providers/provider.ts";
+import { createProviders } from "./providers/registry.ts";
 import { SCRIPTED_PROVIDER, scriptedEngine } from "./scripted.ts";
-import { serverCredentialStore, serverModelsStore } from "./stores.ts";
 import { VERSION } from "./version.ts";
 
 const SCRIPTED_WORD_DELAY_MS = 30;
@@ -37,45 +38,33 @@ async function main(): Promise<void> {
   process.once("SIGTERM", () => stopping.abort());
 
   const link = createLink();
+  const home = process.env["NYTE_HOME"] ?? path.join(os.homedir(), ".nyte");
 
-  const models = createModels({
-    credentials: serverCredentialStore(link),
-    modelsStore: serverModelsStore(link),
-  });
-
-  // The scripted engine answers only for a test, which says so with NYTE_TEST=1.
   const testing = process.env["NYTE_TEST"] === "1";
 
-  if (testing) models.addProvider(SCRIPTED_PROVIDER);
+  const api = apiEngine({ link, home });
+  const agents: ProviderEngine[] = testing ? [] : [harnessEngine({ link }), acpEngine({ link })];
 
-  const publishers = new Set<() => void>();
-  const notifyPublishers = (): void => {
-    for (const publish of publishers) publish();
-  };
-
-  const antigravity = createAntigravityController({
-    link,
-    onChange: notifyPublishers,
-  });
-  const antigravityEng = antigravityEngine({
-    auth: antigravity,
-    link,
-    onRunEnd: notifyPublishers,
+  const providers = createProviders({
+    engines: [api, ...agents],
+    scripted: testing
+      ? {
+          provider: SCRIPTED_PROVIDER,
+          engine: scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS }),
+        }
+      : undefined,
   });
 
-  let catalog: Promise<unknown> | undefined;
-
-  const loadCatalog = (): Promise<unknown> => {
-    catalog ??= models.refresh({ signal: stopping.signal }).then((refreshed) => {
-      if (refreshed.error !== undefined) {
-        console.error(`couldn't download the model catalog: ${refreshed.error.message}`);
-      }
+  const looks = (engine: ProviderEngine): Promise<void> =>
+    engine.refresh(stopping.signal).catch((error: unknown) => {
+      console.error(
+        `the ${engine.name} engine couldn't load its providers: ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
 
-    return catalog;
-  };
+  const apiLooked = looks(api);
 
-  void loadCatalog();
+  for (const engine of agents) void looks(engine);
 
   const namespaces: Namespaces = new Map();
   const mcp = mcpControl();
@@ -91,21 +80,12 @@ async function main(): Promise<void> {
   try {
     await runManager({
       socket,
-      engines: [
-        ...(testing ? [scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS })] : []),
-        antigravityEng,
-        modelEngine({
-          models,
-          ready: loadCatalog,
-          onRunEnd: notifyPublishers,
-          link,
-        }),
-      ],
+      engines: providers.engines,
       version: VERSION,
       signal: stopping.signal,
       link,
       services: {
-        models: accountsService(models, { antigravity }),
+        models: providers.service,
         extension: extensions.service,
         mcp: mcp.service,
       },
@@ -113,24 +93,12 @@ async function main(): Promise<void> {
         await Promise.all([
           extensions.register(server, signal),
           followMcp(server, extensions, VERSION, signal, namespaces, mcp),
-          loadCatalog().then(() =>
-            publishAccounts(
-              server,
-              models,
-              signal,
-              (publish) => {
-                publishers.add(publish);
-
-                return () => publishers.delete(publish);
-              },
-              { antigravity },
-            ),
-          ),
+          apiLooked.then(() => providers.publish(server, signal)),
         ]);
       },
     });
   } finally {
-    await antigravityEng.closeAll();
+    await providers.close();
   }
 }
 

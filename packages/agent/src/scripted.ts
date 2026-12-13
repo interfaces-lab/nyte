@@ -1,22 +1,30 @@
 import { randomUUIDv7 } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ProviderRow } from "@nyte-ai/ai";
-import type { FailureClass } from "@nyte-ai/ai/utils/failure";
 import type { Engine } from "./manager.ts";
+import type { Listed } from "./providers/provider.ts";
 import { RunFailure } from "./run-failure.ts";
 import { asked, joinText } from "./turn.ts";
 import type { Turn } from "./turn.ts";
-import type { ChatsEntry, ChatsLiveKind, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
+import type {
+  ChatsEntry,
+  ChatsLiveKind,
+  ChatsMessage,
+  ChatsPart,
+  StoreFailure,
+} from "@nyte-ai/sdk/server";
 
 /**
  * The scripted engine as a provider with one model, `scripted/scripted`: a chat on it is answered
- * by the scripted engine. Add it to the worker's models so the server's picture offers it.
+ * by the scripted engine. It is for tests only and is no kind, so it is published without one,
+ * and only by a worker that runs for a test.
  */
-export const SCRIPTED_PROVIDER: ProviderRow = {
+export const SCRIPTED_PROVIDER: Listed = {
   id: "scripted",
   name: "Scripted",
-  signIn: [],
-  models: [{ id: "scripted", name: "Scripted" }],
+  configured: true,
+  sign_in: [],
+  accounts: [],
+  models: [{ id: "scripted", name: "Scripted", context_window: 128_000, max_tokens: 16_384 }],
 };
 
 export interface ScriptedOptions {
@@ -143,7 +151,7 @@ async function act(script: Script, line: string): Promise<void> {
   }
 }
 
-const FAILURES: readonly FailureClass[] = [
+const FAILURES: readonly StoreFailure[] = [
   "rate_limit",
   "auth",
   "quota",
