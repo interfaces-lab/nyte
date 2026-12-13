@@ -218,6 +218,27 @@ export function ModelPicker({
     onChange({ option, thinkingLevel: next.thinking, modes: next.modes });
   };
 
+  if (
+    current === undefined &&
+    onManageProviders !== undefined &&
+    catalog !== undefined &&
+    catalog.providers.length > 0 &&
+    catalog.models.length === 0
+  ) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="plus"
+        disabled={disabled}
+        xstyle={styles.trigger}
+        onClick={onManageProviders}
+      >
+        Add Provider
+      </Button>
+    );
+  }
+
   return (
     <MenuFilterProvider filter={null} autoHighlight value={query} onValueChange={setQuery}>
       <Menu
