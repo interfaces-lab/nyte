@@ -36,7 +36,6 @@ export interface CliTheme {
   readonly type: string;
   readonly operator: string;
   readonly promptBorder: string;
-  readonly promptBorderFocused: string;
   readonly selectionBackground: string;
   readonly selectionForeground: string;
   readonly userBackground: string;
@@ -84,7 +83,6 @@ export const DARK_THEME: CliTheme = Object.freeze({
   type: "#d568ea",
   operator: "#08c0ef",
   promptBorder: "#2c2c2c",
-  promptBorderFocused: "#525252",
   selectionBackground: "#19283c",
   selectionForeground: "#fafafa",
   userBackground: "#1d1d1d",
@@ -132,7 +130,6 @@ const LIGHT_THEME: CliTheme = Object.freeze({
   type: "#a631be",
   operator: "#0c6d88",
   promptBorder: "#d4d4d4",
-  promptBorderFocused: "#a3a3a3",
   selectionBackground: "#dfebff",
   selectionForeground: "#0a0a0a",
   userBackground: "#ededed",

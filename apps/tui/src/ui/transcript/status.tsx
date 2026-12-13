@@ -7,11 +7,12 @@ import {
   ACTIVITY_WAITING_LABEL,
   ACTIVITY_WORKED_LABEL,
   GLYPHS,
-  PLANNING_LABEL,
+  WORKING_LABEL,
 } from "../../lib/constants.ts";
 import { formatDuration } from "../../lib/format.ts";
 import type { CliTheme } from "../../lib/theme.ts";
 import type { TurnStatus } from "../../model/transcript.ts";
+import { Hints } from "../chrome/hints.tsx";
 import { Spinner } from "../chrome/spinner.tsx";
 
 interface Line {
@@ -26,7 +27,7 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
   switch (status.kind) {
     case "working":
       return {
-        text: ` ${status.activity ?? PLANNING_LABEL} · ${formatDuration(now - status.startedAt)}`,
+        text: ` ${status.activity ?? WORKING_LABEL} · ${formatDuration(now - status.startedAt)}`,
         color: theme.dim,
         spinner: theme.running,
       };
@@ -75,9 +76,12 @@ export function TurnStatusRow(props: {
   return (
     <box id={`status:${props.turn}`} flexDirection="row" width="100%" height={1} flexShrink={0}>
       <Show when={line().spinner}>{(color: Accessor<string>) => <Spinner color={color()} />}</Show>
-      <text fg={line().color} wrapMode="none" selectable={false}>
+      <text fg={line().color} wrapMode="none" truncate selectable={false} flexGrow={1}>
         {line().text}
       </text>
+      <Show when={line().spinner}>
+        <Hints hints={[{ keycap: "esc", label: "stop" }]} />
+      </Show>
     </box>
   );
 }

@@ -121,11 +121,9 @@ export function Composer(): JSX.Element {
         id="input-box"
         flexDirection="row"
         flexShrink={0}
-        border={["top", "right", "left"]}
-        borderStyle="rounded"
-        borderColor={screen().editing ? theme().warning : theme().promptBorderFocused}
-        paddingLeft={1}
-        paddingRight={1}
+        border={["top"]}
+        borderStyle="single"
+        borderColor={screen().editing ? theme().warning : theme().promptBorder}
         marginLeft={1}
         marginRight={1}
       >

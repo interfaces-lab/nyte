@@ -88,7 +88,8 @@ export const INTERACTIONS: readonly Interaction[] = [
     async play(qa) {
       await qa.type("sleep 30");
       await qa.press("enter");
-      await qa.expect("the run is running", async () => (await lastRun(qa)) === "running");
+      await qa.sees("Working ·");
+      await qa.sees("esc stop");
       await qa.press("escape");
       await qa.expect("the run is stopped", async () => (await lastRun(qa)) === "stopped");
     },
@@ -308,10 +309,10 @@ export const INTERACTIONS: readonly Interaction[] = [
     name: "Ctrl+O shows a tool's whole output",
     seed: [{ lines: ["run seq 1 30"] }],
     async play(qa) {
-      await qa.seesLine("… 24 earlier lines · ctrl+o expand");
+      await qa.seesLine("… 27 earlier lines · ctrl+o expand");
       await qa.press("ctrl+o");
       await qa.seesLine("15");
-      await qa.lacks("24 earlier lines");
+      await qa.lacks("27 earlier lines");
     },
   },
   {
@@ -463,11 +464,11 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.expect("the edit's run has ended", async () => (await lastRun(qa)) === "completed");
       await qa.command("Switch branch");
       await qa.sees("Branches");
-      await qa.type("agent: one");
+      await qa.type("assistant: one");
       await qa.press("enter");
       await qa.expect(
         "the transcript ends at say one, with two gone",
-        () => shows(qa, "say one") && !shows(qa, "two") && !shows(qa, "say two"),
+        () => shows(qa, "› say one") && !shows(qa, "two") && !shows(qa, "› say two"),
       );
     },
   },
@@ -479,16 +480,17 @@ export const INTERACTIONS: readonly Interaction[] = [
       await qa.press("escape");
       await qa.sees("Esc again to go back to an earlier message");
       await qa.press("escape");
-      await qa.sees("● you: say alpha");
-      await qa.type("you: say alpha");
+      await qa.sees("• user: say alpha");
+      await qa.type("user: say alpha");
       await qa.press("enter");
       await qa.sees("✎ say alpha");
+      await qa.expect("the transcript rolled back to before the message", () => !shows(qa, "beta"));
       await clear(qa, "say alpha".length);
       await qa.type("say gamma");
       await qa.press("enter");
       await qa.seesLine("gamma");
       await qa.lacks("beta");
-      await qa.sees("edited · version 2/2");
+      await qa.seesLine("› say gamma");
     },
   },
   {
@@ -497,17 +499,17 @@ export const INTERACTIONS: readonly Interaction[] = [
     async play(qa) {
       await qa.seesLine("two");
       await qa.command("Switch branch");
-      await qa.sees("agent: one");
+      await qa.sees("assistant: one");
       await qa.press("ctrl+u");
-      await qa.sees("Branches: your messages");
-      await qa.lacks("agent: one");
+      await qa.sees("Branches [user]");
+      await qa.lacks("assistant: one");
       await qa.press("ctrl+u");
-      await qa.sees("agent: one");
-      await qa.type("you: say one");
+      await qa.sees("assistant: one");
+      await qa.type("user: say one");
       await qa.press("left");
-      await qa.sees("3 folded");
+      await qa.sees("⊞ • user: say one");
       await qa.press("right");
-      await qa.lacks("folded");
+      await qa.lacks("⊞");
     },
   },
   {

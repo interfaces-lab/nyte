@@ -1,5 +1,6 @@
 export const GLYPHS = {
   prompt: "❯",
+  message: "›",
   steer: "↑",
   queue: "↓",
   bullet: "●",
@@ -7,9 +8,7 @@ export const GLYPHS = {
   cross: "✗",
   diamond: "◆",
   rule: "─",
-  separator: "│",
-  frameBottomLeft: "╰",
-  frameBottomRight: "╯",
+  separator: "·",
   ellipsis: "…",
 } as const;
 
@@ -25,15 +24,17 @@ export const ACTIVITY_WORKED_LABEL = "Worked";
 
 export const ACTIVITY_WAITING_LABEL = " Waiting for your answer";
 
-export const PLANNING_LABEL = "Planning next moves";
+export const WORKING_LABEL = "Working";
 
-export const MIN_REPORTED_DURATION_MS = 50;
+export const MIN_REPORTED_DURATION_MS = 60_000;
 
 export const RESULT_PREVIEW_LINES = 3;
 
 export const RESULT_TAIL_LINES = 3;
 
-export const RESULT_TAIL_ONLY_LINES = 6;
+export const RESULT_TAIL_ONLY_LINES = 3;
+
+export const READ_PREVIEW_LINES = 5;
 
 export const TOOL_INLINE_PREVIEW_LENGTH = 96;
 

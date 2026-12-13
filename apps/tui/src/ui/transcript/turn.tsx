@@ -14,7 +14,7 @@ import type { Block, TurnModel, TurnStatus } from "../../model/transcript.ts";
 import { Column } from "./block.tsx";
 import { CardView } from "./card.tsx";
 import { Markdown } from "./markdown.tsx";
-import { TurnStatusRow } from "./status.tsx";
+import { statusLine, TurnStatusRow } from "./status.tsx";
 
 type Of<K extends Block["kind"]> = Extract<Block, { readonly kind: K }>;
 
@@ -48,11 +48,8 @@ function UserMessage(props: { readonly block: Of<"user"> }): JSX.Element {
       id={`user:${props.block.key}`}
       flexDirection="column"
       width="100%"
-      gap={1}
       backgroundColor={theme().userBackground}
-      paddingTop={1}
-      paddingBottom={1}
-      paddingLeft={3}
+      paddingLeft={1}
       paddingRight={1}
     >
       <text
@@ -61,6 +58,7 @@ function UserMessage(props: { readonly block: Of<"user"> }): JSX.Element {
         selectionBg={theme().selectionBackground}
         selectionFg={theme().selectionForeground}
       >
+        <span style={{ fg: theme().dim }}>{`${GLYPHS.message} `}</span>
         <For each={pieces()}>
           {(piece) =>
             piece.mention === null ? (
@@ -78,13 +76,6 @@ function UserMessage(props: { readonly block: Of<"user"> }): JSX.Element {
           }
         </For>
       </text>
-      <Show when={props.block.branch}>
-        {(branch: Accessor<string>) => (
-          <text fg={theme().dim} wrapMode="none" selectable={false}>
-            {`edited · version ${branch()} · esc esc for the others`}
-          </text>
-        )}
-      </Show>
       <Show when={folded() || props.block.cut}>
         <box flexDirection="row">
           <text
@@ -130,7 +121,7 @@ function Thought(props: {
   );
 }
 
-function Prose(props: { readonly block: Of<"text"> }): JSX.Element {
+function Prose(props: { readonly block: Of<"text">; readonly suffix: string | null }): JSX.Element {
   const { theme } = useApp();
 
   return (
@@ -140,6 +131,7 @@ function Prose(props: { readonly block: Of<"text"> }): JSX.Element {
         content={props.block.text}
         streaming={props.block.live}
         subtle={false}
+        suffix={props.suffix}
       />
       <Show when={props.block.cut}>
         <text fg={theme().dim} selectable={false}>
@@ -150,7 +142,11 @@ function Prose(props: { readonly block: Of<"text"> }): JSX.Element {
   );
 }
 
-function BlockView(props: { readonly block: Block; readonly expanded: boolean }): JSX.Element {
+function BlockView(props: {
+  readonly block: Block;
+  readonly expanded: boolean;
+  readonly suffix: string | null;
+}): JSX.Element {
   const { theme } = useApp();
   const user = (): Of<"user"> | undefined => {
     const shown = props.block;
@@ -167,7 +163,7 @@ function BlockView(props: { readonly block: Block; readonly expanded: boolean })
         {(block: Accessor<Of<"thinking">>) => <Thought block={block()} expanded={props.expanded} />}
       </Match>
       <Match when={props.block.kind === "text" ? props.block : undefined}>
-        {(block: Accessor<Of<"text">>) => <Prose block={block()} />}
+        {(block: Accessor<Of<"text">>) => <Prose block={block()} suffix={props.suffix} />}
       </Match>
       <Match when={props.block.kind === "tool" ? props.block : undefined}>
         {(block: Accessor<Of<"tool">>) => (
@@ -192,17 +188,33 @@ export function TurnView(props: {
 }): JSX.Element {
   const keys = createMemo(() => props.turn.blocks.map((block) => block.key));
   const byKey = createMemo(() => new Map(props.turn.blocks.map((block) => [block.key, block])));
+  const { theme } = useApp();
+  const worked = (): string | null => {
+    const status = props.turn.status;
+
+    return status?.kind === "settled" &&
+      status.failure === null &&
+      props.turn.blocks.at(-1)?.kind === "text"
+      ? statusLine(status, theme(), 0).text
+      : null;
+  };
 
   return (
     <Column id={`turn:${props.turn.key}`}>
       <For each={keys()}>
         {(key) => (
           <Show when={byKey().get(key)}>
-            {(block: Accessor<Block>) => <BlockView block={block()} expanded={props.expanded} />}
+            {(block: Accessor<Block>) => (
+              <BlockView
+                block={block()}
+                expanded={props.expanded}
+                suffix={key === props.turn.blocks.at(-1)?.key ? worked() : null}
+              />
+            )}
           </Show>
         )}
       </For>
-      <Show when={props.turn.status}>
+      <Show when={worked() === null ? props.turn.status : null}>
         {(status: Accessor<TurnStatus>) => (
           <TurnStatusRow turn={props.turn.key} status={status()} />
         )}

@@ -16,8 +16,6 @@ export type Block =
       readonly mentions: readonly Span[];
       readonly pending: boolean;
       readonly cut: boolean;
-      /** Which of the versions an edit made this message is, such as `2/3`, when there are others. */
-      readonly branch: string | null;
     }
   | {
       readonly kind: "thinking";
@@ -67,6 +65,8 @@ export interface TranscriptInput {
   /** Tool output read whole, by the entry of the call's result. */
   readonly whole: ReadonlyMap<string, string>;
   readonly cwd: string;
+  /** The message being rewritten: the transcript stops before it. */
+  readonly editing: string | null;
 }
 
 const CALL = "call:";
@@ -91,6 +91,7 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
     const active = liveRun(view);
 
     for (const [index, turn] of view.turns.entries()) {
+      if (turn.id === input.editing) break;
       const run = turn === latest && active !== null ? active : view.runs.get(turn.run);
       const activeRunId = run?.id ?? turn.run;
       const ends = view.turns[index + 1]?.run !== turn.run;
@@ -121,7 +122,6 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
         ...shownMentions(message.text, input.cwd),
         pending: true,
         cut: false,
-        branch: null,
       })),
       status: null,
     });
@@ -143,10 +143,6 @@ function turnBlocks(
       ...shownMentions(turn.text ?? "", input.cwd),
       pending: false,
       cut: turn.clipped !== undefined,
-      branch:
-        turn.branch === undefined
-          ? null
-          : `${String(turn.branch.index)}/${String(turn.branch.count)}`,
     },
   ];
 
@@ -275,6 +271,10 @@ function turnStatus(
   }
 
   const duration = run.ended_at === undefined ? null : Date.parse(run.ended_at) - startedAt;
+
+  if (run.status === "completed" && (duration === null || duration < MIN_REPORTED_DURATION_MS)) {
+    return null;
+  }
 
   return {
     kind: "settled",

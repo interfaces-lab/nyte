@@ -99,6 +99,7 @@ export function deriveScreen(state: State): ScreenModel {
     expanded: state.expanded,
     whole: state.whole,
     cwd: chatFolder(state),
+    editing: state.editing,
   });
 
   const working =
@@ -126,7 +127,7 @@ export function deriveScreen(state: State): ScreenModel {
     notice: state.notice,
     powerline: powerline(state),
     connection: connection(state),
-    hints: hints(state, working !== null, question),
+    hints: hints(state, question),
     welcome: transcript.turns.length === 0 && !(state.chat.created && view === null),
     folder: chatFolder(state),
     title: view?.info.title ?? "",
@@ -299,7 +300,7 @@ function connection(state: State): ScreenModel["connection"] {
   }
 }
 
-function hints(state: State, working: boolean, question: ActivityRecord | null): readonly Hint[] {
+function hints(state: State, question: ActivityRecord | null): readonly Hint[] {
   if (state.completion !== null) {
     return [
       { keycap: "↑↓", label: "choose" },
@@ -326,20 +327,7 @@ function hints(state: State, working: boolean, question: ActivityRecord | null):
     return [{ keycap: "enter", label: "answer" }];
   }
 
-  const common = [
-    { keycap: "ctrl+o", label: state.expanded ? "collapse" : "expand" },
-    { keycap: "ctrl+k", label: "commands" },
-  ];
-
-  if (working) {
-    return [
-      { keycap: "esc", label: "interrupt" },
-      { keycap: "ctrl+enter", label: "queue" },
-      ...common,
-    ];
-  }
-
-  return [{ keycap: "@", label: "files" }, ...common, { keycap: "ctrl+r", label: "chats" }];
+  return state.expanded ? [{ keycap: "ctrl+o", label: "collapse" }] : [];
 }
 
 /** What the terminal is told this program is doing, in the Program Status Protocol's states. */

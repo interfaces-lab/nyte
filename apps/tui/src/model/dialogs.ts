@@ -1,6 +1,6 @@
 import type {
+  ChatsNode,
   ChatsRow,
-  ChatsTree,
   ModelsProvider,
   ModelsView,
   StoreModel,
@@ -17,6 +17,8 @@ export interface Item {
   readonly label: string;
   readonly detail?: string;
   readonly tone?: Tone;
+  /** The label in coloured pieces, kept as they are when the row is chosen. */
+  readonly parts?: readonly { readonly text: string; readonly tone: Tone }[];
 }
 
 export interface DialogFrame {
@@ -167,13 +169,23 @@ function chatItem(row: ChatsRow, state: State): Item {
 
 type Tree = Extract<ListPurpose, { readonly kind: "tree" }>;
 
+interface Place {
+  readonly indent: number;
+  readonly branched: boolean;
+  readonly connector: boolean;
+  readonly last: boolean;
+  readonly gutters: readonly { readonly position: number; readonly show: boolean }[];
+  readonly root: boolean;
+  readonly siblings: number;
+}
+
 function treeItems({ tree, mine, folded }: Tree): readonly Item[] {
   if (tree === null) return [];
   const byId = new Map(tree.nodes.map((node) => [node.id, node]));
   const shown = new Set(
     tree.nodes.filter((node) => !mine || node.role === "user").map((node) => node.id),
   );
-  const children = new Map<string, ChatsTree["nodes"][number][]>();
+  const children = new Map<string, ChatsNode[]>();
 
   for (const node of tree.nodes) {
     if (!shown.has(node.id)) continue;
@@ -183,30 +195,83 @@ function treeItems({ tree, mine, folded }: Tree): readonly Item[] {
     children.set(parent ?? "", [...(children.get(parent ?? "") ?? []), node]);
   }
 
-  const below = (id: string): number =>
-    (children.get(id) ?? []).reduce((count, child) => count + 1 + below(child.id), 0);
+  const below = (id: string): ChatsNode[] =>
+    (children.get(id) ?? []).toSorted(
+      (a, b) => Number(b.on_path === true) - Number(a.on_path === true),
+    );
+  const roots = below("");
+  const many = roots.length > 1;
   const items: Item[] = [];
 
-  const walk = (parent: string, depth: number): void => {
-    const branches = children.get(parent) ?? [];
-    const indent = depth + (branches.length > 1 ? 1 : 0);
+  const walk = (node: ChatsNode, at: Place): void => {
+    const shut = folded.has(node.id);
+    const next = shut ? [] : below(node.id);
+    const display = many ? Math.max(0, at.indent - 1) : at.indent;
+    const drawn = at.connector && !(at.root && many);
+    const fold = shut ? "⊞" : next.length > 0 && (at.root || at.siblings > 1) ? "⊟" : "─";
+    let prefix = "";
 
-    for (const node of branches) {
-      const onPath = node.on_path === true;
-      const hidden = folded.has(node.id) ? below(node.id) : 0;
+    for (let level = 0; level < display; level += 1) {
+      const gutter = at.gutters.find((one) => one.position === level);
 
-      items.push({
-        id: node.id,
-        label: `${"  ".repeat(indent)}${onPath ? "●" : "○"} ${node.role === "user" ? "you" : "agent"}: ${firstLine(node.label)}`,
-        ...(hidden === 0 ? {} : { detail: `${String(hidden)} folded` }),
-        tone: node.id === tree.head ? "accent" : onPath ? "foreground" : "dim",
-      });
-
-      if (hidden === 0) walk(node.id, indent);
+      prefix +=
+        gutter !== undefined
+          ? `${gutter.show ? "│" : " "}  `
+          : drawn && level === display - 1
+            ? `${at.last ? "└" : "├"}${fold} `
+            : "   ";
     }
+
+    const role =
+      node.role === "user"
+        ? { text: "user: ", tone: "accent" as const }
+        : node.role === "assistant"
+          ? { text: "assistant: ", tone: "ok" as const }
+          : null;
+    const parts = [
+      { text: prefix, tone: "dim" as const },
+      {
+        text: `${shut && !drawn ? "⊞ " : ""}${node.on_path === true ? "• " : ""}`,
+        tone: "accent" as const,
+      },
+      ...(role === null ? [] : [role]),
+      {
+        text: node.label.replaceAll(/\s+/gu, " ").trim(),
+        tone: role === null ? ("dim" as const) : ("foreground" as const),
+      },
+    ];
+
+    items.push({ id: node.id, label: parts.map((part) => part.text).join(""), parts });
+
+    const indent = next.length > 1 || (at.branched && at.indent > 0) ? at.indent + 1 : at.indent;
+    const gutters = drawn
+      ? [...at.gutters, { position: Math.max(0, display - 1), show: !at.last }]
+      : at.gutters;
+
+    next.forEach((child, index) =>
+      walk(child, {
+        indent,
+        branched: next.length > 1,
+        connector: next.length > 1,
+        last: index === next.length - 1,
+        gutters,
+        root: false,
+        siblings: next.length,
+      }),
+    );
   };
 
-  walk("", 0);
+  roots.forEach((root, index) =>
+    walk(root, {
+      indent: many ? 1 : 0,
+      branched: many,
+      connector: many,
+      last: index === roots.length - 1,
+      gutters: [],
+      root: true,
+      siblings: roots.length,
+    }),
+  );
 
   return items;
 }
@@ -567,12 +632,9 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
       return { title: "Chats", status: null, hint: "type to filter · enter open · esc close" };
     case "tree":
       return {
-        title: purpose.mine ? "Branches: your messages" : "Branches",
-        status:
-          purpose.tree === null
-            ? "Reading the branches…"
-            : "● is the transcript. Your message goes back in the composer to rewrite; a reply continues the chat from there.",
-        hint: `enter go there · ctrl+u ${purpose.mine ? "every entry" : "only your messages"} · ← fold · → unfold · esc close`,
+        title: purpose.mine ? "Branches [user]" : "Branches",
+        status: purpose.tree === null ? "Reading the branches…" : null,
+        hint: "↑/↓ move · ←/→ fold · ctrl+u user · enter go there · esc close",
       };
     case "messages":
       return purpose.action === "edit"

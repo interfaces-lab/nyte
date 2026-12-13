@@ -234,11 +234,12 @@ test("a question without options is answered with what was typed", () => {
   ]);
 });
 
-test("editing a message sends it as an edit of that entry, and Esc gives the edit up", () => {
+test("editing a message rolls the transcript back to before it, sends it as an edit of that entry, and Esc gives the edit up", () => {
   const editing = play(idle(), { kind: "open", dialog: "messages" }, { kind: "accept" });
 
   expect(editing.state.editing).toBe(entryId(1));
   expect(editing.state.draft).toBe("hi");
+  expect(deriveScreen(editing.state).transcript.turns).toEqual([]);
 
   const sent = play(editing.state, typing("hi again"), { kind: "submit", delivery: "steer" });
 
@@ -247,10 +248,10 @@ test("editing a message sends it as an edit of that entry, and Esc gives the edi
     entry: entryId(1),
     text: "hi again",
   });
-  expect(play(editing.state, { kind: "interrupt" }).state).toMatchObject({
-    editing: null,
-    draft: "",
-  });
+  const kept = play(editing.state, { kind: "interrupt" }).state;
+
+  expect(kept).toMatchObject({ editing: null, draft: "" });
+  expect(deriveScreen(kept).transcript.turns).toHaveLength(1);
 });
 
 test("a message the watch sent only the start of is read whole before it goes in the composer", () => {
@@ -308,13 +309,10 @@ test("the branch list reads the tree when it opens, and choosing a node continue
   }).state;
   const screen = deriveScreen(read);
 
-  expect(screen.dialog?.kind === "list" ? screen.dialog.items : null).toEqual([
-    { id: entryId(1), label: "● you: hi", tone: "foreground" },
-    { id: entryId(2), label: "  ○ agent: hello", tone: "dim" },
-    { id: entryId(3), label: "  ● agent: hey", tone: "foreground" },
-    { id: entryId(4), label: "  ● you: and then", tone: "accent" },
-  ]);
-  expect(screen.dialog?.kind === "list" ? screen.dialog.selected : null).toBe(3);
+  expect(
+    screen.dialog?.kind === "list" ? screen.dialog.items.map((item) => item.label) : null,
+  ).toEqual(["• user: hi", "├⊟ • assistant: hey", "│     • user: and then", "└─ assistant: hello"]);
+  expect(screen.dialog?.kind === "list" ? screen.dialog.selected : null).toBe(2);
   expect(calls(play(read, { kind: "typed", text: "hello" }, { kind: "accept" }).effects)).toEqual([
     ["chats.move", { chat: CHAT, entry: entryId(2) }],
   ]);

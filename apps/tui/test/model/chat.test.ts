@@ -41,6 +41,7 @@ function shown(view: ChatView) {
     expanded: false,
     whole: new Map(),
     cwd: "/work",
+    editing: null,
   });
 }
 
@@ -250,7 +251,7 @@ test("a turn shows its message and its answer, then how the run ended", () => {
       ],
       runs: [
         run("completed", {
-          ended_at: "2026-12-05T00:00:04.500Z",
+          ended_at: "2026-12-05T00:01:14Z",
           changes: {
             files: [{ path: "/work/a.txt", added: 1, removed: 1 }],
             more: 4,
@@ -270,10 +271,14 @@ test("a turn shows its message and its answer, then how the run ended", () => {
   expect(only?.blocks[1]).toMatchObject({ text: "done", live: false });
   expect(only?.status).toEqual({
     kind: "settled",
-    durationMs: 4500,
+    durationMs: 74_000,
     failure: null,
     stopped: false,
   });
+  expect(
+    shown(opened([turn(1, "go")], run("completed", { ended_at: "2026-12-05T00:00:59Z" }))).turns[0]
+      ?.status,
+  ).toBeNull();
 });
 
 test("how a run ended shows after its last turn, and a partial run shows nothing", () => {

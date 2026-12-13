@@ -54,8 +54,12 @@ export function Screen(): JSX.Element {
           {(model: Accessor<DialogModel>) => <DialogPanel model={model()} />}
         </Show>
       </box>
-      <Show when={screen().dialog === null && screen().question === null}>
-        <Hints />
+      <Show
+        when={screen().dialog === null && screen().question === null && screen().hints.length > 0}
+      >
+        <box marginLeft={1} marginRight={1}>
+          <Hints hints={screen().hints} />
+        </box>
       </Show>
     </box>
   );

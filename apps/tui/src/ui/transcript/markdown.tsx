@@ -14,6 +14,8 @@ export function Markdown(props: {
   readonly content: string;
   readonly streaming: boolean;
   readonly subtle: boolean;
+  /** Dim text after the last paragraph, on its last line when it fits. */
+  readonly suffix?: string | null;
 }): JSX.Element {
   const { theme, syntax } = useApp();
 
@@ -31,6 +33,21 @@ export function Markdown(props: {
         fg={props.subtle ? theme().dim : theme().foreground}
         streaming={props.streaming}
         tableOptions={{ selectable: true, cellPaddingX: 1 }}
+        inlineHook={
+          props.suffix
+            ? (spans, context) =>
+                content().trimEnd().endsWith(context.source.trimEnd())
+                  ? [
+                      ...spans,
+                      {
+                        text: `  ${props.suffix}`,
+                        fg: context.syntaxStyle.getStyle("punctuation")?.fg,
+                        code: false,
+                      },
+                    ]
+                  : spans
+            : undefined
+        }
       />
     </box>
   );

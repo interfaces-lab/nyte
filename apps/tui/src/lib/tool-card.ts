@@ -3,6 +3,7 @@ import type { ChatsEditView } from "@nyte-ai/sdk/server";
 import {
   EXPAND_KEY,
   GLYPHS,
+  READ_PREVIEW_LINES,
   RESULT_PREVIEW_LINES,
   RESULT_TAIL_LINES,
   RESULT_TAIL_ONLY_LINES,
@@ -127,7 +128,9 @@ function textBody(call: ToolCall, kind: Kind, expanded: boolean, role: "dim" | "
   const cut: PreviewCut =
     kind === "shell"
       ? { kind: "tail", max: RESULT_TAIL_ONLY_LINES }
-      : { kind: "head-tail", head: RESULT_PREVIEW_LINES, tail: RESULT_TAIL_LINES };
+      : kind === "read"
+        ? { kind: "head", max: READ_PREVIEW_LINES }
+        : { kind: "head-tail", head: RESULT_PREVIEW_LINES, tail: RESULT_TAIL_LINES };
   const preview = toolOutputPreview(call.output, expanded, cut);
   const cutOff =
     call.clipped === null

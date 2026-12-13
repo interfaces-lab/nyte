@@ -32,7 +32,16 @@ export function Transcript(): JSX.Element {
   return (
     <scrollbox
       id="transcript"
-      ref={(node) => (box = node)}
+      ref={(node) => {
+        box = node;
+        const bar = node.verticalScrollBar;
+
+        bar.position = "absolute";
+        bar.visible = false;
+        bar.onChange = () => {
+          bar.visible = bar.scrollPosition + bar.viewportSize < bar.scrollSize - 1;
+        };
+      }}
       stickyScroll
       stickyStart="bottom"
       scrollX={false}

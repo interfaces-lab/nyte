@@ -51,7 +51,7 @@ export function previewLines(text: string, cut: PreviewCut): Preview {
 
   switch (cut.kind) {
     case "head":
-      return { text: lines.slice(0, cut.max).join("\n"), omitted };
+      return { text: [...lines.slice(0, cut.max), omittedLabel(omitted)].join("\n"), omitted };
     case "head-tail":
       return {
         text: [...lines.slice(0, cut.head), omittedLabel(omitted), ...lines.slice(-cut.tail)].join(
@@ -133,7 +133,7 @@ export function powerlineSegments(state: Partial<PowerlineState>): PowerlineSegm
   return segments;
 }
 
-function joinSegments(segments: readonly PowerlineSegment[]): string {
+export function joinSegments(segments: readonly PowerlineSegment[]): string {
   return ` ${segments.map((segment) => segment.text).join(` ${GLYPHS.separator} `)}`;
 }
 

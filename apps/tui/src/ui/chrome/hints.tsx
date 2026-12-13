@@ -26,21 +26,13 @@ function hintChunks(hints: readonly Hint[], theme: CliTheme, width: number): Chu
   return chunks;
 }
 
-export function Hints(): JSX.Element {
+export function Hints(props: { readonly hints: readonly Hint[] }): JSX.Element {
   const app = useApp();
   const dimensions = useTerminalDimensions();
 
   return (
-    <text
-      id="hints"
-      height={1}
-      flexShrink={0}
-      wrapMode="none"
-      selectable={false}
-      marginLeft={1}
-      marginRight={1}
-    >
-      <Spans chunks={hintChunks(app.screen().hints, app.theme(), dimensions().width - 2)} />
+    <text height={1} flexShrink={0} wrapMode="none" selectable={false}>
+      <Spans chunks={hintChunks(props.hints, app.theme(), dimensions().width - 2)} />
     </text>
   );
 }

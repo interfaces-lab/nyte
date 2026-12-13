@@ -2,7 +2,17 @@ import { TextAttributes } from "@opentui/core";
 import type { InputRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import type { JSX } from "@opentui/solid";
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Index,
+  Match,
+  on,
+  Show,
+  Switch,
+} from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp } from "../app/context.tsx";
 import { GLYPHS } from "../lib/constants.ts";
@@ -133,14 +143,34 @@ function ListRow(props: {
       }}
     >
       <span style={{ fg: foreground() }}>{chosen() ? `${GLYPHS.prompt} ` : "  "}</span>
-      <span
-        style={{
-          fg: foreground(),
-          attributes: chosen() ? TextAttributes.BOLD : TextAttributes.NONE,
-        }}
+      <Show
+        when={props.item.parts}
+        fallback={
+          <span
+            style={{
+              fg: foreground(),
+              attributes: chosen() ? TextAttributes.BOLD : TextAttributes.NONE,
+            }}
+          >
+            {padDisplay(cut(props.item.label, props.labelColumn), props.labelColumn)}
+          </span>
+        }
       >
-        {padDisplay(cut(props.item.label, props.labelColumn), props.labelColumn)}
-      </span>
+        {(parts: Accessor<NonNullable<Item["parts"]>>) => (
+          <Index each={parts()}>
+            {(part) => (
+              <span
+                style={{
+                  fg: theme()[part().tone],
+                  attributes: chosen() ? TextAttributes.BOLD : TextAttributes.NONE,
+                }}
+              >
+                {part().text}
+              </span>
+            )}
+          </Index>
+        )}
+      </Show>
       <Show when={detail()}>
         {(shown: Accessor<string>) => (
           <span style={{ fg: chosen() ? theme().selectionForeground : theme().dim }}>
