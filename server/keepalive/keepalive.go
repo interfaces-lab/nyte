@@ -106,10 +106,12 @@ type watched struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu      sync.Mutex
-	writing bool
-	dozed   time.Duration
-	stalled *time.Timer
+	mu           sync.Mutex
+	writing      bool
+	dozed        time.Duration
+	lastProgress int64
+	stalled      *time.Timer
+	progress     atomic.Int64
 }
 
 func (c *watched) Read(p []byte) (int, error) {
@@ -134,13 +136,11 @@ func (c *watched) Write(p []byte) (int, error) {
 
 	written := 0
 	for written < len(p) {
-		if written > 0 {
-			c.mu.Lock()
-			c.arm()
-			c.mu.Unlock()
-		}
 		n, err := c.Conn.Write(p[written:min(len(p), written+piece)])
-		written += n
+		if n > 0 {
+			written += n
+			c.progress.Add(int64(n))
+		}
 		if err != nil {
 			return written, err
 		}
@@ -150,6 +150,7 @@ func (c *watched) Write(p []byte) (int, error) {
 
 func (c *watched) arm() {
 	c.dozed = c.asleep()
+	c.lastProgress = c.progress.Load()
 	if c.stalled == nil {
 		c.stalled = time.AfterFunc(c.limit, c.stall)
 	} else {
@@ -163,6 +164,8 @@ func (c *watched) stall() {
 
 	switch {
 	case !c.writing:
+	case c.progress.Load() != c.lastProgress:
+		c.arm()
 	case c.asleep()-c.dozed > jump:
 		c.arm()
 	default:

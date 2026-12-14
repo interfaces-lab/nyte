@@ -33,3 +33,26 @@ func TestOnlineLetsGoOfThePathMonitorWhenTheContextEnds(t *testing.T) {
 		power.Online(ctx)
 	}
 }
+
+func TestAwakeSetIsIdempotentAndReleases(t *testing.T) {
+	t.Parallel()
+
+	var awake power.Awake
+	t.Cleanup(func() { _ = awake.Set(false) })
+
+	if err := awake.Set(false); err != nil {
+		t.Fatalf("releasing an unheld assertion failed: %v", err)
+	}
+	if err := awake.Set(true); err != nil {
+		t.Fatalf("holding awake failed: %v", err)
+	}
+	if err := awake.Set(true); err != nil {
+		t.Fatalf("holding awake a second time failed: %v", err)
+	}
+	if err := awake.Set(false); err != nil {
+		t.Fatalf("releasing awake failed: %v", err)
+	}
+	if err := awake.Set(false); err != nil {
+		t.Fatalf("releasing awake a second time failed: %v", err)
+	}
+}
