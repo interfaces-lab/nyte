@@ -61,11 +61,9 @@ describe("Sidebar", () => {
     expect(macHtml).toContain("New Chat");
     expect(macHtml).toContain("Search");
     expect(macHtml).toContain("Customize");
-    expect(macHtml).toContain("Settings");
     expect(macHtml).toContain("Chats");
     expect(macHtml).toContain('aria-label="Customize sidebar"');
     expect(macHtml).toContain('aria-label="Open folder"');
-    expect(macHtml).toContain("Profile");
     expect(macHtml).toContain("⌘");
     expect(macHtml).toContain('aria-current="page"');
 
@@ -76,6 +74,25 @@ describe("Sidebar", () => {
     );
 
     expect(winHtml).toContain("Ctrl");
+  });
+
+  test("the footer's gear is the one way into Settings, and the footer names who it was given", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <Sidebar
+          chats={[]}
+          mac
+          account={{ kind: "signed_in", login: "octocat" }}
+          machineName="Studio"
+          {...SIDEBAR_HANDLERS}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(html).toContain('aria-label="Settings"');
+    expect(html).not.toContain(">Settings<");
+    expect(html).toContain("octocat");
+    expect(html).not.toContain("Studio");
   });
 
   test("renders draft rows with hollow dot, default or custom title, and selected state", () => {
@@ -228,37 +245,48 @@ describe("Sidebar", () => {
 });
 
 describe("ProfileFooter", () => {
-  test("renders default Profile label and Settings toggle", () => {
-    const defaultHtml = renderToStaticMarkup(
-      <ProfileFooter
-        mac
-        settingsOpen={false}
-        onCheckForUpdates={vi.fn()}
-        onOpenExternal={vi.fn()}
-      />,
+  const footer = (props: Partial<Parameters<typeof ProfileFooter>[0]>): string =>
+    renderToStaticMarkup(
+      <ProfileFooter mac onCheckForUpdates={vi.fn()} onOpenExternal={vi.fn()} {...props} />,
     );
-    expect(defaultHtml).toContain("Profile");
-    expect(defaultHtml).toContain('aria-label="Settings"');
-    expect(defaultHtml).toContain('aria-keyshortcuts="Meta+,"');
 
-    const signedInHtml = renderToStaticMarkup(
-      <ProfileFooter
-        account={{
-          kind: "signed_in",
-          login: "octocat",
-          avatarUrl: "https://example.com/octocat.png",
-        }}
-        updateState={{ kind: "ready" }}
-        settingsOpen
-        mac={false}
-        onCheckForUpdates={vi.fn()}
-        onOpenExternal={vi.fn()}
-      />,
-    );
-    expect(signedInHtml).toContain("octocat");
-    expect(signedInHtml).toContain("https://example.com/octocat.png");
-    expect(signedInHtml).toContain('aria-keyshortcuts="Control+,"');
-    expect(signedInHtml).toContain('aria-pressed="true"');
+  test("names the GitHub account when one is signed in, with its avatar", () => {
+    const html = footer({
+      machineName: "Studio",
+      account: {
+        kind: "signed_in",
+        login: "octocat",
+        avatarUrl: "https://example.com/octocat.png",
+      },
+    });
+
+    expect(html).toContain("octocat");
+    expect(html).toContain('src="https://example.com/octocat.png"');
+    expect(html).not.toContain("Studio");
+  });
+
+  test("names the machine when GitHub is signed out, isn't installed, or hasn't said", () => {
+    for (const account of [{ kind: "signed_out" }, { kind: "cli_missing" }, undefined] as const) {
+      const html = footer({ machineName: "Studio", account });
+
+      expect(html).toContain("Studio");
+      expect(html).not.toContain("<img");
+    }
+  });
+
+  test("never reads Profile: before the server has named its machine it is This Mac", () => {
+    expect(footer({})).toContain("This Mac");
+    expect(footer({ mac: false })).toContain("This Computer");
+    expect(footer({})).not.toContain("Profile");
+  });
+
+  test("the gear is pressed while Settings is open and carries the platform's shortcut", () => {
+    const html = footer({ mac: false, settingsOpen: true });
+
+    expect(html).toContain('aria-label="Settings"');
+    expect(html).toContain('aria-keyshortcuts="Control+,"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(footer({})).toContain('aria-keyshortcuts="Meta+,"');
   });
 });
 

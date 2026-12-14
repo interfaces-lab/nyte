@@ -29,6 +29,7 @@ import { CustomizeSurface } from "./customize/customize.tsx";
 import { chatsWithJobs, toModelCatalog as toDesktopCatalog } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
 import { SettingsNavigation } from "./settings/navigation.tsx";
+import { useFooterIdentity } from "./sidebar/footer-identity.ts";
 import { placeSettings } from "./settings/placement.ts";
 import { firstSettingsSection } from "./settings/sections.ts";
 import type { OpenSection } from "./settings/sections.ts";
@@ -227,6 +228,7 @@ export function App({
       : (openedChildren.get(selectedChatId)?.parent ?? activeChat?.parent);
 
   const mac = getShellBridge().platform === "darwin";
+  const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
 
   const dispatchTabs = (action: TabAction): void => {
     if (TAB_SHOWING_ACTIONS.has(action.kind)) {
@@ -517,6 +519,8 @@ export function App({
               }
               onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
               onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
+              account={identity.account}
+              machineName={identity.machineName}
             />
           </SidebarLayers>
         }

@@ -37,6 +37,7 @@ import {
 import type { WorkspaceChange } from "./hooks.ts";
 import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
+import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences, useSetting } from "./sidebar-view.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import type { ChatPages } from "@nyte-ai/sdk/react";
@@ -70,6 +71,9 @@ export interface SidebarProps {
   /** The folder the window works in: the open chat's, or the new chat's. */
   readonly openFolder?: string;
   readonly mac: boolean;
+  /** Who the footer names: the GitHub account when one is signed in, else the machine. */
+  readonly account?: ProfileAccount;
+  readonly machineName?: string;
   readonly settingsOpen?: boolean;
   readonly customizeActive?: boolean;
   readonly onNewChat: () => void;
@@ -110,7 +114,6 @@ function PrimaryActions({
   onNewChat,
   onOpenSearch,
   onOpenCustomize,
-  onOpenSettings,
 }: {
   readonly mac: boolean;
   readonly newChatActive: boolean;
@@ -118,7 +121,6 @@ function PrimaryActions({
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
   readonly onOpenCustomize?: () => void;
-  readonly onOpenSettings?: () => void;
 }): ReactElement {
   return (
     <div {...props(styles.primaryActions)}>
@@ -160,20 +162,6 @@ function PrimaryActions({
             <Icon name="customize" size="sm" />
           </Row.Leading>
           <Row.Label>Customize</Row.Label>
-        </Row.Primary>
-      </Row>
-
-      <Row interactive xstyle={styles.navRow}>
-        <Row.Primary
-          data-sidebar-return
-          aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
-          onClick={() => onOpenSettings?.()}
-        >
-          <Row.Leading xstyle={styles.navLeading}>
-            <Icon name="settings" size="sm" />
-          </Row.Leading>
-          <Row.Label>Settings</Row.Label>
-          <Icon name="chevron-right" size="sm" />
         </Row.Primary>
       </Row>
     </div>
@@ -464,6 +452,8 @@ export function Sidebar({
   workspaces,
   openFolder,
   mac,
+  account,
+  machineName,
   settingsOpen = false,
   customizeActive = false,
   onNewChat,
@@ -560,7 +550,6 @@ export function Sidebar({
           onNewChat={onNewChat}
           onOpenSearch={onOpenSearch}
           onOpenCustomize={onOpenCustomize}
-          onOpenSettings={onOpenSettings}
         />
 
         <div data-nyte-scrollport {...props(styles.scroll)}>
@@ -569,6 +558,8 @@ export function Sidebar({
         </div>
 
         <ProfileFooter
+          account={account}
+          machineName={machineName}
           mac={mac}
           settingsOpen={settingsOpen}
           onOpenSettings={onOpenSettings}

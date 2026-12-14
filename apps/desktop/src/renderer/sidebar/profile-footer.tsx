@@ -1,10 +1,18 @@
 import { Icon } from "@nyte-ai/ui/icon";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-ai/ui/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 
@@ -16,7 +24,8 @@ export type ProfileAccount =
       readonly login: string;
       readonly avatarUrl?: string;
     }
-  | { readonly kind: "signed_out" };
+  | { readonly kind: "signed_out" }
+  | { readonly kind: "cli_missing" };
 
 export type ProfileUpdateState =
   | { readonly kind: "idle" }
@@ -44,8 +53,36 @@ function profileUpdateLabel(state: ProfileUpdateState): string {
   }
 }
 
+function GitHubGroup({
+  account,
+  onOpenExternal,
+}: {
+  readonly account: ProfileAccount;
+  readonly onOpenExternal: (url: string) => void;
+}): ReactElement {
+  const item = (label: string, url: string) => (
+    <MenuItem icon="github" variant="quiet" onClick={() => onOpenExternal(url)}>
+      {label}
+    </MenuItem>
+  );
+
+  return (
+    <MenuGroup>
+      <MenuGroupLabel>GitHub</MenuGroupLabel>
+      {account.kind === "signed_in"
+        ? item(account.login, `https://github.com/${account.login}`)
+        : account.kind === "signed_out"
+          ? item("Sign In to GitHub…", "https://cli.github.com/manual/gh_auth_login")
+          : item("Install GitHub CLI", "https://cli.github.com")}
+    </MenuGroup>
+  );
+}
+
 export interface ProfileFooterProps {
+  /** The GitHub CLI's account on the server's machine; absent until the server has said. */
   readonly account?: ProfileAccount;
+  /** The server's machine, which names the footer when no account is signed in. */
+  readonly machineName?: string;
   readonly updateState?: ProfileUpdateState;
   readonly settingsOpen?: boolean;
   readonly mac: boolean;
@@ -56,6 +93,7 @@ export interface ProfileFooterProps {
 
 export function ProfileFooter({
   account,
+  machineName,
   updateState,
   settingsOpen = false,
   mac,
@@ -64,11 +102,12 @@ export function ProfileFooter({
   onOpenExternal,
 }: ProfileFooterProps): ReactElement {
   const anchorRef = useRef<HTMLDivElement>(null);
+  const [brokenAvatar, setBrokenAvatar] = useState<string>();
   const update = updateState ?? { kind: "idle" };
   const updateBusy = update.kind === "downloading" || update.kind === "installing";
   const updateAttention = update.kind === "ready" || update.kind === "failed";
   const signedIn = account?.kind === "signed_in" ? account : undefined;
-  const displayLabel = signedIn?.login ?? "Profile";
+  const displayLabel = signedIn?.login ?? machineName ?? (mac ? "This Mac" : "This Computer");
 
   return (
     <div {...props(styles.footer)}>
@@ -79,8 +118,13 @@ export function ProfileFooter({
               render={
                 <Row.Primary>
                   <Row.Leading xstyle={styles.avatarSlot}>
-                    {signedIn?.avatarUrl !== undefined ? (
-                      <img alt="" src={signedIn.avatarUrl} {...props(styles.avatar)} />
+                    {signedIn?.avatarUrl !== undefined && signedIn.avatarUrl !== brokenAvatar ? (
+                      <img
+                        alt=""
+                        src={signedIn.avatarUrl}
+                        onError={() => setBrokenAvatar(signedIn.avatarUrl)}
+                        {...props(styles.avatar)}
+                      />
                     ) : (
                       <Icon name={signedIn === undefined ? "laptop" : "user"} size="sm" />
                     )}
@@ -108,6 +152,12 @@ export function ProfileFooter({
               {profileUpdateLabel(update)}
             </MenuItem>
             <MenuSeparator inset />
+            {account !== undefined && (
+              <>
+                <GitHubGroup account={account} onOpenExternal={onOpenExternal} />
+                <MenuSeparator inset />
+              </>
+            )}
             <MenuItem
               icon="bubble-heart"
               variant="quiet"
@@ -121,6 +171,7 @@ export function ProfileFooter({
           iconOnly
           icon="settings"
           aria-label="Settings"
+          data-sidebar-return
           aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
           pressed={settingsOpen}
           onPressedChange={() => onOpenSettings?.()}
