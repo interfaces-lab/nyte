@@ -24,7 +24,7 @@ test("a going child times from its run's start; a settled one from its creation 
   const [going, settled, stopped] = describeChildren(
     [
       child("chat_b", { status: "running", started_at: "2026-12-11T17:00:00.000Z" }),
-      child("chat_c", { status: "completed" }),
+      child("chat_c", { status: "completed", unread: true }),
       child("chat_d", { status: "stopped" }),
     ],
     new Set(),
@@ -33,10 +33,16 @@ test("a going child times from its run's start; a settled one from its creation 
   expect(going).toMatchObject({
     live: true,
     stopped: false,
+    unread: false,
     startedAt: created + 120_000,
     endedAt: undefined,
   });
-  expect(settled).toMatchObject({ live: false, startedAt: created, endedAt: created + 180_000 });
+  expect(settled).toMatchObject({
+    live: false,
+    unread: true,
+    startedAt: created,
+    endedAt: created + 180_000,
+  });
   expect(stopped).toMatchObject({ state: "done", stopped: true });
 });
 

@@ -24,6 +24,8 @@ export interface ChildTask {
   readonly live: boolean;
   /** Its run ended on Stop: done, though it never finished. */
   readonly stopped: boolean;
+  /** It has done something the owner hasn't read; the tray dots it once it is done. */
+  readonly unread: boolean;
   /** When its going run started, or the chat itself once none goes, in ms since the epoch. */
   readonly startedAt: number;
   /** When it last changed once no run goes, in ms since the epoch. */
@@ -52,6 +54,7 @@ function childTask(row: ChatsRow, blocked: ReadonlySet<IdChat>): ChildTask {
     state: taskStateForChat(row, blocked),
     live,
     stopped: row.status === "stopped",
+    unread: row.unread === true,
     startedAt: rowRunStart(row) ?? parseTimestampMs(row.created_at),
     endedAt: live ? undefined : parseTimestampMs(row.updated_at),
   };

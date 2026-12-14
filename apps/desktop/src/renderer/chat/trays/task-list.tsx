@@ -217,8 +217,9 @@ function TaskList<T extends Task>({
           <Row.Leading>
             <TaskGlyph
               state={task.state}
+              unread={task.kind === "child" && task.unread}
               job={task.kind === "job"}
-              stopped={task.kind === "job" && task.stopped}
+              stopped={task.stopped}
             />
           </Row.Leading>
           <Row.Label xstyle={taskEnded(task.state) && styles.secondary}>{label(task)}</Row.Label>

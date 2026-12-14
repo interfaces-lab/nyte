@@ -373,6 +373,38 @@ test("a delegate step shows its child as an agent row that opens the child next 
   expect(opened).toEqual([["chat_child", CHAT, child]]);
 });
 
+test("the Agents tray dots a finished agent that is unread, and marks one that ended on Stop", async () => {
+  const agent = (id: string, title: string, extra: Partial<ChatsRow>): ChatsRow => ({
+    id,
+    title,
+    parent: CHAT,
+    created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T10:05:00Z",
+    sequence: "2",
+    ...extra,
+  });
+  const fake = fakeConnection({
+    snapshot: snapshot(),
+    children: [
+      agent("chat_read", "Step groups", {}),
+      agent("chat_unread", "Audit lint rules", { unread: true }),
+      agent("chat_stopped", "Scroll anchoring", { status: "stopped" }),
+    ],
+  });
+  const host = await render(fake);
+
+  await press(buttonNamed(host, "Agents"));
+
+  const marks = (title: string): readonly (string | null)[] =>
+    [...buttonNamed(host, `Open ${title}`).querySelectorAll("[aria-label]")].map((mark) =>
+      mark.getAttribute("aria-label"),
+    );
+
+  expect(marks("Step groups")).toEqual(["Done"]);
+  expect(marks("Audit lint rules")).toEqual(["Unread"]);
+  expect(marks("Scroll anchoring")).toEqual(["Stopped"]);
+});
+
 test("a sent message shows its images, and an edit sends chats.edit with kept and new files", async () => {
   stubUpload();
   const kept = { path: "/srv/kept.png", name: "kept.png", mime: "image/png", size: 1 };

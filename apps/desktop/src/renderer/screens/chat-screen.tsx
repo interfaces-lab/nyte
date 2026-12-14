@@ -31,7 +31,7 @@ import {
   useTurnWork,
 } from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
-import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
+import { AgentsScope } from "../chat/tools/agent-citation.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
 import {
@@ -546,7 +546,7 @@ export function ChatScreen({
 
   const screen = (
     <div ref={setStage} {...props(styles.stage)}>
-      <SubagentsContext value={subagents}>
+      <AgentsScope value={subagents}>
         <ChatTranscript
           ref={transcript}
           turns={shown.turns}
@@ -633,7 +633,7 @@ export function ChatScreen({
               : openUrl(folder, url)
           }
         />
-      </SubagentsContext>
+      </AgentsScope>
       <div {...props(styles.dock)}>
         {currentApproval !== undefined && (
           <ApprovalCard
