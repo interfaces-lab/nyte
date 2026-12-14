@@ -34,6 +34,7 @@ let declared = neutralDeclarations;
 const nonColors = new Set([
   "--nyte-layer-hover",
   "--nyte-layer-pressed",
+  "--nyte-shadow-lifted",
   "--nyte-shadow-md-outline",
   "--nyte-tint-swatch",
 ]);
@@ -214,7 +215,7 @@ const numeric = (text, trail) => {
 };
 
 const relativeOklch = (value, mode, trail) => {
-  if (!value.startsWith("oklch(from ") || !value.endsWith(")")) return undefined;
+  if (!/^okl(ch|ab)\(from /.test(value) || !value.endsWith(")")) return undefined;
   const words = [];
   let depth = 0;
   let start = 0;
@@ -233,7 +234,7 @@ const relativeOklch = (value, mode, trail) => {
 
   words.push(body.slice(start));
 
-  if (words[0] !== "from" || words[3] !== "c" || words[4] !== "h") return undefined;
+  if (words[0] !== "from" || !["c h", "a b"].includes(`${words[3]} ${words[4]}`)) return undefined;
   const origin = toOklch(resolve(words[1], mode, trail));
   const bound = words[2].match(/^(min|max)\(l, ([\d.]+)\)$/);
 

@@ -7,7 +7,7 @@ const root = join(import.meta.dirname, "../../..");
 const packages = join(root, "packages");
 
 const resolveTokenFile = (file) =>
-  file.startsWith("app/") ? join(root, "apps", file) : join(packages, file);
+  file.startsWith("desktop/") ? join(root, "apps", file) : join(packages, file);
 
 const lockPath = join(packages, "ui/test/token-lock.json");
 
@@ -15,13 +15,13 @@ const tokenFiles = [
   "ui/src/styles/theme.stylex.ts",
   "ui/src/styles/roles.stylex.ts",
   "ui/src/styles/tokens.stylex.ts",
-  "app/src/theme/tokens.stylex.ts",
+  "desktop/src/renderer/theme/tokens.stylex.ts",
 ];
 
 const handleFiles = [
   "ui/src/styles/vars.stylex.ts",
   "ui/src/styles/schema.stylex.ts",
-  "app/src/theme/schema.stylex.ts",
+  "desktop/src/renderer/theme/schema.stylex.ts",
 ];
 
 const declared = new Set();

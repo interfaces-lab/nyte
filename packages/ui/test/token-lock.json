@@ -751,15 +751,11 @@
       "--nyte-ui-font-inter",
       "--nyte-ui-font-system"
     ],
-    "app/src/theme/tokens.stylex.ts layout": [
-      "--nyte-active-workbench-width",
+    "desktop/src/renderer/theme/tokens.stylex.ts layout": [
       "--nyte-composer-expanded-radius",
       "--nyte-composer-footer-segment-max-width",
-      "--nyte-composer-inset",
       "--nyte-composer-new-chat-radius",
-      "--nyte-conversation-edge-fade",
       "--nyte-conversation-gutter",
-      "--nyte-conversation-header-height",
       "--nyte-conversation-measure",
       "--nyte-conversation-row-gap",
       "--nyte-conversation-row-min-height",
@@ -773,10 +769,7 @@
       "--nyte-image-viewer-dial-min-width",
       "--nyte-image-viewer-footer-height",
       "--nyte-image-viewer-width",
-      "--nyte-pane-divider-gap",
-      "--nyte-pane-sash-size",
       "--nyte-prose-paragraph-gap",
-      "--nyte-prose-table-row-height",
       "--nyte-settings-card-gap",
       "--nyte-settings-content-gutter",
       "--nyte-settings-content-width",
@@ -787,12 +780,8 @@
       "--nyte-settings-section-gap",
       "--nyte-shell-card-inset",
       "--nyte-shell-card-radius",
-      "--nyte-shell-inset-card-radius",
       "--nyte-shell-region-padding-block-start",
-      "--nyte-sidebar-action-size",
       "--nyte-sidebar-ask-row-height",
-      "--nyte-sidebar-float-inset",
-      "--nyte-sidebar-float-radius",
       "--nyte-sidebar-gutter",
       "--nyte-sidebar-handle-width",
       "--nyte-sidebar-header-inset",
@@ -805,11 +794,8 @@
       "--nyte-sidebar-section-gap",
       "--nyte-sidebar-trailing-width",
       "--nyte-sidebar-width",
-      "--nyte-suggestion-item-gap",
-      "--nyte-suggestion-item-height",
-      "--nyte-tab-max-width",
       "--nyte-tab-min-width",
-      "--nyte-tab-strip-edge-fade",
+      "--nyte-tab-width",
       "--nyte-titlebar-height",
       "--nyte-titlebar-traffic-light-inset",
       "--nyte-tray-gap",
@@ -817,37 +803,23 @@
       "--nyte-tray-padding-inline",
       "--nyte-tray-radius",
       "--nyte-tray-row-height",
-      "--nyte-tray-row-inset",
-      "--nyte-window-radius",
-      "--nyte-workbench-file-list-width",
-      "--nyte-workbench-header-height",
-      "--nyte-workbench-header-padding-block",
-      "--nyte-workbench-heading-height",
-      "--nyte-workbench-heading-inset",
-      "--nyte-workbench-icon-rail-width",
-      "--nyte-workbench-panel-width",
-      "--nyte-workbench-rail-gap",
-      "--nyte-workbench-rail-width",
-      "--nyte-workbench-row-gap",
-      "--nyte-workbench-row-padding-inline",
-      "--nyte-workbench-sash-width"
+      "--nyte-tray-row-inset"
     ],
-    "app/src/theme/tokens.stylex.ts settingsDensity": [
+    "desktop/src/renderer/theme/tokens.stylex.ts settingsDensity": [
       "--nyte-settings-description-font-size",
       "--nyte-settings-description-line-height",
       "--nyte-settings-row-padding",
       "--nyte-settings-section-title-font-size",
       "--nyte-settings-section-title-line-height"
     ],
-    "app/src/theme/tokens.stylex.ts sidebarMotion": [
+    "desktop/src/renderer/theme/tokens.stylex.ts sidebarMotion": [
       "--nyte-sidebar-resize-delay",
       "--nyte-sidebar-resize-duration",
       "--nyte-sidebar-resize-easing",
       "--nyte-sidebar-slide-duration",
-      "--nyte-sidebar-slide-easing",
       "--nyte-sidebar-slide-offset"
     ],
-    "app/src/theme/tokens.stylex.ts windowInput": ["--nyte-window-zoom"]
+    "desktop/src/renderer/theme/tokens.stylex.ts windowInput": ["--nyte-window-zoom"]
   },
   "handles": {
     "ui/src/styles/vars.stylex.ts appearance": [
@@ -1067,24 +1039,20 @@
     "ui/src/styles/schema.stylex.ts table": ["rowHeight", "wrapWidth"],
     "ui/src/styles/schema.stylex.ts target": ["gap", "min"],
     "ui/src/styles/schema.stylex.ts toast": ["minWidth", "width"],
-    "app/src/theme/schema.stylex.ts conversation": [
+    "desktop/src/renderer/theme/schema.stylex.ts conversation": [
       "composerExpandedRadius",
       "composerFooterSegmentMaxWidth",
-      "composerInset",
       "composerNewChatRadius",
-      "composerTrays",
-      "edgeFade",
       "gutter",
-      "headerHeight",
+      "letterSpacing",
       "measure",
       "paragraphGap",
       "rowGap",
       "rowMinHeight",
-      "tableRowHeight",
       "turnGap"
     ],
-    "app/src/theme/schema.stylex.ts diffView": ["lineHeight", "previewMaxHeight"],
-    "app/src/theme/schema.stylex.ts imageViewer": [
+    "desktop/src/renderer/theme/schema.stylex.ts diffView": ["lineHeight", "previewMaxHeight"],
+    "desktop/src/renderer/theme/schema.stylex.ts imageViewer": [
       "compactFooterHeight",
       "dialMaxWidth",
       "dialMinWidth",
@@ -1093,8 +1061,7 @@
       "thumbnailSize",
       "width"
     ],
-    "app/src/theme/schema.stylex.ts pane": ["dividerGap", "sashSize"],
-    "app/src/theme/schema.stylex.ts settings": [
+    "desktop/src/renderer/theme/schema.stylex.ts settings": [
       "cardGap",
       "contentGutter",
       "contentWidth",
@@ -1109,19 +1076,15 @@
       "sectionTitleFont",
       "sectionTitleLeading"
     ],
-    "app/src/theme/schema.stylex.ts shell": [
+    "desktop/src/renderer/theme/schema.stylex.ts shell": [
       "cardInset",
       "cardRadius",
-      "insetCardRadius",
       "regionPaddingBlockStart",
       "titlebarHeight",
       "trafficLightInset"
     ],
-    "app/src/theme/schema.stylex.ts sidebar": [
-      "actionSize",
+    "desktop/src/renderer/theme/schema.stylex.ts sidebar": [
       "askRowHeight",
-      "floatInset",
-      "floatRadius",
       "gutter",
       "handleWidth",
       "headerInset",
@@ -1135,39 +1098,17 @@
       "rowHeight",
       "rowPaddingInline",
       "sectionGap",
-      "slideDuration",
-      "slideEasing",
       "slideOffset",
-      "trailingWidth",
-      "width"
+      "trailingWidth"
     ],
-    "app/src/theme/schema.stylex.ts tab": ["maxWidth", "minWidth", "stripEdgeFade"],
-    "app/src/theme/schema.stylex.ts tray": [
+    "desktop/src/renderer/theme/schema.stylex.ts tab": ["minWidth", "width"],
+    "desktop/src/renderer/theme/schema.stylex.ts tray": [
       "gap",
       "headerHeight",
       "paddingInline",
       "radius",
       "rowHeight",
       "rowInset"
-    ],
-    "app/src/theme/schema.stylex.ts workbench": [
-      "activeWidth",
-      "centerWidthMin",
-      "editorWidthMin",
-      "fileListWidth",
-      "headerHeight",
-      "headerPaddingBlock",
-      "headingHeight",
-      "headingInset",
-      "iconRailWidth",
-      "panelWidth",
-      "railGap",
-      "railWidth",
-      "rowGap",
-      "rowPaddingInline",
-      "sashWidth",
-      "widthDefault",
-      "widthMin"
     ]
   }
 }
