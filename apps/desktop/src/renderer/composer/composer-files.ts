@@ -1,6 +1,8 @@
 import type { UploadFile } from "@nyte-ai/sdk/connect";
 import type { ComposerAttachment } from "./composer.tsx";
 import type { ComposerFile } from "./file-drop.ts";
+import { mentionFileAt } from "../feeds/use-folder-files.ts";
+import type { MessageReference } from "./message-references.ts";
 
 const INLINE_IMAGE_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   ["bmp", "image/bmp"],
@@ -27,6 +29,31 @@ function inlineImageType(file: File): string | undefined {
   return INLINE_IMAGE_TYPE_BY_EXTENSION.get(file.name.slice(dot + 1).toLowerCase());
 }
 
+function attachesInline({ kind, file }: ComposerFile): boolean {
+  return kind === "file" && inlineImageType(file) !== undefined;
+}
+
+/**
+ * Images are attached; every other file and folder is mentioned by its path on disk.
+ * What has no path stays in `attach`, so attaching it names it.
+ */
+export function mentionComposerFiles(
+  files: readonly ComposerFile[],
+  pathForFile: (file: File) => string,
+): { readonly mentions: readonly MessageReference[]; readonly attach: readonly ComposerFile[] } {
+  const mentions: MessageReference[] = [];
+  const attach: ComposerFile[] = [];
+
+  for (const entry of files) {
+    const path = attachesInline(entry) ? "" : pathForFile(entry.file);
+
+    if (path === "") attach.push(entry);
+    else mentions.push({ kind: "file", file: mentionFileAt(path, entry.kind) });
+  }
+
+  return { mentions, attach };
+}
+
 export async function attachComposerFiles(args: {
   readonly files: readonly ComposerFile[];
   readonly upload: UploadFile;
@@ -35,11 +62,11 @@ export async function attachComposerFiles(args: {
   readonly error: string | undefined;
 }> {
   const uploads: File[] = [];
-  const folders: string[] = [];
+  const unreachable: string[] = [];
 
-  for (const { kind, file } of args.files) {
-    if (kind === "folder") folders.push(file.name);
-    else uploads.push(file);
+  for (const entry of args.files) {
+    if (attachesInline(entry)) uploads.push(entry.file);
+    else unreachable.push(entry.file.name);
   }
 
   const results = await Promise.allSettled(
@@ -66,8 +93,8 @@ export async function attachComposerFiles(args: {
   const error =
     failed.length > 0
       ? `Couldn’t upload ${failed.map((item) => item.name).join(", ")}.${reason}`
-      : folders.length > 0
-        ? `${folders.join(", ")} ${folders.length === 1 ? "is a folder" : "are folders"}; mention ${folders.length === 1 ? "it" : "them"} with @ instead.`
+      : unreachable.length > 0
+        ? `Save ${unreachable.join(", ")} to disk, then attach ${unreachable.length === 1 ? "it" : "them"} again.`
         : undefined;
 
   return { attachments, error };

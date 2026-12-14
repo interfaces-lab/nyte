@@ -1,4 +1,4 @@
-import type { IdChat } from "@nyte-ai/sdk/server";
+import type { IdChat, StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
 import { toast } from "@nyte-ai/ui/toast";
 import { Type } from "typebox";
 import type { Static } from "typebox";
@@ -16,11 +16,24 @@ const STORED_IMAGE_LIMIT = 256 * 1024;
 
 export type DraftOwner = `chat:${string}` | `tab:${string}`;
 
+/**
+ * What the person chose for the chat a New Chat tab starts: its model with a thinking level, and
+ * whether Chat or Code answers. What they left alone is absent, and follows the server's default.
+ */
+export interface DraftStart {
+  readonly model?: StoreModel;
+  readonly thinking?: StoreThinking;
+  readonly answers?: "chat" | "code" | undefined;
+}
+
+const NO_START: DraftStart = {};
+
 export interface KeptDraft {
   readonly draft: ComposerDraft;
   readonly updatedAt: number;
   /** The chat a New Chat tab's uploads go under: the one its first send creates. */
   readonly chat?: IdChat;
+  readonly start?: DraftStart;
 }
 
 export interface ListedDraft {
@@ -60,6 +73,18 @@ const storedDraftSchema = Type.Object(
       ),
     ),
     chat: Type.Optional(Type.String({ pattern: "^chat_" })),
+    start: Type.Optional(
+      Type.Object(
+        {
+          model: Type.Optional(Type.Object({ provider: Type.String(), id: Type.String() }, strict)),
+          thinking: Type.Optional(
+            Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+          ),
+          answers: Type.Optional(Type.Enum(["chat", "code"])),
+        },
+        strict,
+      ),
+    ),
   },
   strict,
 );
@@ -198,6 +223,26 @@ export class ComposerDrafts {
     return chat;
   }
 
+  /** What a New Chat tab's chat starts with, where the person chose it. */
+  start(owner: DraftOwner): DraftStart {
+    return this.kept.get(owner)?.start ?? NO_START;
+  }
+
+  /** Keeps a choice for the chat a New Chat tab starts, for that tab alone. */
+  choose(owner: DraftOwner, choice: DraftStart): void {
+    const previous = this.kept.get(owner);
+    this.kept.set(owner, {
+      draft: EMPTY_DRAFT,
+      updatedAt: Date.now(),
+      ...previous,
+      start: { ...previous?.start, ...choice },
+    });
+
+    for (const listener of this.keyed.get(owner) ?? []) listener();
+    this.pending.add(owner);
+    this.schedule();
+  }
+
   forget(owner: DraftOwner): void {
     const previous = this.kept.get(owner);
 
@@ -312,6 +357,7 @@ export class ComposerDrafts {
         };
       }),
       ...(kept.chat === undefined ? {} : { chat: kept.chat }),
+      ...(kept.start === undefined ? {} : { start: kept.start }),
     };
   }
 
@@ -358,6 +404,7 @@ export class ComposerDrafts {
         },
         updatedAt: record.updatedAt,
         ...(record.chat === undefined ? {} : { chat: record.chat }),
+        ...(record.start === undefined ? {} : { start: record.start }),
       });
     }
     this.savedIndex = JSON.stringify(index);
@@ -416,6 +463,16 @@ export function useComposerDraft(
   return useSyncExternalStore(
     (listener) => drafts.subscribeKey(owner, listener),
     () => drafts.get(owner),
+  );
+}
+
+export function useDraftStart(
+  owner: DraftOwner,
+  drafts: ComposerDrafts = composerDrafts,
+): DraftStart {
+  return useSyncExternalStore(
+    (listener) => drafts.subscribeKey(owner, listener),
+    () => drafts.start(owner),
   );
 }
 

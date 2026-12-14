@@ -19,7 +19,13 @@ import { flushSync } from "react-dom";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { BlobImage } from "../chat/user-message-text.tsx";
 import { ImagePreview } from "../shared/image-preview.tsx";
-import { carriesFiles, transferredFiles } from "./file-drop.ts";
+import {
+  carriesFiles,
+  carriesWorkbenchFiles,
+  droppedWorkbenchFiles,
+  transferredFiles,
+} from "./file-drop.ts";
+import { mentionComposerFiles } from "./composer-files.ts";
 import type { ComposerFile } from "./file-drop.ts";
 import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { ComposerEditor } from "./editor.tsx";
@@ -73,9 +79,10 @@ export interface ComposerSubmitPayload {
   readonly attachments: readonly ComposerAttachment[];
 }
 
-/** What a screen can do with its composer from outside: move the caret into it. */
+/** What a screen can do with its composer from outside: move the caret into it, or hand it dropped files. */
 export interface ComposerFocus {
   focus(options?: FocusOptions): void;
+  takeFiles(files: readonly ComposerFile[]): void;
 }
 
 type ComposerEditing =
@@ -128,8 +135,8 @@ export interface ComposerProps {
   readonly inputRef?: Ref<ComposerFocus>;
   /** The composer is the answer field of the question above it: Enter sends the answer. */
   readonly answering?: boolean;
-  /** Why the answer can't be sent yet, while the composer answers a question. */
-  readonly answerWaits?: string;
+  /** Why the message can't be sent yet, such as an answer still missing or no model to send it to. */
+  readonly sendWaits?: string;
   /** A tray above the composer that Escape closes. */
   readonly tray?: { readonly open: boolean; readonly close: () => void };
   /** The chat's own composer takes what other panels add to the chat, such as a page's pick. */
@@ -169,7 +176,7 @@ export function Composer({
   editing,
   inputRef,
   answering = false,
-  answerWaits,
+  sendWaits: blocked,
   tray,
   receivesExcerpts = false,
   scope,
@@ -177,7 +184,7 @@ export function Composer({
   const frameRef = useRef<HTMLFormElement>(null);
   const areaRef = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState<"files">();
+  const [dragging, setDragging] = useState<"files" | "mention">();
   const [editorNeedsExpansion, setEditorNeedsExpansion] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -187,11 +194,27 @@ export function Composer({
   const mac = getShellBridge().platform === "darwin";
   const [picker] = useState(() => ({ editor: () => areaRef.current?.readElement() }));
 
-  useImperativeHandle(
-    inputRef,
-    () => ({ focus: (options) => areaRef.current?.focus(options) }),
-    [],
-  );
+  const takeFiles = (
+    files: readonly ComposerFile[],
+    signal?: AbortSignal,
+  ): Promise<string | undefined> => {
+    const { mentions, attach } = mentionComposerFiles(files, (file) =>
+      getShellBridge().pathForFile(file),
+    );
+
+    for (const mention of mentions) areaRef.current?.insertReference(mention);
+
+    return onFilesSelected === undefined
+      ? Promise.resolve(undefined)
+      : onFilesSelected(attach, signal);
+  };
+
+  useImperativeHandle(inputRef, () => ({
+    focus: (options) => areaRef.current?.focus(options),
+    takeFiles: (files) => {
+      if (!disabled) void takeFiles(files);
+    },
+  }));
 
   const attached = attachments.length > 0 || keptFiles.length > 0;
   const commandsEnabled = !answering && editing === undefined && !attached;
@@ -213,8 +236,13 @@ export function Composer({
 
   const canAttach = onFilesSelected !== undefined;
 
-  const dropKind = (event: DragEvent): "files" | undefined =>
-    !disabled && canAttach && carriesFiles(event) ? "files" : undefined;
+  const dropKind = (event: DragEvent): "files" | "mention" | undefined => {
+    if (disabled) return undefined;
+
+    if (canAttach && carriesFiles(event)) return "files";
+
+    return carriesWorkbenchFiles(event) ? "mention" : undefined;
+  };
 
   const holdsSubmission = (draft: string, held: readonly MessageReference[]): boolean =>
     draft.trim() !== "" || attached || held.some((reference) => reference.kind !== "mention");
@@ -224,8 +252,8 @@ export function Composer({
     ? undefined
     : attachmentBusy
       ? "Wait for the attachments to finish reading"
-      : answering && answerWaits !== undefined
-        ? answerWaits
+      : blocked !== undefined
+        ? blocked
         : hasSubmission
           ? undefined
           : "Write a message first";
@@ -307,7 +335,7 @@ export function Composer({
 
     if (disabled || claimed.current || attachmentBusy || area === null) return;
 
-    if (answering && answerWaits !== undefined) return;
+    if (blocked !== undefined) return;
 
     const submission = area.read();
 
@@ -405,7 +433,8 @@ export function Composer({
       onDragOver={(event) => {
         event.preventDefault();
         const kind = dropKind(event);
-        event.dataTransfer.dropEffect = kind === "files" ? "copy" : "none";
+        event.dataTransfer.dropEffect =
+          kind === "files" ? "copy" : kind === "mention" ? "move" : "none";
 
         if (kind !== undefined) setDragging(kind);
       }}
@@ -419,9 +448,16 @@ export function Composer({
         event.preventDefault();
         event.stopPropagation();
         setDragging(undefined);
+        const kind = dropKind(event);
+        const files = kind === "mention" ? droppedWorkbenchFiles(event) : [];
 
-        if (dropKind(event) === "files") {
-          void onFilesSelected?.(transferredFiles(event.dataTransfer));
+        if (kind === "files") void takeFiles(transferredFiles(event.dataTransfer));
+        else if (files.length > 0) {
+          areaRef.current?.dropReferences(
+            files.map((file) => ({ kind: "file", file })),
+            event.clientX,
+            event.clientY,
+          );
         }
       }}
       onDragEnd={() => setDragging(undefined)}
@@ -455,7 +491,7 @@ export function Composer({
 
             event.currentTarget.value = "";
 
-            if (picked.length > 0) void onFilesSelected(picked);
+            if (picked.length > 0) void takeFiles(picked);
           }}
         />
       )}
@@ -594,7 +630,7 @@ export function Composer({
 
               suggestionMenu.onCompletionChange(answering ? undefined : completion, next);
             }}
-            onFilesSelected={onFilesSelected}
+            onFilesSelected={canAttach ? takeFiles : undefined}
             onKeyDown={(event) => {
               if (!answering && suggestionMenu.onKeyDown(event)) return;
               const action = composerKey(keySituation("editor"), event);

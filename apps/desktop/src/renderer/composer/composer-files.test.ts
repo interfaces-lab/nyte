@@ -1,7 +1,13 @@
 import type { StoreFile } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import type { UploadFile } from "@nyte-ai/sdk/connect";
-import { NO_INTAKE, attachComposerFiles, nextIntake, takeFiles } from "./composer-files.ts";
+import {
+  NO_INTAKE,
+  attachComposerFiles,
+  mentionComposerFiles,
+  nextIntake,
+  takeFiles,
+} from "./composer-files.ts";
 import type { IntakeEvent } from "./composer-files.ts";
 
 const landed = (name: string, mime: string): StoreFile => ({
@@ -13,19 +19,15 @@ const landed = (name: string, mime: string): StoreFile => ({
 
 const uploadAll: UploadFile = (file) => Promise.resolve(landed(file.name, file.type));
 
-test("images get a preview, other files a chip, both carry the uploaded path", async () => {
+test("images get a preview and carry the uploaded path", async () => {
   const result = await attachComposerFiles({
-    files: [
-      { file: new File(["png"], "shot.png", { type: "image/png" }), kind: "file" },
-      { file: new File(["md"], "notes.md", { type: "text/markdown" }), kind: "file" },
-    ],
+    files: [{ file: new File(["png"], "shot.png", { type: "image/png" }), kind: "file" }],
     upload: uploadAll,
   });
 
   expect(result.error).toBeUndefined();
   expect(result.attachments.map((item) => [item.kind, item.upload.path])).toEqual([
     ["image", "/srv/attachments/chat_1/shot.png"],
-    ["file", "/srv/attachments/chat_1/notes.md"],
   ]);
   expect(result.attachments[0]?.kind === "image" && result.attachments[0].previewUrl).toMatch(
     /^blob:/u,
@@ -35,21 +37,24 @@ test("images get a preview, other files a chip, both carry the uploaded path", a
 test("a failed upload keeps the others and names the file with the reason", async () => {
   const result = await attachComposerFiles({
     files: [
-      { file: new File(["a"], "ok.txt"), kind: "file" },
-      { file: new File(["b"], "huge.mov"), kind: "file" },
+      { file: new File(["a"], "ok.png", { type: "image/png" }), kind: "file" },
+      { file: new File(["b"], "huge.png", { type: "image/png" }), kind: "file" },
     ],
     upload: (file) =>
-      file.name === "huge.mov" ? Promise.reject(new Error("Too large.")) : uploadAll(file),
+      file.name === "huge.png" ? Promise.reject(new Error("Too large.")) : uploadAll(file),
   });
 
-  expect(result.attachments.map((item) => item.name)).toEqual(["ok.txt"]);
-  expect(result.error).toBe("Couldn’t upload huge.mov. Too large.");
+  expect(result.attachments.map((item) => item.name)).toEqual(["ok.png"]);
+  expect(result.error).toBe("Couldn’t upload huge.png. Too large.");
 });
 
-test("a dropped folder isn't uploaded and says to mention it instead", async () => {
+test("a file or folder with no path on disk isn't uploaded and asks to save it first", async () => {
   const uploaded: string[] = [];
   const result = await attachComposerFiles({
-    files: [{ file: new File([], "src"), kind: "folder" }],
+    files: [
+      { file: new File([], "src"), kind: "folder" },
+      { file: new File(["md"], "notes.md"), kind: "file" },
+    ],
     upload: (file) => {
       uploaded.push(file.name);
 
@@ -58,7 +63,35 @@ test("a dropped folder isn't uploaded and says to mention it instead", async () 
   });
 
   expect(uploaded).toEqual([]);
-  expect(result.error).toBe("src is a folder; mention it with @ instead.");
+  expect(result.error).toBe("Save src, notes.md to disk, then attach them again.");
+});
+
+test("images stay to be attached, other files and folders on disk become mentions", () => {
+  const shot = new File(["png"], "shot.png", { type: "image/png" });
+  const notes = new File(["md"], "notes.md");
+  const folder = new File([], "rex");
+  const pasted = new File(["md"], "pasted.md");
+  const paths = new Map([
+    [shot, "/Users/me/shot.png"],
+    [notes, "/Users/me/notes.md"],
+    [folder, "/Users/me/rex"],
+  ]);
+
+  const result = mentionComposerFiles(
+    [
+      { file: shot, kind: "file" },
+      { file: notes, kind: "file" },
+      { file: folder, kind: "folder" },
+      { file: pasted, kind: "file" },
+    ],
+    (file) => paths.get(file) ?? "",
+  );
+
+  expect(result.mentions.map((mention) => mention.kind === "file" && mention.file.path)).toEqual([
+    "/Users/me/notes.md",
+    "/Users/me/rex/",
+  ]);
+  expect(result.attach.map((entry) => entry.file.name)).toEqual(["shot.png", "pasted.md"]);
 });
 
 test("taking files counts the read while it runs and attaches what landed", async () => {
@@ -66,7 +99,7 @@ test("taking files counts the read while it runs and attaches what landed", asyn
   const attached: string[] = [];
 
   const error = await takeFiles({
-    files: [{ file: new File(["a"], "a.txt"), kind: "file" }],
+    files: [{ file: new File(["a"], "a.png", { type: "image/png" }), kind: "file" }],
     upload: uploadAll,
     signal: undefined,
     step: (event) => events.push(event),
@@ -74,7 +107,7 @@ test("taking files counts the read while it runs and attaches what landed", asyn
   });
 
   expect(error).toBeUndefined();
-  expect(attached).toEqual(["a.txt"]);
+  expect(attached).toEqual(["a.png"]);
   expect(events.map((event) => event.kind)).toEqual(["reading", "read", "settled"]);
   expect(events.reduce(nextIntake, NO_INTAKE)).toEqual(NO_INTAKE);
 });

@@ -1,4 +1,4 @@
-import { control, glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, glyph, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 
@@ -30,21 +30,4 @@ export const harnessBarStyles = create({
       backgroundColor: role.strokeTertiary,
     },
   },
-  mark: {
-    flexShrink: 0,
-    paddingInline: space.s1,
-    color: role.contentTertiary,
-    whiteSpace: "nowrap",
-    userSelect: "none",
-  },
-  menu: {
-    minWidth: `min(${menu.width}, var(--available-width))`,
-    maxWidth: `min(${menu.width}, var(--available-width))`,
-  },
-  harness: {
-    display: "flex",
-    alignItems: "center",
-  },
-  pick: { flex: 1 },
-  pin: { flexShrink: 0 },
 });

@@ -122,3 +122,27 @@ test("a New Chat tab's draft lists by its first line and goes once the tab is cl
   expect([...drafts.listedDrafts().keys()]).toEqual(["tab_1"]);
   expect(new ComposerDrafts(area).read("tab:tab_2")).toBeUndefined();
 });
+
+test("a New Chat tab keeps the model picked for it, apart from every other tab, across a relaunch", () => {
+  vi.useFakeTimers();
+  const area = memoryArea();
+  const drafts = new ComposerDrafts(area);
+  const model = { provider: "anthropic", id: "opus" };
+
+  drafts.update("tab:tab_a", (draft) => nextDraft(draft, typed("first")));
+  drafts.update("tab:tab_b", (draft) => nextDraft(draft, typed("second")));
+  drafts.choose("tab:tab_a", { model, thinking: "high" });
+  drafts.choose("tab:tab_a", { answers: "chat" });
+
+  expect(drafts.start("tab:tab_a")).toEqual({ model, thinking: "high", answers: "chat" });
+  expect(drafts.start("tab:tab_b")).toEqual({});
+
+  drafts.persist();
+  const relaunched = new ComposerDrafts(area);
+
+  expect(relaunched.start("tab:tab_a")).toEqual({ model, thinking: "high", answers: "chat" });
+  expect(relaunched.start("tab:tab_b")).toEqual({});
+
+  relaunched.forget("tab:tab_a");
+  expect(relaunched.start("tab:tab_a")).toEqual({});
+});

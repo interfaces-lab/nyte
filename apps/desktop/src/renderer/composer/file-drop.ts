@@ -23,6 +23,25 @@ export function carriesFiles(event: TransferEvent): boolean {
   return event.dataTransfer?.types.includes("Files") === true;
 }
 
+let workbenchDrag: readonly MentionFile[] = [];
+
+/** The explorer rows or editor tab being dragged, so the composer can mention them when they land on it. */
+export function setWorkbenchDrag(files: readonly MentionFile[]): void {
+  workbenchDrag = files;
+}
+
+export function carriesWorkbenchFiles(event: TransferEvent): boolean {
+  const types = event.dataTransfer?.types ?? [];
+
+  return workbenchDrag.length > 0 && types.includes("text/plain") && !types.includes("Files");
+}
+
+export function droppedWorkbenchFiles(event: TransferEvent): readonly MentionFile[] {
+  const path = event.dataTransfer?.getData("text/plain");
+
+  return workbenchDrag.some((file) => file.displayPath === path) ? workbenchDrag : [];
+}
+
 export function bindComposerFileDrop(args: {
   readonly element: HTMLElement;
   readonly onFiles: (files: readonly ComposerFile[]) => void;

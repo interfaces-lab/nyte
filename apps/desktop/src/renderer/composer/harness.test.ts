@@ -1,13 +1,6 @@
 import type { ModelsKind, ModelsProvider, ModelsView } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
-import {
-  acpAgents,
-  firstModel,
-  harnesses,
-  modelsFor,
-  nyteModel,
-  providerAnswerer,
-} from "./harness.ts";
+import { firstModel, modelsFor, nyteModel, providerAnswerer, readyAgents } from "./harness.ts";
 
 function provider(id: string, kind: ModelsKind | undefined, configured = true): ModelsProvider {
   return {
@@ -40,6 +33,7 @@ function provider(id: string, kind: ModelsKind | undefined, configured = true): 
 
 const VIEW: ModelsView = {
   connected: true,
+  disabled: [],
   default: { model: { provider: "anthropic", id: "anthropic-main" }, thinking: "medium" },
   listings: [],
   providers: [
@@ -54,53 +48,32 @@ const VIEW: ModelsView = {
 
 const ids = (providers: readonly ModelsProvider[]) => providers.map((entry) => entry.id);
 
-test("the harnesses and the ACP agents are separate lists, each of the ones ready to answer", () => {
-  expect(ids(harnesses(VIEW))).toEqual(["claude-code", "codex-cli"]);
-  expect(ids(acpAgents(VIEW))).toEqual(["antigravity"]);
-  expect(harnesses(undefined)).toEqual([]);
-  expect(acpAgents(undefined)).toEqual([]);
-});
+test("readyAgents keeps configured harnesses and ACP agents that have a base model", () => {
+  const variantOnly = {
+    ...provider("variant-only", "harness"),
+    models: provider("variant-only", "harness").models.slice(0, 1),
+  };
 
-test("a model's provider says who answers with it: a harness, an ACP agent, or Nyte", () => {
-  expect(providerAnswerer(VIEW, { provider: "claude-code", id: "x" })).toMatchObject({
-    kind: "harness",
-    provider: { id: "claude-code" },
-  });
-  expect(providerAnswerer(VIEW, { provider: "antigravity", id: "x" })).toMatchObject({
-    kind: "acp",
-    provider: { id: "antigravity" },
-  });
-  expect(providerAnswerer(VIEW, { provider: "opencode-acp", id: "x" })?.kind).toBe("acp");
-  expect(providerAnswerer(VIEW, { provider: "anthropic", id: "x" })).toBeUndefined();
-  expect(providerAnswerer(VIEW, { provider: "gone", id: "x" })).toBeUndefined();
-  expect(providerAnswerer(VIEW, undefined)).toBeUndefined();
-});
-
-test("a provider starts on its first model, and Chat and Code on the server's default", () => {
+  expect(ids(readyAgents({ ...VIEW, providers: [...VIEW.providers, variantOnly] }))).toEqual([
+    "antigravity",
+    "claude-code",
+    "codex-cli",
+  ]);
+  expect(readyAgents(undefined)).toEqual([]);
   expect(firstModel(provider("claude-code", "harness"))).toEqual({
     model: { provider: "claude-code", id: "claude-code-main" },
     thinking: "high",
   });
+});
+
+test("nyteModel keeps a Nyte default, falls back to an API provider when an agent is default, or returns undefined", () => {
   expect(nyteModel(VIEW)).toEqual({
     model: { provider: "anthropic", id: "anthropic-main" },
     thinking: "medium",
   });
-  expect(nyteModel(undefined)).toBeUndefined();
-});
-
-test("Chat picks an API model when the server's default is an ACP agent's", () => {
   expect(
     nyteModel({ ...VIEW, default: { model: { provider: "antigravity", id: "antigravity-main" } } }),
   ).toEqual({ model: { provider: "anthropic", id: "anthropic-main" }, thinking: "high" });
-});
-
-test("Chat picks an API model when the server's default is a harness's", () => {
-  expect(
-    nyteModel({ ...VIEW, default: { model: { provider: "claude-code", id: "claude-code-main" } } }),
-  ).toEqual({ model: { provider: "anthropic", id: "anthropic-main" }, thinking: "high" });
-});
-
-test("Chat has no model when only harnesses and ACP agents can answer", () => {
   expect(
     nyteModel({
       ...VIEW,
@@ -108,9 +81,8 @@ test("Chat has no model when only harnesses and ACP agents can answer", () => {
       providers: VIEW.providers.filter((entry) => entry.id !== "anthropic"),
     }),
   ).toBeUndefined();
-});
+  expect(nyteModel(undefined)).toBeUndefined();
 
-test("Chat keeps a default from a test engine's provider, which has no kind", () => {
   const scripted: ModelsView = {
     ...VIEW,
     default: { model: { provider: "scripted", id: "scripted-main" } },
@@ -119,13 +91,10 @@ test("Chat keeps a default from a test engine's provider, which has no kind", ()
 
   expect(nyteModel(scripted)?.model).toEqual({ provider: "scripted", id: "scripted-main" });
   expect(ids(modelsFor(scripted, { kind: "chat" }).providers)).toEqual(["scripted"]);
-  expect(ids(harnesses(scripted))).toEqual(["claude-code"]);
-  expect(acpAgents(scripted)).toEqual([]);
 });
 
-test("the model menu offers the harness's or the ACP agent's models, or only Nyte's", () => {
-  const codex = harnesses(VIEW)[1];
-  const antigravity = acpAgents(VIEW)[0];
+test("modelsFor narrows to one agent or to Nyte's own providers", () => {
+  const [antigravity, , codex] = readyAgents(VIEW);
 
   if (codex === undefined || antigravity === undefined) throw new Error("no Codex or Antigravity");
   expect(ids(modelsFor(VIEW, { kind: "harness", provider: codex }).providers)).toEqual([
@@ -136,4 +105,15 @@ test("the model menu offers the harness's or the ACP agent's models, or only Nyt
   ]);
   expect(ids(modelsFor(VIEW, { kind: "chat" }).providers)).toEqual(["openai", "anthropic"]);
   expect(ids(modelsFor(VIEW, { kind: "code" }).providers)).toEqual(["openai", "anthropic"]);
+});
+
+test("providerAnswerer names the harness or agent a model is of, while it is switched on", () => {
+  const opus = { provider: "claude-code", id: "claude-code-main" };
+
+  expect(providerAnswerer(VIEW, opus)).toMatchObject({
+    kind: "harness",
+    provider: { id: "claude-code" },
+  });
+  expect(providerAnswerer({ ...VIEW, disabled: ["claude-code"] }, opus)).toBeUndefined();
+  expect(providerAnswerer(VIEW, { provider: "anthropic", id: "anthropic-main" })).toBeUndefined();
 });

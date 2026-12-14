@@ -38,6 +38,7 @@ test("Enter steers while a run works unless the chat's model, or the default wit
   });
   const models: ModelsView = {
     connected: true,
+    disabled: [],
     default: { model: { provider: "agents", id: "no-steer" } },
     listings: [],
     providers: [

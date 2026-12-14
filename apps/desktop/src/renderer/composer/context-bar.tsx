@@ -1,4 +1,6 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { WorkspaceRepository, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
+import { actionFailureMessage, folderBasename, refusedMessage } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonProps } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -17,16 +19,17 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { toast } from "@nyte-ai/ui/toast";
 import { props } from "@stylexjs/stylex";
+import { useState } from "react";
 import type { ReactElement } from "react";
-import { folderBasename } from "@nyte-ai/sdk/view";
-import { getShellBridge } from "../lib/shell-bridge.ts";
-import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
+import { useRead } from "../workbench/git.ts";
 import { contextBarStyles } from "./context-bar.stylex.ts";
 import { ContextMeter } from "./context-meter.tsx";
+import { useHostName } from "./host-name.ts";
 import type { ChatContext } from "./context-meter.tsx";
+import { NewBranchDialog } from "./new-branch-dialog.tsx";
 
 const INLINE_WORKSPACES = 5;
 
@@ -78,58 +81,117 @@ function ContextChipButton({
   );
 }
 
-function BranchChip({
+function copyText(value: string, what: string): void {
+  void navigator.clipboard
+    .writeText(value)
+    .catch(() => toast.add({ type: "error", title: `Couldn’t copy the ${what}.` }));
+}
+
+function BranchMenu({
+  connection,
   repository,
   size,
 }: {
+  readonly connection: Connection | undefined;
   readonly repository: WorkspaceRepository | undefined;
   readonly size: ContextBarSize;
 }): ReactElement | null {
-  const label =
-    repository?.branch ??
-    (repository?.head === undefined ? undefined : `Detached ${repository.head.slice(0, 7)}`);
-  const confirmation = useCopyConfirmation();
+  const [open, setOpen] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const root = repository?.root;
+
+  const refs = useRead(
+    open && connection !== undefined && root !== undefined ? `git.refs:${root}` : undefined,
+    async () =>
+      connection === undefined || root === undefined
+        ? []
+        : (await connection.call("git.refs", { folder: root })).branches,
+  );
+
+  if (repository === undefined) return null;
+  const { branch, head } = repository;
+  const label = branch ?? (head === undefined ? undefined : `Detached ${head.slice(0, 7)}`);
 
   if (label === undefined) return null;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ContextChipButton
-            size={size}
-            icon="git-branch"
-            label="Branch"
-            value={label}
-            aria-description="Copy Branch Name"
-            chevron={false}
-            onClick={() => confirmation.copy(label)}
-          />
-        }
-      />
-      <TooltipContent side="top" xstyle={contextBarStyles.hint}>
-        <div {...props(text.base, contextBarStyles.hintHeading)}>
-          {confirmation.copied ? "Copied" : "Copy Branch Name"}
-        </div>
-        <div {...props(text.sm, contextBarStyles.hintValue, truncate, contextBarStyles.text)}>
-          {label}
-        </div>
-      </TooltipContent>
-    </Tooltip>
+    <>
+      <Menu open={open} onOpenChange={(next) => setOpen(next)}>
+        <MenuTrigger
+          render={<ContextChipButton size={size} icon="git-branch" label="Branch" value={label} />}
+        />
+        <MenuContent
+          side={size === "sm" ? "bottom" : "top"}
+          xstyle={contextBarStyles.menu}
+          footer={
+            <>
+              {connection !== undefined && (
+                <MenuItem icon="plus" onClick={() => setNaming(true)}>
+                  New Branch…
+                </MenuItem>
+              )}
+              {branch === undefined ? (
+                head !== undefined && (
+                  <MenuItem icon="copy" onClick={() => copyText(head, "commit hash")}>
+                    Copy Commit Hash
+                  </MenuItem>
+                )
+              ) : (
+                <MenuItem icon="copy" onClick={() => copyText(branch, "branch name")}>
+                  Copy Branch Name
+                </MenuItem>
+              )}
+            </>
+          }
+        >
+          <MenuRadioGroup
+            value={branch ?? ""}
+            onValueChange={(value) => {
+              if (typeof value !== "string") return;
+              void connection
+                ?.call("git.checkout", { folder: repository.root, branch: value })
+                .catch((cause: unknown) => {
+                  const failed =
+                    refusedMessage(cause, `Switching to ${value}`) ?? actionFailureMessage(cause);
+
+                  toast.add({ type: "error", title: failed.text, description: failed.detail });
+                });
+            }}
+          >
+            {(refs.data ?? []).map((each) => (
+              <MenuRadioItem key={each.name} value={each.name} icon="git-branch">
+                <span title={each.name}>{each.name}</span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          {refs.isLoading && <MenuItem disabled>Loading Branches…</MenuItem>}
+          {refs.isError && <MenuItem disabled>Couldn’t List Branches</MenuItem>}
+        </MenuContent>
+      </Menu>
+      {naming && connection !== undefined && (
+        <NewBranchDialog
+          connection={connection}
+          folder={repository.root}
+          onClose={() => setNaming(false)}
+        />
+      )}
+    </>
   );
 }
 
-function MachineMenu({ size }: { readonly size: ContextBarSize }): ReactElement {
-  const { platform } = getShellBridge();
-  const machine =
-    platform === "darwin" ? "This Mac" : platform === "win32" ? "This PC" : "This Computer";
+function MachineMenu({
+  connection,
+}: {
+  readonly connection: Connection | undefined;
+}): ReactElement {
+  const machine = useHostName(connection);
 
   return (
     <Menu>
       <MenuTrigger
-        render={<ContextChipButton size={size} icon="laptop" label="Host" value={machine} />}
+        render={<ContextChipButton size="xs" icon="laptop" label="Host" value={machine} />}
       />
-      <MenuContent side={size === "sm" ? "bottom" : "top"} xstyle={contextBarStyles.menu}>
+      <MenuContent side="top" xstyle={contextBarStyles.menu}>
         <MenuRadioGroup value="this-machine">
           <MenuRadioItem value="this-machine" icon="laptop">
             {machine}
@@ -141,6 +203,7 @@ function MachineMenu({ size }: { readonly size: ContextBarSize }): ReactElement 
 }
 
 export interface WorkspaceContextBarProps {
+  readonly connection?: Connection;
   readonly folder?: string;
   readonly workspaces?: readonly WorkspaceOption[];
   readonly repository?: WorkspaceRepository;
@@ -149,6 +212,7 @@ export interface WorkspaceContextBarProps {
 }
 
 export function WorkspaceContextBar({
+  connection,
   folder,
   workspaces = [],
   repository,
@@ -223,23 +287,26 @@ export function WorkspaceContextBar({
           </MenuRadioGroup>
         </MenuContent>
       </Menu>
-      {folder !== undefined && <BranchChip repository={repository} size="sm" />}
-      <MachineMenu size="sm" />
+      {folder !== undefined && (
+        <BranchMenu connection={connection} repository={repository} size="sm" />
+      )}
     </div>
   );
 }
 
 export function ComposerFooterBar({
+  connection,
   repository,
   context,
 }: {
+  readonly connection?: Connection;
   readonly repository: WorkspaceRepository | undefined;
   readonly context?: ChatContext;
 }): ReactElement {
   return (
     <div data-composer-footer="" {...props(contextBarStyles.footer)}>
-      <BranchChip repository={repository} size="xs" />
-      <MachineMenu size="xs" />
+      <BranchMenu connection={connection} repository={repository} size="xs" />
+      <MachineMenu connection={connection} />
       {context !== undefined && <ContextMeter context={context} />}
     </div>
   );

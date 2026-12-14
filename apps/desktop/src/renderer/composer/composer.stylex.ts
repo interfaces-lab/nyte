@@ -337,6 +337,8 @@ export const composerStyles = create({
     minHeight: control.heightMd,
   },
   controlsNewChat: {
+    flexWrap: "wrap",
+    rowGap: space.s1,
     paddingInline: space.s3,
     paddingBlockEnd: space.s2,
   },

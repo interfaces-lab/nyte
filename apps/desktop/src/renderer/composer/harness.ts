@@ -6,8 +6,6 @@ import type {
   StoreThinking,
 } from "@nyte-ai/sdk/server";
 import { runsOwnLoop } from "@nyte-ai/sdk/view";
-import { Type } from "typebox";
-import { persisted } from "../lib/persisted.ts";
 
 /**
  * Who answers a new chat: Nyte reading only, Nyte with every tool, a harness on this computer, or
@@ -39,44 +37,23 @@ export interface ModelChoice {
   readonly thinking: StoreThinking;
 }
 
-const NO_PINS: readonly string[] = [];
-
-/** The harnesses and ACP agents pinned to the row above the new chat's composer, by provider. */
-export const pinnedAnswerers = persisted(
-  "nyte:pinned-harnesses:v1",
-  Type.Array(Type.String()),
-  NO_PINS,
-);
-
-function baseModels(provider: ModelsProvider): ModelsProvider["models"] {
-  return provider.models.filter((model) => model.variant === undefined);
-}
-
-function ready(provider: ModelsProvider): boolean {
-  return provider.configured && baseModels(provider).length > 0;
+function hasSelectableModel(provider: ModelsProvider): boolean {
+  return provider.configured && provider.models.some((model) => model.variant === undefined);
 }
 
 /**
- * The harnesses this host has: agents on this computer that Nyte drives through their SDK. The
- * engine lists one only when it is installed, and it signs in inside the agent itself.
+ * The harnesses and ACP agents this host can use now: installed harnesses and signed-in ACP agents
+ * that have at least one model to offer.
  */
-export function harnesses(view: ModelsView | undefined): readonly ModelsProvider[] {
+export function readyAgents(view: ModelsView | undefined): readonly ModelsProvider[] {
   return (view?.providers ?? []).filter(
-    (provider) => provider.kind === "harness" && ready(provider),
+    (provider) => runsOwnLoop(provider.kind) && hasSelectableModel(provider),
   );
 }
 
 /**
- * The ACP agents this host can use now: CLI agents reached over the Agent Client Protocol that are
- * installed and signed in. One that still needs a sign-in offers no model, so it waits in Settings.
- */
-export function acpAgents(view: ModelsView | undefined): readonly ModelsProvider[] {
-  return (view?.providers ?? []).filter((provider) => provider.kind === "acp" && ready(provider));
-}
-
-/**
- * The harness or ACP agent whose model `model` is, as the answerer it makes. A model of Nyte's own
- * has none: Chat or Code answers with it.
+ * The harness or ACP agent whose model `model` is, as the answerer it makes, while it is switched
+ * on. A model of Nyte's own has none: Chat or Code answers with it.
  */
 export function providerAnswerer(
   view: ModelsView | undefined,
@@ -84,14 +61,21 @@ export function providerAnswerer(
 ): Extract<Answerer, { readonly provider: ModelsProvider }> | undefined {
   const provider = view?.providers.find((entry) => entry.id === model?.provider);
 
-  return provider !== undefined && runsOwnLoop(provider.kind)
+  return provider !== undefined &&
+    runsOwnLoop(provider.kind) &&
+    !view?.disabled.includes(provider.id)
     ? { kind: provider.kind, provider }
     : undefined;
 }
 
+/** Whether `model` is a harness's or an ACP agent's, switched on or off. */
+export function runsOwnModel(view: ModelsView | undefined, model: StoreModel | undefined): boolean {
+  return runsOwnLoop(view?.providers.find((entry) => entry.id === model?.provider)?.kind);
+}
+
 /** The model a provider starts with: its first, at its own thinking level. */
 export function firstModel(provider: ModelsProvider): ModelChoice | undefined {
-  const first = baseModels(provider)[0];
+  const first = provider.models.find((model) => model.variant === undefined);
 
   if (first === undefined) return undefined;
 
@@ -109,11 +93,13 @@ export function nyteModel(view: ModelsView | undefined): ModelChoice | undefined
   if (view === undefined) return undefined;
   const fallback = view.default.model;
 
-  if (fallback !== undefined && providerAnswerer(view, fallback) === undefined) {
+  if (fallback !== undefined && !runsOwnModel(view, fallback)) {
     return { model: fallback, thinking: view.default.thinking ?? "off" };
   }
 
-  const provider = view.providers.find((entry) => entry.kind === "api" && ready(entry));
+  const provider = view.providers.find(
+    (entry) => entry.kind === "api" && hasSelectableModel(entry),
+  );
 
   return provider === undefined ? undefined : firstModel(provider);
 }

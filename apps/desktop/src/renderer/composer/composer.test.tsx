@@ -1,5 +1,6 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView, StoreItem } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ReactElement } from "react";
@@ -8,8 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
-import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
 import { mentionFile } from "../feeds/use-folder-files.ts";
+import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
 import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
@@ -18,6 +19,7 @@ import type { QueuedTrayProps } from "./queued-tray.tsx";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {
   connected: true,
+  disabled: [],
   default: {
     model: { provider: "anthropic", id: "claude-sonnet-4-5" },
     thinking: "medium",
@@ -459,10 +461,9 @@ describe("QueuedTray", () => {
 });
 
 describe("WorkspaceContextBar and ComposerFooterBar", () => {
-  it("renders new-chat Home and host controls, and includes branch when folder is set", () => {
+  it("renders new-chat Home, and includes branch when folder is set", () => {
     const homeHtml = renderToStaticMarkup(<WorkspaceContextBar />);
     expect(homeHtml).toContain("Home");
-    expect(homeHtml).toContain("This Computer");
 
     const repoHtml = renderToStaticMarkup(
       <WorkspaceContextBar
@@ -473,7 +474,6 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
     );
     expect(repoHtml).toContain("nyte");
     expect(repoHtml).toContain("big-refactor-2");
-    expect(repoHtml).toContain("This Computer");
   });
 
   it("names each scope chip by what it sets, then its value", () => {
@@ -488,10 +488,10 @@ describe("WorkspaceContextBar and ComposerFooterBar", () => {
       button.textContent.trim(),
     );
 
-    expect(names).toEqual(["Workspace: nyte", "Branch: big-refactor-2", "Host: This Computer"]);
+    expect(names).toEqual(["Workspace: nyte", "Branch: big-refactor-2"]);
   });
 
-  it("renders follow-up footer bar with read-only branch chip and machine menu", () => {
+  it("renders follow-up footer bar with branch and machine menus", () => {
     const html = renderToStaticMarkup(
       <ComposerFooterBar repository={{ root: "/Users/dev/nyte", branch: "big-refactor-2" }} />,
     );
@@ -554,6 +554,73 @@ function menuItem(name: string): HTMLElement | undefined {
     item.textContent.trim().startsWith(name),
   );
 }
+
+function serverConnection(name: string): {
+  readonly calls: { readonly method: string; readonly params: unknown }[];
+  readonly connection: Connection;
+} {
+  const calls: { readonly method: string; readonly params: unknown }[] = [];
+  const stub = {
+    state: {
+      get: () => ({ kind: "open", server: { name }, sameSchema: true }),
+      subscribe: () => () => undefined,
+    },
+    call: (method: string, params: unknown) => {
+      calls.push({ method, params });
+      if (method === "git.refs") {
+        return Promise.resolve({
+          branch: "big-refactor-2",
+          branches: [
+            { name: "big-refactor-2", commit: "a" },
+            { name: "main", commit: "b" },
+          ],
+          remotes: [],
+        });
+      }
+      return Promise.resolve({});
+    },
+  };
+
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the connection state and the calls the context bar makes.
+  return { calls, connection: stub as unknown as Connection };
+}
+
+describe("Branch and host menus", () => {
+  it("names the host after the computer the server runs on", () => {
+    const { connection } = serverConnection("Studio");
+    const html = renderToStaticMarkup(
+      <ComposerFooterBar connection={connection} repository={undefined} />,
+    );
+
+    expect(html).toContain("Studio");
+    expect(html).not.toContain("This Computer");
+  });
+
+  it("lists the local branches when opened and switches to the one picked", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    const { calls, connection } = serverConnection("Studio");
+    render(
+      <ComposerFooterBar
+        connection={connection}
+        repository={{ root: "/Users/dev/nyte", branch: "big-refactor-2" }}
+      />,
+    );
+
+    await click(document.querySelector("[data-composer-footer] button"));
+    const radios = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+
+    expect(radios.map((radio) => radio.textContent.trim())).toEqual(["big-refactor-2", "main"]);
+    expect(menuItem("New Branch")).toBeDefined();
+    expect(menuItem("Copy Branch Name")).toBeDefined();
+
+    await click(radios[1]);
+
+    expect(calls).toContainEqual({
+      method: "git.checkout",
+      params: { folder: "/Users/dev/nyte", branch: "main" },
+    });
+  });
+});
 
 describe("Mention suggestions", () => {
   it("keeps the status out of the listbox, so only options sit in it", async () => {
