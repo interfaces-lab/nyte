@@ -15,6 +15,7 @@ type Model = store.Model
 
 type Delegation struct {
 	Task       string
+	Title      string
 	Model      *Model
 	Folder     string
 	Background bool
@@ -34,7 +35,7 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		now := time.Now().UTC()
 		child := store.Chat{
 			ID:        id.NewChat(),
-			Title:     titleFrom(task.Task),
+			Title:     titleFrom(cmp.Or(task.Title, task.Task)),
 			Folder:    cmp.Or(task.Folder, parent.Folder),
 			Model:     cmp.Or(task.Model, parent.Model),
 			Thinking:  parent.Thinking,

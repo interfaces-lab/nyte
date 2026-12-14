@@ -20,6 +20,7 @@ import (
 
 type delegateInput struct {
 	Task       string       `json:"task" jsonschema:"what the other agent is asked to do, with everything it needs to know"`
+	Title      string       `json:"title,omitzero" jsonschema:"a short name for the other agent, a few words"`
 	Model      *chats.Model `json:"model,omitzero" jsonschema:"the model that works on the task, by its provider and its id there; this chat's own when left out"`
 	Background bool         `json:"background,omitzero" jsonschema:"return at once and get the report later as a message"`
 	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the other agent work in a copy of this folder, so its writes stay apart from yours until it is done"`
@@ -30,7 +31,7 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 		return "task is empty; say what the other agent should do", chats.OutcomeError
 	}
 
-	task := chats.Delegation{Task: input.Task, Model: input.Model, Background: input.Background}
+	task := chats.Delegation{Task: input.Task, Title: input.Title, Model: input.Model, Background: input.Background}
 	var copied *workspace.Copy
 	if input.Isolated {
 		var err error

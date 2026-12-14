@@ -110,9 +110,9 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 	c.mu.Lock()
 	if work := c.working[p.Run]; work != nil && !work.ending && work.connection == engine.Connection {
 		chat := work.chat
-		was := work.retry()
+		was, did := work.retry(), work.doing()
 		taken := work.draft.append(work.head, p)
-		moved := (was == nil) != (work.retry() == nil)
+		moved := (was == nil) != (work.retry() == nil) || !work.doing().same(did)
 		c.mu.Unlock()
 		if !taken {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)

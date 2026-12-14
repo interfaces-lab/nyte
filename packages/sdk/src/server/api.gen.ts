@@ -148,6 +148,14 @@ export interface CanvasView {
   revision: number;
 }
 export type CapabilitiesAction = "open" | "snapshot" | "click" | "type" | "press" | "scroll" | "wait" | "console" | "capture" | "evaluate";
+export interface ChatsActivity {
+  kind: ChatsActivityKind;
+  name?: string;
+  label?: string;
+  tool?: ChatsToolView;
+  input?: ApiJSONObject;
+}
+export type ChatsActivityKind = "thinking" | "writing" | "tool";
 export interface ChatsAttachment {
   path: string;
 }
@@ -328,6 +336,7 @@ export interface ChatsRow {
   error?: string;
   failure?: StoreFailure;
   new?: boolean;
+  activity?: ChatsActivity;
 }
 export interface ChatsRunView {
   id: IdRun;
@@ -1292,6 +1301,7 @@ export interface Methods {
       parent?: IdChat;
       archived?: boolean;
       side?: boolean;
+      nested?: boolean;
     };
     result: ChatsListChange;
   };
@@ -2965,4 +2975,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "5b03a78e3b65";
+export const schemaHash = "9c3a16b6a061";

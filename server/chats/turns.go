@@ -191,6 +191,8 @@ func label(name, subject string, input []byte) string {
 	switch {
 	case text("command") != "":
 		line = "$ " + text("command")
+	case text("task") != "" && text("title") != "":
+		line = name + ": " + text("title")
 	case text("task") != "" || text("prompt") != "":
 		line = name + ": " + text("task") + text("prompt")
 	case text("path") != "":

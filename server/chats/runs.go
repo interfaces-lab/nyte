@@ -213,7 +213,7 @@ func (c *Chats) commitEntry(locked, claimed *working, entry Entry, forgetCall st
 		return
 	}
 	c.mu.Lock()
-	retrying := claimed.retry() != nil
+	retrying, was := claimed.retry() != nil, claimed.doing()
 	claimed.head = entry.ID
 	if claimed == locked && claimed.synced {
 		claimed.record(entry)
@@ -223,8 +223,9 @@ func (c *Chats) commitEntry(locked, claimed *working, entry Entry, forgetCall st
 	if forgetCall != "" {
 		claimed.draft.forget(forgetCall)
 	}
+	moved := !claimed.doing().same(was)
 	c.mu.Unlock()
-	if retrying {
+	if retrying || moved {
 		c.store.WakeList()
 	}
 }

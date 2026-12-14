@@ -2,9 +2,11 @@ package broker_test
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
@@ -260,4 +262,108 @@ func TestAwaitLinksItsSubagentWhileItWaitsAndTheRunSaysSo(t *testing.T) {
 	busy.Finish()
 	awaited.End().JSON().Equals("entry.message.parts.0.text", "done looking")
 	following.Until(func(j *nytetest.JSON) bool { return waitingOn(j, parent.ID) == "" })
+}
+
+func TestADelegateNamesItsSubagentByItsTitleOrTheTasksFirstLine(t *testing.T) {
+	t.Parallel()
+
+	line := strings.Repeat("abcdefghi ", 10)
+	cases := []struct {
+		name  string
+		input params
+		title string
+		label string
+	}{
+		{name: "by its title", input: params{"task": line + "\nand the rest", "title": "Reconnect backoff"}, title: "Reconnect backoff", label: "delegate: Reconnect backoff"},
+		{name: "by the task's first line, cut to 60 runes", input: params{"task": line + "\nand the rest"}, title: strings.TrimSpace(line[:60]) + "…", label: "delegate: " + line},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			parent, _, child := delegating(t, nil, c.input)
+
+			child.owner.Call("chats.read", params{"chat": child.Chat}).JSON().Equals("chat.title", c.title)
+			parent.owner.Call("work.list", params{"chat": parent.Chat, "turn": parent.read().Turns[0].ID}).JSON().
+				Equals("steps.0.label", c.label).
+				Equals("steps.0.child", child.Chat)
+		})
+	}
+}
+
+func TestAWorkingSubagentsRowSaysWhatItIsDoing(t *testing.T) {
+	t.Parallel()
+
+	type activity struct {
+		Kind  string `json:"kind"`
+		Name  string `json:"name"`
+		Label string `json:"label"`
+		Tool  struct {
+			Kind string `json:"kind"`
+		} `json:"tool"`
+		Input struct {
+			Path string `json:"path"`
+		} `json:"input"`
+	}
+	type agentRow struct {
+		ID       string    `json:"id"`
+		Activity *activity `json:"activity"`
+	}
+
+	r := connect(t)
+	parent := r.start("go", nil)
+	child, working := parent.delegates("look around")
+	watching := r.owner.Watch("chats.watch", params{})
+	does := func(kind string) activity {
+		t.Helper()
+		var seen activity
+		watching.Until(func(j *nytetest.JSON) bool {
+			for _, row := range j.Decode[[]agentRow]("chats") {
+				if row.ID == child && row.Activity != nil && row.Activity.Kind == kind {
+					seen = *row.Activity
+					return true
+				}
+			}
+			return false
+		})
+		return seen
+	}
+
+	working.makes(enginetest.ToolCall("r1", "read", params{"path": "notes.txt"}))
+	if got := does("tool"); got.Name != "read" || got.Label != "read notes.txt" || got.Tool.Kind != "read" || got.Input.Path != "notes.txt" {
+		t.Errorf("the row of a subagent with a read call open says %+v, want the call by its name, label, tool and input", got)
+	}
+
+	working.Respond("r1", "the notes")
+	working.Progress("m1", "thinking", "what do they say")
+	does("thinking")
+	working.Progress("m2", "text", "They say")
+	does("writing")
+
+	working.Reply("They say hello.")
+	working.Finish()
+	r.owner.Call("chats.list", params{"parent": parent.Chat}).JSON().Equals("chats.0.id", child).Missing("chats.0.activity")
+}
+
+func TestANestedListCarriesASubagentsOwnSubagents(t *testing.T) {
+	t.Parallel()
+
+	type listed struct {
+		ID     string `json:"id"`
+		Parent string `json:"parent"`
+	}
+
+	r := connect(t)
+	parent := r.start("go", nil)
+	child, working := parent.delegates("split it up")
+	grandchild, _ := working.delegates("take the first half")
+
+	if got := r.owner.Call("chats.list", params{"parent": parent.Chat}).Decode[[]listed]("chats"); !slices.Equal(got, []listed{{ID: child, Parent: parent.Chat}}) {
+		t.Errorf("the parent's list is %+v, want only the chat its agent started", got)
+	}
+	want := []listed{{ID: child, Parent: parent.Chat}, {ID: grandchild, Parent: child}}
+	if got := r.owner.Call("chats.list", params{"parent": parent.Chat, "nested": true}).Decode[[]listed]("chats"); !slices.Equal(got, want) {
+		t.Errorf("the parent's nested list is %+v, want its subagent and then that subagent's own, %+v", got, want)
+	}
+	r.owner.Call("chats.list", params{"nested": true}).AssertCode(api.CodeBadRequest)
 }

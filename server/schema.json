@@ -506,13 +506,17 @@
             "before": { "$ref": "#/$defs/chats.Mark" },
             "parent": { "$ref": "#/$defs/id.Chat" },
             "archived": { "type": "boolean" },
-            "side": { "type": "boolean", "description": "with parent, list only its side chats" }
+            "side": { "type": "boolean", "description": "with parent, list only its side chats" },
+            "nested": {
+              "type": "boolean",
+              "description": "with parent, also list the chats those chats' agents started, and theirs"
+            }
           },
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.ListChange" }
       },
-      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
+      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. With parent and nested, the chats the page's chats started, and theirs, follow the page, up to 50 more within the 48 KB, each naming the chat that started it as its parent. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -664,7 +668,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3754,6 +3758,30 @@
         "evaluate"
       ]
     },
+    "chats.Activity": {
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "#/$defs/chats.ActivityKind" },
+        "name": {
+          "type": "string",
+          "description": "with kind tool, the tool the run's latest open call calls"
+        },
+        "label": {
+          "type": "string",
+          "description": "with name, a line saying what the tool does, as a step's label"
+        },
+        "tool": {
+          "$ref": "#/$defs/chats.ToolView",
+          "description": "with name, how the tool presents itself, as a step's tool"
+        },
+        "input": {
+          "$ref": "#/$defs/api.JSONObject",
+          "description": "with name, the tool's input when it takes at most 512 bytes"
+        }
+      },
+      "required": ["kind"]
+    },
+    "chats.ActivityKind": { "type": "string", "enum": ["thinking", "writing", "tool"] },
     "chats.Attachment": {
       "type": "object",
       "properties": { "path": { "type": "string" } },
@@ -4088,7 +4116,11 @@
           "$ref": "#/$defs/store.Failure",
           "description": "with status failed, the class of error that ended the run, when its engine gave one"
         },
-        "new": { "type": "boolean", "description": "the chat has never run" }
+        "new": { "type": "boolean", "description": "the chat has never run" },
+        "activity": {
+          "$ref": "#/$defs/chats.Activity",
+          "description": "on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"
+        }
       },
       "required": ["created_at", "id", "title", "updated_at", "sequence"]
     },
@@ -5788,7 +5820,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "5b03a78e3b65",
+  "hash": "9c3a16b6a061",
   "services": {
     "type": "object",
     "properties": {
