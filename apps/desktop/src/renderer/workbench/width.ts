@@ -12,8 +12,6 @@ export function setActiveWorkbenchWidth(width: number): void {
 
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
 
-export const EDITOR_WIDTH_MIN = workbench.editorWidthMin;
-
 export interface WorkbenchWidth {
   readonly pixels: number;
 }

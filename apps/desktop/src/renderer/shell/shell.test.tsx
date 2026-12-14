@@ -1,45 +1,46 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { applyDeskOps } from "../layout/desk.ts";
+import type { Desk } from "../layout/desk.ts";
 import { ShellLayout } from "./layout.tsx";
-import {
-  activeWindowTab,
-  buildTabItems,
-  initialWindowTabs,
-  reduceTabs,
-  resolveTabShortcut,
-} from "./tab-state.ts";
+import { buildTabItems, EMPTY_PRESENTATION, resolveTabShortcut, windowTabs } from "./tab-state.ts";
+import { reduceTabs } from "./tab-ops.ts";
+import type { TabAction, TabsSource } from "./tab-state.ts";
+
+function newChatDesk(): TabsSource {
+  const desk: Desk = {
+    id: "desk_main",
+    label: "Main",
+    revision: 1,
+    tabs: [
+      {
+        id: "tab_0",
+        preview: false,
+        layout: {
+          root: {
+            kind: "pane",
+            id: "pane_0",
+            content: { kind: "draft", draft: "draft_0", started_at: 1 },
+          },
+        },
+      },
+    ],
+    benches: [],
+  };
+
+  return { desk, local: { ...EMPTY_PRESENTATION, activeTabId: "tab_0" } };
+}
+
+function reduce(source: TabsSource, action: TabAction, createId: () => string): TabsSource {
+  const change = reduceTabs(source, action, createId);
+  const result = applyDeskOps(source.desk, change.ops);
+
+  if (result.kind === "error") throw new Error(`The desk refused ${result.code}`);
+
+  return { desk: result.desk, local: change.local };
+}
 
 describe("tab state", () => {
-  it("opens preview tabs, promotes on keep, closes and reopens", () => {
-    let seq = 0;
-    const nextId = () => `tab_${String(++seq)}`;
-    let state = initialWindowTabs("tab_0");
-
-    state = reduceTabs(
-      state,
-      { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "preview" },
-      nextId,
-    );
-    expect(activeWindowTab(state)).toEqual({
-      id: "tab_0",
-      place: { kind: "chat", chatId: "c1" },
-      preview: true,
-    });
-
-    state = reduceTabs(state, { kind: "keep-tab", tabId: "tab_0" }, nextId);
-    expect(activeWindowTab(state).preview).toBe(false);
-
-    state = reduceTabs(state, { kind: "new-tab" }, nextId);
-    expect(state.tabs).toHaveLength(2);
-
-    state = reduceTabs(state, { kind: "close-tab", tabId: "tab_0" }, nextId);
-    expect(state.tabs).toHaveLength(1);
-
-    state = reduceTabs(state, { kind: "reopen-tab" }, nextId);
-    expect(state.tabs).toHaveLength(2);
-    expect(activeWindowTab(state).place).toEqual({ kind: "chat", chatId: "c1" });
-  });
-
   it("resolves digit and cycle tab shortcuts", () => {
     expect(
       resolveTabShortcut(
@@ -61,10 +62,12 @@ describe("tab state", () => {
 
 describe("ShellLayout", () => {
   it("renders titlebar, tab strip, sidebar, main content, and the bell", () => {
-    const state = reduceTabs(
-      initialWindowTabs("tab_0"),
-      { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "preview" },
-      () => "tab_1",
+    const state = windowTabs(
+      reduce(
+        newChatDesk(),
+        { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "preview" },
+        () => "tab_1",
+      ),
     );
     const tabs = buildTabItems(
       state,
@@ -95,6 +98,9 @@ describe("ShellLayout", () => {
           activeTabId: state.activeTabId,
           onActivate: () => undefined,
           onClose: () => undefined,
+          onCloseOthers: () => undefined,
+          onCloseRight: () => undefined,
+          onMoveTab: () => undefined,
           onKeep: () => undefined,
           onNewTab: () => undefined,
           onPinChat: () => undefined,
@@ -115,7 +121,7 @@ describe("ShellLayout", () => {
   });
 
   it("renders collapsed sidebar state", () => {
-    const state = initialWindowTabs("tab_0");
+    const state = windowTabs(newChatDesk());
     const tabs = buildTabItems(state, []);
 
     const html = renderToStaticMarkup(
@@ -131,6 +137,9 @@ describe("ShellLayout", () => {
           activeTabId: state.activeTabId,
           onActivate: () => undefined,
           onClose: () => undefined,
+          onCloseOthers: () => undefined,
+          onCloseRight: () => undefined,
+          onMoveTab: () => undefined,
           onKeep: () => undefined,
           onNewTab: () => undefined,
           onPinChat: () => undefined,

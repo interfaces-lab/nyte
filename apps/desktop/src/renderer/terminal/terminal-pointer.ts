@@ -9,7 +9,6 @@ interface PointerHost {
   send(bytes: Uint8Array): void;
   focus(): void;
   selecting(): void;
-  settled(): void;
   scrolled(): void;
   linkModifier(event: MouseEvent | KeyboardEvent): boolean;
   link(at: CellPoint): TerminalLink | null;
@@ -97,10 +96,7 @@ export function attachPointer(host: PointerHost): () => void {
     page.removeEventListener("mousemove", move);
     page.removeEventListener("mouseup", up);
 
-    if (dragging === "select") {
-      select(event, "release");
-      host.settled();
-    }
+    if (dragging === "select") select(event, "release");
 
     if (dragging === "report") report(event, "release", pressed);
     dragging = null;
@@ -154,10 +150,7 @@ export function attachPointer(host: PointerHost): () => void {
     pressed = reporting ? button : null;
 
     if (reporting) report(event, "press", button);
-    else {
-      select(event, "press");
-      host.settled();
-    }
+    else select(event, "press");
 
     page.addEventListener("mousemove", move);
     page.addEventListener("mouseup", up);

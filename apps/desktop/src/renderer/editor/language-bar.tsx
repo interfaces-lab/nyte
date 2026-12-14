@@ -27,6 +27,7 @@ const styles = create({
     marginInline: space.s2,
     paddingBlock: space.s1_5,
     paddingInlineStart: space.s2_5,
+    // oxlint-disable-next-line nyte-design/inset-holds-gap -- the trailing buttons carry their own inline padding, so their labels already sit further in than the gap
     paddingInlineEnd: space.s1_5,
     borderRadius: radius.control,
     backgroundColor: role.bgMuted,

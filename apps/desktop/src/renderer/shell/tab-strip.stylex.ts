@@ -1,9 +1,18 @@
 import { button, control, glyph, media, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { tab } from "../theme/schema.stylex.ts";
 
 export const tabStripStyles = create({
+  tabSorting: {
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  tabDragging: { position: "relative", zIndex: 1, transitionDuration: "0s" },
   strip: {
     display: "flex",
     alignItems: "center",

@@ -157,6 +157,15 @@ async function closeMenu(): Promise<void> {
   await settle();
 }
 
+const LAYOUT_ENTRIES = [
+  "Split Right",
+  "Split Down",
+  "—",
+  "Close Tab",
+  "Close Others",
+  "Close to the Right",
+];
+
 test("each tab's menu offers New only on Terminal and Browser, and Rename only where the server keeps a title", async () => {
   const server = fakeServer();
   await renderStrip(server.host);
@@ -165,14 +174,14 @@ test("each tab's menu offers New only on Terminal and Browser, and Rename only w
     "New Terminal",
     "Rename Tab…",
     "—",
-    "Close Tab",
+    ...LAYOUT_ENTRIES,
   ]);
   await closeMenu();
-  expect(menuEntries(await openMenu("Browser"))).toEqual(["New Browser", "—", "Close Tab"]);
+  expect(menuEntries(await openMenu("Browser"))).toEqual(["New Browser", "—", ...LAYOUT_ENTRIES]);
   await closeMenu();
-  expect(menuEntries(await openMenu("Changes"))).toEqual(["Close Tab"]);
+  expect(menuEntries(await openMenu("Changes"))).toEqual(LAYOUT_ENTRIES);
   await closeMenu();
-  expect(menuEntries(await openMenu("Side Chat"))).toEqual(["Close Tab"]);
+  expect(menuEntries(await openMenu("Side Chat"))).toEqual(LAYOUT_ENTRIES);
 });
 
 test("renaming a terminal tab renames the terminal on the server, and the tab shows the server's title", async () => {
@@ -205,4 +214,77 @@ test("renaming a terminal tab renames the terminal on the server, and the tab sh
   ]);
   expect(tabNamed("dev server")).toBeDefined();
   expect(document.querySelector('input[aria-label^="Rename"]')).toBeNull();
+});
+
+function stripLabels(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="tab"]')].map(
+    (tab) => tab.getAttribute("aria-label") ?? "",
+  );
+}
+
+function currentView(): string {
+  return `/work/strip-${String(views)}`;
+}
+
+async function choose(menu: HTMLElement, entry: string): Promise<void> {
+  const item = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (candidate) => candidate.textContent === entry,
+  );
+
+  if (item === undefined) throw new Error(`no ${entry} item`);
+  act(() => item.click());
+  await settle();
+}
+
+test("Split Right moves a tab out of the titlebar into a group of its own, and Alt+Shift+→ reorders the rest", async () => {
+  await renderStrip(fakeServer().host);
+
+  expect(stripLabels()).toEqual(["Terminal", "Browser", "Changes", "Side Chat"]);
+  await choose(await openMenu("Browser"), "Split Right");
+  expect(stripLabels()).toEqual(["Terminal", "Changes", "Side Chat"]);
+  expect(workbench.getView(currentView()).active).toBe("page");
+
+  act(() => {
+    tabNamed("Terminal").dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+  });
+  await settle();
+  expect(stripLabels()).toEqual(["Changes", "Terminal", "Side Chat"]);
+});
+
+test("a folded group shows again from the More Tabs menu", async () => {
+  await renderStrip(fakeServer().host);
+  const view = currentView();
+
+  await choose(await openMenu("Browser"), "Split Down");
+  const layout = workbench.getView(view).layout;
+
+  if (layout === null || layout.root.kind !== "split") throw new Error("no split");
+  const folded = layout.root.children[1].node.id;
+
+  act(() =>
+    workbench.dispatch(view, {
+      kind: "layout",
+      action: { kind: "collapse", node: folded, collapsed: true },
+    }),
+  );
+  await settle();
+
+  const more = document.querySelector<HTMLElement>('[aria-label="More tabs"]');
+
+  if (more === null) throw new Error("no More Tabs button");
+  act(() => more.click());
+  await settle();
+  const menu = document.querySelector<HTMLElement>('[role="menu"]');
+
+  if (menu === null) throw new Error("no More Tabs menu");
+  await choose(menu, "Show Browser");
+  expect(workbench.getView(view).active).toBe("page");
+  expect(document.querySelector('[aria-label="More tabs"]')).toBeNull();
 });

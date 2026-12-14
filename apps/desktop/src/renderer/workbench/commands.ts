@@ -2,7 +2,10 @@ import { fileActions } from "../editor/file-store.ts";
 import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { absolutePath, workspaceFile } from "./paths.ts";
+import { findGroup, shownPane, visibleGroups } from "../layout/tree.ts";
 import { workbench } from "./store.ts";
+import { layoutHandle } from "./workbench-frame.ts";
+import { groupSlots, primaryGroup } from "./workbench-layout.ts";
 
 const UNCOMMITTED: WorkbenchChangesScope = { kind: "uncommitted" };
 
@@ -100,13 +103,49 @@ export function openFile(
 }
 
 /**
- * The old `terminal.toggle`: hides the workbench while a shell is in front, else shows the first
- * shell, or opens one when the folder has none.
+ * The old `terminal.toggle`. A shell in a group of its own, the old dock, folds that group away
+ * when it has the focus and otherwise shows and focuses it. Else it hides the workbench while a
+ * shell is in front, shows the first shell, or opens one when the folder has none.
  */
 export function toggleTerminal(view: WorkbenchViewKey): void {
   const state = workbench.getView(view);
   const active = state.tabs.find((tab) => tab.id === state.active);
   const terminal = state.tabs.find((tab) => tab.kind === "terminal" && tab.owner === "user");
+  const layout = state.layout;
+  const dock =
+    terminal === undefined || layout === null ? undefined : findGroup(layout.root, terminal.id);
+  const primary = layout === null ? undefined : primaryGroup(layout);
+
+  if (state.expanded && layout !== null && dock !== undefined && dock.id !== primary?.id) {
+    const shown = visibleGroups(layout).some((group) => group.id === dock.id);
+    const focused = groupSlots(dock).includes(layout.focus[0]);
+
+    if (shown && focused) {
+      if (layout.zoom !== null) {
+        workbench.dispatch(view, {
+          kind: "layout",
+          action: { kind: "zoom", pane: null },
+        });
+      }
+
+      workbench.dispatch(view, {
+        kind: "layout",
+        action: { kind: "collapse", node: dock.id, collapsed: true },
+      });
+    } else {
+      const pane = shownPane(dock).id;
+      const handle = layoutHandle(view);
+
+      if (handle === undefined) {
+        workbench.dispatch(view, {
+          kind: "layout",
+          action: { kind: "focus", pane },
+        });
+      } else handle.focusPane(pane);
+    }
+
+    return;
+  }
 
   if (state.expanded && active?.kind === "terminal") workbench.dispatch(view, { kind: "toggle" });
   else if (terminal !== undefined) workbench.dispatch(view, { kind: "activate", id: terminal.id });

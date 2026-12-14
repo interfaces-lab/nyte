@@ -2,7 +2,36 @@ import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { chatDisplayTitle, taskStateForChat } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
+import type { ChatPaneContent, Desk, DeskLayout, DeskOp, DeskTab } from "../layout/desk.ts";
+import {
+  findGroup,
+  firstPane,
+  focusedPane,
+  listGroups,
+  listPanes,
+  reduceLayout,
+  visibleGroups,
+} from "../layout/tree.ts";
+import type {
+  Edge,
+  Layout,
+  LayoutAction,
+  LayoutNode,
+  LayoutRules,
+  PaneNode,
+  SplitChild,
+} from "../layout/tree.ts";
 
+/** What a pane of a chat tab shows, as the desk keeps it: a chat, or a New Chat whose text stays on this device. */
+export type ChatPane = ChatPaneContent;
+
+/** A chat tab's layout as this window shows it: the desk's tree with this device's focus order. */
+export type ChatLayout = Layout<ChatPane>;
+
+/** What a tab shows: its chat panes, or the Customize page. */
+export type TabView = { readonly kind: "chats"; readonly layout: ChatLayout } | CustomizePlace;
+
+/** A place to open, and what the focused pane of a tab shows. */
 export type TabPlace =
   | { readonly kind: "blank"; readonly startedAt: number }
   | { readonly kind: "chat"; readonly chatId: IdChat }
@@ -17,29 +46,77 @@ export interface CustomizePlace {
 
 export interface WindowTab {
   readonly id: string;
-  readonly place: TabPlace;
+  readonly view: TabView;
   readonly preview: boolean;
 }
 
+export interface ClosedTab {
+  readonly tab: WindowTab;
+  readonly index: number;
+}
+
+/**
+ * What this device keeps of a window's tabs and never sends, as Rex keeps presentation per client:
+ * which tab shows, the order they were visited, the closed tabs Reopen brings back, each tab's
+ * focus order and the Customize page.
+ */
+export interface TabsPresentation {
+  readonly activeTabId: string;
+  readonly recent: readonly string[];
+  readonly closed: readonly ClosedTab[];
+  /** Each chat tab's panes by ID, most recently focused first. */
+  readonly focus: ReadonlyMap<string, readonly string[]>;
+  /** The Customize page, a tab of this device only, shown after the desk's tabs. */
+  readonly customize: CustomizePlace | undefined;
+}
+
+/** A window's tabs at their source: the desk's, shared by every device, and this device's presentation. */
+export interface TabsSource {
+  readonly desk: Desk;
+  readonly local: TabsPresentation;
+}
+
+/** What the window shows: the desk's tabs with this device's focus, then Customize. */
 export interface WindowTabsState {
   readonly tabs: readonly WindowTab[];
   readonly activeTabId: string;
   readonly recent: readonly string[];
-  readonly closed: readonly { readonly tab: WindowTab; readonly index: number }[];
+  readonly closed: readonly ClosedTab[];
+}
+
+/** An action's effect: the ops for the desk, in order, and this device's new presentation. */
+export interface TabsChange {
+  readonly ops: readonly DeskOp[];
+  readonly local: TabsPresentation;
 }
 
 export type OpenTabIntent = "preview" | "permanent" | "background" | "here" | "next-to-parent";
+
+/** A chat dropped on a pane: in its place at the centre, or beside it at an edge. */
+export interface ChatDrop {
+  readonly chatId: IdChat;
+  readonly pane: string;
+  readonly edge: Edge | "center";
+}
 
 export type TabAction =
   | { readonly kind: "open"; readonly place: TabPlace; readonly intent: OpenTabIntent }
   | { readonly kind: "new-tab" }
   | { readonly kind: "keep-tab"; readonly tabId: string }
   | { readonly kind: "close-tab"; readonly tabId: string }
+  | { readonly kind: "close-others"; readonly tabId: string }
+  | { readonly kind: "close-right"; readonly tabId: string }
+  | { readonly kind: "move-tab"; readonly tabId: string; readonly index: number }
   | { readonly kind: "reopen-tab" }
   | { readonly kind: "activate-tab"; readonly tabId: string }
   | { readonly kind: "activate-index"; readonly index: number }
   | { readonly kind: "cycle-tab"; readonly step: 1 | -1 }
-  | { readonly kind: "close-chats"; readonly chatIds: ReadonlySet<IdChat> };
+  | { readonly kind: "close-chats"; readonly chatIds: ReadonlySet<IdChat> }
+  | { readonly kind: "split"; readonly edge: Edge; readonly pane?: string }
+  | { readonly kind: "close-pane"; readonly tabId: string; readonly pane: string }
+  | { readonly kind: "detach-pane"; readonly tabId: string; readonly pane: string }
+  | { readonly kind: "pane"; readonly tabId: string; readonly action: LayoutAction<ChatPane> }
+  | ({ readonly kind: "drop-chat" } & ChatDrop);
 
 export interface TabItemView {
   readonly id: string;
@@ -47,6 +124,8 @@ export interface TabItemView {
   readonly chatId: IdChat | undefined;
   readonly icon: IconName;
   readonly preview: boolean;
+  /** How many chat panes the tab shows side by side. */
+  readonly panes: number;
   readonly mark?: { readonly state: TaskState; readonly unread: boolean };
   /** The chat's own state, when the tab shows a chat the list has. */
   readonly chat?: {
@@ -70,11 +149,32 @@ export interface TabMenu {
   };
   /** Closing a tab only works while another is left to show. */
   readonly closable: boolean;
+  readonly closeOthers: boolean;
+  readonly closeRight: boolean;
 }
+
+/** The most chat panes one tab shows: past six a chat has too little room to read. */
+export const MAX_CHAT_PANES = 6;
+
+/** The narrowest a chat pane gets before the layout shares a shortage. */
+export const CHAT_PANE_MIN_WIDTH = 320;
+
+/** The ID of the Customize tab, which lives on this device beside the desk's tabs. */
+export const CUSTOMIZE_TAB_ID = "customize";
+
+export const EMPTY_PRESENTATION: TabsPresentation = {
+  activeTabId: "",
+  recent: [],
+  closed: [],
+  focus: new Map(),
+  customize: undefined,
+};
 
 const RUNNING: ReadonlySet<TaskState> = new Set(["working", "retrying", "waiting"]);
 
-export function tabMenu(tab: TabItemView, count: number): TabMenu {
+export function tabMenu(tab: TabItemView, tabs: readonly TabItemView[]): TabMenu {
+  const index = tabs.findIndex((candidate) => candidate.id === tab.id);
+
   return {
     keepOpen: tab.preview,
     ...(tab.chatId === undefined || tab.chat === undefined
@@ -88,268 +188,253 @@ export function tabMenu(tab: TabItemView, count: number): TabMenu {
             folder: tab.chat.folder,
           },
         }),
-    closable: count > 1,
+    closable: tabs.length > 1,
+    closeOthers: tabs.length > 1,
+    closeRight: index >= 0 && index < tabs.length - 1,
   };
 }
 
-function blankPlace(): TabPlace {
-  return { kind: "blank", startedAt: Date.now() };
-}
+/** A New Chat pane holding a typed draft, by its draft ID: it stays open, and Reopen brings it back. */
+export type DraftedTab = (draft: string) => boolean;
+
 const PLACE_ICONS = {
   blank: "new-chat",
   chat: "new-chat",
   customize: "customize",
 } satisfies Record<TabPlace["kind"], IconName>;
 
-const CLOSED_LIMIT = 25;
-const RECENT_LIMIT = 50;
-
-export function initialWindowTabs(id: string, initialChatId?: IdChat): WindowTabsState {
-  const place: TabPlace =
-    initialChatId === undefined ? blankPlace() : { kind: "chat", chatId: initialChatId };
+/**
+ * The one rule for chat panes, the desk's: no stacks, and at most six groups in a tab once the
+ * pane is placed. A pane already alone in its group adds none when it moves.
+ */
+export function chatRules(createId: () => string): LayoutRules<ChatPane> {
   return {
-    tabs: [{ id, place, preview: false }],
-    activeTabId: id,
-    recent: [],
-    closed: [],
-  };
-}
+    identify: (content) => (content.kind === "chat" ? content.chat : undefined),
+    newId: createId,
+    canPlace: ({ source, place, root }) => {
+      if (place.kind !== "beside") return false;
+      const groups = listGroups(root);
+      const lone = groups.some((group) => group.kind === "pane" && group.id === source.id);
 
-export function activeWindowTab(state: WindowTabsState): WindowTab {
-  const tab = state.tabs.find((candidate) => candidate.id === state.activeTabId) ?? state.tabs[0];
-  if (tab === undefined) throw new Error("A window always holds at least one tab.");
-  return tab;
-}
-
-function samePlace(left: TabPlace, right: TabPlace): boolean {
-  if (left.kind === "customize" && right.kind === "customize") return true;
-  return left.kind === "chat" && right.kind === "chat" && left.chatId === right.chatId;
-}
-
-function reveal(tab: WindowTab, place: TabPlace): WindowTab {
-  if (tab.place.kind !== "customize" || place.kind !== "customize") return tab;
-  return {
-    ...tab,
-    place: {
-      ...place,
-      section: place.section ?? tab.place.section,
-      folder: place.folder ?? tab.place.folder,
+      return groups.length + (lone ? 0 : 1) <= MAX_CHAT_PANES;
     },
   };
 }
 
-function activate(state: WindowTabsState, tabId: string): WindowTabsState {
-  if (state.activeTabId === tabId) return state;
-  return {
-    ...state,
-    activeTabId: tabId,
-    recent: [
-      state.activeTabId,
-      ...state.recent.filter((id) => id !== tabId && id !== state.activeTabId),
-    ].slice(0, RECENT_LIMIT),
-  };
-}
+const LOCAL_RULES = chatRules(() => "pending");
 
-function replaceTab(state: WindowTabsState, next: WindowTab): WindowTabsState {
-  return {
-    ...state,
-    tabs: state.tabs.map((tab) => (tab.id === next.id ? next : tab)),
-  };
-}
-
-function removeTabs(
-  state: WindowTabsState,
-  tabIds: ReadonlySet<string>,
-  closed: WindowTabsState["closed"],
-  createId: () => string,
-): WindowTabsState {
-  if (!state.tabs.some((tab) => tabIds.has(tab.id))) return state;
-
-  const remaining: WindowTabsState = {
-    ...state,
-    tabs: state.tabs.filter((tab) => !tabIds.has(tab.id)),
-    recent: state.recent.filter((id) => !tabIds.has(id)),
-    closed,
-  };
-
-  if (!tabIds.has(state.activeTabId)) return remaining;
-
-  const index = state.tabs.findIndex((tab) => tab.id === state.activeTabId);
-  const nextId =
-    remaining.recent[0] ??
-    state.tabs.slice(index + 1).find((tab) => !tabIds.has(tab.id))?.id ??
-    state.tabs.slice(0, index).findLast((tab) => !tabIds.has(tab.id))?.id;
-
-  if (nextId !== undefined) {
-    return {
-      ...remaining,
-      activeTabId: nextId,
-      recent: remaining.recent.filter((id) => id !== nextId),
-    };
-  }
-
-  const fresh: WindowTab = { id: createId(), place: blankPlace(), preview: false };
-  return { ...remaining, tabs: [fresh], activeTabId: fresh.id };
-}
-
-/** A New Chat tab holding a typed draft: it stays a tab of its own, and Reopen brings it back. */
-export type DraftedTab = (tabId: string) => boolean;
-
-const NONE_DRAFTED: DraftedTab = () => false;
-
-function closeTabs(
-  state: WindowTabsState,
-  tabIds: ReadonlySet<string>,
-  createId: () => string,
-  drafted: DraftedTab,
-): WindowTabsState {
-  const leaving = state.tabs.flatMap((tab, index) =>
-    tabIds.has(tab.id) && (tab.place.kind !== "blank" || drafted(tab.id))
-      ? [{ tab: { ...tab, preview: false }, index }]
-      : [],
+function withFocus<C>(layout: DeskLayout<C>, focus: readonly string[] = []): Layout<C> {
+  const ids = listPanes(layout.root).map((pane) => pane.id);
+  const known = focus.filter((id) => ids.includes(id));
+  const ordered = [...known, ...ids.filter((id) => !known.includes(id))];
+  const zoom = layout.zoom ?? null;
+  const fallback = firstPane(layout.root).id;
+  const shown = new Set(
+    visibleGroups({ root: layout.root, zoom, focus: [fallback] }).map((group) => group.id),
   );
-  return removeTabs(
-    state,
-    tabIds,
-    [...leaving.toReversed(), ...state.closed].slice(0, CLOSED_LIMIT),
-    createId,
+  const head =
+    ordered.find((id) => shown.has(findGroup(layout.root, id)?.id ?? "")) ?? ordered[0] ?? fallback;
+
+  return { root: layout.root, zoom, focus: [head, ...ordered.filter((id) => id !== head)] };
+}
+
+/** A layout as the desk keeps it: the tree and the zoom, without this device's focus. */
+export function deskLayout<C>(layout: Layout<C>): DeskLayout<C> {
+  return layout.zoom === null ? { root: layout.root } : { root: layout.root, zoom: layout.zoom };
+}
+
+const chatTabs = new WeakMap<
+  DeskTab,
+  { readonly focus: readonly string[] | undefined; readonly tab: WindowTab }
+>();
+
+const customizeTabs = new WeakMap<CustomizePlace, WindowTab>();
+
+function chatTab(tab: DeskTab, focus: readonly string[] | undefined): WindowTab {
+  const known = chatTabs.get(tab);
+
+  if (known?.focus === focus && known !== undefined) return known.tab;
+  const shown: WindowTab = {
+    id: tab.id,
+    preview: tab.preview,
+    view: { kind: "chats", layout: withFocus(tab.layout, focus) },
+  };
+
+  chatTabs.set(tab, { focus, tab: shown });
+
+  return shown;
+}
+
+function customizeTab(place: CustomizePlace): WindowTab {
+  const known = customizeTabs.get(place);
+
+  if (known !== undefined) return known;
+  const shown: WindowTab = { id: CUSTOMIZE_TAB_ID, preview: false, view: place };
+
+  customizeTabs.set(place, shown);
+
+  return shown;
+}
+
+/**
+ * The tabs a window shows from its desk and this device's presentation. Each layout's focus is the
+ * panes this device focused, most recent first, then the rest in tree order; its head is always a
+ * pane that shows, so a pane another device closed, folded or zoomed away hands the focus to the
+ * one focused before it.
+ */
+export function windowTabs(source: TabsSource): WindowTabsState {
+  const { desk, local } = source;
+  const tabs = [
+    ...desk.tabs.map((tab) => chatTab(tab, local.focus.get(tab.id))),
+    ...(local.customize === undefined ? [] : [customizeTab(local.customize)]),
+  ];
+  const open = new Set(tabs.map((tab) => tab.id));
+  const activeTabId = open.has(local.activeTabId) ? local.activeTabId : (tabs[0]?.id ?? "");
+
+  return {
+    tabs,
+    activeTabId,
+    recent: local.recent.filter((id) => id !== activeTabId && open.has(id)),
+    closed: local.closed,
+  };
+}
+
+/** What the focused pane of a tab shows, or the Customize page. */
+export function tabPlace(tab: WindowTab): TabPlace {
+  if (tab.view.kind === "customize") return tab.view;
+  const content = focusedPane(tab.view.layout).content;
+
+  return content.kind === "chat"
+    ? { kind: "chat", chatId: content.chat }
+    : { kind: "blank", startedAt: content.started_at ?? 0 };
+}
+
+/** The focused chat pane of a tab, or undefined on Customize. */
+export function tabFocus(tab: WindowTab): PaneNode<ChatPane> | undefined {
+  return tab.view.kind === "chats" ? focusedPane(tab.view.layout) : undefined;
+}
+
+export function tabPanes(tab: WindowTab): readonly PaneNode<ChatPane>[] {
+  return tab.view.kind === "chats" ? listPanes(tab.view.layout.root) : [];
+}
+
+/** A tab's panes are one New Chat with nothing typed, which the next open takes and Reopen skips. */
+export function untouchedPanes(panes: readonly PaneNode<ChatPane>[], drafted: DraftedTab): boolean {
+  const [only, ...rest] = panes;
+
+  return rest.length === 0 && only?.content.kind === "draft" && !drafted(only.content.draft);
+}
+
+/** Every New Chat pane of the window and the tab it sits in. */
+export function listDraftPanes(state: Pick<WindowTabsState, "tabs">): readonly {
+  readonly tabId: string;
+  readonly pane: string;
+  readonly draft: string;
+  readonly startedAt: number;
+}[] {
+  return state.tabs.flatMap((tab) =>
+    tabPanes(tab).flatMap((pane) =>
+      pane.content.kind === "draft"
+        ? [
+            {
+              tabId: tab.id,
+              pane: pane.id,
+              draft: pane.content.draft,
+              startedAt: pane.content.started_at ?? 0,
+            },
+          ]
+        : [],
+    ),
   );
 }
 
-function openPlace(
-  state: WindowTabsState,
-  place: TabPlace,
-  intent: OpenTabIntent,
-  createId: () => string,
-  drafted: DraftedTab,
-): WindowTabsState {
-  const reusable = (tab: WindowTab): boolean => tab.place.kind === "blank" && !drafted(tab.id);
-  const existing = state.tabs.find((tab) => samePlace(tab.place, place));
-  if (existing !== undefined) {
-    if (intent === "background") return state;
-    const shown = reveal(existing, place);
-    const promoted =
-      shown !== existing || (intent === "permanent" && existing.preview)
-        ? replaceTab(state, {
-            ...shown,
-            preview: intent === "permanent" ? false : existing.preview,
-          })
-        : state;
-    return activate(promoted, existing.id);
-  }
-
-  const active = activeWindowTab(state);
-  const afterActive = state.tabs.findIndex((tab) => tab.id === state.activeTabId) + 1;
-
-  if (intent === "here") {
-    return replaceTab(state, { ...active, place, preview: false });
-  }
-
-  if (intent === "next-to-parent") {
-    const kept = replaceTab(state, { ...active, preview: false });
-    const stale = kept.tabs.find((tab) => tab.preview);
-
-    return openPlace(
-      stale === undefined ? kept : removeTabs(kept, new Set([stale.id]), kept.closed, createId),
-      place,
-      "preview",
-      createId,
-      drafted,
+export function findChatPane(
+  state: Pick<WindowTabsState, "tabs">,
+  chatId: IdChat,
+): { readonly tab: WindowTab; readonly pane: string } | undefined {
+  for (const tab of state.tabs) {
+    const pane = tabPanes(tab).find(
+      (candidate) => candidate.content.kind === "chat" && candidate.content.chat === chatId,
     );
+
+    if (pane !== undefined) return { tab, pane: pane.id };
   }
 
-  if (place.kind === "blank" && intent !== "background") {
-    const blank =
-      state.tabs.find((tab) => tab.id === state.activeTabId && reusable(tab)) ??
-      state.tabs.find(reusable);
-    if (blank !== undefined) return activate(state, blank.id);
-    if (active.place.kind === "customize") {
-      return replaceTab(state, { ...active, place: blankPlace(), preview: false });
-    }
-    const created: WindowTab = { id: createId(), place: blankPlace(), preview: false };
-    return activate({ ...state, tabs: [...state.tabs, created] }, created.id);
-  }
-
-  if (intent === "background") {
-    const created: WindowTab = { id: createId(), place, preview: false };
-    return { ...state, tabs: state.tabs.toSpliced(afterActive, 0, created) };
-  }
-
-  if (intent === "permanent") {
-    if (reusable(active)) {
-      return replaceTab(state, { ...active, place, preview: false });
-    }
-    const created: WindowTab = { id: createId(), place, preview: false };
-    return activate({ ...state, tabs: state.tabs.toSpliced(afterActive, 0, created) }, created.id);
-  }
-
-  const replaced = state.tabs.find((tab) => tab.preview);
-  const slot = reusable(active) ? active : replaced;
-  const tab: WindowTab = { id: slot?.id ?? createId(), place, preview: true };
-  const placed =
-    slot === undefined
-      ? { ...state, tabs: state.tabs.toSpliced(afterActive, 0, tab) }
-      : replaceTab(state, tab);
-  const cleaned =
-    replaced === undefined || replaced === slot
-      ? placed
-      : removeTabs(placed, new Set([replaced.id]), state.closed, createId);
-  return activate(cleaned, tab.id);
+  return undefined;
 }
 
-export function reduceTabs(
-  state: WindowTabsState,
-  action: TabAction,
-  createId: () => string,
-  drafted: DraftedTab = NONE_DRAFTED,
-): WindowTabsState {
-  switch (action.kind) {
-    case "open":
-      return openPlace(state, action.place, action.intent, createId, drafted);
-    case "new-tab":
-      return openPlace(state, blankPlace(), "permanent", createId, drafted);
-    case "keep-tab": {
-      const target = state.tabs.find((tab) => tab.id === action.tabId);
-      return target?.preview === true ? replaceTab(state, { ...target, preview: false }) : state;
+export function activeWindowTab(state: WindowTabsState): WindowTab | undefined {
+  return state.tabs.find((candidate) => candidate.id === state.activeTabId) ?? state.tabs[0];
+}
+
+/** The chats open anywhere on a desk: each shows once. */
+export function openDeskChats(desk: Pick<Desk, "tabs">): ReadonlySet<IdChat> {
+  return new Set(
+    desk.tabs.flatMap((tab) =>
+      listPanes(tab.layout.root).flatMap((pane) =>
+        pane.content.kind === "chat" ? [pane.content.chat] : [],
+      ),
+    ),
+  );
+}
+
+/** A layout without the panes of the given chats, or undefined when none would be left. */
+export function withoutChats(
+  layout: ChatLayout,
+  chats: ReadonlySet<IdChat>,
+): ChatLayout | undefined {
+  const panes = listPanes(layout.root);
+  const gone = panes.filter((pane) => pane.content.kind === "chat" && chats.has(pane.content.chat));
+
+  if (gone.length === panes.length) return undefined;
+
+  return gone.reduce(
+    (current, pane) => reduceLayout(current, { kind: "close", pane: pane.id }, LOCAL_RULES),
+    layout,
+  );
+}
+
+/** The same layout with a new ID for every node, the focus order kept. */
+export function renumberLayout<C>(layout: Layout<C>, createId: () => string): Layout<C> {
+  const ids = new Map<string, string>();
+  const fresh = (id: string): string => {
+    const known = ids.get(id);
+
+    if (known !== undefined) return known;
+    const next = createId();
+
+    ids.set(id, next);
+
+    return next;
+  };
+  const pane = (node: PaneNode<C>): PaneNode<C> => ({ ...node, id: fresh(node.id) });
+  const child = (entry: SplitChild<C>): SplitChild<C> => ({ ...entry, node: walk(entry.node) });
+  const walk = (node: LayoutNode<C>): LayoutNode<C> => {
+    if (node.kind === "pane") return pane(node);
+
+    if (node.kind === "stack") {
+      const [first, second, ...rest] = node.panes;
+
+      return {
+        ...node,
+        id: fresh(node.id),
+        panes: [pane(first), pane(second), ...rest.map(pane)],
+        active: fresh(node.active),
+      };
     }
-    case "close-tab":
-      return closeTabs(state, new Set([action.tabId]), createId, drafted);
-    case "reopen-tab": {
-      const last = state.closed[0];
-      if (last === undefined) return state;
-      const rest: WindowTabsState = { ...state, closed: state.closed.slice(1) };
-      if (rest.tabs.some((tab) => samePlace(tab.place, last.tab.place))) {
-        return openPlace(rest, last.tab.place, "permanent", createId, drafted);
-      }
-      const at = Math.min(last.index, rest.tabs.length);
-      return activate({ ...rest, tabs: rest.tabs.toSpliced(at, 0, last.tab) }, last.tab.id);
-    }
-    case "activate-tab":
-      return state.tabs.some((tab) => tab.id === action.tabId)
-        ? activate(state, action.tabId)
-        : state;
-    case "activate-index": {
-      const target = state.tabs[action.index];
-      return target === undefined ? state : activate(state, target.id);
-    }
-    case "cycle-tab": {
-      const index = state.tabs.findIndex((tab) => tab.id === state.activeTabId);
-      const target = state.tabs[(index + action.step + state.tabs.length) % state.tabs.length];
-      return target === undefined ? state : activate(state, target.id);
-    }
-    case "close-chats": {
-      const gone = new Set(
-        state.tabs
-          .filter((tab) => tab.place.kind === "chat" && action.chatIds.has(tab.place.chatId))
-          .map((tab) => tab.id),
-      );
-      return removeTabs(state, gone, state.closed, createId);
-    }
-    default: {
-      const _exhaustive: never = action;
-      return _exhaustive;
-    }
-  }
+
+    const [first, second, ...rest] = node.children;
+
+    return {
+      ...node,
+      id: fresh(node.id),
+      children: [child(first), child(second), ...rest.map(child)],
+    };
+  };
+  const root = walk(layout.root);
+  const [head, ...rest] = layout.focus.map(fresh);
+
+  return { root, focus: [head, ...rest], zoom: layout.zoom === null ? null : fresh(layout.zoom) };
 }
 
 export function resolveTabShortcut(
@@ -365,7 +450,7 @@ export function resolveTabShortcut(
     | "isComposing"
   >,
   mac: boolean,
-): Extract<TabAction, { readonly kind: "activate-index" | "cycle-tab" }> | undefined {
+): Extract<TabAction, { readonly kind: "activate-index" | "cycle-tab" | "split" }> | undefined {
   if (event.defaultPrevented || event.isComposing) return undefined;
   const primary = mac ? event.metaKey : event.ctrlKey;
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
@@ -373,9 +458,15 @@ export function resolveTabShortcut(
   if (digit !== undefined && primary && !event.altKey && !event.shiftKey) {
     return { kind: "activate-index", index: Number(digit) - 1 };
   }
+
+  if (event.code === "KeyD" && primary && !event.altKey) {
+    return { kind: "split", edge: event.shiftKey ? "bottom" : "end" };
+  }
+
   if (event.key === "Tab" && event.ctrlKey && !event.metaKey && !event.altKey) {
     return { kind: "cycle-tab", step: event.shiftKey ? -1 : 1 };
   }
+
   if (
     (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
     primary &&
@@ -384,6 +475,7 @@ export function resolveTabShortcut(
   ) {
     return { kind: "cycle-tab", step: event.key === "ArrowRight" ? 1 : -1 };
   }
+
   return undefined;
 }
 
@@ -395,19 +487,23 @@ export function buildTabItems(
   const byId = new Map(chats.map((chat) => [chat.id, chat]));
 
   return state.tabs.map((tab): TabItemView => {
-    const chatId = tab.place.kind === "chat" ? tab.place.chatId : undefined;
+    const place = tabPlace(tab);
+    const chatId = place.kind === "chat" ? place.chatId : undefined;
     const row = chatId === undefined ? undefined : byId.get(chatId);
+    const panes = tabPanes(tab).length;
+
     return {
       id: tab.id,
       title:
-        tab.place.kind === "customize"
+        place.kind === "customize"
           ? "Customize"
           : row === undefined
             ? "New Chat"
             : chatDisplayTitle(row),
       chatId,
-      icon: PLACE_ICONS[tab.place.kind],
+      icon: panes > 1 ? "split-right" : PLACE_ICONS[place.kind],
       preview: tab.preview,
+      panes,
       ...(row === undefined
         ? {}
         : {

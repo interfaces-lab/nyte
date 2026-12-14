@@ -1,20 +1,15 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type {
-  ModelsKind,
-  ModelsProvider,
-  ModelsView,
-  StoreModel,
-  StoreThinking,
-} from "@nyte-ai/sdk/server";
+import type { ModelsKind, ModelsProvider, ModelsView } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
-import { act, useState } from "react";
+import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { composerDrafts } from "../composer/drafts.ts";
-import { pinnedAnswerers, READING_TOOLS } from "../composer/harness.ts";
+import { READING_TOOLS } from "../composer/harness.ts";
+import { ManageProviders } from "../models/picker.tsx";
 import { NewChatScreen } from "./new-chat-screen.tsx";
 
 declare global {
@@ -37,6 +32,7 @@ function provider(id: string, name: string, kind: ModelsKind): ModelsProvider {
 
 const VIEW: ModelsView = {
   connected: true,
+  disabled: [],
   default: { model: { provider: "anthropic", id: "anthropic-main" }, thinking: "high" },
   listings: [],
   providers: [
@@ -63,7 +59,10 @@ function fakeConnection(calls: Call[], failures: Map<string, string> = new Map()
     }),
   });
   const stub = {
-    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    state: {
+      get: () => ({ kind: "open", server: { name: "Workgyver" } }),
+      subscribe: () => () => undefined,
+    },
     outbox: {},
     wake: () => undefined,
     close: () => undefined,
@@ -90,32 +89,25 @@ function fakeConnection(calls: Call[], failures: Map<string, string> = new Map()
 function Host({
   connection,
   view,
+  manage,
 }: {
   readonly connection: Connection;
   readonly view: ModelsView;
+  readonly manage?: () => void;
 }): ReactElement {
-  const [model, setModel] = useState<StoreModel>();
-  const [thinking, setThinking] = useState<StoreThinking>();
-  const choose = (next: StoreModel, level: StoreThinking): void => {
-    setModel(next);
-    setThinking(level);
-  };
-
   return (
-    <NewChatScreen
-      draftId={TAB}
-      connection={connection}
-      folder={undefined}
-      workspaces={[]}
-      modelsView={view}
-      model={model}
-      thinking={thinking}
-      onSelectFolder={() => undefined}
-      onPickFolder={() => undefined}
-      onSelectModel={choose}
-      onDraftModel={choose}
-      onCreatedChat={() => undefined}
-    />
+    <ManageProviders value={manage}>
+      <NewChatScreen
+        draftId={TAB}
+        connection={connection}
+        folder={undefined}
+        workspaces={[]}
+        modelsView={view}
+        onSelectFolder={() => undefined}
+        onPickFolder={() => undefined}
+        onCreatedChat={() => undefined}
+      />
+    </ManageProviders>
   );
 }
 
@@ -125,13 +117,11 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   MotionGlobalConfig.skipAnimations = true;
   MotionGlobalConfig.useManualTiming = true;
-  pinnedAnswerers.set(["claude-code"]);
 });
 
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   composerDrafts.forget(`tab:${TAB}`);
-  pinnedAnswerers.set([]);
   document.body.innerHTML = "";
 });
 
@@ -147,11 +137,14 @@ async function render(
   calls: Call[],
   failures?: Map<string, string>,
   view: ModelsView = VIEW,
+  manage?: () => void,
 ): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(<Host connection={fakeConnection(calls, failures)} view={view} />));
+  act(() =>
+    root.render(<Host connection={fakeConnection(calls, failures)} view={view} manage={manage} />),
+  );
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();
@@ -200,25 +193,16 @@ async function send(host: HTMLElement, text: string): Promise<void> {
   await settle();
 }
 
-async function openMore(host: HTMLElement): Promise<void> {
-  const more = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="More Harnesses and Agents"]',
+async function openSwitches(): Promise<HTMLElement[]> {
+  const plus = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Harnesses and Agents"]',
   );
 
-  if (more === null) throw new Error("no More Harnesses and Agents");
-  await act(async () => more.click());
+  if (plus === null) throw new Error("no Harnesses and Agents button");
+  await act(async () => plus.click());
   await settle();
-}
 
-async function pickFromMore(host: HTMLElement, name: string): Promise<void> {
-  await openMore(host);
-  const item = [...document.querySelectorAll('[role="menuitem"]')].find(
-    (candidate) => candidate.textContent.trim() === name,
-  );
-
-  if (!(item instanceof HTMLElement)) throw new Error(`no ${name} in More Harnesses and Agents`);
-  await act(async () => item.click());
-  await settle();
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
 }
 
 function created(calls: readonly Call[]): Record<string, unknown> | undefined {
@@ -240,78 +224,84 @@ test("Code starts a chat that may use every tool", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
 
-  expect(row(host)).toEqual([
-    { name: "Chat", pressed: false },
-    { name: "Code", pressed: true },
-    { name: "Claude Code", pressed: false },
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Workgyver", pressed: true },
   ]);
   await send(host, "make it");
 
   expect(created(calls)).not.toHaveProperty("tools");
 });
 
-test("a harness picked from more shows until something else is picked", async () => {
+test("every harness and agent switched on is in the row, each kind in its own group", async () => {
+  const host = await render([], undefined, { ...VIEW, disabled: ["codex-cli"] });
+
+  expect(row(host).map((entry) => entry.name)).toEqual([
+    "Chat",
+    "Workgyver",
+    "Claude Code",
+    "Antigravity",
+    "OpenCode",
+  ]);
+  expect(row(host, "Harnesses").map((entry) => entry.name)).toEqual(["Claude Code"]);
+  expect(row(host, "Agents").map((entry) => entry.name)).toEqual(["Antigravity", "OpenCode"]);
+});
+
+test("the plus menu switches harnesses and agents on and off on the server", async () => {
+  const calls: Call[] = [];
+  await render(calls, undefined, { ...VIEW, disabled: ["codex-cli"] });
+
+  const switches = await openSwitches();
+
+  expect(
+    switches.map((item) => [item.textContent.trim(), item.getAttribute("aria-checked")]),
+  ).toEqual([
+    ["Claude Code", "true"],
+    ["Codex", "false"],
+    ["Antigravity", "true"],
+    ["OpenCode", "true"],
+  ]);
+
+  const flip = async (name: string): Promise<void> => {
+    const item = switches.find((candidate) => candidate.textContent.trim() === name);
+
+    if (item === undefined) throw new Error(`no ${name} switch`);
+    await act(async () => item.click());
+    await settle();
+  };
+
+  await flip("Codex");
+  await flip("OpenCode");
+
+  expect(
+    calls.filter((call) => call.method === "models.set_enabled").map((call) => call.params),
+  ).toEqual([
+    { provider: "codex-cli", enabled: true },
+    { provider: "opencode-acp", enabled: false },
+  ]);
+});
+
+test("a harness picked in the row answers until Code is picked, which sends an API model", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
 
-  await press(host, "Claude Code");
-  expect(row(host).find((entry) => entry.name === "Claude Code")?.pressed).toBe(true);
+  await press(host, "Codex");
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: "Codex", pressed: true }]);
 
-  await pickFromMore(host, "Codex");
-
-  expect(row(host).map((entry) => entry.name)).toEqual(["Chat", "Code", "Claude Code", "Codex"]);
-  expect(row(host).find((entry) => entry.name === "Codex")?.pressed).toBe(true);
-
-  await press(host, "Code");
-  expect(row(host).map((entry) => entry.name)).toEqual(["Chat", "Code", "Claude Code"]);
+  await press(host, "Workgyver");
   await send(host, "make it");
 
   expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
 });
 
-test("the ACP agents have a group of their own in the row, apart from the harnesses", async () => {
-  pinnedAnswerers.set(["claude-code", "antigravity"]);
-  const host = await render([]);
-
-  expect(row(host, "Harnesses")).toEqual([{ name: "Claude Code", pressed: false }]);
-  expect(row(host, "Agents")).toEqual([{ name: "Antigravity", pressed: false }]);
-  expect(row(host).map((entry) => entry.name)).toEqual([
-    "Chat",
-    "Code",
-    "Claude Code",
-    "Antigravity",
-  ]);
-
-  await press(host, "Antigravity");
-  expect(row(host, "Agents")).toEqual([{ name: "Antigravity", pressed: true }]);
-  expect(row(host, "Harnesses")).toEqual([{ name: "Claude Code", pressed: false }]);
-});
-
-test("more lists the harnesses and the ACP agents under their own labels", async () => {
-  const host = await render([]);
-
-  await openMore(host);
-  const sections = [...document.querySelectorAll('[role="menu"] [role="group"]')].map((group) => ({
-    label: group.querySelector('[data-slot="menu-group-label"]')?.textContent,
-    named: document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent,
-    items: [...group.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent.trim()),
-  }));
-
-  expect(sections).toEqual([
-    { label: "Harnesses", named: "Harnesses", items: ["Claude Code", "Codex"] },
-    { label: "Agents", named: "Agents", items: ["Antigravity", "OpenCode"] },
-  ]);
-});
-
-test("an ACP agent picked from more joins the agents' group and answers with its own tools", async () => {
+test("an ACP agent picked in the row answers with its own tools", async () => {
   const calls: Call[] = [];
   const host = await render(calls);
 
-  await press(host, "Chat");
-  await pickFromMore(host, "OpenCode");
-
-  expect(row(host, "Agents")).toEqual([{ name: "OpenCode", pressed: true }]);
-  expect(row(host, "Harnesses")).toEqual([{ name: "Claude Code", pressed: false }]);
+  await press(host, "OpenCode");
+  expect(row(host, "Agents")).toEqual([
+    { name: "Antigravity", pressed: false },
+    { name: "OpenCode", pressed: true },
+  ]);
   await send(host, "make it");
 
   expect(created(calls)).toMatchObject({
@@ -320,13 +310,85 @@ test("an ACP agent picked from more joins the agents' group and answers with its
   expect(created(calls)).not.toHaveProperty("tools");
 });
 
-test("a harness never gets Chat's reading tools, even when Chat was picked before it", async () => {
+test("when the server's default is a switched-off harness's model, Code answers with an API model", async () => {
   const calls: Call[] = [];
-  const host = await render(calls);
+  const host = await render(calls, undefined, {
+    ...VIEW,
+    disabled: ["claude-code"],
+    default: { model: { provider: "claude-code", id: "claude-code-main" } },
+  });
+
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Workgyver", pressed: true },
+  ]);
+  await send(host, "make it");
+
+  expect(created(calls)).toMatchObject({ model: { provider: "anthropic", id: "anthropic-main" } });
+});
+
+test("when the server's default is an agent's model, it answers until Chat is picked, and Chat sends an API model", async () => {
+  const calls: Call[] = [];
+  const host = await render(calls, undefined, {
+    ...VIEW,
+    default: { model: { provider: "antigravity", id: "antigravity-main" } },
+  });
+
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Antigravity", pressed: true },
+  ]);
 
   await press(host, "Chat");
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: "Chat", pressed: true }]);
+  await send(host, "what does this do?");
+
+  expect(created(calls)).toMatchObject({
+    model: { provider: "anthropic", id: "anthropic-main" },
+    tools: [...READING_TOOLS],
+  });
+});
+
+test("with no model provider added, Code is picked, offers Add Provider and can't send, and the harness answers again once picked", async () => {
+  const calls: Call[] = [];
+  const opened: string[] = [];
+  const host = await render(
+    calls,
+    undefined,
+    {
+      ...VIEW,
+      default: { model: { provider: "claude-code", id: "claude-code-main" } },
+      providers: [
+        { ...provider("anthropic", "Anthropic", "api"), configured: false, models: [] },
+        provider("claude-code", "Claude Code", "harness"),
+      ],
+    },
+    () => opened.push("providers"),
+  );
+
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Claude Code", pressed: true },
+  ]);
+
+  await press(host, "Workgyver");
+
+  expect(opened).toEqual([]);
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Workgyver", pressed: true },
+  ]);
+  expect(
+    [...host.querySelectorAll("button")].some(
+      (button) => button.textContent.trim() === "Add Provider",
+    ),
+  ).toBe(true);
+
+  await send(host, "fix the build");
+
+  expect(created(calls)).toBeUndefined();
+  expect(host.querySelector('[data-testid="send-button"]')?.getAttribute("title")).toBe(
+    "Add a model provider first",
+  );
+
   await press(host, "Claude Code");
-  await send(host, "make it");
+  await send(host, "fix the build");
 
   expect(created(calls)).toMatchObject({
     model: { provider: "claude-code", id: "claude-code-main" },
@@ -334,30 +396,27 @@ test("a harness never gets Chat's reading tools, even when Chat was picked befor
   expect(created(calls)).not.toHaveProperty("tools");
 });
 
-test.each([
-  { name: "an ACP agent's", provider: "antigravity", shown: "Antigravity" },
-  { name: "a harness's", provider: "codex-cli", shown: "Codex" },
-])(
-  "when the server's default is $name model, it answers until Chat is picked, and Chat sends an API model",
-  async ({ provider: id, shown }) => {
-    const calls: Call[] = [];
-    const host = await render(calls, undefined, {
+test("with nothing to answer, the model menu's place offers Add Provider", async () => {
+  const opened: string[] = [];
+  const host = await render(
+    [],
+    undefined,
+    {
       ...VIEW,
-      default: { model: { provider: id, id: `${id}-main` } },
-    });
+      default: {},
+      providers: [{ ...provider("anthropic", "Anthropic", "api"), configured: false, models: [] }],
+    },
+    () => opened.push("providers"),
+  );
 
-    expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: shown, pressed: true }]);
+  expect(row(host).filter((entry) => entry.pressed)).toEqual([
+    { name: "Workgyver", pressed: true },
+  ]);
 
-    await press(host, "Chat");
-    expect(row(host).filter((entry) => entry.pressed)).toEqual([{ name: "Chat", pressed: true }]);
-    await send(host, "what does this do?");
+  await press(host, "Add Provider");
 
-    expect(created(calls)).toMatchObject({
-      model: { provider: "anthropic", id: "anthropic-main" },
-      tools: [...READING_TOOLS],
-    });
-  },
-);
+  expect(opened).toEqual(["providers"]);
+});
 
 test("a failed first send says why under the card and sends the same message again", async () => {
   const calls: Call[] = [];
@@ -376,4 +435,17 @@ test("a failed first send says why under the card and sends the same message aga
   expect(sent).toHaveLength(1);
   expect(sent[0]?.params).toMatchObject({ text: "make it" });
   expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("a chat starts on the server's default as its own model, so a later default leaves it alone", async () => {
+  const calls: Call[] = [];
+  const host = await render(calls);
+
+  await send(host, "make it");
+
+  expect(created(calls)).toMatchObject({
+    model: { provider: "anthropic", id: "anthropic-main" },
+    thinking: "high",
+  });
+  expect(calls.some((call) => call.method === "models.set_default")).toBe(false);
 });

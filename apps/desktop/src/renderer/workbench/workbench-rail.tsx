@@ -363,10 +363,33 @@ function CompactRail({ folder }: { readonly folder: WorkbenchViewKey }): ReactEl
 }
 
 /**
- * What the open workbench shows while its folder has no tab, the old `shell/workbench-rail.tsx`:
- * the chat's cost and context, the branch, the changes, and a row per thing to open. Collapsed, or
- * on a stage too narrow for the chat beside it, it is the icon rail. The old rail's Open Tabs has
- * nothing to list here, since a folder with a tab shows its panel and the titlebar's tabs.
+ * What the open panel shows while its folder has no tab, the old workbench's launcher: a row per
+ * thing to open.
+ */
+export function WorkbenchLauncher({
+  folder,
+}: {
+  readonly folder: WorkbenchViewKey;
+}): ReactElement {
+  return (
+    <nav aria-label="Open in workbench" {...props(workbenchStyles.launcher)}>
+      {LAUNCH_KINDS.map((kind) => (
+        <RailRow
+          key={kind}
+          icon={WORKBENCH_KINDS[kind].icon}
+          label={WORKBENCH_KINDS[kind].label}
+          onClick={() => launch(folder, kind)}
+        />
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * What the workbench shows while its panel is closed, the old `shell/workbench-rail.tsx`: the
+ * chat's cost and context, the branch, the changes, and a row per thing to open. Collapsed, or on
+ * a stage too narrow for the chat beside it, it is the icon rail. The old rail's Open Tabs is not
+ * ported; the titlebar lists the tabs while the panel is open.
  *
  * The context is the composer meter's: `turns.watch` against the model's window. The cost of a
  * chat the owner started is what `usage.list` counts toward it, its subagents and side chats

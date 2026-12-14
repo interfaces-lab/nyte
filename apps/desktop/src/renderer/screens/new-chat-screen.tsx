@@ -11,6 +11,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
+import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, Ref } from "react";
@@ -18,22 +19,22 @@ import { Composer } from "../composer/composer.tsx";
 import { NO_INTAKE, nextIntake, takeFiles } from "../composer/composer-files.ts";
 import { attachmentUploader } from "@nyte-ai/sdk/connect";
 import type { ComposerFocus, ComposerSubmitPayload } from "../composer/composer.tsx";
-import { composerDrafts, useComposerDraft } from "../composer/drafts.ts";
+import { composerDrafts, useComposerDraft, useDraftStart } from "../composer/drafts.ts";
 import type { DraftOwner } from "../composer/drafts.ts";
 import { nextDraft } from "@nyte-ai/sdk/view";
 import type { ComposerDraftEvent } from "@nyte-ai/sdk/view";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { WorkspaceContextBar } from "../composer/context-bar.tsx";
 import { HarnessBar } from "../composer/harness-bar.tsx";
+import { useHostName } from "../composer/host-name.ts";
 import {
-  acpAgents,
   firstModel,
-  harnesses,
   modelsFor,
   nyteModel,
-  pinnedAnswerers,
   providerAnswerer,
   READING_TOOLS,
+  readyAgents,
+  runsOwnModel,
 } from "../composer/harness.ts";
 import type { Answerer } from "../composer/harness.ts";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
@@ -80,22 +81,19 @@ interface Failure {
 }
 
 export interface NewChatScreenProps {
-  /** The New Chat tab: its draft is kept under this id across switching away and relaunching. */
+  /**
+   * The New Chat tab: its draft is kept under this id across switching away and relaunching, with
+   * the model and the answerer picked for it, which no other tab or chat takes.
+   */
   readonly draftId: string;
   readonly connection: Connection;
   readonly folder: string | undefined;
   readonly workspaces: readonly WorkspacesWorkspace[];
   readonly modelsView: ModelsView | undefined;
-  readonly model: StoreModel | undefined;
-  readonly thinking: StoreThinking | undefined;
   readonly disabled?: boolean;
   readonly inputRef?: Ref<ComposerFocus>;
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
-  /** The model the user picked, which becomes the server's default for new chats. */
-  readonly onSelectModel: (model: StoreModel, thinking: StoreThinking) => void;
-  /** A model for this new chat only, such as a harness's or an ACP agent's, which leaves the default alone. */
-  readonly onDraftModel: (model: StoreModel, thinking: StoreThinking) => void;
   readonly onCreatedChat: (chatId: IdChat) => void;
 }
 
@@ -105,14 +103,10 @@ export function NewChatScreen({
   folder,
   workspaces,
   modelsView,
-  model,
-  thinking,
   disabled = false,
   inputRef,
   onSelectFolder,
   onPickFolder,
-  onSelectModel,
-  onDraftModel,
   onCreatedChat,
 }: NewChatScreenProps): ReactElement {
   const owner: DraftOwner = `tab:${draftId}`;
@@ -130,20 +124,34 @@ export function NewChatScreen({
   const gitFeed = useGitFeed(connection, folder);
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
-  const [nyte, setNyte] = useState<"chat" | "code">("code");
-  const outside = providerAnswerer(modelsView, model ?? modelsView?.default.model);
-  const answerer: Answerer = outside ?? { kind: nyte };
+  const host = useHostName(connection);
+  const start = useDraftStart(owner);
+  const localPick = start.answers;
+  const chosen = start.model ?? modelsView?.default.model;
+  const chosenThinking = start.thinking ?? modelsView?.default.thinking;
+  const pickModel = (model: StoreModel, thinking: StoreThinking): void =>
+    composerDrafts.choose(owner, { model, thinking });
+  const external = localPick === undefined ? providerAnswerer(modelsView, chosen) : undefined;
+  const answerer: Answerer = external ?? { kind: localPick ?? "code" };
+  const localModel = nyteModel(modelsView);
+  const sendsLocal = external === undefined && runsOwnModel(modelsView, chosen);
+  const sentModel = sendsLocal ? localModel?.model : chosen;
+  const sentThinking = sendsLocal ? localModel?.thinking : chosenThinking;
+  const sendWaits =
+    external === undefined && localModel === undefined ? "Add a model provider first" : undefined;
 
-  const select = (next: Answerer): void => {
-    if (next.kind === "chat" || next.kind === "code") setNyte(next.kind);
-    const choice =
-      next.kind === "harness" || next.kind === "acp"
-        ? firstModel(next.provider)
-        : outside === undefined
-          ? undefined
-          : nyteModel(modelsView);
+  const handleSelectAnswerer = (next: Answerer): void => {
+    if (next.kind === "chat" || next.kind === "code") {
+      composerDrafts.choose(
+        owner,
+        runsOwnModel(modelsView, chosen) && localModel !== undefined
+          ? { answers: next.kind, ...localModel }
+          : { answers: next.kind },
+      );
 
-    if (choice !== undefined) onDraftModel(choice.model, choice.thinking);
+      return;
+    }
+    composerDrafts.choose(owner, { answers: undefined, ...firstModel(next.provider) });
   };
 
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
@@ -152,8 +160,8 @@ export function NewChatScreen({
       await connection.call("chats.create", {
         id: chatId,
         ...(folder !== undefined ? { folder } : {}),
-        ...(model !== undefined ? { model } : {}),
-        ...(thinking !== undefined ? { thinking } : {}),
+        ...(sentModel !== undefined ? { model: sentModel } : {}),
+        ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
         ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
       });
       await connection.call("chats.send", {
@@ -165,10 +173,6 @@ export function NewChatScreen({
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
       setFailure(undefined);
-      const oneTime = outside !== undefined && !pinnedAnswerers.get().includes(outside.provider.id);
-      const after = oneTime ? nyteModel(modelsView) : undefined;
-
-      if (after !== undefined) onDraftModel(after.model, after.thinking);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
       setFailure({ cause: cause instanceof Error ? cause.message : String(cause), payload });
@@ -180,10 +184,23 @@ export function NewChatScreen({
       <div {...props(styles.column)}>
         <HarnessBar
           answerer={answerer}
-          harnesses={harnesses(modelsView)}
-          agents={acpAgents(modelsView)}
+          host={host}
+          agents={readyAgents(modelsView)}
+          off={modelsView?.disabled ?? []}
+          needsProvider={localModel === undefined}
           disabled={disabled}
-          onSelect={select}
+          onSelect={handleSelectAnswerer}
+          onSwitch={(provider, enabled) =>
+            void connection
+              .call("models.set_enabled", { provider, enabled })
+              .catch((error: unknown) =>
+                toast.add({
+                  type: "error",
+                  title: "Couldn’t switch that agent on or off.",
+                  description: error instanceof Error ? error.message : String(error),
+                }),
+              )
+          }
         />
         <Composer
           variant="new-chat"
@@ -195,9 +212,10 @@ export function NewChatScreen({
           onSubmit={(payload) => void handleSubmit(payload)}
           disabled={disabled}
           modelsView={modelsView === undefined ? undefined : modelsFor(modelsView, answerer)}
-          model={model}
-          thinking={thinking}
-          onSelectModel={outside === undefined ? onSelectModel : onDraftModel}
+          model={sentModel}
+          thinking={sentThinking}
+          sendWaits={sendWaits}
+          onSelectModel={pickModel}
           onStarModel={(model, starred) =>
             void connection.call("models.set_listing", { model, starred }).catch(() => undefined)
           }
@@ -227,6 +245,7 @@ export function NewChatScreen({
           inputRef={inputRef}
           scope={
             <WorkspaceContextBar
+              connection={connection}
               folder={folder}
               workspaces={workspaces}
               repository={repository}

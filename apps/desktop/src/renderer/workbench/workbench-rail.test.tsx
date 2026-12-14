@@ -26,6 +26,7 @@ const CHAT: IdChat = "chat_00000001-0000-4000-8000-000000000000";
 
 const MODELS: ModelsView = {
   connected: true,
+  disabled: [],
   providers: [
     {
       id: "anthropic",
@@ -171,7 +172,6 @@ async function renderStage(connection: Connection, chat: IdChat | undefined): Pr
       </SideChatHostContext>,
     ),
   );
-  act(() => toggleWorkbench(folder));
   await settle();
 
   return folder;
@@ -200,10 +200,10 @@ function press(label: string): void {
   act(() => control.click());
 }
 
-test("the toggle opens the rail on a folder with no tab: what the chat cost, its context, the branch, the changes and what to open", async () => {
+test("the rail stands in for the closed panel: what the chat cost, its context, the branch, the changes and what to open", async () => {
   const folder = await renderStage(fakeConnection({ git: REPOSITORY }), CHAT);
 
-  expect(workbench.getView(folder)).toMatchObject({ expanded: true, tabs: [] });
+  expect(workbench.getView(folder)).toMatchObject({ expanded: false, tabs: [] });
   expect(rows()).toEqual([
     "$0.42",
     "42% used | 84K / 200K",
@@ -246,7 +246,7 @@ test("a subagent's rail adds up its own runs, and a chat that spent nothing says
   expect(rows()).toEqual(["No usage yet", "Editor", "Changes", "Terminal"]);
 });
 
-test("the rail collapses to the icon rail and back, and the toggle hides it", async () => {
+test("the rail collapses to the icon rail and back, and the toggle opens the panel in its place", async () => {
   const folder = await renderStage(fakeConnection({ git: REPOSITORY }), undefined);
 
   expect(rows()).toEqual(["main | ↑2 ↓1", "Changes | 12 added, 3 removed", "Editor", "Terminal"]);
@@ -262,7 +262,14 @@ test("the rail collapses to the icon rail and back, and the toggle hides it", as
   expect(rows()).toHaveLength(4);
 
   act(() => toggleWorkbench(folder));
-  expect(document.querySelector("nav")).toBeNull();
+  expect(document.querySelector('nav[aria-label="Workbench navigation"]')).toBeNull();
+  expect(document.querySelector("[data-nyte-workbench]")).not.toBeNull();
+  expect(rows()).toEqual(["Editor", "Changes", "Terminal"]);
+
+  act(() => toggleWorkbench(folder));
+  await settle();
+  expect(document.querySelector("[data-nyte-workbench]")).toBeNull();
+  expect(rows()).toHaveLength(4);
 });
 
 test("the changes row opens Changes on Uncommitted, and the panel takes the rail's place", async () => {

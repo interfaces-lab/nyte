@@ -1,7 +1,5 @@
 import type { FileStatus } from "@nyte-ai/sdk/view";
 
-export const CHANGES_VISIBLE_FILES = 5;
-
 export function filesChangedLabel(count: number): string {
   return count === 1 ? "1 File Changed" : `${String(count)} Files Changed`;
 }

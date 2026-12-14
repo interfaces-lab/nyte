@@ -85,7 +85,7 @@ const styles = create({
     rowGap: space.s1,
     marginBlockEnd: space.s5,
     paddingBlock: space.s2,
-    paddingInline: space.s3,
+    paddingInline: space.s4,
     borderRadius: radius.card,
     backgroundColor: role.bgMutedTranslucent,
   },

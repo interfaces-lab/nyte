@@ -32,12 +32,6 @@ const views = new Map<string, TerminalView>();
 
 const pending = new Map<string, Promise<TerminalView | undefined>>();
 
-const selectionListeners = new Map<string, Set<() => void>>();
-
-function notifySelection(id: string): void {
-  for (const listener of selectionListeners.get(id) ?? []) listener();
-}
-
 function running(tab: TerminalTab | undefined): boolean {
   return tab?.kind === "shell" && tab.state.kind === "running";
 }
@@ -221,7 +215,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
     send: sendToRunning,
     focus: focusInput,
     selecting: () => surface.draw(true),
-    settled: () => notifySelection(id),
     scrolled: () => surface.draw(true),
     linkModifier: (event) =>
       getShellBridge().platform === "darwin" ? event.metaKey : event.ctrlKey,
@@ -260,7 +253,6 @@ async function buildView(id: string): Promise<TerminalView | undefined> {
         terminal.clearSelection();
         disposeMarks();
         await surface.restore(snapshot);
-        notifySelection(id);
         mirror();
       });
     },
@@ -453,20 +445,4 @@ export function copyTerminal(id: string): void {
       }),
     );
   }
-}
-
-export function terminalHasSelection(id: string): boolean {
-  return views.get(id)?.surface.terminal.hasSelection() === true;
-}
-
-export function subscribeTerminalSelection(id: string, listener: () => void): () => void {
-  const listeners = selectionListeners.get(id) ?? new Set();
-  listeners.add(listener);
-  selectionListeners.set(id, listeners);
-
-  return () => {
-    listeners.delete(listener);
-
-    if (listeners.size === 0) selectionListeners.delete(id);
-  };
 }

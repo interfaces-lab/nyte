@@ -61,6 +61,7 @@ export const titlebarStyles = create({
     flexShrink: 1,
     paddingInlineStart: space.s1_5,
   },
+  splitGroup: { display: "flex", alignItems: "center", gap: target.gap },
   actionTrack: {
     display: "inline-flex",
     alignItems: "center",

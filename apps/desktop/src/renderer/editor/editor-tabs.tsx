@@ -9,6 +9,8 @@ import { fittingTabs, pixels, useTabRoom } from "../shared/tab-fit.ts";
 import type { TabRoom } from "../shared/tab-fit.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
+import { setWorkbenchDrag } from "../composer/file-drop.ts";
+import { mentionFileAt } from "../feeds/use-folder-files.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { editorTabStyles as styles } from "./editor-tabs.stylex.ts";
@@ -74,7 +76,15 @@ export function EditorTabs(input: {
                   aria-controls={`${input.viewKey}-file-panel-${file.id}`}
                   aria-label={`${file.displayPath}${file.dirty ? ", unsaved changes" : ""}`}
                   title={file.displayPath}
+                  draggable
                   xstyle={styles.tab}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", file.displayPath);
+                    setWorkbenchDrag([
+                      { ...mentionFileAt(file.path, "file"), displayPath: file.displayPath },
+                    ]);
+                  }}
+                  onDragEnd={() => setWorkbenchDrag([])}
                   onDoubleClick={() => fileActions.pin(input.viewKey, file.id)}
                   onAuxClick={(event) => {
                     if (event.button !== 1) return;

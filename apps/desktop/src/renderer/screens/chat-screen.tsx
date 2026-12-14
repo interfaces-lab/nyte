@@ -82,7 +82,7 @@ import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
-import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
+import { TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
 import { chatDockStyles } from "./chat-dock.stylex.ts";
@@ -92,7 +92,8 @@ import { browserBridge } from "../browser/browser-bridge.ts";
 import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
 import { absolutePath } from "../workbench/paths.ts";
-import { WorkbenchStage } from "../workbench/workbench-stage.tsx";
+import { PaneWhenFocused } from "../layout/pane-layout.tsx";
+import { publishChatStage } from "./published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
 import {
   askOnTheSide,
@@ -174,7 +175,7 @@ export function ChatScreen({
   const [listChildren] = useState(
     () =>
       async (parent: IdChat): Promise<readonly ChatsRow[]> =>
-        (await connection.call("chats.list", { parent, nested: true })).chats,
+        (await connection.call("chats.list", { parent })).chats,
   );
 
   const [attempt, setAttempt] = useState(0);
@@ -206,6 +207,12 @@ export function ChatScreen({
       .filter((row) => row.parent === chatId && row.side === true)
       .map((row) => `${row.id}:${row.status ?? ""}`)
       .join(" "),
+  );
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the workbench beside the chat panes opens this chat's folder and lists its runs
+  useEffect(
+    () =>
+      sideOf === undefined ? publishChatStage(chatId, { folder, runs: shown.runs }) : undefined,
+    [chatId, folder, shown.runs, sideOf],
   );
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = composerSource(mentions.data, mentions.isError);
@@ -738,7 +745,7 @@ export function ChatScreen({
                 }
               : {
                   answering: true,
-                  answerWaits: answering.sendWaits,
+                  sendWaits: answering.sendWaits,
                   document: answering.document,
                   onDocumentChange: answering.changeDocument,
                   onSubmit: async () => {
@@ -748,6 +755,7 @@ export function ChatScreen({
                 })}
           />
           <ComposerFooterBar
+            connection={connection}
             repository={repository}
             context={chatContext(snapshot?.chat.context, chatModel, modelsView)}
           />
@@ -759,14 +767,8 @@ export function ChatScreen({
         trustWithheld(folder, catalog.data, mentions.data) && (
           <TrustOffer key={folder} connection={connection} folder={folder} />
         )}
-      {sideOf === undefined && <TrustDialogHost />}
       {stage !== null && (
-        <FileDrop
-          element={stage}
-          onFiles={(files) => {
-            if (!disabled) void addFiles(files);
-          }}
-        />
+        <FileDrop element={stage} onFiles={(files) => inputRef?.current?.takeFiles(files)} />
       )}
     </div>
   );
@@ -783,33 +785,24 @@ export function ChatScreen({
   const mac = getShellBridge().platform === "darwin";
 
   return (
-    <SideChatHostContext
-      value={
-        sideHost === undefined
-          ? undefined
-          : {
-              ...sideHost,
-              screen: { modelsView, activityRecords, chats, onOpenChat, disabled },
-              Conversation: SideConversation,
-            }
-      }
-    >
+    <>
       {sideHost !== undefined && (
-        <SideChatKeys
-          key={sideHost.folder}
-          folder={sideHost.folder}
-          inputRef={inputRef}
-          mac={mac}
-        />
+        <PaneWhenFocused>
+          <SideChatKeys
+            key={sideHost.folder}
+            folder={sideHost.folder}
+            inputRef={inputRef}
+            mac={mac}
+          />
+        </PaneWhenFocused>
       )}
-      <WorkbenchStage connection={connection} folder={folder} runs={shown.runs} mac={mac}>
-        {opened}
-      </WorkbenchStage>
-    </SideChatHostContext>
+      {opened}
+    </>
   );
 }
 
-function SideConversation({
+/** A side chat in the Side Chat tab of the workbench, inside the host the window gives it. */
+export function SideConversation({
   chat,
   inputRef,
 }: {

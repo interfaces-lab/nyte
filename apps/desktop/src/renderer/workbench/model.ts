@@ -1,7 +1,7 @@
 import type { IdRun, IdTerminal } from "@nyte-ai/sdk/server";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { browserBridge } from "../browser/browser-bridge.ts";
-import { DEFAULT_WIDTH } from "./width.ts";
+import type { Layout } from "../layout/tree.ts";
 import type { WorkbenchWidth } from "./width.ts";
 
 export type WorkbenchTabId = string;
@@ -153,16 +153,14 @@ export interface WorkbenchViewState {
   readonly sidebars: readonly string[];
   /** The file the Editor showed last, kept while another tab is active; the old editor group's `active`. */
   readonly file: WorkbenchTabId | null;
+  /**
+   * The body's groups, a pane per slot whose ID and content are the slot: the desk's layout, with
+   * this device's focus. Null with no tabs.
+   */
+  readonly layout: Layout<string> | null;
+  /** The workbench takes the whole stage and the chat hides. */
+  readonly maximized: boolean;
 }
-
-export const DEFAULT_VIEW = Object.freeze({
-  tabs: Object.freeze([]),
-  active: null,
-  file: null,
-  expanded: false,
-  width: DEFAULT_WIDTH,
-  sidebars: Object.freeze([]),
-}) satisfies WorkbenchViewState;
 
 /** The file the Editor shows: the active tab when it is a file, else the last file shown. */
 export function activeEditorFile(view: WorkbenchViewState): KindTab<"file"> | undefined {

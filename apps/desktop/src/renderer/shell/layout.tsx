@@ -1,10 +1,13 @@
 import { ToastProvider } from "@nyte-ai/ui/toast";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
-import { useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from "react";
+import { useState, useSyncExternalStore } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { Type } from "typebox";
 import { AboutDialog } from "./about-dialog.tsx";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
+import { Sash } from "../layout/sash.tsx";
+import { persisted } from "../lib/persisted.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
 import { Titlebar } from "./titlebar.tsx";
@@ -17,6 +20,19 @@ const SIDEBAR_STEP = 16;
 
 export function clampSidebarWidth(width: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+}
+
+const storedWidth = persisted(
+  "nyte.desktop.sidebar-width.v1",
+  Type.Number({ minimum: SIDEBAR_MIN_WIDTH, maximum: SIDEBAR_MAX_WIDTH }),
+  SIDEBAR_DEFAULT_WIDTH,
+);
+
+/** The sidebar's width, kept across launches. */
+export function useSidebarWidth(): readonly [number, (width: number) => void] {
+  const width = useSyncExternalStore(storedWidth.subscribe, storedWidth.get, storedWidth.get);
+
+  return [width, (next) => storedWidth.set(clampSidebarWidth(next))];
 }
 
 export interface ShellLayoutProps extends TitlebarProps {
@@ -36,6 +52,7 @@ export function ShellLayout({
   mac,
   tabStrip,
   bell,
+  splitChat,
   workbenchToggle,
   workbenchTabs,
   parentChatId,
@@ -47,48 +64,7 @@ export function ShellLayout({
   children,
 }: ShellLayoutProps): ReactElement {
   const [dragWidth, setDragWidth] = useState<number | undefined>();
-  const dragRef = useRef<
-    { readonly pointerId: number; readonly startX: number; readonly startW: number } | undefined
-  >(undefined);
   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
-
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startW: width };
-    setDragWidth(width);
-  };
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-    const drag = dragRef.current;
-    if (drag === undefined || drag.pointerId !== event.pointerId) return;
-    setDragWidth(clampSidebarWidth(drag.startW + event.clientX - drag.startX));
-  };
-
-  const finishDrag = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
-    const drag = dragRef.current;
-    if (drag === undefined || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    const finalWidth = clampSidebarWidth(drag.startW + event.clientX - drag.startX);
-    dragRef.current = undefined;
-    setDragWidth(undefined);
-    if (commit) onSidebarWidthChange(finalWidth);
-  };
-
-  const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const step = event.shiftKey ? SIDEBAR_STEP * 4 : SIDEBAR_STEP;
-    let next: number | undefined;
-    if (event.key === "ArrowLeft") next = width - step;
-    else if (event.key === "ArrowRight") next = width + step;
-    else if (event.key === "Home") next = SIDEBAR_MIN_WIDTH;
-    else if (event.key === "End") next = SIDEBAR_MAX_WIDTH;
-    if (next === undefined) return;
-    event.preventDefault();
-    onSidebarWidthChange(clampSidebarWidth(next));
-  };
 
   return (
     <TooltipProvider>
@@ -101,6 +77,7 @@ export function ShellLayout({
             mac={mac}
             tabStrip={tabStrip}
             bell={bell}
+            splitChat={splitChat}
             workbenchToggle={workbenchToggle}
             workbenchTabs={workbenchTabs}
             parentChatId={parentChatId}
@@ -117,24 +94,29 @@ export function ShellLayout({
                 {sidebar}
               </SidebarRail>
               {sidebarOpen && (
-                <div
-                  role="separator"
-                  tabIndex={0}
-                  aria-label="Resize sidebar"
-                  aria-orientation="vertical"
-                  aria-valuemin={SIDEBAR_MIN_WIDTH}
-                  aria-valuemax={SIDEBAR_MAX_WIDTH}
-                  aria-valuenow={width}
-                  {...props(
-                    styles.resizeHandle,
-                    dragWidth !== undefined && styles.resizeHandleActive,
-                  )}
-                  onKeyDown={handleResizeKeyDown}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={(event) => finishDrag(event, true)}
-                  onPointerCancel={(event) => finishDrag(event, false)}
-                  onLostPointerCapture={(event) => finishDrag(event, false)}
+                <Sash
+                  orientation="vertical"
+                  label="Resize sidebar"
+                  value={{ now: width, min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH }}
+                  style={styles.resizeHandle}
+                  onDrag={(delta) => setDragWidth(clampSidebarWidth(sidebarWidth + delta))}
+                  onDragEnd={(commit, delta) => {
+                    setDragWidth(undefined);
+
+                    if (commit) onSidebarWidthChange(clampSidebarWidth(sidebarWidth + delta));
+                  }}
+                  onStep={(step) =>
+                    onSidebarWidthChange(
+                      clampSidebarWidth(
+                        step.kind === "start"
+                          ? SIDEBAR_MIN_WIDTH
+                          : step.kind === "end"
+                            ? SIDEBAR_MAX_WIDTH
+                            : width + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
+                      ),
+                    )
+                  }
+                  onReset={() => onSidebarWidthChange(SIDEBAR_DEFAULT_WIDTH)}
                 />
               )}
             </div>

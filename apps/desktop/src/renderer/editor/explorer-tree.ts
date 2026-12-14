@@ -8,6 +8,7 @@ import type {
 import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
+import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { treeItemHeight } from "../workbench/tree-theme.ts";
@@ -90,8 +91,13 @@ export function useExplorerTree(
     dragAndDrop: {
       canDrag: (paths) => {
         const dragged = new Set(paths);
+        const entries = (latest.current.files ?? []).filter((file) =>
+          dragged.has(file.displayPath),
+        );
 
-        return (latest.current.files ?? []).some((file) => dragged.has(file.displayPath));
+        setWorkbenchDrag(entries);
+
+        return entries.length > 0;
       },
       onDropComplete: (event) => events.onDrop(event),
     },

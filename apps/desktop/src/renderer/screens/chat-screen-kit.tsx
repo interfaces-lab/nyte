@@ -9,6 +9,8 @@ import type {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatScreen } from "./chat-screen.tsx";
+import { ChatStage } from "./chat-stage.tsx";
+import { TrustDialogHost } from "./folder-trust.tsx";
 import type { ChatScreenProps } from "./chat-screen.tsx";
 
 export const CHAT = "chat_parent";
@@ -152,13 +154,30 @@ export async function render(
   const root = createRoot(host);
   act(() =>
     root.render(
-      <ChatScreen
-        connection={fake.connection}
-        chatId={CHAT}
-        modelsView={undefined}
-        activityRecords={[]}
-        {...props}
-      />,
+      <>
+        <ChatStage
+          connection={fake.connection}
+          chatId={props.chatId ?? CHAT}
+          fallbackFolder={props.fallbackFolder}
+          mac
+          screen={{
+            modelsView: undefined,
+            activityRecords: props.activityRecords ?? [],
+            chats: props.chats ?? [],
+            onOpenChat: props.onOpenChat,
+            disabled: props.disabled ?? false,
+          }}
+        >
+          <ChatScreen
+            connection={fake.connection}
+            chatId={CHAT}
+            modelsView={undefined}
+            activityRecords={[]}
+            {...props}
+          />
+        </ChatStage>
+        <TrustDialogHost />
+      </>,
     ),
   );
   mounted.push(() => {

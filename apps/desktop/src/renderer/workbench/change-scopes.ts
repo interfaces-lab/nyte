@@ -56,29 +56,6 @@ export function turnChangeOptions(runs: readonly ChatsRunView[]): readonly TurnC
     .reverse();
 }
 
-export function sameTurnOptions(
-  previous: readonly TurnChangeOption[],
-  next: readonly TurnChangeOption[],
-): boolean {
-  return (
-    previous.length === next.length &&
-    previous.every((option, index) => {
-      const other = next[index];
-
-      return (
-        other !== undefined &&
-        option.scope.turnId === other.scope.turnId &&
-        option.run === other.run &&
-        option.label === other.label &&
-        option.comparison?.old === other.comparison?.old &&
-        option.comparison?.new === other.comparison?.new &&
-        option.files.length === other.files.length &&
-        option.files.every((file, at) => other.files[at] === file)
-      );
-    })
-  );
-}
-
 export function visibleTurnOptions(
   options: readonly TurnChangeOption[],
   showAll: boolean,

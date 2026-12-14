@@ -1,0 +1,75 @@
+import { control, layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { create } from "@stylexjs/stylex";
+
+export const layoutStyles = create({
+  root: {
+    position: "relative",
+    display: "flex",
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "clip",
+    containerType: "size",
+    contain: "style",
+  },
+  host: {
+    position: "absolute",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "clip",
+    outlineStyle: "none",
+    containerType: "inline-size",
+  },
+  hostHidden: {
+    contentVisibility: "hidden",
+    visibility: "hidden",
+    pointerEvents: "none",
+  },
+  hostZoomed: { zIndex: 1 },
+  hostLayer: { transform: "translateZ(0)" },
+  drop: {
+    position: "absolute",
+    zIndex: layer.dragPreview,
+    margin: space.s1,
+    borderRadius: radius.control,
+    backgroundColor: role.fillSecondary,
+    boxShadow: `inset 0 0 0 1px ${role.strokeAccent}`,
+    pointerEvents: "none",
+    transitionProperty: "inset-inline-start, inset-block-start, inline-size, block-size",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  header: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: space.s1,
+    flexShrink: 0,
+    minWidth: 0,
+    minHeight: control.heightXl,
+    paddingInlineStart: space.s3,
+    paddingInlineEnd: space.s1,
+  },
+  title: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontWeight: type.weightMedium,
+    color: role.contentTertiary,
+    transitionProperty: "color",
+    transitionDuration: {
+      default: motion.durationFast,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+  },
+  titleFocused: { color: role.contentPrimary },
+  actions: { display: "inline-flex", alignItems: "center", gap: space.s0_5, flexShrink: 0 },
+});

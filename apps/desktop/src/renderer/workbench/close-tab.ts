@@ -106,7 +106,16 @@ async function closeOtherTab(
 }
 
 async function endTerminal(view: WorkbenchViewKey, id: WorkbenchTabId): Promise<void> {
-  await terminalActions.close(id);
-  forgetTerminalTab(view, id);
+  const tab = workbench.getView(view).tabs.find((candidate) => candidate.id === id);
+
   workbench.dispatch(view, { kind: "close", id });
+
+  try {
+    await terminalActions.close(id);
+  } catch (cause: unknown) {
+    if (tab !== undefined) workbench.dispatch(view, { kind: "add", tab, activate: true });
+    throw cause;
+  }
+
+  forgetTerminalTab(view, id);
 }

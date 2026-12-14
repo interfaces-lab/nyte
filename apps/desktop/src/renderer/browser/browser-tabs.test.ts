@@ -1,8 +1,5 @@
 import { expect, test } from "vitest";
 import { createWorkbenchStore } from "../workbench/store.ts";
-import { reduceView } from "../workbench/view-reducer.ts";
-import { DEFAULT_VIEW } from "../workbench/model.ts";
-import type { WorkbenchViewState } from "../workbench/model.ts";
 import { agentDriving, rememberAgentParent, setWorkingChats } from "./browser-agents.ts";
 import { applyBrowserAgentOpened } from "./browser-surfaces.ts";
 
@@ -34,28 +31,32 @@ test("an agent's page opens a Browser tab that the closed workbench shows, and t
 });
 
 test("a link opens in the Browser tab already on that address, else in a new one", () => {
-  const open = (state: WorkbenchViewState, id: string, url: string): WorkbenchViewState =>
-    reduceView(state, {
+  const store = createWorkbenchStore();
+  const open = (id: string, url: string) => {
+    store.dispatch(FOLDER, {
       kind: "open",
       tab: { id, kind: "browser", url, surface: null },
       activate: true,
     });
 
-  const one = open(DEFAULT_VIEW, "t1", "https://a.test/");
-  const again = open(one, "t2", "https://a.test/");
-  const other = open(again, "t3", "https://b.test/");
+    return store.getView(FOLDER);
+  };
+
+  open("t1", "https://a.test/");
+  const again = open("t2", "https://a.test/");
+  const other = open("t3", "https://b.test/");
 
   expect(again.tabs.map((tab) => tab.id)).toEqual(["t1"]);
   expect(other.tabs.map((tab) => tab.id)).toEqual(["t1", "t3"]);
   expect(other.active).toBe("t3");
 
-  const moved = reduceView(other, {
+  store.dispatch(FOLDER, {
     kind: "patch",
     id: "t1",
     change: { kind: "browser", patch: { url: "https://a.test/next" } },
   });
 
-  expect(moved.tabs[0]).toMatchObject({ url: "https://a.test/next" });
+  expect(store.getView(FOLDER).tabs[0]).toMatchObject({ url: "https://a.test/next" });
 });
 
 test("a page shows its agent at work while the chat, or the parent its side chat serves, runs", () => {

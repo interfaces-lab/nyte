@@ -13,6 +13,7 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
+import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
@@ -240,6 +241,7 @@ export function FilesExplorer({
       )}
       <FileTree
         model={model}
+        onDragEnd={() => setWorkbenchDrag([])}
         onClick={(event: MouseEvent<HTMLElement>) => {
           if (!(event.metaKey || event.ctrlKey || event.shiftKey)) {
             openFromTree(event.nativeEvent, true);

@@ -41,10 +41,11 @@ import type { ProfileAccount } from "./profile-footer.tsx";
 import { preferences, useSetting } from "./sidebar-view.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import type { ChatPages } from "@nyte-ai/sdk/react";
+import { beginChatDrag, takeDragClick } from "../shell/chat-drag.ts";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 
-export type OpenChatIntent = "preview" | "permanent" | "background";
+export type OpenChatIntent = "preview" | "permanent" | "background" | "beside";
 
 export interface SidebarDraft {
   readonly id: string;
@@ -350,7 +351,10 @@ function ChatRow({
       <Row.Primary
         ref={returnFocusRef}
         aria-current={selected ? "page" : undefined}
-        onClick={(event) => onSelect(chat.id, openIntentForClick(event))}
+        onPointerDown={(event) => beginChatDrag(chat.id, title, event)}
+        onClick={(event) => {
+          if (!takeDragClick()) onSelect(chat.id, openIntentForClick(event));
+        }}
         onDoubleClick={() => setDraftName(title)}
         onAuxClick={(event) => {
           if (event.button === 1) onSelect(chat.id, "background");
@@ -403,6 +407,10 @@ function ChatRow({
       <ContextMenu>
         <ContextMenuTrigger render={row} />
         <ContextMenuContent aria-label={`Options for ${title}`}>
+          <MenuItem icon="split-right" onClick={() => onSelect(chat.id, "beside")}>
+            Open to the Side
+          </MenuItem>
+          <MenuSeparator />
           <MenuItem icon={pinned ? "unpin" : "pin"} onClick={() => onPin(chat.id, !pinned)}>
             {pinned ? "Unpin Chat" : "Pin Chat"}
           </MenuItem>

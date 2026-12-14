@@ -204,7 +204,7 @@ describe("workbench view", () => {
     assert.equal(store.getView("/other").tabs.length, 0);
   });
 
-  test("the toggle opens a folder with no tab on the rail, and shows and hides its tabs once it has one", () => {
+  test("the toggle opens and closes the panel whether or not the folder has a tab", () => {
     toggleWorkbench("/toggle");
     assert.equal(workbench.getView("/toggle").expanded, true);
     assert.equal(workbench.getView("/toggle").tabs.length, 0);

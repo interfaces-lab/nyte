@@ -21,7 +21,8 @@ vi.stubGlobal("window", {
   },
 });
 
-const { launchTerminal, openJobTerminal, forgetTerminalTab } = await import("./terminal-tabs.ts");
+const { launchTerminal, openJobTerminal, forgetTerminalTab, holdTerminalHost } =
+  await import("./terminal-tabs.ts");
 const { workbench } = await import("../workbench/store.ts");
 
 const encoder = new TextEncoder();
@@ -527,6 +528,35 @@ describe("terminal tabs", () => {
     expect(workbench.getView("/jobs").tabs).toEqual([
       { id: first, kind: "terminal", terminal: job.terminal, owner: "job" },
     ]);
+  });
+
+  test("a new shell joins the workbench once the server has started its terminal, and one that fails to start never does", async () => {
+    let started: (() => void) | undefined;
+    const fake = fakeHost({
+      "terminals.start": () =>
+        new Promise((resolve) => {
+          started = () => resolve({ cursor: "c" });
+        }),
+    });
+    const release = holdTerminalHost("/started", fake.host);
+    const id = launchTerminal("/started");
+
+    expect(workbench.getView("/started").tabs).toEqual([]);
+    await vi.waitFor(() => expect(started).toBeDefined());
+    started?.();
+    await vi.waitFor(() => expect(workbench.getView("/started").active).toBe(id));
+    expect(fake.called("terminals.start")).toHaveLength(1);
+
+    const failing = fakeHost({
+      "terminals.start": () => Promise.reject(new Error("no shell")),
+    });
+    const stop = holdTerminalHost("/failed", failing.host);
+    const lost = launchTerminal("/failed");
+
+    await vi.waitFor(() => expect(getTerminal(lost)).toBeUndefined());
+    expect(workbench.getView("/failed").tabs).toEqual([]);
+    stop();
+    release();
   });
 
   test("shells are kept with their folder across a reload, behind its tabs, and a closed one is forgotten", async () => {

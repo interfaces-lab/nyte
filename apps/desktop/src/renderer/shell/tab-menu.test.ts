@@ -8,6 +8,7 @@ const chatTab: TabItemView = {
   chatId: "chat_1",
   icon: "new-chat",
   preview: false,
+  panes: 1,
   mark: { state: "done", unread: false },
   chat: { pinned: false, folder: "/work/nyte", subagent: false },
 };
@@ -18,25 +19,46 @@ const newChatTab: TabItemView = {
   chatId: undefined,
   icon: "new-chat",
   preview: false,
+  panes: 1,
 };
 
 test("a lone new chat tab has nothing to offer, so it gets no menu", () => {
-  expect(tabMenu(newChatTab, 1)).toEqual({ keepOpen: false, closable: false });
+  expect(tabMenu(newChatTab, [newChatTab])).toEqual({
+    keepOpen: false,
+    closable: false,
+    closeOthers: false,
+    closeRight: false,
+  });
 });
 
 test("a lone chat tab offers the chat's actions and no closing", () => {
-  expect(tabMenu(chatTab, 1)).toEqual({
+  expect(tabMenu(chatTab, [chatTab])).toEqual({
     keepOpen: false,
     chat: { id: "chat_1", pinned: false, pinnable: true, forkable: true, folder: "/work/nyte" },
     closable: false,
+    closeOthers: false,
+    closeRight: false,
   });
 });
 
 test("a chat whose run is going can't be forked", () => {
   for (const state of ["working", "retrying", "waiting"] as const) {
-    expect(tabMenu({ ...chatTab, mark: { state, unread: false } }, 1).chat?.forkable).toBe(false);
+    expect(tabMenu({ ...chatTab, mark: { state, unread: false } }, [chatTab]).chat?.forkable).toBe(
+      false,
+    );
   }
-  expect(tabMenu({ ...chatTab, mark: { state: "failed", unread: false } }, 1).chat?.forkable).toBe(
-    true,
-  );
+  expect(
+    tabMenu({ ...chatTab, mark: { state: "failed", unread: false } }, [chatTab]).chat?.forkable,
+  ).toBe(true);
+});
+
+test("Close Others needs another tab, and Close to the Right a tab after this one", () => {
+  const tabs = [chatTab, newChatTab];
+
+  expect(tabMenu(chatTab, tabs)).toMatchObject({
+    closable: true,
+    closeOthers: true,
+    closeRight: true,
+  });
+  expect(tabMenu(newChatTab, tabs)).toMatchObject({ closeOthers: true, closeRight: false });
 });

@@ -5,48 +5,65 @@ import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { buildTabItems, reduceTabs } from "./tab-state.ts";
-import type { TabAction, WindowTab, WindowTabsState } from "./tab-state.ts";
+import { applyDeskOps } from "../layout/desk.ts";
+import type { Desk, DeskTab } from "../layout/desk.ts";
+import { reduceTabs } from "./tab-ops.ts";
+import { buildTabItems, EMPTY_PRESENTATION, tabPlace, windowTabs } from "./tab-state.ts";
+import type { TabAction, TabsSource } from "./tab-state.ts";
 import { TabStrip } from "./tab-strip.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
-function tab(id: string, chatId: IdChat, preview = false): WindowTab {
-  return { id, place: { kind: "chat", chatId }, preview };
+function tab(id: string, chat: IdChat, preview = false): DeskTab {
+  return {
+    id,
+    preview,
+    layout: { root: { kind: "pane", id: `p-${id}`, content: { kind: "chat", chat } } },
+  };
 }
 
-function tabs(open: readonly WindowTab[], activeTabId: string): WindowTabsState {
-  return { tabs: open, activeTabId, recent: [], closed: [] };
+function source(tabs: readonly DeskTab[], activeTabId: string): TabsSource {
+  const desk: Desk = { id: "desk_main", label: "Main", revision: 3, tabs, benches: [] };
+
+  return { desk, local: { ...EMPTY_PRESENTATION, activeTabId } };
 }
 
 let ids = 0;
 
-function run(from: WindowTabsState, ...actions: readonly TabAction[]): WindowTabsState {
-  return actions.reduce(
-    (current, action) => reduceTabs(current, action, () => `n${String((ids += 1))}`),
-    from,
-  );
+function run(from: TabsSource, ...actions: readonly TabAction[]): TabsSource {
+  return actions.reduce((current, action) => {
+    const change = reduceTabs(current, action, () => `n${String((ids += 1))}`);
+    const result = applyDeskOps(current.desk, change.ops);
+
+    if (result.kind === "error") throw new Error(`The desk refused ${result.code}`);
+
+    return { desk: result.desk, local: change.local };
+  }, from);
 }
 
 function openChild(chatId: IdChat): TabAction {
   return { kind: "open", place: { kind: "chat", chatId }, intent: "next-to-parent" };
 }
 
-function strip(state: WindowTabsState): readonly string[] {
-  return state.tabs.map((entry) =>
-    [
-      entry.place.kind === "chat" ? entry.place.chatId : entry.place.kind,
+function strip(state: TabsSource): readonly string[] {
+  const { tabs, activeTabId } = windowTabs(state);
+
+  return tabs.map((entry) => {
+    const place = tabPlace(entry);
+
+    return [
+      place.kind === "chat" ? place.chatId : place.kind,
       ...(entry.preview ? ["preview"] : []),
-      ...(entry.id === state.activeTabId ? ["shown"] : []),
-    ].join(" "),
-  );
+      ...(entry.id === activeTabId ? ["shown"] : []),
+    ].join(" ");
+  });
 }
 
 test("a subagent opens as the preview tab right after its parent's tab, and the parent's tab is kept", () => {
   const opened = run(
-    tabs([tab("p", "chat_parent", true), tab("z", "chat_z")], "p"),
+    source([tab("p", "chat_parent", true), tab("z", "chat_z")], "p"),
     openChild("chat_a"),
   );
 
@@ -54,14 +71,17 @@ test("a subagent opens as the preview tab right after its parent's tab, and the 
 });
 
 test("the next subagent takes the one preview tab, so looking at agents leaves no tabs behind", () => {
-  const first = run(tabs([tab("p", "chat_parent"), tab("z", "chat_z")], "p"), openChild("chat_a"));
+  const first = run(
+    source([tab("p", "chat_parent"), tab("z", "chat_z")], "p"),
+    openChild("chat_a"),
+  );
   const second = run(first, { kind: "activate-tab", tabId: "p" }, openChild("chat_b"));
 
   expect(strip(second)).toEqual(["chat_parent", "chat_b preview shown", "chat_z"]);
-  expect(second.closed).toEqual([]);
+  expect(second.local.closed).toEqual([]);
 
   const far = run(
-    tabs([tab("p", "chat_parent"), tab("z", "chat_z"), tab("o", "chat_other", true)], "p"),
+    source([tab("p", "chat_parent"), tab("z", "chat_z"), tab("o", "chat_other", true)], "p"),
     openChild("chat_a"),
   );
 
@@ -70,7 +90,7 @@ test("the next subagent takes the one preview tab, so looking at agents leaves n
 
 test("a subagent opened from a subagent keeps that one's tab and previews after it", () => {
   const nested = run(
-    tabs([tab("p", "chat_parent"), tab("z", "chat_z")], "p"),
+    source([tab("p", "chat_parent"), tab("z", "chat_z")], "p"),
     openChild("chat_a"),
     openChild("chat_grandchild"),
   );
@@ -84,12 +104,14 @@ test("a subagent opened from a subagent keeps that one's tab and previews after 
 });
 
 test("a subagent whose tab is open already is shown there, and its parent's tab stays as it was", () => {
-  const shown = run(
-    tabs([tab("p", "chat_parent", true), tab("a", "chat_a")], "p"),
-    openChild("chat_a"),
-  );
+  const start = source([tab("p", "chat_parent", true), tab("a", "chat_a")], "p");
+  const change = reduceTabs(start, openChild("chat_a"), () => "unused");
 
-  expect(strip(shown)).toEqual(["chat_parent preview", "chat_a shown"]);
+  expect(change.ops).toEqual([]);
+  expect(strip({ desk: start.desk, local: change.local })).toEqual([
+    "chat_parent preview",
+    "chat_a shown",
+  ]);
 });
 
 const PARENT: ChatsRow = {
@@ -143,7 +165,7 @@ async function pinItem(title: string): Promise<HTMLElement> {
 }
 
 test("a subagent's tab offers Pin Chat switched off, with the reason, and its parent's can be pinned", async () => {
-  const state = tabs([tab("p", PARENT.id), tab("a", CHILD.id, true)], "a");
+  const state = windowTabs(source([tab("p", PARENT.id), tab("a", CHILD.id, true)], "a"));
   const pinned: IdChat[] = [];
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -158,6 +180,9 @@ test("a subagent's tab offers Pin Chat switched off, with the reason, and its pa
         mac
         onActivate={() => undefined}
         onClose={() => undefined}
+        onCloseOthers={() => undefined}
+        onCloseRight={() => undefined}
+        onMoveTab={() => undefined}
         onKeep={() => undefined}
         onNewTab={() => undefined}
         onPinChat={(chatId) => pinned.push(chatId)}

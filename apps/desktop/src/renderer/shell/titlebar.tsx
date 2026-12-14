@@ -19,6 +19,8 @@ export interface TitlebarProps {
   readonly tabStrip: Omit<TabStripProps, "mac">;
   /** The Needs You bell. */
   readonly bell?: ReactNode;
+  /** Split Right and Split Down, while the tab shows one chat pane. */
+  readonly splitChat?: ReactNode;
   /** Shows or hides the chat folder's workbench panel. */
   readonly workbenchToggle?: ReactNode;
   /** The open workbench's tabs: with them the trailing controls sit above the panel, beside its tabs. */
@@ -52,6 +54,7 @@ export function Titlebar({
   mac,
   tabStrip,
   bell,
+  splitChat,
   workbenchToggle,
   workbenchTabs,
   parentChatId,
@@ -104,6 +107,7 @@ export function Titlebar({
           {...props(styles.trailing, workbenchTabs !== undefined && styles.workbenchSlotOpen)}
         >
           {workbenchTabs}
+          {splitChat}
           {workbenchToggle !== undefined && (
             <span {...props(styles.control)}>{workbenchToggle}</span>
           )}

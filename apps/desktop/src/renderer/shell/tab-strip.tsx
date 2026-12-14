@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
+import { useStripOrder } from "../layout/strip-order.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import { normalizeChatTitle } from "../sidebar/sidebar.tsx";
@@ -32,6 +33,9 @@ export interface TabStripProps {
   readonly mac: boolean;
   readonly onActivate: (tabId: string) => void;
   readonly onClose: (tabId: string) => void;
+  readonly onCloseOthers: (tabId: string) => void;
+  readonly onCloseRight: (tabId: string) => void;
+  readonly onMoveTab: (tabId: string, index: number) => void;
   readonly onKeep: (tabId: string) => void;
   readonly onNewTab: () => void;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
@@ -49,6 +53,8 @@ function TabMenuItems({
   mac,
   onKeep,
   onClose,
+  onCloseOthers,
+  onCloseRight,
   onPinChat,
   onRename,
   onForkChat,
@@ -58,6 +64,8 @@ function TabMenuItems({
   readonly mac: boolean;
   readonly onKeep: () => void;
   readonly onClose: () => void;
+  readonly onCloseOthers: () => void;
+  readonly onCloseRight: () => void;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
   readonly onRename: () => void;
   readonly onForkChat: (chatId: IdChat) => void;
@@ -114,6 +122,16 @@ function TabMenuItems({
           <ContextMenuItem icon="close" meta={mac ? "⌘W" : "Ctrl+W"} onClick={onClose}>
             Close Tab
           </ContextMenuItem>
+          {menu.closeOthers && (
+            <ContextMenuItem layout="plain" onClick={onCloseOthers}>
+              Close Other Tabs
+            </ContextMenuItem>
+          )}
+          {menu.closeRight && (
+            <ContextMenuItem layout="plain" onClick={onCloseRight}>
+              Close Tabs to the Right
+            </ContextMenuItem>
+          )}
         </>
       )}
     </>
@@ -136,6 +154,9 @@ export function TabStrip({
   mac,
   onActivate,
   onClose,
+  onCloseOthers,
+  onCloseRight,
+  onMoveTab,
   onKeep,
   onNewTab,
   onPinChat,
@@ -143,6 +164,7 @@ export function TabStrip({
   onForkChat,
 }: TabStripProps): ReactElement {
   const closable = tabs.length > 1;
+  const order = useStripOrder({ ids: tabs.map((tab) => tab.id), onMove: onMoveTab });
   const [renaming, setRenaming] = useState<{ readonly tabId: string; readonly draft: string }>();
   const editing = useRef<string>(undefined);
 
@@ -170,7 +192,7 @@ export function TabStrip({
             const mark = tab.mark;
             const unread = mark?.unread === true;
             const showMark = mark !== undefined && (mark.state !== "done" || unread);
-            const menu = tabMenu(tab, tabs.length);
+            const menu = tabMenu(tab, tabs);
 
             if (renaming?.tabId === tab.id) {
               return (
@@ -196,7 +218,14 @@ export function TabStrip({
 
             const box = {
               role: "presentation",
-              ...props(styles.tab, closable && styles.tabClosable, active && styles.tabActive),
+              ...props(
+                styles.tab,
+                closable && styles.tabClosable,
+                active && styles.tabActive,
+                order.dragging !== undefined && styles.tabSorting,
+                order.dragging === tab.id && styles.tabDragging,
+              ),
+              ...order.tabProps(tab.id),
               onMouseDown: (event: MouseEvent) => {
                 if (event.button === 1) event.preventDefault();
               },
@@ -261,6 +290,8 @@ export function TabStrip({
                         mac={mac}
                         onKeep={() => onKeep(tab.id)}
                         onClose={() => onClose(tab.id)}
+                        onCloseOthers={() => onCloseOthers(tab.id)}
+                        onCloseRight={() => onCloseRight(tab.id)}
                         onPinChat={onPinChat}
                         onRename={() => {
                           editing.current = tab.id;

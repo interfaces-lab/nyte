@@ -31,6 +31,7 @@ function createBrowserFallback(): ShellBridge {
     platform: "web",
     pickFolder: () => Promise.resolve(null),
     pickFiles: () => Promise.resolve([]),
+    pathForFile: () => "",
     openExternal: (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
 

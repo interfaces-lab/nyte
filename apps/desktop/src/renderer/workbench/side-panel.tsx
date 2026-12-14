@@ -1,12 +1,13 @@
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { sidebar } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Type } from "typebox";
 import { persisted } from "../lib/persisted.ts";
-import { workbenchStyles } from "./workbench.stylex.ts";
+import { Sash } from "../layout/sash.tsx";
+import type { SashStep } from "../layout/sash.tsx";
 
 const WIDTH_DEFAULT = 200;
 
@@ -57,10 +58,10 @@ const styles = create({
     borderInlineStartColor: role.strokeQuaternary,
   },
   sash: {
-    insetInlineEnd: "auto",
+    insetBlock: 0,
     insetInlineStart: 0,
     width: sidebar.handleWidth,
-    "::after": { insetInlineEnd: "auto", insetInlineStart: 0 },
+    "::after": { insetInlineStart: 0 },
   },
   seatStart: {
     order: -1,
@@ -76,13 +77,6 @@ const styles = create({
   },
 });
 
-interface ResizeState {
-  readonly pointerId: number;
-  readonly startX: number;
-  readonly startWidth: number;
-  nextWidth: number;
-}
-
 export function SidePanel({
   side = "end",
   children,
@@ -93,8 +87,8 @@ export function SidePanel({
   const current = useSyncExternalStore(sidePanelWidth.subscribe, sidePanelWidth.get);
   const seatRef = useRef<HTMLDivElement>(null);
   const [max, setMax] = useState(WIDTH_MAX);
-  const [resizing, setResizing] = useState(false);
-  const resizeRef = useRef<ResizeState | undefined>(undefined);
+  const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);
+  const growth = side === "end" ? -1 : 1;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- measures the row before paint and observes its size
   useLayoutEffect(() => {
@@ -112,83 +106,43 @@ export function SidePanel({
     return () => observer.disconnect();
   }, []);
 
-  const growth = (): 1 | -1 => {
-    const seat = seatRef.current;
-    const rtl = seat !== null && getComputedStyle(seat).direction === "rtl";
+  const step = (input: SashStep): void => {
+    const next =
+      input.kind === "start"
+        ? WIDTH_MIN
+        : input.kind === "end"
+          ? max
+          : current + input.direction * growth * (input.large ? WIDTH_STEP * 4 : WIDTH_STEP);
 
-    return (side === "end") !== rtl ? 1 : -1;
-  };
-
-  const beginResize = (event: PointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    resizeRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: current,
-      nextWidth: current,
-    };
-    setResizing(true);
-  };
-
-  const moveResize = (event: PointerEvent<HTMLDivElement>): void => {
-    const resize = resizeRef.current;
-
-    if (resize === undefined || resize.pointerId !== event.pointerId) return;
-    resize.nextWidth = clampWidth(
-      resize.startWidth + (resize.startX - event.clientX) * growth(),
-      max,
-    );
-    seatRef.current?.style.setProperty("width", `${String(resize.nextWidth)}px`);
-  };
-
-  const endResize = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
-    const resize = resizeRef.current;
-
-    if (resize === undefined || resize.pointerId !== event.pointerId) return;
-    resizeRef.current = undefined;
-
-    if (commit) setWidth(resize.nextWidth);
-    seatRef.current?.style.removeProperty("width");
-    setResizing(false);
-  };
-
-  const resizeWithKeyboard = (event: KeyboardEvent<HTMLDivElement>): void => {
-    let next: number | undefined;
-    const step = (event.shiftKey ? WIDTH_STEP * 4 : WIDTH_STEP) * growth();
-
-    if (event.key === "ArrowLeft") next = current + step;
-    else if (event.key === "ArrowRight") next = current - step;
-    else if (event.key === "Home") next = WIDTH_MIN;
-    else if (event.key === "End") next = max;
-
-    if (next === undefined) return;
-    event.preventDefault();
     setWidth(clampWidth(next, max));
   };
 
   return (
     <div ref={seatRef} {...props(styles.seat, side === "start" && styles.seatStart)}>
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-label="Resize side panel"
-        aria-orientation="vertical"
-        aria-valuemin={WIDTH_MIN}
-        aria-valuemax={max}
-        aria-valuenow={current}
-        {...props(
-          workbenchStyles.sash,
-          styles.sash,
-          side === "start" && styles.sashStart,
-          resizing && workbenchStyles.sashActive,
-        )}
-        onKeyDown={resizeWithKeyboard}
-        onPointerDown={beginResize}
-        onPointerMove={moveResize}
-        onPointerUp={(event) => endResize(event, true)}
-        onPointerCancel={(event) => endResize(event, false)}
+      <Sash
+        orientation="vertical"
+        label="Resize side panel"
+        value={{ now: current, min: WIDTH_MIN, max }}
+        style={[styles.sash, side === "start" && styles.sashStart]}
+        onDragStart={() => {
+          drag.current = { from: current, next: current };
+        }}
+        onDrag={(delta) => {
+          const resize = drag.current;
+
+          if (resize === undefined) return;
+          resize.next = clampWidth(resize.from + delta * growth, max);
+          seatRef.current?.style.setProperty("width", `${String(resize.next)}px`);
+        }}
+        onDragEnd={(commit) => {
+          const resize = drag.current;
+
+          drag.current = undefined;
+
+          if (resize !== undefined && commit) setWidth(resize.next);
+          seatRef.current?.style.removeProperty("width");
+        }}
+        onStep={step}
       />
       {children}
     </div>

@@ -1,8 +1,16 @@
 import { create } from "@stylexjs/stylex";
-import { layer, media, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import {
+  control,
+  layer,
+  media,
+  radius,
+  row,
+  space,
+  target,
+} from "@nyte-ai/ui/styles/schema.stylex";
 import { shell } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
-import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const workbenchStyles = create({
   root: {
@@ -30,9 +38,10 @@ export const workbenchStyles = create({
   },
   panelOpen: {
     minWidth: 0,
-    width: `min(100cqi, clamp(${workbench.widthMin}px, var(--_workbench-width), max(${workbench.widthMin}px, calc(100cqi - ${workbench.centerWidthMin}px))))`,
+    width: `min(100cqi, clamp(${workbench.widthMin}px, var(--_workbench-width), max(${workbench.widthMin}px, calc(100cqi - var(--_chat-min, ${workbench.centerWidthMin}px)))))`,
   },
   panelWidth: (pixels: number) => ({ "--_workbench-width": `${pixels}px` }),
+  chatMin: (pixels: number) => ({ "--_chat-min": `${pixels}px` }),
   /** In a Code window the stored width is the chat panel's, and the workbench takes the rest of the stage. */
   panelOpenCode: {
     minWidth: 0,
@@ -153,44 +162,48 @@ export const workbenchStyles = create({
     paddingInline: space.s2,
     color: role.contentSecondary,
   },
-  sash: {
-    position: "absolute",
-    zIndex: layer.sash,
+  panelSash: {
     insetBlock: 0,
-    insetInlineEnd: `calc(100% - ${workbench.sashWidth} / 2)`,
+    insetInlineStart: `calc(${workbench.sashWidth} / -2)`,
     width: workbench.sashWidth,
-    borderStyle: "none",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: 1,
-    outlineColor: appearance.focusRing,
-    outlineOffset: -1,
-    backgroundColor: "transparent",
-    "--_sash-rule": {
-      default: "transparent",
-      ":hover": { [media.hover]: role.strokeTertiary },
-      ":focus-visible": role.strokeSecondary,
-    },
-    "--_sash-delay": { default: "0s", ":hover": { [media.hover]: "300ms" } },
-    "::after": {
-      content: "''",
-      position: "absolute",
-      insetBlock: 0,
-      insetInlineEnd: `calc(${workbench.sashWidth} / 2)`,
-      width: 1,
-      backgroundColor: "var(--_sash-rule)",
-      transitionProperty: "background-color",
-      transitionDuration: {
-        default: motion.durationFast,
-        "@media (prefers-reduced-motion: reduce)": "0s",
-      },
-      transitionDelay: "var(--_sash-delay)",
-    },
-    cursor: "col-resize",
-    touchAction: "none",
-    WebkitAppRegion: "no-drag",
   },
-  sashEnd: { insetInlineEnd: `calc(${workbench.sashWidth} / -2)` },
-  sashActive: { "--_sash-rule": role.strokeSecondary, "--_sash-delay": "0s" },
+  panelCover: { flex: 1, minWidth: 0 },
+  groupHeader: { paddingInlineStart: space.s1 },
+  groupTabs: { display: "flex", flex: 1, minWidth: 0, overflowX: "clip" },
+  groupTabList: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.px,
+    minWidth: 0,
+  },
+  groupTab: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s1,
+    flexShrink: 1,
+    minWidth: 0,
+    height: control.heightSm,
+    paddingInline: space.s1_5,
+    borderRadius: radius.control,
+    fontFamily: type.fontSans,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
+    whiteSpace: "nowrap",
+    cursor: appearance.cursorInteractive,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { [media.hover]: role.fillTertiary },
+    },
+    color: {
+      default: role.contentSecondary,
+      ":hover": { [media.hover]: role.contentPrimary },
+    },
+  },
+  groupTabActive: {
+    backgroundColor: role.fillSecondary,
+    color: role.contentPrimary,
+  },
+  groupTabLabel: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   treeTheme: {
     "--trees-bg-override": role.bgBase,
     "--trees-bg-muted-override": role.fillTertiary,

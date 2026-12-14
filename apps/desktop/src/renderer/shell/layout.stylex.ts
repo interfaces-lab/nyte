@@ -1,5 +1,5 @@
-import { layer, media, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion as motionTokens, role } from "@nyte-ai/ui/styles/vars.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 
@@ -29,35 +29,9 @@ export const shellLayoutStyles = create({
     pointerEvents: "none",
   },
   resizeHandle: {
-    position: "absolute",
-    zIndex: layer.sash,
     insetBlock: `0 ${shell.cardInset}`,
-    insetInlineEnd: 0,
+    insetInlineEnd: `calc(${sidebar.handleWidth} / -2)`,
     width: sidebar.handleWidth,
-    cursor: "col-resize",
-    touchAction: "none",
-    outlineStyle: "none",
-    WebkitAppRegion: "no-drag",
-    "::after": {
-      content: '""',
-      position: "absolute",
-      insetBlock: 0,
-      insetInlineEnd: 0,
-      width: 1,
-      backgroundColor: "transparent",
-      transitionProperty: "background-color",
-      transitionDuration: motionTokens.durationFast,
-      transitionTimingFunction: motionTokens.easeOut,
-    },
-    ":hover::after": {
-      backgroundColor: {
-        [media.hover]: role.strokeTertiary,
-      },
-    },
-    ":focus-visible::after": { backgroundColor: role.strokeSecondary },
-  },
-  resizeHandleActive: {
-    "::after": { backgroundColor: role.strokeSecondary },
   },
   main: {
     display: "flex",
