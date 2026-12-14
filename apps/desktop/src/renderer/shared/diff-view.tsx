@@ -6,7 +6,7 @@ import type { FileDiffMetadata, FileDiffOptions, PostRenderPhase } from "@nyte-a
 import { parsePatchFiles } from "@nyte-ai/ui/diffs";
 import { FileDiff } from "@nyte-ai/ui/diffs/react";
 // oxlint-disable-next-line import/no-duplicates -- the hand-memo import stays on its own line so its suppression covers only that import
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 // oxlint-disable-next-line no-restricted-imports -- the compiler merges the patch parse into the theme/layout scope; keep it keyed on the patch or file alone
 import { useMemo } from "react";
@@ -16,25 +16,9 @@ import {
   PierreWorkerProvider,
 } from "@nyte-ai/ui/worker-pool";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance as appearanceStore, useAppearance } from "../theme/appearance-store.ts";
+import type { Appearance } from "../theme/appearance-store.ts";
 import { diffStyles } from "./diff.stylex.ts";
-
-type Appearance = boolean;
-
-const DARK = "(prefers-color-scheme: dark)";
-
-const appearanceStore = {
-  get: (): Appearance => window.matchMedia(DARK).matches,
-  subscribe: (listener: () => void): (() => void) => {
-    const query = window.matchMedia(DARK);
-    query.addEventListener("change", listener);
-
-    return () => query.removeEventListener("change", listener);
-  },
-};
-
-export function useAppearance(): Appearance {
-  return useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get, () => false);
-}
 
 function patchDigest(patch: string): string {
   let low = 0x81_1c_9d_c5;
@@ -356,7 +340,7 @@ export function DiffView({
 
   const options = {
     ...PATCH_OPTIONS,
-    themeType: "system",
+    themeType: shown.theme,
   } satisfies FileDiffOptions<undefined, undefined>;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- gives the diffs their change colours once per appearance on the root they inherit from, instead of on every render

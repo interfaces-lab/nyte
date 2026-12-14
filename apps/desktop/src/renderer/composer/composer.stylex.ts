@@ -165,7 +165,7 @@ export const composerStyles = create({
       pointerEvents: "none",
     },
     outline: "none",
-    color: role.contentSecondary,
+    color: role.contentPrimary,
     fontSize: type.fontLg,
     lineHeight: type.leadingLg,
   },

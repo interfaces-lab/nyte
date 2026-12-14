@@ -190,21 +190,31 @@ export function editorWidgetSheet(): CSSStyleSheet {
 
 const EDITOR_LAYOUT = { ...DEFAULT_CODE_VIEW_LAYOUT, paddingTop: 0 };
 
-const CODE_FONT_SIZE = 12;
+const metricsBySize = new Map<number, { readonly lineHeight: number }>();
 
-const EDITOR_METRICS = { lineHeight: Math.ceil((CODE_FONT_SIZE * 20) / 12) };
+function codeViewMetrics(codeFontSize: number) {
+  const held = metricsBySize.get(codeFontSize);
+
+  if (held !== undefined) return held;
+  const made = { lineHeight: Math.ceil((codeFontSize * 20) / 12) };
+  metricsBySize.set(codeFontSize, made);
+
+  return made;
+}
 
 export function editorViewOptions(input: {
+  readonly theme: "light" | "dark";
   readonly lineNumbers: boolean;
   readonly wordWrap: boolean;
+  readonly codeFontSize: number;
 }) {
   return {
     ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
-    themeType: "system" as const,
+    themeType: input.theme,
     unsafeCSS: EDITOR_CSS,
     disableFileHeader: true,
     layout: EDITOR_LAYOUT,
-    itemMetrics: EDITOR_METRICS,
+    itemMetrics: codeViewMetrics(input.codeFontSize),
     disableLineNumbers: !input.lineNumbers,
     overflow: input.wordWrap ? ("wrap" as const) : ("scroll" as const),
     onPostRender: colorChanges,

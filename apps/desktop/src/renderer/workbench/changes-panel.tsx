@@ -41,6 +41,7 @@ import type { ViewedState } from "./changes-viewed.ts";
 import type { WorkbenchChangesScope } from "./model.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
+import { useAppearance } from "../theme/appearance-store.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
 import {
   changeRows,
@@ -217,6 +218,7 @@ function ChangesPanelView({
   connection,
   folder,
 }: ChangesPanelViewProps): ReactElement {
+  const { uiFontSize } = useAppearance();
   const sessionOption = thread === undefined ? undefined : sessionScopeOption();
   const snapshot = useVcsSnapshot(connection, folder, visible);
   const filterInput = useRef<HTMLInputElement>(null);
@@ -501,6 +503,7 @@ function ChangesPanelView({
         <div key={`${optionsScopeId}\u0000${activeScopeValue}`} {...props(styles.body)}>
           {fileTreeVisible && (
             <ChangesSidebar
+              key={uiFontSize}
               files={sidebarFiles(sections, rows, viewed)}
               activePath={activePath}
               filterInputRef={filterInput}

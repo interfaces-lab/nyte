@@ -26,8 +26,8 @@ import {
   EXPANSION_LINE_COUNT,
   adaptDiffExpanders,
   applyDiffScopes,
-  useAppearance,
 } from "../shared/diff-view.tsx";
+import { useAppearance } from "../theme/appearance-store.ts";
 import { diffStyles } from "./diff.stylex.ts";
 import {
   PIERRE_HIGHLIGHTER_OPTIONS,
@@ -309,14 +309,14 @@ export function ChangesStack({
 
   const options = {
     ...PIERRE_HIGHLIGHTER_OPTIONS,
-    themeType: "system",
+    themeType: shown.theme,
     diffStyle: layout,
     overflow: wordWrap ? "wrap" : "scroll",
     loadDiffFiles,
     expansionLineCount: EXPANSION_LINE_COUNT,
     stickyHeaders: true,
     layout: STACK_LAYOUT,
-    itemMetrics: stackMetrics(0),
+    itemMetrics: stackMetrics(shown.codeFontSize),
     unsafeCSS: STACK_CSS,
     onPostRender,
     searchOptions: SEARCH_OPTIONS,

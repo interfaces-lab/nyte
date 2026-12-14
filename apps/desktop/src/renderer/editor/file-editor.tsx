@@ -12,7 +12,8 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { diffStyles } from "../shared/diff.stylex.ts";
-import { applyDiffScopes, useAppearance } from "../shared/diff-view.tsx";
+import { applyDiffScopes } from "../shared/diff-view.tsx";
+import { useAppearance } from "../theme/appearance-store.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { workspaceFile } from "../workbench/paths.ts";
@@ -252,7 +253,7 @@ export function TextFileEditor({
 
   const handlers = useViewerHandlers({ pointer: declarations.pointer });
 
-  const { theme, options } = useCodeLook({ root, contents: document.contents });
+  const { theme, options } = useCodeLook({ root, viewer, contents: document.contents });
 
   const viewOptions = { ...options, ...handlers };
 
@@ -486,21 +487,31 @@ function useCaret(input: {
 
 function useCodeLook(input: {
   readonly root: RefObject<HTMLDivElement | null>;
+  readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
   readonly contents: string;
 }) {
-  const { root } = input;
-  const dark = useAppearance();
+  const { root, viewer } = input;
+  const appearance = useAppearance();
+  const theme = appearance.dark ? ("dark" as const) : ("light" as const);
+  const { codeFont, codeFontSize } = appearance;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- resolves the change colours once per appearance on the tab's root, which every viewer the tab mounts inherits
   useLayoutEffect(() => {
     if (root.current !== null) applyDiffScopes(root.current);
-  }, [dark, root]);
+  }, [appearance, root]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- re-renders the imperative viewer when the code font changes
+  useLayoutEffect(() => {
+    viewer.current?.getInstance()?.render(true);
+  }, [codeFont, codeFontSize, viewer]);
 
   return {
-    theme: dark ? ("dark" as const) : ("light" as const),
+    theme,
     options: editorViewOptions({
+      theme,
       lineNumbers: true,
       wordWrap: !opensUnwrapped(input.contents),
+      codeFontSize,
     }),
   };
 }

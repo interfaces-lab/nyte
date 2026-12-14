@@ -10,6 +10,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { SidePanel } from "../workbench/side-panel.tsx";
 import { WorkspaceSearch } from "../workbench/workspace-search.tsx";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
+import { useAppearance } from "../theme/appearance-store.ts";
 import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { FilesExplorer } from "./files-explorer.tsx";
@@ -139,6 +140,8 @@ export function EditorSidebar({
   readonly shown: boolean;
   readonly onCopyPath: (path: string) => void;
 }): ReactElement {
+  const { uiFontSize } = useAppearance();
+
   return (
     <SidePanel side="end">
       <aside
@@ -147,6 +150,7 @@ export function EditorSidebar({
       >
         <div {...props(styles.sidebarBody, sidebar.tab !== "explorer" && styles.hidden)}>
           <FilesExplorer
+            key={uiFontSize}
             connection={connection}
             viewKey={viewKey}
             workspace={workspace}

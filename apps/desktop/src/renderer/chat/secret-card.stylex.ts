@@ -30,7 +30,7 @@ export const secretCardStyles = create({
   },
   glyph: {
     display: "inline-flex",
-    color: role.contentSecondary,
+    color: role.contentTertiary,
   },
   lifetime: {
     display: "inline-flex",
