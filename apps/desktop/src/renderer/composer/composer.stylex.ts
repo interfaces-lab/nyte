@@ -395,8 +395,12 @@ export const composerStyles = create({
   suggestionListAboveStatus: { paddingBlockEnd: 0 },
   suggestionItem: { cursor: appearance.cursorInteractive, userSelect: "none" },
   suggestionIcon: { color: role.contentSecondary },
-  suggestionLabel: { flex: "0 1 auto" },
-  suggestionDescription: { flex: 1 },
+  suggestionLabel: {
+    flex: "0 1 auto",
+    color: role.contentPrimary,
+    fontWeight: type.weightSemimedium,
+  },
+  suggestionDescription: { flex: 1, color: role.contentTertiary },
   suggestionMatch: { color: role.contentAccent, fontWeight: "inherit" },
   suggestionSeparator: {
     flexShrink: 0,
@@ -422,6 +426,7 @@ export const composerStyles = create({
       default: "visible",
       "[data-side='top']": "hidden",
       "[data-side='bottom']": "hidden",
+      "[data-side='left']": "hidden",
     },
     padding: space.s2_5,
     overflowY: "auto",

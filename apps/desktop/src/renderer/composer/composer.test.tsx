@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MotionGlobalConfig } from "motion/react";
 import { Composer } from "./composer.tsx";
 import { ComposerFooterBar, WorkspaceContextBar } from "./context-bar.tsx";
+import { mentionFile } from "../feeds/use-folder-files.ts";
 import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
@@ -575,6 +576,59 @@ describe("Mention suggestions", () => {
     expect(status?.textContent).toBe("No context found");
     expect(listbox?.contains(status ?? null)).toBe(false);
     expect([...(listbox?.children ?? [])].every((child) => child.role === "option")).toBe(true);
+  });
+
+  it("previews a file's path, and a skill only when its row cuts the description", async () => {
+    MotionGlobalConfig.skipAnimations = true;
+    render(
+      <Composer
+        variant="new-chat"
+        document={EMPTY}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+        folder="/Users/dev/nyte"
+        suggestionCatalog={{
+          status: "ready",
+          data: {
+            commands: [],
+            skills: [
+              {
+                name: "compact",
+                description: "Summarize the chat.",
+                scope: "user",
+                path: "/Users/dev/.agents/skills/compact/SKILL.md",
+              },
+            ],
+          },
+        }}
+        mentionFiles={{
+          status: "ready",
+          data: [mentionFile("/Users/dev/nyte", { path: "README.md", kind: "file" })],
+        }}
+      />,
+    );
+    const hover = async (label: string): Promise<void> => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+        row.textContent.includes(label),
+      );
+      if (option === undefined) throw new Error(`no ${label} option`);
+      await act(async () =>
+        option.dispatchEvent(new PointerEvent("pointermove", { bubbles: true })),
+      );
+      await settle();
+    };
+
+    await click(document.querySelector('button[aria-label="Add to Message"]'));
+    await click(menuItem("Commands and Skills"));
+    await hover("compact");
+
+    expect(document.querySelector('[aria-label^="Details for"]')).toBeNull();
+
+    await click(document.querySelector('button[aria-label="Add to Message"]'));
+    await click(menuItem("Mention Context"));
+    await hover("README.md");
+
+    expect(document.querySelector('[aria-label="Details for README.md"]')).not.toBeNull();
   });
 });
 

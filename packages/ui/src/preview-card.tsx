@@ -39,6 +39,7 @@ export function PreviewCardContent({
   sideOffset = 4,
   alignOffset,
   collisionAvoidance,
+  material = "glass",
   xstyle,
   className,
   style,
@@ -47,7 +48,9 @@ export function PreviewCardContent({
   Pick<
     PreviewCardPrimitive.Positioner.Props,
     "anchor" | "side" | "align" | "sideOffset" | "alignOffset" | "collisionAvoidance"
-  >): ReactElement {
+  > & {
+    readonly material?: "glass" | "solid";
+  }): ReactElement {
   return (
     <PreviewCardPrimitive.Portal>
       <PreviewCardPrimitive.Positioner
@@ -67,6 +70,7 @@ export function PreviewCardContent({
             props(
               text.base,
               floatingSurfaceStyles.popup,
+              material === "solid" && floatingSurfaceStyles.solidPopup,
               styles.popup,
               floatingMotion.scale,
               xstyle,

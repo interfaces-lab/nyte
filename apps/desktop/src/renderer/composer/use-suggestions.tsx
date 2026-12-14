@@ -1,6 +1,6 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Popover } from "@nyte-ai/ui/popover";
 import { PreviewCard, PreviewCardContent } from "@nyte-ai/ui/preview-card";
@@ -334,6 +334,26 @@ export function useComposerSuggestions({
     else if (bottom > scrollTop + clientHeight) list.scrollTop = bottom - clientHeight;
   }, [activeOption]);
 
+  const [clipped, setClipped] = useState(false);
+
+  const watchClipped = (description: HTMLElement | null): (() => void) | undefined => {
+    if (description === null) return undefined;
+    const measure = (): void =>
+      setClipped(
+        description.scrollWidth > description.clientWidth ||
+          description.textContent.startsWith("…"),
+      );
+    const resizes = new ResizeObserver(measure);
+    const edits = new MutationObserver(measure);
+    resizes.observe(description);
+    edits.observe(description, { characterData: true, childList: true, subtree: true });
+
+    return () => {
+      resizes.disconnect();
+      edits.disconnect();
+    };
+  };
+
   const close = (): void => dispatch({ kind: "token", token: undefined });
 
   const readLive = (): LiveMenu | undefined => {
@@ -458,7 +478,10 @@ export function useComposerSuggestions({
   const description = describe();
 
   const previewed =
-    activeSuggestion === undefined || activeSuggestion.kind === "argument" || activeOption === null
+    activeSuggestion === undefined ||
+    activeSuggestion.kind === "argument" ||
+    activeOption === null ||
+    (activeSuggestion.kind !== "file" && !clipped)
       ? undefined
       : activeSuggestion;
 
@@ -495,6 +518,7 @@ export function useComposerSuggestions({
           >
             <Popover.Popup
               role="presentation"
+              material="solid"
               initialFocus={false}
               onMouseDown={(event) => event.preventDefault()}
               xstyle={composerStyles.suggestionMenu}
@@ -549,13 +573,16 @@ export function useComposerSuggestions({
                             <Icon name={suggestion.icon} size="xs" />
                           )}
                         </Row.Leading>
-                        <Row.Label xstyle={composerStyles.suggestionLabel}>
+                        <Row.Label xstyle={[truncate, composerStyles.suggestionLabel]}>
                           <HighlightedSuggestionText
                             text={suggestion.label}
                             query={deferredQuery}
                           />
                         </Row.Label>
-                        <Row.Description xstyle={[text.base, composerStyles.suggestionDescription]}>
+                        <Row.Description
+                          ref={selected ? watchClipped : undefined}
+                          xstyle={[text.base, truncate, composerStyles.suggestionDescription]}
+                        >
                           {suggestion.kind === "file" ? (
                             suggestion.description
                           ) : (
@@ -588,6 +615,7 @@ export function useComposerSuggestions({
             sideOffset={-12}
             alignOffset={-8}
             collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "end" }}
+            material="solid"
             aria-label={`Details for ${previewed.label}`}
             xstyle={composerStyles.suggestionPreview}
           >

@@ -56,12 +56,14 @@ function PopoverPositioner({
 
 function PopoverPopup({
   matchAnchorWidth = false,
+  material = "glass",
   className,
   style,
   xstyle,
   ...rest
 }: StyledProps<Popover.Popup.Props, Restyle<"Popover.Popup">> & {
   readonly matchAnchorWidth?: boolean;
+  readonly material?: "glass" | "solid";
 }): ReactElement {
   return (
     <Popover.Popup
@@ -70,6 +72,7 @@ function PopoverPopup({
         props(
           text.base,
           floatingSurfaceStyles.popup,
+          material === "solid" && floatingSurfaceStyles.solidPopup,
           styles.popup,
           floatingMotion.scale,
           matchAnchorWidth && styles.anchorWidth,
