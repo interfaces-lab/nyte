@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/id"
@@ -49,9 +50,43 @@ func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text 
 	return err
 }
 
+// steered reports whether a message of the owner's waits to steer chat's run.
+// A subagent's report waits there too, and steers nothing away from a wait.
+func steered(ctx context.Context, from store.Reader, chat id.Chat) (bool, error) {
+	waiting, err := store.Inbox(ctx, from, chat)
+	return slices.ContainsFunc(waiting, func(item store.Item) bool {
+		return item.Delivery == store.DeliverySteer && item.From == nil
+	}), err
+}
+
+// background ends call's wait on child while child works on: its report
+// reaches the parent as a message.
+func (c *Chats) background(ctx context.Context, call *ToolCall, child id.Chat) error {
+	return c.store.Write(ctx, func(tx *store.Tx) error {
+		chat, err := subagentOf(ctx, tx, call, child)
+		if err != nil {
+			return err
+		}
+		chat.Parent.Background, chat.Parent.Reported = true, false
+		if setErr := store.SetParent(ctx, tx, child, *chat.Parent); setErr != nil {
+			return setErr
+		}
+		done, _, err := store.LatestRun(ctx, tx, child)
+		if err != nil || done.Status.Live() {
+			return err
+		}
+		return reportToParent(ctx, tx, chat, done)
+	})
+}
+
+// AwaitSubagent waits for child's run to end and answers its report. The wait
+// ends with the run still working once wait has passed, or once the owner
+// steers the chat that waits.
 func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat, wait time.Duration) (Awaited, error) {
 	changed, forget := c.store.WatchChat(child)
 	defer forget()
+	sent, forgetSent := c.store.WatchChat(call.run.Chat)
+	defer forgetSent()
 
 	settle := context.WithoutCancel(ctx)
 	var awaited Awaited
@@ -72,7 +107,20 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 		}
 		ended = true
 		awaited.Report, awaited.Outcome, err = report(settle, tx, run)
-		return err
+		if err != nil || !chat.Parent.Reported {
+			return err
+		}
+		waiting, err := store.Inbox(settle, tx, call.run.Chat)
+		if err != nil {
+			return err
+		}
+		for _, item := range waiting {
+			if item.From != nil && *item.From == child && item.Text == awaited.Report {
+				_, err = store.Dequeue(settle, tx, call.run.Chat, item.ID)
+				return err
+			}
+		}
+		return nil
 	}); err != nil || ended {
 		if err == nil {
 			call.delegatedTo(child)
@@ -98,27 +146,21 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 			awaited.Report, awaited.Outcome, err = report(settle, c.store, run)
 			return awaited, err
 		}
-		select {
-		case <-changed:
-			continue
-		case <-expired:
-		case <-ctx.Done():
+		owner, err := steered(settle, c.store, call.run.Chat)
+		if err != nil {
+			return Awaited{}, err
 		}
-		return Awaited{Working: true}, c.store.Write(settle, func(tx *store.Tx) error {
-			chat, err := subagentOf(settle, tx, call, child)
-			if err != nil {
-				return err
+		if !owner {
+			select {
+			case <-changed:
+				continue
+			case <-sent:
+				continue
+			case <-expired:
+			case <-ctx.Done():
 			}
-			chat.Parent.Background, chat.Parent.Reported = true, false
-			if setErr := store.SetParent(settle, tx, child, *chat.Parent); setErr != nil {
-				return setErr
-			}
-			done, _, err := store.LatestRun(settle, tx, child)
-			if err != nil || done.Status.Live() {
-				return err
-			}
-			return reportToParent(settle, tx, chat, done)
-		})
+		}
+		return Awaited{Working: true}, c.background(settle, call, child)
 	}
 }
 

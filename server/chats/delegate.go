@@ -58,26 +58,40 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 	return delegated, err
 }
 
-// Await waits for the run call delegated to end and answers its report.
-func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) (string, Outcome, error) {
+// Await waits for the run call delegated to end and answers its report. Once
+// the owner steers the chat that waits, the wait ends with the run still
+// working.
+func (c *Chats) Await(ctx context.Context, call *ToolCall, delegated store.Run) (Awaited, error) {
 	changed, forget := c.store.WatchChat(delegated.Chat)
 	defer forget()
+	sent, forgetSent := c.store.WatchChat(call.run.Chat)
+	defer forgetSent()
 	defer call.waitOn(delegated.Chat)()
 
 	settle := context.WithoutCancel(ctx)
 	for {
 		run, err := requireRun(settle, c.store, delegated.ID)
 		if err != nil {
-			return "", OutcomeUnknown, err
+			return Awaited{}, err
 		}
 		if !run.Status.Live() {
-			return report(settle, c.store, run)
+			var awaited Awaited
+			awaited.Report, awaited.Outcome, err = report(settle, c.store, run)
+			return awaited, err
+		}
+		owner, err := steered(settle, c.store, call.run.Chat)
+		if err != nil {
+			return Awaited{}, err
+		}
+		if owner {
+			return Awaited{Working: true}, c.background(settle, call, delegated.Chat)
 		}
 		select {
 		case <-changed:
+		case <-sent:
 		case <-ctx.Done():
 			if err := c.stop(settle, run); err != nil {
-				return "", OutcomeUnknown, err
+				return Awaited{}, err
 			}
 		}
 	}
