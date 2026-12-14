@@ -29,7 +29,7 @@ import {
   useTerminalsFeed,
   useTranscriptTurns,
   useTurnsFeed,
-  useTurnWork,
+  useTurnSteps,
 } from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
 import { AgentsScope } from "../chat/tools/agent-citation.tsx";
@@ -177,13 +177,14 @@ export function ChatScreen({
         (await connection.call("chats.list", { parent, nested: true })).chats,
   );
 
-  const turnsFeed = useTurnsFeed(connection, chatId);
+  const [attempt, setAttempt] = useState(0);
+  const turnsFeed = useTurnsFeed(connection, chatId, attempt);
   const snapshot = turnsFeed.status === "ready" ? turnsFeed.data : undefined;
   const folder = snapshot?.chat.folder ?? fallbackFolder;
 
   const activeRun = snapshot?.runs.find((run) => runIsActive(run));
   const shown = useTranscriptTurns(connection, chatId, snapshot);
-  const work = useTurnWork(
+  const { work, loadEarlier: loadEarlierSteps } = useTurnSteps(
     connection,
     chatId,
     shown.turns.map((turn) => turn.id),
@@ -531,6 +532,8 @@ export function ChatScreen({
           loading={turnsFeed.status === "loading"}
           error={turnsFeed.status === "error" ? turnsFeed.message : undefined}
           loadEarlier={shown.loadEarlier}
+          loadEarlierSteps={loadEarlierSteps}
+          onRetry={() => setAttempt((tried) => tried + 1)}
           loadPatch={loadPatch}
           onOpenChanges={
             folder === undefined

@@ -113,10 +113,6 @@ export const transcriptStyles = create({
     textAlign: "center",
     color: role.contentTertiary,
   },
-  loadingState: {
-    paddingBlock: space.s4,
-    color: role.contentTertiary,
-  },
 });
 
 export const dividerStyles = create({

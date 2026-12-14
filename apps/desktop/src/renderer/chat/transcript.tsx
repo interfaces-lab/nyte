@@ -34,8 +34,10 @@ import {
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { CompactingMarker, CompactionMarker } from "./compaction-marker.tsx";
+import { EarlierSteps } from "./earlier-steps.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
+import { StepsPlaceholder, TranscriptSkeleton } from "./transcript-skeleton.tsx";
 import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
 import {
   TranscriptControlsContext,
@@ -92,6 +94,10 @@ export interface ChatTranscriptProps {
   readonly loading?: boolean;
   readonly error?: string;
   readonly loadEarlier?: () => Promise<number>;
+  /** Reads the next steps before the ones held for a turn whose work has `earlier`. */
+  readonly loadEarlierSteps?: (turn: IdEntry) => Promise<void>;
+  /** Opens the chat again after it couldn't load. */
+  readonly onRetry?: () => void;
   readonly ref?: Ref<TranscriptHandle>;
   /** The composer dock over the transcript's end: the transcript ends above its composer. */
   readonly dock?: TranscriptDock;
@@ -220,6 +226,8 @@ export function ChatTranscript({
   loading = false,
   error,
   loadEarlier,
+  loadEarlierSteps,
+  onRetry,
   ref,
   dock,
   messageEditing,
@@ -347,15 +355,23 @@ export function ChatTranscript({
                   </div>
                 )}
 
-                {loading && turns.length === 0 && error === undefined && (
-                  <div role="status" {...props(text.base, transcriptStyles.loadingState)}>
-                    Loading conversation…
-                  </div>
-                )}
+                {loading && turns.length === 0 && error === undefined && <TranscriptSkeleton />}
 
                 {error !== undefined && (
-                  <Marker role="alert" {...props(transcriptStyles.statusMarker, intent.danger)}>
-                    {error}
+                  <Marker
+                    role="alert"
+                    title={error}
+                    {...props(transcriptStyles.statusMarker, intent.danger)}
+                  >
+                    Couldn’t load this chat.
+                    {onRetry !== undefined && (
+                      <>
+                        {" "}
+                        <Button variant="ghost" onClick={onRetry}>
+                          Try Again
+                        </Button>
+                      </>
+                    )}
                   </Marker>
                 )}
 
@@ -377,6 +393,7 @@ export function ChatTranscript({
                     shown;
                   const liveRow = shown.live;
                   const answer = turn.answer;
+                  const steps = work.get(turn.id);
                   const failure = !lastOfRun
                     ? undefined
                     : shown.state === "stopped"
@@ -390,6 +407,20 @@ export function ChatTranscript({
                         source,
                         { text: turn.text ?? "", files: turn.files ?? [] },
                         { clipped: turn.clipped !== undefined },
+                      )}
+
+                      {loadEarlierSteps !== undefined &&
+                        steps?.status === "ready" &&
+                        steps.data.earlier !== undefined && (
+                          <div data-row-key={`earlier:${turn.id}`} {...props(transcriptStyles.row)}>
+                            <EarlierSteps load={() => loadEarlierSteps(turn.id)} />
+                          </div>
+                        )}
+
+                      {!shown.loaded && (turn.work.calls ?? 0) > 0 && (
+                        <div data-row-key={`steps:${turn.id}`} {...props(transcriptStyles.row)}>
+                          <StepsPlaceholder />
+                        </div>
                       )}
 
                       {(reply === undefined ? parts : [...parts, reply]).map((part, partIndex) => (
