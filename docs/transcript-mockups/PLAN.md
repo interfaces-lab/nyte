@@ -14,7 +14,7 @@ Flip any of these before dispatch; each one names the commit it changes.
 | --- | --- | --- | --- |
 | D1 | Paper chat-03's "Working ⟨headline⟩" vs legacy's tally headline | Legacy's headline ("Exploring 3 files…"). **Decided:** the chevron stays always visible, as now, because it is what says the group expands | 6 |
 | D2 | Agents tray: what picking an agent does | **Open, not built.** The owner said "in tray → expand makes more sense" and my reading of it was wrong. The tray keeps today's behaviour until that's settled | — |
-| D6 | Prompt bubble fill vs the composer's | **Open, not built.** The bubble keeps today's `bgMuted` | — |
+| D6 | Prompt bubble fill vs the composer's | **Decided:** white, the composer's `bgElevated`, as before the port | 5 |
 | D3 | Stop with messages waiting | Keep the new server's hold and show it: "· Held until your next message" with Send Now and Remove | 7 |
 | D4 | Queued row Steer icon | **Decided:** `arrow-up`, as legacy | 8 |
 | D5 | "Messages while running" setting (Enter steers or queues) | Not ported: Enter steers and ⌘Enter queues already give both. A model with `steer: false` always queues | 7 |
@@ -91,7 +91,7 @@ Already written. Stage `docs/transcript-mockups/` only.
 - `packages/sdk/src/view/transcript-turns.ts:131`: fold a turn whose `run` equals the previous turn's run into that turn as a mid-turn prompt part (`prompt-history.ts:108` already uses this test). One row key, `prompt:{id}`, for pending and landed alike.
 - Keep CSS sticky; don't port legacy's `stickySpans` / `stuckPrompt` / `transcript-scroll.ts`. Legacy's behaviour comes from structure: wrap each prompt with the rows it heads (up to the next prompt) in a span and make the prompt sticky inside it. The span's end pushes it off and the next prompt takes over, so only one sticks and the handover is legacy rule 17. The stuck look stays `@container scroll-state(stuck: top)` (`chat/user-message.stylex.ts:65-83`). Reports and pending rows sit outside every span.
 - What CSS can't know: in the transcript's existing scroll handler, drop sticky from a prompt at least as tall as the view (legacy `LT:transcript-scroll.ts:60`), and show the 32px top fade when the view is scrolled and nothing is stuck.
-- Leave the bubble's fill alone (D6, open).
+- D6: the prompt bubble takes `bgElevated`, the composer's fill (`chat/user-message.stylex.ts`).
 - `apps/desktop/src/renderer/chat/transcript.tsx:190-198, 375-397`: pending steers lose `userSticky` and the doubled top padding; steered, retry, live and changes rows render outside the prompt's span with `turnGap` above.
 - `chat/transcript.stylex.ts`, `chat/user-message.stylex.ts`: the gaps above.
 - Tests: transcript-turns folds same-run turns and keeps keys stable from pending to landed; a desktop test that a pending steer and a report aren't sticky, a prompt taller than the view isn't, and a landed steer keeps its DOM node.
