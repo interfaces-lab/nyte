@@ -74,7 +74,9 @@ type Message struct {
 	Name      string       `json:"name,omitzero"`
 	Outcome   Outcome      `json:"outcome,omitzero"`
 	Edits     []Edit       `json:"edits,omitzero"`
-	From      *id.Chat     `json:"from,omitzero"`
+	From      *id.Chat     `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
+	End       store.End    `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
+	Answers   *Answers     `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
 	Usage     *Usage       `json:"usage,omitzero"`
 	Calls     []NestedCall `json:"calls,omitzero" jsonschema:"on a tool result, the calls its tool made inside it with tools.nest, such as a script's, in the order they started, the first 256"`
 	MoreCalls int          `json:"more_calls,omitzero" jsonschema:"how many calls it made past those in calls"`
@@ -90,6 +92,8 @@ type Span struct {
 }
 
 type Usage = store.Usage
+
+type Answers = store.Answers
 
 type Entry struct {
 	ID        id.Entry  `json:"id"`

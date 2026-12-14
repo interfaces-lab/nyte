@@ -25,14 +25,34 @@ func (Delivery) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{DeliverySteer, DeliveryQueue}}
 }
 
+// End is how a subagent's run ended, as the report it wrote says.
+type End string
+
+const (
+	EndCompleted End = "completed"
+	EndStopped   End = "stopped"
+	EndFailed    End = "failed"
+)
+
+func (End) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{EndCompleted, EndStopped, EndFailed}}
+}
+
+// Answers marks a message as the owner's answer to a question its agent
+// stopped waiting on.
+type Answers struct {
+	Question string `json:"question" jsonschema:"what was asked: the question when its record asked one, the record's title otherwise"`
+}
+
 type Item struct {
 	ID       id.Entry `json:"id"`
 	Delivery Delivery `json:"delivery"`
 	Text     string   `json:"text"`
 	Clipped  int      `json:"clipped,omitzero"`
-	From     *id.Chat `json:"from,omitzero"`
+	From     *id.Chat `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
+	End      End      `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
+	Answers  *Answers `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
 	Files    []File   `json:"files,omitzero"`
-	Held     bool     `json:"held,omitzero"`
 }
 
 type File struct {
@@ -55,7 +75,11 @@ func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	if err != nil {
 		return err
 	}
-	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Files: files})
+	var question sql.NullString
+	if item.Answers != nil {
+		question = sql.NullString{String: item.Answers.Question, Valid: true}
+	}
+	return tx.write.Enqueue(ctx, db.EnqueueParams{ID: item.ID, Chat: chat, Delivery: string(item.Delivery), Text: item.Text, Source: item.From, Ended: string(item.End), Question: question, Files: files})
 }
 
 func Inbox(ctx context.Context, from Reader, chat id.Chat) ([]Item, error) {
@@ -89,7 +113,11 @@ func itemFrom(row db.Inbox) (Item, error) {
 	if err != nil {
 		return Item{}, fmt.Errorf("waiting message %s: %w", row.ID, err)
 	}
-	return Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source, Files: files, Held: row.Held}, nil
+	item := Item{ID: row.ID, Delivery: Delivery(row.Delivery), Text: row.Text, From: row.Source, End: End(row.Ended), Files: files}
+	if row.Question.Valid {
+		item.Answers = &Answers{Question: row.Question.String}
+	}
+	return item, nil
 }
 
 func Withdraw(ctx context.Context, tx *Tx, chat id.Chat, message id.Entry) (bool, error) {

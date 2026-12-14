@@ -70,12 +70,14 @@ type chatRead struct {
 		ID   string `json:"id"`
 		Run  string `json:"run"`
 		From string `json:"from"`
+		End  string `json:"end"`
 		Text string `json:"text"`
 	} `json:"turns"`
 	Runs  []run `json:"runs"`
 	Inbox []struct {
 		Text string `json:"text"`
 		From string `json:"from"`
+		End  string `json:"end"`
 	} `json:"inbox"`
 }
 
@@ -616,6 +618,85 @@ func TestADelegatedChatReportsOnce(t *testing.T) {
 
 	if count := reports(parent.read(), child.Chat); count != 1 {
 		t.Errorf("after the delegated chat's second run the parent holds %d reports from it, want 1", count)
+	}
+}
+
+func TestAReportSaysHowTheRunThatWroteItEnded(t *testing.T) {
+	t.Parallel()
+
+	take := func(parent *turn) {
+		parent.Call("runs.take", params{"after": parent.String("run.input")}).AssertOK()
+	}
+	cases := []struct {
+		name string
+		ends func(parent, child *turn)
+		land func(parent *turn)
+		want []string
+	}{
+		{
+			name: "a child that finished",
+			ends: func(_, child *turn) { child.Reply("done"); child.Finish() },
+			land: take,
+			want: []string{"completed"},
+		},
+		{
+			name: "a child that failed",
+			ends: func(_, child *turn) { child.Reply("half done"); child.Fail("the model gave up") },
+			land: take,
+			want: []string{"failed"},
+		},
+		{
+			name: "a child stopped because its parent was",
+			ends: func(parent, child *turn) {
+				child.Reply("partial")
+				parent.owner.Call("runs.stop", params{"chat": parent.Chat, "run": parent.ID}).AssertOK()
+			},
+			land: func(parent *turn) { parent.owner.Call("inbox.deliver", params{"chat": parent.Chat}).AssertOK() },
+			want: []string{"stopped"},
+		},
+		{
+			name: "a child that reported, was sent more work and failed at it",
+			ends: func(parent, child *turn) {
+				child.Reply("found three files")
+				child.Finish()
+				if sent := parent.used("send", params{"chat": child.Chat, "text": "now read the second one"}); sent.Outcome != "ok" {
+					parent.t.Fatalf("send answered %q (%s), want ok", sent.text(), sent.Outcome)
+				}
+				parent.next().Fail("the model gave up")
+			},
+			land: take,
+			want: []string{"completed", "failed"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			parent := connect(t).start("go", nil)
+			_, child := parent.delegates("go on alone")
+			c.ends(parent, child)
+
+			var waiting, landed []string
+			for _, item := range parent.read().Inbox {
+				if item.From == child.Chat {
+					waiting = append(waiting, item.End)
+				}
+			}
+			if !slices.Equal(waiting, c.want) {
+				t.Errorf("the reports waiting in the parent's inbox say their runs ended %q, want %q", waiting, c.want)
+			}
+
+			c.land(parent)
+			seen := parent.read()
+			for _, tr := range seen.Turns {
+				if tr.From == child.Chat {
+					landed = append(landed, tr.End)
+				}
+			}
+			if !slices.Equal(landed, c.want) || len(seen.Inbox) != 0 || seen.Turns[0].End != "" {
+				t.Errorf("once landed, the report turns say their runs ended %q with %d left waiting and the owner's own turn saying %q; want %q, none waiting, and no end on the owner's turn", landed, len(seen.Inbox), seen.Turns[0].End, c.want)
+			}
+		})
 	}
 }
 

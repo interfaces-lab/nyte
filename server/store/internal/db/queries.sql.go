@@ -606,9 +606,9 @@ func (q *Queries) EditWaiting(ctx context.Context, arg EditWaitingParams) error 
 }
 
 const enqueue = `-- name: Enqueue :exec
-INSERT INTO inbox (id, chat, delivery, text, source, files, place)
+INSERT INTO inbox (id, chat, delivery, text, source, ended, question, files, place)
 VALUES (
-	?1, ?2, ?3, ?4, ?5, ?6,
+	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
 	(SELECT coalesce(max(waiting.place), 0) + 1 FROM inbox AS waiting WHERE waiting.chat = ?2)
 )
 `
@@ -619,6 +619,8 @@ type EnqueueParams struct {
 	Delivery string
 	Text     string
 	Source   *id.Chat
+	Ended    string
+	Question sql.NullString
 	Files    string
 }
 
@@ -629,6 +631,8 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 		arg.Delivery,
 		arg.Text,
 		arg.Source,
+		arg.Ended,
+		arg.Question,
 		arg.Files,
 	)
 	return err
@@ -874,7 +878,7 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 }
 
 const inbox = `-- name: Inbox :many
-SELECT position, id, chat, delivery, text, source, files, place, held FROM inbox WHERE chat = ?1 ORDER BY place, position
+SELECT position, id, chat, delivery, text, source, files, place, held, ended, question FROM inbox WHERE chat = ?1 ORDER BY place, position
 `
 
 func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
@@ -896,6 +900,8 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 			&i.Files,
 			&i.Place,
 			&i.Held,
+			&i.Ended,
+			&i.Question,
 		); err != nil {
 			return nil, err
 		}
@@ -2406,7 +2412,7 @@ func (q *Queries) UserOutline(ctx context.Context, chat id.Chat) ([]EntryOutline
 }
 
 const waiting = `-- name: Waiting :one
-SELECT position, id, chat, delivery, text, source, files, place, held FROM inbox WHERE id = ?1
+SELECT position, id, chat, delivery, text, source, files, place, held, ended, question FROM inbox WHERE id = ?1
 `
 
 func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
@@ -2422,6 +2428,8 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 		&i.Files,
 		&i.Place,
 		&i.Held,
+		&i.Ended,
+		&i.Question,
 	)
 	return i, err
 }

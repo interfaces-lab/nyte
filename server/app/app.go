@@ -169,7 +169,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	if err := kept.Expire(); err != nil {
 		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
 	}
-	doing := activity.New(conversations.Steer)
+	doing := activity.New(conversations.Answer)
 	doing.Wake, conversations.Asking = records.Wake, doing.Asking
 	records.OnDelete(doing.Withdraw)
 	pushes := push.New(push.Options{Store: records, Settings: owned, Activity: doing, ServerID: records.ID(), APNs: opts.APNs, Log: opts.Log})
@@ -266,7 +266,7 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 func Manifest() api.Manifest {
 	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn)
 
-	return registry(Options{}, "", canvas.New(nil), activity.New(conversations.Steer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New(""), push.New(push.Options{})).Manifest()
+	return registry(Options{}, "", canvas.New(nil), activity.New(conversations.Answer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New(""), push.New(push.Options{})).Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {

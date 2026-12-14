@@ -105,6 +105,8 @@ export interface TranscriptItem {
 export interface TranscriptSource {
   readonly turns: readonly TurnView[];
   readonly inbox: readonly StoreItem[];
+  /** The chat holds its inbox since a run was stopped. */
+  readonly held: boolean;
   /** This chat's messages in the outbox, oldest first. */
   readonly unsent: readonly Unsent[];
   /** The chat whose agent started this one; its messages here are that agent's, not the person's. */
@@ -276,10 +278,10 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   const inbox = source.inbox.map((item): TranscriptRow => {
     const before = earlierQueued(source.inbox, item.id);
     const delivery: UserDelivery =
-      item.held === true
-        ? { kind: "held" }
-        : item.delivery === "queue"
-          ? { kind: "queued" }
+      item.delivery === "queue"
+        ? { kind: "queued" }
+        : source.held
+          ? { kind: "held" }
           : working
             ? { kind: "joining" }
             : { kind: "sending" };

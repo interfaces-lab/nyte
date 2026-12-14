@@ -134,7 +134,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing. While the message is on its way, another act on the question is a conflict. When the message can't be put in the chat, the call fails and the question stays, late, for another answer, unless the chat is gone: then the question is withdrawn and the call is not found.",
+      "description": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret. The act goes only to whoever holds the record, and the call answers once they have taken it. A blocked record takes one act: it is gone from activity.watch once the call answers, and acting on it again is not found. A record nothing holds any longer is a conflict. A late question, one its agent left with activity.leave, is answered in its chat instead: the answers, one line per question, are sent to the chat as the owner's message, which says in answers what was asked: the question when the record asked one, the record's title otherwise. It joins a run that is going at its next step or starts one, and the call answers once the message is in the chat. Dismissing a late question sends nothing. While the message is on its way, another act on the question is a conflict. When the message can't be put in the chat, the call fails and the question stays, late, for another answer, unless the chat is gone: then the question is withdrawn and the call is not found.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3943,7 +3943,18 @@
         "name": { "type": "string" },
         "outcome": { "$ref": "#/$defs/chats.Outcome" },
         "edits": { "type": "array", "items": { "$ref": "#/$defs/chats.Edit" } },
-        "from": { "$ref": "#/$defs/id.Chat" },
+        "from": {
+          "$ref": "#/$defs/id.Chat",
+          "description": "on a subagent's report to its parent, the subagent's chat"
+        },
+        "end": {
+          "$ref": "#/$defs/store.End",
+          "description": "with from, how the run that wrote the report ended"
+        },
+        "answers": {
+          "$ref": "#/$defs/store.Answers",
+          "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
+        },
         "usage": { "$ref": "#/$defs/store.Usage" },
         "calls": {
           "type": "array",
@@ -4205,7 +4216,18 @@
         "sequence": { "$ref": "#/$defs/store.Sequence" },
         "id": { "$ref": "#/$defs/id.Entry" },
         "run": { "$ref": "#/$defs/id.Run" },
-        "from": { "$ref": "#/$defs/id.Chat" },
+        "from": {
+          "$ref": "#/$defs/id.Chat",
+          "description": "on a subagent's report to its parent, the subagent's chat"
+        },
+        "end": {
+          "$ref": "#/$defs/store.End",
+          "description": "with from, how the run that wrote the report ended"
+        },
+        "answers": {
+          "$ref": "#/$defs/store.Answers",
+          "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
+        },
         "text": { "type": "string" },
         "clipped": { "type": "integer" },
         "branch": { "$ref": "#/$defs/chats.Branch" },
@@ -4926,6 +4948,16 @@
       "type": "string",
       "enum": ["switch", "text", "number", "integer", "choice", "secret"]
     },
+    "store.Answers": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "description": "what was asked: the question when its record asked one, the record's title otherwise"
+        }
+      },
+      "required": ["question"]
+    },
     "store.ChangedFile": {
       "type": "object",
       "properties": {
@@ -4981,6 +5013,7 @@
       }
     },
     "store.Delivery": { "type": "string", "enum": ["steer", "queue"] },
+    "store.End": { "type": "string", "enum": ["completed", "stopped", "failed"] },
     "store.Failure": {
       "type": "string",
       "enum": [
@@ -5012,9 +5045,19 @@
         "delivery": { "$ref": "#/$defs/store.Delivery" },
         "text": { "type": "string" },
         "clipped": { "type": "integer" },
-        "from": { "$ref": "#/$defs/id.Chat" },
-        "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } },
-        "held": { "type": "boolean" }
+        "from": {
+          "$ref": "#/$defs/id.Chat",
+          "description": "on a subagent's report to its parent, the subagent's chat"
+        },
+        "end": {
+          "$ref": "#/$defs/store.End",
+          "description": "with from, how the run that wrote the report ended"
+        },
+        "answers": {
+          "$ref": "#/$defs/store.Answers",
+          "description": "on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"
+        },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/store.File" } }
       },
       "required": ["id", "delivery", "text"]
     },
@@ -5745,7 +5788,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "a680ee2c4087",
+  "hash": "5b03a78e3b65",
   "services": {
     "type": "object",
     "properties": {

@@ -258,6 +258,8 @@ export interface ChatsMessage {
   outcome?: ChatsOutcome;
   edits?: ChatsEdit[];
   from?: IdChat;
+  end?: StoreEnd;
+  answers?: StoreAnswers;
   usage?: StoreUsage;
   calls?: ChatsNestedCall[];
   more_calls?: number;
@@ -388,6 +390,8 @@ export interface ChatsTurn {
   id: IdEntry;
   run: IdRun;
   from?: IdChat;
+  end?: StoreEnd;
+  answers?: StoreAnswers;
   text?: string;
   clipped?: number;
   branch?: ChatsBranch;
@@ -720,6 +724,9 @@ export interface SettingsSetting {
   set?: boolean;
 }
 export type SettingsType = "switch" | "text" | "number" | "integer" | "choice" | "secret";
+export interface StoreAnswers {
+  question: string;
+}
 export interface StoreChangedFile {
   path: string;
   added: number;
@@ -753,6 +760,7 @@ export interface StoreDefault {
   thinking?: StoreThinking;
 }
 export type StoreDelivery = "steer" | "queue";
+export type StoreEnd = "completed" | "stopped" | "failed";
 export type StoreFailure = "rate_limit" | "auth" | "quota" | "context_window" | "overloaded" | "network" | "aborted" | "provider" | "runner";
 export interface StoreFile {
   path: string;
@@ -766,8 +774,9 @@ export interface StoreItem {
   text: string;
   clipped?: number;
   from?: IdChat;
+  end?: StoreEnd;
+  answers?: StoreAnswers;
   files?: StoreFile[];
-  held?: boolean;
 }
 export interface StoreListing {
   model: StoreModel;
@@ -2956,4 +2965,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "a680ee2c4087";
+export const schemaHash = "5b03a78e3b65";

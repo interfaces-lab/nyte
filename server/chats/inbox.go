@@ -31,15 +31,16 @@ type moveWaitingParams struct {
 	Before *id.Entry `json:"before,omitzero" jsonschema:"the waiting message to put it before; without one it goes last"`
 }
 
-// Steer sends text to a chat as the owner's message, as chats.send does with
-// its default delivery: it joins a live run at its next step, or starts a run.
-func (c *Chats) Steer(ctx context.Context, chat id.Chat, text string) error {
+// Answer sends text to a chat as the owner's answer to question, which its
+// agent stopped waiting on. It is delivered as chats.send delivers by default:
+// it joins a live run at its next step, or starts a run.
+func (c *Chats) Answer(ctx context.Context, chat id.Chat, question, text string) error {
 	_, err := c.write(ctx, func(tx *store.Tx) error {
 		saved, err := requireChat(ctx, tx, chat)
 		if err != nil {
 			return err
 		}
-		return enqueue(ctx, tx, saved, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text})
+		return enqueue(ctx, tx, saved, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, Answers: &Answers{Question: question}})
 	})
 	return err
 }
@@ -249,7 +250,7 @@ func land(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run
 
 func appendItem(ctx context.Context, tx *store.Tx, chat id.Chat, parent *id.Entry, run id.Run, message store.Item) (id.Entry, error) {
 	landing := userMessage(message.Text, message.Files)
-	landing.From = message.From
+	landing.From, landing.End, landing.Answers = message.From, message.End, message.Answers
 	node, err := store.Append(ctx, tx, chat, message.ID, parent, run, landing)
 	return node.ID, err
 }

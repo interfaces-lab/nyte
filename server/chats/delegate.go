@@ -151,7 +151,14 @@ func reportToParent(ctx context.Context, tx *store.Tx, chat store.Chat, run stor
 	if err := store.SetReported(ctx, tx, chat.ID); err != nil {
 		return err
 	}
-	if err := store.Enqueue(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID}); err != nil || run.Status == store.RunStopped {
+	ended := store.EndFailed
+	switch run.Status {
+	case store.RunCompleted:
+		ended = store.EndCompleted
+	case store.RunStopped:
+		ended = store.EndStopped
+	}
+	if err := store.Enqueue(ctx, tx, chat.Parent.Chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: text, From: &chat.ID, End: ended}); err != nil || run.Status == store.RunStopped {
 		return err
 	}
 	return dispatch(ctx, tx, chat.Parent.Chat)

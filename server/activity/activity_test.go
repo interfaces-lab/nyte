@@ -324,7 +324,7 @@ func TestALateQuestionsAnswerReachesItsChatAfterTheAskerHasGone(t *testing.T) {
 
 	worker := app.Engine().Dial()
 	held := worker.Watch("activity.notify", params{
-		"id": "ask/late", "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "run": run.ID,
+		"id": "ask/late", "app": "agent", "state": "blocked", "kind": "question", "title": "Branch, Checks", "chat": chat, "run": run.ID,
 		"questions": []params{
 			{"question": "Which branch?", "options": []params{{"label": "main"}, {"label": "dev"}}},
 			{"question": "Which checks?", "multiple": true, "options": []params{{"label": "Test"}, {"label": "Lint"}}},
@@ -347,11 +347,13 @@ func TestALateQuestionsAnswerReachesItsChatAfterTheAskerHasGone(t *testing.T) {
 	owner.Call("activity.act", params{"id": "ask/late", "dismiss": true}).AssertCode(api.CodeNotFound)
 
 	said := "The user answered your earlier question:\nWhich branch?: main\nWhich checks?: Lint, Test"
-	owner.Call("chats.read", params{"chat": chat}).JSON().Count("inbox", 1).Equals("inbox.0.text", said).Equals("inbox.0.delivery", "steer")
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("inbox", 1).Equals("inbox.0.text", said).Equals("inbox.0.delivery", "steer").
+		Equals("inbox.0.answers.question", "Branch, Checks")
 
 	run.Finish()
 	engine.Claim()
-	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 2).Equals("turns.1.text", said)
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 2).Missing("turns.0.answers").
+		Equals("turns.1.text", said).Equals("turns.1.answers.question", "Branch, Checks")
 }
 
 func TestALateQuestionOnAnIdleChatStartsARunAndADismissalSendsNothing(t *testing.T) {
@@ -363,7 +365,7 @@ func TestALateQuestionOnAnIdleChatStartsARunAndADismissalSendsNothing(t *testing
 	chat := newChat(app)
 	engine := app.Engine()
 	asked := func(id string) *nytetest.Stream {
-		return engine.Watch("activity.notify", params{"id": id, "app": "agent", "state": "blocked", "kind": "question", "chat": chat, "questions": []params{{"question": "Name?"}}})
+		return engine.Watch("activity.notify", params{"id": id, "app": "agent", "state": "blocked", "kind": "question", "title": "Ask", "chat": chat, "questions": []params{{"question": "Name?"}}})
 	}
 	dismissed, answered := asked("ask/dismissed"), asked("ask/answered")
 	loose := engine.Watch("activity.notify", params{"id": "ask/loose", "app": "agent", "state": "blocked", "kind": "question", "title": "Which?"})
@@ -389,7 +391,8 @@ func TestALateQuestionOnAnIdleChatStartsARunAndADismissalSendsNothing(t *testing
 
 	owner.Call("activity.act", params{"id": "ask/answered", "text": "  Nyte  "}).AssertOK()
 	enginetest.New(app).Claim()
-	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 1).Equals("turns.0.text", "The user answered your earlier question:\nName?: Nyte")
+	owner.Call("chats.read", params{"chat": chat}).JSON().Count("turns", 1).Equals("turns.0.text", "The user answered your earlier question:\nName?: Nyte").
+		Equals("turns.0.answers.question", "Name?")
 
 	loose.AssertNoMore()
 	permission.AssertNoMore()
@@ -399,7 +402,7 @@ func TestALateAnswerThatCantReachItsChatStaysForAnotherUnlessTheChatIsGone(t *te
 	t.Parallel()
 
 	asked, outcome := make(chan string), make(chan error)
-	doing := activity.New(func(_ context.Context, _ id.Chat, text string) error {
+	doing := activity.New(func(_ context.Context, _ id.Chat, _, text string) error {
 		select {
 		case asked <- text:
 		case <-t.Context().Done():

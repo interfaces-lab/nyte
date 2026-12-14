@@ -112,6 +112,8 @@ type Inbox struct {
 	Files    string
 	Place    int64
 	Held     bool
+	Ended    string
+	Question sql.NullString
 }
 
 type Run struct {

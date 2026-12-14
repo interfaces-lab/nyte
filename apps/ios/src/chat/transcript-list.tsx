@@ -33,6 +33,7 @@ export function Transcript() {
   const items = select({
     turns: active.turns,
     inbox: active.snapshot?.inbox ?? [],
+    held: active.snapshot?.chat.held === true,
     unsent: active.unsent,
     parent: active.parent?.id,
     earlier: active.loadEarlier !== undefined,

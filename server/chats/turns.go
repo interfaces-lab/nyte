@@ -52,7 +52,9 @@ type Turn struct {
 	Sequence  store.Sequence `json:"sequence"`
 	ID        id.Entry       `json:"id"`
 	Run       id.Run         `json:"run"`
-	From      *id.Chat       `json:"from,omitzero"`
+	From      *id.Chat       `json:"from,omitzero" jsonschema:"on a subagent's report to its parent, the subagent's chat"`
+	End       store.End      `json:"end,omitzero" jsonschema:"with from, how the run that wrote the report ended"`
+	Answers   *Answers       `json:"answers,omitzero" jsonschema:"on the owner's answer to a question the agent stopped waiting on, what it answers; absent on any other message"`
 	Text      string         `json:"text,omitzero"`
 	Clipped   int            `json:"clipped,omitzero"`
 	Branch    *Branch        `json:"branch,omitzero"`
@@ -332,7 +334,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 					if node, ok := messages[entry.ID]; ok {
 						msg := node.Body
 						t.CreatedAt, t.Sequence = node.At, node.Sequence
-						t.From = msg.From
+						t.From, t.End, t.Answers = msg.From, msg.End, msg.Answers
 						for _, part := range msg.Parts {
 							if part.Type == PartFile {
 								t.Files = append(t.Files, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
