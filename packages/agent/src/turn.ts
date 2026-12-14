@@ -129,7 +129,8 @@ export interface Turn {
    * choosing, or the call's ID for a tool. It never waits and never fails: text is gathered and
    * sent a few times a second, and a batch the server refuses is dropped, because the entry that
    * follows carries the text anyway. `tool` names a tool the engine runs before it saves the
-   * call, so the run shows it from the start; with it, `text` may be empty.
+   * call, so the run shows it from the start; with it, `text` may be empty. A `compaction` item
+   * says the run is summarizing the chat before it goes on, and takes no text.
    */
   progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
   /**
@@ -276,7 +277,7 @@ export function openTurn(
       },
 
       progress(item, kind, text, tool) {
-        if (text === "" && tool === undefined) return;
+        if (text === "" && tool === undefined && kind !== "compaction") return;
         const latest = pending.at(-1);
 
         if (latest?.item === item) {

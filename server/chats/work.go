@@ -111,7 +111,7 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 		if err != nil {
 			return err
 		}
-		if Role(path[at].Role) != RoleUser {
+		if !opensTurn(path, at) {
 			return apiErrf(api.CodeBadRequest, "turns.list: %s doesn't start a turn; pass a turn's id", p.Before)
 		}
 		turns, named, earlier, err := page(ctx, from, chat.ID, path, at, id.Entry{})
@@ -276,7 +276,7 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit f
 
 func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, error) {
 	var change WorkChange
-	var liveID *id.Run
+	var going *store.Run
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, path, at, err := onPath(ctx, from, key.Chat, key.Turn, "work.list")
 		if err != nil {
@@ -284,7 +284,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 		}
 
 		end := at + 1
-		for end < len(path) && Role(path[end].Role) != RoleUser {
+		for end < len(path) && !opensTurn(path, end) {
 			end++
 		}
 		turn := path[at:end]
@@ -306,7 +306,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 		}
 		var running *working
 		if live && end == len(path) {
-			liveID = &run.ID
+			going = &run
 			running = c.workOf(run.ID)
 		}
 
@@ -383,8 +383,8 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 	if err != nil {
 		return WorkChange{}, err
 	}
-	if liveID != nil {
-		change.Live = c.snapshotLive(*liveID, change.Head, liveFull)
+	if going != nil {
+		change.Live = c.snapshotLive(*going, change.Head, liveFull)
 	}
 	return change, nil
 }

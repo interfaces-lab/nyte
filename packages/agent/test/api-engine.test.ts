@@ -41,6 +41,13 @@ function answer(asked: Asked): Reply {
     return { status: 529, error: "Overloaded" };
   }
   if (asked.said === "refused") return { status: 400, error: "The model refused the request." };
+  if (asked.said === "out of credit") {
+    return {
+      status: 402,
+      error: "You are out of credit.",
+      headers: { "anthropic-ratelimit-unified-reset": "1925000000" },
+    };
+  }
   if (
     asked.said === "too much" &&
     !String(dig(asked.body, "messages", 0, "content", 0, "text")).includes("summarized")
@@ -433,6 +440,13 @@ test("a passing failure is retried and shown, and a failure for good fails the r
 
   expect(refused.run).toMatchObject({ status: "failed", failure: "provider" });
   expect(refused.run.error).toContain("The model refused the request.");
+});
+
+test("a run that fails on quota says when the provider said it resets", async () => {
+  const spent = await say("acme-messages", "m-1", "out of credit");
+
+  expect(spent.run).toMatchObject({ status: "failed", failure: "quota" });
+  expect(Date.parse(spent.run.resets_at ?? "")).toBe(1_925_000_000_000);
 });
 
 test("a chat that has outgrown its model is summarized, and the run goes on from the summary", async () => {

@@ -281,6 +281,27 @@ test("a turn shows its message and its answer, then how the run ended", () => {
   ).toBeNull();
 });
 
+test("a compaction's own turn shows its note without an empty message above it", () => {
+  const compaction: ChatsTurn = {
+    id: entryId(5),
+    created_at: AT,
+    sequence: "5",
+    run: OTHER_RUN,
+    work: { compacted: true },
+  };
+  const turns = opened(
+    [answered(1, "fix it", { entry: 3, text: "done" }), compaction],
+    run("completed"),
+  );
+  const summary = step(entryId(5), 5, { kind: "compaction", text: "what came before" });
+  const view: ChatView = {
+    ...turns,
+    work: new Map([[entryId(5), applyWorkEvent({ steps: [summary] })]]),
+  };
+
+  expect(shown(view).turns.map(kinds)).toEqual([["user", "text"], ["note"]]);
+});
+
 test("how a run ended shows after its last turn, and a partial run shows nothing", () => {
   const card = { changes: { files: [], added: 0, removed: 0 } };
   const steered = [turn(1, "go"), turn(3, "and steer")];

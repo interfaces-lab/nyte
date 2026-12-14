@@ -96,6 +96,7 @@ type RunView struct {
 	After     string          `json:"after,omitzero"`
 	Changes   *Card           `json:"changes,omitzero"`
 	Usage     *Usage          `json:"usage,omitzero"`
+	ResetsAt  *time.Time      `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets"`
 	Partial   bool            `json:"partial,omitzero"`
 	Waiting   *Waiting        `json:"waiting,omitzero" jsonschema:"what the going run is waiting on, while it waits"`
 	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
@@ -228,10 +229,23 @@ func spoken(message Message) string {
 	return strings.Join(said, "\n\n")
 }
 
+// opensTurn reports whether the entry at i on path starts a turn: a message,
+// or a compaction that a run of its own wrote, as chats.compact asks for. A
+// compaction a run saves in the middle of its work stays in that turn.
+func opensTurn(path []store.Outlined, i int) bool {
+	switch Role(path[i].Role) {
+	case RoleUser:
+		return true
+	case RoleCompaction:
+		return i > 0 && path[i-1].Run != path[i].Run
+	}
+	return false
+}
+
 func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Outlined, end int, keep id.Entry) (turns []Turn, named []id.Run, earlier *id.Entry, err error) {
 	var all [][]store.Outlined
 	for i, entry := range path[:end] {
-		if i == 0 || Role(entry.Role) == RoleUser {
+		if i == 0 || opensTurn(path, i) {
 			all = append(all, nil)
 		}
 		all[len(all)-1] = append(all[len(all)-1], entry)
@@ -328,7 +342,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 		full := false
 		for _, entries := range slices.Backward(batch) {
 			var t Turn
-			for _, entry := range entries {
+			for i, entry := range entries {
 				t.Run = entry.Run
 				switch Role(entry.Role) {
 				case RoleUser:
@@ -366,6 +380,10 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, path []store.Out
 				case RoleCompaction:
 					t.Work.Compacted = true
 					t.Answer = nil
+					if i == 0 {
+						node := messages[entry.ID]
+						t.ID, t.CreatedAt, t.Sequence = entry.ID, node.At, node.Sequence
+					}
 				}
 			}
 			if latestID == (id.Entry{}) || entries[0].ID != latestID {
@@ -470,6 +488,9 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		view.Error, _ = clip(run.Error, errorLimit)
 		view.Failure = run.Failure
 		view.EndedAt, view.Before, view.After, view.Usage = run.EndedAt, run.Before, run.After, run.Usage
+		if run.Failure == store.FailureQuota {
+			view.ResetsAt = run.ResetsAt
+		}
 
 		if run.Changes != nil {
 			card := Card{Before: run.Changes.Before, After: run.Changes.After, Files: []store.ChangedFile{}}

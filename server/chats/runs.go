@@ -47,9 +47,10 @@ type (
 	}
 	finishParams struct {
 		api.Object
-		Run     id.Run        `json:"run"`
-		Error   string        `json:"error,omitzero"`
-		Failure store.Failure `json:"failure,omitzero" jsonschema:"what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"`
+		Run      id.Run        `json:"run"`
+		Error    string        `json:"error,omitzero"`
+		Failure  store.Failure `json:"failure,omitzero" jsonschema:"what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"`
+		ResetsAt time.Time     `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets, which turns.watch shows with it; leave it out when the provider didn't say"`
 	}
 	runResult struct {
 		api.Object
@@ -756,6 +757,15 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 	work, err := c.requireClaim(run, engine)
 	if err != nil {
 		return runResult{}, err
+	}
+
+	if !p.ResetsAt.IsZero() {
+		if p.Failure != store.FailureQuota {
+			return runResult{}, apiErr(api.CodeBadRequest, "runs.finish: only a quota failure takes resets_at")
+		}
+		if err := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunResetsAt(ctx, tx, run.ID, p.ResetsAt) }); err != nil {
+			return runResult{}, err
+		}
 	}
 
 	outcome, failure := store.RunFailed, p.Failure

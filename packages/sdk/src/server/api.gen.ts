@@ -252,7 +252,7 @@ export interface ChatsLiveItem {
   tool?: ChatsToolView;
   input?: ApiJSONObject;
 }
-export type ChatsLiveKind = "text" | "thinking" | "tool" | "retry";
+export type ChatsLiveKind = "text" | "thinking" | "tool" | "retry" | "compaction";
 export interface ChatsMark {
   sequence: StoreSequence;
   chat: IdChat;
@@ -349,6 +349,7 @@ export interface ChatsRunView {
   after?: string;
   changes?: ChatsCard;
   usage?: StoreUsage;
+  resets_at?: string;
   partial?: boolean;
   waiting?: ChatsWaiting;
   retry?: ChatsRetry;
@@ -813,6 +814,7 @@ export interface StoreRun {
   status: StoreRunStatus;
   error?: string;
   failure?: StoreFailure;
+  resets_at?: string;
   created_at: string;
   ended_at?: string;
   before?: string;
@@ -2014,6 +2016,7 @@ export interface Methods {
       run: IdRun;
       error?: string;
       failure?: StoreFailure;
+      resets_at?: string;
     };
     result: {
       run: StoreRun;
@@ -2975,4 +2978,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
 
-export const schemaHash = "9c3a16b6a061";
+export const schemaHash = "a5a5a9722d67";

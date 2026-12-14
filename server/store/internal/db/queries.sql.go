@@ -330,7 +330,7 @@ func (q *Queries) ChildrenOfRun(ctx context.Context, run *id.Run) ([]Chat, error
 }
 
 const compactionRun = `-- name: CompactionRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(?1 AS TEXT) ORDER BY id DESC LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE compact != '' AND json_extract(compact, '$.id') = CAST(?1 AS TEXT) ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) {
@@ -355,6 +355,7 @@ func (q *Queries) CompactionRun(ctx context.Context, entry string) (Run, error) 
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
@@ -375,9 +376,9 @@ func (q *Queries) CopyCanvases(ctx context.Context, arg CopyCanvasesParams) erro
 }
 
 const copyRun = `-- name: CopyRun :exec
-INSERT INTO runs (id, chat, input, status, error, failure, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
+INSERT INTO runs (id, chat, input, status, error, failure, resets_at, created_at, ended_at, before, after, changes, usage, compact, external, provider, model, copied, sequence)
 SELECT
-	?1, ?2, ?3, runs.status, runs.error, runs.failure, runs.created_at, runs.ended_at,
+	?1, ?2, ?3, runs.status, runs.error, runs.failure, runs.resets_at, runs.created_at, runs.ended_at,
 	runs.before, runs.after, runs.changes, runs.usage, '', runs.external, runs.provider, runs.model, 1, ?4
 FROM runs
 WHERE runs.id = ?5
@@ -837,7 +838,7 @@ func (q *Queries) GetChat(ctx context.Context, argID id.Chat) (Chat, error) {
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE id = ?1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE id = ?1
 `
 
 func (q *Queries) GetRun(ctx context.Context, argID id.Run) (Run, error) {
@@ -862,6 +863,7 @@ func (q *Queries) GetRun(ctx context.Context, argID id.Run) (Run, error) {
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
@@ -1137,7 +1139,7 @@ func (q *Queries) InsertTerminal(ctx context.Context, arg InsertTerminalParams) 
 }
 
 const latestRun = `-- name: LatestRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE chat = ?1 ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LatestRun(ctx context.Context, chat id.Chat) (Run, error) {
@@ -1162,6 +1164,7 @@ func (q *Queries) LatestRun(ctx context.Context, chat id.Chat) (Run, error) {
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
@@ -1178,7 +1181,7 @@ func (q *Queries) LatestSequence(ctx context.Context) (int64, error) {
 }
 
 const liveRun = `-- name: LiveRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE chat = ?1 AND status IN ('queued', 'running', 'stopping')
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE chat = ?1 AND status IN ('queued', 'running', 'stopping')
 `
 
 func (q *Queries) LiveRun(ctx context.Context, chat id.Chat) (Run, error) {
@@ -1203,12 +1206,13 @@ func (q *Queries) LiveRun(ctx context.Context, chat id.Chat) (Run, error) {
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
 
 const liveRunIn = `-- name: LiveRunIn :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE chat IN (/*SLICE:chats*/?) AND status IN ('queued', 'running', 'stopping') LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE chat IN (/*SLICE:chats*/?) AND status IN ('queued', 'running', 'stopping') LIMIT 1
 `
 
 func (q *Queries) LiveRunIn(ctx context.Context, chats []id.Chat) (Run, error) {
@@ -1243,6 +1247,7 @@ func (q *Queries) LiveRunIn(ctx context.Context, chats []id.Chat) (Run, error) {
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
@@ -1308,7 +1313,7 @@ func (q *Queries) MoveHead(ctx context.Context, arg MoveHeadParams) error {
 }
 
 const oldestQueuedRun = `-- name: OldestQueuedRun :one
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE status = 'queued' ORDER BY id LIMIT 1
 `
 
 func (q *Queries) OldestQueuedRun(ctx context.Context) (Run, error) {
@@ -1333,6 +1338,7 @@ func (q *Queries) OldestQueuedRun(ctx context.Context) (Run, error) {
 		&i.Model,
 		&i.Copied,
 		&i.Failure,
+		&i.ResetsAt,
 	)
 	return i, err
 }
@@ -2088,6 +2094,20 @@ func (q *Queries) SetRunModel(ctx context.Context, arg SetRunModelParams) error 
 	return err
 }
 
+const setRunResetsAt = `-- name: SetRunResetsAt :exec
+UPDATE runs SET resets_at = ?1 WHERE id = ?2
+`
+
+type SetRunResetsAtParams struct {
+	ResetsAt string
+	ID       id.Run
+}
+
+func (q *Queries) SetRunResetsAt(ctx context.Context, arg SetRunResetsAtParams) error {
+	_, err := q.db.ExecContext(ctx, setRunResetsAt, arg.ResetsAt, arg.ID)
+	return err
+}
+
 const setRunStatus = `-- name: SetRunStatus :exec
 UPDATE runs SET status = ?1, error = ?2, failure = ?3, ended_at = ?4, sequence = ?5
 WHERE id = ?6
@@ -2313,7 +2333,7 @@ func (q *Queries) TouchChat(ctx context.Context, arg TouchChatParams) error {
 }
 
 const unfinishedRuns = `-- name: UnfinishedRuns :many
-SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure FROM runs WHERE status IN ('running', 'stopping') ORDER BY id
+SELECT id, chat, input, status, error, created_at, ended_at, "before", "after", changes, sequence, usage, compact, external, provider, model, copied, failure, resets_at FROM runs WHERE status IN ('running', 'stopping') ORDER BY id
 `
 
 func (q *Queries) UnfinishedRuns(ctx context.Context) ([]Run, error) {
@@ -2344,6 +2364,7 @@ func (q *Queries) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 			&i.Model,
 			&i.Copied,
 			&i.Failure,
+			&i.ResetsAt,
 		); err != nil {
 			return nil, err
 		}

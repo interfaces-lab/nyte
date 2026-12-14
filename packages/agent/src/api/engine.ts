@@ -820,6 +820,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
             },
 
             async compact(transcript, aborting) {
+              turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
+
               return [summaryMessage(await summarize(transcript, aborting))];
             },
           },

@@ -92,7 +92,7 @@ func follow[E any](ctx context.Context, changed <-chan struct{}, build func(cont
 
 func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Entry) (Change, error) {
 	var change Change
-	var liveID *id.Run
+	var going *store.Run
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, err := requireChat(ctx, from, p.Chat)
 		if err != nil {
@@ -103,7 +103,7 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			return err
 		}
 		if live {
-			liveID = &run.ID
+			going = &run
 		}
 
 		title, _ := clip(chat.Title, titleSize)
@@ -124,8 +124,8 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			if change.Turns, named, change.Earlier, err = page(ctx, from, chat.ID, path, len(path), keep); err != nil {
 				return err
 			}
-			if liveID != nil {
-				named = append(named, *liveID)
+			if going != nil {
+				named = append(named, going.ID)
 			}
 			if change.Runs, err = runsOn(ctx, from, path, named); err != nil {
 				return err
@@ -171,9 +171,9 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 	if err != nil {
 		return Change{}, err
 	}
-	if liveID != nil {
-		change.Live = c.snapshotLive(*liveID, change.Head, liveBrief)
-		if at := slices.IndexFunc(change.Runs, func(run RunView) bool { return run.ID == *liveID }); at >= 0 {
+	if going != nil {
+		change.Live = c.snapshotLive(*going, change.Head, liveBrief)
+		if at := slices.IndexFunc(change.Runs, func(run RunView) bool { return run.ID == going.ID }); at >= 0 {
 			if err := c.waitsOf(ctx, &change.Runs[at]); err != nil {
 				return Change{}, err
 			}

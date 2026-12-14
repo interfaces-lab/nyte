@@ -126,6 +126,8 @@ export interface Failure {
   readonly status?: number;
   /** How long the provider asked to wait before another try. */
   readonly retryAfterMs?: number;
+  /** When the provider said the account's quota resets, in milliseconds since the epoch. */
+  readonly resetsAt?: number;
   /** True when the request didn't fit the model's context window. */
   readonly overflow?: boolean;
 }

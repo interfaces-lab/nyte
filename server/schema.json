@@ -2288,6 +2288,10 @@
             "failure": {
               "$ref": "#/$defs/store.Failure",
               "description": "what kind of error failed the run, which turns.watch shows with it so a client can offer the recovery that fits: compacting for context_window, signing in for auth, another model for quota; leave it out when the engine can't tell"
+            },
+            "resets_at": {
+              "type": "string",
+              "description": "with failure quota, when the provider said the quota resets, which turns.watch shows with it; leave it out when the provider didn't say"
             }
           },
           "required": ["run"],
@@ -2299,7 +2303,7 @@
           "required": ["run"]
         }
       },
-      "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
+      "description": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message. With failure quota, resets_at says when the provider said the quota resets. Completing with a tool call still open is refused. The call answers once the tools the server was running for the run have exited. A run that is stopping or has ended is returned as it is.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2357,7 +2361,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, or the output of a tool the engine is running. A retry notice replaces any earlier notice; give it attempt, the attempt that failed, and until, when the next starts, and its text says why, so the run shows it is retrying. A tool the engine runs before it saves the call, as an external harness does, is shown from the start by giving its item name, the tool's name, and input: text can then be empty, and turns.watch and work.watch carry the item with its name, label and tool, as a step has them, until its result is recorded. The first text or thinking after it replaces the notice and the previous draft. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
+      "description": "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, a compaction, or the output of a tool the engine is running. A compaction's item says the run is summarizing the chat before it goes on; its text can be empty, and it is gone once runs.compact saves the summary. A retry notice replaces any earlier notice; give it attempt, the attempt that failed, and until, when the next starts, and its text says why, so the run shows it is retrying. A tool the engine runs before it saves the call, as an external harness does, is shown from the start by giving its item name, the tool's name, and input: text can then be empty, and turns.watch and work.watch carry the item with its name, label and tool, as a step has them, until its result is recorded. The first text or thinking after it replaces the notice and the previous draft. text is added to the end of the item named by item: an ID of the engine's choosing, or the call's ID for a tool. Nothing is saved and no cursor moves; turns.watch carries the items as live. Text and thinking are gone from it in the same event that brings the next entry, so call runs.append as before; a tool's output is gone once its result is recorded. Send text in batches a few times a second, not one call per token.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -3184,7 +3188,7 @@
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3952,7 +3956,10 @@
       },
       "required": ["id", "kind", "text"]
     },
-    "chats.LiveKind": { "type": "string", "enum": ["text", "thinking", "tool", "retry"] },
+    "chats.LiveKind": {
+      "type": "string",
+      "enum": ["text", "thinking", "tool", "retry", "compaction"]
+    },
     "chats.Mark": {
       "type": "object",
       "properties": {
@@ -4137,6 +4144,10 @@
         "after": { "type": "string" },
         "changes": { "$ref": "#/$defs/chats.Card" },
         "usage": { "$ref": "#/$defs/store.Usage" },
+        "resets_at": {
+          "type": "string",
+          "description": "with failure quota, when the provider said the quota resets"
+        },
         "partial": { "type": "boolean" },
         "waiting": {
           "$ref": "#/$defs/chats.Waiting",
@@ -5131,6 +5142,10 @@
         "status": { "$ref": "#/$defs/store.RunStatus" },
         "error": { "type": "string" },
         "failure": { "$ref": "#/$defs/store.Failure" },
+        "resets_at": {
+          "type": "string",
+          "description": "with failure quota, when the provider said the quota resets"
+        },
         "created_at": { "type": "string" },
         "ended_at": { "type": "string" },
         "before": { "type": "string" },
@@ -5820,7 +5835,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "9c3a16b6a061",
+  "hash": "a5a5a9722d67",
   "services": {
     "type": "object",
     "properties": {

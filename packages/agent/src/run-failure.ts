@@ -6,10 +6,13 @@ import type { StoreFailure } from "@nyte-ai/sdk/server";
  */
 export class RunFailure extends Error {
   readonly failure: StoreFailure;
+  /** When the provider said the quota resets, in milliseconds since the epoch. */
+  readonly resetsAt: number | undefined;
 
-  constructor(failure: StoreFailure, message: string) {
+  constructor(failure: StoreFailure, message: string, resetsAt?: number) {
     super(message);
     this.name = "RunFailure";
     this.failure = failure;
+    this.resetsAt = resetsAt;
   }
 }

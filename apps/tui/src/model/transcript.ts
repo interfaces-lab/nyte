@@ -136,15 +136,17 @@ function turnBlocks(
   live: readonly LiveItem[],
   input: TranscriptInput,
 ): readonly Block[] {
-  const blocks: Block[] = [
-    {
+  const blocks: Block[] = [];
+
+  if (turn.text !== undefined || turn.files !== undefined) {
+    blocks.push({
       kind: "user",
       key: turn.id,
       ...shownMentions(turn.text ?? "", input.cwd),
       pending: false,
       cut: turn.clipped !== undefined,
-    },
-  ];
+    });
+  }
 
   if (work?.earlier !== null && work !== null) {
     blocks.push({ kind: "note", key: `${turn.id}:earlier`, text: "earlier steps not shown" });

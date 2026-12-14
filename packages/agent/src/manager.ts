@@ -193,6 +193,7 @@ async function answerRun(
   const run = got.run.id;
   let error: string | undefined;
   let failure: StoreFailure | undefined;
+  let resets_at: string | undefined;
 
   try {
     const engine = chosen(manager.engines, got.model);
@@ -202,7 +203,12 @@ async function answerRun(
   } catch (thrown) {
     if (thrown instanceof ServerError && thrown.code === "ended") return;
     error = reason(thrown);
-    if (thrown instanceof RunFailure) failure = thrown.failure;
+    if (thrown instanceof RunFailure) {
+      failure = thrown.failure;
+      if (failure === "quota" && thrown.resetsAt !== undefined) {
+        resets_at = new Date(thrown.resetsAt).toISOString();
+      }
+    }
   } finally {
     await open.settled();
   }
@@ -212,7 +218,7 @@ async function answerRun(
 
   try {
     // WARNING: Finishing ends the claim before the run is saved as ended, so the call must outlive it: until it answers, the chat can't be continued.
-    await finish(server, { run, error, failure }, manager.signal);
+    await finish(server, { run, error, failure, resets_at }, manager.signal);
   } catch (refused) {
     if (!claim.aborted) log(`couldn't finish ${run}: ${reason(refused)}`);
   }

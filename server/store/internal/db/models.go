@@ -135,6 +135,7 @@ type Run struct {
 	Model     string
 	Copied    bool
 	Failure   string
+	ResetsAt  string
 }
 
 type Server struct {

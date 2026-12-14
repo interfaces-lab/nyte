@@ -19,10 +19,14 @@ const (
 	LiveThinking LiveKind = "thinking"
 	LiveTool     LiveKind = "tool"
 	LiveRetry    LiveKind = "retry"
+	// LiveCompaction is a run summarizing the chat: until the compaction
+	// lands for a run chats.compact started, and for as long as its engine
+	// shows it for a run that compacts in the middle of its work.
+	LiveCompaction LiveKind = "compaction"
 )
 
 func (LiveKind) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry, LiveCompaction}}
 }
 
 type Live struct {
@@ -95,7 +99,7 @@ type shown struct {
 
 func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParams) (api.None, error) {
 	switch {
-	case p.Item == "" || p.Text == "" && p.Name == "":
+	case p.Item == "" || p.Text == "" && p.Name == "" && p.Kind != LiveCompaction:
 		return api.None{}, apiErr(api.CodeBadRequest, "runs.progress: item and text can't be empty")
 	case jsonSize(p.Item) > nameLimit || jsonSize(p.Name) > nameLimit:
 		return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: item and name take at most %d bytes written out", nameLimit)
@@ -238,25 +242,29 @@ func (d *draft) read() shown {
 	return read
 }
 
-func (c *Chats) snapshotLive(run id.Run, head *id.Entry, detail liveDetail) *Live {
+// snapshotLive is the unsaved work of run, the chat's going run. A run
+// chats.compact started is summarizing from the moment it is admitted until
+// its compaction lands, whatever its engine shows.
+func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *Live {
+	var summarizing []LiveItem
+	if run.Compact != nil && *head != run.Compact.ID {
+		summarizing = []LiveItem{{ID: run.Compact.ID.String(), Kind: LiveCompaction}}
+	}
+
 	c.mu.Lock()
-	work := c.working[run]
-	if work == nil {
-		c.mu.Unlock()
-		return nil
-	}
 	var items []*draftItem
-	if head != nil && work.draft.after == *head && len(work.draft.reply) > 0 {
-		items = slices.Concat(work.draft.reply, work.draft.tools)
-	} else {
+	if work := c.working[run.ID]; work != nil {
 		items = work.draft.tools
+		if head != nil && work.draft.after == *head && len(work.draft.reply) > 0 {
+			items = slices.Concat(work.draft.reply, work.draft.tools)
+		}
 	}
-	if len(items) == 0 {
+	if len(items)+len(summarizing) == 0 {
 		c.mu.Unlock()
 		return nil
 	}
 
-	live := &Live{Run: run, Items: make([]LiveItem, len(items))}
+	live := &Live{Run: run.ID, Items: make([]LiveItem, len(items))}
 	inputs := make([]api.JSONObject, len(items))
 	budget := liveLimit
 	for i, item := range items {
@@ -281,5 +289,6 @@ func (c *Chats) snapshotLive(run id.Run, head *id.Entry, detail liveDetail) *Liv
 			live.Items[i].Tool, live.Items[i].Label = c.present(item.Name, inputs[i])
 		}
 	}
+	live.Items = append(summarizing, live.Items...)
 	return live
 }

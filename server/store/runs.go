@@ -68,6 +68,7 @@ type Run struct {
 	Status    RunStatus  `json:"status"`
 	Error     string     `json:"error,omitzero"`
 	Failure   Failure    `json:"failure,omitzero"`
+	ResetsAt  *time.Time `json:"resets_at,omitzero" jsonschema:"with failure quota, when the provider said the quota resets"`
 	CreatedAt time.Time  `json:"created_at"`
 	EndedAt   *time.Time `json:"ended_at,omitzero"`
 	Before    string     `json:"before,omitzero"`
@@ -192,6 +193,12 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	return nil
 }
 
+// SetRunResetsAt records when the provider said its quota resets, for a run
+// about to fail on quota. The failure that follows stamps the change.
+func SetRunResetsAt(ctx context.Context, tx *Tx, run id.Run, at time.Time) error {
+	return tx.write.SetRunResetsAt(ctx, db.SetRunResetsAtParams{ID: run, ResetsAt: timestamp(at)})
+}
+
 func SetRunBefore(ctx context.Context, tx *Tx, run Run, before string) error {
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
@@ -286,6 +293,13 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, parseErr)
 		}
 		run.EndedAt = &ended
+	}
+	if row.ResetsAt != "" {
+		resets, parseErr := time.Parse(time.RFC3339Nano, row.ResetsAt)
+		if parseErr != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, parseErr)
+		}
+		run.ResetsAt = &resets
 	}
 	return run, true, nil
 }

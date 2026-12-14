@@ -305,3 +305,148 @@ func TestAnEditsStepNamesTheBlobsGitBlobReadsBack(t *testing.T) {
 		t.Errorf("the edit names its old content %s; want git's id for it, %s", changed.Old, want)
 	}
 }
+
+type marked struct {
+	ID   string `json:"id"`
+	Run  string `json:"run"`
+	Text string `json:"text"`
+	Work struct {
+		Compacted bool `json:"compacted"`
+	} `json:"work"`
+	Answer *struct {
+		ID string `json:"id"`
+	} `json:"answer"`
+}
+
+func TestACompactionTheOwnerAskedForIsATurnOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	first := s.say("first", "steer")
+	s.claims()
+	s.call("c1")
+	s.held.Respond("c1", "contents")
+	answer := s.held.Reply("an answer")
+	s.held.Finish()
+	answered := s.held.ID
+
+	watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	watching.Next().Missing("live")
+
+	summary := newID("entry")
+	compacting := s.Owner().Watch("chats.compact", params{"chat": s.chat, "id": summary})
+
+	watching.Next().
+		Equals("live.items", []params{{"id": summary, "kind": "compaction", "text": ""}}).
+		Count("turns", 1).
+		Equals("turns.0.answer.id", answer)
+
+	s.claims()
+	summarized := s.held.ID
+	s.held.Call("runs.compact", params{"id": summary, "text": "what came before"}).AssertOK()
+
+	landed := watching.Until(func(j *nytetest.JSON) bool { return len(j.Decode[[]marked]("turns")) == 2 })
+	landed.Missing("live")
+	s.held.Finish()
+	compacting.End().AssertOK()
+
+	holds := func(turns []marked) {
+		t.Helper()
+
+		if before := turns[0]; before.ID != first || before.Run != answered || before.Answer == nil || before.Answer.ID != answer || before.Work.Compacted {
+			t.Errorf("the turn before the compaction is %+v, want it as it was: %s of run %s with answer %s", before, first, answered, answer)
+		}
+
+		if marker := turns[1]; marker.ID != summary || marker.Run != summarized || marker.Text != "" || marker.Answer != nil || !marker.Work.Compacted {
+			t.Errorf("the compaction's turn is %+v, want %s of run %s with no text or answer, compacted", marker, summary, summarized)
+		}
+	}
+	holds(landed.Decode[[]marked]("turns"))
+
+	kinds := func(turn string) []string {
+		t.Helper()
+
+		var kinds []string
+		for _, done := range s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).Decode[[]step]("steps") {
+			kinds = append(kinds, done.Kind+" "+done.Text)
+		}
+
+		return kinds
+	}
+
+	if got, want := kinds(first), []string{"tool contents", "text an answer"}; !slices.Equal(got, want) {
+		t.Errorf("the work of the turn before the compaction is %q, want %q, without the compaction", got, want)
+	}
+
+	s.say("second", "steer")
+	s.claims()
+	s.held.Reply("another answer")
+	s.held.Finish()
+
+	read := s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Count("turns", 3)
+	holds(read.Decode[[]marked]("turns")[:2])
+
+	if got, want := kinds(summary), []string{"compaction what came before"}; !slices.Equal(got, want) {
+		t.Errorf("the work of the compaction's turn is %q, want %q, its summary alone", got, want)
+	}
+
+	s.Owner().Call("turns.list", params{"chat": s.chat, "before": summary}).JSON().Count("turns", 1).Equals("turns.0.id", first)
+}
+
+func TestACompactionInTheMiddleOfARunStaysInItsTurn(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	message := s.say("look", "steer")
+	s.claims()
+	s.call("c1")
+	s.held.Respond("c1", "contents")
+
+	watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+	watching.Next().Missing("live")
+
+	s.held.Progress("summarizing", "compaction", "")
+	watching.Next().Equals("live.items", []params{{"id": "summarizing", "kind": "compaction", "text": ""}})
+
+	summary := newID("entry")
+	s.held.Call("runs.compact", params{"id": summary, "text": "what came before"}).AssertOK()
+	watching.Next().Missing("live")
+
+	answer := s.held.Reply("an answer")
+	s.held.Finish()
+
+	turns := s.Owner().Call("chats.read", params{"chat": s.chat}).Decode[[]marked]("turns")
+	if len(turns) != 1 || turns[0].ID != message || !turns[0].Work.Compacted || turns[0].Answer == nil || turns[0].Answer.ID != answer {
+		t.Fatalf("the chat has turns %+v, want the one message's turn, compacted, with the answer written after the compaction", turns)
+	}
+
+	var kinds []string
+	for _, done := range s.Owner().Call("work.list", params{"chat": s.chat, "turn": message}).Decode[[]step]("steps") {
+		kinds = append(kinds, done.Kind)
+	}
+
+	if want := []string{"tool", "compaction", "text"}; !slices.Equal(kinds, want) {
+		t.Errorf("the turn's steps are %q, want %q, the compaction where the run saved it", kinds, want)
+	}
+}
+
+func TestAQuotaFailureSaysWhenItResets(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	s.say("hello", "steer")
+	s.claims()
+
+	s.held.Call("runs.finish", params{"error": "rate limited", "failure": "rate_limit", "resets_at": "2031-01-02T03:04:05Z"}).AssertCode(api.CodeBadRequest)
+	s.held.Call("runs.finish", params{"error": "the usage limit has been reached", "failure": "quota", "resets_at": "2031-01-02T03:04:05Z"}).AssertOK()
+
+	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().
+		Equals("runs.0.failure", "quota").
+		Equals("runs.0.resets_at", "2031-01-02T03:04:05Z")
+
+	s.say("again", "steer")
+	s.claims()
+	s.held.Call("runs.finish", params{"error": "the usage limit has been reached", "failure": "quota"}).AssertOK()
+
+	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Equals("runs.1.failure", "quota").Missing("runs.1.resets_at")
+}

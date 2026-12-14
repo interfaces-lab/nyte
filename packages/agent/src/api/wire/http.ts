@@ -1,5 +1,6 @@
 import { classify, networkFailure, retryAfterMs } from "../failure.ts";
 import { record, text } from "../read.ts";
+import { quotaResetsAt } from "../resets.ts";
 import type { AssistantMessage, Failure, Model } from "../types.ts";
 import { NO_USAGE } from "../types.ts";
 
@@ -50,6 +51,7 @@ export async function post(
       message: `${message} (${response.status})`,
       status: response.status,
       retryAfterMs: retryAfterMs(response.headers),
+      resetsAt: quotaResetsAt(response.headers, said),
       overflow: classify(response.status, message) === "context_window" ? true : undefined,
     };
   }

@@ -130,7 +130,9 @@ export async function runLoop(
       );
     }
 
-    if (failure !== undefined) throw new RunFailure(failure.class, failure.message);
+    if (failure !== undefined) {
+      throw new RunFailure(failure.class, failure.message, failure.resetsAt);
+    }
 
     const saysNothing = message.content.every((part) => {
       if (part.type === "text") return part.text.trim() === "";
