@@ -3,6 +3,7 @@ package models_test
 import (
 	"testing"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
@@ -47,6 +48,7 @@ func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing
 	signedOut["configured"] = false
 	harness := offering("claude-code", "harness", offered("opus", nil))
 	acme := offering("acme", "api",
+		offered("old-1", params{"status": "deprecated"}),
 		offered("wide-fast", params{"variant": params{"base": "wide-1", "modes": []string{"fast"}}}),
 		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low"}),
 		offered("narrow-1", nil),
@@ -116,4 +118,37 @@ func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t 
 
 	app.Restart()
 	listed("acme", "claude-code")
+}
+
+func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	harness := offering("claude-code", "harness", offered("opus", nil))
+	agent := offering("opencode-acp", "acp", offered("big", nil))
+	acme := offering("acme", "api", offered("wide-1", nil))
+	opus, big := model{Provider: "claude-code", ID: "opus"}, model{Provider: "opencode-acp", ID: "big"}
+	app.Engine().Call("engine.publish", params{"providers": []params{harness, agent, acme}}).AssertOK()
+	list := func() *nytetest.JSON {
+		t.Helper()
+		return owner.Call("models.list", params{}).JSON()
+	}
+
+	owner.Call("models.set_default", params{"model": opus}).AssertOK()
+	list().Count("disabled", 0).Equals("default.model", opus)
+
+	owner.Call("models.set_enabled", params{"provider": "claude-code", "enabled": false}).AssertOK()
+	owner.Call("models.set_enabled", params{"provider": "claude-code", "enabled": false}).AssertOK()
+	list().Equals("disabled", []string{"claude-code"}).Equals("default.model", model{Provider: "acme", ID: "wide-1"})
+
+	app.Engine().Call("engine.publish", params{"providers": []params{harness, agent}}).AssertOK()
+	list().Equals("default.model", big)
+
+	owner.Call("models.set_enabled", params{"provider": "claude-code", "enabled": true}).AssertOK()
+	list().Count("disabled", 0).Equals("default.model", opus)
+
+	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
+	app.Engine().Call("engine.publish", params{"providers": []params{acme}}).AssertOK()
+	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
 }

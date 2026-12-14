@@ -253,38 +253,21 @@ func TestAPublishedProviderHasOneKindAndOneID(t *testing.T) {
 		return params{"id": id, "name": id, "kind": kind, "configured": true, "sign_in": []params{}, "accounts": []params{}, "models": []params{}}
 	}
 	publish := func(input params) *nytetest.Result { return app.Engine().Call("engine.publish", input) }
+	problem := params{"provider": "antigravity", "message": "models.json can't take the ID of an agent"}
 
 	publish(params{
 		"providers": []params{provider("opencode", "api"), provider("claude-code", "harness"), provider("opencode-acp", "acp")},
-		"problems":  []params{{"provider": "antigravity", "message": "models.json can't take the ID of an agent"}},
+		"problems":  []params{problem},
 	}).AssertOK()
 
-	type listed struct {
-		Providers []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"providers"`
-		Problems []struct {
-			Provider string `json:"provider"`
-			Message  string `json:"message"`
-		} `json:"problems"`
-	}
-	read := func() listed { return app.Owner().Call("models.list", params{}).Decode[listed]("") }
-	first := read()
-	kinds := map[string]string{}
-	for _, shown := range first.Providers {
-		kinds[shown.ID] = shown.Kind
-	}
-	if want := map[string]string{"opencode": "api", "claude-code": "harness", "opencode-acp": "acp"}; !maps.Equal(kinds, want) {
-		t.Fatalf("models.list gave the kinds %v, want %v", kinds, want)
-	}
-	if len(first.Problems) != 1 || first.Problems[0].Provider != "antigravity" {
-		t.Errorf("models.list gave the problems %+v, want the one published", first.Problems)
-	}
+	app.Owner().Call("models.list", params{}).JSON().
+		Count("providers", 3).
+		Equals("providers.0.id", "opencode").Equals("providers.0.kind", "api").
+		Equals("providers.1.id", "claude-code").Equals("providers.1.kind", "harness").
+		Equals("providers.2.id", "opencode-acp").Equals("providers.2.kind", "acp").
+		Equals("problems", []params{problem})
 
 	publish(params{"providers": []params{provider("opencode", "api"), provider("opencode", "acp")}}).AssertCode(api.CodeBadRequest)
 	publish(params{"providers": []params{provider("opencode", "agent")}}).AssertCode(api.CodeBadRequest)
-	if after := read(); len(after.Providers) != 3 {
-		t.Errorf("after two refused publishes models.list gave %d providers, want the 3 published before", len(after.Providers))
-	}
+	app.Owner().Call("models.list", params{}).JSON().Count("providers", 3)
 }

@@ -37,13 +37,6 @@ type (
 	}
 )
 
-func forward[P any](call func(context.Context, P, func(api.None) error) (api.None, error)) func(context.Context, api.Owner, P) (api.None, error) {
-	return func(ctx context.Context, _ api.Owner, p P) (api.None, error) {
-		_, err := call(ctx, p, nil)
-		return api.None{}, engineFailed(err)
-	}
-}
-
 func (m *Models) answer(ctx context.Context, _ api.Owner, p answerParams) (api.None, error) {
 	if err := m.signIns.Going(p.ID); err != nil {
 		return api.None{}, err

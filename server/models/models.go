@@ -67,6 +67,8 @@ type (
 		Accounts   []Account `json:"accounts"`
 		Limits     *Limits   `json:"limits,omitzero"`
 		Models     []Model   `json:"models"`
+		// Offers is how many models a provider lists once it is signed in.
+		Offers int `json:"offers,omitzero"`
 	}
 	SignIn struct {
 		Method       string `json:"method"`
@@ -136,6 +138,8 @@ type (
 		Problems  []Problem       `json:"problems,omitzero"`
 		Default   store.Default   `json:"default"`
 		Listings  []store.Listing `json:"listings"`
+		// Disabled is the IDs of the harnesses and ACP agents the owner switched off.
+		Disabled []string `json:"disabled"`
 	}
 	setDefaultParams struct {
 		api.Object
@@ -175,19 +179,24 @@ func (m *Models) Restore(ctx context.Context) error {
 
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
-		api.Define("models.list", "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model that can do a turn and isn't hidden, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.", m.list, api.Repeatable),
-		api.Stream("models.watch", "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.", m.watch, api.Repeatable),
+		api.Define("models.list", "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, listings, the models starred or hidden, and disabled, the harnesses and ACP agents switched off. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model listed that isn't hidden, deprecated, in beta or of a provider switched off, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.", m.list, api.Repeatable),
+		api.Stream("models.watch", "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default, listings and disabled. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.", m.watch, api.Repeatable),
 		api.Define("models.set_default", "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the choice as it is now. Until a model is chosen here, or while no provider offers the one chosen, a chat without one is answered with the default models.list names.", m.setDefault),
 		api.Define("models.set_listing", "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false. What is left out stays as it was.", m.setListing),
-		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", forward(m.engine.refresh.Call)),
+		api.Define("models.set_enabled", "Switch a harness or an ACP agent on or off, by its provider ID. One that is off is listed in disabled, and a chat that names no model isn't answered by it; a chat with one of its models keeps it. Each starts on. An API provider, which is on while it is signed in, or a provider not listed is refused.", m.setEnabled),
+		api.Define("models.set_listings", "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was. Later entries for the same model win.", m.setListings),
+		api.Define("models.offered", "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from. A provider there isn't is refused.", answered(m.engine.offered.Call)),
+		api.Define("models.probe", "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its address, the wire format it speaks and its key when it takes one, which may name an environment variable as $NAME. Answers with the IDs it lists, and fails saying why when the key is refused or the list can't be read.", answered(m.engine.probe.Call)),
+		api.Define("models.add_provider", "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models. It is saved to the owner's models.json under an ID made from its name, and listed once this answers. Answers with that ID and the file's path. A name whose ID another provider or an agent has is refused.", answered(m.engine.add.Call)),
+		api.Define("models.refresh", "Have the engine download the model catalog again. Answers once it has, and models.watch then carries what changed.", answered(m.engine.refresh.Call)),
 		api.Stream("accounts.login", "Sign in to a provider, with one of the methods its sign_in lists. The caller makes the ID. The call sends each step of the sign-in: open, a URL to open in a browser, with a code to enter there when there is one; paste, something to send back with accounts.answer, which is secret when it says so; choose, options to pick one of with accounts.answer; waiting, nothing to do yet; then done or failed, after which it answers. browser says where the browser is: host when it is on the server's machine, elsewhere otherwise, which makes the provider give a code or a page to copy from instead of calling back to the server. The sign-in belongs to the ID, not to this call: when the call is canceled or its connection drops, as when a phone suspends the app behind its browser, the sign-in goes on, and calling again with the same ID sends every step so far and follows it from there. A sign-in nobody follows is kept ten minutes, then canceled. accounts.cancel ends one at once.", m.login, api.Repeatable),
 		api.Define("accounts.answer", "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen. What is sent goes to the engine and is never given back by any method.", m.answer),
 		api.Define("accounts.cancel", "End a sign-in that hasn't finished. Its accounts.login calls get the step failed.", m.cancel),
-		api.Define("accounts.select", "Make one of a provider's accounts the one new runs use.", forward(m.engine.choose.Call)),
-		api.Define("accounts.rename", "Give one of a provider's accounts another label.", forward(m.engine.rename.Call)),
-		api.Define("accounts.remove", "Sign out of one of a provider's accounts: what it signed in with is deleted.", forward(m.engine.remove.Call)),
+		api.Define("accounts.select", "Make one of a provider's accounts the one new runs use.", answered(m.engine.choose.Call)),
+		api.Define("accounts.rename", "Give one of a provider's accounts another label.", answered(m.engine.rename.Call)),
+		api.Define("accounts.remove", "Sign out of one of a provider's accounts: what it signed in with is deleted.", answered(m.engine.remove.Call)),
 		m.engine.service.Method(),
-		api.Define("engine.publish", "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done, and list first the model a provider starts with: the server answers a chat that names no model with the first one it finds. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. pending names the kinds the engine is still looking for, as when an agent on this machine hasn't answered yet: the server goes on listing the providers of those kinds as they were last published in full, so the owner isn't left without a model while the engine starts. A publication with nothing pending is kept, and a server that starts again lists it until an engine publishes. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.", m.publish),
+		api.Define("engine.publish", "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done. The server answers a chat that names no model with the first one listed that has no status. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. pending names the kinds the engine is still looking for, as when an agent on this machine hasn't answered yet: the server goes on listing the providers of those kinds as they were last published in full, so the owner isn't left without a model while the engine starts. A publication with nothing pending is kept, and a server that starts again lists it until an engine publishes. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.", m.publish),
 		api.Define("blobs.read", "Read a value the engine keeps in the server's store, by its name, with the version of it this is. A name nothing was written under answers with neither. Only the engine reads a blob: this is where a provider's accounts rest, and no method gives one to the owner or to a client.", m.readBlob),
 		api.Define("blobs.write", "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given. The server never reads a value. expect is the version that was read, or absent for a name that must hold nothing yet: when the blob is no longer that, the write is refused as a conflict and changes nothing, so a writer that read, decided and wrote can't undo another's write. Without expect the write always happens. Answers with the new value's version.", m.writeBlob),
 	}
@@ -205,33 +214,37 @@ func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error
 		if view.Default, readErr = store.GetDefault(ctx, from); readErr != nil {
 			return readErr
 		}
-		view.Listings, readErr = store.GetListings(ctx, from)
+		if view.Listings, readErr = store.GetListings(ctx, from); readErr != nil {
+			return readErr
+		}
+		view.Disabled, readErr = store.GetDisabled(ctx, from)
 		return readErr
 	})
-	view.Default = m.Starting(view.Default, view.Listings)
+	view.Default = m.Starting(view.Default, view.Listings, view.Disabled)
 	return view, err
 }
 
 // Starting is what a chat that names no model is answered with: the owner's
-// choice while a provider offers it, and otherwise the first model that can
-// do a turn and that the owner hasn't hidden, an API provider's before a
-// harness's and a harness's before an ACP agent's. It is the choice as it
+// choice while a provider offers it, and otherwise the first model listed
+// that the owner hasn't hidden and that has no status, such as deprecated or
+// beta, an API provider's before a harness's and a harness's before an ACP
+// agent's. A provider in disabled answers neither way. It is the choice as it
 // stands when no provider has such a model.
-func (m *Models) Starting(chosen store.Default, listings []store.Listing) store.Default {
+func (m *Models) Starting(chosen store.Default, listings []store.Listing, disabled []string) store.Default {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if chosen.Model != nil && m.offers(*chosen.Model) {
+	if chosen.Model != nil && m.offers(*chosen.Model) && !slices.Contains(disabled, chosen.Model.Provider) {
 		return chosen
 	}
 	for _, kind := range []Kind{KindAPI, KindHarness, KindACP, ""} {
 		for _, provider := range m.providers {
-			if provider.Kind != kind || !provider.Configured {
+			if provider.Kind != kind || !provider.Configured || slices.Contains(disabled, provider.ID) {
 				continue
 			}
 			for _, offered := range provider.Models {
 				model := store.Model{Provider: provider.ID, ID: offered.ID}
-				if offered.Variant != nil || slices.ContainsFunc(listings, func(listed store.Listing) bool { return listed.Hidden && listed.Model == model }) {
+				if offered.Variant != nil || offered.Status != "" || slices.ContainsFunc(listings, func(listed store.Listing) bool { return listed.Hidden && listed.Model == model }) {
 					continue
 				}
 				thinking := offered.DefaultThinking
@@ -342,33 +355,6 @@ func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams
 	return defaultResult{Default: chosen}, nil
 }
 
-func (m *Models) setListing(ctx context.Context, _ api.Owner, p setListingParams) (api.None, error) {
-	err := m.store.Write(ctx, func(tx *store.Tx) error {
-		listings, err := store.GetListings(ctx, tx)
-		if err != nil {
-			return err
-		}
-		at := slices.IndexFunc(listings, func(listed store.Listing) bool { return listed.Model == p.Model })
-		if at < 0 {
-			listings, at = append(listings, store.Listing{Model: p.Model}), len(listings)
-		}
-		if p.Hidden != nil {
-			listings[at].Hidden = *p.Hidden
-		}
-		if p.Starred != nil {
-			listings[at].Starred = *p.Starred
-		}
-		if !listings[at].Hidden && !listings[at].Starred {
-			listings = slices.Delete(listings, at, at+1)
-		}
-		return store.PutListings(ctx, tx, listings)
-	})
-	if err != nil {
-		return api.None{}, err
-	}
-
-	m.mu.Lock()
-	m.wake()
-	m.mu.Unlock()
-	return api.None{}, nil
+func (m *Models) setListing(ctx context.Context, owner api.Owner, p setListingParams) (api.None, error) {
+	return m.setListings(ctx, owner, setListingsParams{Listings: []setListingParams{p}})
 }
