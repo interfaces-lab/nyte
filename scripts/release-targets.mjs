@@ -70,14 +70,6 @@ function releaseMatrices(platform) {
 }
 
 function run(command) {
-  if (command === "host") {
-    const target = hostTarget();
-
-    if (!target.cli) throw new Error(`Nyte ships no nyte binary for ${target.name}.`);
-
-    return target.name;
-  }
-
   if (command === "desktop") {
     const target = hostTarget();
 
@@ -96,7 +88,7 @@ function run(command) {
     return `cli=${JSON.stringify(matrices.cli)}\ndesktop=${JSON.stringify(matrices.desktop)}`;
   }
 
-  throw new Error("Usage: release-targets.mjs host | desktop | matrix <all|darwin|linux>");
+  throw new Error("Usage: release-targets.mjs desktop | matrix <all|darwin|linux>");
 }
 
 if (import.meta.main) {

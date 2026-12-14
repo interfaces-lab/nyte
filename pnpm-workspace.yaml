@@ -8,26 +8,18 @@ catalog:
   typescript: ^7.1.1-rc
 # The TUI bundle resolves @opentui/core's native module per libc, and a bundle
 # built for the wrong one cannot fall back at runtime. Installing both variants
-# for this machine's platform keeps the musl target buildable and lets
-# `verify:targets` check it without a release.
+# for this machine's platform keeps the musl target buildable.
 supportedArchitectures:
   libc:
     - current
     - musl
 allowBuilds:
-  cbor-extract: false
   "@central-icons-react/round-filled-radius-2-stroke-1.5": true
   "@central-icons-react/round-outlined-radius-1-stroke-1.5": true
   "@central-icons-react/round-outlined-radius-2-stroke-1.5": true
-  "@google/genai": false
-  "@swc/core": true
   core-js: false
   electron-winstaller: true
   esbuild: true
-  protobufjs: false
-  react-native-enriched-markdown@1.2.0-nightly-20261011-678a5a99a: true
-  workerd: true
-  core-js-pure: false
   react-native-enriched-markdown: true
 minimumReleaseAge: 0
 # React Native libraries peer-depend on react without declaring @types/react,
@@ -50,6 +42,7 @@ patchedDependencies:
   "@pierre/trees@1.1.1": patches/@pierre__trees@1.1.1.patch
   app-builder-lib@26.18.0: patches/app-builder-lib@26.18.0.patch
   prosemirror-view@^1.42.9: patches/prosemirror-view.patch
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   react-native-view-shot@6.1.1: patches/react-native-view-shot@6.1.1.patch
 permissions:
   "@central-icons-react/round-filled-radius-2-stroke-1.5":

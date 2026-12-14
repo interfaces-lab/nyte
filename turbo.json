@@ -53,6 +53,13 @@
         "dist/nyte-tui.version"
       ]
     },
+    "@nyte-ai/agent#build": {
+      "dependsOn": ["^build"],
+      "env": ["NYTE_RELEASE_VERSION"],
+      "passThroughEnv": ["CENTRAL_LICENSE_KEY"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
     "@nyte-ai/desktop#build": {
       "dependsOn": ["^build"],
       "outputs": ["out/main/**", "out/preload/**", "out/renderer/**"]

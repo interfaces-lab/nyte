@@ -1,0 +1,34 @@
+diff --git a/cpp/enrmrkd/enrmrkd.c b/cpp/enrmrkd/enrmrkd.c
+index e51807d057d4302889b0598b2e9a3cdc21d2e20c..693f3622e9e14222e87f2c1066a191ddcd23b2f5 100644
+--- a/cpp/enrmrkd/enrmrkd.c
++++ b/cpp/enrmrkd/enrmrkd.c
+@@ -4454,12 +4454,25 @@ md_analyze_permissive_autolink(MD_CTX* ctx, int mark_index)
+     }
+ 
+     /* Scan for hostname segment. Hostname is mandatory and requires at least two
+-     * components delimited with a dot. */
+-    if(md_analyze_permissive_autolink_segment(ctx, end, line_end, &end, false,
+-            _T('.'), NULL, _T("-_"), &right_cursor) < 2)
+-        return;
++     * components delimited with a dot, except a URL's may be localhost alone. */
++    {
++        OFF host_beg = end;
++        int n_host_components = md_analyze_permissive_autolink_segment(ctx, end, line_end, &end, false,
++                _T('.'), NULL, _T("-_"), &right_cursor);
++
++        if(n_host_components < 2  &&  !(opener->ch == ':'  &&  n_host_components == 1  &&
++                end - host_beg == 9  &&  md_ascii_case_eq(STR(host_beg), _T("localhost"), 9)))
++            return;
++    }
+ 
+     if(opener->ch != '@') {
++        /* Scan for port segment, as in localhost:5173. */
++        if(end + 1 < line_end  &&  CH(end) == _T(':')  &&  ISDIGIT(end+1)) {
++            end++;
++            while(end < line_end  &&  ISDIGIT(end))
++                end++;
++        }
++
+         /* Scan for path segment. */
+         if(end < line_end  &&  CH(end) == _T('/')) {
+             if(md_analyze_permissive_autolink_segment(ctx, end+1, line_end, &end, false,
