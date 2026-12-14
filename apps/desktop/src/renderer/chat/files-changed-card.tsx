@@ -170,7 +170,7 @@ export function FilesChangedCard({
               <Row.Leading xstyle={filesChangedStyles.fileIcon}>
                 <Icon name="more-horizontal" size="sm" />
               </Row.Leading>
-              <Row.Label>{`Show ${String(files.length - shown.length)} more`}</Row.Label>
+              <Row.Label>{`Show ${String(totalCount - shown.length)} more`}</Row.Label>
             </Row.Primary>
           </Row>
         )}

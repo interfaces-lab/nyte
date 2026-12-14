@@ -35,7 +35,12 @@ export function FilesChangedSlot({
   return (
     <div {...props(turnStyles.changesFooter(CHANGES_VISIBLE_FILES))}>
       {view.kind === "card" && (
-        <FilesChangedCard files={view.files} onOpenChanges={onOpenChanges} loadPatch={loadPatch} />
+        <FilesChangedCard
+          files={view.files}
+          more={view.more}
+          onOpenChanges={onOpenChanges}
+          loadPatch={loadPatch}
+        />
       )}
     </div>
   );

@@ -84,6 +84,8 @@ export type FailureClass =
 export interface Failure {
   readonly class: FailureClass;
   readonly message: string;
+  /** When the provider said its quota resets, in milliseconds since the epoch. */
+  readonly resetsAt?: number;
 }
 
 /** Whether a message is still being written, settled, or cut off by a failure. */
@@ -277,11 +279,15 @@ export function runState(run: ChatsRunView | undefined): RunState {
  * run's, so it reads the same way.
  */
 export function runFailure(
-  run: Pick<ChatsRunView, "status" | "error" | "failure"> | undefined,
+  run: Pick<ChatsRunView, "status" | "error" | "failure" | "resets_at"> | undefined,
 ): Failure | undefined {
   if (run?.status !== "failed") return undefined;
   const message = run.error ?? "";
-  if (run.failure !== undefined) return { class: run.failure, message };
+  if (run.failure !== undefined) {
+    return run.resets_at === undefined
+      ? { class: run.failure, message }
+      : { class: run.failure, message, resetsAt: parseTimestampMs(run.resets_at) };
+  }
   const lower = message.toLowerCase();
   const has = (...words: readonly string[]): boolean => words.some((word) => lower.includes(word));
 
@@ -371,6 +377,8 @@ export interface TurnWork {
   readonly canvases?: ReadonlyMap<string, CanvasView>;
   /** The turn the steps are of, which keys the parts of its first message apart from other turns'. */
   readonly turn?: IdEntry;
+  /** The texts read whole for steps the server sent cut short, by step key. */
+  readonly whole?: ReadonlyMap<string, string>;
 }
 
 /** The turn's steps, then its unsaved live thinking and text, as messages in order. */
@@ -381,6 +389,7 @@ export function stepMessages({
   run,
   canvases,
   turn,
+  whole,
 }: TurnWork): readonly Message[] {
   const keys = partKeys(turn ?? "", steps);
   const progress = new Map(
@@ -407,7 +416,7 @@ export function stepMessages({
           at,
           status: settled,
           partKind: step.kind,
-          state: { markdown: step.text ?? "" },
+          state: { markdown: whole?.get(step.key) ?? step.text ?? "" },
         });
         break;
       case "text":
@@ -419,7 +428,7 @@ export function stepMessages({
           at,
           status: settled,
           partKind: "text",
-          state: { markdown: step.text ?? "" },
+          state: { markdown: whole?.get(step.key) ?? step.text ?? "" },
         });
         break;
       case "tool": {

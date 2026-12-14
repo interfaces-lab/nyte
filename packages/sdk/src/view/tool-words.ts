@@ -1,3 +1,4 @@
+import { formatResetsIn } from "./resets.ts";
 import type { Failure, Message, ToolClass, ToolPartState } from "./work-to-messages.ts";
 
 /** A {@linkcode Message} that is a tool call. */
@@ -397,8 +398,8 @@ function danger(notice: string, recovery?: Recovery): FailureNotice {
   return { text: notice, tone: "danger", recovery };
 }
 
-/** What a run's failure says, and what the owner can do about it. */
-export function failureNotice(failure: Failure): FailureNotice {
+/** What a run's failure says at `now`, and what the owner can do about it. */
+export function failureNotice(failure: Failure, now = Date.now()): FailureNotice {
   switch (failure.class) {
     case "aborted":
       return { text: "Run stopped.", tone: "neutral", recovery: undefined };
@@ -407,7 +408,12 @@ export function failureNotice(failure: Failure): FailureNotice {
     case "context_window":
       return danger("This chat no longer fits the model's context window.", "compact");
     case "quota":
-      return danger("Provider quota reached.", "switch-model");
+      return danger(
+        failure.resetsAt !== undefined && failure.resetsAt > now
+          ? `Provider quota reached. Resets in ${formatResetsIn(failure.resetsAt, now)}.`
+          : "Provider quota reached.",
+        "switch-model",
+      );
     case "auth":
       return danger("The provider rejected the sign-in.", "sign-in");
     case "overloaded":

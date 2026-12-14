@@ -1,6 +1,9 @@
 import type { ChatsStep } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { stepMessages, toolClass } from "../../src/view/work-to-messages.ts";
+import { stepGroupFacts } from "../../src/view/group-headline.ts";
+import { displayTranscriptParts } from "../../src/view/turn-parts.ts";
+import { clippedTexts, entryText } from "../../src/view/whole-text.ts";
+import { runFailure, stepMessages, toolClass } from "../../src/view/work-to-messages.ts";
 
 function tool(name: string, extra: Partial<ChatsStep> = {}): ChatsStep {
   return {
@@ -281,4 +284,98 @@ test("a tool its engine runs before saving the call shows as running by name, un
   });
 
   expect(saved.filter((message) => message.id === "call:exec-1")).toHaveLength(1);
+});
+
+test("a thought the server cut short is read whole, and takes its title from the whole text", () => {
+  const whole = `**Following pinned chats**\n\n${"The pager replaces the list. ".repeat(90)}\n\n**Checking pinned chat order**\n\nNewer copies win.`;
+  const steps: ChatsStep[] = [
+    {
+      key: "entry_1:0",
+      entry: "entry_1",
+      created_at: "2026-12-11T16:58:01.000Z",
+      kind: "thinking",
+      text: whole.slice(0, 2048),
+      clipped: whole.length,
+    },
+    {
+      key: "entry_1:1",
+      entry: "entry_1",
+      created_at: "2026-12-11T16:58:01.000Z",
+      kind: "text",
+      text: "short",
+    },
+    {
+      key: "entry_3:0",
+      entry: "entry_3",
+      created_at: "2026-12-11T16:58:03.000Z",
+      kind: "text",
+      text: "the answer, cut",
+      clipped: 40_000,
+    },
+  ];
+  const headline = (texts?: ReadonlyMap<string, string>) => {
+    const [group] = displayTranscriptParts(
+      stepMessages({ steps, live: [], answer: "entry_3", run: "completed", whole: texts }),
+    );
+
+    return group?.kind === "step" ? stepGroupFacts(group.messages, false).line.verb : undefined;
+  };
+
+  const clipped = clippedTexts(
+    [
+      {
+        id: "entry_0",
+        run: "run_1",
+        created_at: "2026-12-11T16:58:00.000Z",
+        sequence: "1",
+        work: {},
+        answer: {
+          id: "entry_3",
+          created_at: "2026-12-11T16:58:03.000Z",
+          text: "the answer, cut",
+          clipped: 40_000,
+        },
+      },
+    ],
+    new Map([["entry_0", { status: "ready", data: { steps } }]]),
+  );
+
+  expect(clipped).toEqual([
+    { key: "entry_1:0", entry: "entry_1", part: 0 },
+    { key: "entry_3", entry: "entry_3", part: undefined },
+  ]);
+  expect(headline()).toBe("Following pinned chats");
+
+  const read = {
+    id: "entry_1",
+    run: "run_1",
+    number: 1,
+    created_at: "2026-12-11T16:58:01.000Z",
+    message: {
+      role: "assistant" as const,
+      parts: [
+        { type: "thinking" as const, text: whole },
+        { type: "text" as const, text: "short" },
+        { type: "text" as const, text: "and more" },
+      ],
+    },
+  };
+
+  expect(headline(new Map([["entry_1:0", entryText(read, 0)]]))).toBe("Checking pinned chat order");
+  expect(entryText(read, undefined)).toBe("short\n\nand more");
+});
+
+test("a quota failure carries when the provider said it resets", () => {
+  expect(
+    runFailure({
+      status: "failed",
+      error: "usage limit",
+      failure: "quota",
+      resets_at: "2031-01-02T03:04:05Z",
+    }),
+  ).toEqual({ class: "quota", message: "usage limit", resetsAt: Date.UTC(2031, 0, 2, 3, 4, 5) });
+  expect(runFailure({ status: "failed", error: "usage limit", failure: "quota" })).toEqual({
+    class: "quota",
+    message: "usage limit",
+  });
 });

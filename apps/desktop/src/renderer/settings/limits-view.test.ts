@@ -1,7 +1,7 @@
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import { deriveAccount } from "./limits-view.ts";
-import { formatResetsIn } from "./resets.ts";
+import { formatResetsIn } from "@nyte-ai/sdk/view";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0, 0);
 

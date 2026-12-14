@@ -102,6 +102,8 @@ export interface TranscriptInput {
   readonly live: ChatsLive | undefined;
   /** The chat's canvases by the call that first drew each. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
+  /** The texts read whole for steps the server sent cut short, by step key. */
+  readonly whole?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -164,6 +166,7 @@ export function transcriptTurns({
   work,
   live,
   canvases,
+  whole,
 }: TranscriptInput): readonly TurnView[] {
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const liveItems = live?.items ?? [];
@@ -191,6 +194,7 @@ export function transcriptTurns({
             run: state,
             canvases,
             turn: turn.id,
+            whole,
           })
         : [];
     const parts = displayTranscriptParts(messages);
@@ -213,7 +217,7 @@ export function transcriptTurns({
                 at: parseTimestampMs(answer.created_at),
                 status: { kind: "settled", endedAt: undefined },
                 partKind: "text",
-                state: { markdown: answer.text },
+                state: { markdown: whole?.get(answer.id) ?? answer.text },
               },
             ],
           };

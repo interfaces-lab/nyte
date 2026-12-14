@@ -196,8 +196,13 @@ test.each<
 >([
   ["a working turn reserves the card's room", "pending", [], { kind: "reserved" }],
   ["a working turn reserves it even with changes so far", "pending", FILES, { kind: "reserved" }],
-  ["an ended turn with changes shows the card", "ready", FILES, { kind: "card", files: FILES }],
+  [
+    "an ended turn with changes shows the card, with how many files it leaves out",
+    "ready",
+    FILES,
+    { kind: "card", files: FILES, more: 3 },
+  ],
   ["an ended turn without changes shows nothing", "ready", [], null],
 ])("the summary row: %s", (_, state, files, view) => {
-  expect(changesRowView({ state, files })).toEqual(view);
+  expect(changesRowView({ state, files, more: 3 })).toEqual(view);
 });

@@ -9,6 +9,8 @@ import type { StepMessage } from "./turn-parts.ts";
 interface ChangesRow {
   readonly state: "pending" | "ready";
   readonly files: readonly StoreChangedFile[];
+  /** How many files changed past those in `files`. */
+  readonly more: number;
 }
 
 interface StepRow {
@@ -86,11 +88,11 @@ export function thoughtProse(
 /** How a turn's changed files show: room held while pending, or the card. */
 export type ChangesRowView =
   | { readonly kind: "reserved" }
-  | { readonly kind: "card"; readonly files: ChangesRow["files"] };
+  | { readonly kind: "card"; readonly files: ChangesRow["files"]; readonly more: number };
 
 /** How a turn's changed files show, or `null` when it changed none. */
 export function changesRowView(row: ChangesRow): ChangesRowView | null {
   if (row.state === "pending") return { kind: "reserved" };
 
-  return row.files.length > 0 ? { kind: "card", files: row.files } : null;
+  return row.files.length > 0 ? { kind: "card", files: row.files, more: row.more } : null;
 }

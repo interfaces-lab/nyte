@@ -22,6 +22,8 @@ export interface MarkdownAnswerProps {
   readonly latest: boolean;
   readonly atMs?: number;
   readonly workedMs?: number;
+  /** Reads the reply whole for Copy, when `markdown` can be cut short. */
+  readonly readWhole?: () => Promise<string>;
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly onFork?: () => void;
@@ -31,11 +33,13 @@ export interface MarkdownAnswerProps {
 
 function AnswerActions({
   markdown,
+  readWhole,
   atMs,
   worked,
   onFork,
 }: {
   readonly markdown: string;
+  readonly readWhole: (() => Promise<string>) | undefined;
   readonly atMs: number | undefined;
   readonly worked: string | undefined;
   readonly onFork: (() => void) | undefined;
@@ -55,7 +59,10 @@ function AnswerActions({
               icon={confirmation.copied ? "checkmark" : "copy"}
               data-copied={confirmation.copied || undefined}
               aria-label="Copy reply"
-              onClick={() => confirmation.copy(markdown)}
+              onClick={() => {
+                if (readWhole === undefined) confirmation.copy(markdown);
+                else void readWhole().then(confirmation.copy, () => undefined);
+              }}
             />
           }
         />
@@ -110,6 +117,7 @@ export function MarkdownAnswer({
   latest,
   atMs,
   workedMs,
+  readWhole,
   files,
   onFork,
   onOpenFile,
@@ -132,7 +140,15 @@ export function MarkdownAnswer({
         onOpenFile={onOpenFile}
         onOpenUrl={onOpenUrl}
       />
-      {ended && <AnswerActions markdown={markdown} atMs={atMs} worked={worked} onFork={onFork} />}
+      {ended && (
+        <AnswerActions
+          markdown={markdown}
+          readWhole={readWhole}
+          atMs={atMs}
+          worked={worked}
+          onFork={onFork}
+        />
+      )}
     </div>
   );
 }

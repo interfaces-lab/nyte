@@ -283,7 +283,7 @@ describe("ChatTranscript", () => {
     expect(html).not.toContain("Ran 2 tools");
   });
 
-  it("reads a call cut off by Stop as Stopped and shows no stop notice", () => {
+  it("reads a call cut off by Stop as Stopped, and says the run was stopped", () => {
     const turn: ChatsTurn = {
       id: "turn_stop",
       run: "run_stop",
@@ -306,7 +306,7 @@ describe("ChatTranscript", () => {
 
     expect(html).toContain("sleep 60");
     expect(html).toContain("· Stopped");
-    expect(html).not.toContain("Run stopped.");
+    expect(html).toContain('role="status">Run stopped.</div>');
   });
 
   it("shows a script's nested calls in its card, with their servers, failures and the rest counted", () => {

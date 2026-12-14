@@ -21,7 +21,6 @@ import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import {
   changesRowView,
-  failureNotice,
   firstUnread,
   messageSource,
   parseTimestampMs,
@@ -34,6 +33,7 @@ import {
   visitBoundary,
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
+import { CompactingMarker, CompactionMarker } from "./compaction-marker.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
@@ -51,6 +51,7 @@ import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type {
+  Failure,
   MessageSource,
   PromptSpan,
   TranscriptDisplayPart,
@@ -64,9 +65,12 @@ import { DockInput } from "./scroll/dock-input.tsx";
 import type { TranscriptDock } from "./scroll/dock-input.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
-import { RecoveryAction } from "./turn-recovery.tsx";
+import { TurnFailure } from "./turn-failure.tsx";
+import { useWholeText } from "./use-whole-text.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
 import { LiveTurn, RetryMarker } from "./live-turn.tsx";
+
+const STOPPED: Failure = { class: "aborted", message: "" };
 
 export interface TranscriptHandle {
   /** Rule 2: sending follows the end. */
@@ -110,7 +114,9 @@ function TurnPart({
 }: {
   readonly part: TranscriptDisplayPart;
   readonly running: boolean;
-  readonly answer: Pick<MarkdownAnswerProps, "latest" | "atMs" | "workedMs" | "onFork"> | undefined;
+  readonly answer:
+    | Pick<MarkdownAnswerProps, "latest" | "atMs" | "workedMs" | "readWhole" | "onFork">
+    | undefined;
   readonly cwd: string | undefined;
   readonly files: readonly MentionFile[] | undefined;
   readonly onOpenUrl: ((url: string) => void) | undefined;
@@ -158,6 +164,7 @@ function TurnPart({
           latest={answer?.latest ?? false}
           atMs={answer?.atMs}
           workedMs={answer?.workedMs}
+          readWhole={answer?.readWhole}
           cwd={cwd}
           files={files}
           onOpenFile={
@@ -172,9 +179,7 @@ function TurnPart({
         return <TranscriptCanvasView view={part.message.state} />;
       }
       return part.message.partKind === "compaction" ? (
-        <Marker role="status" {...props(transcriptStyles.statusMarker)}>
-          Chat context summarized
-        </Marker>
+        <CompactionMarker summary={part.message.state.markdown} />
       ) : null;
   }
 }
@@ -267,12 +272,17 @@ export function ChatTranscript({
       )
     );
 
+  const whole = useWholeText(transcriptScope?.readEntry, turns, work);
+  const readReply = whole.reply;
+  const compacting = live?.items.some((item) => item.kind === "compaction") === true;
+
   const shownTurns = transcriptTurns({
     turns,
     runs,
     work,
     live,
     canvases: transcriptScope?.canvases?.byCall,
+    whole: whole.texts,
   });
 
   const latestTurn = shownTurns.at(-1);
@@ -282,6 +292,7 @@ export function ChatTranscript({
       : changesRowView({
           state: latestTurn.working ? "pending" : "ready",
           files: latestTurn.run?.changes?.files ?? [],
+          more: latestTurn.run?.changes?.more ?? 0,
         });
 
   const [visit, setVisit] = useState<number | null>();
@@ -366,8 +377,11 @@ export function ChatTranscript({
                     shown;
                   const liveRow = shown.live;
                   const answer = turn.answer;
-                  const failure = lastOfRun ? runFailure(run) : undefined;
-                  const notice = failure === undefined ? undefined : failureNotice(failure);
+                  const failure = !lastOfRun
+                    ? undefined
+                    : shown.state === "stopped"
+                      ? STOPPED
+                      : runFailure(run);
 
                   return (
                     <Fragment key={turn.id}>
@@ -401,6 +415,10 @@ export function ChatTranscript({
                                       latest,
                                       atMs: parseTimestampMs(answer.created_at) || undefined,
                                       workedMs: shown.workedMs,
+                                      readWhole:
+                                        answer.clipped !== undefined && readReply !== undefined
+                                          ? () => readReply(answer)
+                                          : undefined,
                                       onFork:
                                         onFork !== undefined ? () => onFork(answer.id) : undefined,
                                     }
@@ -414,23 +432,9 @@ export function ChatTranscript({
                         </Fragment>
                       ))}
 
-                      {notice !== undefined && (
+                      {failure !== undefined && (
                         <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
-                          <Marker
-                            role={notice.tone === "danger" ? "alert" : "status"}
-                            {...props(
-                              transcriptStyles.statusMarker,
-                              notice.tone === "danger" && intent.danger,
-                            )}
-                          >
-                            {notice.text}
-                            {notice.recovery !== undefined && (
-                              <>
-                                {" "}
-                                <RecoveryAction recovery={notice.recovery} />
-                              </>
-                            )}
-                          </Marker>
+                          <TurnFailure failure={failure} />
                         </div>
                       )}
                     </Fragment>
@@ -451,7 +455,16 @@ export function ChatTranscript({
                     data-row-key="live"
                     {...props(transcriptStyles.row, transcriptStyles.tailRow)}
                   >
-                    <LiveTurn live={latestTurn.live} />
+                    {compacting ? <CompactingMarker /> : <LiveTurn live={latestTurn.live} />}
+                  </div>
+                )}
+
+                {compacting && latestTurn?.working !== true && (
+                  <div
+                    data-row-key="compacting"
+                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                  >
+                    <CompactingMarker />
                   </div>
                 )}
 

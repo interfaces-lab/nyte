@@ -39,3 +39,12 @@ test("Worked for rounds a turn's time up to the second and counts hours", () => 
   expect(workedFor(300_000)).toBe("Worked for 5m");
   expect(workedFor(72 * 60_000 + 1)).toBe("Worked for 1h 12m");
 });
+
+test("a quota failure says when it resets, until that time has passed", () => {
+  const now = Date.UTC(2031, 0, 1);
+  const quota = { class: "quota" as const, message: "", resetsAt: now + 134 * 60_000 };
+
+  expect(failureNotice(quota, now).text).toBe("Provider quota reached. Resets in 2h 14m.");
+  expect(failureNotice(quota, quota.resetsAt + 1).text).toBe("Provider quota reached.");
+  expect(failureNotice({ class: "quota", message: "" }, now).text).toBe("Provider quota reached.");
+});
