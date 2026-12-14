@@ -25,7 +25,13 @@ import type { ComposerDocumentState } from "@nyte-ai/sdk/view";
 import { ComposerEditor } from "./editor.tsx";
 import type { ComposerEditorHandle } from "./editor.tsx";
 import { ReceiveExcerpts } from "./receive-excerpts.tsx";
-import { composerKey, draftEmpty, enterBehavior, submissionDelivery } from "./key-bindings.ts";
+import {
+  composerKey,
+  draftEmpty,
+  enterBehavior,
+  runningPreference,
+  submissionDelivery,
+} from "./key-bindings.ts";
 import type { KeySituation, SubmitAction } from "./key-bindings.ts";
 import { useComposerSuggestions } from "./use-suggestions.tsx";
 import type { ComposerMentionFiles, ComposerSuggestionCatalog } from "./use-suggestions.tsx";
@@ -93,6 +99,8 @@ export interface ComposerProps {
   readonly running?: boolean;
   readonly stopping?: boolean;
   readonly onStop?: () => void;
+  /** Enter on an empty composer steers the first queued message; absent when none can be steered. */
+  readonly onSteerQueued?: () => void;
   readonly disabled?: boolean;
   readonly modelsView?: ModelsView;
   readonly model?: StoreModel;
@@ -139,6 +147,7 @@ export function Composer({
   running = false,
   stopping = false,
   onStop,
+  onSteerQueued,
   disabled = false,
   modelsView,
   model,
@@ -236,7 +245,7 @@ export function Composer({
         : answering
           ? { kind: "answering" }
           : running
-            ? { kind: "running", preference: "steer" }
+            ? { kind: "running", preference: runningPreference(modelsView, model) }
             : { kind: "idle" },
     mac,
   );
@@ -338,7 +347,7 @@ export function Composer({
       empty:
         draftEmpty(shown?.text ?? document.text, attachments.length) &&
         (shown?.references ?? references).length === 0,
-      steerQueued: false,
+      steerQueued: onSteerQueued !== undefined,
       trayOpen: tray?.open === true,
       menuOpen: suggestionMenu.open,
       canStop: running && onStop !== undefined && !stopping,
@@ -600,6 +609,7 @@ export function Composer({
               event.preventDefault();
 
               if (action.kind === "submit") void submit(action.action);
+              else if (action.kind === "steer-queued") onSteerQueued?.();
               else if (action.kind === "cancel-edit") editing?.onCancel();
               else if (action.kind === "dismiss-tray") tray?.close();
               else if (action.kind === "stop") onStop?.();

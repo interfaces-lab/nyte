@@ -543,27 +543,6 @@ describe("ChatTranscript", () => {
     expect(sticks(html, "prompt:item_report")).toBe(false);
   });
 
-  it("says under the owner's waiting steer that Stop holds it, in place of the promise that it lands", () => {
-    const at = "2026-12-11T16:58:00.000Z";
-    const shown = (held: boolean): string =>
-      renderToStaticMarkup(
-        <ChatTranscript
-          turns={[
-            { id: "turn_1", run: "run_1", created_at: at, sequence: "1", text: "Go.", work: {} },
-          ]}
-          runs={[{ id: "run_1", status: held ? "stopped" : "running", created_at: at }]}
-          work={new Map()}
-          steered={[{ id: "steer_1", delivery: "steer", text: "Skip pinned chats." }]}
-          held={held}
-        />,
-      );
-
-    expect(shown(true)).toContain("Held until your next message");
-    expect(shown(true)).not.toContain("Lands at the next response");
-    expect(shown(false)).toContain('title="Lands at the next response"');
-    expect(shown(false)).not.toContain("Held until your next message");
-  });
-
   it("puts one New divider before the first reply past the read mark", () => {
     const turns: readonly ChatsTurn[] = [1, 2, 3].map((index) => ({
       id: `turn_${String(index)}`,

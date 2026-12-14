@@ -1,6 +1,13 @@
 import type { StoreItem } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { EMPTY_DRAFT, nextDraft, shownView, textView } from "../../src/view/queued-edit.ts";
+import type { Connection } from "../../src/connect/index.ts";
+import {
+  EMPTY_DRAFT,
+  nextDraft,
+  shownView,
+  textView,
+  wholeQueued,
+} from "../../src/view/queued-edit.ts";
 import type { ComposerDraft, ComposerDraftEvent } from "../../src/view/queued-edit.ts";
 import type { ComposerAttachment } from "../../src/view/composer-attachment.ts";
 
@@ -103,6 +110,45 @@ test("a send that didn't land comes back to an empty draft", () => {
   const draft = run([{ kind: "sent" }, { kind: "unsent", view: sent }]);
 
   expect(draft.composer).toEqual(sent);
+});
+
+test("a send that didn't land joins what was typed since, ahead of it", () => {
+  const sent = {
+    document: { text: "Look", selectionStart: 4, selectionEnd: 4 },
+    attachments: [image],
+  };
+  const draft = run([{ kind: "sent" }, typed("and this"), { kind: "unsent", view: sent }]);
+
+  expect(draft.composer.document.text).toBe("Look\n\nand this");
+  expect(draft.composer.attachments).toEqual([image]);
+});
+
+test("a clipped waiting message is read whole from chats.read; one sent whole needs no read", async () => {
+  const whole = "Describe the token port. ".repeat(60);
+  const clipped: StoreItem = {
+    id: "entry_q2",
+    delivery: "queue",
+    text: whole.slice(0, 1024),
+    clipped: whole.length,
+  };
+  const reads: unknown[] = [];
+  const reading = (inbox: readonly StoreItem[]) =>
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- only chats.read is called
+    ({
+      call: (method: string, params: unknown) => {
+        reads.push([method, params]);
+
+        return Promise.resolve({ inbox });
+      },
+    }) as unknown as Connection;
+
+  expect(await wholeQueued(reading([]), "chat_1", queued)).toBe(queued);
+  expect(reads).toEqual([]);
+  expect(
+    (await wholeQueued(reading([queued, { ...clipped, text: whole }]), "chat_1", clipped))?.text,
+  ).toBe(whole);
+  expect(reads).toEqual([["chats.read", { chat: "chat_1", full_inbox: true }]]);
+  expect(await wholeQueued(reading([queued]), "chat_1", clipped)).toBeUndefined();
 });
 
 test("leaving the chat folds a changed edit into the draft, as when it is lost", () => {

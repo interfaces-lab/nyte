@@ -1,0 +1,402 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ChatsChange, StoreItem } from "@nyte-ai/sdk/server";
+import { ServerError } from "@nyte-ai/sdk/server";
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { ChatScreen } from "./chat-screen.tsx";
+import { composerDrafts } from "../composer/drafts.ts";
+import type { ChatScreenProps } from "./chat-screen.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const CHAT = "chat_parent";
+
+interface Fake {
+  readonly calls: { readonly method: string; readonly params: Record<string, unknown> }[];
+  readonly connection: Connection;
+  readonly push: (change: ChatsChange) => void;
+}
+
+function fakeConnection(options: {
+  readonly snapshot: ChatsChange;
+  readonly answer?: (method: string, params: Record<string, unknown>) => unknown;
+}): Fake {
+  const calls: Fake["calls"] = [];
+  const changes = [options.snapshot];
+  const wakes = new Set<() => void>();
+  const stub = {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    outbox: {},
+    wake: () => undefined,
+    close: () => undefined,
+    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) => ({
+      [Symbol.asyncIterator]: () => {
+        let at = changes.length - 1;
+
+        return {
+          next: async (): Promise<IteratorResult<unknown>> => {
+            for (;;) {
+              const change = method === "turns.watch" ? changes[at] : undefined;
+
+              if (change !== undefined) {
+                at += 1;
+
+                return { value: change, done: false };
+              }
+
+              if (call?.signal?.aborted === true) return { value: undefined, done: true };
+              await new Promise<void>((resolve) => {
+                wakes.add(resolve);
+                call?.signal?.addEventListener("abort", () => resolve());
+              });
+            }
+          },
+        };
+      },
+    }),
+    call: (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      const answered = options.answer?.(method, params);
+
+      if (answered instanceof Error) return Promise.reject(answered);
+
+      if (answered !== undefined) return Promise.resolve(answered);
+
+      return Promise.resolve({ chats: [], steps: [] });
+    },
+  };
+
+  return {
+    calls,
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the calls and watches the chat screen makes.
+    connection: stub as unknown as Connection,
+    push: (change) => {
+      changes.push(change);
+      for (const wake of wakes) wake();
+    },
+  };
+}
+
+function turnFor(text: string, run: string): ChatsChange["turns"][number] {
+  return {
+    id: `entry_${run}`,
+    run: `run_${run}`,
+    created_at: "2026-12-12T00:00:00Z",
+    sequence: "1",
+    text,
+    work: {},
+  };
+}
+
+function working(inbox: readonly StoreItem[], held = false): ChatsChange {
+  const turn = turnFor("Fix the reconnect loop.", "a");
+
+  return {
+    read_through: "0",
+    chat: { id: CHAT, title: "Parent", held },
+    turns: [turn],
+    runs: [{ id: turn.run, status: held ? "stopped" : "running", created_at: turn.created_at }],
+    inbox: [...inbox],
+    waiting_ids: inbox.map((item) => item.id),
+  };
+}
+
+const mounted: (() => void)[] = [];
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  MotionGlobalConfig.skipAnimations = true;
+  MotionGlobalConfig.useManualTiming = true;
+});
+
+afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+  composerDrafts.forget(`chat:${CHAT}`);
+  document.body.innerHTML = "";
+});
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function render(fake: Fake, props: Partial<ChatScreenProps> = {}): Promise<HTMLElement> {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() =>
+    root.render(
+      <ChatScreen
+        connection={fake.connection}
+        chatId={CHAT}
+        modelsView={undefined}
+        activityRecords={[]}
+        {...props}
+      />,
+    ),
+  );
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  await settle();
+
+  return host;
+}
+
+function composer(host: HTMLElement): HTMLFormElement {
+  const form = host.querySelector<HTMLFormElement>('form[data-composer-frame="follow-up"]');
+
+  if (form === null) throw new Error("no composer");
+
+  return form;
+}
+
+function composerField(host: HTMLElement): HTMLElement {
+  const field = composer(host).querySelector<HTMLElement>('[contenteditable="true"]');
+
+  if (field === null) throw new Error("no composer field");
+
+  return field;
+}
+
+async function typeInComposer(host: HTMLElement, value: string): Promise<void> {
+  const paragraph = composerField(host).querySelector("p");
+
+  if (paragraph === null) throw new Error("no composer paragraph");
+  await act(async () => {
+    paragraph.textContent = value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+async function pressEnter(host: HTMLElement): Promise<void> {
+  await act(async () => {
+    composerField(host).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+}
+
+function queuedTray(host: HTMLElement): string {
+  return (
+    host.querySelector('[role="list"][aria-label="Queued messages"]')?.closest('[data-slot="tray"]')
+      ?.textContent ?? ""
+  );
+}
+
+function queueRow(host: HTMLElement, id: string): HTMLElement {
+  const found = host.querySelector<HTMLElement>(`[data-queue-row="${id}"]`);
+
+  if (found === null) throw new Error(`no row ${id}`);
+
+  return found;
+}
+
+async function press(host: ParentNode, name: string): Promise<void> {
+  const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+
+  if (button === null) throw new Error(`no button ${name}`);
+  await act(async () => {
+    button.click();
+  });
+  await settle();
+}
+
+function called(fake: Fake, method: string): unknown[] {
+  return fake.calls.filter((call) => call.method === method).map((call) => call.params);
+}
+
+const first: StoreItem = { id: "entry_q1", delivery: "queue", text: "Then add a test." };
+const second: StoreItem = { id: "entry_q2", delivery: "queue", text: "And update the changelog." };
+
+test("Steer on a queued row makes that message a steer while the run works, with its whole text and its files", async () => {
+  const kept = { path: "/srv/kept.png", name: "kept.png", mime: "image/png", size: 1 };
+  const long = "Describe the token port. ".repeat(60);
+  const clipped: StoreItem = { ...second, text: long.slice(0, 1024), clipped: long.length };
+  const fake = fakeConnection({
+    snapshot: working([{ ...first, files: [kept] }, clipped]),
+    answer: (method, params) =>
+      method === "chats.read" && params["full_inbox"] === true
+        ? working([first, { ...second, text: long }])
+        : undefined,
+  });
+  const host = await render(fake);
+
+  await press(queueRow(host, first.id), "Steer");
+  await press(queueRow(host, second.id), "Steer");
+
+  expect(called(fake, "inbox.edit")).toEqual([
+    {
+      chat: CHAT,
+      item: first.id,
+      text: first.text,
+      files: [{ path: kept.path }],
+      delivery: "steer",
+    },
+    { chat: CHAT, item: second.id, text: long, files: [], delivery: "steer" },
+  ]);
+  expect(called(fake, "inbox.deliver")).toEqual([]);
+  expect(queueRow(host, first.id).querySelector('[role="status"]')?.textContent).toBe("Sending…");
+  expect(queueRow(host, first.id).querySelector("button")).toBeNull();
+
+  await act(async () => fake.push(working([{ ...clipped, delivery: "steer" }])));
+  await settle();
+
+  expect(host.querySelector("[data-queue-row]")).toBeNull();
+});
+
+test("after Stop the tray says the inbox is held and lists the steer that never landed, and Send Now delivers what waits", async () => {
+  const steer: StoreItem = { id: "entry_s1", delivery: "steer", text: "Stop after 5 attempts." };
+  const fake = fakeConnection({ snapshot: working([first, steer], true) });
+  const host = await render(fake);
+
+  expect(queuedTray(host)).toContain("2 queued messages · Held until your next message");
+  expect(queuedTray(host)).not.toContain("Enter to steer");
+  expect([...host.querySelectorAll("[data-queue-row]")].map((row) => row.textContent)).toEqual([
+    steer.text,
+    first.text,
+  ]);
+  expect(host.querySelector('[data-row-key="steer:entry_s1"]')).toBeNull();
+  expect(host.querySelector('button[aria-label="Steer"]')).toBeNull();
+
+  await pressEnter(host);
+  await press(queueRow(host, first.id), "Send Now");
+  await press(queueRow(host, steer.id), "Remove Queued Message");
+
+  expect(called(fake, "inbox.deliver")).toEqual([{ chat: CHAT }]);
+  expect(called(fake, "inbox.edit")).toEqual([]);
+  expect(called(fake, "inbox.remove")).toEqual([{ chat: CHAT, item: steer.id }]);
+});
+
+test("Enter in an empty composer steers the first queued message, and the tray promises it only while it would", async () => {
+  const fake = fakeConnection({ snapshot: working([first, second]) });
+  const host = await render(fake);
+
+  expect(queuedTray(host)).toContain("2 queued messages · Enter to steer");
+
+  await typeInComposer(host, "half a thought");
+  expect(queuedTray(host)).not.toContain("Enter to steer");
+
+  await typeInComposer(host, "");
+  await pressEnter(host);
+
+  expect(called(fake, "inbox.edit")).toMatchObject([{ item: first.id, delivery: "steer" }]);
+  expect(called(fake, "chats.send")).toEqual([]);
+  expect(queuedTray(host)).not.toContain("Enter to steer");
+});
+
+test("with a question up, Enter in the empty composer steers nothing and the tray doesn't say it would", async () => {
+  const fake = fakeConnection({ snapshot: working([first]) });
+  const host = await render(fake, {
+    activityRecords: [
+      {
+        id: "run_a/question_1",
+        app: "agent",
+        state: "blocked",
+        kind: "question",
+        msg: "Go ahead with it?",
+        chat: CHAT,
+        actions: [{ id: "yes", label: "Yes" }],
+      },
+    ],
+  });
+
+  expect(queuedTray(host)).toContain("1 queued message");
+  expect(queuedTray(host)).not.toContain("Enter to steer");
+
+  await pressEnter(host);
+
+  expect(called(fake, "inbox.edit")).toEqual([]);
+});
+
+test("a steer or a remove the server refuses says so on its row and keeps the message", async () => {
+  let refuse: (cause: Error) => void = () => undefined;
+  const removing = new Promise((_resolve, reject) => {
+    refuse = reject;
+  });
+  const fake = fakeConnection({
+    snapshot: working([first, second]),
+    answer: (method) =>
+      method === "inbox.edit"
+        ? new ServerError("unavailable", "the server is restarting")
+        : method === "inbox.remove"
+          ? removing
+          : undefined,
+  });
+  const host = await render(fake);
+
+  await press(queueRow(host, first.id), "Steer");
+  await press(queueRow(host, second.id), "Remove Queued Message");
+
+  expect(queueRow(host, first.id).querySelector('[role="alert"]')?.textContent).toBe(
+    "Couldn't steer: the server is restarting",
+  );
+  expect(queueRow(host, first.id).querySelector('button[aria-label="Steer"]')).not.toBeNull();
+  expect(queueRow(host, second.id).querySelector('[role="status"]')?.textContent).toBe(
+    "Cancelling…",
+  );
+  expect(queueRow(host, second.id).querySelector("button")).toBeNull();
+
+  await act(async () => refuse(new ServerError("unavailable", "the server is restarting")));
+  await settle();
+
+  expect(queueRow(host, second.id).querySelector('[role="alert"]')?.textContent).toBe(
+    "Couldn't cancel: the server is restarting",
+  );
+  expect(queueRow(host, second.id).textContent).toContain(second.text);
+});
+
+test.each([
+  {
+    name: "landed",
+    after: {
+      ...working([]),
+      turns: [
+        turnFor("Fix the reconnect loop.", "a"),
+        { ...turnFor(first.text, "b"), id: first.id },
+      ],
+    },
+    notice: "That message was already sent.",
+  },
+  { name: "was removed", after: working([]), notice: "That message is no longer queued." },
+])("a queued message that $name while open for editing says which", async ({ after, notice }) => {
+  const fake = fakeConnection({
+    snapshot: working([first]),
+  });
+  const host = await render(fake);
+
+  await press(queueRow(host, first.id), "Edit Queued Message");
+  expect(composer(host).textContent).toContain("Editing queued message");
+
+  await act(async () => fake.push(after));
+  await settle();
+
+  expect(composer(host).querySelector('[role="alert"]')?.textContent).toBe(notice);
+  expect(composer(host).textContent).not.toContain("Editing queued message");
+});
+
+test("a message with no files that the server refuses comes back to the composer with the reason", async () => {
+  const fake = fakeConnection({
+    snapshot: { ...working([]), runs: [] },
+    answer: (method) =>
+      method === "chats.send" ? new ServerError("unavailable", "The model is offline") : undefined,
+  });
+  const host = await render(fake);
+
+  await typeInComposer(host, "Check dark mode too");
+  await pressEnter(host);
+
+  expect(composerField(host).textContent).toBe("Check dark mode too");
+  expect(composer(host).querySelector('[role="alert"]')?.textContent).toBe("The model is offline");
+});

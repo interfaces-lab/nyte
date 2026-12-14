@@ -255,7 +255,7 @@ export function ChatTranscript({
           {...props(transcriptStyles.row, landed !== undefined && userMessageStyles.userSticky)}
         >
           {landed === undefined ? (
-            <UserMessageView content={content} pending held={held} />
+            <UserMessageView content={content} pending />
           ) : (
             <UserMessageView
               content={content}

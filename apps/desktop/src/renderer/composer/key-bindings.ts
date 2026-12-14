@@ -1,4 +1,4 @@
-import type { StoreDelivery as Delivery } from "@nyte-ai/sdk/server";
+import type { ModelsView, StoreDelivery as Delivery, StoreModel } from "@nyte-ai/sdk/server";
 
 type RunningMessagePreference = Delivery;
 
@@ -118,6 +118,19 @@ function recallDirection(event: KeyState): RecallDirection | undefined {
   if (event.key === "ArrowUp") return "older";
 
   return event.key === "ArrowDown" ? "newer" : undefined;
+}
+
+/** What Enter sends while a run works: a steer, or a queued message when the model can't take one. */
+export function runningPreference(
+  models: ModelsView | undefined,
+  model: StoreModel | undefined,
+): RunningMessagePreference {
+  const ref = model ?? models?.default.model;
+  const steers = models?.providers
+    .find((provider) => provider.id === ref?.provider)
+    ?.models.find((option) => option.id === ref?.id)?.steer;
+
+  return steers === false ? "queue" : "steer";
 }
 
 type ComposerSituation =

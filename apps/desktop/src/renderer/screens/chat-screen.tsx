@@ -74,7 +74,8 @@ import type { DraftOwner } from "../composer/drafts.ts";
 import { composerSource } from "../composer/use-suggestions.tsx";
 import { ComposerFooterBar } from "../composer/context-bar.tsx";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
-import { QueuedTray } from "../composer/queued-tray.tsx";
+import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
+import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
@@ -239,14 +240,22 @@ export function ChatScreen({
   const inbox = snapshot?.inbox ?? [];
   const steeredItems = inbox.filter((item) => item.delivery === "steer");
   const queuedItems = inbox.filter((item) => item.delivery === "queue");
+  const held = snapshot?.chat.held === true;
+  const heldSteers = held ? steeredItems.filter((item) => item.from === undefined) : [];
+  const trayItems = [...heldSteers, ...queuedItems];
+  const queue = useQueuedRows(connection, chatId, trayItems, held);
   const editedGone =
     queuedEdit !== undefined &&
     !queuedEdit.saving &&
     snapshot !== undefined &&
     !inbox.some((item) => item.id === queuedEdit.item.id);
+  const editEnded =
+    snapshot?.turns.some((turn) => turn.id === queuedEdit?.item.id) === true
+      ? EDIT_ENDED_NOTICES.sent
+      : EDIT_ENDED_NOTICES.missing;
 
-  if (editedGone && intake.error !== EDIT_ENDED_NOTICES.sent) {
-    setIntake(nextIntake(intake, { kind: "read", error: EDIT_ENDED_NOTICES.sent }));
+  if (editedGone && intake.error !== editEnded) {
+    setIntake(nextIntake(intake, { kind: "read", error: editEnded }));
   }
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the queued message landed while open for editing: fold the edit into the kept draft, which lives outside React, before paint
@@ -367,6 +376,12 @@ export function ChatScreen({
     handleAct,
   );
   const answering = questions?.ownWords === true ? questions : undefined;
+  const steerQueued =
+    questions === undefined &&
+    queuedEdit === undefined &&
+    draftEmpty(composerView.document.text, composerView.attachments.length)
+      ? queue.steerNext
+      : undefined;
 
   const addFiles = (
     files: readonly ComposerFile[],
@@ -452,7 +467,6 @@ export function ChatScreen({
           });
     fire(
       sent.catch((cause: unknown) => {
-        if (payload.attachments.length === 0) return;
         patchDraft({ kind: "unsent", view: sentView });
         notify(errorText(cause));
       }),
@@ -520,8 +534,8 @@ export function ChatScreen({
           work={work}
           live={live}
           readThrough={snapshot?.read_through}
-          steered={steeredItems}
-          held={snapshot?.chat.held}
+          steered={held ? steeredItems.filter((item) => item.from !== undefined) : steeredItems}
+          held={held}
           cwd={folder}
           files={mentions.data}
           loading={turnsFeed.status === "loading"}
@@ -621,8 +635,10 @@ export function ChatScreen({
           <QuestionCard key={questions.record.id} dock={questions} disabled={disabled} />
         )}
         <QueuedTray
-          items={queuedItems}
+          items={trayItems}
           order={snapshot?.waiting_ids}
+          queue={queue}
+          held={held}
           editingId={queuedEdit?.item.id}
           editBlock={
             answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
@@ -633,16 +649,7 @@ export function ChatScreen({
             patchDraft({ kind: "edit", item });
             inputRef?.current?.focus();
           }}
-          enterSteers={activeRun !== undefined}
-          onSteer={() => fire(connection.call("inbox.deliver", { chat: chatId }))}
-          onRemove={(item) => fire(connection.call("inbox.remove", { chat: chatId, item }))}
-          onMove={(item, before) =>
-            connection.call("inbox.move", {
-              chat: chatId,
-              item: item.id,
-              ...(before === undefined ? {} : { before }),
-            })
-          }
+          enterSteers={steerQueued !== undefined}
         />
         {(agents.length > 0 || terminals.length > 0 || trayView.kind !== "closed") && (
           <div {...props(styles.pills)}>
@@ -682,6 +689,7 @@ export function ChatScreen({
             running={activeRun !== undefined}
             stopping={activeRun?.status === "stopping"}
             onStop={handleStop}
+            onSteerQueued={steerQueued}
             disabled={disabled || answering?.pending === true || answering?.settled === true}
             modelsView={modelsView}
             model={snapshot?.chat.model}

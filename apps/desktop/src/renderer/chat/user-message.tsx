@@ -1,6 +1,6 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { Row } from "@nyte-ai/ui/row";
 import { BubbleContent } from "@nyte-ai/ui/bubble";
@@ -123,12 +123,7 @@ export interface MessageEditing {
 }
 
 type UserMessageViewProps =
-  | {
-      readonly content: UserContent;
-      readonly pending: true;
-      /** The chat holds its inbox since Stop, so the message waits for the owner's next one. */
-      readonly held?: boolean;
-    }
+  | { readonly content: UserContent; readonly pending: true }
   | {
       readonly content: UserContent;
       readonly pending?: false;
@@ -140,7 +135,6 @@ type UserMessageViewProps =
 export function UserMessageView(view: UserMessageViewProps): ReactElement {
   const { content } = view;
   const pending = view.pending === true;
-  const held = view.pending === true && view.held === true;
   const editing = view.pending === true ? undefined : view.editing;
   const branchModel = editing?.branchModel;
   const sources = editing?.sources;
@@ -252,8 +246,8 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     <div
       ref={rowRef}
       data-sticky-user-message
-      title={pending && !held ? "Lands at the next response" : undefined}
-      {...props(turnStyles.userRow, pending && !held && turnStyles.userPending)}
+      title={pending ? "Lands at the next response" : undefined}
+      {...props(turnStyles.userRow, pending && turnStyles.userPending)}
     >
       <Message align="end" {...props(messageStyles.end)}>
         {edit === undefined ? (
@@ -350,11 +344,6 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
           </div>
         )}
       </Message>
-      {held && (
-        <span {...props(text.sm, intent.warning, turnStyles.userHeld)}>
-          Held until your next message
-        </span>
-      )}
     </div>
   );
 }

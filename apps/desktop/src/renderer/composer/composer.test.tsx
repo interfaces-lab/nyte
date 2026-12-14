@@ -13,6 +13,7 @@ import { chatContext } from "@nyte-ai/sdk/view";
 import { ContextMeter } from "./context-meter.tsx";
 import { ChatModelChip } from "../models/chat-model-chip.tsx";
 import { QueuedTray } from "./queued-tray.tsx";
+import type { QueuedTrayProps } from "./queued-tray.tsx";
 
 const SAMPLE_MODELS_VIEW: ModelsView = {
   connected: true,
@@ -224,6 +225,36 @@ describe("Composer", () => {
     expect(runningWithTextHtml).toContain("Check dark mode too");
   });
 
+  it("queues on Enter while running when the chat's model can't be steered", () => {
+    const provider = SAMPLE_MODELS_VIEW.providers[0];
+
+    if (provider === undefined) throw new Error("no provider");
+    const html = render(
+      <Composer
+        variant="follow-up"
+        document={{ text: "Check dark mode too", selectionStart: 19, selectionEnd: 19 }}
+        running
+        modelsView={{
+          ...SAMPLE_MODELS_VIEW,
+          providers: [
+            {
+              ...provider,
+              models: provider.models.map((model) =>
+                model.id === "claude-haiku-4-5" ? { ...model, steer: false } : model,
+              ),
+            },
+          ],
+        }}
+        model={{ provider: "anthropic", id: "claude-haiku-4-5" }}
+        onDocumentChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+
+    expect(html).toContain("Queue (Enter) · Steer (");
+    expect(html).not.toContain("Steer (Enter)");
+  });
+
   it("renders attachments with remove actions", () => {
     const html = render(
       <Composer
@@ -311,13 +342,74 @@ describe("Send", () => {
   });
 });
 
+const IDLE_QUEUE: QueuedTrayProps["queue"] = {
+  rows: new Map(),
+  steer: () => undefined,
+  steerNext: undefined,
+  cancel: () => undefined,
+  move: () => undefined,
+};
+
 describe("QueuedTray", () => {
   it("renders nothing when there are no queued items", () => {
-    expect(
-      renderToStaticMarkup(
-        <QueuedTray items={[]} enterSteers onSteer={() => undefined} onRemove={() => undefined} />,
-      ),
-    ).toBe("");
+    expect(renderToStaticMarkup(<QueuedTray items={[]} enterSteers queue={IDLE_QUEUE} />)).toBe("");
+  });
+
+  it("says the inbox is held in place of the Enter hint, and offers Send Now in place of Steer", () => {
+    const html = renderToStaticMarkup(
+      <QueuedTray
+        items={[
+          { id: "s1", delivery: "steer", text: "Stop after 5 attempts." },
+          makeQueuedItem("q1", "Then add a test."),
+          makeQueuedItem("q2", "And update the changelog."),
+        ]}
+        held
+        enterSteers
+        queue={IDLE_QUEUE}
+      />,
+    );
+    const steerRow = html.slice(
+      html.indexOf('data-queue-row="s1"'),
+      html.indexOf('data-queue-row="q1"'),
+    );
+
+    expect(html).toContain("3 queued messages");
+    expect(html).toContain(" · Held until your next message");
+    expect(html).not.toContain("Enter to steer");
+    expect(html).not.toContain('aria-label="Steer"');
+    expect(html.match(/aria-label="Send Now"/gu)).toHaveLength(3);
+    expect(steerRow).toContain('aria-label="Remove Queued Message"');
+    expect(steerRow).not.toContain('aria-label="Move');
+    expect(html.match(/aria-label="Move (Up|Down)"/gu)).toHaveLength(2);
+  });
+
+  it("a row being sent or removed says so and hides its actions; a failed one says why and keeps them", () => {
+    render(
+      <QueuedTray
+        items={[
+          makeQueuedItem("q1", "One."),
+          makeQueuedItem("q2", "Two."),
+          makeQueuedItem("q3", "Three."),
+        ]}
+        enterSteers={false}
+        queue={{
+          ...IDLE_QUEUE,
+          rows: new Map([
+            ["q1", { kind: "sending" }],
+            ["q2", { kind: "cancelling" }],
+            ["q3", { kind: "failed", message: "Couldn't steer: offline" }],
+          ]),
+        }}
+      />,
+    );
+    const row = (id: string): Element | null => document.querySelector(`[data-queue-row="${id}"]`);
+
+    expect(row("q1")?.querySelector('[role="status"]')?.textContent).toBe("Sending…");
+    expect(row("q1")?.querySelector("button")).toBeNull();
+    expect(row("q2")?.querySelector('[role="status"]')?.textContent).toBe("Cancelling…");
+    expect(row("q2")?.querySelector("button")).toBeNull();
+    expect(row("q3")?.querySelector('[role="alert"]')?.textContent).toBe("Couldn't steer: offline");
+    expect(row("q3")?.querySelector('button[aria-label="Steer"]')).not.toBeNull();
   });
 
   it("renders singular and plural headers, enterSteers hint, rows, and actions", () => {
@@ -330,8 +422,7 @@ describe("QueuedTray", () => {
           ),
         ]}
         enterSteers
-        onSteer={() => undefined}
-        onRemove={() => undefined}
+        queue={IDLE_QUEUE}
       />,
     );
 
@@ -347,8 +438,7 @@ describe("QueuedTray", () => {
       <QueuedTray
         items={[makeQueuedItem("q1", "First follow-up"), makeQueuedItem("q2", "Second follow-up")]}
         enterSteers={false}
-        onSteer={() => undefined}
-        onRemove={() => undefined}
+        queue={IDLE_QUEUE}
       />,
     );
 

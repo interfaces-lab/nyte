@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { composerKey, enterBehavior, submissionDelivery } from "./key-bindings.ts";
+import type { ModelsView } from "@nyte-ai/sdk/server";
+import {
+  composerKey,
+  enterBehavior,
+  runningPreference,
+  submissionDelivery,
+} from "./key-bindings.ts";
 import type { KeyAction, KeySituation } from "./key-bindings.ts";
 
 test("while a run works, the placeholder and the send tooltip name what Enter does", () => {
@@ -20,6 +26,36 @@ test("while a run works, the placeholder and the send tooltip name what Enter do
   });
   expect(submissionDelivery("submit-alternate", steering.delivery)).toBe("queue");
   expect(submissionDelivery("submit-alternate", queueing.delivery)).toBe("steer");
+});
+
+test("Enter steers while a run works unless the chat's model, or the default without one, can't take a steer", () => {
+  const model = (id: string, steer?: boolean) => ({
+    id,
+    name: id,
+    context_window: 1,
+    max_tokens: 1,
+    ...(steer === undefined ? {} : { steer }),
+  });
+  const models: ModelsView = {
+    connected: true,
+    default: { model: { provider: "agents", id: "no-steer" } },
+    listings: [],
+    providers: [
+      {
+        id: "agents",
+        name: "Agents",
+        configured: true,
+        sign_in: [],
+        accounts: [],
+        models: [model("steers"), model("no-steer", false)],
+      },
+    ],
+  };
+
+  expect(runningPreference(models, { provider: "agents", id: "steers" })).toBe("steer");
+  expect(runningPreference(models, { provider: "agents", id: "no-steer" })).toBe("queue");
+  expect(runningPreference(models, undefined)).toBe("queue");
+  expect(runningPreference(undefined, undefined)).toBe("steer");
 });
 
 const PASS: KeyAction = { kind: "pass" };

@@ -1,4 +1,5 @@
-import type { StoreFile, StoreItem } from "../server/client.ts";
+import type { Connection } from "../connect/index.ts";
+import type { IdChat, StoreFile, StoreItem } from "../server/client.ts";
 import type { ComposerAttachment } from "./composer-attachment.ts";
 import type { ComposerDocumentState } from "./composer-document.ts";
 
@@ -48,6 +49,22 @@ export const EDIT_ENDED_NOTICES = {
   sent: "That message was already sent.",
   missing: "That message is no longer queued.",
 } as const;
+
+/**
+ * A waiting message with its whole text. `turns.watch` clips each one's text and says so in
+ * `clipped`; `chats.read` with `full_inbox` sends them whole. Undefined once the message has left
+ * the inbox.
+ */
+export async function wholeQueued(
+  connection: Connection,
+  chat: IdChat,
+  item: StoreItem,
+): Promise<StoreItem | undefined> {
+  if (item.clipped === undefined) return item;
+  const { inbox } = await connection.call("chats.read", { chat, full_inbox: true });
+
+  return inbox.find((waiting) => waiting.id === item.id);
+}
 
 /** A {@linkcode ComposerView} holding `text`, with the caret at its end. */
 export function textView(text: string): ComposerView {
@@ -143,16 +160,27 @@ export function nextDraft(draft: ComposerDraft, event: ComposerDraftEvent): Comp
         : { composer: persistedDraft(draft), edit: undefined };
     case "sent":
       return { ...draft, composer: textView("") };
-    case "unsent":
-      return draft.composer.document.text === "" && draft.composer.attachments.length === 0
-        ? { ...draft, composer: event.view }
-        : {
-            ...draft,
-            composer: {
-              ...draft.composer,
-              attachments: [...event.view.attachments, ...draft.composer.attachments],
-            },
-          };
+    case "unsent": {
+      const typed = draft.composer.document;
+
+      if (typed.text === "" && draft.composer.attachments.length === 0) {
+        return { ...draft, composer: event.view };
+      }
+      const text = [event.view.document.text, typed.text]
+        .filter((part) => part !== "")
+        .join("\n\n");
+
+      return {
+        ...draft,
+        composer: {
+          document:
+            text === typed.text
+              ? typed
+              : { text, selectionStart: text.length, selectionEnd: text.length },
+          attachments: [...event.view.attachments, ...draft.composer.attachments],
+        },
+      };
+    }
     default: {
       const _exhaustive: never = event;
 
