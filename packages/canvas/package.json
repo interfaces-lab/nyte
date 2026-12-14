@@ -5,25 +5,17 @@
   "description": "Inline canvases: the nyte/canvas kit the agent writes TSX against, and the runtime shell every client loads it in.",
   "type": "module",
   "exports": {
-    "./fixtures": "./test/read-canvas-fixture.ts",
-    "./kit": "./src/kit/index.ts",
-    "./kit/scheme": "./src/kit/scheme.ts",
     "./protocol": "./src/protocol/canvas-protocol.ts",
     "./shell-inline": {
       "types": "./dist/shell-inline.d.ts",
       "default": "./dist/shell-inline.js"
-    },
-    "./shell-files": {
-      "types": "./dist/shell-files.d.ts",
-      "default": "./dist/shell-files.js"
     }
   },
   "scripts": {
     "build": "vite build && vite build -c vite.libraries.config.ts && node scripts/inline.mjs",
     "clean": "rm -rf node_modules .turbo dist",
     "libraries": "node scripts/library-exports.mjs",
-    "test": "vitest --run",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/fixtures && node scripts/library-exports.mjs --check"
+    "typecheck": "tsc --noEmit && node scripts/library-exports.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

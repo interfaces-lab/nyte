@@ -176,7 +176,7 @@ export const KIT = {
   Section:
     "{ title: ReactNode, description?: ReactNode, actions?: ReactNode, children }: a titled group, the heading with an optional line under it and actions at the end, then the content",
   StackedBars:
-    "{ label: string, series: { key: string, label: string, tint: Tint }[], buckets: { key: string, label: string, values: number[] }[], format: (value: number) => string, height?: number = 88, ticks?: number = 5 }: compact stacked bars without axes, a readout on pointer or arrow keys; the numbers live in the copy around it. Preferred beside a Stat or a heading figure",
+    "{ label: string, series: { key: string, label: string, tint?: Tint }[], buckets: { key: string, label: string, values: number[] }[], format: (value: number) => string, height?: number = 88, ticks?: number = 5 }: compact stacked bars without axes, a readout on pointer or arrow keys; the numbers live in the copy around it. Two or more series are named above the first bar each appears in; leave `tint` off for context such as a comparison period, which draws in a quiet neutral. `ticks` is the most axis labels; fewer show when they would collide. Preferred beside a Stat or a heading figure",
   Sparkline:
     "{ values: number[], tint?: Tint, label?: string, width?: number = 72, height?: number = 20 }: a row's trend scaled to its own peak, for a Table cell beside the row's number",
   LineChart:
