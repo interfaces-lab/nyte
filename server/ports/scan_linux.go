@@ -28,6 +28,9 @@ func scan() (Listening, error) {
 			return Listening{}, err
 		}
 	}
+	if len(sockets) == 0 {
+		return Listening{Ports: []Port{}, Complete: true}, nil
+	}
 
 	found := Listening{Ports: []Port{}, Complete: true}
 	pids, err := procinfo.Own()

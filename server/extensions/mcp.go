@@ -18,7 +18,7 @@ type MCPState string
 
 const (
 	mcpKept   = "mcp"
-	MCPPrefix = "mcp_"
+	MCPPrefix = "mcp__"
 
 	MCPStarting    MCPState = "starting"
 	MCPConnected   MCPState = "connected"
@@ -43,7 +43,7 @@ func (MCPExposure) JSONSchema() *jsonschema.Schema {
 
 type MCPServer struct {
 	api.Object
-	Name     string            `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 36 bytes"`
+	Name     string            `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"`
 	Command  string            `json:"command,omitzero" jsonschema:"the program that serves MCP over its stdin and stdout; give it or url"`
 	Args     []string          `json:"args,omitzero"`
 	Env      map[string]string `json:"env,omitzero" jsonschema:"variables added to the program's environment"`

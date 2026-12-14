@@ -302,7 +302,11 @@ func (e *env) gutter(glyph, plain, color string) string {
 }
 
 func (e *env) paint(text, code string) string {
-	if !e.colored() {
+	return e.paintOn(e.stderr, text, code)
+}
+
+func (e *env) paintOn(out *os.File, text, code string) string {
+	if !e.coloredOn(out) {
 		return text
 	}
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
@@ -310,14 +314,16 @@ func (e *env) paint(text, code string) string {
 
 func (e *env) rich() bool { return isTerminal(e.stderr) && os.Getenv("TERM") != "dumb" }
 
-func (e *env) colored() bool {
+func (e *env) colored() bool { return e.coloredOn(e.stderr) }
+
+func (e *env) coloredOn(out *os.File) bool {
 	if _, off := os.LookupEnv("NO_COLOR"); off {
 		return false
 	}
 	if force := os.Getenv("FORCE_COLOR"); force != "" {
 		return force != "0" && force != "false"
 	}
-	return e.rich()
+	return isTerminal(out) && os.Getenv("TERM") != "dumb"
 }
 
 func formatRow(r row) string {

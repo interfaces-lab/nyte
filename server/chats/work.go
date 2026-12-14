@@ -94,6 +94,7 @@ type workParams struct {
 	Chat   id.Chat  `json:"chat"`
 	Turn   id.Entry `json:"turn"`
 	Before string   `json:"before,omitzero"`
+	Brief  bool     `json:"brief,omitzero" jsonschema:"leave out of each tool call's step its output, the files it wrote, the images it returned and the calls made inside it other than those that delegate"`
 }
 
 type WorkChange struct {
@@ -357,6 +358,18 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 					found = next.Key == key.Before
 					continue
 				}
+				if key.Brief && next.Kind == StepTool {
+					// A transcript draws a call by what it was and how it
+					// ended, and the calls inside it that delegate as
+					// subagents.
+					var delegating []CallView
+					for _, call := range next.Calls {
+						if call.Tool != nil && call.Tool.Kind == ToolDelegate {
+							delegating = append(delegating, call)
+						}
+					}
+					next.Text, next.Clipped, next.Edits, next.More, next.Images, next.Calls, next.MoreCalls = "", 0, nil, 0, nil, delegating, 0
+				}
 				size = 0
 				if marshalErr := json.MarshalWrite(&size, next); marshalErr != nil {
 					return marshalErr
@@ -384,7 +397,11 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 		return WorkChange{}, err
 	}
 	if going != nil {
-		change.Live = c.snapshotLive(*going, change.Head, liveFull)
+		detail := liveFull
+		if key.Brief {
+			detail = liveInputs
+		}
+		change.Live = c.snapshotLive(*going, change.Head, detail)
 	}
 	return change, nil
 }

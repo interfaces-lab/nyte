@@ -193,6 +193,25 @@ func TestTheChatAppLearnsWhichNyteOpenedIt(t *testing.T) {
 	}
 }
 
+func TestRenamingTheServerIsWhatItThenSaysItIsCalled(t *testing.T) {
+	t.Parallel()
+
+	home := serve(t)
+
+	if stdout, stderr, code := runNyte(t, home, "server", "rename", "Studio"); code != 0 || stdout != "" || !strings.Contains(stderr, "Renamed the Nyte server") || !strings.Contains(stderr, "Studio") {
+		t.Errorf("nyte server rename Studio = exit %d, stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if stdout, _, code := runNyte(t, home, "api", "call", "server.version"); code != 0 || !strings.Contains(stdout, `"name":"Studio"`) {
+		t.Errorf("after the rename server.version = exit %d, %q, want the name Studio", code, stdout)
+	}
+	if stdout, _, code := runNyte(t, home, "server", "status"); code != 0 || !strings.Contains(stdout, "Studio") {
+		t.Errorf("after the rename nyte server status = exit %d, %q, want it to name the server Studio", code, stdout)
+	}
+	if _, stderr, code := runNyte(t, home, "server", "rename"); code != 2 || !strings.Contains(stderr, "takes one name") {
+		t.Errorf("nyte server rename with no name = exit %d, %q", code, stderr)
+	}
+}
+
 func TestPairingNeedsATerminalAndDevicesAreListedAndRemovedByKey(t *testing.T) {
 	t.Parallel()
 

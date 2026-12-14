@@ -425,7 +425,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render, delegate and script), whatever tools says, so it can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -506,17 +506,13 @@
             "before": { "$ref": "#/$defs/chats.Mark" },
             "parent": { "$ref": "#/$defs/id.Chat" },
             "archived": { "type": "boolean" },
-            "side": { "type": "boolean", "description": "with parent, list only its side chats" },
-            "nested": {
-              "type": "boolean",
-              "description": "with parent, also list the chats those chats' agents started, and theirs"
-            }
+            "side": { "type": "boolean", "description": "with parent, list only its side chats" }
           },
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.ListChange" }
       },
-      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. With parent and nested, the chats the page's chats started, and theirs, follow the page, up to 50 more within the 48 KB, each naming the chat that started it as its parent. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
+      "description": "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -733,6 +729,150 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "desks.change": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "desk": { "type": "string" },
+            "base": {
+              "type": "integer",
+              "description": "the revision the ops were made against; advisory, since ops name IDs and apply to whatever the desk holds now"
+            },
+            "ops": { "type": "array", "items": { "$ref": "#/$defs/desks.Op" } }
+          },
+          "required": ["desk", "ops"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "revision": { "type": "integer" } },
+          "required": ["revision"]
+        }
+      },
+      "description": "Apply ops to a desk in order, all of them or, when one fails, none: the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk, and a tab left with no pane, in the same write; when a terminal is removed, its bench tabs close. Every op names what it changes by ID. tab.open opens new_tab, a tab whole, at index or last; its layout follows the rules below, and a chat in it can't be open in another tab already. tab.close closes a tab, the desk's last one too. tab.move moves a tab to index. tab.set sets a tab's preview. The pane ops work on layout, a chat tab's ({\"tab\":ID}) or a bench's ({\"bench\":folder}): pane.open opens new_pane at place, refused as already_open for a chat open in any tab of the desk; pane.move moves pane to place; pane.close closes pane, refused as last_pane for a tab's only pane; pane.replace gives pane other content; pane.reorder moves pane to index among its stack's panes; pane.activate shows pane in its stack and unfolds the collapsed splits around it; pane.resize gives split's children sizes, one each, or invalid_sizes; pane.zoom zooms pane's group to fill the layout, or ends the zoom without pane; pane.collapse folds node, a split's child or a pane in it, or unfolds it. A bench's panes come and go with its tabs, so pane.open, pane.close and pane.replace refuse a bench. bench.open opens bench, a folder's bench whole, where the desk has none for the folder or one with no tabs. bench.add adds bench_tab to folder's bench, made if the desk has none; when its slot (its ID; the Editor's and the files' is editor) has no pane yet, a pane of ID pane goes at place, else into the first group holding a slot of its kind, else into the first group that shows. bench.close closes a bench tab, and its slot's pane when no tab is left in the slot. bench.set changes a bench tab by patch, only fields of its kind. A place is beside a node, at an edge (start, end, top or bottom) with an optional size, or into a pane or stack, at an optional index; a chat tab takes panes only beside others, up to 6 groups, and a bench into stacks too, up to 4 groups, or place_refused. A place that wraps a node in a new split takes split as its ID, and one that turns a pane into a stack takes stack: given, or else split- and the pane's ID, or stack- and it, with -2, -3 and on added while that is in use. The tree keeps its rules after every op: a split holds no split of its own direction unless that child is collapsed, a split of one child is that child, a stack of one pane is that pane. A split beside a weighted child halves its weight, and beside a fixed length keeps the length and gives the new child the mean weight; a closed pane's weight goes to the child before it, or else the one after. Every ID in a desk is unique among its tabs, nodes and bench tabs, or id_in_use.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true
+    },
+    "desks.create": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "label": { "type": "string" },
+            "tab": { "type": "string", "description": "the ID of the desk's first tab" },
+            "pane": { "type": "string", "description": "the ID of that tab's pane" },
+            "draft": { "type": "string", "description": "the ID of the draft the pane shows" }
+          },
+          "required": ["id", "label", "tab", "pane", "draft"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "label": { "type": "string" },
+            "revision": {
+              "type": "integer",
+              "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+            },
+            "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
+            "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
+          },
+          "required": ["id", "label", "revision", "tabs", "benches"]
+        }
+      },
+      "description": "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft. The caller makes the IDs, and they make a resend safe: an ID already used for a desk of the same label answers with that desk as it is and changes nothing; for another label it is refused as id_in_use. Answers with the desk.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
+    "desks.list": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "result": { "$ref": "#/$defs/desks.DeskList" }
+      },
+      "description": "Read the desks once: the first event desks.watch would send, as a plain result.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "desks.move": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "desk": { "type": "string" }, "index": { "type": "integer" } },
+          "required": ["desk", "index"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
+    "desks.remove": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "desk": { "type": "string" } },
+          "required": ["desk"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are. Removing one already removed changes nothing.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
+    "desks.rename": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "desk": { "type": "string" }, "label": { "type": "string" } },
+          "required": ["desk", "label"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Give a desk another label. It counts as a change of the desk, so its revision goes up.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "ordered": true,
+      "repeatable": true
+    },
+    "desks.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": { "$ref": "#/$defs/desks.DeskList" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the desks, in their order: each with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout. The first event is every desk; the call then sends them all again whenever one changes: replace what you hold. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "documents.change": {
       "type": "object",
       "properties": {
@@ -876,7 +1016,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done, and list first the model a provider starts with: the server answers a chat that names no model with the first one it finds. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. pending names the kinds the engine is still looking for, as when an agent on this machine hasn't answered yet: the server goes on listing the providers of those kinds as they were last published in full, so the owner isn't left without a model while the engine starts. A publication with nothing pending is kept, and a server that starts again lists it until an engine publishes. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
+      "description": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before. A provider has one ID and one kind, so an ID named twice is refused. List a model only when a turn with it can be done. The server answers a chat that names no model with the first one listed that has no status. problems names the providers the engine refused, such as one in the owner's models.json that takes the ID of an agent, and why. pending names the kinds the engine is still looking for, as when an agent on this machine hasn't answered yet: the server goes on listing the providers of those kinds as they were last published in full, so the owner isn't left without a model while the engine starts. A publication with nothing pending is kept, and a server that starts again lists it until an engine publishes. Publish after connecting and whenever any of it changes. No secret belongs in it: the server gives it to every client.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -1111,6 +1251,23 @@
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
+    },
+    "files.stat": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "path": { "type": "string" } },
+          "required": ["path"],
+          "additionalProperties": false
+        },
+        "result": { "$ref": "#/$defs/workspace.Stat" }
+      },
+      "description": "Say whether something is at an absolute path on the server's machine, and whether it is a folder, without reading it, listing it or watching it. A path that isn't there, or that the server may not look at, answers exists false.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
     },
     "files.watch": {
       "type": "object",
@@ -1903,17 +2060,89 @@
       "callers": ["owner", "engine"],
       "repeatable": true
     },
+    "models.add_provider": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "address": { "type": "string" },
+            "api": { "$ref": "#/$defs/models.Wire" },
+            "key": { "type": "string" },
+            "models": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["name", "address", "api", "models"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" }, "file": { "type": "string" } },
+          "required": ["provider", "file"]
+        }
+      },
+      "description": "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models. It is saved to the owner's models.json under an ID made from its name, and listed once this answers. Answers with that ID and the file's path. A name whose ID another provider or an agent has is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "models.list": {
       "type": "object",
       "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/models.View" }
       },
-      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, and listings, the models starred or hidden. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model that can do a turn and isn't hidden, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.",
+      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, listings, the models starred or hidden, and disabled, the harnesses and ACP agents switched off. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model listed that isn't hidden, deprecated, in beta or of a provider switched off, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
+    },
+    "models.offered": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" } },
+          "required": ["provider"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
+          },
+          "required": ["models"]
+        }
+      },
+      "description": "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from. A provider there isn't is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "models.probe": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string" },
+            "address": { "type": "string" },
+            "api": { "$ref": "#/$defs/models.Wire" },
+            "key": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": { "models": { "type": "array", "items": { "type": "string" } } },
+          "required": ["models"]
+        }
+      },
+      "description": "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its address, the wire format it speaks and its key when it takes one, which may name an environment variable as $NAME. Answers with the IDs it lists, and fails saying why when the key is refused or the list can't be read.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
     },
     "models.refresh": {
       "type": "object",
@@ -1950,6 +2179,22 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "models.set_enabled": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "provider": { "type": "string" }, "enabled": { "type": "boolean" } },
+          "required": ["provider", "enabled"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Switch a harness or an ACP agent on or off, by its provider ID. One that is off is listed in disabled, and a chat that names no model isn't answered by it; a chat with one of its models keeps it. Each starts on. An API provider, which is on while it is signed in, or a provider not listed is refused.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "models.set_listing": {
       "type": "object",
       "properties": {
@@ -1970,6 +2215,36 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
+    "models.set_listings": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "listings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "model": { "$ref": "#/$defs/store.Model" },
+                  "hidden": { "type": "boolean" },
+                  "starred": { "type": "boolean" }
+                },
+                "required": ["model"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["listings"],
+          "additionalProperties": false
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was. Later entries for the same model win.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "models.watch": {
       "type": "object",
       "properties": {
@@ -1977,7 +2252,7 @@
         "events": { "$ref": "#/$defs/models.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default and listings. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
+      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default, listings and disabled. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2566,11 +2841,7 @@
     "server.pairing.open": {
       "type": "object",
       "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "name": { "type": "string" } },
-          "additionalProperties": false
-        },
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": {
           "type": "object",
           "properties": {
@@ -2581,7 +2852,7 @@
           "required": ["link", "qr", "until"]
         }
       },
-      "description": "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.",
+      "description": "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and its name as server.version reports it, which is what the device saves the server under until it connects and follows server.watch. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2659,6 +2930,39 @@
       "local": true,
       "repeatable": true
     },
+    "server.rename": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "what to call the server, 64 bytes at most; empty puts back the name it started with"
+            }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "version": { "type": "string" },
+            "build": { "type": "string" },
+            "schema": { "type": "string" },
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "address": { "type": "string" },
+            "home": { "type": "string" }
+          },
+          "required": ["version", "build", "schema", "id", "name"]
+        }
+      },
+      "description": "Name the server, from its machine or from any device paired with it, and get what server.version reports now. Every client following server.watch is told. An empty name puts back the one the server started with. A name longer than 64 bytes fails with bad_request.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
     "server.stop": {
       "type": "object",
       "properties": {
@@ -2693,7 +2997,7 @@
         },
         "result": { "$ref": "#/$defs/tailscale.Status" }
       },
-      "description": "Put the server on the owner's tailnet across restarts (hostname defaults to nyte). HTTPS requires MagicDNS and HTTPS certificates.",
+      "description": "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this server from another on the machine. The tailnet may number a name another device has. With the server on the tailnet already, a new hostname renames its device in place: the connections open stay open, and server.watch tells them the new address. HTTPS requires MagicDNS and HTTPS certificates.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2747,13 +3051,40 @@
             "build": { "type": "string" },
             "schema": { "type": "string" },
             "id": { "type": "string" },
-            "name": { "type": "string" }
+            "name": { "type": "string" },
+            "address": { "type": "string" },
+            "home": { "type": "string" }
           },
           "required": ["version", "build", "schema", "id", "name"]
         }
       },
-      "description": "Report the server's version, its build, its schema, its ID and its machine's name. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server.",
+      "description": "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as. The build is a short hash of the server's executable, so two servers with the same version can still be told apart. The schema is the hash at the top of the API manifest, the same for every build that serves this API, so a client whose generated types carry another one knows the server runs a different version of the API. The ID is made once with the server's store, so a client can tell that an address now leads to another server: save a server under its ID, never under its name or address, which both change. The name is what the owner calls the server, set with server.rename; until they do it is the machine's name, with what tells this server from another on the same machine after it, such as Studio (dev). The address is where the tailnet reaches the server now, such as https://studio-nyte.tail1234.ts.net, absent while it has none.",
       "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner", "engine"],
+      "repeatable": true
+    },
+    "server.watch": {
+      "type": "object",
+      "properties": {
+        "params": { "type": "object", "properties": {}, "additionalProperties": false },
+        "events": {
+          "type": "object",
+          "properties": {
+            "version": { "type": "string" },
+            "build": { "type": "string" },
+            "schema": { "type": "string" },
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "address": { "type": "string" },
+            "home": { "type": "string" }
+          },
+          "required": ["version", "build", "schema", "id", "name"]
+        },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow what server.version reports. The first event is that, and another comes whenever the server's name or its tailnet address changes. A device that saved the server keeps both as the last event has them, so a server renamed on its machine reads the same everywhere and one whose address changed is still reached. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
       "repeatable": true
@@ -3086,7 +3417,7 @@
           "required": ["tools"]
         }
       },
-      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it.",
+      "description": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
@@ -3231,14 +3562,18 @@
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
             "turn": { "$ref": "#/$defs/id.Entry" },
-            "before": { "type": "string" }
+            "before": { "type": "string" },
+            "brief": {
+              "type": "boolean",
+              "description": "leave out of each tool call's step its output, the files it wrote, the images it returned and the calls made inside it other than those that delegate"
+            }
           },
           "required": ["chat", "turn"],
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.WorkChange" }
       },
-      "description": "Read a turn's work once: the first event work.watch would send, as a plain result. Pass a page's earlier as before to read the steps before that step.",
+      "description": "Read a turn's work once: the first event work.watch would send, brief when asked, as a plain result. Pass a page's earlier as before to read the steps before that step.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3252,7 +3587,11 @@
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
             "turn": { "$ref": "#/$defs/id.Entry" },
-            "before": { "type": "string" }
+            "before": { "type": "string" },
+            "brief": {
+              "type": "boolean",
+              "description": "leave out of each tool call's step its output, the files it wrote, the images it returned and the calls made inside it other than those that delegate"
+            }
           },
           "required": ["chat", "turn"],
           "additionalProperties": false
@@ -3260,7 +3599,7 @@
         "events": { "$ref": "#/$defs/chats.WorkChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. live is as turns.watch has it, but with the text of thinking and of tools' output and a named tool's input, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
+      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, but with the text of thinking and of tools' output and a named tool's input, and only while the turn is the chat's latest; with brief, thinking and tools' output carry only their kind there, as in turns.watch. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4362,6 +4701,313 @@
       },
       "required": ["path"]
     },
+    "desks.Bench": {
+      "type": "object",
+      "properties": {
+        "folder": { "type": "string" },
+        "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.BenchTab" } },
+        "layout": { "$ref": "#/$defs/desks.Layout" }
+      },
+      "required": ["folder", "tabs"]
+    },
+    "desks.BenchKind": {
+      "type": "string",
+      "enum": ["terminal", "changes", "editor", "file", "browser", "side"]
+    },
+    "desks.BenchTab": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "$ref": "#/$defs/desks.BenchKind" },
+        "terminal": {
+          "$ref": "#/$defs/id.Terminal",
+          "description": "terminal: the server terminal it shows"
+        },
+        "owner": {
+          "$ref": "#/$defs/desks.Owner",
+          "description": "terminal: a shell the person opened, or a job an agent started, shown read-only"
+        },
+        "scope": { "$ref": "#/$defs/desks.Scope", "description": "changes: what it compares" },
+        "path": { "type": "string", "description": "file: the file's absolute path" },
+        "preview": {
+          "type": "boolean",
+          "description": "file: shown until another file takes its place"
+        },
+        "url": { "type": "string", "description": "browser: the page's address" },
+        "surface": {
+          "type": "string",
+          "description": "browser: the surface an agent's page is named by; absent for a page the person opened"
+        }
+      },
+      "required": ["id", "kind"]
+    },
+    "desks.Content": {
+      "type": ["object", "string"],
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "chat_ followed by a lowercase UUID, as in chat_01890a5d-ac96-774b-bcce-b302099a8057",
+          "format": "chat-id"
+        },
+        "draft": { "type": "string" },
+        "kind": { "type": "string", "enum": ["chat", "draft"] },
+        "started_at": {
+          "type": "integer",
+          "description": "when the draft started, in milliseconds since 1970"
+        }
+      },
+      "description": "a chat tab's pane shows a chat or a draft; a bench's pane shows a slot, the ID of the bench tab it shows or editor for the Editor and the files",
+      "required": ["kind"]
+    },
+    "desks.Desk": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "revision": {
+          "type": "integer",
+          "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+        },
+        "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
+        "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
+      },
+      "required": ["id", "label", "revision", "tabs", "benches"]
+    },
+    "desks.DeskList": {
+      "type": "object",
+      "properties": { "desks": { "type": "array", "items": { "$ref": "#/$defs/desks.Desk" } } },
+      "required": ["desks"]
+    },
+    "desks.Edge": { "type": "string", "enum": ["start", "end", "top", "bottom"] },
+    "desks.Layout": {
+      "type": "object",
+      "properties": {
+        "root": { "$ref": "#/$defs/desks.Node" },
+        "zoom": {
+          "type": "string",
+          "description": "the pane whose group fills the layout; absent when none does"
+        }
+      },
+      "required": ["root"]
+    },
+    "desks.NewPane": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "content": { "$ref": "#/$defs/desks.Content" } },
+      "required": ["id", "content"]
+    },
+    "desks.Node": {
+      "type": "object",
+      "properties": {
+        "active": { "type": "string" },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "collapsed": {
+                "type": "boolean",
+                "description": "folded to nothing along the split; it keeps its size for later"
+              },
+              "node": { "$ref": "#/$defs/desks.Node" },
+              "size": {
+                "type": ["number", "object"],
+                "properties": { "px": { "type": "number", "minimum": 0 } },
+                "description": "a weight shared with the split's other weighted children, or a fixed length in pixels",
+                "minimum": 0,
+                "required": ["px"]
+              }
+            },
+            "required": ["node", "size"]
+          }
+        },
+        "content": {
+          "type": ["object", "string"],
+          "properties": {
+            "chat": {
+              "type": "string",
+              "description": "chat_ followed by a lowercase UUID, as in chat_01890a5d-ac96-774b-bcce-b302099a8057",
+              "format": "chat-id"
+            },
+            "draft": { "type": "string" },
+            "kind": { "type": "string", "enum": ["chat", "draft"] },
+            "started_at": {
+              "type": "integer",
+              "description": "when the draft started, in milliseconds since 1970"
+            }
+          },
+          "description": "a chat tab's pane shows a chat or a draft; a bench's pane shows a slot, the ID of the bench tab it shows or editor for the Editor and the files",
+          "required": ["kind"]
+        },
+        "direction": { "type": "string", "enum": ["row", "column"] },
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["pane", "stack", "split"] },
+        "panes": { "type": "array", "items": { "$ref": "#/$defs/desks.Node" } }
+      },
+      "description": "a pane, which shows content; a stack of two or more panes, of which active shows; or a split of two or more children laid in a row or a column",
+      "required": ["kind", "id"]
+    },
+    "desks.Op": {
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "#/$defs/desks.OpKind" },
+        "tab": {
+          "type": "string",
+          "description": "tab.close, tab.move, tab.set: the chat tab; bench.close, bench.set: the bench tab"
+        },
+        "new_tab": { "$ref": "#/$defs/desks.Tab", "description": "tab.open: the tab to open" },
+        "index": {
+          "type": "integer",
+          "description": "tab.open, tab.move: the tab's place among the desk's tabs, from 0, last without it; pane.reorder: the pane's place among its stack's"
+        },
+        "preview": { "type": "boolean", "description": "tab.set" },
+        "layout": {
+          "$ref": "#/$defs/desks.Target",
+          "description": "pane.*: the layout the op is on"
+        },
+        "pane": {
+          "type": "string",
+          "description": "pane.*: the pane; pane.zoom without one ends the zoom; bench.add: the ID of the pane made for a slot that has none, pane- and the tab's ID without one"
+        },
+        "new_pane": {
+          "$ref": "#/$defs/desks.NewPane",
+          "description": "pane.open: the pane to open"
+        },
+        "place": {
+          "$ref": "#/$defs/desks.Place",
+          "description": "pane.open, pane.move, bench.add"
+        },
+        "content": { "$ref": "#/$defs/desks.Content", "description": "pane.replace" },
+        "split": { "type": "string", "description": "pane.resize" },
+        "sizes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/desks.Size" },
+          "description": "pane.resize: one for each of the split's children"
+        },
+        "node": {
+          "type": "string",
+          "description": "pane.collapse: a split's child, or a pane in it"
+        },
+        "collapsed": { "type": "boolean", "description": "pane.collapse" },
+        "folder": {
+          "type": "string",
+          "description": "bench.add, bench.close, bench.set: the bench's folder"
+        },
+        "bench_tab": {
+          "$ref": "#/$defs/desks.BenchTab",
+          "description": "bench.add: the tab to add"
+        },
+        "bench": {
+          "$ref": "#/$defs/desks.Bench",
+          "description": "bench.open: the bench to open whole"
+        },
+        "patch": { "$ref": "#/$defs/desks.Patch", "description": "bench.set" }
+      },
+      "required": ["kind"]
+    },
+    "desks.OpKind": {
+      "type": "string",
+      "enum": [
+        "tab.open",
+        "tab.close",
+        "tab.move",
+        "tab.set",
+        "pane.open",
+        "pane.move",
+        "pane.close",
+        "pane.replace",
+        "pane.reorder",
+        "pane.activate",
+        "pane.resize",
+        "pane.zoom",
+        "pane.collapse",
+        "bench.open",
+        "bench.add",
+        "bench.close",
+        "bench.set"
+      ]
+    },
+    "desks.Owner": { "type": "string", "enum": ["user", "job"] },
+    "desks.Patch": {
+      "type": "object",
+      "properties": {
+        "scope": { "$ref": "#/$defs/desks.Scope", "description": "changes" },
+        "path": { "type": "string", "description": "file" },
+        "preview": { "type": "boolean", "description": "file" },
+        "url": { "type": "string", "description": "browser" }
+      }
+    },
+    "desks.Place": {
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "#/$defs/desks.PlaceKind" },
+        "target": {
+          "type": "string",
+          "description": "beside: a node, where a pane of a stack means its stack and the root means an edge of the layout; into: a pane, or a stack"
+        },
+        "edge": {
+          "$ref": "#/$defs/desks.Edge",
+          "description": "beside: the target's edge the pane goes at"
+        },
+        "size": {
+          "$ref": "#/$defs/desks.Size",
+          "description": "beside: the new child's size; without it, it takes half of the target's"
+        },
+        "index": {
+          "type": "integer",
+          "description": "into: where among the stack's panes, from 0; without it, last"
+        },
+        "split": {
+          "type": "string",
+          "description": "the ID of the split made when the place wraps a node in a new one; without it, split- and the pane's ID"
+        },
+        "stack": {
+          "type": "string",
+          "description": "the ID of the stack made when the place turns a pane into a stack; without it, stack- and the pane's ID"
+        }
+      },
+      "required": ["kind", "target"]
+    },
+    "desks.PlaceKind": { "type": "string", "enum": ["beside", "into"] },
+    "desks.Scope": {
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "#/$defs/desks.ScopeKind" },
+        "turn_id": { "$ref": "#/$defs/id.Run", "description": "turn: the run whose changes show" },
+        "oid": { "type": "string", "description": "commit: the commit whose changes show" },
+        "base": {
+          "type": "string",
+          "description": "commit: what it is compared against, its first parent or the empty tree"
+        }
+      },
+      "required": ["kind"]
+    },
+    "desks.ScopeKind": {
+      "type": "string",
+      "enum": ["uncommitted", "staged", "unstaged", "thread", "turn", "commit"]
+    },
+    "desks.Size": {
+      "type": ["number", "object"],
+      "properties": { "px": { "type": "number", "minimum": 0 } },
+      "description": "a weight shared with the split's other weighted children, or a fixed length in pixels",
+      "minimum": 0,
+      "required": ["px"]
+    },
+    "desks.Tab": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "preview": { "type": "boolean" },
+        "layout": { "$ref": "#/$defs/desks.Layout" }
+      },
+      "required": ["id", "preview", "layout"]
+    },
+    "desks.Target": {
+      "type": "object",
+      "properties": {
+        "tab": { "type": "string" },
+        "bench": { "type": "string", "description": "the bench's folder" }
+      }
+    },
     "extensions.Command": {
       "type": "object",
       "properties": {
@@ -4445,7 +5091,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 36 bytes"
+          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
         },
         "command": {
           "type": "string",
@@ -4484,7 +5130,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 36 bytes"
+          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
         },
         "command": {
           "type": "string",
@@ -4725,7 +5371,8 @@
         "sign_in": { "type": "array", "items": { "$ref": "#/$defs/models.SignIn" } },
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/models.Account" } },
         "limits": { "$ref": "#/$defs/models.Limits" },
-        "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
+        "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } },
+        "offers": { "type": "integer" }
       },
       "required": ["id", "name", "configured", "sign_in", "accounts", "models"]
     },
@@ -4770,9 +5417,10 @@
         "providers": { "type": "array", "items": { "$ref": "#/$defs/models.Provider" } },
         "problems": { "type": "array", "items": { "$ref": "#/$defs/models.Problem" } },
         "default": { "$ref": "#/$defs/store.Default" },
-        "listings": { "type": "array", "items": { "$ref": "#/$defs/store.Listing" } }
+        "listings": { "type": "array", "items": { "$ref": "#/$defs/store.Listing" } },
+        "disabled": { "type": "array", "items": { "type": "string" } }
       },
-      "required": ["connected", "providers", "default", "listings"]
+      "required": ["connected", "providers", "default", "listings", "disabled"]
     },
     "models.Window": {
       "type": "object",
@@ -4784,6 +5432,10 @@
         "window_minutes": { "type": "integer" }
       },
       "required": ["id", "label", "used_percent"]
+    },
+    "models.Wire": {
+      "type": "string",
+      "enum": ["openai-completions", "openai-responses", "anthropic-messages"]
     },
     "ports.Forward": {
       "type": "object",
@@ -5597,6 +6249,11 @@
       },
       "required": ["start", "end"]
     },
+    "workspace.Stat": {
+      "type": "object",
+      "properties": { "exists": { "type": "boolean" }, "folder": { "type": "boolean" } },
+      "required": ["exists"]
+    },
     "workspace.Upstream": {
       "type": "object",
       "properties": {
@@ -5666,6 +6323,13 @@
     "chats.watch",
     "commands.list",
     "commands.run",
+    "desks.change",
+    "desks.create",
+    "desks.list",
+    "desks.move",
+    "desks.remove",
+    "desks.rename",
+    "desks.watch",
     "documents.change",
     "documents.open",
     "documents.read",
@@ -5684,6 +6348,7 @@
     "files.read",
     "files.remove",
     "files.search",
+    "files.stat",
     "files.watch",
     "files.write",
     "git.blame",
@@ -5721,10 +6386,15 @@
     "mcp.remove",
     "mcp.report",
     "mcp.watch",
+    "models.add_provider",
     "models.list",
+    "models.offered",
+    "models.probe",
     "models.refresh",
     "models.set_default",
+    "models.set_enabled",
     "models.set_listing",
+    "models.set_listings",
     "models.watch",
     "ports.forward",
     "ports.list",
@@ -5756,6 +6426,7 @@
     "server.pairing.remove",
     "server.pairing.request",
     "server.pairing.watch",
+    "server.rename",
     "server.stop",
     "server.tailscale.disable",
     "server.tailscale.enable",
@@ -5763,6 +6434,7 @@
     "server.tailscale.status",
     "server.tailscale.watch",
     "server.version",
+    "server.watch",
     "settings.set",
     "settings.watch",
     "terminals.attach",
@@ -5831,11 +6503,35 @@
       "description": "The call was ended before it finished, by a cancel frame or because the server is stopping."
     },
     {
+      "code": "invalid",
+      "description": "The call is well formed, but what it gives can't be: a layout that breaks its rules, a field that doesn't fit the kind it is given for."
+    },
+    {
+      "code": "id_in_use",
+      "description": "An ID the call makes is already in use for something else."
+    },
+    {
+      "code": "last_pane",
+      "description": "The pane is the only one in its layout, so it can't close; close its tab instead."
+    },
+    {
+      "code": "place_refused",
+      "description": "The layout doesn't take a pane there: the place is the pane itself, or the layout would have more groups than it holds, or its kind of place."
+    },
+    {
+      "code": "invalid_sizes",
+      "description": "The sizes don't fit the split: one for each child, none negative."
+    },
+    {
+      "code": "already_open",
+      "description": "What the call opens is open already, and shows only once."
+    },
+    {
       "code": "internal",
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "a5a5a9722d67",
+  "hash": "cda651e292f2",
   "services": {
     "type": "object",
     "properties": {
@@ -6169,6 +6865,75 @@
             "required": ["params", "result"],
             "additionalProperties": false,
             "callers": ["engine"]
+          },
+          "models.offered": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": { "provider": { "type": "string" } },
+                "required": ["provider"]
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
+                },
+                "required": ["models"]
+              }
+            },
+            "description": "Answer with every model a provider lists once it is signed in, as engine.publish would list them, whether it is signed in or not. Refuse a provider there isn't.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
+          "models.probe": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "address": { "type": "string" },
+                  "api": { "$ref": "#/$defs/models.Wire" },
+                  "key": { "type": "string" }
+                }
+              },
+              "result": {
+                "type": "object",
+                "properties": { "models": { "type": "array", "items": { "type": "string" } } },
+                "required": ["models"]
+              }
+            },
+            "description": "Scan a provider's own list of models: by its ID, at the address its models are called at and with the key given or, without one, the one it is signed in with; or, for a provider that isn't in the catalog, at the address given, in the wire format given, with the key when one is given, which may name an environment variable as $NAME. Answer with the IDs it lists. Fail saying why when it refuses the key or can't be read.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
+          },
+          "models.add_provider": {
+            "type": "object",
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "address": { "type": "string" },
+                  "api": { "$ref": "#/$defs/models.Wire" },
+                  "key": { "type": "string" },
+                  "models": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["name", "address", "api", "models"]
+              },
+              "result": {
+                "type": "object",
+                "properties": { "provider": { "type": "string" }, "file": { "type": "string" } },
+                "required": ["provider", "file"]
+              }
+            },
+            "description": "Add a provider that isn't in the catalog to the owner's models.json, under an ID made from its name, and publish it before answering. Answer with that ID and the file's path. Refuse a name whose ID another provider or agent has.",
+            "required": ["params", "result"],
+            "additionalProperties": false,
+            "callers": ["engine"]
           }
         },
         "description": "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models; with none, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.",
@@ -6178,7 +6943,10 @@
           "accounts.rename",
           "accounts.remove",
           "accounts.login",
-          "accounts.answer"
+          "accounts.answer",
+          "models.offered",
+          "models.probe",
+          "models.add_provider"
         ],
         "additionalProperties": false,
         "callers": ["engine"]

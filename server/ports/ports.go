@@ -3,6 +3,7 @@ package ports
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ const (
 	dialLimit = 10 * time.Second
 )
 
+// Port describes a listening TCP socket owned by a local process.
 type Port struct {
 	Port    int    `json:"port" jsonschema:"the TCP port"`
 	Address string `json:"address" jsonschema:"the address the socket is bound to: 127.0.0.1 or ::1 for this machine alone, 0.0.0.0 or :: for every address"`
@@ -26,6 +28,7 @@ type Port struct {
 	Command string `json:"command,omitzero" jsonschema:"the process's command line, left out when it can't be read"`
 }
 
+// Listening is the snapshot of listening TCP ports returned by ports.list and ports.watch.
 type Listening struct {
 	api.Object
 
@@ -40,6 +43,7 @@ type forwardParams struct {
 	Host string `json:"host,omitzero" jsonschema:"the host the server connects to; localhost, the server's own machine, when left out"`
 }
 
+// Forward is the ticket returned by ports.forward to redeem on /api/data.
 type Forward struct {
 	api.Object
 
@@ -69,6 +73,7 @@ func New(channel *data.Server) *Ports {
 	}
 }
 
+// Methods returns the RPC methods exposed by the ports service.
 func (p *Ports) Methods() []api.Method {
 	const listed = "Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it."
 
@@ -100,6 +105,9 @@ func look() (Listening, error) {
 }
 
 func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) (Forward, error) {
+	if params.Port < 1 || params.Port > 65535 {
+		return Forward{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("ports.forward: port is %d; give a port from 1 to 65535", params.Port)}
+	}
 	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(params.Port))
 	ticket, expires := p.data.Issue(api.Connection(ctx), func(ctx context.Context, stream *data.Stream) {
 		conn, err := (&net.Dialer{Timeout: dialLimit}).DialContext(ctx, "tcp", target)
@@ -107,7 +115,13 @@ func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) 
 			stream.Reset(err.Error())
 			return
 		}
-		_ = Relay(conn.(*net.TCPConn), stream)
+		tcpConn, ok := conn.(*net.TCPConn)
+		if !ok {
+			_ = conn.Close()
+			stream.Reset("dialed non-TCP connection")
+			return
+		}
+		_ = Relay(tcpConn, stream)
 	})
 	return Forward{Ticket: ticket.String(), Expires: expires}, nil
 }

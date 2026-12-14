@@ -16,7 +16,7 @@ type sideRow struct {
 }
 
 // reading are the tool kinds a side chat may use: those that only read.
-var reading = []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
+var reading = []string{"fetch", "list", "read", "render", "script", "search"}
 
 type section struct {
 	ID   string `json:"id"`

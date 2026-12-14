@@ -22,10 +22,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"tailscale.com/util/dnsname"
 
 	"github.com/interfaces-lab/nyte/server/app"
 	"github.com/interfaces-lab/nyte/server/client"
 	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/machine"
 	"github.com/interfaces-lab/nyte/server/power"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/supervisor"
@@ -39,6 +41,7 @@ const pollEvery = 10 * time.Millisecond
 type serverInfo struct {
 	Version string `json:"version"`
 	Build   string `json:"build"`
+	Name    string `json:"name"`
 }
 
 type runOptions struct {
@@ -123,6 +126,7 @@ func serverCommand(e *env) *cobra.Command {
 			RunE:  func(*cobra.Command, []string) error { return e.restart(opts) },
 		}),
 		status,
+		renameCommand(e),
 		pairCommand(e),
 		devicesCommand(e),
 		&cobra.Command{
@@ -167,6 +171,17 @@ func (e *env) run(opts *runOptions) error {
 	home, _ := os.UserHomeDir()
 	resolveShellEnv(ctx, log, home)
 
+	// Servers on one machine differ by their homes, so one outside the usual
+	// home is named after its folder too: ~/.nyte-dev is dev. Each then asks
+	// the tailnet for a name of its own instead of sharing one it numbers.
+	called := machine.Name()
+	asks := called + "-nyte"
+	usual, _ := filepath.EvalSymlinks(filepath.Join(home, ".nyte"))
+	if here, _ := filepath.EvalSymlinks(p.home); here != usual {
+		apart := strings.TrimPrefix(strings.TrimPrefix(filepath.Base(here), "."), "nyte-")
+		called, asks = called+" ("+apart+")", asks+"-"+apart
+	}
+
 	server, err := app.New(ctx, app.Options{
 		Version:     e.version,
 		Build:       build,
@@ -177,6 +192,8 @@ func (e *env) run(opts *runOptions) error {
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
 		Home:        home,
+		Name:        called,
+		Hostname:    dnsname.SanitizeHostname(asks),
 		Log:         log,
 		Stop:        stop,
 	})
@@ -188,13 +205,14 @@ func (e *env) run(opts *runOptions) error {
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
 		return errors.Join(err, server.Close())
 	}
-	log.Info("nyte server is running", "version", e.version, "build", build, "owner", p.owner, "engine", p.engine)
+	log.Info("nyte server is running", "version", e.version, "build", build, "name", called, "owner", p.owner, "engine", p.engine)
 
 	var engine, upkeep sync.WaitGroup
 	if opts.engine {
 		engine.Go(func() { superviseEngine(ctx, log, p, opts.node, server.Trees) })
 	}
 	upkeep.Go(func() { server.Upkeep(ctx, log) })
+	upkeep.Go(func() { server.KeepAwake(ctx, log) })
 	if logged {
 		upkeep.Go(func() { keepLog(ctx, log, p.log, hangups) })
 	}
@@ -460,18 +478,19 @@ func (e *env) status() error {
 		}
 		return e.printJSON(struct {
 			State     string  `json:"state"`
+			Name      string  `json:"name,omitzero"`
 			Version   string  `json:"version"`
 			Build     string  `json:"build"`
 			ThisBuild string  `json:"this_build"`
 			Engine    string  `json:"engine,omitzero"`
 			Home      string  `json:"home"`
 			Sockets   sockets `json:"sockets"`
-		}{state, running.Version, running.Build, build, engine, p.home, sockets{p.owner, p.engine}})
+		}{state, running.Name, running.Version, running.Build, build, engine, p.home, sockets{p.owner, p.engine}})
 	}
 
 	rows := []row{{"State", state}}
 	if state == "running" {
-		rows = append(rows, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))}, row{"Engine", strings.ReplaceAll(engine, "_", " ")})
+		rows = append(rows, row{"Name", printable(running.Name)}, row{"Version", printable(running.Version)}, row{"Build", printable(cmp.Or(running.Build, "unknown"))}, row{"Engine", strings.ReplaceAll(engine, "_", " ")})
 		if running.Build != build {
 			rows = append(rows, row{"This build", build})
 		}

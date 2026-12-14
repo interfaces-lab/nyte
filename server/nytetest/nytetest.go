@@ -175,6 +175,7 @@ func (a *App) start() {
 			Attachments: filepath.Join(a.home, "attachments"),
 			Secrets:     filepath.Join(a.home, "secrets"),
 			Home:        a.UserHome(),
+			Name:        "Test Mac",
 			Tailscale:   filepath.Join(a.home, "tailscale"),
 			Trees:       filepath.Join(a.home, "trees"),
 			After:       a.clock.after,

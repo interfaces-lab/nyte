@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,7 +30,7 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 	ask := func(database string) version {
 		t.Helper()
 
-		server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Build: "abc", Database: database, Workspace: t.TempDir(), Stop: func() {}})
+		server, err := app.New(t.Context(), app.Options{Version: "1.2.3", Build: "abc", Database: database, Workspace: t.TempDir(), Name: "Studio (dev)", Stop: func() {}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,13 +45,8 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 	first := filepath.Join(t.TempDir(), "nyte.db")
 	before, again, other := ask(first), ask(first), ask(filepath.Join(t.TempDir(), "nyte.db"))
 
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if before.Version != "1.2.3" || before.Build != "abc" || before.Name != host || !strings.HasPrefix(before.ID, "server_") {
-		t.Errorf("server.version answered %+v, want the version, the build, a server ID and the machine's name %q", before, host)
+	if before.Version != "1.2.3" || before.Build != "abc" || before.Name != "Studio (dev)" || !strings.HasPrefix(before.ID, "server_") {
+		t.Errorf("server.version answered %+v, want the version, the build, a server ID and the name the server starts with", before)
 	}
 
 	if hash := app.Manifest().Hash(); before.Schema != hash || len(hash) != 12 {
@@ -62,6 +56,28 @@ func TestServerVersionNamesTheServerByItsStore(t *testing.T) {
 	if again.ID != before.ID || other.ID == before.ID {
 		t.Errorf("the server's ID is %s, then %s on the same store and %s on another; want it kept with its store", before.ID, again.ID, other.ID)
 	}
+}
+
+func TestAServerIsCalledWhatItsOwnerNamesItOnEveryDevice(t *testing.T) {
+	t.Parallel()
+
+	running := nytetest.New(t)
+	following := running.Device("nodekey:phone", "iPhone").Watch("server.watch", nil)
+	following.Next().Equals("name", "Test Mac").Equals("id", running.Owner().Call("server.version", nil).String("id"))
+
+	running.Owner().Call("server.rename", params{"name": "  Studio "}).AssertOK().JSON().Equals("name", "Studio")
+	following.Next().Equals("name", "Studio")
+
+	running.Device("nodekey:tablet", "iPad").Call("server.rename", params{"name": "Den"}).AssertOK()
+	following.Next().Equals("name", "Den")
+	following.Cancel()
+
+	running.Owner().Call("server.rename", params{"name": strings.Repeat("n", 65)}).AssertCode(api.CodeBadRequest)
+
+	running.Restart()
+	running.Owner().Call("server.version", nil).AssertOK().JSON().Equals("name", "Den").Missing("address")
+
+	running.Owner().Call("server.rename", params{"name": ""}).AssertOK().JSON().Equals("name", "Test Mac")
 }
 
 func TestOnlyTheServersOwnMachineStopsItOrChangesHowItIsReached(t *testing.T) {
@@ -92,7 +108,7 @@ func TestAStreamOpensAgainAfterADropOnlyWhenItStartsFromTheWholeState(t *testing
 		}
 	}
 
-	want := []string{"accounts.login", "activity.watch", "canvas.watch", "catalog.watch", "chats.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.login", "mcp.watch", "models.watch", "ports.watch", "push.foreground", "server.pairing.watch", "server.tailscale.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
+	want := []string{"accounts.login", "activity.watch", "canvas.watch", "catalog.watch", "chats.watch", "desks.watch", "documents.open", "files.follow", "files.watch", "git.watch", "language.diagnostics", "mcp.login", "mcp.watch", "models.watch", "ports.watch", "push.foreground", "server.pairing.watch", "server.tailscale.watch", "server.watch", "settings.watch", "terminals.watch", "turns.watch", "work.watch", "workspaces.watch"}
 	if !slices.Equal(reopened, want) {
 		t.Errorf("the streams a client opens again after a dropped connection are %v, want %v", reopened, want)
 	}
@@ -164,4 +180,12 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 	if gotClient.Code == "" || gotClient.Runtime != 1 || gotClient.Canvas != rendered.Canvas {
 		t.Fatalf("canvas client callback received code=%d runtime=%d canvas=%q, want a compiled runtime 1 module named %s", len(gotClient.Code), gotClient.Runtime, gotClient.Canvas, rendered.Canvas)
 	}
+}
+
+func TestVersionNamesTheServersHome(t *testing.T) {
+	t.Parallel()
+
+	running := nytetest.New(t)
+
+	running.Owner().Call("server.version", nil).AssertOK().JSON().Equals("home", running.UserHome())
 }

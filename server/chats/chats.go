@@ -29,7 +29,7 @@ type Resources interface {
 
 type Catalog interface {
 	Check(model store.Model) error
-	Starting(chosen store.Default, listings []store.Listing) store.Default
+	Starting(chosen store.Default, listings []store.Listing, disabled []string) store.Default
 }
 
 type Chats struct {
@@ -53,9 +53,10 @@ type Chats struct {
 	resources Resources
 	tools     Presenter
 
-	mu      sync.Mutex
-	working map[id.Run]*working
-	sleep   sleep
+	mu             sync.Mutex
+	working        map[id.Run]*working
+	workingChanged chan struct{}
+	sleep          sleep
 }
 
 type createParams struct {
@@ -90,7 +91,6 @@ type listParams struct {
 	Parent   *id.Chat `json:"parent,omitzero"`
 	Archived bool     `json:"archived,omitzero"`
 	Side     bool     `json:"side,omitzero" jsonschema:"with parent, list only its side chats"`
-	Nested   bool     `json:"nested,omitzero" jsonschema:"with parent, also list the chats those chats' agents started, and theirs"`
 }
 
 type watchListParams struct {
@@ -151,7 +151,15 @@ const (
 )
 
 func New(s *store.Store, folders Folders, version string, catalog Catalog, folderResources Resources) *Chats {
-	return &Chats{store: s, folders: folders, version: version, catalog: catalog, resources: folderResources, working: map[id.Run]*working{}}
+	return &Chats{
+		store:          s,
+		folders:        folders,
+		version:        version,
+		catalog:        catalog,
+		resources:      folderResources,
+		working:        map[id.Run]*working{},
+		workingChanged: make(chan struct{}),
+	}
 }
 
 func fit(rows []Row, budget *int) []Row {
@@ -222,10 +230,10 @@ func (c *Chats) Methods() []api.Method {
 	const ids = " The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing."
 
 	return []api.Method{
-		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render, delegate and script), whatever tools says, so it can't change files, run commands or ask the owner. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused."+ids, c.create, api.Repeatable, api.Ordered),
+		api.Define("chats.create", "Start a chat with the ID given. folder is the absolute path its tools run in; without one it has none. model names the model that answers, by its provider and its ID there, and thinking how hard it thinks; models.list names the providers and their models, and the provider decides which engine answers. A model the engine doesn't offer is refused, and a chat that leaves one out follows the server's default, which models.set_default sets. A chat without a title takes one from its first message. tools names the tool kinds the chat's runs may use, kept for the chat's life and given to the chats its agents start and to its forks; without it, or with every kind, they may use every kind, including kinds added later. tools.list offers a run only the tools of those kinds, a call to any other is refused, and chats.read and the chat's rows report them. The ID of a chat that was deleted is refused as a conflict. With side_of, the chat is a side chat of that chat, to ask about it without interrupting it: it runs in that chat's folder, with that chat's model and thinking level unless given, and lists as its child, with side in its rows; its runs are told that chat's path as it stood when the side chat was made, as an instruction. Its tools are the kinds that only read (read, list, search, fetch, render and script), whatever tools says, so it can't change files, run commands, ask the owner or start agents. It never reports to that chat, a stop of that chat doesn't reach it, and deleting that chat deletes it. A side chat of a side chat is refused."+ids, c.create, api.Repeatable, api.Ordered),
 		api.Define("chats.update", "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update, api.Ordered),
 		api.Define("chats.title", "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.", c.title),
-		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. With parent and nested, the chats the page's chats started, and theirs, follow the page, up to 50 more within the 48 KB, each naming the chat that started it as its parent. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
+		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
 		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
 		api.Define("chats.archive", "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.", c.archive, api.Repeatable, api.Ordered),
 		api.Define("chats.delete", "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.", c.deleteChat, api.Repeatable, api.Ordered),
@@ -234,8 +242,8 @@ func (c *Chats) Methods() []api.Method {
 		api.Stream("turns.watch", "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.", c.watch, api.Repeatable),
 		api.Define("turns.list", "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.", c.turns, api.Repeatable),
 		api.Define("entries.read", "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text turns.watch or work.list clipped.", c.entry, api.Repeatable),
-		api.Define("work.list", "Read a turn's work once: the first event work.watch would send, as a plain result. Pass a page's earlier as before to read the steps before that step.", c.work, api.Repeatable),
-		api.Stream("work.watch", "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. live is as turns.watch has it, but with the text of thinking and of tools' output and a named tool's input, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.", c.watchWork, api.Repeatable),
+		api.Define("work.list", "Read a turn's work once: the first event work.watch would send, brief when asked, as a plain result. Pass a page's earlier as before to read the steps before that step.", c.work, api.Repeatable),
+		api.Stream("work.watch", "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, but with the text of thinking and of tools' output and a named tool's input, and only while the turn is the chat's latest; with brief, thinking and tools' output carry only their kind there, as in turns.watch. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.", c.watchWork, api.Repeatable),
 		api.Define("entries.list", "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.", c.tree, api.Repeatable),
 		api.Define("chats.send", "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part."+ids, c.send, api.Repeatable, api.Ordered),
 		api.Define("chats.edit", "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them."+ids, c.edit, api.Repeatable, api.Ordered),
@@ -333,15 +341,12 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	if p.Side && p.Parent == nil {
 		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: side lists a chat's side chats; give the chat as parent")
 	}
-	if p.Nested && (p.Parent == nil || p.Side) {
-		return ListPage{}, apiErr(api.CodeBadRequest, "chats.list: nested lists the chats a chat's agents started and theirs; give the chat as parent, without side")
-	}
 	after := store.Top
 	if p.Before != nil {
 		after = store.Mark{Sequence: p.Before.Sequence, Chat: p.Before.Chat}
 	}
 	after.Query = p.Query
-	var listed, under []store.Row
+	var listed []store.Row
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		var readErr error
 		switch {
@@ -349,17 +354,6 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 			listed, readErr = store.SideRows(ctx, from, *p.Parent, after, listRows+1)
 		case p.Parent != nil:
 			listed, readErr = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
-			if readErr != nil || !p.Nested {
-				return readErr
-			}
-			for above := slices.Clone(listed[:min(len(listed), listRows)]); len(above) > 0 && len(under) < listRows; above = above[1:] {
-				started, startedErr := store.ChildRows(ctx, from, above[0].ID, store.Top, listRows-len(under))
-				if startedErr != nil {
-					return startedErr
-				}
-				under = append(under, started...)
-				above = append(above, started...)
-			}
 		case p.Archived:
 			listed, readErr = store.ArchivedRows(ctx, from, after, listRows+1)
 		default:
@@ -371,7 +365,7 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	}
 	left := listBytes
 	shown, more := c.fitPage(listed, listRows, &left)
-	return ListPage{Chats: append(shown, fit(c.rowsOf(under), &left)...), More: more}, nil
+	return ListPage{Chats: shown, More: more}, nil
 }
 
 func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, emit func(ListChange) error) (api.None, error) {

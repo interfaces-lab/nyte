@@ -47,6 +47,8 @@ func Relay(conn *net.TCPConn, stream *data.Stream) error {
 	directions.Wait()
 
 	if failed != nil {
+		// Join stream's reader goroutine and release its ring buffer.
+		_ = stream.Close()
 		return failed
 	}
 	return errors.Join(stream.Close(), conn.Close())

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
 )
@@ -345,25 +344,32 @@ func TestAWorkingSubagentsRowSaysWhatItIsDoing(t *testing.T) {
 	r.owner.Call("chats.list", params{"parent": parent.Chat}).JSON().Equals("chats.0.id", child).Missing("chats.0.activity")
 }
 
-func TestANestedListCarriesASubagentsOwnSubagents(t *testing.T) {
-	t.Parallel()
+// reachingChats are the tools that start other chats or work with them, which
+// only a chat the owner started is offered.
+var reachingChats = []string{"delegate", "send", "await", "read_agent", "stop", "thread_start", "thread_list"}
 
-	type listed struct {
-		ID     string `json:"id"`
-		Parent string `json:"parent"`
-	}
+func TestASubagentStartsNoAgents(t *testing.T) {
+	t.Parallel()
 
 	r := connect(t)
 	parent := r.start("go", nil)
+	for _, name := range reachingChats {
+		if offered := parent.offered(); !slices.Contains(offered, name) {
+			t.Errorf("a chat the owner started is offered %q, want it to hold %s", offered, name)
+		}
+	}
 	child, working := parent.delegates("split it up")
-	grandchild, _ := working.delegates("take the first half")
 
-	if got := r.owner.Call("chats.list", params{"parent": parent.Chat}).Decode[[]listed]("chats"); !slices.Equal(got, []listed{{ID: child, Parent: parent.Chat}}) {
-		t.Errorf("the parent's list is %+v, want only the chat its agent started", got)
+	offered := working.offered()
+	for _, name := range reachingChats {
+		if slices.Contains(offered, name) {
+			t.Errorf("subagent %s is offered %q, which holds %s", child, offered, name)
+		}
 	}
-	want := []listed{{ID: child, Parent: parent.Chat}, {ID: grandchild, Parent: child}}
-	if got := r.owner.Call("chats.list", params{"parent": parent.Chat, "nested": true}).Decode[[]listed]("chats"); !slices.Equal(got, want) {
-		t.Errorf("the parent's nested list is %+v, want its subagent and then that subagent's own, %+v", got, want)
+	for _, name := range reachingChats {
+		refused := working.used(name, params{"task": "take the first half", "prompt": "elsewhere", "chat": child})
+		if want := "Only a chat the owner started can use " + name + ", not a subagent or a side chat. Do the work here instead."; refused.Outcome != "error" || refused.text() != want {
+			t.Errorf("subagent %s's %s call answered %q (%s), want the error %q", child, name, refused.text(), refused.Outcome, want)
+		}
 	}
-	r.owner.Call("chats.list", params{"nested": true}).AssertCode(api.CodeBadRequest)
 }

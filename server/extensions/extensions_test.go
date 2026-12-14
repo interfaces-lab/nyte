@@ -453,8 +453,8 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	app.Engine().Call("mcp.report", params{"name": "files", "state": "failed", "error": "npx not found"}).AssertOK()
 	servers().Equals("servers.0.state", "failed").Equals("servers.0.error", "npx not found")
 
-	extensiontest.Register(app, params{"name": "mcp_files", "tools": []params{{"name": "mcp_files_read", "description": "Read.", "input": params{"type": "object"}}}})
-	servers().Equals("servers.0.state", "connected").Equals("servers.0.tools", []string{"mcp_files_read"})
+	extensiontest.Register(app, params{"name": "mcp__files", "tools": []params{{"name": "mcp__files__read", "description": "Read.", "input": params{"type": "object"}}}})
+	servers().Equals("servers.0.state", "connected").Equals("servers.0.tools", []string{"mcp__files__read"})
 
 	app.Engine().Call("mcp.report", params{"name": "docs", "state": "failed", "error": "refused"}).AssertOK()
 	app.Owner().Call("mcp.add", params{"name": "docs", "url": "https://docs.example/mcp"}).AssertOK()

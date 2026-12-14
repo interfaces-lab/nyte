@@ -122,7 +122,7 @@ type working struct {
 	tools      sync.WaitGroup
 	draft      draft
 	waits      []*wait
-	allowed    []ToolKind
+	reach      Reach
 	settling   *settling
 
 	writeMu  sync.RWMutex
@@ -394,7 +394,11 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			if err != nil {
 				return err
 			}
-			chosen = c.catalog.Starting(chosen, listings)
+			disabled, err := store.GetDisabled(ctx, tx)
+			if err != nil {
+				return err
+			}
+			chosen = c.catalog.Starting(chosen, listings, disabled)
 		}
 		path, err := store.Path[Message](ctx, tx, run.Chat, *chat.Head)
 		if err != nil {
@@ -404,7 +408,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 		running = run.ID
 		asked, end := context.WithCancel(context.Background())
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, allowed: tools}
+		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, reach: Reach{Kinds: tools, Agents: startsAgents(chat)}}
 		start := len(path)
 		for start > 0 && path[start-1].Run == run.ID {
 			start--
@@ -425,6 +429,7 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 		c.mu.Lock()
 		c.working[run.ID] = work
+		c.wakeWorking()
 		c.mu.Unlock()
 
 		taken = &claimed{
@@ -451,7 +456,10 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			work.end()
 		}
 		c.mu.Lock()
-		delete(c.working, running)
+		if _, ok := c.working[running]; ok {
+			delete(c.working, running)
+			c.wakeWorking()
+		}
 		c.mu.Unlock()
 		return nil, nil, err
 	}
@@ -1200,7 +1208,10 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, outcome store.RunSt
 		}
 		c.mu.Lock()
 		if s.err == nil {
-			delete(c.working, run)
+			if _, ok := c.working[run]; ok {
+				delete(c.working, run)
+				c.wakeWorking()
+			}
 		} else if work != nil {
 			work.settling = nil
 		}

@@ -8,7 +8,7 @@ import (
 )
 
 // reading are the tool kinds a side chat may use: those that only read.
-var reading = []string{"delegate", "fetch", "list", "read", "render", "script", "search"}
+var reading = []string{"fetch", "list", "read", "render", "script", "search"}
 
 func (c *turn) offered() []string {
 	c.t.Helper()
@@ -32,7 +32,7 @@ func (s *session) beside(chat string) *turn {
 func TestASideChatOnlyReads(t *testing.T) {
 	t.Parallel()
 
-	reads := []string{"read", "list", "delegate", "code_definition"}
+	reads := []string{"read", "list", "code_definition"}
 	changes := []string{"shell", "edit", "job", "code_rename", "thread_start"}
 
 	r := connect(t)
@@ -65,13 +65,9 @@ func TestASideChatOnlyReads(t *testing.T) {
 		}
 	}
 
-	child, subagent := side.delegates("look around")
-	subagent.Equals("tools", reading)
-	if offered := subagent.offered(); slices.Contains(offered, "shell") {
-		t.Errorf("subagent %s of a side chat is offered %q, which holds shell", child, offered)
-	}
-	refused := subagent.used("shell", params{"command": "true"})
-	if want := "This chat can't use shell tools."; refused.Outcome != "error" || refused.text() != want {
-		t.Errorf("a side chat's subagent's shell call answered %q (%s), want the error %q", refused.text(), refused.Outcome, want)
+	for _, name := range reachingChats {
+		if slices.Contains(offered, name) {
+			t.Errorf("a side chat's run is offered %q, which holds %s: a side chat starts no agents", offered, name)
+		}
 	}
 }

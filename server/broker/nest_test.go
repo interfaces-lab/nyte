@@ -263,3 +263,19 @@ func TestTheModelNeverSeesNestedCalls(t *testing.T) {
 		t.Errorf("the claim's history has %d tool calls and %d results, want the script's one of each", calls, results)
 	}
 }
+
+func TestABriefStepKeepsOnlyTheCallsInsideItThatDelegate(t *testing.T) {
+	t.Parallel()
+	s := runScript(t, "")
+
+	s.nest("echo", params{"text": "hi"}).AssertOK()
+	s.nest("delegate", params{"task": "look around", "background": true}).AssertOK()
+
+	full := s.work().Count("steps.0.calls", 2)
+	s.app.Owner().Call("work.list", params{"chat": s.run.Chat, "turn": s.turn, "brief": true}).JSON().
+		Count("steps.0.calls", 1).
+		Equals("steps.0.calls.0", full.Decode[params]("steps.0.calls.1")).
+		Equals("steps.0.calls.0.tool.kind", "delegate").
+		Has("steps.0.calls.0.child").
+		Missing("steps.0.more_calls")
+}

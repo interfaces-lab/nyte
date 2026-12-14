@@ -57,7 +57,14 @@ type Retry struct {
 type liveDetail uint8
 
 const (
-	liveBrief liveDetail = iota
+	// liveKinds is turns.watch's: the text of a reply and of a retry notice,
+	// and only the kind of thinking and of tools' output.
+	liveKinds liveDetail = iota
+	// liveInputs is work.watch's with brief: liveKinds and a named tool's
+	// input.
+	liveInputs
+	// liveFull is work.watch's: liveInputs and the text of thinking and of
+	// tools' output.
 	liveFull
 )
 
@@ -276,7 +283,7 @@ func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *
 		}
 		if item.name != "" {
 			shown.Name, inputs[i] = item.name, item.input
-			if detail == liveFull && len(item.input) <= stepLimit {
+			if detail >= liveInputs && len(item.input) <= stepLimit {
 				shown.Input = item.input
 			}
 		}

@@ -127,6 +127,7 @@ func (c *Chats) Resume(ctx context.Context) error {
 		c.mu.Lock()
 		if c.working[run] == work {
 			delete(c.working, run)
+			c.wakeWorking()
 		}
 		c.mu.Unlock()
 	}

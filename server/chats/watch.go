@@ -172,7 +172,7 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 		return Change{}, err
 	}
 	if going != nil {
-		change.Live = c.snapshotLive(*going, change.Head, liveBrief)
+		change.Live = c.snapshotLive(*going, change.Head, liveKinds)
 		if at := slices.IndexFunc(change.Runs, func(run RunView) bool { return run.ID == going.ID }); at >= 0 {
 			if err := c.waitsOf(ctx, &change.Runs[at]); err != nil {
 				return Change{}, err

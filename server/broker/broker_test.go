@@ -700,29 +700,6 @@ func TestAReportSaysHowTheRunThatWroteItEnded(t *testing.T) {
 	}
 }
 
-func TestAStopAtTheTopReachesEveryLevel(t *testing.T) {
-	t.Parallel()
-
-	top, waited, middle := delegating(t, nil, params{"task": "middle"})
-	middle.makes(enginetest.ToolCall("c1", "delegate", params{"task": "bottom"}))
-	middleWaited := middle.call()
-	bottom := middle.next()
-
-	bottom.Reply("deep down")
-	top.owner.Call("runs.stop", params{"chat": top.Chat, "run": top.ID}).AssertOK()
-
-	for _, level := range []*turn{top, middle, bottom} {
-		if status := level.read().Runs[0].Status; status != "stopped" {
-			t.Errorf("chat %s is %s after a stop at the top, want stopped", level.Chat, status)
-		}
-	}
-	for _, answered := range []*nytetest.Stream{waited, middleWaited} {
-		if got := answered.End().Decode[message]("entry.message"); got.Outcome != "stopped" {
-			t.Errorf("a delegate call answered %+v, want stopped", got)
-		}
-	}
-}
-
 func TestTheOwnerCanSteerADelegatedChat(t *testing.T) {
 	t.Parallel()
 

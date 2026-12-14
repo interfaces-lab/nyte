@@ -263,8 +263,18 @@ type validator struct {
 
 func (v *validator) resolve() (*jsonschema.Schema, *jsonschema.Resolved) {
 	v.once.Do(func() {
-		whole, err := jsonschema.ForType(v.t, &jsonschema.ForOptions{TypeSchemas: inspectType(v.t).scalars})
+		info := inspectType(v.t)
+		whole, err := jsonschema.ForType(v.t, &jsonschema.ForOptions{TypeSchemas: info.scalars})
 		if err == nil {
+			// A named scalar's schema may refer to itself by its name, as a tree's does.
+			for t, name := range info.names {
+				if s, ok := info.scalars[t]; ok {
+					if whole.Defs == nil {
+						whole.Defs = map[string]*jsonschema.Schema{}
+					}
+					whole.Defs[name] = s.CloneSchemas()
+				}
+			}
 			withoutNull(whole)
 			if v.open {
 				allowMoreFields(whole)

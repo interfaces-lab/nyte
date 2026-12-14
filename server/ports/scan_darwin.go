@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -14,6 +15,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/procinfo"
 )
 
+// XNU <sys/proc_info.h> constants and byte offsets for struct socket_fdinfo
+// (psi.soi_family, psi.soi_kind, psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport,
+// insi_laddr, and tcpsi_state).
 const (
 	procPIDListFDs       = 1
 	procPIDFDSocketInfo  = 3
@@ -65,13 +69,20 @@ func scan() (Listening, error) {
 
 	found := Listening{Ports: []Port{}, Complete: true}
 	socket := make([]byte, socketInfoSize)
+	var fdBuf []fdInfo
 
-	for _, owned := range pids {
+	for i, owned := range pids {
+		if i > 0 && i%16 == 0 {
+			runtime.Gosched()
+		}
 		pid := int32(owned) //nolint:gosec // G115: a pid is 32 bits.
-		fds := listFDs(pid)
-		if fds == nil {
+		var fds []fdInfo
+		var complete bool
+		fds, fdBuf, complete = listFDs(pid, fdBuf)
+		if !complete {
 			found.Complete = found.Complete && !running(pid)
-
+		}
+		if fds == nil {
 			continue
 		}
 
@@ -115,21 +126,34 @@ func scan() (Listening, error) {
 	return found, nil
 }
 
-func listFDs(pid int32) []fdInfo {
+func listFDs(pid int32, buf []fdInfo) (fds, next []fdInfo, complete bool) {
 	size := procPIDInfo(pid, procPIDListFDs, 0, nil, 0)
 	if size <= 0 {
-		return nil
+		return nil, buf, false
 	}
 
 	count := size/fdInfoSize + 16
-	fds := make([]fdInfo, count)
+	for range 2 {
+		if cap(buf) < int(count) {
+			buf = make([]fdInfo, count)
+		} else {
+			buf = buf[:count]
+		}
 
-	size = procPIDInfo(pid, procPIDListFDs, 0, &fds[0], count*fdInfoSize)
-	if size <= 0 {
-		return nil
+		size = procPIDInfo(pid, procPIDListFDs, 0, &buf[0], count*fdInfoSize)
+		if size <= 0 {
+			return nil, buf, false
+		}
+		got := size / fdInfoSize
+		if got < count {
+			return buf[:got], buf, true
+		}
+		// Buffer filled completely; retry once with double capacity in case the
+		// process opened more descriptors between the two calls.
+		count *= 2
 	}
 
-	return fds[:size/fdInfoSize]
+	return buf[:size/fdInfoSize], buf, false
 }
 
 func running(pid int32) bool {

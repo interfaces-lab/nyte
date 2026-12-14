@@ -90,6 +90,12 @@ const (
 	CodeConflict   Code = "conflict"
 	CodeEnded      Code = "ended"
 	CodeCanceled   Code = "canceled"
+	CodeInvalid    Code = "invalid"
+	CodeIDInUse    Code = "id_in_use"
+	CodeLastPane   Code = "last_pane"
+	CodeRefused    Code = "place_refused"
+	CodeBadSizes   Code = "invalid_sizes"
+	CodeOpen       Code = "already_open"
 	CodeInternal   Code = "internal"
 )
 
@@ -146,6 +152,12 @@ var codes = []ErrorSchema{
 	{CodeConflict, "The call can't apply to the state things are in now, such as a tool call that already has its result, or an ID reused for something else."},
 	{CodeEnded, "The run the call is for is stopping or has ended, so it takes no more writes."},
 	{CodeCanceled, "The call was ended before it finished, by a cancel frame or because the server is stopping."},
+	{CodeInvalid, "The call is well formed, but what it gives can't be: a layout that breaks its rules, a field that doesn't fit the kind it is given for."},
+	{CodeIDInUse, "An ID the call makes is already in use for something else."},
+	{CodeLastPane, "The pane is the only one in its layout, so it can't close; close its tab instead."},
+	{CodeRefused, "The layout doesn't take a pane there: the place is the pane itself, or the layout would have more groups than it holds, or its kind of place."},
+	{CodeBadSizes, "The sizes don't fit the split: one for each child, none negative."},
+	{CodeOpen, "What the call opens is open already, and shows only once."},
 	{CodeInternal, "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."},
 }
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
@@ -20,12 +19,11 @@ type Opening struct {
 	Model  *Model
 }
 
-// Open starts a top-level chat with prompt as its first message, for a call
-// in a chat no agent started.
+// Open starts a top-level chat with prompt as its first message.
 func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.Chat, error) {
 	made := id.NewChat()
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		own, err := requireTopLevel(ctx, tx, call)
+		own, err := requireChat(ctx, tx, call.run.Chat)
 		if err != nil {
 			return err
 		}
@@ -56,14 +54,11 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 }
 
 // Roots reads the newest top-level chats other than the calling one, up to
-// count of them, matching query in their titles when it is given, for a call
-// in a chat no agent started. Archived chats are left out.
+// count of them, matching query in their titles when it is given. Archived
+// chats are left out.
 func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count int) ([]Row, error) {
 	var rows []store.Row
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		if _, err := requireTopLevel(ctx, from, call); err != nil {
-			return err
-		}
 		var err error
 		rows, err = store.RootRows(ctx, from, store.Mark{Query: query, Sequence: store.Top.Sequence}, count+1)
 		return err
@@ -78,12 +73,4 @@ func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, count i
 		}
 	}
 	return listed[:min(len(listed), count)], nil
-}
-
-func requireTopLevel(ctx context.Context, from store.Reader, call *ToolCall) (store.Chat, error) {
-	own, err := requireChat(ctx, from, call.run.Chat)
-	if err == nil && own.Parent != nil {
-		err = apiErr(api.CodeBadRequest, "only a chat no agent started can start or list other chats; this one is a subagent")
-	}
-	return own, err
 }

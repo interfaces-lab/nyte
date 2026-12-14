@@ -133,9 +133,4 @@ func TestThreadListShowsTheOtherTopLevelChatsInTheFolder(t *testing.T) {
 		t.Errorf("thread_list with a query nothing matches answered %q", got)
 	}
 	busy.Finish()
-
-	child, sub := caller.delegates("look around")
-	if got := sub.used("thread_list", params{}); got.Outcome != "error" || !strings.Contains(got.text(), "this one is a subagent") {
-		t.Errorf("thread_list in %s answered %q (%s), want it refused in a subagent", child, got.text(), got.Outcome)
-	}
 }

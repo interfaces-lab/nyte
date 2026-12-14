@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,6 +75,9 @@ type Options struct {
 	ServerID string
 	APNs     APNs
 	Log      *slog.Logger
+
+	// Name answers with what the owner calls the server now.
+	Name func() string
 }
 
 // Push keeps the paired devices' push tokens and sends them pushes.
@@ -284,14 +286,13 @@ func (p *Push) test(ctx context.Context, _ api.Owner, _ api.None) (testResult, e
 		return testResult{}, &api.Error{Code: api.CodeConflict, Message: "push.test: " + err.Error()}
 	}
 
-	host, _ := os.Hostname()
 	result := testResult{Devices: []Tried{}}
 	for _, d := range p.registered() {
 		if d.Token == "" {
 			continue
 		}
 		tried := Tried{Device: d.Key, Name: d.Name}
-		got, err := p.deliver(ctx, signer, d, alert{category: "test", title: "Nyte", body: "Pushes from " + cmp.Or(host, "your Mac") + " reach this device."})
+		got, err := p.deliver(ctx, signer, d, alert{category: "test", title: "Nyte", body: "Pushes from " + p.opts.Name() + " reach this device."})
 		switch {
 		case err != nil:
 			tried.Error = err.Error()

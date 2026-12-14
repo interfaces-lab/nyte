@@ -2,7 +2,9 @@ package chats_test
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -449,4 +451,169 @@ func TestAQuotaFailureSaysWhenItResets(t *testing.T) {
 	s.held.Call("runs.finish", params{"error": "the usage limit has been reached", "failure": "quota"}).AssertOK()
 
 	s.Owner().Call("chats.read", params{"chat": s.chat}).JSON().Equals("runs.1.failure", "quota").Missing("runs.1.resets_at")
+}
+
+// busyTurn plays a turn that reads, runs and edits as a coding run does:
+// thirty rounds of thinking and calls whose results are mostly long, one
+// edit that records the files it wrote, and one call that fails.
+func busyTurn(t *testing.T) (*scene, string) {
+	t.Helper()
+
+	repo := gittest.New(t)
+	s := start(t)
+	s.chat = newID("chat")
+	s.Owner().Call("chats.create", params{"id": s.chat, "folder": repo.Dir}).AssertOK()
+	turn := s.say("fix the paging", "steer")
+	s.claims()
+
+	source := strings.Repeat("\tif err := c.store.Read(ctx, func(from *store.Snapshot) error { return nil }); err != nil {\n", 80)
+	tests := strings.Repeat("ok  \tgithub.com/interfaces-lab/nyte/server/chats\t1.234s\n", 30)
+	for i := range 30 {
+		parts := []params{{"type": "thinking", "text": strings.Repeat("The page is cut where the steps pass 96 KB. ", 14)}}
+		if i%5 == 0 {
+			parts = append(parts, enginetest.Text("I'll read where the page is cut next."))
+		}
+		read, shell, edit := fmt.Sprintf("read%d", i), fmt.Sprintf("shell%d", i), fmt.Sprintf("edit%d", i)
+		parts = append(parts,
+			enginetest.ToolCall(read, "read", params{"path": filepath.Join(repo.Dir, fmt.Sprintf("chats/file%d.go", i))}),
+			enginetest.ToolCall(shell, "shell", params{"command": "go test ./chats/... -count=1", "description": "Run the chats tests"}))
+		if i%3 == 0 {
+			parts = append(parts, enginetest.ToolCall(edit, "edit", params{"path": filepath.Join(repo.Dir, "a.txt"), "old": source[:300], "new": source[:400]}))
+		}
+		s.held.Append(parts...).AssertOK()
+		s.held.Respond(read, source)
+		if i == 7 {
+			s.held.Call("runs.result", params{"call": shell, "text": "FAIL\n" + tests, "outcome": "error"}).AssertOK()
+		} else {
+			s.held.Respond(shell, tests)
+		}
+		if i%3 == 0 {
+			s.held.Call("runs.result", params{"call": edit, "text": "edited", "edits": []params{
+				{"path": filepath.Join(repo.Dir, "a.txt"), "old_text": source[:300], "new_text": source[:400]},
+			}}).AssertOK()
+		}
+	}
+	s.held.Reply("The page holds the turn now.")
+	s.held.Finish()
+
+	return s, turn
+}
+
+type workPage struct {
+	Steps   []map[string]any `json:"steps"`
+	Earlier string           `json:"earlier"`
+}
+
+func TestBriefWorkHoldsABusyTurnInOnePageWithoutWhatItsCallsDid(t *testing.T) {
+	t.Parallel()
+
+	s, turn := busyTurn(t)
+
+	var full []map[string]any
+	var pages, fullBytes int
+	for before := ""; pages == 0 || before != ""; pages++ {
+		read := params{"chat": s.chat, "turn": turn}
+		if before != "" {
+			read["before"] = before
+		}
+		answer := s.Owner().Call("work.list", read).JSON()
+		fullBytes += len(answer.Raw(""))
+		page := answer.Decode[workPage]("")
+		full, before = append(page.Steps, full...), page.Earlier
+	}
+
+	answer := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn, "brief": true}).JSON()
+	brief := answer.Decode[workPage]("")
+	t.Logf("work.list of %d steps: %d bytes in %d pages; brief, %d bytes in one", len(full), fullBytes, pages, len(answer.Raw("")))
+
+	if pages < 2 || brief.Earlier != "" {
+		t.Fatalf("the turn took %d full pages and its brief page has earlier %q; want more than one full page and every step in the brief one", pages, brief.Earlier)
+	}
+	if len(brief.Steps) != len(full) {
+		t.Fatalf("the brief page has %d steps, want the %d the full pages hold", len(brief.Steps), len(full))
+	}
+
+	var dropped []string
+	for i, step := range full {
+		want := maps.Clone(step)
+		if step["kind"] == "tool" {
+			for _, field := range []string{"text", "clipped", "edits", "more_edits", "images", "calls", "more_calls"} {
+				if _, ok := want[field]; ok {
+					dropped = append(dropped, field)
+				}
+				delete(want, field)
+			}
+		}
+		if !reflect.DeepEqual(brief.Steps[i], want) {
+			t.Errorf("brief step %d is %v, want %v", i, brief.Steps[i], want)
+		}
+	}
+	for _, field := range []string{"text", "clipped", "edits"} {
+		if !slices.Contains(dropped, field) {
+			t.Errorf("no full step of the turn has %s, so the test shows nothing about leaving it out", field)
+		}
+	}
+
+	again := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn, "brief": true, "before": full[40]["key"]}).Decode[workPage]("")
+	if keys := len(again.Steps); keys != 40 || again.Earlier != "" || !reflect.DeepEqual(again.Steps, brief.Steps[:40]) {
+		t.Errorf("a brief page before step 40 has %d steps and earlier %q, want the 40 steps before it as the first page had them", keys, again.Earlier)
+	}
+}
+
+func TestBriefWorkWatchCarriesARunningToolsInputButNotWhatItPrints(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("go", "steer")
+	s.claims()
+
+	brief := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn, "brief": true})
+
+	type shown struct {
+		ID    string         `json:"id"`
+		Kind  string         `json:"kind"`
+		Text  string         `json:"text"`
+		Name  string         `json:"name"`
+		Label string         `json:"label"`
+		Input map[string]any `json:"input"`
+	}
+	items := func(j *nytetest.JSON) map[string]shown {
+		event := j.Decode[struct {
+			Live *struct {
+				Items []shown `json:"items"`
+			} `json:"live"`
+		}]("")
+		byID := map[string]shown{}
+		if event.Live != nil {
+			for _, item := range event.Live.Items {
+				byID[item.ID] = item
+			}
+		}
+		return byID
+	}
+
+	s.held.Call("runs.progress", params{"item": "c1", "kind": "tool", "name": "shell", "input": params{"command": "make test"}}).AssertOK()
+	s.held.Progress("c1", "tool", "ok 3 tests\n")
+	s.held.Progress("thought", "thinking", "Hmm.")
+	s.held.Progress("said", "text", "Let me look.")
+
+	live := items(brief.Until(func(j *nytetest.JSON) bool { return items(j)["said"].Text == "Let me look." }))
+	if tool := live["c1"]; tool.Kind != "tool" || tool.Name != "shell" || tool.Label != "$ make test" || tool.Input["command"] != "make test" || tool.Text != "" {
+		t.Errorf("a brief work.watch shows the running tool as %+v, want it named shell, labelled $ make test, with its input and without its output", tool)
+	}
+	if thought := live["thought"]; thought.Kind != "thinking" || thought.Text != "" {
+		t.Errorf("a brief work.watch shows the thinking as %+v, want only its kind", thought)
+	}
+
+	s.held.Append(enginetest.Text("Let me look."), enginetest.ToolCall("c1", "shell", params{"command": "make test"})).AssertOK()
+	s.held.Respond("c1", "ok 3 tests\n")
+	landed := brief.Until(func(j *nytetest.JSON) bool {
+		steps := j.Decode[[]step]("steps")
+		return len(items(j)) == 0 && len(steps) == 2 && steps[1].Result != ""
+	})
+	landed.Equals("steps.1.key", "call:c1").
+		Equals("steps.1.outcome", "ok").
+		Equals("steps.1.input", params{"command": "make test"}).
+		Missing("steps.1.text").
+		Equals("steps.0.text", "Let me look.")
 }

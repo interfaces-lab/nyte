@@ -38,25 +38,38 @@ func Allows(tools []ToolKind, kind ToolKind) bool {
 	return tools == nil || slices.Contains(tools, kind)
 }
 
-// Tools reads the tool kinds run's chat allows it, nil when it may use every
-// kind.
-func (c *Chats) Tools(ctx context.Context, run id.Run) ([]ToolKind, error) {
-	var tools []ToolKind
+// Reach is what a run's chat lets it call: Kinds, the tool kinds it allows,
+// nil for every kind, and Agents, whether it may start agents and other chats
+// and work with them.
+type Reach struct {
+	Kinds  []ToolKind
+	Agents bool
+}
+
+// startsAgents reports whether chat's runs may start agents and other chats:
+// only a chat the owner started may, not a subagent or a side chat, so agents
+// never nest.
+func startsAgents(chat store.Chat) bool {
+	return chat.Parent == nil && chat.Side == nil
+}
+
+// Reach reads what run's chat lets it call.
+func (c *Chats) Reach(ctx context.Context, run id.Run) (Reach, error) {
+	var reach Reach
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		saved, err := requireRun(ctx, from, run)
 		if err != nil {
 			return err
 		}
 		chat, err := requireChat(ctx, from, saved.Chat)
-		tools = recast[ToolKind](chat.Tools)
+		reach = Reach{Kinds: recast[ToolKind](chat.Tools), Agents: startsAgents(chat)}
 		return err
 	})
-	return tools, err
+	return reach, err
 }
 
-// Tools reports the tool kinds the call's run may use, nil when it may use
-// every kind.
-func (t *ToolCall) Tools() []ToolKind { return t.work.allowed }
+// Reach reports what the call's run may call.
+func (t *ToolCall) Reach() Reach { return t.work.reach }
 
 // recast converts each of from, keeping nil apart from empty: a chat's tools
 // are nil when it may use every kind.

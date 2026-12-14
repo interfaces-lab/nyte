@@ -19,7 +19,17 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-const uploadLimit = 100 << 20
+const (
+	uploadLimit    = 100 << 20
+	uploadCopySize = 256 << 10
+)
+
+var uploadBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, uploadCopySize)
+		return &buf
+	},
+}
 
 // Attachments stores and serves uploaded chat files under a root directory.
 type Attachments struct {
@@ -74,7 +84,9 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(tmp.Name())
 
-	_, err = io.Copy(tmp, http.MaxBytesReader(rw, r.Body, uploadLimit))
+	buf := uploadBufPool.Get().(*[]byte)
+	_, err = io.CopyBuffer(tmp, http.MaxBytesReader(rw, r.Body, uploadLimit), *buf)
+	uploadBufPool.Put(buf)
 	if err == nil {
 		err = tmp.Sync()
 	}

@@ -24,9 +24,9 @@ const (
 		"The main chat's recent history, as it stood when this side chat opened, is below. It may have moved on since."
 )
 
-// reading are the tool kinds that only read, which a side chat may use, and
-// the subagents it starts. Every other kind may change something.
-var reading = []ToolKind{ToolDelegate, ToolFetch, ToolList, ToolRead, ToolRender, ToolScript, ToolSearch}
+// reading are the tool kinds that only read, which a side chat may use. Every
+// other kind may change something, and a side chat starts no agents.
+var reading = []ToolKind{ToolFetch, ToolList, ToolRead, ToolRender, ToolScript, ToolSearch}
 
 func (c *Chats) createSide(ctx context.Context, p createParams) (api.None, error) {
 	return c.write(ctx, func(tx *store.Tx) error {

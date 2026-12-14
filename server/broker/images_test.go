@@ -133,6 +133,10 @@ func TestAnImageAToolReturnsReachesTheModelAndTheOwner(t *testing.T) {
 		Count("steps", 1).
 		Count("steps.0.images", 2).
 		Equals("steps.0.images.0", params{"path": image.Path, "name": "page.png", "mime": "image/png", "size": len(shot)})
+	s.owner.Call("work.list", params{"chat": made.Chat, "turn": turn, "brief": true}).JSON().
+		Count("steps", 1).
+		Equals("steps.0.outcome", "ok").
+		Missing("steps.0.images")
 
 	made.Reply("It shows the page.")
 	made.Finish()
