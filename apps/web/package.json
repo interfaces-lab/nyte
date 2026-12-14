@@ -30,7 +30,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "takumi-js": "^2.22.1",
-    "use-sync-external-store": "^1.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -47,7 +46,6 @@
     "vite": "^8.4.1"
   },
   "optionalDependencies": {
-    "central-icons-desktop": "npm:@central-icons-react/round-outlined-radius-2-stroke-1.5@^1.2.88",
     "central-icons-site": "npm:@central-icons-react/round-outlined-radius-1-stroke-1.5@^1.2.88"
   }
 }

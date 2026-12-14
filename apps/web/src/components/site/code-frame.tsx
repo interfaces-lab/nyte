@@ -11,18 +11,7 @@ export type CodeFrameProps = ComponentProps<"pre"> & {
   icon?: unknown;
 };
 
-const frameworkLogos: Record<string, string> = {
-  Vite: "vite",
-  "Next.js": "nextjs",
-  Svelte: "svelte",
-  Vue: "vue",
-  Nuxt: "nuxt",
-  Solid: "solidjs",
-};
-
 function LabelIcon({ label }: { label: string }) {
-  const logo = frameworkLogos[label];
-  if (logo) return <img src={`/frameworks/${logo}.svg`} alt="" width={14} height={14} />;
   if (!/\.[a-z0-9]+$/i.test(label) || /^[A-Z][a-z]+\.js$/.test(label)) return null;
 
   return <FileTypeIcon path={label} />;

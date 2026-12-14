@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SiteRouteImport } from './routes/_site'
 import { Route as DesignRouteRouteImport } from './routes/design/route'
-import { Route as DocsPreviewRouteImport } from './routes/docs-preview'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as McpRouteImport } from './routes/mcp'
@@ -38,11 +37,6 @@ const SiteRoute = SiteRouteImport.update({
 const DesignRouteRoute = DesignRouteRouteImport.update({
   id: '/design',
   path: '/design',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DocsPreviewRoute = DocsPreviewRouteImport.update({
-  id: '/docs-preview',
-  path: '/docs-preview',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LlmsFullDottxtRoute = LlmsFullDottxtRouteImport.update({
@@ -137,7 +131,6 @@ const SiteDocsSplatRoute = SiteDocsSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteRouteWithChildren
   '/': typeof SiteLandingIndexRoute
-  '/docs-preview': typeof DocsPreviewRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
@@ -156,7 +149,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof SiteLandingIndexRoute
-  '/docs-preview': typeof DocsPreviewRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
@@ -177,7 +169,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/design': typeof DesignRouteRouteWithChildren
   '/_site': typeof SiteRouteWithChildren
-  '/docs-preview': typeof DocsPreviewRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
@@ -202,7 +193,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/design'
     | '/'
-    | '/docs-preview'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/mcp'
@@ -221,7 +211,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/docs-preview'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/mcp'
@@ -241,7 +230,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/design'
     | '/_site'
-    | '/docs-preview'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/mcp'
@@ -265,7 +253,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   DesignRouteRoute: typeof DesignRouteRouteWithChildren
   SiteRoute: typeof SiteRouteWithChildren
-  DocsPreviewRoute: typeof DocsPreviewRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   McpRoute: typeof McpRoute
@@ -292,13 +279,6 @@ declare module '@tanstack/react-router' {
       path: '/design'
       fullPath: '/design'
       preLoaderRoute: typeof DesignRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/docs-preview': {
-      id: '/docs-preview'
-      path: '/docs-preview'
-      fullPath: '/docs-preview'
-      preLoaderRoute: typeof DocsPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/llms-full.txt': {
@@ -487,7 +467,6 @@ const SiteRouteWithChildren = SiteRoute._addFileChildren(SiteRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   DesignRouteRoute: DesignRouteRouteWithChildren,
   SiteRoute: SiteRouteWithChildren,
-  DocsPreviewRoute: DocsPreviewRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   McpRoute: McpRoute,

@@ -6,3 +6,56 @@ description: "Stacked bars and sparklines for figures beside their own numbers"
 ## Default
 
 <Example name="chart/default" />
+
+## Comparison
+
+<Example name="chart/comparison" align="stretch" />
+
+## Props
+
+### BarChart
+
+| Prop        | Type                        | Default |
+| ----------- | --------------------------- | ------- |
+| `label`     | `string`                    |         |
+| `series`    | `ChartSeries[]`             |         |
+| `buckets`   | `ChartBucket[]`             |         |
+| `format`    | `(value: number) => string` |         |
+| `height`    | `number`                    | `88`    |
+| `ticks`     | `number`                    | `5`     |
+| `className` | `string`                    |         |
+| `style`     | `CSSProperties`             |         |
+| `xstyle`    | `Restyle<"BarChart">`       |         |
+
+### ChartSeries
+
+| Field   | Type     | Default |
+| ------- | -------- | ------- |
+| `key`   | `string` |         |
+| `label` | `string` |         |
+| `tint`  | `Tint`   |         |
+
+### ChartBucket
+
+| Field    | Type       | Default |
+| -------- | ---------- | ------- |
+| `key`    | `string`   |         |
+| `label`  | `string`   |         |
+| `values` | `number[]` |         |
+
+### Sparkline
+
+| Prop        | Type                   | Default |
+| ----------- | ---------------------- | ------- |
+| `values`    | `number[]`             |         |
+| `tint`      | `Tint`                 |         |
+| `label`     | `string`               |         |
+| `width`     | `number`               | `72`    |
+| `height`    | `number`               | `20`    |
+| `className` | `string`               |         |
+| `style`     | `CSSProperties`        |         |
+| `xstyle`    | `Restyle<"Sparkline">` |         |
+
+### Tint
+
+`"gray"` \| `"brown"` \| `"orange"` \| `"yellow"` \| `"green"` \| `"blue"` \| `"purple"` \| `"pink"` \| `"red"` \| `"teal"` \| `"custom"`

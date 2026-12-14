@@ -20,18 +20,43 @@ devices, an admin approves it in the Tailscale admin console.
 Or call the server directly:
 
 ```sh
-nyte api call server.tailscale.enable '{"hostname":"nyte"}'
+nyte api call server.tailscale.enable
 nyte api call server.tailscale.status
 ```
 
-Once the device runs, the server answers at `https://<hostname>.<your tailnet>.ts.net`. The
-hostname is `nyte` unless you choose another. Remote access stays on across restarts of the
-server until you turn it off.
+Once the device runs, the server answers at `https://<hostname>.<your tailnet>.ts.net`. Remote
+access stays on across restarts of the server until you turn it off.
+
+The hostname starts as the computer's name and `-nyte`, such as `studio-nyte`. A server in
+another home adds what that home is called, so the one in `~/.nyte-dev` asks for
+`studio-nyte-dev` and two servers on one computer each get an address of their own. To choose
+the hostname yourself, pass it:
+
+```sh
+nyte api call server.tailscale.enable '{"hostname":"studio"}'
+```
+
+Changing the hostname changes the address. Devices connected at the time are told the new one and
+move to it. A device that was away pairs again with a new link. A server that joined your tailnet
+before it had a hostname of its own keeps the one it has until you change it.
 
 | To                                                 | Call                       |
 | -------------------------------------------------- | -------------------------- |
 | Take the server off the tailnet, staying signed in | `server.tailscale.disable` |
 | Take it off and sign its device out                | `server.tailscale.logout`  |
+
+## Name the server [#name]
+
+A device shows the server under its name, not its address. The name starts as the computer's
+name, with the home after it for a server outside `~/.nyte`, such as `Studio (dev)`. Change it on
+the computer, or from any paired device:
+
+```sh
+nyte server rename Studio
+```
+
+Every paired device shows the new name at once. An empty name puts back the one the server
+started with.
 
 ## Who can connect [#access]
 
@@ -45,7 +70,7 @@ name but the server's own.
 On another computer on your tailnet, open a chat against the server's address:
 
 ```sh
-nyte --host-url https://nyte.example.ts.net
+nyte --host-url https://studio-nyte.example.ts.net
 ```
 
 `nyte forward` reaches a port on the server's machine, such as a dev server an agent started. See

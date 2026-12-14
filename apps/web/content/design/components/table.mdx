@@ -1,11 +1,15 @@
 ---
 title: Table
-description: "A framed table with footers, row states, and Excel-style column resizing"
+description: "A table with footers, row states, Excel-style column resizing, and a frame it can drop"
 ---
 
 ## Default
 
 <Example name="table/default" align="stretch" />
+
+## Plain
+
+<Example name="table/plain" align="stretch" />
 
 ## With footer
 
@@ -14,3 +18,46 @@ description: "A framed table with footers, row states, and Excel-style column re
 ## Resizable columns
 
 <Example name="table/resizable" align="stretch" />
+
+## Props
+
+### Table
+
+| Prop        | Type                    | Default    |
+| ----------- | ----------------------- | ---------- |
+| `variant`   | `"framed"` \| `"plain"` | `"framed"` |
+| `fullWidth` | `boolean`               | `false`    |
+| `width`     | `number`                |            |
+
+### TableRow
+
+| Prop          | Type      | Default |
+| ------------- | --------- | ------- |
+| `interactive` | `boolean` | `false` |
+| `selected`    | `boolean` | `false` |
+
+### TableHead
+
+| Prop    | Type                               | Default   |
+| ------- | ---------------------------------- | --------- |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"` |
+| `width` | `number`                           |           |
+
+### TableCell
+
+| Prop    | Type                               | Default     |
+| ------- | ---------------------------------- | ----------- |
+| `align` | `"start"` \| `"center"` \| `"end"` | `"start"`   |
+| `tone`  | `"primary"` \| `"secondary"`       | `"primary"` |
+
+### TablePath
+
+| Prop   | Type     | Default |
+| ------ | -------- | ------- |
+| `path` | `string` |         |
+
+### TableResizer
+
+| Prop     | Type              | Default |
+| -------- | ----------------- | ------- |
+| `header` | `ResizableHeader` |         |

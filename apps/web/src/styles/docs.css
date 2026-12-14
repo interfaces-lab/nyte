@@ -1,21 +1,4 @@
 @layer components {
-  .doc-prose figure:has(img[src^="/tui/"]) {
-    margin-block: 1.25rem 1.5rem;
-  }
-
-  .doc-prose img[src^="/tui/"] {
-    border-radius: 8px;
-    border: 1px solid;
-    @apply border-border-subtle;
-    background: #0a0a0a;
-  }
-
-  .doc-prose figure:has(img[src^="/tui/"]) figcaption {
-    margin-top: 8px;
-    font-size: 13px;
-    @apply text-muted-foreground;
-  }
-
   .docs-cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
