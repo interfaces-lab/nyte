@@ -37,7 +37,7 @@ const EDITOR_WIDGET_CSS = `
   border-radius: ${radius.control};
   background-color: ${role.popupMaterial};
   backdrop-filter: ${appearance.popupMaterialFilter};
-  box-shadow: ${shadow.shadowLg}, inset 0 0 0 1px ${role.strokeQuaternary};
+  box-shadow: ${shadow.shadowLg}, inset 0 0 0 1px ${role.strokeTertiary};
   color: ${role.contentPrimary};
   font-family: ${type.fontSans};
   font-size: ${type.fontSm};
@@ -55,7 +55,7 @@ const EDITOR_WIDGET_CSS = `
   padding: 0;
   border-radius: ${radius.card};
   background-color: ${role.popupMaterial};
-  box-shadow: ${shadow.shadowLg}, inset 0 0 0 1px ${role.strokeQuaternary};
+  box-shadow: ${shadow.shadowLg}, inset 0 0 0 1px ${role.strokeTertiary};
   color: ${role.contentPrimary};
   animation-name: nyte-marker-popover-in;
   animation-duration: ${motion.durationFast};

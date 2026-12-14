@@ -41,9 +41,9 @@ export const roles = defineVars({
   "--nyte-content-on-control": "var(--nyte-neutral-0)",
 
   "--nyte-stroke-primary": control(100, 80),
-  "--nyte-stroke-secondary": contrast(glass(40, 100), glass(50, 100)),
-  "--nyte-stroke-tertiary": contrast(glass(30, 120), glass(40, 110)),
-  "--nyte-stroke-quaternary": contrast(glass(20, 135), glass(30, 120)),
+  "--nyte-stroke-secondary": contrast(glass(40, 110), glass(90, 80)),
+  "--nyte-stroke-tertiary": contrast(glass(30, 120), glass(80, 90)),
+  "--nyte-stroke-quaternary": contrast(glass(20, 130), glass(80, 90)),
   "--nyte-stroke-accent": "var(--nyte-theme-80)",
 
   "--nyte-bg-base": step(0, 145),
@@ -78,15 +78,14 @@ export const roles = defineVars({
     "light-dark(color-mix(in srgb, var(--nyte-bg-chrome) calc(42% + 58% * var(--nyte-reduce-transparency)), transparent), color-mix(in srgb, var(--nyte-bg-chrome) calc(36% + 64% * var(--nyte-reduce-transparency)), transparent))",
   "--nyte-surface-material":
     "light-dark(color-mix(in srgb, var(--nyte-bg-base) calc(84% + 16% * var(--nyte-reduce-transparency)), transparent), color-mix(in srgb, var(--nyte-bg-base) calc(72% + 28% * var(--nyte-reduce-transparency)), transparent))",
-  "--nyte-popup-material":
-    "light-dark(color-mix(in srgb, var(--nyte-bg-elevated) calc(80% + 20% * var(--nyte-reduce-transparency)), transparent), color-mix(in srgb, var(--nyte-bg-elevated) calc(90% + 10% * var(--nyte-reduce-transparency)), transparent))",
+  "--nyte-popup-material": "var(--nyte-bg-elevated)",
   "--nyte-layer-hover": "linear-gradient(var(--nyte-fill-tertiary), var(--nyte-fill-tertiary))",
   "--nyte-layer-pressed": "linear-gradient(var(--nyte-fill-secondary), var(--nyte-fill-secondary))",
   "--nyte-scrollbar-thumb": `color-mix(in srgb, ${step(70, 90)} 50%, transparent)`,
   "--nyte-conversation-user-shell-bg": "color-mix(in srgb, var(--nyte-bg-chrome) 60%, transparent)",
-  "--nyte-shadow-lifted": "0 1px 2px light-dark(var(--nyte-stroke-quaternary), transparent)",
+  "--nyte-shadow-lifted": "0 1px 2px light-dark(#00000014, #00000040)",
   "--nyte-shadow-md-outline":
-    "0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-stroke-tertiary), transparent), 0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-bg-elevated), transparent), 0 5px 12px var(--nyte-hairline-width) light-dark(color-mix(in srgb, var(--nyte-bg-scrim) 9%, transparent), transparent), inset 0 0 0 var(--nyte-hairline-width) light-dark(transparent, var(--nyte-stroke-tertiary))",
+    "0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-stroke-tertiary), transparent), 0 0 0 var(--nyte-hairline-width) light-dark(var(--nyte-bg-elevated), transparent), 0 3px 9px light-dark(#0000000a, #0000001f), 0 1px 1px light-dark(#0000000a, #0000001f), inset 0 0 0 var(--nyte-hairline-width) light-dark(transparent, var(--nyte-stroke-tertiary))",
 });
 
 const hued = {

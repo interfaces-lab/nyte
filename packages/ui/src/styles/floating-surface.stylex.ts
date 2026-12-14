@@ -19,18 +19,12 @@ const surface = create({
     backdropFilter: appearance.popupMaterialFilter,
     "--nyte-hairline-elevation": shadow.shadowLg,
   },
-  solidPopup: {
-    backgroundColor: role.bgElevated,
-    backdropFilter: "none",
-    "--nyte-hairline-elevation": shadow.shadowSm,
-  },
   positioner: { zIndex: layer.menu, outline: "none" },
 });
 
 export const floatingSurfaceStyles = {
   material: surface.material,
   modalPopup: surface.modalPopup,
-  popup: [surface.popup, hairline.ringAfter],
-  solidPopup: surface.solidPopup,
+  popup: [surface.popup, hairline.floatingRing],
   positioner: surface.positioner,
 } as const;

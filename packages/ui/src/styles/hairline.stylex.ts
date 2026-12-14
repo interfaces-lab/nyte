@@ -109,6 +109,20 @@ export const hairline = create({
       pointerEvents: "none",
     },
   },
+  floatingRing: {
+    boxShadow: ELEVATION,
+    "::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      boxShadow: `inset 0 0 0 ${W} ${role.strokeTertiary}, inset 0 0 0 ${W} ${role.bgElevated}`,
+      borderWidth: { default: 0, [media.forcedColors]: 1 },
+      borderStyle: "solid",
+      borderColor: { default: "transparent", [media.forcedColors]: "CanvasText" },
+      pointerEvents: "none",
+    },
+  },
   controlRing: {
     boxShadow: `${ELEVATION}, inset 0 0 0 ${W} ${role.strokeTertiary}`,
     "::after": {

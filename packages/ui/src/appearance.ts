@@ -1,15 +1,10 @@
-import { create, createTheme, props } from "@stylexjs/stylex";
+import { create, props } from "@stylexjs/stylex";
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
 import { surfaceTint } from "./styles/roles.stylex.ts";
-import { displayMode } from "./styles/tokens.stylex.ts";
 
 const scheme = create({
   light: { colorScheme: "light" },
   dark: { colorScheme: "dark" },
-});
-
-const dark = createTheme(displayMode, {
-  "--nyte-popup-material-filter": "blur(12px) brightness(120%)",
 });
 
 function toggle(styles: StyleXArray<CompiledStyles>, enabled: boolean): void {
@@ -19,7 +14,7 @@ function toggle(styles: StyleXArray<CompiledStyles>, enabled: boolean): void {
 }
 
 export function applyDisplayMode(mode: "light" | "dark"): void {
-  toggle([scheme.dark, dark], mode === "dark");
+  toggle(scheme.dark, mode === "dark");
   toggle(scheme.light, mode === "light");
   document.documentElement.dataset["displayMode"] = mode;
 }

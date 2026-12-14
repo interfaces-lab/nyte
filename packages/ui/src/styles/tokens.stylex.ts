@@ -3,7 +3,7 @@ import "./theme.stylex.ts";
 import "./roles.stylex.ts";
 
 export const displayMode = defineVars({
-  "--nyte-popup-material-filter": "blur(12px)",
+  "--nyte-popup-material-filter": "none",
 });
 
 export const pointerCursor = defineVars({
@@ -24,12 +24,12 @@ export const focusModality = defineVars({
 
 export const elevation = defineVars({
   "--nyte-shadow-sm":
-    "0 1px 1px -1px light-dark(#2a1c001a, #00000040), 0 1px 2px light-dark(#2a1c000d, #00000026)",
+    "0 1px 1px -1px light-dark(#00000014, #00000040), 0 1px 2px light-dark(#0000000a, #00000026)",
   "--nyte-shadow-lg":
-    "0 20px 24px light-dark(#2a1c0012, #2a1c0024), 0 5px 8px light-dark(#42230308, #42230310)",
+    "0 6px 18px light-dark(#00000005, #0000001f), 0 3px 9px light-dark(#0000000a, #0000001f), 0 1px 1px light-dark(#0000000a, #0000001f)",
   "--nyte-shadow-xl":
-    "0 24px 72px -24px light-dark(#1b150030, #1b150060), 0 8px 32px light-dark(#2a1c0012, #2a1c0024)",
-  "--nyte-shadow-workbench": "0 0 8px 2px #00000014",
+    "0 0 6px 8px light-dark(#00000009, #0000001f), 0 24px 16px 6px light-dark(#00000005, #0000000f)",
+  "--nyte-shadow-workbench": "0 0 8px 2px light-dark(#00000006, #00000014)",
 });
 
 export const typography = defineVars({
@@ -71,10 +71,7 @@ export const spacing = defineVars({
 });
 
 export const strokeWidth = defineVars({
-  "--nyte-hairline-width": {
-    default: "1px",
-    "@media (min-resolution: 2dppx)": "0.5px",
-  },
+  "--nyte-hairline-width": "1px",
 });
 
 export const motion = defineVars({

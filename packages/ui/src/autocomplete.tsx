@@ -80,7 +80,7 @@ const styles = create({
     outlineWidth: 1,
     outlineColor: "Highlight",
     outlineOffset: -1,
-    backgroundColor: { default: "transparent", "[data-highlighted]": role.fillTertiary },
+    backgroundColor: { default: "transparent", "[data-highlighted]": role.fillSecondary },
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
     cursor: "default",
     userSelect: "none",

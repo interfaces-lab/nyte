@@ -518,7 +518,6 @@ export function useComposerSuggestions({
           >
             <Popover.Popup
               role="presentation"
-              material="solid"
               initialFocus={false}
               onMouseDown={(event) => event.preventDefault()}
               xstyle={composerStyles.suggestionMenu}
@@ -615,7 +614,6 @@ export function useComposerSuggestions({
             sideOffset={-12}
             alignOffset={-8}
             collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "end" }}
-            material="solid"
             aria-label={`Details for ${previewed.label}`}
             xstyle={composerStyles.suggestionPreview}
           >

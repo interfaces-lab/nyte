@@ -143,7 +143,7 @@ const styles = create({
     outlineOffset: -1,
     backgroundColor: {
       default: "transparent",
-      "[data-highlighted]:not([data-disabled])": role.fillTertiary,
+      "[data-highlighted]:not([data-disabled])": role.fillSecondary,
     },
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
     cursor: "default",

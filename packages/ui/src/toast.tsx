@@ -305,7 +305,7 @@ function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactE
           anchor !== undefined && styles.anchored(anchor),
           count > 1 && styles.bump(count % 2 === 1),
           styles.bridge,
-          hairline.ringAfter,
+          hairline.floatingRing,
         )}
       >
         <Toast.Content {...props(styles.content, stacked && styles.stacked)}>

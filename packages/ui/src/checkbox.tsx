@@ -47,7 +47,7 @@ const styles = create({
     borderRadius: checkbox.radius,
     borderColor: {
       default: role.bgControlSelected,
-      "[data-unchecked]:not([data-indeterminate])": role.strokeTertiary,
+      "[data-unchecked]:not([data-indeterminate])": role.strokeSecondary,
       "[data-disabled][data-unchecked]:not([data-indeterminate])": {
         default: "transparent",
         [media.forcedColors]: "GrayText",

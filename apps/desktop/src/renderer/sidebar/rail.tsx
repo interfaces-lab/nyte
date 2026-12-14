@@ -90,7 +90,7 @@ export function SidebarRail({
       {...props(
         styles.rail(width),
         state === "hidden" && styles.hidden,
-        state === "floating" && [hairline.ringAfter, styles.floating],
+        state === "floating" && [hairline.floatingRing, styles.floating],
       )}
       initial={false}
       animate={{ x: open || float === "in" ? 0 : -(width + FLOAT_CLEARANCE) }}

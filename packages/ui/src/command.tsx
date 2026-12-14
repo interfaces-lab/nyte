@@ -58,9 +58,8 @@ const styles = create({
     flexDirection: "column",
     width: "min(720px, 100%)",
     maxHeight: "min(544px, 100%)",
+    position: "relative",
     borderRadius: radius.surface,
-    backdropFilter: "blur(20px)",
-    boxShadow: `0 20px 40px color-mix(in srgb, ${role.bgScrim} 37%, transparent)`,
     outlineStyle: { default: "none", [media.forcedColors]: "solid" },
     outlineWidth: 1,
     outlineColor: "CanvasText",
@@ -158,7 +157,7 @@ const styles = create({
     outlineWidth: 1,
     outlineColor: "Highlight",
     outlineOffset: -1,
-    backgroundColor: { default: "transparent", "[data-highlighted]": role.fillTertiary },
+    backgroundColor: { default: "transparent", "[data-highlighted]": role.fillSecondary },
     color: { default: role.contentPrimary, "[data-disabled]": role.contentDisabled },
     scrollMarginBlock: 8,
     cursor: "default",
@@ -301,7 +300,13 @@ function CommandPopup<ItemValue>({
           data-slot="command-popup"
           {...rest}
           {...mergeStyleProps(
-            props(floatingSurfaceStyles.material, styles.popup, xstyle),
+            props(
+              floatingSurfaceStyles.material,
+              floatingSurfaceStyles.modalPopup,
+              hairline.floatingRing,
+              styles.popup,
+              xstyle,
+            ),
             className,
             style,
           )}

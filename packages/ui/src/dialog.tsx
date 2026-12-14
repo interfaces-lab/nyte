@@ -90,7 +90,7 @@ function DialogPopup({
             styles.popup,
             floatingSurfaceStyles.material,
             floatingSurfaceStyles.modalPopup,
-            hairline.ringAfter,
+            hairline.floatingRing,
             xstyle,
           ),
           className,

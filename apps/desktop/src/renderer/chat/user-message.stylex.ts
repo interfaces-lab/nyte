@@ -36,10 +36,10 @@ export const bubbleStyles = create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: {
-      default: role.strokeQuaternary,
-      ":has(:focus-visible)": role.strokeTertiary,
+      default: role.strokeTertiary,
+      ":has(:focus-visible)": role.strokeSecondary,
       ':hover:has([data-slot="row-primary"])': {
-        [media.hover]: role.strokeTertiary,
+        [media.hover]: role.strokeSecondary,
       },
     },
     borderRadius: radius.card,
