@@ -42,7 +42,6 @@ __pycache__/
 # Written by scripts
 *.generated*
 /packages/*/LICENSE
-/packages/*/THIRD-PARTY-NOTICES.md
 
 # Nested .gitignore files
 /.agents/skills/pnpm-*

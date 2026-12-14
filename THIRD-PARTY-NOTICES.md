@@ -59,9 +59,9 @@ SOFTWARE.
   codemode extension's QuickJS sandbox and its discovery globals (`api()`,
   `searchTools()`, `describeTool()`, `describeNamespace()`). The worker's
   build bundles the package's sandbox thread as `codemode-worker.cjs`.
-- The MCP sign-in's loopback callback server and OAuth client provider
-  (`packages/agent/src/extensions/mcp-callback.ts` and `mcp-oauth.ts`) are
-  adapted from `@earendil-works/pi-mcp` 1.5.2.
+- `packages/agent` depends on `@earendil-works/pi-mcp` 1.10.0 for its MCP
+  client: the stdio and Streamable HTTP transports, and OAuth sign-in and
+  token refresh (`packages/agent/src/extensions/mcp.ts` and `mcp-oauth.ts`).
 - BM25 tool search (`tool_search`, `searchTools()`), tool namespaces with
   `describeNamespace()`, the budgeted codemode listing and the one-line MCP
   server summary (`packages/plugin/src/tool-search.ts`,
@@ -944,3 +944,75 @@ License: MIT, Copyright (c) 2026 Craft Docs.
   repository above, and the full license ships in the app bundle.
 
 License: Eclipse Public License 2.0, https://www.eclipse.org/legal/epl-2.0/.
+
+## Expo morphing menu (iOS)
+
+The attachment surface under `apps/ios/src/composer/` (`composer-capsule.tsx`,
+`attachment-surface.tsx`, `attachment-morph.ts`, `attachment-photo-grid.tsx`,
+`attachment-flight.ts`, `staged-thumb.tsx`) ports the corresponding components and
+timing constants from
+[rit3zh/expo-morphing-menu](https://github.com/rit3zh/expo-morphing-menu),
+commit `0aca4280254850ad065987bb8641ba69ae8ac891`: the second glass surface over the
+keyboard that opens out of the + and grows into the camera or the photo grid, its
+open and extend progress values and their content fades, the glass materializing
+once the shape is part grown, the + fading as the surface takes over, the photo
+cells and their selection badge, thumbnail entry and removal, and the measured photo
+flight. Nyte places the menu and panel and tunes the springs to a reference recording
+of the same interaction, scales each side's content to the shape as it changes, keeps
+the grid open for more photos and counts them on its Done button, and keeps its
+photo-permission, image-staging, annotation, and camera-capture integrations.
+The upstream project is an Expo example app, not an npm library.
+
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Expo composer hold menu (iOS)
+
+The press-and-hold recent-photo tray under `apps/ios/src/composer/` (`add-button.tsx`,
+`hold-tray.tsx`, `hold-tray-tile.tsx`, `hold-tray-geometry.ts`) ports the hold gesture, its
+stay-open release, tile metrics and springs from
+[rit3zh/expo-composer-hold-menu](https://github.com/rit3zh/expo-composer-hold-menu),
+commit `d3c3dd96dffb8cf79a2d406688630e04747f2a9a`. It uses Nyte's recent-photo reader and
+photo staging, and toggles each tile instead of closing on a pick. The upstream project is an Expo example app under the MIT License, with the
+same copyright and permission notice as above.
+
+## Tailscale (iOS)
+
+The built-in Tailscale device in `apps/ios/modules/nyte-tailscale/` links these Go
+modules into the app. Their licenses must ship with every build.
+
+| Module | License |
+| --- | --- |
+| [tailscale.com](https://github.com/tailscale/tailscale) v1.106.4 | BSD-3-Clause |
+| [gvisor.dev/gvisor](https://github.com/google/gvisor) (Tailscale's netstack) | Apache-2.0 |
+| [github.com/tailscale/wireguard-go](https://github.com/tailscale/wireguard-go) | MIT |
+| The Go standard library and `golang.org/x/*` | BSD-3-Clause |
+
+The full list of Go modules and versions is `apps/ios/modules/nyte-tailscale/go/go.sum`;
+`GOWORK=off go list -m all` in that `go/` folder prints the modules the build uses.
+
+## iOS terminal (`apps/ios/modules/nyte-terminal`)
+
+| Component | License | Use |
+| --- | --- | --- |
+| [libghostty-vt](https://github.com/ghostty-org/ghostty) vt-1.0.2, the pin in `ghostty-vt.json` | MIT | Linked statically from `apps/ios/modules/nyte-terminal/ios/Frameworks/GhosttyVt.xcframework`, built by `server/scripts/vt.sh --xcframework`. |
+| [T3 Code](https://github.com/pingdotgg/t3code) `apps/mobile/modules/t3-terminal` | MIT, Copyright (c) 2026 T3 Tools Inc. | Reference for the CoreText render-state walk in `TerminalCanvas.swift`, the wheel routing in `TerminalView.swift` and the text sheet in `TerminalCopySheet.swift`. Its sizing, where the smallest client wins, is not used. |
