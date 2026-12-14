@@ -53,6 +53,7 @@ type Store struct {
 	chatWatchers  waiters[id.Chat]
 	listWatchers  waiters[struct{}]
 	queueWatchers waiters[struct{}]
+	deskWatchers  waiters[struct{}]
 
 	// Writes queue for the one goroutine that commits them; see writeLoop.
 	writeMu     sync.Mutex
@@ -69,6 +70,11 @@ type Store struct {
 	// committed: completed, failed or stopped, with its reason. It runs on the
 	// writing goroutine, so it must not block or write.
 	Ended func(Run)
+
+	// Forget, when set, is told what a write took away for good, inside that
+	// write: what it changes commits with the write, and its error fails it.
+	// Set it before the first write.
+	Forget func(context.Context, *Tx, Gone) error
 
 	rebuilt error
 }
@@ -97,6 +103,8 @@ type Tx struct {
 	ended        []Run
 	queuedRun    bool
 	listed       bool
+	desks        bool
+	forgetting   func(context.Context, *Tx, Gone) error
 }
 
 type Snapshot struct {
@@ -267,6 +275,9 @@ func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
 	if tx.queuedRun {
 		s.queueWatchers.wake(struct{}{})
 	}
+	if tx.desks {
+		s.deskWatchers.wake(struct{}{})
+	}
 	if len(tx.deleted) > 0 {
 		s.notifyDelete(tx.deleted)
 	}
@@ -390,7 +401,7 @@ func (s *Store) savepoint(req *writeReq, now string) error {
 		req.err = err
 		return err
 	}
-	req.tx = Tx{write: s.writeQueries}
+	req.tx = Tx{write: s.writeQueries, forgetting: s.Forget}
 	func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {

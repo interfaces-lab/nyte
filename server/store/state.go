@@ -12,7 +12,11 @@ func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error
 		return err
 	}
 
-	return tx.write.SetArchived(ctx, db.SetArchivedParams{ID: chat, Archived: archived})
+	if err := tx.write.SetArchived(ctx, db.SetArchivedParams{ID: chat, Archived: archived}); err != nil || !archived {
+		return err
+	}
+
+	return tx.forget(ctx, Gone{Chats: []id.Chat{chat}})
 }
 
 func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error {
@@ -101,7 +105,7 @@ func DeleteChats(ctx context.Context, tx *Tx, chats []id.Chat) error {
 
 	tx.deleted = append(tx.deleted, chats...)
 
-	return nil
+	return tx.forget(ctx, Gone{Chats: chats})
 }
 
 func Deleted(ctx context.Context, from Reader, chat id.Chat) (bool, error) {

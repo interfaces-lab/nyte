@@ -378,3 +378,14 @@ SELECT sqlc.arg(copy), source.id, source.call, source.title, source.code, source
 
 -- name: DeleteCanvases :exec
 DELETE FROM canvases WHERE chat IN (sqlc.slice(chats));
+
+-- name: Desks :many
+SELECT id, label, position, revision, body FROM desks ORDER BY position, id;
+
+-- name: PutDesk :exec
+INSERT INTO desks (id, label, position, revision, body)
+VALUES (sqlc.arg(id), sqlc.arg(label), sqlc.arg(position), sqlc.arg(revision), sqlc.arg(body))
+ON CONFLICT (id) DO UPDATE SET label = excluded.label, position = excluded.position, revision = excluded.revision, body = excluded.body;
+
+-- name: DeleteDesk :exec
+DELETE FROM desks WHERE id = sqlc.arg(id);

@@ -68,6 +68,15 @@ func DeleteTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 	return tx.write.DeleteTerminal(ctx, term)
 }
 
+// RemoveTerminal deletes a terminal for good, where DeleteTerminal makes room
+// for the same terminal to start again.
+func RemoveTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
+	if err := tx.write.DeleteTerminal(ctx, term); err != nil {
+		return err
+	}
+	return tx.forget(ctx, Gone{Terminals: []id.Terminal{term}})
+}
+
 func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 	if err := tx.write.LoseTerminals(ctx); err != nil {
 		return nil, err

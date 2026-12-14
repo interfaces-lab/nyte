@@ -204,6 +204,7 @@ type Listing struct {
 const (
 	defaultSetting  = "default"
 	listingsSetting = "listings"
+	disabledSetting = "disabled"
 )
 
 func GetDefault(ctx context.Context, from Reader) (Default, error) {
@@ -220,6 +221,15 @@ func GetListings(ctx context.Context, from Reader) ([]Listing, error) {
 
 func PutListings(ctx context.Context, tx *Tx, listings []Listing) error {
 	return PutSetting(ctx, tx, listingsSetting, listings)
+}
+
+// GetDisabled is the IDs of the harnesses and ACP agents the owner switched off.
+func GetDisabled(ctx context.Context, from Reader) ([]string, error) {
+	return Setting[[]string](ctx, from, disabledSetting)
+}
+
+func PutDisabled(ctx context.Context, tx *Tx, disabled []string) error {
+	return PutSetting(ctx, tx, disabledSetting, disabled)
 }
 
 func Setting[T any](ctx context.Context, from Reader, name string) (T, error) {

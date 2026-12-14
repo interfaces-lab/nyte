@@ -80,6 +80,14 @@ type DeletedChat struct {
 	Sequence int64
 }
 
+type Desk struct {
+	ID       string
+	Label    string
+	Position int64
+	Revision int64
+	Body     string
+}
+
 type Entry struct {
 	ID       id.Entry
 	Chat     id.Chat

@@ -450,6 +450,15 @@ func (q *Queries) DeleteChats(ctx context.Context, chats []id.Chat) error {
 	return err
 }
 
+const deleteDesk = `-- name: DeleteDesk :exec
+DELETE FROM desks WHERE id = ?1
+`
+
+func (q *Queries) DeleteDesk(ctx context.Context, argID string) error {
+	_, err := q.db.ExecContext(ctx, deleteDesk, argID)
+	return err
+}
+
 const deleteEntries = `-- name: DeleteEntries :exec
 DELETE FROM entries WHERE chat IN (/*SLICE:chats*/?)
 `
@@ -580,6 +589,39 @@ func (q *Queries) Dequeue(ctx context.Context, arg DequeueParams) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const desks = `-- name: Desks :many
+SELECT id, label, position, revision, body FROM desks ORDER BY position, id
+`
+
+func (q *Queries) Desks(ctx context.Context) ([]Desk, error) {
+	rows, err := q.db.QueryContext(ctx, desks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Desk
+	for rows.Next() {
+		var i Desk
+		if err := rows.Scan(
+			&i.ID,
+			&i.Label,
+			&i.Position,
+			&i.Revision,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const editWaiting = `-- name: EditWaiting :exec
@@ -1589,6 +1631,31 @@ type PutBlobParams struct {
 
 func (q *Queries) PutBlob(ctx context.Context, arg PutBlobParams) error {
 	_, err := q.db.ExecContext(ctx, putBlob, arg.Name, arg.Value, arg.Version)
+	return err
+}
+
+const putDesk = `-- name: PutDesk :exec
+INSERT INTO desks (id, label, position, revision, body)
+VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT (id) DO UPDATE SET label = excluded.label, position = excluded.position, revision = excluded.revision, body = excluded.body
+`
+
+type PutDeskParams struct {
+	ID       string
+	Label    string
+	Position int64
+	Revision int64
+	Body     string
+}
+
+func (q *Queries) PutDesk(ctx context.Context, arg PutDeskParams) error {
+	_, err := q.db.ExecContext(ctx, putDesk,
+		arg.ID,
+		arg.Label,
+		arg.Position,
+		arg.Revision,
+		arg.Body,
+	)
 	return err
 }
 
