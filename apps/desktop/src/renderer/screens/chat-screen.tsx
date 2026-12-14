@@ -293,7 +293,7 @@ export function ChatScreen({
         record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
       ),
     ),
-    open: (child, parent, row) => onOpenChat?.(child, parent, row),
+    open: (child, parent, row) => onOpenChat?.(child, parent, row, "next-to-parent"),
     models: modelsView,
   };
 

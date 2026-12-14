@@ -28,7 +28,7 @@ export interface WindowTabsState {
   readonly closed: readonly { readonly tab: WindowTab; readonly index: number }[];
 }
 
-export type OpenTabIntent = "preview" | "permanent" | "background" | "here";
+export type OpenTabIntent = "preview" | "permanent" | "background" | "here" | "next-to-parent";
 
 export type TabAction =
   | { readonly kind: "open"; readonly place: TabPlace; readonly intent: OpenTabIntent }
@@ -49,7 +49,11 @@ export interface TabItemView {
   readonly preview: boolean;
   readonly mark?: { readonly state: TaskState; readonly unread: boolean };
   /** The chat's own state, when the tab shows a chat the list has. */
-  readonly chat?: { readonly pinned: boolean; readonly folder: string | undefined };
+  readonly chat?: {
+    readonly pinned: boolean;
+    readonly folder: string | undefined;
+    readonly subagent: boolean;
+  };
 }
 
 /** What a tab's context menu offers, each only when it can do something for this tab. */
@@ -58,6 +62,8 @@ export interface TabMenu {
   readonly chat?: {
     readonly id: IdChat;
     readonly pinned: boolean;
+    /** A subagent's chat can't be pinned: the sidebar doesn't list it, so a pin would show nowhere. */
+    readonly pinnable: boolean;
     /** A chat whose run is going can't be forked: the copy would end inside that run. */
     readonly forkable: boolean;
     readonly folder: string | undefined;
@@ -77,6 +83,7 @@ export function tabMenu(tab: TabItemView, count: number): TabMenu {
           chat: {
             id: tab.chatId,
             pinned: tab.chat.pinned,
+            pinnable: !tab.chat.subagent,
             forkable: tab.mark === undefined || !RUNNING.has(tab.mark.state),
             folder: tab.chat.folder,
           },
@@ -238,6 +245,19 @@ function openPlace(
     return replaceTab(state, { ...active, place, preview: false });
   }
 
+  if (intent === "next-to-parent") {
+    const kept = replaceTab(state, { ...active, preview: false });
+    const stale = kept.tabs.find((tab) => tab.preview);
+
+    return openPlace(
+      stale === undefined ? kept : removeTabs(kept, new Set([stale.id]), kept.closed, createId),
+      place,
+      "preview",
+      createId,
+      drafted,
+    );
+  }
+
   if (place.kind === "blank" && intent !== "background") {
     const blank =
       state.tabs.find((tab) => tab.id === state.activeTabId && reusable(tab)) ??
@@ -392,7 +412,11 @@ export function buildTabItems(
         ? {}
         : {
             mark: { state: taskStateForChat(row, blockedChatIds), unread: row.unread === true },
-            chat: { pinned: row.pinned === true, folder: row.folder },
+            chat: {
+              pinned: row.pinned === true,
+              folder: row.folder,
+              subagent: row.parent !== undefined,
+            },
           }),
     };
   });

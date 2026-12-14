@@ -49,8 +49,16 @@ const SUBAGENT_TITLE = "Subagent";
 export interface Subagents {
   readonly family: FamilyRows;
   readonly blocked: ReadonlySet<IdChat>;
-  /** Opens a child chat in a tab next to its parent, with its row when one was read. */
-  readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
+  /**
+   * Opens a child chat, with its row when one was read: `"next-to-parent"` in the one preview tab
+   * right after its parent's, as the transcript opens it, and otherwise in a tab of its own.
+   */
+  readonly open: (
+    child: IdChat,
+    parent: IdChat,
+    row: ChatsRow | undefined,
+    intent?: "next-to-parent",
+  ) => void;
   /** The models the server offers, which name an agent's model beside its title. */
   readonly models: ModelsView | undefined;
 }

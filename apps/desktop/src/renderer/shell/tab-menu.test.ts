@@ -9,7 +9,7 @@ const chatTab: TabItemView = {
   icon: "new-chat",
   preview: false,
   mark: { state: "done", unread: false },
-  chat: { pinned: false, folder: "/work/nyte" },
+  chat: { pinned: false, folder: "/work/nyte", subagent: false },
 };
 
 const newChatTab: TabItemView = {
@@ -27,7 +27,7 @@ test("a lone new chat tab has nothing to offer, so it gets no menu", () => {
 test("a lone chat tab offers the chat's actions and no closing", () => {
   expect(tabMenu(chatTab, 1)).toEqual({
     keepOpen: false,
-    chat: { id: "chat_1", pinned: false, forkable: true, folder: "/work/nyte" },
+    chat: { id: "chat_1", pinned: false, pinnable: true, forkable: true, folder: "/work/nyte" },
     closable: false,
   });
 });

@@ -585,9 +585,9 @@ export function App({
               modelsView={modelsView}
               activityRecords={activityRecords}
               chats={chats}
-              onOpenChat={(child, parent, row) => {
+              onOpenChat={(child, parent, row, intent) => {
                 setOpenedChildren((current) => new Map(current).set(child, { parent, row }));
-                openChat(child, "permanent");
+                openChat(child, intent ?? "permanent");
               }}
               disabled={connectionState.kind !== "open"}
               inputRef={composerRef}

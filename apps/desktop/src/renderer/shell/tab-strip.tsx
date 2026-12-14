@@ -76,6 +76,8 @@ function TabMenuItems({
         <>
           <ContextMenuItem
             icon={chat.pinned ? "unpin" : "pin"}
+            disabled={!chat.pinnable}
+            title={chat.pinnable ? undefined : "Subagent chats can't be pinned"}
             onClick={() => onPinChat(chat.id, !chat.pinned)}
           >
             {chat.pinned ? "Unpin Chat" : "Pin Chat"}

@@ -175,7 +175,7 @@ test("an untrusted folder with its own skills asks once, and Trust Folder calls 
   });
 });
 
-test("a delegate step shows its child as an agent row that opens the child next to its parent", async () => {
+test("a delegate step shows its child as an agent row that opens the child next to its parent, and the Agents tray opens it in a tab of its own", async () => {
   const child: ChatsRow = {
     id: "chat_child",
     title: "Audit lint rules",
@@ -226,7 +226,15 @@ test("a delegate step shows its child as an agent row that opens the child next 
 
   await act(async () => row?.click());
 
-  expect(opened).toEqual([["chat_child", CHAT, child]]);
+  expect(opened).toEqual([["chat_child", CHAT, child, "next-to-parent"]]);
+
+  await act(async () => host.querySelector<HTMLElement>('[aria-description^="Agents"]')?.click());
+  await settle();
+  await act(async () =>
+    host.querySelector<HTMLElement>('[aria-label="Open Audit lint rules"]')?.click(),
+  );
+
+  expect(opened.at(-1)).toEqual(["chat_child", CHAT, undefined]);
 });
 
 test("the Agents tray dots a finished agent that is unread, and marks one that ended on Stop", async () => {
@@ -591,7 +599,7 @@ test("a subagent's question shows in its parent with who asked, and answering it
   expect(card?.textContent).not.toContain("Asked by this chat");
 
   await press(agentLink(card));
-  expect(opened).toEqual([[agent.id, CHAT, agent]]);
+  expect(opened).toEqual([[agent.id, CHAT, agent, "next-to-parent"]]);
 
   await choose(host, "SQLite");
   await press(submitButton(host));
