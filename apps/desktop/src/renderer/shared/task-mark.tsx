@@ -21,10 +21,9 @@ const styles = create({
     flexShrink: 0,
     pointerEvents: "none",
   },
-  spinner: { width: glyph.md, height: glyph.md, color: role.buttonFill },
+  spinner: { width: glyph.md, height: glyph.md, color: role.contentSecondary },
   icon: { width: glyph.sm, height: glyph.sm, color: role.contentSecondary },
-  waitingIcon: { width: glyph.sm, height: glyph.sm, color: role.contentAccent },
-  unread: { backgroundColor: role.buttonFill },
+  unread: { backgroundColor: role.contentAccent },
 });
 
 function stateStyle(state: TaskState) {
@@ -34,7 +33,7 @@ function stateStyle(state: TaskState) {
     case "retrying":
       return [intent.warning, styles.spinner];
     case "waiting":
-      return styles.waitingIcon;
+      return [intent.warning, styles.icon];
     case "background":
       return styles.icon;
     case "failed":

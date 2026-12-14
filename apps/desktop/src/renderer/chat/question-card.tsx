@@ -12,18 +12,23 @@ import {
   QuestionnaireTitle,
 } from "@nyte-ai/ui/questionnaire";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
+import { AskedBy } from "./ask-origin.tsx";
 import { questionCardStyles as styles } from "./question-card.stylex.ts";
+import type { AskOrigin } from "./ask-origin.tsx";
 import type { QuestionDock } from "@nyte-ai/sdk/react";
 
 /**
  * The question a chat is waiting on, with its choices. The owner types their own answer in the
- * chat's composer, which answers the same dock while the card is up.
+ * chat's composer, which answers the same dock while the card is up. `origin` is the subagent
+ * that asked, when it wasn't the chat itself.
  */
 export function QuestionCard({
   dock,
+  origin,
   disabled = false,
 }: {
   readonly dock: QuestionDock;
+  readonly origin?: AskOrigin;
   readonly disabled?: boolean;
 }): ReactElement {
   const id = useId();
@@ -132,10 +137,12 @@ export function QuestionCard({
             <QuestionnaireTitle render={<h2 />} id={`${id}-title`} aria-live="polite" aria-atomic>
               {dock.field.question}
             </QuestionnaireTitle>
-            <QuestionnaireDescription>Asked by this chat</QuestionnaireDescription>
+            <QuestionnaireDescription>
+              {origin === undefined ? "Asked by this chat" : <AskedBy origin={origin} />}
+            </QuestionnaireDescription>
             {dock.record.late === true && (
               <QuestionnaireDescription>
-                This chat kept going. You can still answer.
+                {origin?.title ?? "This chat"} kept going. You can still answer.
               </QuestionnaireDescription>
             )}
             <QuestionnaireChoices

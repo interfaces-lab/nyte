@@ -27,8 +27,10 @@ const HANDLERS = {
 };
 
 describe("rowMark", () => {
-  test("takes the chat's own run, then waiting subagents, its failure, working subagents, then done", () => {
-    expect(rowMark("working", { working: 0, waiting: 2 })).toBe("working");
+  test("takes the chat's own ask or retry, then waiting subagents, its run or failure, working subagents, then done", () => {
+    expect(rowMark("working", { working: 0, waiting: 2 })).toBe("waiting");
+    expect(rowMark("retrying", { working: 0, waiting: 2 })).toBe("retrying");
+    expect(rowMark("working", { working: 2, waiting: 0 })).toBe("working");
     expect(rowMark("waiting", { working: 3, waiting: 0 })).toBe("waiting");
     expect(rowMark("failed", { working: 1, waiting: 1 })).toBe("waiting");
     expect(rowMark("failed", { working: 1, waiting: 0 })).toBe("failed");
@@ -87,5 +89,36 @@ describe("Sidebar subagents", () => {
     expect(waiting).toContain('aria-label="Waiting for you"');
     expect(waiting).toContain("Waiting for you in the background");
     expect(waiting).not.toContain("Audit context menus");
+  });
+
+  test("a parent still running shows the waiting mark when its subagent asks, not when a message is queued", () => {
+    const render = (child: Partial<ChatsRow>, blocked: ReadonlySet<IdChat>): string =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <Sidebar
+            chats={[
+              makeChat("c_parent", { title: "Tighten lint config", status: "running" }),
+              makeChat("c_child", {
+                title: "Audit lint rules",
+                parent: "c_parent",
+                status: "running",
+                ...child,
+              }),
+            ]}
+            blockedChatIds={blocked}
+            mac
+            {...HANDLERS}
+          />
+        </TooltipProvider>,
+      );
+
+    const asked = render({}, new Set<IdChat>(["c_child"]));
+    const queued = render({ waiting: 1 }, new Set());
+
+    expect(asked).toContain('aria-label="Waiting for you"');
+    expect(asked).toContain("Waiting for you in the background");
+    expect(asked).not.toContain('aria-label="Working"');
+    expect(queued).toContain('aria-label="Working"');
+    expect(queued).not.toContain("Waiting for you");
   });
 });

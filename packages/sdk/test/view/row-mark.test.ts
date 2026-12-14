@@ -1,12 +1,49 @@
 import type { ChatsRow } from "../../src/server/client.ts";
 import { describe, expect, test } from "vitest";
-import { rowFailure, rowIsNew, rowRunStart } from "../../src/view/row-mark.ts";
+import { taskStateForChat } from "../../src/view/format.ts";
+import {
+  backgroundByParent,
+  rowFailure,
+  rowIsNew,
+  rowMark,
+  rowRunStart,
+} from "../../src/view/row-mark.ts";
 
 const AT = "2026-05-15T11:00:00Z";
 
 function chat(row: Partial<ChatsRow> = {}): ChatsRow {
   return { id: "c_1", title: "Chat", created_at: AT, updated_at: AT, sequence: "1", ...row };
 }
+
+describe("taskStateForChat", () => {
+  test("a chat waits when something asked, not when messages wait in its inbox", () => {
+    const queued = chat({ status: "running", waiting: 2 });
+
+    expect(taskStateForChat(queued)).toBe("working");
+    expect(taskStateForChat(chat({ status: "completed", waiting: 1 }))).toBe("done");
+    expect(taskStateForChat(queued, new Set(["c_1"]))).toBe("waiting");
+  });
+});
+
+describe("rowMark", () => {
+  const parent = chat({ id: "c_parent", status: "running" });
+  const mark = (child: Partial<ChatsRow>, blocked: ReadonlySet<string>) =>
+    rowMark(
+      taskStateForChat(parent, blocked),
+      backgroundByParent(
+        [parent, chat({ id: "c_child", parent: "c_parent", status: "running", ...child })],
+        blocked,
+      ).get("c_parent"),
+    );
+
+  test("a working chat whose subagent asks waits on the owner too", () => {
+    expect(mark({}, new Set(["c_child"]))).toBe("waiting");
+  });
+
+  test("a working chat keeps working while its subagent only has a message queued", () => {
+    expect(mark({ waiting: 1 }, new Set())).toBe("working");
+  });
+});
 
 describe("rowFailure", () => {
   test("says what ended the row's failed run, in the class its engine gave", () => {

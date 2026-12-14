@@ -16,6 +16,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { ApprovalCard } from "../chat/approval-card.tsx";
+import { dockAsks } from "../chat/ask-origin.tsx";
 import { ChatTranscript } from "../chat/transcript.tsx";
 import type { TranscriptHandle } from "../chat/transcript.tsx";
 import { QuestionCard } from "../chat/question-card.tsx";
@@ -316,13 +317,12 @@ export function ChatScreen({
     models: modelsView,
   };
 
-  const chatActivities = activityRecords.filter(
-    (record) => record.state === "blocked" && (record.chat === undefined || record.chat === chatId),
+  const childRows = subagents.family.rows.filter((row) => row.parent === chatId);
+  const asks = dockAsks(activityRecords, chatId, childRows, (child) =>
+    subagents.open(child.id, chatId, child),
   );
-  const currentApproval = chatActivities.find(
-    (record) => record.kind === "permission" || record.kind === "auth" || record.kind === undefined,
-  );
-  const currentSecret = chatActivities.find((record) => record.kind === "secret");
+  const currentApproval = asks.approval;
+  const currentSecret = asks.secret;
 
   const repository = gitFeed.status === "ready" ? gitFeed.data.repository : undefined;
 
@@ -338,13 +338,7 @@ export function ChatScreen({
     ),
     cleared,
   );
-  const agents = listAgents(
-    describeChildren(
-      subagents.family.rows.filter((row) => row.parent === chatId),
-      subagents.blocked,
-    ),
-    cleared,
-  );
+  const agents = listAgents(describeChildren(childRows, subagents.blocked), cleared);
   const trayView = showTray(kept, {
     agents: agents.map((agent) => agent.id),
     terminals: terminals.map((terminal) => terminal.id),
@@ -377,10 +371,7 @@ export function ChatScreen({
     await connection.call("activity.act", params);
   };
 
-  const questions = useQuestionDock(
-    chatActivities.filter((record) => record.kind === "question"),
-    handleAct,
-  );
+  const questions = useQuestionDock(asks.questions, handleAct);
   const answering = questions?.ownWords === true ? questions : undefined;
   const steerQueued =
     questions === undefined &&
@@ -639,6 +630,7 @@ export function ChatScreen({
           <ApprovalCard
             key={currentApproval.id}
             record={currentApproval}
+            origin={asks.origin(currentApproval)}
             disabled={disabled}
             onAct={handleAct}
           />
@@ -647,12 +639,18 @@ export function ChatScreen({
           <SecretCard
             key={currentSecret.id}
             record={currentSecret}
+            origin={asks.origin(currentSecret)}
             disabled={disabled}
             onAct={handleAct}
           />
         )}
         {questions !== undefined && (
-          <QuestionCard key={questions.record.id} dock={questions} disabled={disabled} />
+          <QuestionCard
+            key={questions.record.id}
+            dock={questions}
+            origin={asks.origin(questions.record)}
+            disabled={disabled}
+          />
         )}
         <QueuedTray
           items={trayItems}

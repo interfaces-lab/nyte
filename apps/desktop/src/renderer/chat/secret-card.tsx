@@ -10,7 +10,9 @@ import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
+import { AskedBy } from "./ask-origin.tsx";
 import { secretCardStyles } from "./secret-card.stylex.ts";
+import type { AskOrigin } from "./ask-origin.tsx";
 
 type SecretDays = 1 | 3 | 7 | 30 | null;
 
@@ -46,11 +48,18 @@ function LifetimeLabel({ days }: { readonly days: SecretDays }): ReactElement {
 
 export interface SecretCardProps {
   readonly record: ActivityRecord;
+  /** The subagent that asked, when it wasn't the chat itself. */
+  readonly origin?: AskOrigin;
   readonly disabled?: boolean;
   readonly onAct: (params: Params<"activity.act">) => Promise<void>;
 }
 
-export function SecretCard({ record, disabled = false, onAct }: SecretCardProps): ReactElement {
+export function SecretCard({
+  record,
+  origin,
+  disabled = false,
+  onAct,
+}: SecretCardProps): ReactElement {
   const id = useId();
   const label = record.title?.trim() || "Secret";
   const reason = record.msg?.trim() ?? "";
@@ -151,6 +160,11 @@ export function SecretCard({ record, disabled = false, onAct }: SecretCardProps)
             )}
           </div>
           {reason !== "" && <TrayStatus id={`${id}-reason`}>{reason}</TrayStatus>}
+          {origin !== undefined && (
+            <TrayStatus>
+              <AskedBy origin={origin} />
+            </TrayStatus>
+          )}
         </div>
         <InputGroup variant="lifted" state={missing ? "invalid" : undefined}>
           <Input

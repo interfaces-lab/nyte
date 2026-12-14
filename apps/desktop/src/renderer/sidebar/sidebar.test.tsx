@@ -101,7 +101,7 @@ describe("Sidebar", () => {
     const chats: readonly ChatsRow[] = [
       makeChat("c_working", { title: "Keep pinned chats visible", status: "running" }),
       makeChat("c_done", { title: "Port StyleX sidebar tokens", status: "completed" }),
-      makeChat("c_waiting", { title: "Review release approval flow", waiting: 1 }),
+      makeChat("c_waiting", { title: "Review release approval flow" }),
       makeChat("c_failed", {
         title: "Fix WebSocket reconnect backoff",
         status: "failed",
@@ -123,7 +123,7 @@ describe("Sidebar", () => {
         <Sidebar
           chats={chats}
           selectedChatId="c_working"
-          blockedChatIds={new Set<IdChat>(["c_working"])}
+          blockedChatIds={new Set<IdChat>(["c_working", "c_waiting"])}
           askByChatId={askByChatId}
           pinnedChatIds={new Set<IdChat>(["c_working"])}
           mac
@@ -308,7 +308,7 @@ describe("ChatSearch", () => {
   test("renders ChatSearch cleanly in closed and open states", () => {
     const chats: readonly ChatsRow[] = [
       makeChat("c_1", { title: "Keep pinned chats visible" }),
-      makeChat("c_2", { title: "Review release approval flow", waiting: 1 }),
+      makeChat("c_2", { title: "Review release approval flow" }),
     ];
 
     const closedHtml = renderToStaticMarkup(

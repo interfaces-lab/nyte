@@ -38,16 +38,17 @@ export function backgroundByParent(
 }
 
 /**
- * The state a list row shows, taking the first that applies: the chat's own active run,
- * background work waiting on the user, the chat's own failure, background work still running,
- * then how the chat's last run ended.
+ * The state a list row shows, taking the first that applies: the chat's own ask or retry,
+ * background work waiting on the user, the chat's own run or failure, background work still
+ * running, then how the chat's last run ended. A working run reads as waiting while a subagent
+ * waits on the user, who answers it from this chat.
  */
 export function rowMark(own: TaskState, background: BackgroundWork = NO_BACKGROUND): TaskState {
-  if (own === "working" || own === "retrying" || own === "waiting") return own;
+  if (own === "retrying" || own === "waiting") return own;
 
   if (background.waiting > 0) return "waiting";
 
-  if (own === "failed") return "failed";
+  if (own === "working" || own === "failed") return own;
 
   return background.working > 0 ? "background" : own;
 }

@@ -67,13 +67,17 @@ export function runIsActive(run: ChatsRunView | undefined): boolean {
   );
 }
 
-/** `jobChatIds` are the chats with a background job still running: such a chat whose run ended reads as working in the background. */
+/**
+ * A chat waits only when a blocked record asks the owner (`blockedChatIds`); the messages in its
+ * inbox don't count. `jobChatIds` are the chats with a background job still running: such a chat
+ * whose run ended reads as working in the background.
+ */
 export function taskStateForChat(
   chat: ChatsRow,
   blockedChatIds?: ReadonlySet<IdChat>,
   jobChatIds?: ReadonlySet<IdChat>,
 ): TaskState {
-  if (blockedChatIds?.has(chat.id) === true || (chat.waiting ?? 0) > 0) return "waiting";
+  if (blockedChatIds?.has(chat.id) === true) return "waiting";
   if (chat.retrying === true) return "retrying";
   switch (chat.status) {
     case "queued":

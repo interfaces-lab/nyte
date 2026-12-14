@@ -557,6 +557,109 @@ test("a question that only takes its actions leaves the composer as it is and an
   expect(acted(fake)).toEqual([{ id: QUESTION, action: "not_yet" }]);
 });
 
+const agent: ChatsRow = {
+  id: "chat_child",
+  title: "Audit lint rules",
+  parent: CHAT,
+  created_at: "2026-12-11T10:00:00Z",
+  updated_at: "2026-12-11T10:05:00Z",
+  sequence: "2",
+  status: "running",
+};
+
+function agentLink(card: Element | null): HTMLButtonElement {
+  const link = [...(card?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Open Audit lint rules chat",
+  );
+
+  if (link === undefined) throw new Error("no link to the agent");
+
+  return link;
+}
+
+test("a subagent's question shows in its parent with who asked, and answering it there answers the subagent", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const opened: unknown[] = [];
+  const host = await render(fake, {
+    chats: [agent],
+    activityRecords: [{ ...question(false), chat: agent.id }],
+    onOpenChat: (...args) => opened.push(args),
+  });
+  const card = host.querySelector('[data-part="ask/question"]');
+
+  expect(card?.textContent).toContain("Which database?");
+  expect(card?.textContent).not.toContain("Asked by this chat");
+
+  await press(agentLink(card));
+  expect(opened).toEqual([[agent.id, CHAT, agent]]);
+
+  await choose(host, "SQLite");
+  await press(submitButton(host));
+  expect(acted(fake)).toEqual([{ id: QUESTION, answers: [["SQLite"]] }]);
+});
+
+test("a question from a side chat or another chat's subagent stays out of this chat", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, {
+    chats: [sideRow(SIDE), { ...agent, parent: "chat_other" }],
+    activityRecords: [
+      { ...question(false), chat: SIDE },
+      { ...question(false), id: "run_2/question_1", chat: agent.id },
+    ],
+  });
+
+  expect(host.querySelector('[data-testid="activity-card"]')).toBeNull();
+});
+
+test("a subagent's approval takes focus in its parent, names who asked, and the arrow keys move between its actions", async () => {
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, {
+    chats: [agent],
+    activityRecords: [
+      {
+        id: "run_1/approval_1",
+        app: "agent",
+        state: "blocked",
+        kind: "permission",
+        title: "Run this command?",
+        msg: "pnpm exec oxlint --fix apps/desktop",
+        chat: agent.id,
+        actions: [
+          { id: "allow", label: "Allow Once" },
+          { id: "deny", label: "Deny" },
+        ],
+      },
+    ],
+  });
+  const card = host.querySelector<HTMLElement>('[data-part="ask/approval"]');
+  const arrow = async (key: string): Promise<string | undefined> => {
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+    return document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset["actionId"]
+      : undefined;
+  };
+
+  expect(document.activeElement).toBe(card);
+  expect(agentLink(card)).toBeDefined();
+  expect(await arrow("ArrowRight")).toBe("allow");
+  expect(await arrow("ArrowRight")).toBe("deny");
+  expect(await arrow("ArrowRight")).toBe("allow");
+  expect(await arrow("ArrowLeft")).toBe("deny");
+
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+  expect(acted(fake)).toEqual([{ id: "run_1/approval_1", action: "deny" }]);
+});
+
 const SIDE = "chat_side";
 
 function sideRow(id: string): ChatsRow {

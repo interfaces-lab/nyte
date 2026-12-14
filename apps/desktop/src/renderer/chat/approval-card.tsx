@@ -5,9 +5,11 @@ import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
-import type { FormEvent, ReactElement } from "react";
+import type { FormEvent, KeyboardEvent, ReactElement } from "react";
 import { TrayActions, TrayCard, TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
 import { approvalCardStyles } from "./approval-card.stylex.ts";
+import { AskedBy } from "./ask-origin.tsx";
+import type { AskOrigin } from "./ask-origin.tsx";
 
 const DENY_ACTION_IDS = new Set(["deny", "decline", "reject", "cancel", "skip", "no"]);
 
@@ -17,13 +19,46 @@ type ApprovalSubmission =
   | { readonly kind: "settled" }
   | { readonly kind: "failed"; readonly message: string };
 
+const NEXT = new Set(["ArrowRight", "ArrowDown"]);
+
+const PREVIOUS = new Set(["ArrowLeft", "ArrowUp"]);
+
+function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
+  const step = NEXT.has(event.key) ? 1 : PREVIOUS.has(event.key) ? -1 : 0;
+
+  if (step === 0) return;
+  const buttons = [
+    ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-action-id]"),
+  ];
+  const active = document.activeElement;
+  const current = active instanceof HTMLButtonElement ? buttons.indexOf(active) : -1;
+
+  const next =
+    current === -1 ? buttons.at(step > 0 ? 0 : -1) : buttons.at((current + step) % buttons.length);
+
+  if (next === undefined) return;
+  event.preventDefault();
+  next.focus();
+}
+
+function takeFocus(card: HTMLDivElement | null): void {
+  card?.focus();
+}
+
 export interface ApprovalCardProps {
   readonly record: ActivityRecord;
+  /** The subagent that asked, when it wasn't the chat itself. */
+  readonly origin?: AskOrigin;
   readonly disabled?: boolean;
   readonly onAct: (params: Params<"activity.act">) => Promise<void>;
 }
 
-export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardProps): ReactElement {
+export function ApprovalCard({
+  record,
+  origin,
+  disabled = false,
+  onAct,
+}: ApprovalCardProps): ReactElement {
   const id = useId();
   const [value, setValue] = useState("");
   const [submission, setSubmission] = useState<ApprovalSubmission>({ kind: "idle" });
@@ -76,6 +111,7 @@ export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardPr
       <TrayCard
         role="group"
         tabIndex={-1}
+        ref={takeFocus}
         aria-labelledby={`${id}-title`}
         aria-describedby={detail === "" ? undefined : `${id}-detail`}
         data-part={record.kind === "auth" ? "ask/auth" : "ask/approval"}
@@ -83,7 +119,13 @@ export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardPr
         data-record-id={record.id}
         xstyle={focus.ringInset}
         onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented || blocked) return;
+          if (event.key !== "Escape") {
+            moveFocus(event);
+
+            return;
+          }
+
+          if (event.defaultPrevented || blocked) return;
           if (denyAction === undefined) return;
           event.preventDefault();
           event.stopPropagation();
@@ -93,6 +135,11 @@ export function ApprovalCard({ record, disabled = false, onAct }: ApprovalCardPr
         <h2 id={`${id}-title`} {...props(text.base, approvalCardStyles.title)}>
           {title}
         </h2>
+        {origin !== undefined && (
+          <TrayStatus>
+            <AskedBy origin={origin} />
+          </TrayStatus>
+        )}
         {detail !== "" && (
           <pre id={`${id}-detail`} {...props(text.code, approvalCardStyles.detail)}>
             {detail}
