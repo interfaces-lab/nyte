@@ -117,6 +117,14 @@ export function touchScroll(
   };
 }
 
+export function endScroll(state: TranscriptScroll): TranscriptScroll {
+  return {
+    ...state,
+    input: { ...NO_INPUT, pressed: state.input.pressed },
+    mode: nextMode(state.mode, { kind: "ended" }),
+  };
+}
+
 export interface SampledScroll {
   readonly state: TranscriptScroll;
   readonly cancel: boolean;

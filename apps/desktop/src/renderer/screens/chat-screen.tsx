@@ -84,8 +84,8 @@ import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
 import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { conversation, tray } from "../theme/schema.stylex.ts";
+import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
+import { chatDockStyles } from "./chat-dock.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { openChatChanges, openFile, openUrl } from "../workbench/commands.ts";
 import { browserBridge } from "../browser/browser-bridge.ts";
@@ -112,29 +112,6 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-  },
-  dock: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tray.gap,
-    flexShrink: 0,
-    width: `min(${conversation.measure}, 100%)`,
-    marginInline: "auto",
-    paddingInline: conversation.gutter,
-    boxSizing: "border-box",
-  },
-  composerGroup: {
-    display: "flex",
-    flexDirection: "column",
-  },
-  pills: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space.s1_5,
-    rowGap: tray.gap,
-    width: { default: "fit-content", ":has([data-slot='tray'] > :not([inert]))": "100%" },
-    maxWidth: "100%",
   },
 });
 
@@ -190,6 +167,8 @@ export function ChatScreen({
       nextIntake(current, error === undefined ? { kind: "cleared" } : { kind: "read", error }),
     );
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [dockComposer, setDockComposer] = useState<HTMLDivElement | null>(null);
   const [upload] = useState(() => attachmentUploader(chatId));
   const transcript = useRef<TranscriptHandle>(null);
   const [listChildren] = useState(
@@ -608,7 +587,11 @@ export function ChatScreen({
                       : "file",
                   )
           }
-          onScrollToLatest={() => inputRef?.current?.focus()}
+          dock={
+            dock === null || dockComposer === null
+              ? undefined
+              : { element: dock, composer: dockComposer, paging: sideOf === undefined }
+          }
           onFork={(entryId) =>
             fire(
               connection.call("chats.fork", {
@@ -625,7 +608,7 @@ export function ChatScreen({
           }
         />
       </AgentsScope>
-      <div {...props(styles.dock)}>
+      <div ref={setDock} {...props(chatDockStyles.dock)}>
         {currentApproval !== undefined && (
           <ApprovalCard
             key={currentApproval.id}
@@ -668,7 +651,7 @@ export function ChatScreen({
           onReturn={() => inputRef?.current?.focus({ preventScroll: true })}
         />
         {(agents.length > 0 || terminals.length > 0 || trayView.kind !== "closed") && (
-          <div {...props(styles.pills)}>
+          <div data-slot="pills" {...props(chatDockStyles.pills)}>
             <SubagentTray
               parentSessionId={chatId}
               agents={agents}
@@ -697,7 +680,13 @@ export function ChatScreen({
             />
           </div>
         )}
-        <div {...props(styles.composerGroup)}>
+        <div ref={setDockComposer} {...props(chatDockStyles.composerGroup)}>
+          <ScrollToBottom
+            onClick={() => {
+              transcript.current?.follow();
+              inputRef?.current?.focus({ preventScroll: true });
+            }}
+          />
           <Composer
             variant={sideOf === undefined ? "follow-up" : "side-chat"}
             receivesExcerpts={sideOf === undefined}

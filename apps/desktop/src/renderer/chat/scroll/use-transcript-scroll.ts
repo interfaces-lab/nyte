@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
   IDLE_HISTORY,
+  endScroll,
   initialScroll,
   nextHistory,
   nextMode,
@@ -32,6 +33,8 @@ interface RowTop {
 
 export interface TranscriptScrollOptions {
   readonly ready: boolean;
+  /** The composer dock laid over the transcript's end; it holds the scroll-to-bottom button. */
+  readonly dock: HTMLElement | null;
   /** Loads the page of turns before the oldest shown and answers how many came. */
   readonly loadEarlier: (() => Promise<number>) | undefined;
 }
@@ -40,12 +43,15 @@ export interface TranscriptScrollHandle {
   readonly viewport: HTMLDivElement | null;
   readonly setViewport: (element: HTMLDivElement | null) => void;
   readonly content: RefObject<HTMLDivElement | null>;
-  readonly frame: RefObject<HTMLDivElement | null>;
+  readonly dockHeight: number;
   readonly onPresent: () => void;
   readonly onResize: () => void;
   readonly onHold: (element: Element) => void;
   readonly onInput: (upward: boolean) => void;
   readonly onPress: (pressed: boolean) => void;
+  readonly onDock: (height: number) => void;
+  readonly onWheel: (delta: number) => void;
+  readonly onPage: (direction: 1 | -1) => void;
   readonly follow: () => void;
   readonly earlierStalled: boolean;
   readonly askEarlier: () => void;
@@ -86,12 +92,13 @@ function rowByKey(viewport: HTMLElement, key: string): Element | null {
  */
 export function useTranscriptScroll({
   ready,
+  dock,
   loadEarlier,
 }: TranscriptScrollOptions): TranscriptScrollHandle {
   const [viewport, setViewportState] = useState<HTMLDivElement | null>(null);
   const scrollport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
+  const [dockHeight, setDockHeight] = useState(0);
   const position = useRef<TranscriptScroll>(initialScroll({ kind: "end" }));
   const reading = useRef<RowTop | undefined>(undefined);
   const history = useRef<HistoryPager>(IDLE_HISTORY);
@@ -188,7 +195,7 @@ export function useTranscriptScroll({
       setViewportState(element);
     },
     content,
-    frame,
+    dockHeight,
     onPresent: () => {
       const viewport = scrollport.current;
       if (viewport === null) return;
@@ -201,7 +208,7 @@ export function useTranscriptScroll({
       }).state;
       reading.current = topRow(viewport);
       syncSticky(viewport);
-      syncScrollButton(viewport, frame.current);
+      syncScrollButton(viewport, dock);
       presentHistory();
     },
     onResize: () => {
@@ -209,7 +216,7 @@ export function useTranscriptScroll({
       if (viewport === null) return;
       settle();
       syncSticky(viewport);
-      syncScrollButton(viewport, frame.current);
+      syncScrollButton(viewport, dock);
       presentHistory();
     },
     onHold: (element) => {
@@ -231,13 +238,23 @@ export function useTranscriptScroll({
     onPress: (pressed) => {
       position.current = { ...position.current, input: { ...position.current.input, pressed } };
     },
+    onDock: setDockHeight,
+    onWheel: (delta) => {
+      const viewport = scrollport.current;
+      if (viewport === null) return;
+      position.current = touchScroll(position.current, delta < 0, performance.now());
+      write(viewport.scrollTop + delta);
+    },
+    onPage: (direction) => {
+      const viewport = scrollport.current;
+      if (viewport === null) return;
+      position.current = touchScroll(position.current, direction < 0, performance.now());
+      write(viewport.scrollTop + direction * (viewport.clientHeight - dockHeight) * 0.9);
+    },
     follow: () => {
       const viewport = scrollport.current;
       if (viewport === null) return;
-      position.current = {
-        ...position.current,
-        mode: nextMode(position.current.mode, { kind: "ended" }),
-      };
+      position.current = endScroll(position.current);
       write(viewport.scrollHeight - viewport.clientHeight);
     },
     earlierStalled,

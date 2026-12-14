@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  endScroll,
   IDLE_HISTORY,
   initialMode,
   nextHistory,
@@ -165,6 +166,31 @@ test.each<[string, TranscriptScroll, ReturnType<typeof sample>, TranscriptMode, 
     reading,
     false,
   ],
+  [
+    "rule 5: PageUp in the composer leaves the end, though the transcript writes that scroll itself",
+    {
+      ...quiet,
+      input: { at: 9990, upward: true, pressed: false },
+      last: { offset: 1400, height: 2000 },
+      written: 1398,
+    },
+    sample(1398),
+    reading,
+    false,
+  ],
+  [
+    "rule 4: PageDown in the composer that reaches the end follows it",
+    {
+      ...quiet,
+      mode: reading,
+      input: { at: 9990, upward: false, pressed: false },
+      last: { offset: 900, height: 2000 },
+      written: 1400,
+    },
+    sample(1400),
+    following,
+    false,
+  ],
 ])("%s", (_name, start, scroll, mode, cancel) => {
   const sampled = sampleScroll(start, scroll);
 
@@ -270,6 +296,15 @@ test.each<[string, TranscriptScroll, SettleMeasure, TranscriptMode, SettleAction
   const settled = settleScroll(start, settle);
 
   expect([settled.state.mode, settled.action]).toEqual([mode, action]);
+});
+
+test("rule 3: scroll-to-bottom forgets the reader's last scroll, so what arrives right after it is followed", () => {
+  const steering = { ...quiet, mode: held, input: { at: 9900, upward: true, pressed: false } };
+
+  expect(settleScroll(endScroll(steering), measure(300))).toMatchObject({
+    state: { mode: following },
+    action: { kind: "end" },
+  });
 });
 
 const at = (now: number, top = "prompt:a", older = false) =>

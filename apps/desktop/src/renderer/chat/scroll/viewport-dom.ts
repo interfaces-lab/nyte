@@ -43,6 +43,17 @@ export function frameHasInput(viewport: HTMLElement): boolean {
   );
 }
 
+export function scrollsWithin(target: EventTarget | null, root: HTMLElement): boolean {
+  const node = target instanceof HTMLElement ? target : null;
+
+  if (node === null || node === root) return false;
+
+  const scrolls =
+    node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY);
+
+  return scrolls || scrollsWithin(node.parentElement, root);
+}
+
 export function navigates(event: KeyboardEvent): boolean {
   const editing =
     event.target instanceof HTMLElement &&
@@ -52,6 +63,19 @@ export function navigates(event: KeyboardEvent): boolean {
     !event.defaultPrevented &&
     (event.key === "Tab" ||
       (!editing && /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(event.key)))
+  );
+}
+
+export function pages(event: KeyboardEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (event.key === "PageUp" || event.key === "PageDown") &&
+    event.target instanceof Element &&
+    event.target.closest("[data-composer-frame]") !== null
   );
 }
 

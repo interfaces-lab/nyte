@@ -24,12 +24,17 @@ export const transcriptStyles = create({
     overflowX: "hidden",
     overflowY: "auto",
     overflowAnchor: "none",
+    scrollPaddingBlockEnd: "calc(var(--_dock-height, 0px) + var(--_dock-fade, 0px))",
     outlineStyle: "none",
     containerType: "size",
     "--_top-fade": { default: "0px", "[data-top-fade='true']": conversation.edgeFade },
     maskImage:
       "linear-gradient(to bottom, transparent, black var(--_top-fade), black calc(100% - var(--_dock-height, 0px) - var(--_dock-fade, 0px)), transparent calc(100% - var(--_dock-height, 0px)))",
   },
+  docked: (height: number) => ({
+    "--_dock-height": `${height}px`,
+    "--_dock-fade": conversation.edgeFade,
+  }),
   column: {
     boxSizing: "border-box",
     position: "relative",
@@ -42,7 +47,8 @@ export const transcriptStyles = create({
     paddingInline: conversation.gutter,
     paddingBlockStart: space.s4,
     letterSpacing: conversation.letterSpacing,
-    paddingBlockEnd: "round(down, min(114px, 17cqb), 2px)",
+    paddingBlockEnd:
+      "calc(round(down, min(114px, (100cqb - var(--_dock-height, 0px)) * 0.17), 2px) + var(--_dock-height, 0px))",
   },
   turn: {
     display: "flex",
@@ -60,7 +66,7 @@ export const transcriptStyles = create({
   tailRow: { paddingTop: conversation.turnGap },
   scrollButton: {
     position: "absolute",
-    insetBlockEnd: space.s2,
+    insetBlockEnd: `calc(100% + ${space.s2})`,
     left: "50%",
     translate: "-50% 0",
     opacity: { default: 0, "[data-scroll-shown='true']": 1 },

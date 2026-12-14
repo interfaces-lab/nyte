@@ -820,6 +820,20 @@ test("what was typed in a chat is still there after leaving the chat and coming 
   expect(composerField(again).textContent).toBe("half a thought");
 });
 
+test("Scroll to Bottom sits in the dock with the composer and puts the caret there without scrolling", async () => {
+  const input: NonNullable<ChatScreenProps["inputRef"]> = { current: null };
+  const host = await render(fakeConnection({ snapshot: snapshot() }), { inputRef: input });
+  const button = mainComposer(host).parentElement?.querySelector<HTMLButtonElement>(
+    '[data-slot="scroll-to-bottom"] button',
+  );
+
+  if (button == null || input.current === null) throw new Error("no scroll-to-bottom button");
+  const focus = vi.spyOn(input.current, "focus");
+  act(() => button.click());
+
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+});
+
 test("Ctrl+Alt+Up recalls the chat's earlier prompts, and Ctrl+Alt+Down brings the draft back", async () => {
   const fake = fakeConnection({
     snapshot: snapshot([], [turnFor("First ask.", "a"), turnFor("Second ask.", "b")]),

@@ -9,15 +9,14 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
-import { Icon } from "@nyte-ai/ui/icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { Fragment, useImperativeHandle, useState } from "react";
 import type { ReactElement, Ref } from "react";
+import { flushSync } from "react-dom";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import {
@@ -61,6 +60,8 @@ import type {
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
+import { DockInput } from "./scroll/dock-input.tsx";
+import type { TranscriptDock } from "./scroll/dock-input.tsx";
 import type { MessageEditing } from "./user-message.tsx";
 import { turnStyles as userMessageStyles } from "./user-message.stylex.ts";
 import { RecoveryAction } from "./turn-recovery.tsx";
@@ -88,13 +89,14 @@ export interface ChatTranscriptProps {
   readonly error?: string;
   readonly loadEarlier?: () => Promise<number>;
   readonly ref?: Ref<TranscriptHandle>;
+  /** The composer dock over the transcript's end: the transcript ends above its composer. */
+  readonly dock?: TranscriptDock;
   readonly messageEditing?: MessageEditing;
   readonly scope?: TranscriptScope;
   readonly onFork?: (entryId: IdEntry) => void;
   readonly onOpenChanges?: (path: string | null) => void;
   readonly onOpenFile?: OpenFile;
   readonly onOpenUrl?: (url: string) => void;
-  readonly onScrollToLatest?: () => void;
   readonly loadPatch?: (path: string) => Promise<string>;
 }
 
@@ -214,16 +216,20 @@ export function ChatTranscript({
   error,
   loadEarlier,
   ref,
+  dock,
   messageEditing,
   scope: transcriptScope,
   onFork,
   onOpenChanges,
   onOpenFile,
   onOpenUrl,
-  onScrollToLatest,
   loadPatch,
 }: ChatTranscriptProps): ReactElement {
-  const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
+  const scroll = useTranscriptScroll({
+    ready: !loading,
+    dock: dock?.element ?? null,
+    loadEarlier,
+  });
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
   const leadRow = (
@@ -296,7 +302,7 @@ export function ChatTranscript({
     <TranscriptScopeContext value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
       <TranscriptControlsContext value={{ hold: scroll.onHold }}>
         <FileOpenerContext value={onOpenFile}>
-          <div ref={scroll.frame} data-testid="transcript" {...props(transcriptStyles.frame)}>
+          <div data-testid="transcript" {...props(transcriptStyles.frame)}>
             <FileTypeIconSprite />
             <div
               ref={scroll.setViewport}
@@ -304,7 +310,10 @@ export function ChatTranscript({
               aria-label="Messages"
               tabIndex={-1}
               data-nyte-scrollport="balanced"
-              {...props(transcriptStyles.viewport)}
+              {...props(
+                transcriptStyles.viewport,
+                scroll.dockHeight > 0 && transcriptStyles.docked(scroll.dockHeight),
+              )}
             >
               <div ref={scroll.content} {...props(text.lg, transcriptStyles.column)}>
                 {loadEarlier !== undefined && (
@@ -474,33 +483,17 @@ export function ChatTranscript({
                 onPress={scroll.onPress}
               />
             )}
-            <div
-              aria-hidden
-              data-slot="scroll-to-bottom"
-              data-scroll-shown="false"
-              {...props(transcriptStyles.scrollButton)}
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      pill
-                      iconOnly
-                      aria-label="Scroll to bottom"
-                      tabIndex={-1}
-                      onClick={() => {
-                        scroll.follow();
-                        onScrollToLatest?.();
-                      }}
-                    >
-                      <Icon name="arrow-down" size="sm" />
-                    </Button>
-                  }
-                />
-                <TooltipContent side="top">Scroll to bottom</TooltipContent>
-              </Tooltip>
-            </div>
+            {scroll.viewport !== null && dock !== undefined && (
+              <DockInput
+                dock={dock}
+                onResize={(height) => {
+                  flushSync(() => scroll.onDock(height));
+                  scroll.onResize();
+                }}
+                onWheel={scroll.onWheel}
+                onPage={scroll.onPage}
+              />
+            )}
           </div>
         </FileOpenerContext>
       </TranscriptControlsContext>
