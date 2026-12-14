@@ -507,14 +507,14 @@ test("an MCP server the owner adds is started and its tools run on it", async ()
 
   await expect
     .poll(async () => (await rig.server.call("mcp.list", {})).servers[0], { timeout: 5000 })
-    .toMatchObject({ state: "connected", tools: ["mcp_fake_echo_back"] });
+    .toMatchObject({ state: "connected", tools: ["mcp__fake__echo_back"] });
 
-  const { result } = await callTool("mcp_fake_echo_back", { text: "hi" });
+  const { result } = await callTool("mcp__fake__echo_back", { text: "hi" });
 
   expect(result.parts[0]?.text).toBe("echo: hi");
 
   await rig.server.call("mcp.remove", { name: "fake" });
-  await expect.poll(toolNames).not.toContain("mcp_fake_echo_back");
+  await expect.poll(toolNames).not.toContain("mcp__fake__echo_back");
 });
 
 test("question and the web tools show as an ask and as fetches", async () => {

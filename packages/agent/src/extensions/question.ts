@@ -123,19 +123,9 @@ function reply(items: readonly QuestionInfo[], act: ActivityAct): string {
 }
 
 export interface QuestionOptions {
-  /** How long a question waits for its answer before the agent goes on, in ms; read per call. */
   readonly wait?: number;
 }
 
-/**
- * The question tool: it reports one blocked `question` activity record holding every question,
- * which clients draw as a question card, and waits up to two minutes for the owner's act on it.
- * Answers come back to the model one line per question; a dismissal tells it to carry on. When
- * the wait runs out, `activity.leave` hands the record to the server, which keeps it open as a
- * late question and sends a later answer to the chat as a message, so the answer arrives even if
- * this worker has restarted. Stopping the run while it waits cancels the call, which withdraws
- * the record.
- */
 export const questionExtension = (options: QuestionOptions = {}): Extension => ({
   manifest: {
     name: "question",

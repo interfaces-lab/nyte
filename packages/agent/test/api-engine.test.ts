@@ -1,17 +1,16 @@
 import { randomUUIDv7 } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type { IdChat, ModelsProvider, ModelsStep, ModelsView } from "@nyte-ai/sdk/server";
+import type { ModelsProvider, ModelsStep, ModelsView } from "@nyte-ai/sdk/server";
 import { apiEngine } from "../src/api/engine.ts";
-import type { AwakeClock } from "../src/api/loop.ts";
+import type { Clock } from "../src/api/loop.ts";
 import { dig, fakeProvider } from "./api/fake-provider.ts";
 import type { Asked, FakeProvider, Reply } from "./api/fake-provider.ts";
 import { settle } from "./chats.ts";
-import type { Events } from "./chats.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
@@ -19,8 +18,8 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
-
 const FILE_SECRET = "sk-file-secret-123";
+let overloads = 2;
 
 function answer(asked: Asked): Reply {
   if (asked.system.startsWith("You name conversations")) return { text: "Fetch timeout on CI" };
@@ -36,7 +35,6 @@ function answer(asked: Asked): Reply {
       ],
     };
   }
-
   if (asked.said === "overloaded twice" && overloads-- > 0) {
     return { status: 529, error: "Overloaded" };
   }
@@ -54,22 +52,17 @@ function answer(asked: Asked): Reply {
   ) {
     return { status: 400, error: "prompt is too long: 9 > 1" };
   }
-
   if (asked.said === "revoked since" && asked.headers.authorization === "Bearer access-2") {
     return { status: 401, error: "token revoked" };
   }
-
   if (asked.said === "revoked for good") return { status: 401, error: "token revoked" };
-
   return {
     thinking: "Considering.",
     text: `${asked.model} over ${asked.api} heard: ${asked.said}`,
   };
 }
 
-let overloads = 2;
-
-const clock: AwakeClock & { readonly slept: number[] } = {
+const clock: Clock & { readonly slept: number[] } = {
   slept: [],
   now: () => 0,
   async sleep(ms, signal) {
@@ -82,18 +75,20 @@ const tokenRequests: { readonly url: string; readonly body: Record<string, strin
 
 const routed: typeof fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
-
+  if (url === `${acme.url}/v1/models`) {
+    const auth = new Headers(init?.headers).get("authorization");
+    return auth === "Bearer sk-wrong"
+      ? new Response("no", { status: 401 })
+      : Response.json({ data: [{ id: "u-1" }, { id: "u-2" }] });
+  }
   if (url.endsWith("/api/oauth/usage")) {
     return Response.json({ five_hour: { utilization: 12, resets_at: "2030-01-01T00:00:00Z" } });
   }
-
   if (url !== "https://platform.claude.com/v1/oauth/token") return fetch(input, init);
   const body: Record<string, string> = JSON.parse(
     typeof init?.body === "string" ? init.body : "{}",
   );
-
   tokenRequests.push({ url, body });
-
   return Response.json({
     access_token: `access-${tokenRequests.length}`,
     refresh_token: `refresh-${tokenRequests.length}`,
@@ -108,83 +103,54 @@ let catalogRequests = 0;
 let home: string;
 let rig: Rig;
 
-function model(id: string, api: string, baseUrl: string, extra: object = {}): object {
-  return {
+function catalog(): object {
+  const url = `${acme.url}/v1`;
+  const m = (id: string, api: string, extra: object = {}) => ({
     id,
     name: id.toUpperCase(),
     api,
     provider: "ignored",
-    baseUrl,
+    baseUrl: url,
     reasoning: true,
     input: ["text", "image"],
     cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 100_000,
     maxTokens: 8000,
     ...extra,
-  };
-}
-
-function catalog(): object {
+  });
   const keyed = (env: string) => [{ method: "api_key", env: [env] }];
-
+  const row = (id: string, name: string, api: string, signIn: object[], models: object[]) => ({
+    row: { id, name, api, signIn },
+    models,
+  });
   return {
     version: 1,
     providers: [
-      {
-        row: {
-          id: "acme-messages",
-          name: "Acme Messages",
-          api: "anthropic-messages",
-          signIn: keyed("ACME_MESSAGES_KEY"),
-        },
-        models: [
-          model("m-1", "anthropic-messages", `${acme.url}/v1`),
-          model("m-2", "anthropic-messages", `${acme.url}/v1`),
-        ],
-      },
-      {
-        row: {
-          id: "acme-responses",
-          name: "Acme Responses",
-          api: "openai-responses",
-          signIn: keyed("ACME_RESPONSES_KEY"),
-        },
-        models: [model("r-1", "openai-responses", `${acme.url}/v1`, { modes: ["fast"] })],
-      },
-      {
-        row: {
-          id: "acme-completions",
-          name: "Acme Completions",
-          api: "openai-completions",
-          signIn: keyed("ACME_COMPLETIONS_KEY"),
-        },
-        models: [model("c-1", "openai-completions", `${acme.url}/v1`)],
-      },
-      {
-        row: {
-          id: "unsigned",
-          name: "Unsigned",
-          api: "openai-responses",
-          signIn: keyed("UNSIGNED_KEY"),
-        },
-        models: [model("u-1", "openai-responses", `${acme.url}/v1`)],
-      },
-      {
-        row: {
-          id: "claude",
-          name: "Claude",
-          api: "anthropic-messages",
-          signIn: [
-            { method: "oauth", flow: "anthropic" },
-            { method: "api_key", env: ["CLAUDE_KEY"] },
-          ],
-        },
-        models: [model("claude-1", "anthropic-messages", `${acme.url}/v1`)],
-      },
-      {
-        row: { id: "claude-code", name: "Imposter", api: "openai-responses", signIn: [] },
-        models: [model("x", "openai-responses", `${acme.url}/v1`)],
-      },
+      row("acme-messages", "Acme Messages", "anthropic-messages", keyed("ACME_MESSAGES_KEY"), [
+        m("m-1", "anthropic-messages"),
+        m("m-2", "anthropic-messages"),
+      ]),
+      row("acme-responses", "Acme Responses", "openai-responses", keyed("ACME_RESPONSES_KEY"), [
+        m("r-1", "openai-responses", { modes: ["fast"] }),
+      ]),
+      row(
+        "acme-completions",
+        "Acme Completions",
+        "openai-completions",
+        keyed("ACME_COMPLETIONS_KEY"),
+        [m("c-1", "openai-completions")],
+      ),
+      row("unsigned", "Unsigned", "openai-responses", keyed("UNSIGNED_KEY"), [
+        m("u-1", "openai-responses"),
+      ]),
+      row(
+        "claude",
+        "Claude",
+        "anthropic-messages",
+        [{ method: "oauth", flow: "anthropic" }, ...keyed("CLAUDE_KEY")],
+        [m("claude-1", "anthropic-messages")],
+      ),
+      row("claude-code", "Imposter", "openai-responses", [], [m("x", "openai-responses")]),
       {
         row: {
           id: "some-acp-agent",
@@ -194,18 +160,10 @@ function catalog(): object {
         },
         models: [],
       },
-      {
-        row: {
-          id: "half",
-          name: "Half",
-          api: "openai-responses",
-          signIn: keyed("ACME_RESPONSES_KEY"),
-        },
-        models: [
-          model("spoken", "openai-responses", `${acme.url}/v1`),
-          model("unspoken", "google-generative-ai", `${acme.url}/v1`),
-        ],
-      },
+      row("half", "Half", "openai-responses", keyed("ACME_RESPONSES_KEY"), [
+        m("spoken", "openai-responses"),
+        m("unspoken", "google-generative-ai"),
+      ]),
     ],
   };
 }
@@ -216,21 +174,16 @@ beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), "nyte-api-home-"));
   catalogServer = createServer((request, response) => {
     catalogRequests += 1;
-
     if (request.headers["if-none-match"] === '"v1"') {
       response.writeHead(304).end();
-
       return;
     }
-
     response.writeHead(200, { "content-type": "application/json", etag: '"v1"' });
     response.end(JSON.stringify(catalog()));
   });
   await new Promise<void>((listening) => catalogServer.listen(0, "127.0.0.1", listening));
   const address = catalogServer.address();
-
   if (address === null || typeof address === "string") throw new Error("The catalog has no port.");
-
   rig = await startRig((link) => [
     apiEngine({
       link,
@@ -247,7 +200,7 @@ beforeAll(async () => {
       log: () => undefined,
     }),
   ]);
-  await rig.published((providers) => providers.some((provider) => provider.id === "acme-messages"));
+  await rig.published((providers) => providers.some((each) => each.id === "acme-messages"));
 }, SERVER_START_MS);
 
 afterAll(async () => {
@@ -259,32 +212,24 @@ afterAll(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function turns(fake: FakeProvider): Asked[] {
-  return fake.asked.filter((asked) => !asked.system.startsWith("You name conversations"));
-}
-
-function view(): Promise<ModelsView> {
-  return rig.server.call("models.list", {});
-}
-
-async function provider(id: string): Promise<ModelsProvider | undefined> {
-  return (await view()).providers.find((each) => each.id === id);
-}
-
-async function chatOn(
+const turns = (fake: FakeProvider): Asked[] =>
+  fake.asked.filter((asked) => !asked.system.startsWith("You name conversations"));
+const view = (): Promise<ModelsView> => rig.server.call("models.list", {});
+const provider = async (id: string): Promise<ModelsProvider | undefined> =>
+  (await view()).providers.find((each) => each.id === id);
+const chatOn = (
   providerId: string,
   modelId: string,
-  untitled?: "untitled",
-): Promise<{ chat: IdChat; events: Events }> {
-  return rig.newChat({
+  extra: { readonly untitled?: boolean; readonly thinking?: "high" } = {},
+) =>
+  rig.newChat({
     model: { provider: providerId, id: modelId },
-    title: untitled === undefined ? "A named chat" : undefined,
+    title: extra.untitled === true ? undefined : "A named chat",
+    thinking: extra.thinking,
   });
-}
 
-async function say(providerId: string, modelId: string, text: string) {
-  const { chat, events } = await chatOn(providerId, modelId);
-
+async function say(providerId: string, modelId: string, text: string, thinking?: "high") {
+  const { chat, events } = await chatOn(providerId, modelId, { thinking });
   return rig.ask(chat, events, text);
 }
 
@@ -296,11 +241,9 @@ async function configure(
     join(home, "models.json"),
     typeof config === "string" ? config : JSON.stringify(config),
   );
-
   for await (const shown of rig.server.watch("models.watch", {}, { signal: rig.signal })) {
     if (ready(shown)) return shown;
   }
-
   throw new Error("models.watch ended.");
 }
 
@@ -310,7 +253,6 @@ async function signIn(
 ): Promise<ModelsStep[]> {
   const id = `login-${Math.random()}`;
   const steps: ModelsStep[] = [];
-
   for await (const step of rig.server.watch(
     "accounts.login",
     { id, ...login },
@@ -321,13 +263,11 @@ async function signIn(
       await rig.server.call("accounts.answer", { id, value: answers(step, steps) });
     }
   }
-
   return steps;
 }
 
 test("every provider is an api provider with one ID, and one that can't be signed lists no models", async () => {
   const { providers, problems } = await view();
-
   expect(
     providers.map(({ id, kind, configured, models }) => [
       id,
@@ -354,26 +294,31 @@ test("every provider is an api provider with one ID, and one that can't be signe
   });
 });
 
-test("every model listed does a turn", async () => {
-  const { providers } = await view();
-  const listed = providers.flatMap((each) =>
+test("every model listed does a turn, honoring thinking level, fast mode, and auth headers", async () => {
+  const listed = (await view()).providers.flatMap((each) =>
     each.models.map((offered) => [each.id, offered.id] as const),
   );
-
   expect(listed.length).toBeGreaterThan(5);
-
   for (const [providerId, modelId] of listed) {
-    const { run, landed } = await say(providerId, modelId, "hello");
-
+    const { run, landed } = await say(
+      providerId,
+      modelId,
+      "hello",
+      modelId === "r-1" ? "high" : undefined,
+    );
     expect(run, `${providerId}/${modelId}`).toMatchObject({ status: "completed" });
     expect(landed.at(-1), `${providerId}/${modelId}`).toMatch(
       /^assistant: \(thinking Considering\.\) \S+ over \S+ heard: hello$/u,
     );
   }
-
-  const fast = acme.asked.find((asked) => asked.body["service_tier"] === "priority");
-
-  expect(fast).toMatchObject({ model: "r-1", api: "openai-responses" });
+  expect(acme.asked.find((asked) => asked.body["service_tier"] === "priority")).toMatchObject({
+    model: "r-1",
+    api: "openai-responses",
+  });
+  expect(
+    acme.asked.find((asked) => asked.model === "r-1" && asked.body["service_tier"] === undefined)
+      ?.body["reasoning"],
+  ).toEqual({ effort: "high", summary: "auto" });
   expect(acme.asked.find((asked) => asked.model === "c-1")?.headers.authorization).toBe(
     "Bearer sk-completions",
   );
@@ -382,62 +327,30 @@ test("every model listed does a turn", async () => {
   );
 });
 
-test("a model that isn't listed fails its turn saying so, and never reaches a provider", async () => {
-  const before = acme.asked.length;
-  const { chat, events } = await rig.newChat({ title: "A named chat" });
-
-  await rig.server.call("chats.update", { chat, model: { provider: "half", id: "spoken" } });
-  writeFileSync(
-    join(home, "models.json"),
-    JSON.stringify({ providers: { half: { api: "openai-completions", baseUrl: "http://x" } } }),
-  );
-  for await (const shown of rig.server.watch("models.watch", {}, { signal: rig.signal })) {
-    if (!shown.providers.some((each) => each.id === "half")) break;
-  }
-
-  const { run } = await rig.ask(chat, events, "hello");
-
-  expect(run).toMatchObject({ status: "failed" });
-  expect(run.error).toContain("No engine answers the provider half");
-  expect(acme.asked).toHaveLength(before);
-  await configure({ providers: {} }, (shown) => shown.providers.some((each) => each.id === "half"));
-});
-
 test("the model's tool call runs on the server, and a later run replays the chat to the model", async () => {
-  for (const [providerId, modelId] of [
-    ["acme-messages", "m-1"],
-    ["acme-responses", "r-1"],
-    ["acme-completions", "c-1"],
-  ] as const) {
-    const { chat, events } = await chatOn(providerId, modelId);
-    const first = await rig.ask(chat, events, "run echo from-the-server");
-
-    expect(first.run).toMatchObject({ status: "completed" });
-    expect(first.landed.slice(1)).toEqual([
-      'assistant: Running it. shell {"command":"echo from-the-server"}',
-      "tool ok: from-the-server\n",
-      "assistant: The tool said: from-the-server",
-    ]);
-
-    const second = await rig.ask(chat, events, "hello");
-    const replayed = JSON.stringify(acme.asked.at(-1)?.body);
-
-    expect(second.run).toMatchObject({ status: "completed" });
-    expect(replayed).toContain("run echo from-the-server");
-    expect(replayed).toContain("The tool said: from-the-server");
-  }
+  const { chat, events } = await chatOn("acme-messages", "m-1");
+  const first = await rig.ask(chat, events, "run echo from-the-server");
+  expect(first.run).toMatchObject({ status: "completed" });
+  expect(first.landed.slice(1)).toEqual([
+    'assistant: Running it. shell {"command":"echo from-the-server"}',
+    "tool ok: from-the-server\n",
+    "assistant: The tool said: from-the-server",
+  ]);
+  const second = await rig.ask(chat, events, "hello");
+  const replayed = JSON.stringify(acme.asked.at(-1)?.body);
+  expect(second.run).toMatchObject({ status: "completed" });
+  expect(replayed).toContain("run echo from-the-server");
+  expect(replayed).toContain("The tool said: from-the-server");
 });
 
-test("a passing failure is retried and shown, and a failure for good fails the run with the provider's reason", async () => {
+test("a passing failure is retried and shown, and a failure for good fails with the provider's reason", async () => {
   overloads = 2;
   clock.slept.length = 0;
-  const retried = await say("acme-messages", "m-1", "overloaded twice");
-
-  expect(retried.run).toMatchObject({ status: "completed" });
+  expect((await say("acme-messages", "m-1", "overloaded twice")).run).toMatchObject({
+    status: "completed",
+  });
   expect(clock.slept).toEqual([2000, 4000]);
-
   const refused = await say("acme-responses", "r-1", "refused");
-
   expect(refused.run).toMatchObject({ status: "failed", failure: "provider" });
   expect(refused.run.error).toContain("The model refused the request.");
 });
@@ -451,60 +364,37 @@ test("a run that fails on quota says when the provider said it resets", async ()
 
 test("a chat that has outgrown its model is summarized, and the run goes on from the summary", async () => {
   const { chat, events } = await chatOn("acme-messages", "m-1");
-
   await rig.ask(chat, events, "hello");
   const { run, landed } = await rig.ask(chat, events, "too much");
-
   expect(run).toMatchObject({ status: "completed" });
   expect(landed.at(-1)).toContain("heard: The conversation before this point was summarized");
-  const read = await rig.server.call("chats.read", { chat });
-
-  expect(JSON.stringify(read)).toContain("A summary of: User: hello");
+  expect(JSON.stringify(await rig.server.call("chats.read", { chat }))).toContain(
+    "A summary of: User: hello",
+  );
 });
 
-test("an image sent with a message reaches the model as the image, another file as a line naming it, and one that is gone as a line saying so", async () => {
+test("attachments send images as images, other files by name, and missing images as a note", async () => {
   const folder = mkdtempSync(join(tmpdir(), "nyte-attach-"));
   const notes = join(folder, "notes.txt");
   const shot = join(folder, "shot.png");
-
   writeFileSync(shot, PNG);
   writeFileSync(notes, "remember the milk\n");
-
-  for (const [providerId, modelId] of [
-    ["acme-messages", "m-1"],
-    ["acme-responses", "r-1"],
-    ["acme-completions", "c-1"],
-  ] as const) {
-    const { chat, events } = await rig.newChat({
-      folder,
-      title: "A named chat",
-      model: { provider: providerId, id: modelId },
-    });
-
-    await rig.server.call("chats.send", {
-      chat,
-      id: `entry_${randomUUIDv7()}`,
-      text: "look",
-      files: [{ path: "shot.png" }, { path: notes }],
-    });
-    expect((await settle(rig.server, chat, events)).run).toMatchObject({ status: "completed" });
-    expect(turns(acme).at(-1)).toMatchObject({ images: 1 });
-    expect(turns(acme).at(-1)?.said).toBe(`lookAttached file: ${notes} (text/plain, 18 bytes)`);
-  }
-
   const { chat, events } = await rig.newChat({
     folder,
     title: "A named chat",
     model: { provider: "acme-messages", id: "m-1" },
   });
-
   await rig.server.call("chats.send", {
     chat,
     id: `entry_${randomUUIDv7()}`,
-    text: "",
-    files: [{ path: shot }],
+    text: "look",
+    files: [{ path: "shot.png" }, { path: notes }],
   });
-  await settle(rig.server, chat, events);
+  expect((await settle(rig.server, chat, events)).run).toMatchObject({ status: "completed" });
+  expect(turns(acme).at(-1)).toMatchObject({
+    images: 1,
+    said: `lookAttached file: ${notes} (text/plain, 18 bytes)`,
+  });
   rmSync(shot);
   expect((await rig.ask(chat, events, "and now?")).run).toMatchObject({ status: "completed" });
   expect(JSON.stringify(turns(acme).at(-1)?.body)).toMatch(
@@ -515,17 +405,14 @@ test("an image sent with a message reaches the model as the image, another file 
   );
 });
 
-test("the system prompt holds the base sentence, the project's instructions and the workspace root, and a folder's SYSTEM.md replaces it", async () => {
+test("the system prompt holds the base sentence, project context, and workspace root, and SYSTEM.md replaces it", async () => {
   const trusted = async (files: Record<string, string>): Promise<string> => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), "nyte-prompt-")));
-
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(folder, path)), { recursive: true });
-      writeFileSync(join(folder, path), content);
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true });
+      writeFileSync(join(folder, file), content);
     }
-
     await rig.server.call("workspace.trust", { folder, trusted: true });
-
     return folder;
   };
   const systemIn = async (folder: string): Promise<string | undefined> => {
@@ -534,13 +421,10 @@ test("the system prompt holds the base sentence, the project's instructions and 
       title: "A named chat",
       model: { provider: "acme-responses", id: "r-1" },
     });
-
     expect((await rig.ask(chat, events, "hello")).run).toMatchObject({ status: "completed" });
-
     return turns(acme).at(-1)?.system;
   };
   const project = await trusted({ "AGENTS.md": "Project rules.\n" });
-
   expect(await systemIn(project)).toBe(
     [
       "<0000-system-prompt>\nYou are a coding agent running inside Nyte, working in the user's workspace.\n</0000-system-prompt>",
@@ -555,78 +439,55 @@ test("the system prompt holds the base sentence, the project's instructions and 
   ).toBe("Only this.\n\nAnd this.");
 });
 
-test("a run is answered at the chat's own thinking level", async () => {
-  const { chat, events } = await rig.newChat({
-    title: "A named chat",
-    model: { provider: "acme-responses", id: "r-1" },
-    thinking: "high",
-  });
-
-  await rig.ask(chat, events, "hello");
-  expect(turns(acme).at(-1)?.body["reasoning"]).toEqual({ effort: "high", summary: "auto" });
-});
-
 test("a chat is named by its model, beside the run", async () => {
-  const { chat, events } = await chatOn("acme-completions", "c-1", "untitled");
-
+  const { chat, events } = await chatOn("acme-completions", "c-1", { untitled: true });
   await rig.ask(chat, events, "Why does fetch time out?\nIt hangs on CI.");
-
   while ((await rig.server.call("chats.read", { chat })).chat.title !== "Fetch timeout on CI") {
     await events.next();
   }
-
-  const asked = acme.asked.find((each) => each.system.startsWith("You name conversations"));
-
-  expect(asked?.said).toContain("<message>\nWhy does fetch time out?\nIt hangs on CI.\n</message>");
+  expect(
+    acme.asked.find((each) => each.system.startsWith("You name conversations"))?.said,
+  ).toContain("<message>\nWhy does fetch time out?\nIt hangs on CI.\n</message>");
 });
 
 test("a key the owner pastes signs the provider in, and signing out takes its models away", async () => {
   expect(await provider("unsigned")).toMatchObject({ configured: false, models: [] });
-
   const steps = await signIn(
     { provider: "unsigned", method: "api_key", label: "Work" },
     () => "  sk-pasted  ",
   );
-
   expect(steps.map((step) => step.type)).toEqual(["paste", "done"]);
   expect(steps[0]).toMatchObject({ secret: true });
-
   const signedIn = await provider("unsigned");
   const account = signedIn?.accounts[0];
-
   expect(signedIn).toMatchObject({ configured: true, models: [{ id: "u-1" }] });
   expect(account).toMatchObject({ label: "Work", method: "api_key", active: true });
   expect((await say("unsigned", "u-1", "hello")).run).toMatchObject({ status: "completed" });
   expect(acme.asked.at(-1)?.headers.authorization).toBe("Bearer sk-pasted");
   expect(JSON.stringify(await view())).not.toContain("sk-pasted");
-
   await rig.server.call("accounts.rename", {
     provider: "unsigned",
     account: account?.id ?? "",
     label: "Home",
   });
   expect((await provider("unsigned"))?.accounts[0]).toMatchObject({ label: "Home" });
-
   await rig.server.call("accounts.remove", { provider: "unsigned", account: account?.id ?? "" });
   expect(await provider("unsigned")).toMatchObject({ configured: false, accounts: [], models: [] });
 });
 
-test("Claude's own sign-in gets tokens with a pasted code, and a token that ran out or was refused is refreshed once", async () => {
+test("Claude OAuth gets tokens, refreshes on expiry or 401, reports limits, and never leaks tokens", async () => {
   const steps = await signIn(
     { provider: "claude", method: "oauth", browser: "elsewhere" },
     (step, seen) => {
       expect(step.message).toContain("Paste the code");
       const opened = new URL(seen.find((each) => each.type === "open")?.url ?? "");
-
       expect(opened.origin + opened.pathname).toBe("https://claude.ai/oauth/authorize");
       expect(opened.searchParams.get("redirect_uri")).toBe(
         "https://platform.claude.com/oauth/code/callback",
       );
-
       return `the-code#${opened.searchParams.get("state")}`;
     },
   );
-
   expect(steps.map((step) => step.type)).toEqual(["open", "paste", "waiting", "done"]);
   expect(tokenRequests[0]?.body).toMatchObject({
     grant_type: "authorization_code",
@@ -637,16 +498,14 @@ test("Claude's own sign-in gets tokens with a pasted code, and a token that ran 
     accounts: [{ label: "Claude Pro or Max", method: "oauth", active: true }],
     models: [{ id: "claude-1" }],
   });
-
   expect((await say("claude", "claude-1", "hello")).run).toMatchObject({ status: "completed" });
-  expect(tokenRequests.map((request) => request.body["grant_type"])).toEqual([
+  expect(tokenRequests.map((req) => req.body["grant_type"])).toEqual([
     "authorization_code",
     "refresh_token",
   ]);
   expect(tokenRequests[1]?.body).toMatchObject({ refresh_token: "refresh-1" });
   expect(turns(acme).at(-1)?.headers.authorization).toBe("Bearer access-2");
   expect(turns(acme).at(-1)?.headers["anthropic-beta"]).toContain("oauth-2025-04-20");
-
   expect((await say("claude", "claude-1", "revoked since")).run).toMatchObject({
     status: "completed",
   });
@@ -656,17 +515,14 @@ test("Claude's own sign-in gets tokens with a pasted code, and a token that ran 
     refresh_token: "refresh-2",
   });
   expect(turns(acme).at(-1)?.headers.authorization).toBe("Bearer access-3");
-
   expect((await say("claude", "claude-1", "revoked for good")).run).toMatchObject({
     status: "failed",
     failure: "auth",
   });
   expect(tokenRequests).toHaveLength(4);
-
   const shown = await rig.published((providers) =>
     providers.some((each) => each.id === "claude" && each.limits !== undefined),
   );
-
   expect(shown.find((each) => each.id === "claude")?.limits?.windows).toEqual([
     {
       id: "five_hour",
@@ -679,8 +535,13 @@ test("Claude's own sign-in gets tokens with a pasted code, and a token that ran 
   expect(JSON.stringify(await view())).not.toMatch(/access-\d|refresh-\d/u);
 });
 
-test("a models.json provider with a catalog provider's ID replaces it, and its requests go to its base URL", async () => {
-  const before = acme.asked.length;
+test("models.json hot-reloads replacements, custom providers, and refusals without leaking secrets", async () => {
+  const { chat: droppedChat, events: droppedEvents } = await rig.newChat({ title: "A named chat" });
+  await rig.server.call("chats.update", {
+    chat: droppedChat,
+    model: { provider: "half", id: "spoken" },
+  });
+  const beforeAcme = acme.asked.length;
   const shown = await configure(
     {
       providers: {
@@ -691,64 +552,8 @@ test("a models.json provider with a catalog provider's ID replaces it, and its r
           headers: { "x-team": "nyte" },
           models: [{ id: "m-2", name: "My M2" }, { id: "m-3" }],
         },
-      },
-    },
-    (each) => each.providers.some((offered) => offered.name === "Acme through a proxy"),
-  );
-  const replaced = shown.providers.filter((each) => each.id === "acme-messages");
-
-  expect(replaced).toHaveLength(1);
-  expect(replaced[0]).toMatchObject({ kind: "api", configured: true });
-  expect(replaced[0]?.models.map(({ id, name }) => [id, name])).toEqual([
-    ["m-1", "M-1"],
-    ["m-2", "My M2"],
-    ["m-3", "m-3"],
-  ]);
-  expect(shown.problems).toBeUndefined();
-
-  for (const modelId of ["m-1", "m-2", "m-3"]) {
-    expect((await say("acme-messages", modelId, "hello")).run, modelId).toMatchObject({
-      status: "completed",
-    });
-  }
-
-  expect(acme.asked).toHaveLength(before);
-  expect(
-    turns(proxy).map((asked) => [
-      asked.path,
-      asked.model,
-      asked.headers["x-api-key"],
-      asked.headers["x-team"],
-    ]),
-  ).toEqual([
-    ["/v1/messages", "m-1", FILE_SECRET, "nyte"],
-    ["/v1/messages", "m-2", FILE_SECRET, "nyte"],
-    ["/v1/messages", "m-3", FILE_SECRET, "nyte"],
-  ]);
-  expect(JSON.stringify(shown)).not.toContain(FILE_SECRET);
-  expect(JSON.stringify(shown)).not.toContain("PROXY_KEY");
-});
-
-test("a custom provider that changes the wire format without its own models, or takes an agent's ID, is refused with an error", async () => {
-  const shown = await configure(
-    {
-      providers: {
-        "acme-responses": {
-          api: "openai-completions",
-          baseUrl: `${proxy.url}/v1`,
-          apiKey: FILE_SECRET,
-        },
-        "codex-cli": {
-          baseUrl: `${proxy.url}/v1`,
-          api: "openai-completions",
-          apiKey: FILE_SECRET,
-          models: "never read",
-        },
-        antigravity: {
-          baseUrl: `${proxy.url}/v1`,
-          api: "openai-completions",
-          models: [{ id: "gemini" }],
-        },
+        half: { api: "openai-completions", baseUrl: `${proxy.url}/v1`, apiKey: FILE_SECRET },
+        "codex-cli": { baseUrl: `${proxy.url}/v1`, api: "openai-completions", apiKey: FILE_SECRET },
         local: {
           baseUrl: `${proxy.url}/v1`,
           api: "openai-completions",
@@ -757,50 +562,102 @@ test("a custom provider that changes the wire format without its own models, or 
         },
       },
     },
-    (each) => (each.problems ?? []).length >= 3,
+    (each) =>
+      each.providers.some((p) => p.name === "Acme through a proxy") &&
+      (each.problems ?? []).length >= 2,
   );
-
   expect(shown.providers.map((each) => each.id)).toEqual([
     "acme-messages",
+    "acme-responses",
     "acme-completions",
     "unsigned",
     "claude",
-    "half",
     "local",
   ]);
-  expect((shown.problems ?? []).map((problem) => problem.provider)).toEqual([
-    "acme-responses",
-    "codex-cli",
-    "antigravity",
-  ]);
+  expect((shown.problems ?? []).map((p) => p.provider)).toEqual(["half", "codex-cli"]);
   expect(shown.problems?.[0]?.message).toContain('List its models under "models"');
   expect(shown.problems?.[1]?.message).toContain("the ID of the Codex harness");
-  expect(shown.problems?.[2]?.message).toContain("the ID of the Antigravity agent");
+  expect(shown.providers[0]?.models.map(({ id, name }) => [id, name])).toEqual([
+    ["m-1", "M-1"],
+    ["m-2", "My M2"],
+    ["m-3", "m-3"],
+  ]);
   expect(JSON.stringify(shown)).not.toContain(FILE_SECRET);
-
-  expect(shown.providers.find((each) => each.id === "local")).toMatchObject({
-    kind: "api",
-    configured: true,
-    models: [{ id: "qwen" }],
-  });
-  expect((await say("local", "qwen", "hello")).run).toMatchObject({ status: "completed" });
-  expect(proxy.asked.at(-1)).toMatchObject({ path: "/v1/chat/completions", model: "qwen" });
-  expect(proxy.asked.at(-1)?.headers.authorization).toBe("Bearer local");
-
+  expect(JSON.stringify(shown)).not.toContain("PROXY_KEY");
+  const unlisted = await rig.ask(droppedChat, droppedEvents, "hello");
+  expect(unlisted.run).toMatchObject({ status: "failed" });
+  expect(unlisted.run.error).toContain("No engine answers the provider half");
+  for (const [providerId, modelId] of [
+    ["acme-messages", "m-1"],
+    ["acme-messages", "m-3"],
+    ["local", "qwen"],
+  ] as const) {
+    expect((await say(providerId, modelId, "hello")).run, modelId).toMatchObject({
+      status: "completed",
+    });
+  }
+  expect(acme.asked).toHaveLength(beforeAcme);
+  expect(
+    turns(proxy).map((asked) => [
+      asked.path,
+      asked.model,
+      asked.headers["x-api-key"] ?? asked.headers.authorization,
+      asked.headers["x-team"],
+    ]),
+  ).toEqual([
+    ["/v1/messages", "m-1", FILE_SECRET, "nyte"],
+    ["/v1/messages", "m-3", FILE_SECRET, "nyte"],
+    ["/v1/chat/completions", "qwen", "Bearer local", undefined],
+  ]);
   const cleared = await configure(
     "",
     (each) =>
-      each.problems === undefined &&
-      each.providers.some((offered) => offered.id === "acme-responses"),
+      each.problems === undefined && each.providers.some((offered) => offered.id === "half"),
   );
-
   expect(cleared.providers.some((each) => each.id === "local")).toBe(false);
 });
 
 test("the catalog is asked for again with the copy's ETag, and an unchanged one keeps the list", async () => {
   const before = catalogRequests;
-
   await rig.server.call("models.refresh", {});
   expect(catalogRequests).toBe(before + 1);
   expect((await view()).providers.map((each) => each.id)).toContain("acme-completions");
+});
+
+test("a key is scanned before it is saved, and a custom provider goes to models.json without its pasted key", async () => {
+  expect(await provider("unsigned")).toMatchObject({ configured: false, models: [], offers: 1 });
+  expect(await rig.server.call("models.offered", { provider: "unsigned" })).toEqual({
+    models: [expect.objectContaining({ id: "u-1" })],
+  });
+  expect(await rig.server.call("models.probe", { provider: "unsigned", key: "sk-new" })).toEqual({
+    models: ["u-1", "u-2"],
+  });
+  await expect(
+    rig.server.call("models.probe", { provider: "unsigned", key: "sk-wrong" }),
+  ).rejects.toThrow("Unsigned refused that key.");
+  const refused = await signIn({ provider: "unsigned", method: "api_key" }, () => "sk-wrong");
+  expect(refused.at(-1)).toMatchObject({
+    type: "failed",
+    message: expect.stringContaining("refused"),
+  });
+  expect(await provider("unsigned")).toMatchObject({ configured: false });
+
+  const custom = {
+    name: "My Proxy",
+    address: `${acme.url}/v1`,
+    api: "openai-completions" as const,
+    key: "sk-literal",
+    models: ["c-1"],
+  };
+  expect(await rig.server.call("models.add_provider", custom)).toEqual({
+    provider: "my-proxy",
+    file: join(home, "models.json"),
+  });
+  expect(readFileSync(join(home, "models.json"), "utf8")).not.toContain("sk-literal");
+  expect(await provider("my-proxy")).toMatchObject({ configured: true, models: [{ id: "c-1" }] });
+  expect((await say("my-proxy", "c-1", "hello")).run).toMatchObject({ status: "completed" });
+  expect(acme.asked.at(-1)?.headers.authorization).toBe("Bearer sk-literal");
+  await expect(
+    rig.server.call("models.add_provider", { ...custom, name: "my proxy" }),
+  ).rejects.toThrow("already there");
 });

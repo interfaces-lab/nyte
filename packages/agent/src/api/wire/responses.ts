@@ -1,62 +1,64 @@
-import { classify } from "../failure.ts";
-import { list, number, record, text } from "../read.ts";
-import { priced, thinkingSent } from "../types.ts";
+import { list, num, parseJson, record, str } from "../../read.ts";
+import type { Json } from "../../read.ts";
+import { OPENAI_ORIGINATOR, resolveThinkingEffort } from "../types.ts";
 import type {
-  AssistantMessage,
   Auth,
   Failure,
   ImagePart,
   Message,
   Model,
-  Request,
-  StreamEvent,
+  ModelRequest,
   TextPart,
   ThinkingPart,
   ToolCallPart,
   Wire,
 } from "../types.ts";
-import { ORIGINATOR } from "../oauth/chatgpt.ts";
-import { failed, wasRefused, join, post, toolInput } from "./http.ts";
+import {
+  classifyFailure,
+  joinUrl,
+  matchesModelOrigin,
+  mergeOpenAiCachedUsage,
+  parseToolInput,
+  resolveMaxTokens,
+  sanitizeCallId,
+  splitToolResult,
+  streamSseRequest,
+} from "./http.ts";
+import type { MutableTokenCounts } from "./http.ts";
 
-const DAYBREAK = "daybreak_blue";
+const DAYBREAK_PROGRAM = "daybreak_blue";
 
-type Item = Record<string, unknown>;
+type WireItem = Record<string, unknown>;
 
-function inputContent(content: readonly (TextPart | ImagePart)[]): Item[] {
-  return content.flatMap((part): Item[] => {
-    if (part.type === "image") {
-      return [
-        {
-          type: "input_image",
-          detail: "auto",
-          image_url: `data:${part.mime};base64,${part.base64}`,
-        },
-      ];
-    }
-
-    return part.text === "" ? [] : [{ type: "input_text", text: part.text }];
-  });
+interface ResponsesStreamState {
+  readonly parts: Map<number, TextPart | ThinkingPart | ToolCallPart>;
+  readonly toolArguments: Map<number, string>;
+  readonly tokens: MutableTokenCounts;
+  failure?: Failure;
+  ended?: "completed" | "incomplete";
+  serviceTier?: string;
 }
 
-function callId(id: string): string {
-  return id.replaceAll(/[^a-zA-Z0-9_-]/gu, "_").slice(0, 64);
+function serializeInputContent(content: readonly (TextPart | ImagePart)[]): WireItem[] {
+  return content.flatMap((part): WireItem[] =>
+    part.type === "image"
+      ? [
+          {
+            type: "input_image",
+            detail: "auto",
+            image_url: `data:${part.mime};base64,${part.base64}`,
+          },
+        ]
+      : part.text === ""
+        ? []
+        : [{ type: "input_text", text: part.text }],
+  );
 }
 
-function kept(signature: string | undefined): Item | undefined {
-  if (signature === undefined) return undefined;
-
-  try {
-    return record(JSON.parse(signature));
-  } catch {
-    return undefined;
-  }
-}
-
-function input(transcript: readonly Message[], model: Model): Item[] {
-  return transcript.flatMap((message): Item[] => {
+function serializeInput(transcript: readonly Message[], model: Model): WireItem[] {
+  return transcript.flatMap((message): WireItem[] => {
     if (message.role === "user") {
-      const content = inputContent(message.content);
-
+      const content = serializeInputContent(message.content);
       return [
         {
           role: "user",
@@ -64,18 +66,13 @@ function input(transcript: readonly Message[], model: Model): Item[] {
         },
       ];
     }
-
     if (message.role === "tool") {
-      const said = message.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("\n");
-      const images = message.content.filter((part) => part.type === "image");
-
+      const { text, images } = splitToolResult(message.content);
       return [
         {
           type: "function_call_output",
-          call_id: callId(message.call),
-          output: said === "" ? "(no output)" : said,
+          call_id: sanitizeCallId(message.call),
+          output: text,
         },
         ...(images.length === 0
           ? []
@@ -84,56 +81,48 @@ function input(transcript: readonly Message[], model: Model): Item[] {
                 role: "user",
                 content: [
                   { type: "input_text", text: `The images ${message.name} returned:` },
-                  ...inputContent(images),
+                  ...serializeInputContent(images),
                 ],
               },
             ]),
       ];
     }
-
-    const own =
-      message.provider === model.provider &&
-      message.api === model.api &&
-      message.model === model.id;
-
-    return message.content.flatMap((part): Item[] => {
-      const item = own ? kept(part.signature) : undefined;
-      const id = text(item?.["id"]);
-
+    const isSameModel = matchesModelOrigin(message, model);
+    return message.content.flatMap((part): WireItem[] => {
+      const metadata =
+        isSameModel && part.signature !== undefined ? parseJson(part.signature) : undefined;
+      const itemId = str(metadata?.["id"]);
       if (part.type === "thinking") {
-        const sealed = text(item?.["encrypted_content"]);
-
-        return id === undefined || sealed === undefined
+        const encryptedContent = str(metadata?.["encrypted_content"]);
+        return itemId === undefined || encryptedContent === undefined
           ? []
           : [
               {
                 type: "reasoning",
-                id,
-                encrypted_content: sealed,
+                id: itemId,
+                encrypted_content: encryptedContent,
                 summary: part.text === "" ? [] : [{ type: "summary_text", text: part.text }],
               },
             ];
       }
-
       if (part.type === "tool_call") {
         return [
           {
             type: "function_call",
-            ...(id === undefined ? {} : { id }),
-            call_id: callId(part.id),
+            ...(itemId === undefined ? {} : { id: itemId }),
+            call_id: sanitizeCallId(part.id),
             name: part.name,
             arguments: JSON.stringify(part.input),
           },
         ];
       }
-
       return part.text.trim() === ""
         ? []
         : [
             {
               type: "message",
               role: "assistant",
-              ...(id === undefined ? {} : { id, status: "completed" }),
+              ...(itemId === undefined ? {} : { id: itemId, status: "completed" }),
               content: [{ type: "output_text", text: part.text, annotations: [] }],
             },
           ];
@@ -141,9 +130,9 @@ function input(transcript: readonly Message[], model: Model): Item[] {
   });
 }
 
-function body(model: Model, request: Request, auth: Auth): Item {
-  const chatgpt = auth.via === "oauth";
-  const effort = thinkingSent(model, request.thinking);
+function buildRequestBody(model: Model, request: ModelRequest, auth: Auth): WireItem {
+  const isChatGptOAuth = auth.via === "oauth";
+  const effort = resolveThinkingEffort(model, request.thinking);
   const tools = request.tools.map((tool) => ({
     type: "function",
     name: tool.name,
@@ -151,222 +140,229 @@ function body(model: Model, request: Request, auth: Auth): Item {
     parameters: { type: "object", ...tool.input },
     strict: false,
   }));
-
+  const instructionRole =
+    model.reasoning && model.compat?.["supportsDeveloperRole"] !== false ? "developer" : "system";
   return {
     ...model.params,
     model: model.id,
     stream: true,
     store: false,
-    instructions:
-      request.system === "" && chatgpt
-        ? "You are a helpful assistant."
-        : request.system || undefined,
-    input: input(request.messages, model),
+    // WARNING: The system prompt goes first in `input`, not in `instructions`: GPT-6.2+ appends instructions after the input, which defeats prompt caching across turns.
+    input: [
+      ...(request.system === "" ? [] : [{ role: instructionRole, content: request.system }]),
+      ...serializeInput(request.messages, model),
+    ],
+    ...(isChatGptOAuth ? { text: { verbosity: "low" } } : {}),
     tools: tools.length === 0 ? undefined : tools,
     tool_choice: tools.length === 0 ? undefined : "auto",
     parallel_tool_calls: tools.length === 0 ? undefined : true,
     reasoning: effort === undefined ? undefined : { effort, summary: "auto" },
     include: model.reasoning ? ["reasoning.encrypted_content"] : undefined,
     max_output_tokens:
-      chatgpt || model.compat?.["supportsMaxOutputTokens"] === false
+      isChatGptOAuth || model.compat?.["supportsMaxOutputTokens"] === false
         ? undefined
-        : Math.min(request.maxTokens ?? model.maxTokens, model.maxTokens),
+        : resolveMaxTokens(model, request),
     prompt_cache_key:
       request.session === undefined || model.compat?.["promptCacheKeyMode"] === "disabled"
         ? undefined
         : request.session.slice(0, 64),
     service_tier: request.modes?.includes("fast") === true ? "priority" : undefined,
-    access_programs: request.modes?.includes("daybreak") === true ? { cyber: DAYBREAK } : undefined,
+    access_programs:
+      request.modes?.includes("daybreak") === true ? { cyber: DAYBREAK_PROGRAM } : undefined,
   };
 }
 
-function headers(request: Request, auth: Auth): Record<string, string> {
+function sessionAffinityHeaders(model: Model, session: string | undefined): Record<string, string> {
+  if (session === undefined) return {};
+  const format =
+    model.compat?.["sessionAffinityFormat"] ??
+    (model.provider === "openrouter" || model.baseUrl.includes("openrouter.ai")
+      ? "openrouter"
+      : "openai");
+  if (format === "openrouter") return { "x-session-id": session };
   return {
-    ...(auth.key === undefined ? {} : { authorization: `Bearer ${auth.key}` }),
+    ...(format === "openai" ? { "session-id": session } : {}),
+    "x-client-request-id": session,
+  };
+}
+
+function buildRequestHeaders(
+  model: Model,
+  request: ModelRequest,
+  auth: Auth,
+): Record<string, string> {
+  return {
+    authorization: `Bearer ${auth.key}`,
+    ...sessionAffinityHeaders(model, request.session),
     ...(auth.via === "oauth"
       ? {
           "chatgpt-account-id": auth.account ?? "",
-          originator: ORIGINATOR,
+          originator: OPENAI_ORIGINATOR,
           "openai-beta": "responses=experimental",
-          ...(request.session === undefined ? {} : { session_id: request.session }),
         }
       : {}),
     ...auth.headers,
   };
 }
 
-/** OpenAI's Responses API, the ChatGPT backend that speaks it, and every provider that does. */
+function handleOutputItemAdded(
+  state: ResponsesStreamState,
+  index: number,
+  item: Json | undefined,
+): void {
+  const kind = item?.["type"];
+  if (kind === "reasoning") {
+    state.parts.set(index, { type: "thinking", text: "" });
+  } else if (kind === "message") {
+    state.parts.set(index, { type: "text", text: "" });
+  } else if (kind === "function_call") {
+    state.parts.set(index, {
+      type: "tool_call",
+      id: str(item?.["call_id"]) ?? "",
+      name: str(item?.["name"]) ?? "",
+      input: {},
+    });
+    state.toolArguments.set(index, str(item?.["arguments"]) ?? "");
+  }
+}
+
+function handleOutputItemDone(
+  state: ResponsesStreamState,
+  index: number,
+  item: Json | undefined,
+): void {
+  const existing = state.parts.get(index);
+  const kind = item?.["type"];
+  const itemId = str(item?.["id"]);
+  if (kind === "reasoning") {
+    const summary = list(item?.["summary"])
+      .flatMap((part) => str(record(part)?.["text"]) ?? [])
+      .join("\n\n");
+    state.parts.set(index, {
+      type: "thinking",
+      text: existing?.type === "thinking" && existing.text !== "" ? existing.text : summary,
+      signature: JSON.stringify({
+        id: itemId,
+        encrypted_content: str(item?.["encrypted_content"]),
+      }),
+    });
+  } else if (kind === "function_call") {
+    const parsed = parseToolInput(str(item?.["arguments"]) ?? state.toolArguments.get(index) ?? "");
+    state.parts.set(index, {
+      type: "tool_call",
+      id: str(item?.["call_id"]) ?? (existing?.type === "tool_call" ? existing.id : ""),
+      name: str(item?.["name"]) ?? (existing?.type === "tool_call" ? existing.name : ""),
+      input: parsed.input,
+      inputError: parsed.error,
+      signature: itemId === undefined ? undefined : JSON.stringify({ id: itemId }),
+    });
+  } else if (kind === "message") {
+    const fallbackText = list(item?.["content"])
+      .flatMap((part) => str(record(part)?.["text"]) ?? str(record(part)?.["refusal"]) ?? [])
+      .join("");
+    state.parts.set(index, {
+      type: "text",
+      text: existing?.type === "text" && existing.text !== "" ? existing.text : fallbackText,
+      signature: itemId === undefined ? undefined : JSON.stringify({ id: itemId }),
+    });
+  }
+}
+
+function handleTerminalEvent(state: ResponsesStreamState, type: string, event: Json): void {
+  if (type === "response.completed" || type === "response.incomplete") {
+    const response = record(event["response"]);
+    mergeOpenAiCachedUsage(state.tokens, record(response?.["usage"]), {
+      input: "input_tokens",
+      details: "input_tokens_details",
+      output: "output_tokens",
+    });
+    state.serviceTier = str(response?.["service_tier"]);
+    state.ended = type === "response.completed" ? "completed" : "incomplete";
+    return;
+  }
+  const error = record(record(event["response"])?.["error"]) ?? record(event["error"]) ?? event;
+  const message = str(error["message"]) ?? "The provider ended the response with an error.";
+  const code = str(error["code"]) ?? "";
+  state.failure = {
+    class:
+      code === "context_length_exceeded"
+        ? "context_window"
+        : classifyFailure(undefined, `${code} ${message}`),
+    message,
+  };
+}
+
 export function responsesWire(fetcher: typeof fetch): Wire {
-  return {
-    api: "openai-responses",
+  return (model, request, auth, signal, onDelta) => {
+    const state: ResponsesStreamState = {
+      parts: new Map(),
+      toolArguments: new Map(),
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
 
-    async *stream(model, request, auth, signal): AsyncGenerator<StreamEvent> {
-      const parts = new Map<number, TextPart | ThinkingPart | ToolCallPart>();
-      const json = new Map<number, string>();
-      const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-      let failure: Failure | undefined;
-      let ended: "completed" | "incomplete" | undefined;
-      let tier: string | undefined;
-
-      const finish = (): AssistantMessage => {
-        const content = [...parts.entries()]
+    return streamSseRequest({
+      model,
+      url: joinUrl(model.baseUrl, "responses"),
+      headers: buildRequestHeaders(model, request, auth),
+      body: buildRequestBody(model, request, auth),
+      signal,
+      fetcher,
+      onEvent(event) {
+        const type = str(event["type"]) ?? "";
+        const index = num(event["output_index"]) ?? 0;
+        const delta = str(event["delta"]) ?? "";
+        const current = state.parts.get(index);
+        if (type === "response.output_item.added") {
+          handleOutputItemAdded(state, index, record(event["item"]));
+        } else if (type === "response.output_text.delta" || type === "response.refusal.delta") {
+          if (current?.type !== "text") return;
+          state.parts.set(index, { ...current, text: current.text + delta });
+          onDelta?.("text", index, delta);
+        } else if (
+          type === "response.reasoning_summary_text.delta" ||
+          type === "response.reasoning_text.delta"
+        ) {
+          if (current?.type !== "thinking") return;
+          state.parts.set(index, { ...current, text: current.text + delta });
+          onDelta?.("thinking", index, delta);
+        } else if (type === "response.reasoning_summary_part.added") {
+          if (current?.type !== "thinking" || current.text === "") return;
+          state.parts.set(index, { ...current, text: `${current.text}\n\n` });
+          onDelta?.("thinking", index, "\n\n");
+        } else if (type === "response.function_call_arguments.delta") {
+          state.toolArguments.set(index, (state.toolArguments.get(index) ?? "") + delta);
+        } else if (type === "response.output_item.done") {
+          handleOutputItemDone(state, index, record(event["item"]));
+        } else if (
+          type === "response.completed" ||
+          type === "response.incomplete" ||
+          type === "response.failed" ||
+          type === "error"
+        ) {
+          handleTerminalEvent(state, type, event);
+        }
+      },
+      finalize() {
+        const content = [...state.parts.entries()]
           .toSorted(([left], [right]) => left - right)
           .map(([, part]) => part)
           .filter((part) => part.type !== "text" || part.text !== "");
-        const message: AssistantMessage = {
-          role: "assistant",
+        return {
           content,
-          provider: model.provider,
-          api: model.api,
-          model: model.id,
-          usage: priced(model, tokens, tier === "priority" || tier === "flex" ? tier : undefined),
+          tokens: state.tokens,
           stop: content.some((part) => part.type === "tool_call")
             ? "tool_use"
-            : ended === "incomplete"
+            : state.ended === "incomplete"
               ? "length"
               : "stop",
+          serviceTier:
+            state.serviceTier === "priority" || state.serviceTier === "flex"
+              ? state.serviceTier
+              : undefined,
+          failure: state.failure,
+          truncated: state.ended === undefined,
         };
-
-        return failure === undefined ? message : failed(model, failure, message);
-      };
-
-      try {
-        const sent = await post(
-          join(model.baseUrl, "responses"),
-          headers(request, auth),
-          body(model, request, auth),
-          signal,
-          fetcher,
-        );
-
-        if (wasRefused(sent)) {
-          yield { type: "done", message: failed(model, sent) };
-
-          return;
-        }
-
-        for await (const { data } of sent.events) {
-          const event = record(data);
-          const type = text(event?.["type"]) ?? "";
-          const index = number(event?.["output_index"]) ?? 0;
-          const delta = text(event?.["delta"]) ?? "";
-          const held = parts.get(index);
-
-          if (type === "response.output_item.added") {
-            const item = record(event?.["item"]);
-            const kind = item?.["type"];
-
-            if (kind === "reasoning") parts.set(index, { type: "thinking", text: "" });
-            else if (kind === "message") parts.set(index, { type: "text", text: "" });
-            else if (kind === "function_call") {
-              parts.set(index, {
-                type: "tool_call",
-                id: text(item?.["call_id"]) ?? "",
-                name: text(item?.["name"]) ?? "",
-                input: {},
-              });
-              json.set(index, text(item?.["arguments"]) ?? "");
-            }
-          } else if (type === "response.output_text.delta" || type === "response.refusal.delta") {
-            if (held?.type !== "text") continue;
-            parts.set(index, { ...held, text: held.text + delta });
-            yield { type: "text", index, text: delta };
-          } else if (
-            type === "response.reasoning_summary_text.delta" ||
-            type === "response.reasoning_text.delta"
-          ) {
-            if (held?.type !== "thinking") continue;
-            parts.set(index, { ...held, text: held.text + delta });
-            yield { type: "thinking", index, text: delta };
-          } else if (type === "response.reasoning_summary_part.added") {
-            if (held?.type !== "thinking" || held.text === "") continue;
-            parts.set(index, { ...held, text: `${held.text}\n\n` });
-            yield { type: "thinking", index, text: "\n\n" };
-          } else if (type === "response.function_call_arguments.delta") {
-            json.set(index, (json.get(index) ?? "") + delta);
-          } else if (type === "response.output_item.done") {
-            const item = record(event?.["item"]);
-            const kind = item?.["type"];
-            const id = text(item?.["id"]);
-
-            if (kind === "reasoning") {
-              const summary = list(item?.["summary"])
-                .flatMap((part) => text(record(part)?.["text"]) ?? [])
-                .join("\n\n");
-
-              parts.set(index, {
-                type: "thinking",
-                text: held?.type === "thinking" && held.text !== "" ? held.text : summary,
-                signature: JSON.stringify({
-                  id,
-                  encrypted_content: text(item?.["encrypted_content"]),
-                }),
-              });
-            } else if (kind === "function_call") {
-              const read = toolInput(text(item?.["arguments"]) ?? json.get(index) ?? "");
-
-              parts.set(index, {
-                type: "tool_call",
-                id: text(item?.["call_id"]) ?? (held?.type === "tool_call" ? held.id : ""),
-                name: text(item?.["name"]) ?? (held?.type === "tool_call" ? held.name : ""),
-                input: read.input,
-                inputError: read.error,
-                signature: id === undefined ? undefined : JSON.stringify({ id }),
-              });
-            } else if (kind === "message") {
-              const said = list(item?.["content"])
-                .flatMap(
-                  (part) => text(record(part)?.["text"]) ?? text(record(part)?.["refusal"]) ?? [],
-                )
-                .join("");
-
-              parts.set(index, {
-                type: "text",
-                text: held?.type === "text" && held.text !== "" ? held.text : said,
-                signature: id === undefined ? undefined : JSON.stringify({ id }),
-              });
-            }
-          } else if (type === "response.completed" || type === "response.incomplete") {
-            const response = record(event?.["response"]);
-            const usage = record(response?.["usage"]);
-            const cached = number(record(usage?.["input_tokens_details"])?.["cached_tokens"]) ?? 0;
-
-            tokens.input = Math.max(0, (number(usage?.["input_tokens"]) ?? 0) - cached);
-            tokens.cacheRead = cached;
-            tokens.output = number(usage?.["output_tokens"]) ?? 0;
-            tier = text(response?.["service_tier"]);
-            ended = type === "response.completed" ? "completed" : "incomplete";
-          } else if (type === "response.failed" || type === "error") {
-            const error =
-              record(record(event?.["response"])?.["error"]) ?? record(event?.["error"]) ?? event;
-            const said =
-              text(error?.["message"]) ?? "The provider ended the response with an error.";
-            const code = text(error?.["code"]) ?? "";
-
-            failure = {
-              class:
-                code === "context_length_exceeded"
-                  ? "context_window"
-                  : classify(undefined, `${code} ${said}`),
-              message: said,
-              overflow: code === "context_length_exceeded" ? true : undefined,
-            };
-          }
-        }
-
-        if (failure === undefined && ended === undefined) {
-          failure = {
-            class: "network",
-            message: "The provider's response ended before it was finished.",
-          };
-        }
-      } catch (error) {
-        failure = signal.aborted
-          ? { class: "aborted", message: "The request was stopped." }
-          : { class: "network", message: error instanceof Error ? error.message : String(error) };
-      }
-
-      yield { type: "done", message: finish() };
-    },
+      },
+    });
   };
 }

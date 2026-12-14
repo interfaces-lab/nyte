@@ -8,7 +8,6 @@ const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 const MAX_REDIRECTS = 10;
 
-/** The most characters of a page one result puts in the model's context, its cut marker included. */
 export const CLIP_CHARS = 32_000;
 
 const USER_AGENT =
@@ -21,11 +20,6 @@ const ACCEPT = {
   html: "text/html;q=1.0, application/xhtml+xml;q=0.9, text/plain;q=0.8, text/markdown;q=0.7, */*;q=0.1",
 } satisfies Readonly<Record<Format, string>>;
 
-/**
- * Fetches an http(s) URL, following up to ten redirects, and answers with its text: HTML as
- * markdown or plain text unless `html` is asked for, cut to `CLIP_CHARS` from the head. Refuses a
- * body over 5 MiB, an image (a tool result can't carry one to the model yet) and other binaries.
- */
 export async function webFetch(
   fetch: Fetch,
   args: FetchInput,

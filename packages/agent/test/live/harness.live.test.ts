@@ -2,15 +2,12 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ActivityRecord, ModelsProvider, StoreThinking } from "@nyte-ai/sdk/server";
 import { harnessEngine } from "../../src/harness/engine.ts";
-import { watchBlocked } from "../fixtures/harness-chats.ts";
-import type { Blocked } from "../fixtures/harness-chats.ts";
 import { SERVER_START_MS, startRig } from "../rig.ts";
 import type { Rig } from "../rig.ts";
 
 const live = process.env["NYTE_LIVE"] === "1";
-
 const TURN_MS = 5 * 60 * 1000;
 
 interface Cheap {
@@ -38,13 +35,44 @@ const CODEX: Cheap = {
   why: "GPT-6 Luna, which Codex calls its fast and affordable model, at low effort.",
 };
 
+function watchBlocked(active: Rig) {
+  const records: ActivityRecord[] = [];
+  const watching = new AbortController();
+  const seen = new Set<string>();
+  let waiting: ((record: ActivityRecord) => void)[] = [];
+
+  void (async () => {
+    try {
+      for await (const { records: listed } of active.server.watch(
+        "activity.watch",
+        {},
+        { signal: AbortSignal.any([watching.signal, active.signal]) },
+      )) {
+        for (const record of listed) {
+          if (record.state !== "blocked" || seen.has(record.id)) continue;
+          seen.add(record.id);
+          records.push(record);
+          for (const wake of waiting) wake(record);
+          waiting = [];
+        }
+      }
+    } catch {}
+  })();
+
+  return {
+    records,
+    next: () => new Promise<ActivityRecord>((resolve) => waiting.push(resolve)),
+    stop: () => watching.abort(),
+  };
+}
+
 describe.runIf(live)("the harness engine against the agents installed here", () => {
   let rig: Rig;
-  let blocked: Blocked;
+  let blocked: ReturnType<typeof watchBlocked>;
   let providers: ModelsProvider[];
 
   beforeAll(async () => {
-    rig = await startRig((link) => [harnessEngine({ link })]);
+    rig = await startRig(() => [harnessEngine()]);
     blocked = watchBlocked(rig);
     providers = await rig.published((published) =>
       [CLAUDE, CODEX].every((cheap) =>

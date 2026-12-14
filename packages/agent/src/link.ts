@@ -1,43 +1,36 @@
 import type { Server } from "@nyte-ai/sdk/server";
+import { untilAborted } from "./read.ts";
 
-/**
- * The worker's connection to the server, for what works outside a run: the stores, and the
- * requests the server sends. The manager connects it once the server has taken its hello and
- * disconnects it when the connection goes.
- */
 export interface Link {
-  /** Resolves with the connection there is now, waiting while there is none. */
   server(signal?: AbortSignal): Promise<Server>;
-  /** Makes a connection the link's. Returns what takes it away again. */
   connect(server: Server): () => void;
 }
 
 export function createLink(): Link {
-  let connected = Promise.withResolvers<Server>();
+  let serverDeferred = Promise.withResolvers<Server>();
+  let currentServer: Server | undefined;
 
   return {
-    async server(signal) {
-      signal?.throwIfAborted();
-      if (signal === undefined) return connected.promise;
+    server(signal) {
+      if (currentServer !== undefined) {
+        signal?.throwIfAborted();
 
-      const aborted = Promise.withResolvers<never>();
-      const abort = (): void => aborted.reject(signal.reason);
-
-      signal.addEventListener("abort", abort, { once: true });
-
-      try {
-        return await Promise.race([connected.promise, aborted.promise]);
-      } finally {
-        signal.removeEventListener("abort", abort);
+        return Promise.resolve(currentServer);
       }
+
+      return untilAborted(serverDeferred.promise, signal);
     },
 
     connect(server) {
-      connected.resolve(server);
-      const held = connected;
+      currentServer = server;
+      serverDeferred.resolve(server);
+      const boundDeferred = serverDeferred;
 
       return () => {
-        if (connected === held) connected = Promise.withResolvers<Server>();
+        if (serverDeferred === boundDeferred && currentServer === server) {
+          currentServer = undefined;
+          serverDeferred = Promise.withResolvers<Server>();
+        }
       };
     },
   };

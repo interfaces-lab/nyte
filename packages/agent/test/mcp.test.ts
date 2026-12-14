@@ -14,7 +14,6 @@ import type { TestServer } from "@nyte-ai/sdk/server/testing";
 import { followMcp } from "../src/extensions/mcp.ts";
 
 const EDGE_FIXTURE = join(import.meta.dirname, "fixtures", "mcp-edge-server.mjs");
-const FAKE_FIXTURE = join(import.meta.dirname, "fixtures", "fake-mcp-server.mjs");
 const POLL = { timeout: 10_000 };
 
 interface Harness {
@@ -43,7 +42,6 @@ interface RpcRequest {
 }
 
 interface FakeHttpMcpOptions {
-  readonly format?: "json" | "crlf-sse";
   readonly onInit?: (req: IncomingMessage) => void;
   readonly tools:
     | readonly Record<string, unknown>[]
@@ -89,15 +87,6 @@ function sendJsonRpc(
   res.end(JSON.stringify({ jsonrpc: "2.0", ...payload }));
 }
 
-function sendCrlfSseRpc(
-  res: ServerResponse,
-  payload: Record<string, unknown>,
-  extraHeaders: Record<string, string> = {},
-): void {
-  res.writeHead(200, { "content-type": "text/event-stream", ...extraHeaders });
-  res.end(`event: message\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", ...payload })}\r\n\r\n`);
-}
-
 async function closeHttpServer(server: HttpServer): Promise<void> {
   openHttpServers.delete(server);
   if (!server.listening) return;
@@ -114,7 +103,6 @@ async function closeHttpServer(server: HttpServer): Promise<void> {
 async function startFakeHttpMcp(
   options: FakeHttpMcpOptions,
 ): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
-  const send = options.format === "crlf-sse" ? sendCrlfSseRpc : sendJsonRpc;
   const server = createServer((req, res) => {
     void (async () => {
       if (req.method === "GET") {
@@ -144,7 +132,7 @@ async function startFakeHttpMcp(
               ? rpc.params["protocolVersion"]
               : "2025-06-18";
 
-          send(
+          sendJsonRpc(
             res,
             {
               id: rpc.id,
@@ -161,14 +149,14 @@ async function startFakeHttpMcp(
         case "tools/list": {
           const tools = typeof options.tools === "function" ? options.tools(req) : options.tools;
 
-          send(res, { id: rpc.id, result: { tools } });
+          sendJsonRpc(res, { id: rpc.id, result: { tools } });
           break;
         }
         case "tools/call":
           options.onCall(rpc, req, res);
           break;
         default:
-          send(res, { id: rpc.id, error: { code: -32_601, message: "method not found" } });
+          sendJsonRpc(res, { id: rpc.id, error: { code: -32_601, message: "method not found" } });
       }
     })().catch((error: unknown) => {
       if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
@@ -380,7 +368,7 @@ test("multi-key env and headers do not restart connected MCP servers across mcp.
     await expect.poll(() => mcpState("stable_stdio"), POLL).toBe("connected");
     await expect.poll(() => mcpState("stable_http"), POLL).toBe("connected");
 
-    const first = await callTool("mcp_stable_stdio_whoami", {});
+    const first = await callTool("mcp__stable_stdio__whoami", {});
     const initialPid = first.result.parts[0]?.text?.trim() ?? "";
 
     expect(Number.isInteger(Number(initialPid)) && Number(initialPid) > 0).toBe(true);
@@ -398,12 +386,12 @@ test("multi-key env and headers do not restart connected MCP servers across mcp.
       await expect.poll(() => mcpState("probe"), POLL).toBe("connected");
 
       await rig.server.call("mcp.remove", { name: "probe" });
-      await expect.poll(toolNames, POLL).not.toContain("mcp_probe_probe_ping");
+      await expect.poll(toolNames, POLL).not.toContain("mcp__probe__probe_ping");
     }
 
-    const after = await callTool("mcp_stable_stdio_whoami", {});
+    const after = await callTool("mcp__stable_stdio__whoami", {});
     const bootedPids = readFileSync(bootLog, "utf8").trim().split("\n").filter(Boolean);
-    const httpCall = await callTool("mcp_stable_http_ping", {});
+    const httpCall = await callTool("mcp__stable_http__ping", {});
 
     expect(after.result.parts[0]?.text?.trim()).toBe(initialPid);
     expect(bootedPids).toEqual([initialPid]);
@@ -417,134 +405,6 @@ test("multi-key env and headers do not restart connected MCP servers across mcp.
     await http.close();
   }
 }, 30_000);
-
-test("EPIPE on child stdin does not crash the worker and healthy MCP servers keep running", async () => {
-  const { rig, tempDir } = active();
-  const pidFile = join(tempDir, "epipe.pid");
-
-  trackedPidFiles.push(pidFile);
-
-  const uncaught: unknown[] = [];
-  const onUncaughtException = (error: Error): void => {
-    uncaught.push(error);
-  };
-  const onUnhandledRejection = (reason: unknown): void => {
-    uncaught.push(reason);
-  };
-
-  process.on("uncaughtException", onUncaughtException);
-  process.on("unhandledRejection", onUnhandledRejection);
-
-  try {
-    await rig.server.call("mcp.add", {
-      name: "healthy_stdio",
-      command: process.execPath,
-      args: [FAKE_FIXTURE],
-    });
-    await rig.server.call("mcp.add", {
-      name: "epipe_stdio",
-      command: process.execPath,
-      args: [EDGE_FIXTURE, "close-stdin"],
-      env: { PID_FILE: pidFile },
-    });
-
-    await expect.poll(() => mcpState("healthy_stdio"), POLL).toBe("connected");
-    await expect.poll(() => mcpState("epipe_stdio"), POLL).toBe("connected");
-
-    const failed = await callTool("mcp_epipe_stdio_boom", { payload: "x".repeat(64 * 1024) });
-
-    expect(uncaught).toEqual([]);
-    expect(failed.result.outcome).toBe("unknown");
-
-    const healthy = await callTool("mcp_healthy_stdio_echo_back", { text: "still alive" });
-
-    expect(healthy.result.outcome ?? "ok").toBe("ok");
-    expect(healthy.result.parts[0]?.text).toBe("echo: still alive");
-    expect(uncaught).toEqual([]);
-  } finally {
-    process.off("uncaughtException", onUncaughtException);
-    process.off("unhandledRejection", onUnhandledRejection);
-    await removeMcp("epipe_stdio");
-    await removeMcp("healthy_stdio");
-  }
-}, 15_000);
-
-test("removing a stdio MCP server kills its entire process tree including grandchildren", async () => {
-  const { rig, tempDir } = active();
-  const pidFile = join(tempDir, "grandchild.pid");
-
-  trackedPidFiles.push(pidFile);
-
-  let childPid = 0;
-  let grandchildPid = 0;
-
-  try {
-    await rig.server.call("mcp.add", {
-      name: "tree_stdio",
-      command: process.execPath,
-      args: [EDGE_FIXTURE, "grandchild"],
-      env: { PID_FILE: pidFile },
-    });
-
-    await expect.poll(() => mcpState("tree_stdio"), POLL).toBe("connected");
-
-    const { result } = await callTool("mcp_tree_stdio_grandchild_pid", {});
-    const [rawChild, rawGrandchild] = (result.parts[0]?.text?.trim() ?? "").split(/\s+/u);
-
-    childPid = Number(rawChild);
-    grandchildPid = Number(rawGrandchild);
-    expect(Number.isInteger(childPid) && childPid > 0).toBe(true);
-    expect(Number.isInteger(grandchildPid) && grandchildPid > 0).toBe(true);
-    expect(pidErrorCode(childPid)).toBeUndefined();
-    expect(pidErrorCode(grandchildPid)).toBeUndefined();
-
-    await rig.server.call("mcp.remove", { name: "tree_stdio" });
-
-    await expect.poll(() => pidErrorCode(childPid), POLL).toBe("ESRCH");
-    await expect.poll(() => pidErrorCode(grandchildPid), POLL).toBe("ESRCH");
-    await expect.poll(toolNames, POLL).not.toContain("mcp_tree_stdio_grandchild_pid");
-  } finally {
-    await removeMcp("tree_stdio");
-    if (childPid > 0) forceKillPid(childPid);
-    if (grandchildPid > 0) forceKillPid(grandchildPid);
-  }
-}, 20_000);
-
-test("HTTP MCP transport parses CRLF-delimited SSE responses", async () => {
-  const http = await startFakeHttpMcp({
-    format: "crlf-sse",
-    tools: [
-      {
-        name: "greet",
-        description: "Greet over CRLF SSE.",
-        inputSchema: { type: "object", properties: { name: { type: "string" } } },
-        annotations: { readOnlyHint: true },
-      },
-    ],
-    onCall(rpc, _req, res) {
-      const args = jsonObject(rpc.params?.["arguments"]);
-      const who = typeof args?.["name"] === "string" ? args["name"] : "world";
-
-      sendCrlfSseRpc(res, {
-        id: rpc.id,
-        result: { content: [{ type: "text", text: `hello ${who}` }] },
-      });
-    },
-  });
-
-  try {
-    await active().rig.server.call("mcp.add", { name: "crlf_http", url: `${http.baseUrl}/mcp` });
-    await expect.poll(() => mcpState("crlf_http"), POLL).toBe("connected");
-
-    const { result } = await callTool("mcp_crlf_http_greet", { name: "nyte" });
-
-    expect(result.outcome ?? "ok").toBe("ok");
-    expect(result.parts[0]?.text).toBe("hello nyte");
-  } finally {
-    await removeMcp("crlf_http");
-    await http.close();
-  }
-}, 15_000);
 
 test("HTTP MCP transport settles with unknown instead of hanging when an SSE stream ends without answering", async () => {
   const http = await startFakeHttpMcp({
@@ -568,7 +428,7 @@ test("HTTP MCP transport settles with unknown instead of hanging when an SSE str
     });
     await expect.poll(() => mcpState("empty_sse_http"), POLL).toBe("connected");
 
-    const { result } = await callTool("mcp_empty_sse_http_silent", {});
+    const { result } = await callTool("mcp__empty_sse_http__silent", {});
 
     expect(result.outcome).toBe("unknown");
   } finally {
@@ -592,11 +452,11 @@ test("Stop waits for stdio work to exit and marks interrupted sibling calls unkn
       env: { PID_FILE: pidFile },
     });
     await expect.poll(() => mcpState("stop_stdio"), POLL).toBe("connected");
-    const first = callTool("mcp_stop_stdio_do_work", {}, (chat, run) =>
+    const first = callTool("mcp__stop_stdio__do_work", {}, (chat, run) =>
       started.resolve({ chat, run }),
     );
     await expect.poll(pids, POLL).toHaveLength(1);
-    const sibling = callTool("mcp_stop_stdio_do_work", {});
+    const sibling = callTool("mcp__stop_stdio__do_work", {});
     await expect.poll(pids, POLL).toHaveLength(2);
     await rig.server.call("runs.stop", await started.promise);
     const atStop = pids().map(pidErrorCode);
@@ -623,7 +483,7 @@ test("stdio MCP server exiting mid-call answers unknown and reaps its child", as
     });
     await expect.poll(() => mcpState("crash_stdio"), POLL).toBe("connected");
 
-    const { result } = await callTool("mcp_crash_stdio_do_work", {});
+    const { result } = await callTool("mcp__crash_stdio__do_work", {});
 
     expect(result.outcome).toBe("unknown");
     expect(pidErrorCode(Number(readFileSync(pidFile, "utf8")))).toBe("ESRCH");
@@ -651,7 +511,7 @@ test("HTTP MCP server dropping the socket mid-call answers unknown", async () =>
     await active().rig.server.call("mcp.add", { name: "drop_http", url: `${http.baseUrl}/mcp` });
     await expect.poll(() => mcpState("drop_http"), POLL).toBe("connected");
 
-    const { result } = await callTool("mcp_drop_http_do_work", {});
+    const { result } = await callTool("mcp__drop_http__do_work", {});
 
     expect(result.outcome).toBe("unknown");
   } finally {

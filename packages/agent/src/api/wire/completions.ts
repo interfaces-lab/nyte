@@ -1,78 +1,83 @@
-import { classify } from "../failure.ts";
-import { list, number, record, text } from "../read.ts";
-import { priced, thinkingSent } from "../types.ts";
+import { list, num, record, str } from "../../read.ts";
+import { extractText, resolveThinkingEffort } from "../types.ts";
 import type {
-  AssistantMessage,
   Auth,
   Failure,
   ImagePart,
   Model,
-  Request,
-  StreamEvent,
+  ModelRequest,
   TextPart,
   ThinkingPart,
   ToolCallPart,
   Wire,
 } from "../types.ts";
-import { failed, wasRefused, join, post, toolInput } from "./http.ts";
+import {
+  classifyFailure,
+  joinUrl,
+  mergeOpenAiCachedUsage,
+  parseToolInput,
+  resolveMaxTokens,
+  splitToolResult,
+  streamSseRequest,
+} from "./http.ts";
+import type { MutableTokenCounts } from "./http.ts";
 
-type Item = Record<string, unknown>;
+type WireItem = Record<string, unknown>;
 
-function userContent(content: readonly (TextPart | ImagePart)[]): string | Item[] {
+interface ToolCallAccumulator {
+  readonly id: string;
+  readonly name: string;
+  readonly argumentsJson: string;
+}
+
+function serializeUserContent(content: readonly (TextPart | ImagePart)[]): string | WireItem[] {
   if (content.every((part) => part.type === "text")) {
-    return content.map((part) => (part.type === "text" ? part.text : "")).join("\n") || "(no text)";
+    return extractText(content, "\n") || "(no text)";
   }
-
-  return content.map((part): Item =>
+  return content.map((part): WireItem =>
     part.type === "image"
       ? { type: "image_url", image_url: { url: `data:${part.mime};base64,${part.base64}` } }
       : { type: "text", text: part.text },
   );
 }
 
-function namesFieldsAsOpenAI(model: Model): boolean {
-  return model.baseUrl.includes("api.openai.com");
-}
-
-function messages(request: Request, model: Model): Item[] {
-  const developer =
-    model.compat?.["supportsDeveloperRole"] ?? (namesFieldsAsOpenAI(model) && model.reasoning);
-  const named = model.compat?.["requiresToolResultName"] === true;
-  const out: Item[] =
+function serializeMessages(request: ModelRequest, model: Model): WireItem[] {
+  const supportsDeveloperRole =
+    model.compat?.["supportsDeveloperRole"] ??
+    (model.baseUrl.includes("api.openai.com") && model.reasoning);
+  const requiresToolResultName = model.compat?.["requiresToolResultName"] === true;
+  const serialized: WireItem[] =
     request.system === ""
       ? []
-      : [{ role: developer === true ? "developer" : "system", content: request.system }];
-
+      : [
+          {
+            role: supportsDeveloperRole === true ? "developer" : "system",
+            content: request.system,
+          },
+        ];
   for (const message of request.messages) {
     if (message.role === "user") {
-      out.push({ role: "user", content: userContent(message.content) });
+      serialized.push({ role: "user", content: serializeUserContent(message.content) });
     } else if (message.role === "tool") {
-      const said = message.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("\n");
-      const images = message.content.filter((part) => part.type === "image");
-
-      out.push({
+      const { text, images } = splitToolResult(message.content);
+      serialized.push({
         role: "tool",
         tool_call_id: message.call,
-        ...(named ? { name: message.name } : {}),
-        content: said === "" ? "(no output)" : said,
+        ...(requiresToolResultName ? { name: message.name } : {}),
+        content: text,
       });
-
       if (images.length > 0) {
-        out.push({
+        serialized.push({
           role: "user",
-          content: userContent([
+          content: serializeUserContent([
             { type: "text", text: `The images ${message.name} returned:` },
             ...images,
           ]),
         });
       }
     } else {
-      const said = message.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("");
-      const calls = message.content.flatMap((part) =>
+      const text = extractText(message.content);
+      const toolCalls = message.content.flatMap((part) =>
         part.type === "tool_call"
           ? [
               {
@@ -83,29 +88,27 @@ function messages(request: Request, model: Model): Item[] {
             ]
           : [],
       );
-
-      if (said.trim() === "" && calls.length === 0) continue;
-      out.push({
+      if (text.trim() === "" && toolCalls.length === 0) continue;
+      serialized.push({
         role: "assistant",
         content:
-          said === ""
+          text === ""
             ? model.compat?.["requiresNonNullAssistantContent"] === true
               ? ""
               : null
-            : said,
-        ...(calls.length === 0 ? {} : { tool_calls: calls }),
+            : text,
+        ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
       });
     }
   }
-
-  return out;
+  return serialized;
 }
 
-function body(model: Model, request: Request): Item {
-  const effort = thinkingSent(model, request.thinking);
-  const maxField =
+function buildRequestBody(model: Model, request: ModelRequest): WireItem {
+  const effort = resolveThinkingEffort(model, request.thinking);
+  const maxTokensField =
     model.compat?.["maxTokensField"] ??
-    (namesFieldsAsOpenAI(model) ? "max_completion_tokens" : "max_tokens");
+    (model.baseUrl.includes("api.openai.com") ? "max_completion_tokens" : "max_tokens");
   const tools = request.tools.map((tool) => ({
     type: "function",
     function: {
@@ -114,18 +117,17 @@ function body(model: Model, request: Request): Item {
       parameters: { type: "object", ...tool.input },
     },
   }));
-
   return {
     ...model.params,
     model: model.id,
     stream: true,
     stream_options:
       model.compat?.["supportsUsageInStreaming"] === false ? undefined : { include_usage: true },
-    messages: messages(request, model),
+    messages: serializeMessages(request, model),
     tools: tools.length === 0 ? undefined : tools,
-    [typeof maxField === "string" ? maxField : "max_tokens"]: Math.min(
-      request.maxTokens ?? model.maxTokens,
-      model.maxTokens,
+    [typeof maxTokensField === "string" ? maxTokensField : "max_tokens"]: resolveMaxTokens(
+      model,
+      request,
     ),
     reasoning_effort:
       effort === undefined || model.compat?.["supportsReasoningEffort"] === false
@@ -134,139 +136,91 @@ function body(model: Model, request: Request): Item {
   };
 }
 
-/** OpenAI's Chat Completions API, which most local servers and proxies speak. */
-export function completionsWire(fetcher: typeof fetch): Wire {
+function buildRequestHeaders(auth: Auth): Record<string, string> {
   return {
-    api: "openai-completions",
+    authorization: `Bearer ${auth.key}`,
+    ...auth.headers,
+  };
+}
 
-    async *stream(model, request, auth: Auth, signal): AsyncGenerator<StreamEvent> {
-      const calls = new Map<number, { id: string; name: string; json: string }>();
-      const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-      let said = "";
-      let thought = "";
-      let finished: string | undefined;
-      let failure: Failure | undefined;
+export function completionsWire(fetcher: typeof fetch): Wire {
+  return (model, request, auth, signal, onDelta) => {
+    const toolCalls = new Map<number, ToolCallAccumulator>();
+    const tokens: MutableTokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let text = "";
+    let thinking = "";
+    let finishReason: string | undefined;
+    let failure: Failure | undefined;
 
-      const finish = (): AssistantMessage => {
-        const content: (TextPart | ThinkingPart | ToolCallPart)[] = [];
-
-        if (thought !== "") content.push({ type: "thinking", text: thought });
-        if (said !== "") content.push({ type: "text", text: said });
-
-        for (const [, call] of [...calls.entries()].toSorted(([left], [right]) => left - right)) {
-          const read = toolInput(call.json);
-
-          content.push({
-            type: "tool_call",
-            id: call.id,
-            name: call.name,
-            input: read.input,
-            inputError: read.error,
-          });
-        }
-
-        const message: AssistantMessage = {
-          role: "assistant",
-          content,
-          provider: model.provider,
-          api: model.api,
-          model: model.id,
-          usage: priced(model, tokens),
-          stop: calls.size > 0 ? "tool_use" : finished === "length" ? "length" : "stop",
-        };
-
-        return failure === undefined ? message : failed(model, failure, message);
-      };
-
-      try {
-        const sent = await post(
-          join(model.baseUrl, "chat/completions"),
-          {
-            ...(auth.key === undefined ? {} : { authorization: `Bearer ${auth.key}` }),
-            ...auth.headers,
-          },
-          body(model, request),
-          signal,
-          fetcher,
-        );
-
-        if (wasRefused(sent)) {
-          yield { type: "done", message: failed(model, sent) };
-
+    return streamSseRequest({
+      model,
+      url: joinUrl(model.baseUrl, "chat/completions"),
+      headers: buildRequestHeaders(auth),
+      body: buildRequestBody(model, request),
+      signal,
+      fetcher,
+      onEvent(chunk) {
+        const error = record(chunk["error"]);
+        if (error !== undefined) {
+          const message = str(error["message"]) ?? "The provider ended the response with an error.";
+          failure = { class: classifyFailure(undefined, message), message };
           return;
         }
-
-        for await (const { data } of sent.events) {
-          const chunk = record(data);
-          const error = record(chunk?.["error"]);
-
-          if (error !== undefined) {
-            const message =
-              text(error["message"]) ?? "The provider ended the response with an error.";
-
-            failure = { class: classify(undefined, message), message };
-
-            continue;
-          }
-
-          const usage = record(chunk?.["usage"]);
-
-          if (usage !== undefined) {
-            const cached = number(record(usage["prompt_tokens_details"])?.["cached_tokens"]) ?? 0;
-
-            tokens.input = Math.max(0, (number(usage["prompt_tokens"]) ?? 0) - cached);
-            tokens.cacheRead = cached;
-            tokens.output = number(usage["completion_tokens"]) ?? 0;
-          }
-
-          const choice = record(list(chunk?.["choices"])[0]);
-          const delta = record(choice?.["delta"]);
-          const words = text(delta?.["content"]);
-          const reasoning = text(delta?.["reasoning_content"]) ?? text(delta?.["reasoning"]);
-
-          finished = text(choice?.["finish_reason"]) ?? finished;
-
-          if (reasoning !== undefined && reasoning !== "") {
-            thought += reasoning;
-            yield { type: "thinking", index: 0, text: reasoning };
-          }
-
-          if (words !== undefined && words !== "") {
-            said += words;
-            yield { type: "text", index: 1, text: words };
-          }
-
-          for (const entry of list(delta?.["tool_calls"])) {
-            const call = record(entry);
-            const index = number(call?.["index"]) ?? 0;
-            const made = record(call?.["function"]);
-            const held = calls.get(index) ?? { id: "", name: "", json: "" };
-
-            calls.set(index, {
-              id: text(call?.["id"]) ?? held.id,
-              name: held.name + (text(made?.["name"]) ?? ""),
-              json: held.json + (text(made?.["arguments"]) ?? ""),
-            });
-          }
+        mergeOpenAiCachedUsage(tokens, record(chunk["usage"]), {
+          input: "prompt_tokens",
+          details: "prompt_tokens_details",
+          output: "completion_tokens",
+        });
+        const choice = record(list(chunk["choices"])[0]);
+        const delta = record(choice?.["delta"]);
+        const contentDelta = str(delta?.["content"]);
+        const reasoningDelta = str(delta?.["reasoning_content"]) ?? str(delta?.["reasoning"]);
+        finishReason = str(choice?.["finish_reason"]) ?? finishReason;
+        if (reasoningDelta) {
+          thinking += reasoningDelta;
+          onDelta?.("thinking", 0, reasoningDelta);
         }
-
-        if (
-          failure === undefined &&
-          finished === undefined &&
-          model.compat?.["supportsFinishReason"] !== false
-        ) {
-          failure = {
-            class: "network",
-            message: "The provider's response ended before it was finished.",
-          };
+        if (contentDelta) {
+          text += contentDelta;
+          onDelta?.("text", 1, contentDelta);
         }
-      } catch (error) {
-        failure = signal.aborted
-          ? { class: "aborted", message: "The request was stopped." }
-          : { class: "network", message: error instanceof Error ? error.message : String(error) };
-      }
-
-      yield { type: "done", message: finish() };
-    },
+        for (const entry of list(delta?.["tool_calls"])) {
+          const call = record(entry);
+          const index = num(call?.["index"]) ?? 0;
+          const fn = record(call?.["function"]);
+          const existing = toolCalls.get(index) ?? { id: "", name: "", argumentsJson: "" };
+          toolCalls.set(index, {
+            id: str(call?.["id"]) ?? existing.id,
+            name: existing.name + (str(fn?.["name"]) ?? ""),
+            argumentsJson: existing.argumentsJson + (str(fn?.["arguments"]) ?? ""),
+          });
+        }
+      },
+      finalize() {
+        const content: (TextPart | ThinkingPart | ToolCallPart)[] = [
+          ...(thinking === "" ? [] : [{ type: "thinking" as const, text: thinking }]),
+          ...(text === "" ? [] : [{ type: "text" as const, text }]),
+          ...[...toolCalls.entries()]
+            .toSorted(([left], [right]) => left - right)
+            .map(([, call]): ToolCallPart => {
+              const parsed = parseToolInput(call.argumentsJson);
+              return {
+                type: "tool_call",
+                id: call.id,
+                name: call.name,
+                input: parsed.input,
+                inputError: parsed.error,
+              };
+            }),
+        ];
+        return {
+          content,
+          tokens,
+          stop: toolCalls.size > 0 ? "tool_use" : finishReason === "length" ? "length" : "stop",
+          failure,
+          truncated: finishReason === undefined && model.compat?.["supportsFinishReason"] !== false,
+        };
+      },
+    });
   };
 }

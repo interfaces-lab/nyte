@@ -17,10 +17,6 @@ import { answerImages } from "./images.ts";
 
 declare const NYTE_CODEMODE_BESIDE: boolean | undefined;
 
-/**
- * What the worker knows of each extension's tools beyond `tools.list`, by extension name: an MCP
- * server's title and the instructions its `initialize` answered with.
- */
 export type Namespaces = Map<string, { readonly title: string; readonly instructions?: string }>;
 
 const TOOL = "codemode";
@@ -29,14 +25,12 @@ const MAX_TIMEOUT_MS = 30 * 60_000;
 const HEAP_BYTES = 256 << 20;
 const OUTPUT_BYTES = 64 << 10;
 
-const DESCRIPTION = `Run JavaScript in a sandbox, to call many tools in one step and keep only what matters of their results. code is the body of an async function: top-level await and return work. There is no Node, filesystem, network or timers; scripts reach the world only through tools.
-- \`await tools.<name>(args)\` runs a tool with an object of arguments: every tool you are offered, and the code-only tools of codemode MCP servers, named mcp_<server>_<tool>. It resolves to the tool's text, parsed when it is a JSON object or array, and rejects with an Error carrying the text when the tool fails.
-- \`await searchTools("what you want", { namespace: "<server>", limit })\` finds tools with their declarations; \`await api("<server>")\` shows a server's tool signatures; \`await describeTool(name)\` one tool's documentation; \`await describeNamespace("<server>")\` a server's instructions and tool names; \`ALL_TOOLS\` lists every tool's name and description. Look a tool up before its first call.
-- \`console.log()\`, \`text()\` and \`return\` make the result; only that comes back, so filter, join and count inside the script. The result keeps its last 64 KB. Images the tools return, and those passed to \`image()\`, come back with it as images.
+const DESCRIPTION = `Run JavaScript in a sandbox: code is the raw body of an async function. Scripts reach the tools of codemode MCP servers, named mcp__<server>__<tool>, and the tools you are offered, to chain calls or cut down large output; a single call to a tool you are offered needs no script. There is no Node, filesystem, network or timers.
+- \`await tools.<name>(args)\` runs a tool with an object of arguments. It resolves to the tool's text, parsed when it is a JSON object or array, and rejects with an Error carrying the text when the tool fails.
+- Before a tool's first use, \`return await api(...)\` shows it: a server by name (its tools' signatures, or their names when it has many), tools by name (their whole documentation), or \`{ query: "what you want to do", namespace? }\` to search. Ask for everything you need in one call.
+- Only what you \`return\`, \`text()\` or \`console.log()\` comes back, its last 64 KB, so filter inside the script. Images the tools return, and those passed to \`image()\`, come back as images.
 - An optional first line \`// @options: {"timeout_ms": 60000}\` sets the deadline: 5 minutes by default, 30 at most.
 Calls a failed script made are not undone; its error names them.`;
-
-const PROMPT = `MCP servers are listed in sections of their own, each with how its tools are reached. The tools of a \`direct\` server are offered to you. The tools of a \`codemode\` server are not: call them only from a codemode script, as \`await tools.mcp_<server>_<tool>(args)\`. In a script, \`searchTools("what you want", { namespace: "<server>" })\` finds a server's tools, \`api("<server>")\` shows their signatures, and \`describeNamespace("<server>")\` returns a server's instructions. Batch a server's calls in one script, and return only what you need of their results.`;
 
 function sandboxFiles(): Pick<CodemodeSandboxOptions, "workerUrl" | "wasm"> {
   if (typeof NYTE_CODEMODE_BESIDE !== "boolean") return {};
@@ -58,7 +52,7 @@ function discoveryCatalog(
 
     if (name === undefined || named.has(name)) continue;
     const known = namespaces.get(name);
-    const server = name.startsWith("mcp_") ? name.slice(4) : undefined;
+    const server = name.startsWith("mcp__") ? name.slice(5) : undefined;
 
     named.set(name, {
       name,
@@ -210,11 +204,6 @@ async function runScript(
   }
 }
 
-/**
- * Runs model-written JavaScript that calls tools, each through `tools.nest` so the server records,
- * shows and stops it as the script's. Scripts reach the code-only tools of codemode MCP servers,
- * which the model is not offered.
- */
 export function codemodeExtension(namespaces: Namespaces): Extension {
   return {
     manifest: {
@@ -240,7 +229,6 @@ export function codemodeExtension(namespaces: Namespaces): Extension {
           },
         },
       ],
-      prompts: [{ id: "mcp", order: 94, text: PROMPT }],
     },
     async tool(call, { server, signal }) {
       const code = call.input["code"];

@@ -3,10 +3,6 @@ import type { ExtensionsImage } from "@nyte-ai/sdk/server";
 const SERVER_MESSAGE_LIMIT = 16 << 20;
 const IMAGE_CHARACTERS = SERVER_MESSAGE_LIMIT - (4 << 20);
 
-/**
- * The images a tool answers with, in order, as many as fit one message, and a line for its text
- * naming each one left out.
- */
 export function answerImages(images: readonly ExtensionsImage[]): {
   readonly images: ExtensionsImage[];
   readonly notes: string[];

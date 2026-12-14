@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
-import { startAgent } from "../../src/agents/process.ts";
-import type { AgentProcess } from "../../src/agents/process.ts";
-import { connectRpc, RpcError } from "../../src/agents/rpc.ts";
+import { connectRpc, RpcError, startAgent } from "../../src/agents/rpc-process.ts";
+import type { AgentProcess } from "../../src/agents/rpc-process.ts";
 
 function agent(script: string, name?: string): Promise<AgentProcess> {
   return startAgent({
@@ -29,19 +28,17 @@ test("records are split on line feeds only, and a line that isn't JSON is droppe
   );
   const records: unknown[] = [];
 
-  for await (const record of started.records) records.push(record);
+  for await (const record of started.messages) records.push(record);
 
   expect(records).toEqual([{ text: "a\u2028b" }, { n: 2 }]);
   expect(await started.exited).toMatchObject({ code: 0 });
 });
 
-test("a command that can't be started rejects", async () => {
+test("start failure rejects, and a write to a dead process says how it ended", async () => {
   await expect(
     startAgent({ command: "/nonexistent/agent", args: [], cwd: process.cwd(), env: process.env }),
   ).rejects.toThrow();
-});
 
-test("a write to a process that has died says how it ended and what it last said", async () => {
   const started = await agent(
     `process.stdin.destroy(); console.error("this build is broken"); process.exit(3)`,
     "Broken",
@@ -56,12 +53,13 @@ test("a write to a process that has died says how it ended and what it last said
   const written = await Promise.allSettled(
     Array.from({ length: 50 }, () => dying.write({ filler: "x".repeat(4096) })),
   );
-  const refused = written.filter((each) => each.status === "rejected");
 
-  for (const each of refused) {
-    expect(String(each.reason)).toContain(
-      "Dying exited with code 4 before it was done. It said: no licence",
-    );
+  for (const each of written) {
+    if (each.status === "rejected") {
+      expect(String(each.reason)).toContain(
+        "Dying exited with code 4 before it was done. It said: no licence",
+      );
+    }
   }
 
   expect((await dying.exited).code).toBe(4);
@@ -76,17 +74,16 @@ test("kill ends the process and what it started", async () => {
   );
   let grandchild = 0;
 
-  for await (const record of started.records) {
+  for await (const record of started.messages) {
     if (typeof record === "object" && record !== null && "child" in record) {
       grandchild = Number(record.child);
-
       break;
     }
   }
 
   expect(alive(grandchild)).toBe(true);
   await started.kill();
-  expect(started.gone).toBe(true);
+  expect(started.hasExited).toBe(true);
   await expect.poll(() => alive(grandchild)).toBe(false);
 });
 
@@ -110,7 +107,7 @@ test("requests, notifications and an agent's own requests cross in both directio
   const answered = Promise.withResolvers<unknown>();
   const rpc = connectRpc(started, {
     name: "Peer",
-    versioned: true,
+    includeJsonRpcVersion: true,
     onNotification(method, params) {
       notes.push([method, params]);
       if (method === "answered") answered.resolve(params);

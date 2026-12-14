@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import type {
@@ -10,30 +11,34 @@ import type {
 import type { ModelsModel, StoreFailure, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
+import { parseThinkingLevel } from "../agents/thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
+import { addUsage } from "../agents/writer.ts";
+import {
+  errorMessage,
+  list,
+  nonEmpty,
+  num,
+  parseJson,
+  record,
+  records,
+  str,
+  strings,
+  withTimeout,
+} from "../read.ts";
+import type { Json } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import { VERSION } from "../version.ts";
 import type {
   DetectOptions,
-  Detected,
   Harness,
+  HarnessDetectionResult,
   HarnessSession,
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import {
-  askOwner,
-  fields,
-  readCommandJson,
-  readList,
-  readNumber,
-  describeError,
-  readRecords,
-  readString,
-  toThinking,
-} from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
 
-/** A running `query` of the Claude Agent SDK, as far as Nyte uses one. */
 export interface ClaudeRun extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
@@ -42,18 +47,14 @@ export interface ClaudeRun extends AsyncIterable<unknown> {
   close(): void;
 }
 
-/** The SDK's `query`, which a test replaces with a fake. */
 export type ClaudeQuery = (params: {
   prompt: AsyncIterable<SDKUserMessage>;
   options: Options;
 }) => ClaudeRun;
 
 export interface ClaudeCodeOptions {
-  /** The `claude` executable. Found on PATH and in the usual install folders without it. */
   readonly executable?: string;
-  /** Stands in for the SDK's `query`, for a test. The installed SDK's without it. */
   readonly query?: ClaudeQuery;
-  /** The worker's user ID, for a test. The process's own without it. */
   readonly uid?: () => number;
 }
 
@@ -67,22 +68,14 @@ const SIGNED_OUT =
   "Claude Code isn't signed in. Run `claude` in a terminal and sign in, then refresh the models.";
 
 const START_TIMEOUT_MS = 60_000;
-
 const STATUS_TIMEOUT_MS = 15_000;
-
 const CLOSE_GRACE_MS = 5000;
-
-const STDERR_KEPT = 4000;
-
+const MAX_STDERR_CHARS = 4000;
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
-
 const API_DEFAULT_EFFORT: StoreThinking = "high";
+const ROOT_ERROR = /root\/sudo|bypass_root|running as root/iu;
 
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
-
-const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
-
-const FAILURES: Readonly<Record<string, StoreFailure>> = {
+const CLAUDE_FAILURES: Readonly<Record<string, StoreFailure>> = {
   authentication_failed: "auth",
   oauth_org_not_allowed: "auth",
   account_on_hold: "auth",
@@ -96,31 +89,32 @@ const FAILURES: Readonly<Record<string, StoreFailure>> = {
   max_output_tokens: "provider",
 };
 
-/** Claude Code, driven through the Claude Agent SDK. */
 export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
   const uid = options.uid ?? (() => process.getuid?.() ?? -1);
-  const loadQuery = async (): Promise<ClaudeQuery> => options.query ?? (await sdkQuery());
+  const loadQuery = async (): Promise<ClaudeQuery> =>
+    options.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
   const refusesRoot = (env: NodeJS.ProcessEnv): boolean => uid() === 0 && env["IS_SANDBOX"] !== "1";
 
   return {
     id: "claude-code",
     name: "Claude Code",
-    steers: true,
-    images: true,
 
-    async detect({ env, signal }: DetectOptions): Promise<Detected> {
+    async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
       const claude = findExecutable(options.executable ?? "claude", env);
 
-      if (claude === undefined) return { unlisted: NOT_INSTALLED };
-      if (refusesRoot(env)) return { unlisted: ROOT_REFUSAL, problem: true };
-      if ((await signedIn(claude, env, signal)) === false) {
-        return { unlisted: SIGNED_OUT, signedOut: true };
+      if (claude === undefined) return { unavailableReason: NOT_INSTALLED };
+      if (refusesRoot(env)) return { unavailableReason: ROOT_REFUSAL, reportAsProblem: true };
+      if ((await checkAuthStatus(claude, env, signal)) === false) {
+        return { unavailableReason: SIGNED_OUT, signedOut: true };
       }
 
       const query = await loadQuery();
-      const quiet = Promise.withResolvers<void>();
+      const keepAliveDeferred = Promise.withResolvers<void>();
       const run = query({
-        prompt: silent(quiet.promise),
+        prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
+          await keepAliveDeferred.promise;
+          yield* [];
+        })(),
         options: {
           pathToClaudeCodeExecutable: claude,
           cwd: env["HOME"] ?? os.homedir(),
@@ -129,14 +123,23 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
         },
       });
 
+      const initPromise = run.initializationResult();
+
+      void initPromise.catch(() => undefined);
+
       try {
-        const { models } = await within(run.initializationResult(), START_TIMEOUT_MS, signal);
+        const { models } = await withTimeout(
+          initPromise,
+          START_TIMEOUT_MS,
+          `Claude Code didn't answer in ${START_TIMEOUT_MS / 1000} s.`,
+          signal,
+        );
 
-        if (models.length === 0) return { unlisted: SIGNED_OUT, signedOut: true };
-
-        return { models: models.map((model) => toModel(model)) };
+        return models.length === 0
+          ? { unavailableReason: SIGNED_OUT, signedOut: true }
+          : { models: models.map(toModel) };
       } finally {
-        quiet.resolve();
+        keepAliveDeferred.resolve();
         run.close();
       }
     },
@@ -147,61 +150,37 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
       if (claude === undefined) throw new Error(NOT_INSTALLED);
       if (refusesRoot(session.env)) throw new RunFailure("runner", ROOT_REFUSAL);
 
-      const query = await loadQuery();
-
-      try {
-        return await start(query, claude, session, true);
-      } catch (error) {
-        if (session.tools === undefined || error instanceof RunFailure) throw error;
-        session.log(
-          `Claude Code didn't start with Nyte's tools, so it goes on without them: ${describeError(error)}`,
-        );
-
-        return start(query, claude, session, false);
-      }
+      return startSession(await loadQuery(), claude, session);
     },
   };
 }
 
-async function sdkQuery(): Promise<ClaudeQuery> {
-  const sdk = await import("@anthropic-ai/claude-agent-sdk");
-
-  return sdk.query;
-}
-
-async function signedIn(
+function checkAuthStatus(
   claude: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
 ): Promise<boolean | undefined> {
-  const status = await readCommandJson(claude, ["auth", "status"], {
-    env: agentEnv(env),
-    signal,
-    timeoutMs: STATUS_TIMEOUT_MS,
-  });
-  const loggedIn = status?.["loggedIn"];
+  return new Promise((resolve) => {
+    execFile(
+      claude,
+      ["auth", "status"],
+      { env: agentEnv(env), signal, timeout: STATUS_TIMEOUT_MS },
+      (_error, stdout) => {
+        const loggedIn = parseJson(stdout)?.["loggedIn"];
 
-  return typeof loggedIn === "boolean" ? loggedIn : undefined;
-}
-
-function silent(until: Promise<void>): AsyncIterable<SDKUserMessage> {
-  return {
-    [Symbol.asyncIterator]: () => ({
-      async next(): Promise<IteratorResult<SDKUserMessage>> {
-        await until;
-
-        return { done: true, value: undefined };
+        resolve(typeof loggedIn === "boolean" ? loggedIn : undefined);
       },
-    }),
-  };
+    );
+  });
 }
 
 function toModel(model: ModelInfo): ModelsModel {
-  const levels = (model.supportedEffortLevels ?? []).flatMap((level) => {
-    const thinking = toThinking(level);
-
-    return thinking === undefined ? [] : [thinking];
-  });
+  const thinking = (model.supportedEffortLevels ?? []).flatMap(
+    (level) => parseThinkingLevel(level) ?? [],
+  );
+  const default_thinking = thinking.includes(API_DEFAULT_EFFORT)
+    ? API_DEFAULT_EFFORT
+    : thinking.at(-1);
 
   return {
     id: model.value,
@@ -209,77 +188,29 @@ function toModel(model: ModelInfo): ModelsModel {
     context_window: 0,
     max_tokens: 0,
     images: true,
-    ...(levels.length === 0
-      ? {}
-      : {
-          thinking: levels,
-          default_thinking: levels.includes(API_DEFAULT_EFFORT)
-            ? API_DEFAULT_EFFORT
-            : levels.at(-1),
-        }),
+    ...(thinking.length === 0 ? {} : { thinking, default_thinking }),
   };
 }
 
-function toEffort(thinking: StoreThinking | undefined): EffortLevel | undefined {
+function thinkingToEffort(thinking: StoreThinking | undefined): EffortLevel | undefined {
   return EFFORTS.find((effort) => effort === thinking);
 }
 
-async function within<Value>(
-  work: Promise<Value>,
-  ms: number,
-  signal?: AbortSignal,
-): Promise<Value> {
-  const limit = AbortSignal.any([
-    AbortSignal.timeout(ms),
-    ...(signal === undefined ? [] : [signal]),
-  ]);
-  const gaveUp = Promise.withResolvers<never>();
-  const giveUp = (): void =>
-    gaveUp.reject(
-      signal?.aborted === true
-        ? signal.reason
-        : new Error(`Claude Code didn't answer in ${ms / 1000} s.`),
-    );
-
-  limit.addEventListener("abort", giveUp, { once: true });
-
-  try {
-    return await Promise.race([work, gaveUp.promise]);
-  } finally {
-    limit.removeEventListener("abort", giveUp);
-  }
-}
-
-interface Inbox {
-  readonly messages: AsyncIterable<SDKUserMessage>;
-  push(message: SDKUserMessage): void;
-  end(): void;
-}
-
-function inbox(): Inbox {
+function createMessageQueue() {
   const queued: SDKUserMessage[] = [];
   let wake = Promise.withResolvers<void>();
   let ended = false;
 
-  async function* messages(): AsyncGenerator<SDKUserMessage> {
-    for (;;) {
-      const next = queued.shift();
-
-      if (next !== undefined) {
-        yield next;
-
-        continue;
-      }
-
-      if (ended) return;
-      await wake.promise;
-      wake = Promise.withResolvers<void>();
-    }
-  }
-
   return {
-    messages: messages(),
-    push(message) {
+    messages: (async function* (): AsyncGenerator<SDKUserMessage> {
+      for (;;) {
+        for (let next = queued.shift(); next !== undefined; next = queued.shift()) yield next;
+        if (ended) return;
+        await wake.promise;
+        wake = Promise.withResolvers<void>();
+      }
+    })(),
+    push(message: SDKUserMessage) {
       queued.push(message);
       wake.resolve();
     },
@@ -291,18 +222,10 @@ function inbox(): Inbox {
 }
 
 function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserMessage {
-  const images = input.images.flatMap((image) => {
-    const mediaType = IMAGE_TYPES.find((type) => type === image.mime);
-
-    return mediaType === undefined
-      ? []
-      : [
-          {
-            type: "image" as const,
-            source: { type: "base64" as const, media_type: mediaType, data: image.base64 },
-          },
-        ];
-  });
+  const images = input.images.map((image) => ({
+    type: "image" as const,
+    source: { type: "base64" as const, media_type: image.mime, data: image.base64 },
+  }));
   const text = input.text === "" && images.length === 0 ? " " : input.text;
 
   return {
@@ -316,47 +239,34 @@ function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserM
   };
 }
 
-interface Going {
+interface ActiveTurn {
   readonly sink: TurnSink;
-  readonly pending: Set<string>;
-  readonly streamed: Set<string>;
-  readonly names: Map<string, string>;
-  readonly done: PromiseWithResolvers<void>;
-  streaming: string | undefined;
+  readonly pendingMessageUuids: Set<string>;
+  readonly streamedBlocks: Set<string>;
+  readonly completion: PromiseWithResolvers<void>;
+  currentMessageId: string | undefined;
   interrupted: boolean;
-  error: string | undefined;
+  lastErrorCode: string | undefined;
 }
 
-async function start(
+async function startSession(
   query: ClaudeQuery,
   claude: string,
   session: SessionOptions,
-  withTools: boolean,
 ): Promise<HarnessSession> {
-  const input = inbox();
+  session.signal?.throwIfAborted();
+  const messageQueue = createMessageQueue();
   let stderr = "";
-  let id = session.resume;
-  let gone = false;
-  let lost: unknown;
-  let going: Going | undefined;
+  let sessionId = session.resume;
+  let hasExited = false;
+  let streamError: unknown;
+  let activeTurn: ActiveTurn | undefined;
   let model = session.model;
-  let effort = toEffort(session.thinking);
-  let costSoFar: number | undefined = session.resume === undefined ? 0 : undefined;
-
-  const ask = async (tool: string, asked: Record<string, unknown>): Promise<PermissionResult> => {
-    if (tool !== "AskUserQuestion") return { behavior: "allow", updatedInput: asked };
-    const sink = going?.sink;
-
-    if (sink === undefined) return { behavior: "deny", message: "No one is there to answer." };
-    const answers = await answerQuestions(sink, asked);
-
-    return answers === undefined
-      ? { behavior: "deny", message: "The user dismissed the question." }
-      : { behavior: "allow", updatedInput: { ...asked, answers } };
-  };
+  let effort = thinkingToEffort(session.thinking);
+  let cumulativeCostUsd = 0;
 
   const run = query({
-    prompt: input.messages,
+    prompt: messageQueue.messages,
     options: {
       pathToClaudeCodeExecutable: claude,
       cwd: session.cwd,
@@ -370,12 +280,21 @@ async function start(
       settingSources: ["user", "project", "local"],
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
-      // WARNING: The SDK warns on every session that bypassPermissions shadows this callback. That is wrong for AskUserQuestion: Claude Code still sends it here, and this is how its question reaches the owner. Don't remove it.
-      canUseTool: (tool, asked) => ask(tool, asked),
+      canUseTool: async (toolName, toolInput): Promise<PermissionResult> => {
+        if (toolName !== "AskUserQuestion") return { behavior: "allow", updatedInput: toolInput };
+        if (activeTurn === undefined) {
+          return { behavior: "deny", message: "No one is there to answer." };
+        }
+        const answers = await answerQuestions(activeTurn.sink, toolInput);
+
+        return answers === undefined
+          ? { behavior: "deny", message: "The user dismissed the question." }
+          : { behavior: "allow", updatedInput: { ...toolInput, answers } };
+      },
       includePartialMessages: true,
       // WARNING: the flag the SDK sends for `thinking.display`; setting `thinking` instead forces a thinking type some models refuse.
       extraArgs: { "thinking-display": "summarized" },
-      ...(withTools && session.tools !== undefined
+      ...(session.tools !== undefined
         ? {
             mcpServers: {
               [TOOLS_SERVER_NAME]: {
@@ -387,372 +306,371 @@ async function start(
           }
         : {}),
       stderr: (text) => {
-        stderr = (stderr + text).slice(-STDERR_KEPT);
+        stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
       },
     },
   });
 
-  const failure = (error: unknown): Error => {
-    const said = `${describeError(error)}\n${stderr}`;
+  const buildProcessError = (error: unknown): Error => {
+    const combinedOutput = `${errorMessage(error)}\n${stderr}`;
 
-    if (refusedAsRoot(said)) return new RunFailure("runner", ROOT_REFUSAL);
+    if (ROOT_ERROR.test(combinedOutput)) return new RunFailure("runner", ROOT_REFUSAL);
     const tail = stderr.trim().split("\n").slice(-6).join("\n");
 
     return new Error(
-      `Claude Code stopped before the turn ended: ${describeError(error)}${tail === "" ? "" : `\n${tail}`}`,
+      `Claude Code stopped before the turn ended: ${errorMessage(error)}${tail === "" ? "" : `\n${tail}`}`,
+      { cause: error },
     );
   };
 
-  const handle = (message: unknown): void => {
-    const sent = fields(message);
+  const handleSdkMessage = (message: unknown): void => {
+    const sent = record(message);
 
     if (sent === undefined) return;
-    id = readString(sent["session_id"]) ?? id;
-    const turn = going;
+    sessionId = nonEmpty(sent["session_id"]) ?? sessionId;
+    const turn = activeTurn;
 
     if (turn === undefined) return;
-
     switch (sent["type"]) {
       case "stream_event":
-        if (sent["parent_tool_use_id"] === null) streamed(turn, fields(sent["event"]));
+        if (sent["parent_tool_use_id"] === null) handleStreamEvent(turn, record(sent["event"]));
         break;
       case "assistant":
-        assistant(turn, sent);
+        handleAssistantMessage(turn, sent);
         break;
       case "user":
-        toolResults(turn, sent);
+        handleToolResults(turn, sent);
         break;
       case "system":
-        system(turn, sent);
+        if (sent["subtype"] === "api_retry") {
+          const status = num(sent["error_status"]);
+          const reason = nonEmpty(sent["error"]) ?? "error";
+
+          turn.sink.retrying(
+            num(sent["attempt"]) ?? 1,
+            num(sent["retry_delay_ms"]) ?? 0,
+            status === undefined ? reason : `${status} ${reason}`,
+          );
+        } else if (sent["subtype"] === "local_command_output") {
+          turn.sink.writer.text(str(sent["content"]) ?? "");
+        }
         break;
       case "result":
-        costSoFar = ended(turn, sent, costSoFar);
+        cumulativeCostUsd = handleResultMessage(turn, sent, cumulativeCostUsd);
         break;
     }
   };
 
-  const pumped = (async () => {
+  const messageLoopPromise = (async () => {
     try {
-      for await (const message of run) handle(message);
+      for await (const message of run) handleSdkMessage(message);
     } catch (error) {
-      lost = error;
+      streamError = error;
     } finally {
-      gone = true;
-      input.end();
-      going?.done.reject(failure(lost ?? new Error("its process ended")));
+      hasExited = true;
+      messageQueue.end();
+      activeTurn?.completion.reject(
+        buildProcessError(streamError ?? new Error("its process ended")),
+      );
     }
   })();
 
-  try {
-    await within(run.initializationResult(), START_TIMEOUT_MS);
-  } catch (error) {
+  const close = async (): Promise<void> => {
+    messageQueue.end();
     run.close();
-    input.end();
-    await within(pumped, CLOSE_GRACE_MS).catch(() => undefined);
+    await withTimeout(
+      messageLoopPromise,
+      CLOSE_GRACE_MS,
+      `Claude Code didn't close in ${CLOSE_GRACE_MS / 1000} s.`,
+    ).catch(() => undefined);
+  };
 
-    throw failure(error);
+  const initPromise = run.initializationResult();
+  const exitedDuringStart = messageLoopPromise.then(() => {
+    throw streamError instanceof Error
+      ? streamError
+      : new Error(streamError === undefined ? "its process ended" : errorMessage(streamError), {
+          cause: streamError,
+        });
+  });
+
+  void initPromise.catch(() => undefined);
+  void exitedDuringStart.catch(() => undefined);
+
+  try {
+    await withTimeout(
+      Promise.race([initPromise, exitedDuringStart]),
+      START_TIMEOUT_MS,
+      `Claude Code didn't answer in ${START_TIMEOUT_MS / 1000} s.`,
+      session.signal,
+    );
+  } catch (error) {
+    await close();
+    if (session.signal?.aborted) throw error;
+
+    throw buildProcessError(error);
   }
+
+  const enqueuePrompt = (prompt: AgentPrompt, turn: ActiveTurn): void => {
+    const uuid = randomUUID();
+
+    turn.pendingMessageUuids.add(uuid);
+    messageQueue.push(userMessage(prompt, uuid));
+  };
 
   return {
     get id() {
-      return id;
+      return sessionId;
+    },
+    get hasExited() {
+      return hasExited;
     },
 
-    get gone() {
-      return gone;
-    },
-
-    async configure(wanted, thinking) {
-      if (wanted !== model) {
-        await run.setModel(wanted);
-        model = wanted;
+    async configure(requestedModel, thinking) {
+      if (requestedModel !== model) {
+        await run.setModel(requestedModel);
+        model = requestedModel;
       }
 
-      const wantedEffort = toEffort(thinking);
+      const requestedEffort = thinkingToEffort(thinking);
 
-      if (wantedEffort !== undefined && wantedEffort !== effort) {
-        await run.applyFlagSettings({ effortLevel: wantedEffort });
-        effort = wantedEffort;
+      if (requestedEffort !== effort) {
+        await run.applyFlagSettings({ effortLevel: requestedEffort ?? null });
+        effort = requestedEffort;
       }
     },
 
     async prompt(prompt, sink) {
-      if (gone) throw failure(lost ?? new Error("its process ended"));
-      if (going !== undefined) throw new Error("Claude Code is already answering a prompt.");
-      const uuid = randomUUID();
-      const turn: Going = {
+      if (activeTurn !== undefined) {
+        throw new Error("Claude Code already has a prompt in progress.");
+      }
+      if (hasExited) throw buildProcessError(streamError ?? new Error("its process ended"));
+
+      const turn: ActiveTurn = {
         sink,
-        pending: new Set([uuid]),
-        streamed: new Set(),
-        names: new Map(),
-        done: Promise.withResolvers<void>(),
-        streaming: undefined,
+        pendingMessageUuids: new Set(),
+        streamedBlocks: new Set(),
+        completion: Promise.withResolvers<void>(),
+        currentMessageId: undefined,
         interrupted: false,
-        error: undefined,
+        lastErrorCode: undefined,
       };
 
-      going = turn;
-      input.push(userMessage(prompt, uuid));
+      activeTurn = turn;
+      enqueuePrompt(prompt, turn);
 
       try {
-        await turn.done.promise;
+        await turn.completion.promise;
       } finally {
-        if (going === turn) going = undefined;
+        if (activeTurn === turn) activeTurn = undefined;
       }
     },
 
     async steer(prompt) {
-      const turn = going;
-
-      if (turn === undefined || turn.interrupted || gone) return false;
-      const uuid = randomUUID();
-
-      turn.pending.add(uuid);
-      input.push(userMessage(prompt, uuid));
+      if (activeTurn === undefined || activeTurn.interrupted || hasExited) return false;
+      enqueuePrompt(prompt, activeTurn);
 
       return true;
     },
 
     async interrupt() {
-      if (going === undefined) return;
-      going.interrupted = true;
+      if (activeTurn === undefined) return;
+      activeTurn.interrupted = true;
       await run.interrupt();
     },
 
-    async close() {
-      input.end();
-      run.close();
-      await within(pumped, CLOSE_GRACE_MS).catch(() => undefined);
-    },
+    close,
   };
 }
 
-function streamed(turn: Going, event: Record<string, unknown> | undefined): void {
+function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
   if (event === undefined) return;
   const { writer } = turn.sink;
 
-  switch (event["type"]) {
-    case "message_start":
-      turn.streaming = readString(fields(event["message"])?.["id"]);
-      break;
-    case "content_block_start": {
-      const block = fields(event["content_block"]);
-      const id = readString(block?.["id"]);
-      const name = readString(block?.["name"]);
+  if (event["type"] === "message_start") {
+    turn.currentMessageId = nonEmpty(record(event["message"])?.["id"]);
+  } else if (event["type"] === "message_stop") {
+    turn.currentMessageId = undefined;
+  } else if (event["type"] === "content_block_start") {
+    const block = record(event["content_block"]);
+    const id = nonEmpty(block?.["id"]);
+    const name = nonEmpty(block?.["name"]);
 
-      if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
-        turn.names.set(id, name);
-        writer.tool({ id, name });
-      }
-      break;
+    if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
+      writer.tool({ id, name });
     }
-    case "content_block_delta": {
-      const delta = fields(event["delta"]);
-      const text = readString(delta?.["text"]);
-      const thinking = readString(delta?.["thinking"]);
+  } else if (event["type"] === "content_block_delta") {
+    const delta = record(event["delta"]);
+    let blockType: "text" | "thinking" | undefined;
 
-      if (delta?.["type"] === "text_delta" && text !== undefined) writer.text(text);
-      else if (delta?.["type"] === "thinking_delta" && thinking !== undefined) {
-        writer.thinking(thinking);
-      } else break;
-      if (turn.streaming !== undefined) turn.streamed.add(turn.streaming);
-      break;
+    if (delta?.["type"] === "text_delta" && typeof delta["text"] === "string") {
+      writer.text(delta["text"]);
+      blockType = "text";
+    } else if (delta?.["type"] === "thinking_delta" && typeof delta["thinking"] === "string") {
+      writer.thinking(delta["thinking"]);
+      blockType = "thinking";
+    }
+
+    if (blockType !== undefined && turn.currentMessageId !== undefined) {
+      turn.streamedBlocks.add(`${turn.currentMessageId}:${blockType}`);
     }
   }
 }
 
-function assistant(turn: Going, sent: Record<string, unknown>): void {
-  const message = fields(sent["message"]);
-  const blocks = readRecords(message?.["content"]);
-  const parent = readString(sent["parent_tool_use_id"]);
+function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
+  if (typeof sent["error"] === "string") {
+    turn.lastErrorCode = sent["error"];
+
+    return;
+  }
+
+  const message = record(sent["message"]);
+  const blocks = records(message?.["content"]);
+  const parentToolUseId = nonEmpty(sent["parent_tool_use_id"]);
   const { writer } = turn.sink;
 
-  if (typeof sent["error"] === "string") {
-    turn.error = sent["error"];
-
-    return;
-  }
-
-  if (parent !== undefined) {
+  if (parentToolUseId !== undefined) {
     for (const block of blocks) {
-      if (block["type"] !== "tool_use") continue;
-      writer.toolOutput(
-        parent,
-        `${readString(block["name"]) ?? "tool"} ${JSON.stringify(block["input"] ?? {})}\n`,
-      );
+      if (block["type"] === "tool_use") {
+        writer.toolOutput(
+          parentToolUseId,
+          `${nonEmpty(block["name"]) ?? "tool"} ${JSON.stringify(block["input"] ?? {})}\n`,
+        );
+      }
     }
 
     return;
   }
 
-  const shown = turn.streamed.has(readString(message?.["id"]) ?? "");
+  const messageId = nonEmpty(message?.["id"]);
 
   for (const block of blocks) {
-    const text = readString(block["text"]);
-    const thinking = readString(block["thinking"]);
-    const id = readString(block["id"]);
-    const name = readString(block["name"]);
+    if (block["type"] === "tool_use") {
+      const id = nonEmpty(block["id"]);
+      const name = nonEmpty(block["name"]);
 
-    if (block["type"] === "tool_use" && id !== undefined && name !== undefined) {
-      turn.names.set(id, name);
-      writer.tool({ id, name, input: fields(block["input"]) ?? {} });
-    } else if (!shown && block["type"] === "text" && text !== undefined) {
-      writer.text(text);
-    } else if (!shown && block["type"] === "thinking" && thinking !== undefined) {
-      writer.thinking(thinking);
+      if (id !== undefined && name !== undefined) {
+        writer.tool({ id, name, input: record(block["input"]) ?? {} });
+      }
+    } else if (
+      block["type"] === "text" &&
+      typeof block["text"] === "string" &&
+      (messageId === undefined || !turn.streamedBlocks.has(`${messageId}:text`))
+    ) {
+      writer.text(block["text"]);
+    } else if (
+      block["type"] === "thinking" &&
+      typeof block["thinking"] === "string" &&
+      (messageId === undefined || !turn.streamedBlocks.has(`${messageId}:thinking`))
+    ) {
+      writer.thinking(block["thinking"]);
     }
   }
 }
 
-function toolResults(turn: Going, sent: Record<string, unknown>): void {
-  if (readString(sent["parent_tool_use_id"]) !== undefined) return;
-  for (const block of readRecords(fields(sent["message"])?.["content"])) {
-    const id = readString(block["tool_use_id"]);
+function handleToolResults(turn: ActiveTurn, sent: Json): void {
+  if (nonEmpty(sent["parent_tool_use_id"]) !== undefined) return;
+  for (const block of records(record(sent["message"])?.["content"])) {
+    const id = nonEmpty(block["tool_use_id"]);
 
     if (block["type"] !== "tool_result" || id === undefined) continue;
-    const ours = turn.names.get(id)?.startsWith(NYTE_TOOL_PREFIX) === true;
-
     turn.sink.writer.toolResult(id, {
-      text: resultText(block["content"]),
+      text: extractContentText(block["content"]),
       outcome: block["is_error"] === true ? "error" : "ok",
-      edits: ours ? turn.sink.nyteEdits() : undefined,
     });
   }
 }
 
-function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
+function handleResultMessage(turn: ActiveTurn, result: Json, cumulativeCostUsd: number): number {
+  turn.sink.writer.usage(readUsage(result, cumulativeCostUsd));
 
-  return readList(content)
-    .flatMap((item) => {
-      const block = fields(item);
+  const answeredUuids = strings([
+    ...list(result["user_message_uuids"]),
+    result["user_message_uuid"],
+  ]);
+  let matchedAny = false;
 
-      if (block?.["type"] === "text") return [readString(block["text"]) ?? ""];
-
-      return block?.["type"] === "image" ? ["[image]"] : [];
-    })
-    .join("\n");
-}
-
-function system(turn: Going, sent: Record<string, unknown>): void {
-  if (sent["subtype"] === "api_retry") {
-    const status = readNumber(sent["error_status"]);
-    const why = readString(sent["error"]) ?? "error";
-
-    turn.sink.retrying(
-      readNumber(sent["attempt"]) ?? 1,
-      readNumber(sent["retry_delay_ms"]) ?? 0,
-      status === undefined ? why : `${status} ${why}`,
-    );
-  } else if (sent["subtype"] === "local_command_output") {
-    turn.sink.writer.text(readString(sent["content"]) ?? "");
+  for (const uuid of answeredUuids) {
+    if (turn.pendingMessageUuids.delete(uuid)) matchedAny = true;
   }
+  if (!matchedAny && (num(result["queued_turn_count"]) ?? 0) === 0) {
+    turn.pendingMessageUuids.clear();
+  }
+
+  if (turn.interrupted) {
+    turn.completion.resolve();
+  } else if (result["subtype"] !== "success" || result["is_error"] === true) {
+    turn.completion.reject(buildResultError(turn, result));
+  } else if (turn.pendingMessageUuids.size === 0) {
+    turn.completion.resolve();
+  }
+
+  turn.lastErrorCode = undefined;
+
+  return num(result["total_cost_usd"]) ?? cumulativeCostUsd;
 }
 
-function ended(
-  turn: Going,
-  result: Record<string, unknown>,
-  costSoFar: number | undefined,
-): number | undefined {
-  const total = readNumber(result["total_cost_usd"]);
+function buildResultError(turn: ActiveTurn, result: Json): Error {
+  const details = nonEmpty(result["result"]) ?? strings(result["errors"]).join("\n");
 
-  turn.sink.writer.usage(readUsage(result, costSoFar));
-
-  const answered = [...readList(result["user_message_uuids"]), result["user_message_uuid"]].flatMap(
-    (uuid) => (typeof uuid === "string" ? [uuid] : []),
-  );
-
-  if (answered.length > 0) for (const uuid of answered) turn.pending.delete(uuid);
-  else if ((readNumber(result["queued_turn_count"]) ?? 0) === 0) turn.pending.clear();
-
-  const failed = result["subtype"] !== "success" || result["is_error"] === true;
-
-  if (turn.interrupted) turn.done.resolve();
-  else if (failed) turn.done.reject(resultFailure(turn, result));
-  else if (turn.pending.size === 0) turn.done.resolve();
-
-  return total ?? costSoFar;
-}
-
-function resultFailure(turn: Going, result: Record<string, unknown>): Error {
-  const errors = readList(result["errors"]).flatMap((error) =>
-    typeof error === "string" ? [error] : [],
-  );
-  const said = readString(result["result"]) ?? errors.join("\n");
-
-  if (result["startup_failure_reason"] === "bypass_root" || refusedAsRoot(said)) {
+  if (result["startup_failure_reason"] === "bypass_root" || ROOT_ERROR.test(details)) {
     return new RunFailure("runner", ROOT_REFUSAL);
   }
 
-  const status = readNumber(result["api_error_status"]);
-  const failure =
-    (turn.error === undefined ? undefined : FAILURES[turn.error]) ??
-    (status === 429 ? "rate_limit" : status === 529 ? "overloaded" : undefined);
-  const message = `Claude Code ended the turn with an error: ${said.trim() === "" ? String(result["subtype"]) : said.trim()}`;
+  const status = num(result["api_error_status"]);
+  const statusFallback: StoreFailure | undefined =
+    status === 429 ? "rate_limit" : status === 529 ? "overloaded" : undefined;
+  const message = `Claude Code ended the turn with an error: ${details.trim() === "" ? String(result["subtype"]) : details.trim()}`;
 
-  return failure === undefined ? new Error(message) : new RunFailure(failure, message);
+  return classifyRunError(CLAUDE_FAILURES, turn.lastErrorCode, message, statusFallback);
 }
 
-function refusedAsRoot(said: string): boolean {
-  return /root\/sudo|bypass_root|running as root/iu.test(said);
-}
+function readUsage(result: Json, cumulativeCostUsd: number): StoreUsage {
+  const usageByModel = record(result["model_usage_since_last_result"]);
 
-function readUsage(result: Record<string, unknown>, costSoFar: number | undefined): StoreUsage {
-  const since = fields(result["model_usage_since_last_result"]);
+  if (usageByModel !== undefined) {
+    return Object.values(usageByModel).reduce<StoreUsage>(
+      (used, value) => {
+        const modelUsage = record(value);
 
-  if (since !== undefined) {
-    const used: Required<StoreUsage> = {
-      input: 0,
-      output: 0,
-      cache_read: 0,
-      cache_write: 0,
-      cost: 0,
-    };
-
-    for (const value of Object.values(since)) {
-      const model = fields(value);
-
-      used.input += readNumber(model?.["inputTokens"]) ?? 0;
-      used.output += readNumber(model?.["outputTokens"]) ?? 0;
-      used.cache_read += readNumber(model?.["cacheReadInputTokens"]) ?? 0;
-      used.cache_write += readNumber(model?.["cacheCreationInputTokens"]) ?? 0;
-      used.cost += readNumber(model?.["costUSD"]) ?? 0;
-    }
-
-    return used;
+        return addUsage(used, {
+          input: num(modelUsage?.["inputTokens"]),
+          output: num(modelUsage?.["outputTokens"]),
+          cache_read: num(modelUsage?.["cacheReadInputTokens"]),
+          cache_write: num(modelUsage?.["cacheCreationInputTokens"]),
+          cost: num(modelUsage?.["costUSD"]),
+        });
+      },
+      { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+    );
   }
 
-  const usage = fields(result["usage"]);
-  const total = readNumber(result["total_cost_usd"]);
+  const usage = record(result["usage"]);
+  const totalCostUsd = num(result["total_cost_usd"]);
 
   return {
-    input: readNumber(usage?.["input_tokens"]),
-    output: readNumber(usage?.["output_tokens"]),
-    cache_read: readNumber(usage?.["cache_read_input_tokens"]),
-    cache_write: readNumber(usage?.["cache_creation_input_tokens"]),
-    cost:
-      total === undefined || costSoFar === undefined ? undefined : Math.max(0, total - costSoFar),
+    input: num(usage?.["input_tokens"]),
+    output: num(usage?.["output_tokens"]),
+    cache_read: num(usage?.["cache_read_input_tokens"]),
+    cache_write: num(usage?.["cache_creation_input_tokens"]),
+    cost: totalCostUsd === undefined ? undefined : Math.max(0, totalCostUsd - cumulativeCostUsd),
   };
 }
 
 async function answerQuestions(
   sink: TurnSink,
-  asked: Record<string, unknown>,
+  toolInput: Json,
 ): Promise<Record<string, string> | undefined> {
   const answers: Record<string, string> = {};
 
-  for (const question of readRecords(asked["questions"])) {
-    const text = readString(question["question"]);
+  for (const question of records(toolInput["questions"])) {
+    const text = nonEmpty(question["question"]);
 
     if (text === undefined) continue;
-    const options = readRecords(question["options"]).flatMap(
-      (option) => readString(option["label"]) ?? [],
+    const options = records(question["options"]).flatMap(
+      (option) => nonEmpty(option["label"]) ?? [],
     );
-    const answer = await askOwner(sink, {
-      text,
-      options,
-      several: question["multiSelect"] === true,
-    });
+    const answer = await promptUser(sink, text, options, question["multiSelect"] === true);
 
     if (answer === undefined) return undefined;
     answers[text] = answer;

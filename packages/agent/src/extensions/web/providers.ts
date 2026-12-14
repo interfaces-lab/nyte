@@ -49,11 +49,6 @@ const parallelResponse = Type.Object({
   }),
 });
 
-/**
- * One adapter per provider: Tavily over its REST endpoint, the others over
- * one stateless MCP `tools/call` to their public route. Each sends through
- * the given fetch only, reads at most 256 KiB, and returns the hits it recognised.
- */
 export const adapters: Readonly<
   Record<ShippedProvider, (input: SearchInput) => Promise<readonly SearchResult[]>>
 > = {

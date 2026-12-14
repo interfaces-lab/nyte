@@ -369,7 +369,7 @@ test("an MCP server behind OAuth asks for sign-in, then its tools work, refresh,
     grant_types: ["authorization_code", "refresh_token"],
   });
   await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
-  expect((await callTool("mcp_linear_whoami")).parts[0]?.text).toBe("called with at-1");
+  expect((await callTool("mcp__linear__whoami")).parts[0]?.text).toBe("called with at-1");
 
   const shown = JSON.stringify(await server.server.call("mcp.list", {}));
 
@@ -379,12 +379,12 @@ test("an MCP server behind OAuth asks for sign-in, then its tools work, refresh,
   expect(kept.value).toContain("rt-1");
 
   linear.valid.delete("at-1");
-  expect((await callTool("mcp_linear_whoami")).parts[0]?.text).toBe("called with at-2");
+  expect((await callTool("mcp__linear__whoami")).parts[0]?.text).toBe("called with at-2");
   expect(linear.grants).toEqual(["authorization_code", "refresh_token"]);
 
   linear.valid.delete("at-2");
   linear.failRefresh = true;
-  const refused = await callTool("mcp_linear_whoami");
+  const refused = await callTool("mcp__linear__whoami");
 
   expect(refused.outcome).toBe("error");
   expect(refused.parts[0]?.text).toContain("needs the user to sign in again");
@@ -423,7 +423,7 @@ test("a browser that can't reach this machine signs in by pasting the URL it end
     expect.objectContaining({ type: "paste" }),
     expect.objectContaining({
       type: "failed",
-      message: expect.stringContaining("not this sign-in's redirect"),
+      message: expect.stringContaining("does not match this sign-in's redirect URI"),
     }),
   ]);
 
@@ -438,7 +438,7 @@ test("a browser that can't reach this machine signs in by pasting the URL it end
 
   expect(signed.at(-1)?.type).toBe("done");
   await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
-  expect((await callTool("mcp_linear_whoami")).parts[0]?.text).toMatch(/^called with at-\d+$/u);
+  expect((await callTool("mcp__linear__whoami")).parts[0]?.text).toMatch(/^called with at-\d+$/u);
 }, 30_000);
 
 test("reconnect restarts an MCP server", async () => {

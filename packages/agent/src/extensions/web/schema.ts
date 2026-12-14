@@ -6,7 +6,6 @@ export const WEB_FETCH_TOOL = "web_fetch";
 
 export const SEARCH_PROVIDER_SETTING = "web.search.provider";
 
-/** The id of the secret setting that holds one provider's API key. */
 export function searchKeySetting(provider: string): string {
   return `web.search.key.${provider}`;
 }
@@ -84,7 +83,6 @@ export interface FetchInput {
   readonly timeout?: number;
 }
 
-/** One hit, as a provider returned it; `published` is milliseconds since the Unix epoch. */
 export interface SearchResult {
   readonly url: string;
   readonly title?: string | undefined;

@@ -34,10 +34,6 @@ export function describeCanvasPreview(report: CanvasPreview): string {
   ].join("\n");
 }
 
-/**
- * The findings as an agent reads them: each rule's fix once, then one line per place it broke. A
- * width is named only when the finding shows at one of them, since most show at both.
- */
 export function describeCanvasFindings(findings: readonly CanvasLayoutFinding[]): string[] {
   if (findings.length === 0) return [];
   const widths = Object.values(CANVAS_PREVIEW_WIDTHS).length;

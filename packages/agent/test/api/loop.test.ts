@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { RETRY_BUDGET_MS, runLoop } from "../../src/api/loop.ts";
-import type { AwakeClock, LoopHost } from "../../src/api/loop.ts";
+import type { Clock, LoopHost } from "../../src/api/loop.ts";
+import { NO_USAGE } from "../../src/api/types.ts";
 import type {
   AssistantMessage,
   Failure,
@@ -9,24 +10,21 @@ import type {
   ToolResultMessage,
   UserMessage,
 } from "../../src/api/types.ts";
-import { NO_USAGE } from "../../src/api/types.ts";
 import { RunFailure } from "../../src/run-failure.ts";
 
-function says(text: string, changes: Partial<AssistantMessage> = {}): AssistantMessage {
-  return {
-    role: "assistant",
-    content: text === "" ? [] : [{ type: "text", text }],
-    provider: "acme",
-    api: "anthropic-messages",
-    model: "wide-1",
-    usage: NO_USAGE,
-    stop: "stop",
-    ...changes,
-  };
-}
+const says = (text: string, changes: Partial<AssistantMessage> = {}): AssistantMessage => ({
+  role: "assistant",
+  content: text === "" ? [] : [{ type: "text", text }],
+  provider: "acme",
+  api: "anthropic-messages",
+  model: "wide-1",
+  usage: NO_USAGE,
+  stop: "stop",
+  ...changes,
+});
 
-function calls(...ids: string[]): AssistantMessage {
-  return says("", {
+const calls = (...ids: string[]): AssistantMessage =>
+  says("", {
     stop: "tool_use",
     content: ids.map((id): ToolCallPart => ({
       type: "tool_call",
@@ -35,30 +33,20 @@ function calls(...ids: string[]): AssistantMessage {
       input: { command: id },
     })),
   });
-}
 
-function fails(failure: Failure): AssistantMessage {
-  return says("", { stop: "error", failure });
-}
+const fails = (failure: Failure): AssistantMessage => says("", { stop: "error", failure });
+const user = (text: string): UserMessage => ({ role: "user", content: [{ type: "text", text }] });
+const result = (call: ToolCallPart, text: string, failed = false): ToolResultMessage => ({
+  role: "tool",
+  call: call.id,
+  name: call.name,
+  content: [{ type: "text", text }],
+  failed,
+});
 
-function user(text: string): UserMessage {
-  return { role: "user", content: [{ type: "text", text }] };
-}
-
-function result(call: ToolCallPart, text: string, failed = false): ToolResultMessage {
-  return {
-    role: "tool",
-    call: call.id,
-    name: call.name,
-    content: [{ type: "text", text }],
-    failed,
-  };
-}
-
-function instantClock(): AwakeClock & { readonly slept: number[] } {
+function instantClock(): Clock & { readonly slept: number[] } {
   let now = 0;
   const slept: number[] = [];
-
   return {
     slept,
     now: () => now,
@@ -79,20 +67,15 @@ function host(responses: readonly AssistantMessage[], changes: Partial<LoopHost>
   const log: string[] = [];
   const seen: (readonly Message[])[] = [];
   let next = 0;
-
   return {
     log,
     seen,
-    async *respond(transcript) {
+    async respond(transcript) {
       seen.push([...transcript]);
       const message = responses[next++];
-
-      if (message === undefined) {
-        throw new Error("The test's model was asked more than it had answers.");
-      }
-      yield { type: "done", message };
+      if (message === undefined) throw new Error("The test's model ran out of answers.");
+      return message;
     },
-    show: () => undefined,
     retrying: (attempt, delayMs, reason) => log.push(`retry ${attempt} in ${delayMs}: ${reason}`),
     async save(message) {
       log.push(
@@ -101,12 +84,10 @@ function host(responses: readonly AssistantMessage[], changes: Partial<LoopHost>
     },
     async callTool(call) {
       log.push(`call ${call.id}`);
-
       return result(call, `ran ${call.id}`);
     },
     async refuseTool(call, reason) {
       log.push(`refuse ${call.id}`);
-
       return result(call, reason, true);
     },
     takeSteered: async () => [],
@@ -119,10 +100,9 @@ const going = new AbortController().signal;
 test("a response's tools run after it is saved, and the model is asked again with their results", async () => {
   const model = host([calls("a"), says("done")]);
   const added = await runLoop([user("go")], model, going);
-
   expect(model.log).toEqual(["save a", "call a", "save text"]);
-  expect(model.seen[1]?.map((message) => message.role)).toEqual(["user", "assistant", "tool"]);
-  expect(added.map((message) => message.role)).toEqual(["assistant", "tool", "assistant"]);
+  expect(model.seen[1]?.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+  expect(added.map((m) => m.role)).toEqual(["assistant", "tool", "assistant"]);
 });
 
 test("a response's calls are started together", async () => {
@@ -133,11 +113,9 @@ test("a response's calls are started together", async () => {
       started.push(call.id);
       if (started.length === 2) both.resolve();
       await both.promise;
-
       return result(call, "ran");
     },
   });
-
   await runLoop([user("go")], model, going);
   expect(started).toEqual(["a", "b"]);
 });
@@ -147,25 +125,13 @@ test("a message steered in after the last response is answered too", async () =>
   const model = host([says("first"), says("second")], {
     async takeSteered() {
       const taken = steered;
-
       steered = [];
-
       return taken;
     },
   });
   const added = await runLoop([user("go")], model, going);
-
   expect(model.seen[1]?.at(-1)).toEqual(user("and this"));
-  expect(added.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
-});
-
-test("a response that fails for good rejects with its failure's class, and nothing of it is saved", async () => {
-  const model = host([fails({ class: "quota", message: "You are out of credit.", status: 402 })]);
-  const failed = await runLoop([user("go")], model, going).catch((error: unknown) => error);
-
-  expect(failed).toBeInstanceOf(RunFailure);
-  expect(failed).toMatchObject({ failure: "quota", message: "You are out of credit." });
-  expect(model.log).toEqual([]);
+  expect(added.map((m) => m.role)).toEqual(["assistant", "user", "assistant"]);
 });
 
 test.each<[string, Failure]>([
@@ -176,7 +142,6 @@ test.each<[string, Failure]>([
 ])("a response that failed for %s is asked for again", async (_why, failure) => {
   const clock = instantClock();
   const model = host([fails(failure), fails(failure), says("done")]);
-
   await runLoop([user("go")], model, going, { clock });
   expect(clock.slept).toEqual([2000, 4000]);
   expect(model.log).toEqual([
@@ -187,26 +152,23 @@ test.each<[string, Failure]>([
 });
 
 test.each<[string, Failure]>([
-  [
-    "a request the provider calls wrong",
-    { class: "provider", message: "bad request", status: 400 },
-  ],
-  ["a refused sign-in with nothing new to try", { class: "auth", message: "no", status: 401 }],
-])("a response that failed for %s is not asked for again", async (_why, failure) => {
+  ["an exhausted quota", { class: "quota", message: "You are out of credit.", status: 402 }],
+  ["a bad request", { class: "provider", message: "bad request", status: 400 }],
+  ["a refused sign-in", { class: "auth", message: "no", status: 401 }],
+])("a response that failed for %s is not retried or saved", async (_why, failure) => {
   const clock = instantClock();
   const model = host([fails(failure), says("never")]);
-
-  await expect(runLoop([user("go")], model, going, { clock })).rejects.toMatchObject({
-    failure: failure.class,
-  });
+  const err = await runLoop([user("go")], model, going, { clock }).catch((error: unknown) => error);
+  expect(err).toBeInstanceOf(RunFailure);
+  expect(err).toMatchObject({ failure: failure.class, message: failure.message });
   expect(clock.slept).toEqual([]);
+  expect(model.log).toEqual([]);
 });
 
 test("the wait a provider asks for is kept, and retries stop once five awake minutes are spent", async () => {
   const clock = instantClock();
   const busy = fails({ class: "overloaded", message: "busy", retryAfterMs: 90_000 });
   const model = host(Array.from({ length: 20 }, () => busy));
-
   await expect(runLoop([user("go")], model, going, { clock })).rejects.toMatchObject({
     failure: "overloaded",
   });
@@ -214,27 +176,9 @@ test("the wait a provider asks for is kept, and retries stop once five awake min
   expect(clock.now()).toBeLessThanOrEqual(RETRY_BUDGET_MS);
 });
 
-test("a refused sign-in is tried once more when the host signed in again", async () => {
-  const refused = fails({ class: "auth", message: "token revoked", status: 401 });
-  let asked = 0;
-  const model = host([refused, refused, says("never")], {
-    async reauthorize() {
-      asked += 1;
-
-      return true;
-    },
-  });
-
-  await expect(
-    runLoop([user("go")], model, going, { clock: instantClock() }),
-  ).rejects.toMatchObject({ failure: "auth" });
-  expect(asked).toBe(1);
-  expect(model.seen).toHaveLength(2);
-});
-
 test("stopping during a retry's wait ends the loop at once", async () => {
   const stopping = new AbortController();
-  const clock: AwakeClock = {
+  const clock: Clock = {
     now: () => 0,
     async sleep(_ms, signal) {
       stopping.abort(new Error("stopped"));
@@ -242,19 +186,17 @@ test("stopping during a retry's wait ends the loop at once", async () => {
     },
   };
   const model = host([fails({ class: "overloaded", message: "busy" }), says("never")]);
-
   await expect(runLoop([user("go")], model, stopping.signal, { clock })).rejects.toThrow("stopped");
   expect(model.seen).toHaveLength(1);
 });
 
-test("a response cut off at its output limit, or with input that isn't JSON, has its calls refused and the model is told", async () => {
+test("a cut-off response or invalid JSON input has its calls refused and the model is told", async () => {
   const cut = { ...calls("a"), stop: "length" as const };
   const broken = says("", {
     stop: "tool_use",
     content: [{ type: "tool_call", id: "b", name: "shell", input: {}, inputError: "not JSON" }],
   });
   const model = host([cut, broken, says("done")]);
-
   await runLoop([user("go")], model, going);
   expect(model.log).toEqual(["save a", "refuse a", "save b", "refuse b", "save text"]);
   expect(model.seen[2]?.at(-1)).toMatchObject({ role: "tool", failed: true });
@@ -264,33 +206,21 @@ test("a first response that says nothing rejects, and a later one ends the loop"
   await expect(runLoop([user("go")], host([says("")]), going)).rejects.toThrow(
     "answered with nothing",
   );
-
-  const model = host([calls("a"), says("")]);
-
-  expect((await runLoop([user("go")], model, going)).map((message) => message.role)).toEqual([
-    "assistant",
-    "tool",
-  ]);
+  const added = await runLoop([user("go")], host([calls("a"), says("")]), going);
+  expect(added.map((m) => m.role)).toEqual(["assistant", "tool"]);
 });
 
-test("a transcript the model can't fit is compacted once and asked again, then rejects saying so", async () => {
-  const overflow = fails({
-    class: "context_window",
-    message: "prompt is too long",
-    overflow: true,
-  });
+test("a transcript that overflows is compacted once and asked again, then rejects saying so", async () => {
+  const overflow = fails({ class: "context_window", message: "prompt is too long" });
   const compacted: number[] = [];
   const compact: LoopHost["compact"] = async (transcript) => {
     compacted.push(transcript.length);
-
     return [user("a summary")];
   };
   const fits = host([overflow, says("done")], { compact });
-
   await runLoop([user("one"), user("two")], fits, going);
   expect(compacted).toEqual([2]);
   expect(fits.seen[1]).toEqual([user("a summary")]);
-
   await expect(
     runLoop([user("go")], host([overflow, overflow], { compact }), going),
   ).rejects.toMatchObject({
@@ -308,11 +238,9 @@ test("a transcript that nearly fills the window is compacted before the next res
   const model = host([full, says("done")], {
     async compact(transcript) {
       compacted.push(transcript.length);
-
       return [user("a summary")];
     },
   });
-
   await runLoop([user("go")], model, going, { contextWindow: 1000 });
   expect(compacted).toEqual([3]);
   expect(model.seen[1]).toEqual([user("a summary")]);

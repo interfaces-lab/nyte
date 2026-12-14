@@ -22,111 +22,69 @@ const ask = (method, params) =>
     send({ id, method, params });
   });
 
+const efforts = (levels) => levels.map((reasoningEffort) => ({ reasoningEffort }));
 const MODELS = [
   [
     {
       id: "fake-mini",
-      model: "fake-mini",
       displayName: "Fake Mini",
-      description: "Small.",
       hidden: false,
-      supportedReasoningEfforts: [
-        { reasoningEffort: "low", description: "" },
-        { reasoningEffort: "medium", description: "" },
-        { reasoningEffort: "high", description: "" },
-      ],
+      supportedReasoningEfforts: efforts(["low", "medium", "high"]),
       defaultReasoningEffort: "low",
       inputModalities: ["text", "image"],
-      isDefault: true,
     },
   ],
   [
     {
       id: "fake-max",
-      model: "fake-max",
       displayName: "Fake Max",
-      description: "Large.",
       hidden: false,
-      supportedReasoningEfforts: [
-        { reasoningEffort: "low", description: "" },
-        { reasoningEffort: "xhigh", description: "" },
-        { reasoningEffort: "ultra", description: "" },
-      ],
+      supportedReasoningEfforts: efforts(["low", "xhigh", "ultra"]),
       defaultReasoningEffort: "xhigh",
       inputModalities: ["text"],
-      isDefault: false,
     },
-    {
-      id: "fake-hidden",
-      model: "fake-hidden",
-      displayName: "Hidden",
-      description: "",
-      hidden: true,
-      supportedReasoningEfforts: [],
-      defaultReasoningEffort: "low",
-      inputModalities: ["text"],
-      isDefault: false,
-    },
+    { id: "fake-hidden", displayName: "Hidden", hidden: true },
   ],
 ];
 
-function item(threadId, turnId, kind, value) {
-  notify(`item/${kind}`, { threadId, turnId, item: value });
-}
-
-function say(threadId, turnId, id, text) {
-  item(threadId, turnId, "started", { type: "agentMessage", id, text: "", phase: "final_answer" });
-  notify("item/agentMessage/delta", { threadId, turnId, itemId: id, delta: text });
-  item(threadId, turnId, "completed", { type: "agentMessage", id, text, phase: "final_answer" });
-}
-
-function command(threadId, turnId, id, line) {
+const item = (threadId, kind, value) => notify(`item/${kind}`, { threadId, item: value });
+const say = (threadId, id, text) => {
+  item(threadId, "started", { type: "agentMessage", id, text: "" });
+  notify("item/agentMessage/delta", { threadId, itemId: id, delta: text });
+  item(threadId, "completed", { type: "agentMessage", id, text });
+};
+const command = (threadId, id, line) => {
   const value = {
     type: "commandExecution",
     id,
     command: `/bin/zsh -lc '${line}'`,
-    cwd: threads.get(threadId).cwd,
+    cwd: threads.get(threadId),
     status: "inProgress",
-    commandActions: [],
-    aggregatedOutput: null,
-    exitCode: null,
   };
 
-  item(threadId, turnId, "started", value);
+  item(threadId, "started", value);
 
   return (output, status, exitCode) => {
     if (output !== "") {
-      notify("item/commandExecution/outputDelta", { threadId, turnId, itemId: id, delta: output });
+      notify("item/commandExecution/outputDelta", { threadId, itemId: id, delta: output });
     }
-    item(threadId, turnId, "completed", { ...value, status, aggregatedOutput: output, exitCode });
+    item(threadId, "completed", { ...value, status, aggregatedOutput: output, exitCode });
   };
-}
-
-function usage(threadId, turnId) {
-  const last = {
-    totalTokens: 30,
-    inputTokens: 20,
-    cachedInputTokens: 5,
-    cacheWriteInputTokens: 1,
-    outputTokens: 10,
-    reasoningOutputTokens: 2,
-  };
-
+};
+const usage = (threadId) =>
   notify("thread/tokenUsage/updated", {
     threadId,
-    turnId,
-    tokenUsage: { total: last, last, modelContextWindow: 400_000 },
+    tokenUsage: {
+      last: { inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 1, outputTokens: 10 },
+    },
   });
-}
-
-function complete(threadId, turnId, status, error = null) {
-  notify("turn/completed", { threadId, turn: { id: turnId, items: [], status, error } });
-}
+const complete = (threadId, id, status, error = null) =>
+  notify("turn/completed", { threadId, turn: { id, status, error } });
 
 async function runTurn(threadId, turnId, text) {
   const n = ++turns;
 
-  notify("turn/started", { threadId, turn: { id: turnId, items: [], status: "inProgress" } });
+  notify("turn/started", { threadId, turn: { id: turnId, status: "inProgress" } });
 
   if (text === "fail") {
     complete(threadId, turnId, "failed", {
@@ -138,19 +96,19 @@ async function runTurn(threadId, turnId, text) {
   }
 
   if (text.includes("hold")) {
-    const done = command(threadId, turnId, `exec-hold-${n}`, "hold");
+    const done = command(threadId, `exec-hold-${n}`, "hold");
     const steer = await new Promise((resolve) => (steered = resolve));
 
     done("held\n", "completed", 0);
-    say(threadId, turnId, `msg-${n}-steer`, `Answered: ${steer}`);
-    usage(threadId, turnId);
+    say(threadId, `msg-${n}-steer`, `Answered: ${steer}`);
+    usage(threadId);
     complete(threadId, turnId, "completed");
 
     return;
   }
 
   if (text.includes("sleep")) {
-    const done = command(threadId, turnId, `exec-sleep-${n}`, "sleep 60");
+    const done = command(threadId, `exec-sleep-${n}`, "sleep 60");
 
     await new Promise((resolve) => (interrupted = resolve));
     done("", "failed", null);
@@ -162,56 +120,30 @@ async function runTurn(threadId, turnId, text) {
   if (text.includes("ask")) {
     const answer = await ask("item/tool/requestUserInput", {
       threadId,
-      turnId,
-      itemId: `input-${n}`,
-      isBlocking: true,
-      autoResolutionMs: null,
       questions: [
-        {
-          id: "color",
-          header: "Color",
-          question: "Red or blue?",
-          isOther: false,
-          isSecret: false,
-          options: [
-            { label: "Red", description: "" },
-            { label: "Blue", description: "" },
-          ],
-        },
+        { id: "color", question: "Red or blue?", options: [{ label: "Red" }, { label: "Blue" }] },
       ],
     });
 
-    say(threadId, turnId, `msg-${n}-asked`, `You chose ${answer.answers.color.answers.join(",")}`);
+    say(threadId, `msg-${n}-asked`, `You chose ${answer.answers.color.answers.join(",")}`);
     complete(threadId, turnId, "completed");
 
     return;
   }
 
-  item(threadId, turnId, "started", { type: "reasoning", id: `rs-${n}`, summary: [], content: [] });
+  item(threadId, "started", { type: "reasoning", id: `rs-${n}`, summary: [] });
   notify("item/reasoning/summaryTextDelta", {
     threadId,
-    turnId,
     itemId: `rs-${n}`,
     delta: "Let me run it.",
-    summaryIndex: 0,
   });
-  item(threadId, turnId, "completed", {
-    type: "reasoning",
-    id: `rs-${n}`,
-    summary: ["Let me run it."],
-    content: [],
-  });
-  say(threadId, turnId, `msg-${n}-a`, "Running it.");
+  item(threadId, "completed", { type: "reasoning", id: `rs-${n}`, summary: ["Let me run it."] });
+  say(threadId, `msg-${n}-a`, "Running it.");
 
-  const done = command(threadId, turnId, `exec-${n}`, "echo hi");
+  const done = command(threadId, `exec-${n}`, "echo hi");
   const approval = await ask("item/commandExecution/requestApproval", {
-    kind: "command",
     threadId,
-    turnId,
     itemId: `exec-${n}`,
-    startedAtMs: Date.now(),
-    environmentId: null,
-    reason: "Codex wants to run a command it deems dangerous.",
     command: "echo hi",
   });
 
@@ -220,17 +152,14 @@ async function runTurn(threadId, turnId, text) {
 
   await ask("mcpServer/elicitation/request", {
     threadId,
-    turnId,
-    serverName: "nyte",
-    environmentId: null,
     mode: "form",
-    _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "delegate", tool_params: {} },
+    _meta: { codex_approval_kind: "mcp_tool_call" },
     message: "Allow the nyte MCP server to run tool delegate?",
     requestedSchema: { type: "object", properties: {} },
   });
 
-  say(threadId, turnId, `msg-${n}-b`, `Answered: ${text}`);
-  usage(threadId, turnId);
+  say(threadId, `msg-${n}-b`, `Answered: ${text}`);
+  usage(threadId);
   complete(threadId, turnId, "completed");
 }
 
@@ -244,36 +173,22 @@ function threadStarted(params, id) {
     };
   }
 
-  threads.set(id, { cwd: params.cwd });
+  threads.set(id, params.cwd);
   notify("thread/started", { thread: { id } });
 
-  return { result: { thread: { id, cwd: params.cwd }, model: params.model, cwd: params.cwd } };
+  return { result: { thread: { id } } };
 }
 
-function handle(message) {
-  const { id, method, params } = message;
-
+function handle({ id, method, params }) {
   switch (method) {
     case "initialize":
       experimental = params.capabilities?.experimentalApi === true;
 
-      return {
-        result: {
-          userAgent: "fake-codex",
-          codexHome: "/tmp",
-          platformFamily: "unix",
-          platformOs: "macos",
-        },
-      };
+      return { result: { userAgent: "fake-codex" } };
     case "account/read":
-      return process.env.FAKE_CODEX_SIGNED_OUT === "1"
-        ? { result: { account: null, requiresOpenaiAuth: true } }
-        : {
-            result: {
-              account: { type: "chatgpt", email: "a@b.c", planType: "plus" },
-              requiresOpenaiAuth: true,
-            },
-          };
+      return {
+        result: { account: process.env.FAKE_CODEX_SIGNED_OUT === "1" ? null : { type: "chatgpt" } },
+      };
     case "model/list":
       return params.cursor === "page-2"
         ? { result: { data: MODELS[1], nextCursor: null } }
@@ -288,7 +203,7 @@ function handle(message) {
 
       setImmediate(() => void runTurn(params.threadId, turnId, text.split("\n").at(-1)));
 
-      return { result: { turn: { id: turnId, items: [], status: "inProgress" } } };
+      return { result: { turn: { id: turnId } } };
     }
     case "turn/steer": {
       if (steered === undefined) return { error: { code: -32_600, message: "no active turn" } };
@@ -312,14 +227,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
 
   if (log !== undefined) appendFileSync(log, `${line}\n`);
-
   if (message.method === undefined) {
     waiting.get(message.id)?.(message.result);
     waiting.delete(message.id);
 
     return;
   }
-
-  if (message.id === undefined) return;
-  send({ id: message.id, ...handle(message) });
+  if (message.id !== undefined) send({ id: message.id, ...handle(message) });
 });

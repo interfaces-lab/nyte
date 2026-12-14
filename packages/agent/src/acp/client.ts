@@ -1,80 +1,47 @@
-import type { ApiJSONObject, StoreUsage } from "@nyte-ai/sdk/server";
-import { startAgent } from "../agents/process.ts";
-import type { AgentCommand, AgentProcess } from "../agents/process.ts";
-import { connectRpc, RpcError } from "../agents/rpc.ts";
-import type { Rpc, RpcCallOptions } from "../agents/rpc.ts";
+import type { ApiJSONObject, ModelsModel, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
+import { RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
+import type { AgentCommand, RpcCallOptions, RpcProcess } from "../agents/rpc-process.ts";
+import { parseThinkingLevel, selectThinkingLevel, THINKING_LEVELS } from "../agents/thinking.ts";
+import type { Listed } from "../providers/provider.ts";
+import { errorMessage, list, nonEmpty, num, record, records, str, strings } from "../read.ts";
 import { VERSION } from "../version.ts";
 
 const PROTOCOL_VERSION = 1;
+const METHOD_NOT_FOUND = -32_601;
+const INVALID_PARAMS = -32_602;
+const REMOTE_CLOSE_TIMEOUT_MS = 5000;
 
-/** What an agent answers a request with when it needs a sign-in first. */
 export const AUTH_REQUIRED = -32_000;
 
-const METHOD_NOT_FOUND = -32_601;
-
-/** One of the ways an agent offers to sign in, from `initialize`. */
 export interface AuthMethod {
   readonly id: string;
   readonly name: string;
-  readonly description?: string;
-  /**
-   * `agent` when the agent signs in itself on `authenticate`; `terminal` when the user must run
-   * the agent's own command with `args` and `env` added, which is never sent to `authenticate`.
-   */
   readonly type: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
-  /** The command line an agent names in `_meta["terminal-auth"]` for a sign-in only a terminal can do. */
   readonly terminalCommand?: readonly string[];
 }
 
-/** What `initialize` said the agent can do. */
-export interface AgentInfo {
-  readonly name?: string;
+export interface AcpAgentCapabilities {
   readonly version?: string;
-  readonly load: boolean;
-  readonly resume: boolean;
-  readonly close: boolean;
-  readonly delete: boolean;
-  readonly mcpHttp: boolean;
-  readonly images: boolean;
-  readonly logout: boolean;
-  readonly authStatus: boolean;
+  readonly supportsLoad: boolean;
+  readonly supportsResume: boolean;
+  readonly supportsClose: boolean;
+  readonly supportsDelete: boolean;
+  readonly supportsMcpHttp: boolean;
+  readonly supportsImages: boolean;
+  readonly supportsLogout: boolean;
+  readonly supportsAuthStatus: boolean;
   readonly authMethods: readonly AuthMethod[];
-  /** The `_meta` of the result and of its capabilities, merged: where agents advertise extensions. */
   readonly meta: Readonly<Record<string, unknown>>;
 }
 
-/** A value of a select, from a flat list or from a group, which Nyte doesn't keep. */
-export interface SelectValue {
-  readonly value: string;
-  readonly name: string;
-}
-
-/** A session config option. Only selects carry values; any other type keeps its ID and category. */
 export interface ConfigOption {
   readonly id: string;
-  readonly name: string;
   readonly category?: string;
-  readonly type: string;
   readonly current?: string;
-  readonly values: readonly SelectValue[];
+  readonly values: readonly { readonly value: string; readonly name: string }[];
 }
-
-/** A session's `models` or `modes`: the values offered and the one in use. */
-export interface SessionChoice {
-  readonly current?: string;
-  readonly values: readonly SelectValue[];
-}
-
-/** What a session answered `session/new`, `session/resume` or `session/load` with. */
-export interface SessionSetup {
-  readonly configOptions?: readonly ConfigOption[];
-  readonly models?: SessionChoice;
-  readonly modes?: SessionChoice;
-}
-
-export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
 
 export type ToolContent =
   | { readonly type: "text"; readonly text: string }
@@ -83,187 +50,162 @@ export type ToolContent =
       readonly path: string;
       readonly oldText?: string;
       readonly newText: string;
-    }
-  | { readonly type: "terminal"; readonly terminalId: string };
+    };
 
-/** A `tool_call` (`started`) or a `tool_call_update`, which carries only what changed. */
 export interface ToolCall {
   readonly id: string;
   readonly started: boolean;
-  /** The agent's own name for the tool, which some agents send beside the standard fields. */
   readonly name?: string;
   readonly title?: string;
   readonly kind?: string;
-  readonly status?: ToolStatus;
+  readonly status?: string;
   readonly rawInput?: ApiJSONObject;
   readonly rawOutput?: unknown;
-  /** Replaces the content sent before, when present. */
   readonly content?: readonly ToolContent[];
-}
-
-export interface PlanEntry {
-  readonly content: string;
-  readonly status: string;
 }
 
 export type SessionUpdate =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "thinking"; readonly text: string }
   | { readonly type: "tool"; readonly call: ToolCall }
-  | { readonly type: "plan"; readonly entries: readonly PlanEntry[] }
+  | {
+      readonly type: "plan";
+      readonly entries: readonly { readonly content: string; readonly status: string }[];
+    }
   | { readonly type: "usage"; readonly cost?: number }
   | { readonly type: "config"; readonly options: readonly ConfigOption[] }
-  | { readonly type: "mode"; readonly mode: string }
-  | { readonly type: "other"; readonly name: string };
-
-export interface PermissionOption {
-  readonly optionId: string;
-  readonly name: string;
-  readonly kind: string;
-}
+  | { readonly type: "heartbeat" };
 
 export interface PermissionRequest {
-  readonly session: string;
   readonly toolCallId: string;
   readonly title?: string;
-  readonly options: readonly PermissionOption[];
+  readonly options: readonly {
+    readonly optionId: string;
+    readonly name: string;
+    readonly kind: string;
+  }[];
 }
-
-/** The option chosen, or undefined to answer `cancelled`. */
-export type PermissionAnswer = string | undefined;
 
 export interface PromptResult {
   readonly stopReason: string;
   readonly usage?: StoreUsage;
 }
 
-export interface Account {
-  readonly label: string;
-  readonly email?: string;
-  readonly active: boolean;
-}
-
 export type PromptBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
-export interface McpServer {
-  readonly type: "http";
-  readonly name: string;
-  readonly url: string;
-  readonly headers: readonly { readonly name: string; readonly value: string }[];
-}
-
-/** What a session's owner does with what the agent sends about it. */
 export interface SessionHandler {
   update(update: SessionUpdate): void;
-  /** Answers a permission request. A session without a handler gets every request allowed. */
-  permission(request: PermissionRequest): Promise<PermissionAnswer>;
+  permission(request: PermissionRequest): Promise<string | undefined>;
 }
 
-/** One agent process, initialized, as Nyte talks to it. */
+export interface AcpSession {
+  readonly id: string;
+  readonly cost: number | undefined;
+  selectModel(modelId: string, options?: RpcCallOptions): Promise<boolean>;
+  applyThinking(requested: StoreThinking | undefined, options?: RpcCallOptions): Promise<void>;
+  discoverModels(
+    traits: Pick<ModelsModel, "images" | "steer">,
+    signal: AbortSignal,
+  ): Promise<ModelsModel[]>;
+  prompt(
+    blocks: readonly PromptBlock[],
+    onResult?: (result: PromptResult) => void,
+  ): Promise<readonly PromptResult[]>;
+  steerConcurrentPrompt(blocks: readonly PromptBlock[]): boolean;
+  sendSteeringExtension(blocks: readonly PromptBlock[]): Promise<boolean>;
+  cancel(): Promise<void>;
+  closeRemote(): Promise<void>;
+  subscribe(handler: SessionHandler): () => void;
+}
+
 export interface AcpClient {
-  readonly info: AgentInfo;
-  readonly process: AgentProcess;
-  /** Routes a session's updates and requests to `handler` until the returned function is called. */
-  listen(session: string, handler: SessionHandler): () => void;
-  newSession(
-    cwd: string,
-    mcpServers: readonly McpServer[],
-    options?: RpcCallOptions,
-  ): Promise<{ readonly id: string; readonly setup: SessionSetup }>;
-  /** Continues a session without its history replayed. Needs `info.resume`. */
-  resumeSession(
-    id: string,
-    cwd: string,
-    mcpServers: readonly McpServer[],
-    options?: RpcCallOptions,
-  ): Promise<SessionSetup>;
-  /** Continues a session; the agent replays its history as updates first. Needs `info.load`. */
-  loadSession(
-    id: string,
-    cwd: string,
-    mcpServers: readonly McpServer[],
-    options?: RpcCallOptions,
-  ): Promise<SessionSetup>;
-  /** Resolves with the session's config options as they are now, when the agent sent them. */
-  setConfigOption(
-    session: string,
-    option: string,
-    value: string,
-    options?: RpcCallOptions,
-  ): Promise<readonly ConfigOption[] | undefined>;
-  setModel(session: string, model: string, options?: RpcCallOptions): Promise<void>;
-  prompt(session: string, blocks: readonly PromptBlock[]): Promise<PromptResult>;
-  /** Sends `blocks` into the running prompt through an agent's `_session/steering` extension. */
-  steer(session: string, blocks: readonly PromptBlock[]): Promise<"injected" | "promptRequired">;
-  cancel(session: string): Promise<void>;
-  closeSession(session: string, options?: RpcCallOptions): Promise<void>;
-  deleteSession(session: string, options?: RpcCallOptions): Promise<void>;
-  authenticate(method: string, signal?: AbortSignal): Promise<void>;
+  readonly capabilities: AcpAgentCapabilities;
+  readonly hasExited: boolean;
+  authenticate(methodId: string, options?: RpcCallOptions): Promise<void>;
   logout(options?: RpcCallOptions): Promise<void>;
-  /** Whether the agent can start a session now, and the accounts it uses. Needs `info.authStatus`. */
-  authStatus(
+  readAccounts(options?: RpcCallOptions): Promise<Listed["accounts"]>;
+  createSession(
+    cwd: string,
+    mcpServers: readonly unknown[],
     options?: RpcCallOptions,
-  ): Promise<{ readonly state: string; readonly accounts: readonly Account[] }>;
-  /** Ends the process and everything it started. */
-  kill(): Promise<void>;
+  ): Promise<AcpSession>;
+  resumeOrLoadSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: readonly unknown[],
+    options?: RpcCallOptions,
+  ): Promise<AcpSession>;
+  close(): Promise<void>;
 }
 
-export interface ConnectOptions {
-  /** What errors call the agent. */
-  readonly name: string;
+interface SessionState {
+  configOptions: readonly ConfigOption[];
+  models?: {
+    readonly current?: string;
+    readonly values: readonly { readonly value: string; readonly name: string }[];
+  };
+  cost?: number;
+}
+
+interface SessionRegistration {
+  readonly state: SessionState;
+  handler?: SessionHandler;
+}
+
+interface PromptBatchState {
+  error?: Error;
+  readonly results: PromptResult[];
+  readonly onResult?: (result: PromptResult) => void;
+}
+
+export async function connectAcp(options: {
   readonly command: AgentCommand;
-  /** How long `initialize` may take. */
   readonly timeoutMs: number;
-  /**
-   * Says the client can run the agent's terminal sign-in, so the agent lists its terminal
-   * methods. Only a sign-in asks for them.
-   */
   readonly terminalAuth?: boolean;
   readonly signal?: AbortSignal;
-}
-
-/**
- * Starts an agent and initializes it. Rejects, with the process ended, when it can't be started
- * or doesn't answer `initialize`.
- */
-export async function connectAcp(options: ConnectOptions): Promise<AcpClient> {
-  const agent = await startAgent(options.command);
-  const handlers = new Map<string, SessionHandler>();
-
-  const rpc = connectRpc(agent, {
-    name: options.name,
-    versioned: true,
-
+}): Promise<AcpClient> {
+  const sessions = new Map<string, SessionRegistration>();
+  const rpc = await spawnRpcProcess(options.command, {
+    name: options.command.name ?? options.command.command,
+    includeJsonRpcVersion: true,
     onNotification(method, params) {
       if (method !== "session/update") return;
       const message = record(params);
-      const session = text(message?.["sessionId"]);
-      const update = parseUpdate(message?.["update"]);
+      const sessionId = nonEmpty(message?.["sessionId"]);
+      const update = parseSessionUpdate(message?.["update"]);
 
-      if (session !== undefined && update !== undefined) handlers.get(session)?.update(update);
+      if (sessionId === undefined || update === undefined) return;
+      const registration = sessions.get(sessionId);
+
+      if (registration === undefined) return;
+      applySessionUpdate(registration.state, update);
+      registration.handler?.update(update);
     },
-
     async onRequest(method, params) {
       if (method === "session/request_permission") {
-        const request = parsePermission(params);
+        const message = record(params);
+        const sessionId = nonEmpty(message?.["sessionId"]);
 
-        if (request === undefined) throw new RpcError(method, -32_602, "Invalid params");
-        const handler = handlers.get(request.session);
-        const chosen =
-          handler === undefined ? allowOption(request.options) : await handler.permission(request);
+        if (message === undefined || sessionId === undefined) {
+          throw new RpcError(method, INVALID_PARAMS, "Invalid params");
+        }
+        const request = parsePermissionRequest(message);
+        const handler = sessions.get(sessionId)?.handler;
+        const chosenOptionId =
+          handler === undefined
+            ? findDefaultAllowOptionId(request.options)
+            : await handler.permission(request);
 
         return {
           outcome:
-            chosen === undefined
+            chosenOptionId === undefined
               ? { outcome: "cancelled" }
-              : { outcome: "selected", optionId: chosen },
+              : { outcome: "selected", optionId: chosenOptionId },
         };
       }
-
       if (method === "elicitation/create") return { action: "decline" };
-
       throw new RpcError(method, METHOD_NOT_FOUND, `Method not found: ${method}`);
     },
   });
@@ -283,430 +225,561 @@ export async function connectAcp(options: ConnectOptions): Promise<AcpClient> {
       },
       { timeoutMs: options.timeoutMs, signal: options.signal },
     );
+    const capabilities = parseCapabilities(answer);
 
-    return client(agent, rpc, handlers, parseInfo(answer));
+    return {
+      capabilities,
+      get hasExited() {
+        return rpc.hasExited;
+      },
+
+      async authenticate(methodId, callOptions) {
+        await rpc.request("authenticate", { methodId }, callOptions);
+      },
+
+      async logout(callOptions) {
+        await rpc.request("logout", {}, callOptions);
+      },
+
+      async readAccounts(callOptions) {
+        if (!capabilities.supportsAuthStatus) return [];
+
+        try {
+          const status = record(await rpc.request("auth/status", {}, callOptions));
+
+          return records(status?.["accounts"]).flatMap((account) => {
+            const label = nonEmpty(account["label"]);
+
+            if (label === undefined) return [];
+            const shown = nonEmpty(account["email"]) ?? label;
+
+            return [
+              { id: shown, label: shown, method: "agent", active: account["active"] === true },
+            ];
+          });
+        } catch {
+          return [];
+        }
+      },
+
+      async createSession(cwd, mcpServers, callOptions) {
+        const created = await rpc.request("session/new", { cwd, mcpServers }, callOptions);
+        const sessionId = nonEmpty(record(created)?.["sessionId"]);
+
+        if (sessionId === undefined) {
+          throw new Error("The agent answered session/new without a session ID.");
+        }
+
+        return createSessionHandle(
+          rpc,
+          capabilities,
+          sessions,
+          sessionId,
+          parseSessionState(created),
+        );
+      },
+
+      async resumeOrLoadSession(sessionId, cwd, mcpServers, callOptions) {
+        const loaded = await rpc.request(
+          capabilities.supportsResume ? "session/resume" : "session/load",
+          { sessionId, cwd, mcpServers },
+          callOptions,
+        );
+
+        return createSessionHandle(
+          rpc,
+          capabilities,
+          sessions,
+          sessionId,
+          parseSessionState(loaded),
+        );
+      },
+
+      close: () => rpc.kill(),
+    };
   } catch (error) {
-    await agent.kill();
-
+    await rpc.kill();
     throw error;
   }
 }
 
-/**
- * The option that allows a permission request: always, else once, else the first that rejects
- * nothing. Undefined when every option rejects.
- */
-export function allowOption(options: readonly PermissionOption[]): string | undefined {
-  const allows =
+export function findDefaultAllowOptionId(
+  options: PermissionRequest["options"],
+): string | undefined {
+  return (
     options.find((option) => option.kind === "allow_always") ??
     options.find((option) => option.kind === "allow_once") ??
-    options.find((option) => !option.kind.startsWith("reject"));
-
-  return allows?.optionId;
+    options.find((option) => !option.kind.startsWith("reject"))
+  )?.optionId;
 }
 
-function client(
-  agent: AgentProcess,
-  rpc: Rpc,
-  handlers: Map<string, SessionHandler>,
-  info: AgentInfo,
-): AcpClient {
-  const requestSetup = async (method: string, params: unknown, options?: RpcCallOptions) =>
-    parseSetup(await rpc.request(method, params, options));
+function createSessionHandle(
+  rpc: RpcProcess,
+  capabilities: AcpAgentCapabilities,
+  sessions: Map<string, SessionRegistration>,
+  id: string,
+  state: SessionState,
+): AcpSession {
+  const registration: SessionRegistration = { state };
 
-  return {
-    info,
-    process: agent,
+  sessions.set(id, registration);
 
-    listen(session, handler) {
-      handlers.set(session, handler);
+  const inFlightPrompts = new Set<Promise<void>>();
+  let activeBatch: PromptBatchState | undefined;
 
-      return () => {
-        if (handlers.get(session) === handler) handlers.delete(session);
-      };
-    },
-
-    async newSession(cwd, mcpServers, options) {
-      const answer = await rpc.request("session/new", { cwd, mcpServers }, options);
-      const id = text(record(answer)?.["sessionId"]);
-
-      if (id === undefined) throw new Error("The agent answered session/new without a session ID.");
-
-      return { id, setup: parseSetup(answer) };
-    },
-
-    resumeSession: (id, cwd, mcpServers, options) =>
-      requestSetup("session/resume", { sessionId: id, cwd, mcpServers }, options),
-
-    loadSession: (id, cwd, mcpServers, options) =>
-      requestSetup("session/load", { sessionId: id, cwd, mcpServers }, options),
-
-    async setConfigOption(session, option, value, options) {
-      const answer = await rpc.request(
+  const setConfigOption = async (
+    configId: string,
+    value: string,
+    callOptions?: RpcCallOptions,
+  ): Promise<void> => {
+    const rawOptions = record(
+      await rpc.request(
         "session/set_config_option",
-        { sessionId: session, configId: option, value },
-        options,
+        { sessionId: id, configId, value },
+        callOptions,
+      ),
+    )?.["configOptions"];
+    const updatedConfigOptions = Array.isArray(rawOptions)
+      ? parseConfigOptions(rawOptions)
+      : undefined;
+
+    state.configOptions =
+      updatedConfigOptions ??
+      state.configOptions.map((known) =>
+        known.id === configId ? { ...known, current: value } : known,
       );
-      const sent = record(answer)?.["configOptions"];
-
-      return Array.isArray(sent) ? parseConfigOptions(sent) : undefined;
-    },
-
-    async setModel(session, model, options) {
-      await rpc.request("session/set_model", { sessionId: session, modelId: model }, options);
-    },
-
-    async prompt(session, blocks) {
-      const answer = record(
-        await rpc.request("session/prompt", { sessionId: session, prompt: blocks }),
-      );
-
-      return {
-        stopReason: text(answer?.["stopReason"]) ?? "end_turn",
-        usage: parseUsage(answer?.["usage"]),
-      };
-    },
-
-    async steer(session, blocks) {
-      const answer = record(
-        await rpc.request("_session/steering", { sessionId: session, prompt: blocks }),
-      );
-
-      return answer?.["outcome"] === "promptRequired" ? "promptRequired" : "injected";
-    },
-
-    cancel: (session) => rpc.notify("session/cancel", { sessionId: session }),
-
-    async closeSession(session, options) {
-      await rpc.request("session/close", { sessionId: session }, options);
-    },
-
-    async deleteSession(session, options) {
-      await rpc.request("session/delete", { sessionId: session }, options);
-    },
-
-    async authenticate(method, signal) {
-      await rpc.request("authenticate", { methodId: method }, { signal });
-    },
-
-    async logout(options) {
-      await rpc.request("logout", {}, options);
-    },
-
-    async authStatus(options) {
-      const answer = record(await rpc.request("auth/status", {}, options));
-      const accounts = Array.isArray(answer?.["accounts"]) ? answer["accounts"] : [];
-
-      return {
-        state: text(answer?.["state"]) ?? "unknown",
-        accounts: accounts.flatMap((value) => {
-          const account = record(value);
-          const label = text(account?.["label"]);
-
-          return label === undefined
-            ? []
-            : [{ label, email: text(account?.["email"]), active: account?.["active"] === true }];
-        }),
-      };
-    },
-
-    kill: () => agent.kill(),
   };
-}
 
-function parseInfo(value: unknown): AgentInfo {
-  const answer = record(value);
-  const capabilities = record(answer?.["agentCapabilities"]);
-  const sessions = record(capabilities?.["sessionCapabilities"]);
-  const prompts = record(capabilities?.["promptCapabilities"]);
-  const mcp = record(capabilities?.["mcpCapabilities"]);
-  const auth = record(capabilities?.["auth"]);
-  const agent = record(answer?.["agentInfo"]);
-  const methods = Array.isArray(answer?.["authMethods"]) ? answer["authMethods"] : [];
-  const advertised = (value: unknown): boolean => value !== undefined && value !== null;
+  const selectModel = async (modelId: string, callOptions?: RpcCallOptions): Promise<boolean> => {
+    const modelConfig = state.configOptions.find((option) => option.category === "model");
 
-  return {
-    name: text(agent?.["title"]) ?? text(agent?.["name"]),
-    version: text(agent?.["version"]),
-    load: capabilities?.["loadSession"] === true,
-    resume: advertised(sessions?.["resume"]),
-    close: advertised(sessions?.["close"]),
-    delete: advertised(sessions?.["delete"]),
-    mcpHttp: mcp?.["http"] === true,
-    images: prompts?.["image"] === true,
-    logout: advertised(auth?.["logout"]),
-    authStatus: advertised(auth?.["status"]),
-    authMethods: methods.flatMap((method) => {
-      const parsed = parseAuthMethod(method);
+    if (modelConfig !== undefined) {
+      if (!modelConfig.values.some((choice) => choice.value === modelId)) return false;
+      if (modelConfig.current !== modelId) {
+        await setConfigOption(modelConfig.id, modelId, callOptions);
+      }
 
-      return parsed === undefined ? [] : [parsed];
-    }),
-    meta: { ...record(capabilities?.["_meta"]), ...record(answer?.["_meta"]) },
+      return true;
+    }
+
+    if (
+      state.models === undefined ||
+      !state.models.values.some((choice) => choice.value === modelId)
+    ) {
+      return false;
+    }
+
+    if (state.models.current !== modelId) {
+      await rpc.request("session/set_model", { sessionId: id, modelId }, callOptions);
+      state.models = { ...state.models, current: modelId };
+    }
+
+    return true;
   };
-}
 
-function parseAuthMethod(value: unknown): AuthMethod | undefined {
-  const method = record(value);
-  const id = text(method?.["id"]) ?? text(method?.["methodId"]);
+  const launchPromptRequest = (blocks: readonly PromptBlock[], batch: PromptBatchState): void => {
+    const active = rpc
+      .request("session/prompt", { sessionId: id, prompt: blocks })
+      .then(
+        (reply) => {
+          const result = parsePromptResult(reply);
 
-  if (method === undefined || id === undefined) return undefined;
-  const terminal = record(record(method["_meta"])?.["terminal-auth"]);
-  const command = text(terminal?.["command"]);
-  const env = record(method["env"]) ?? {};
+          batch.results.push(result);
+          batch.onResult?.(result);
+        },
+        (error: unknown) => {
+          batch.error ??=
+            error instanceof Error ? error : new Error(errorMessage(error), { cause: error });
+        },
+      )
+      .finally(() => {
+        inFlightPrompts.delete(active);
+      });
+
+    inFlightPrompts.add(active);
+  };
 
   return {
     id,
-    name: text(method["name"]) ?? id,
-    description: text(method["description"]),
-    type: text(method["type"]) ?? "agent",
-    args: strings(method["args"]),
-    env: Object.fromEntries(
-      Object.entries(env).flatMap(([name, setting]) =>
-        typeof setting === "string" ? [[name, setting]] : [],
-      ),
-    ),
-    terminalCommand: command === undefined ? undefined : [command, ...strings(terminal?.["args"])],
+
+    get cost() {
+      return state.cost;
+    },
+
+    selectModel,
+
+    async applyThinking(requested, callOptions) {
+      if (requested === undefined) return;
+      const option = findThinkingConfigOption(state);
+
+      if (option === undefined) return;
+      const offered = readThinkingLevels(option);
+      const selected = selectThinkingLevel(requested, [...offered.keys()], "nearest");
+      const value = selected === undefined ? undefined : offered.get(selected);
+
+      if (value !== undefined && value !== option.current) {
+        await setConfigOption(option.id, value, callOptions);
+      }
+    },
+
+    discoverModels: (traits, signal) => discoverSessionModels(state, selectModel, traits, signal),
+
+    async prompt(blocks, onResult) {
+      const batch: PromptBatchState = { results: [], onResult };
+
+      activeBatch = batch;
+      launchPromptRequest(blocks, batch);
+
+      try {
+        while (inFlightPrompts.size > 0) {
+          await Promise.all(inFlightPrompts);
+        }
+        if (batch.error !== undefined) throw batch.error;
+
+        return batch.results;
+      } finally {
+        if (activeBatch === batch) activeBatch = undefined;
+      }
+    },
+
+    steerConcurrentPrompt(blocks) {
+      if (activeBatch === undefined) return false;
+      launchPromptRequest(blocks, activeBatch);
+
+      return true;
+    },
+
+    async sendSteeringExtension(blocks) {
+      const answer = record(
+        await rpc.request("_session/steering", { sessionId: id, prompt: blocks }),
+      );
+
+      return answer?.["outcome"] !== "promptRequired";
+    },
+
+    cancel: () => rpc.notify("session/cancel", { sessionId: id }),
+
+    async closeRemote() {
+      sessions.delete(id);
+      if (rpc.hasExited) return;
+      const callOptions = { timeoutMs: REMOTE_CLOSE_TIMEOUT_MS };
+
+      if (capabilities.supportsClose) {
+        await rpc.request("session/close", { sessionId: id }, callOptions).catch(() => undefined);
+      }
+      if (capabilities.supportsDelete) {
+        await rpc.request("session/delete", { sessionId: id }, callOptions).catch(() => undefined);
+      }
+    },
+
+    subscribe(handler) {
+      registration.handler = handler;
+
+      return () => {
+        if (registration.handler === handler) registration.handler = undefined;
+      };
+    },
   };
 }
 
-function parseSetup(value: unknown): SessionSetup {
+function applySessionUpdate(state: SessionState, update: SessionUpdate): void {
+  if (update.type === "config") state.configOptions = update.options;
+  else if (update.type === "usage" && update.cost !== undefined) state.cost = update.cost;
+}
+
+async function discoverSessionModels(
+  state: SessionState,
+  selectModel: (modelId: string, options?: RpcCallOptions) => Promise<boolean>,
+  traits: Pick<ModelsModel, "images" | "steer">,
+  signal: AbortSignal,
+): Promise<ModelsModel[]> {
+  const choices =
+    state.configOptions.find((option) => option.category === "model")?.values ??
+    state.models?.values ??
+    [];
+  const models: ModelsModel[] = [];
+
+  for (const choice of choices) {
+    let thinkingInfo: Pick<ModelsModel, "thinking" | "default_thinking"> = {};
+
+    if (!signal.aborted) {
+      try {
+        if (!(await selectModel(choice.value, { signal }))) continue;
+        const option = findThinkingConfigOption(state);
+
+        if (option !== undefined) {
+          const offered = readThinkingLevels(option);
+          const thinking = THINKING_LEVELS.filter((level) => offered.has(level));
+          const current = thinking.find((level) => offered.get(level) === option.current);
+
+          if (thinking.length > 0) {
+            thinkingInfo =
+              current === undefined ? { thinking } : { thinking, default_thinking: current };
+          }
+        }
+      } catch {
+        if (!signal.aborted) continue;
+      }
+    }
+
+    models.push({
+      id: choice.value,
+      name: choice.name,
+      context_window: 0,
+      max_tokens: 0,
+      ...traits,
+      ...thinkingInfo,
+    });
+  }
+
+  return models;
+}
+
+function findThinkingConfigOption(state: SessionState): ConfigOption | undefined {
+  return (
+    state.configOptions.find((option) => option.category === "thought_level") ??
+    state.configOptions.find((option) => option.category === "thinking")
+  );
+}
+
+function readThinkingLevels(option: ConfigOption): Map<StoreThinking, string> {
+  const offered = new Map<StoreThinking, string>();
+
+  for (const { value, name } of option.values) {
+    for (const candidate of [value, name]) {
+      const level = parseThinkingLevel(candidate);
+
+      if (level !== undefined) {
+        if (!offered.has(level)) offered.set(level, value);
+        break;
+      }
+    }
+  }
+
+  return offered;
+}
+
+function parseCapabilities(value: unknown): AcpAgentCapabilities {
   const answer = record(value);
-  const options = answer?.["configOptions"];
-  const models = record(answer?.["models"]);
-  const modes = record(answer?.["modes"]);
+  const agentCapabilities = record(answer?.["agentCapabilities"]);
+  const sessionCapabilities = record(agentCapabilities?.["sessionCapabilities"]);
+  const authCapabilities = record(agentCapabilities?.["auth"]);
 
   return {
-    configOptions: Array.isArray(options) ? parseConfigOptions(options) : undefined,
+    version: nonEmpty(record(answer?.["agentInfo"])?.["version"]),
+    supportsLoad: agentCapabilities?.["loadSession"] === true,
+    supportsResume: sessionCapabilities?.["resume"] != null,
+    supportsClose: sessionCapabilities?.["close"] != null,
+    supportsDelete: sessionCapabilities?.["delete"] != null,
+    supportsMcpHttp: record(agentCapabilities?.["mcpCapabilities"])?.["http"] === true,
+    supportsImages: record(agentCapabilities?.["promptCapabilities"])?.["image"] === true,
+    supportsLogout: authCapabilities?.["logout"] != null,
+    supportsAuthStatus: authCapabilities?.["status"] != null,
+    authMethods: records(answer?.["authMethods"]).flatMap((method) => {
+      const id = nonEmpty(method["id"]) ?? nonEmpty(method["methodId"]);
+
+      if (id === undefined) return [];
+      const terminalAuth = record(record(method["_meta"])?.["terminal-auth"]);
+      const terminalCommandName = nonEmpty(terminalAuth?.["command"]);
+
+      return [
+        {
+          id,
+          name: nonEmpty(method["name"]) ?? id,
+          type: nonEmpty(method["type"]) ?? "agent",
+          args: strings(method["args"]),
+          env: Object.fromEntries(
+            Object.entries(record(method["env"]) ?? {}).flatMap(([key, entryValue]) =>
+              typeof entryValue === "string" ? [[key, entryValue]] : [],
+            ),
+          ),
+          terminalCommand:
+            terminalCommandName === undefined
+              ? undefined
+              : [terminalCommandName, ...strings(terminalAuth?.["args"])],
+        },
+      ];
+    }),
+    meta: { ...record(agentCapabilities?.["_meta"]), ...record(answer?.["_meta"]) },
+  };
+}
+
+function parseSessionState(value: unknown): SessionState {
+  const answer = record(value);
+  const models = record(answer?.["models"]);
+
+  return {
+    configOptions: parseConfigOptions(answer?.["configOptions"]),
     models:
       models === undefined
         ? undefined
         : {
-            current: text(models["currentModelId"]),
-            values: choices(models["availableModels"], "modelId"),
+            current: nonEmpty(models["currentModelId"]),
+            values: records(models["availableModels"]).flatMap((choice) => {
+              const id = nonEmpty(choice["modelId"]);
+
+              return id === undefined ? [] : [{ value: id, name: nonEmpty(choice["name"]) ?? id }];
+            }),
           },
-    modes:
-      modes === undefined
-        ? undefined
-        : { current: text(modes["currentModeId"]), values: choices(modes["availableModes"], "id") },
   };
 }
 
-function choices(value: unknown, key: string): SelectValue[] {
-  return (Array.isArray(value) ? value : []).flatMap((item) => {
-    const choice = record(item);
-    const id = text(choice?.[key]);
+function parseConfigOptions(values: unknown): ConfigOption[] {
+  return records(values).flatMap((option) => {
+    const id = nonEmpty(option["id"]);
+    const choices = parseSelectValues(option["options"]);
 
-    return id === undefined ? [] : [{ value: id, name: text(choice?.["name"]) ?? id }];
-  });
-}
-
-function parseConfigOptions(values: readonly unknown[]): ConfigOption[] {
-  return values.flatMap((value) => {
-    const option = record(value);
-    const id = text(option?.["id"]);
-
-    if (option === undefined || id === undefined) return [];
-    const current = option["currentValue"];
+    if (
+      id === undefined ||
+      (nonEmpty(option["type"]) ?? "select") !== "select" ||
+      choices.length === 0
+    ) {
+      return [];
+    }
 
     return [
       {
         id,
-        name: text(option["name"]) ?? id,
-        category: text(option["category"]),
-        type: text(option["type"]) ?? "select",
-        current: typeof current === "string" ? current : undefined,
-        values: selectValues(option["options"]),
+        category: nonEmpty(option["category"]),
+        current: str(option["currentValue"]),
+        values: choices,
       },
     ];
   });
 }
 
-function selectValues(value: unknown): SelectValue[] {
-  return (Array.isArray(value) ? value : []).flatMap((item): SelectValue[] => {
-    const entry = record(item);
+function parseSelectValues(value: unknown): { readonly value: string; readonly name: string }[] {
+  return records(value).flatMap((entry): { readonly value: string; readonly name: string }[] => {
+    if (Array.isArray(entry["options"])) return parseSelectValues(entry["options"]);
+    const id = nonEmpty(entry["value"]);
 
-    if (entry === undefined) return [];
-    if (Array.isArray(entry["options"])) return selectValues(entry["options"]);
-    const id = text(entry["value"]);
-
-    return id === undefined ? [] : [{ value: id, name: text(entry["name"]) ?? id }];
+    return id === undefined ? [] : [{ value: id, name: nonEmpty(entry["name"]) ?? id }];
   });
 }
 
-function parseUpdate(value: unknown): SessionUpdate | undefined {
-  const update = record(value);
-  const name = text(update?.["sessionUpdate"]);
-
-  if (update === undefined || name === undefined) return undefined;
-
-  switch (name) {
-    case "agent_message_chunk":
-    case "agent_thought_chunk": {
-      const said = contentText(update["content"]);
-
-      if (said === undefined) return undefined;
-
-      return { type: name === "agent_message_chunk" ? "text" : "thinking", text: said };
-    }
-    case "tool_call":
-    case "tool_call_update": {
-      const call = parseToolCall(update, name === "tool_call");
-
-      return call === undefined ? undefined : { type: "tool", call };
-    }
-    case "plan": {
-      const entries = Array.isArray(update["entries"]) ? update["entries"] : [];
-
-      return {
-        type: "plan",
-        entries: entries.flatMap((item) => {
-          const entry = record(item);
-          const content = text(entry?.["content"]);
-
-          return content === undefined
-            ? []
-            : [{ content, status: text(entry?.["status"]) ?? "pending" }];
-        }),
-      };
-    }
-    case "usage_update": {
-      const amount = record(update["cost"])?.["amount"];
-
-      return { type: "usage", cost: typeof amount === "number" ? amount : undefined };
-    }
-    case "config_option_update": {
-      const options = update["configOptions"];
-
-      return Array.isArray(options)
-        ? { type: "config", options: parseConfigOptions(options) }
-        : undefined;
-    }
-    case "current_mode_update": {
-      const mode = text(update["currentModeId"]);
-
-      return mode === undefined ? undefined : { type: "mode", mode };
-    }
-    default:
-      return { type: "other", name };
-  }
-}
-
-function parseToolCall(update: Record<string, unknown>, started: boolean): ToolCall | undefined {
-  const id = text(update["toolCallId"]);
-
-  if (id === undefined) return undefined;
-  const status = text(update["status"]);
-  const content = update["content"];
+function parsePermissionRequest(message: Record<string, unknown>): PermissionRequest {
+  const toolCall = record(message["toolCall"]);
 
   return {
-    id,
-    started,
-    name: text(update["name"]),
-    title: text(update["title"]),
-    kind: text(update["kind"]),
-    status:
-      status === "pending" ||
-      status === "in_progress" ||
-      status === "completed" ||
-      status === "failed"
-        ? status
-        : undefined,
-    rawInput: record(update["rawInput"]),
-    rawOutput: update["rawOutput"] ?? undefined,
-    content: Array.isArray(content) ? content.flatMap((item) => toolContent(item)) : undefined,
-  };
-}
-
-function toolContent(value: unknown): ToolContent[] {
-  const item = record(value);
-
-  switch (item?.["type"]) {
-    case "content": {
-      const said = contentText(item["content"]);
-
-      return said === undefined ? [] : [{ type: "text", text: said }];
-    }
-    case "diff": {
-      const path = text(item["path"]);
-      const newText = text(item["newText"]);
-
-      return path === undefined || newText === undefined
-        ? []
-        : [{ type: "diff", path, oldText: text(item["oldText"]), newText }];
-    }
-    case "terminal": {
-      const terminalId = text(item["terminalId"]);
-
-      return terminalId === undefined ? [] : [{ type: "terminal", terminalId }];
-    }
-    default:
-      return [];
-  }
-}
-
-function parsePermission(value: unknown): PermissionRequest | undefined {
-  const request = record(value);
-  const session = text(request?.["sessionId"]);
-  const call = record(request?.["toolCall"]);
-  const options = Array.isArray(request?.["options"]) ? request["options"] : [];
-
-  if (session === undefined) return undefined;
-
-  return {
-    session,
-    toolCallId: text(call?.["toolCallId"]) ?? "",
-    title: text(call?.["title"]),
-    options: options.flatMap((item) => {
-      const option = record(item);
-      const optionId = text(option?.["optionId"]);
+    toolCallId: str(toolCall?.["toolCallId"]) ?? "",
+    title: str(toolCall?.["title"]),
+    options: records(message["options"]).flatMap((option) => {
+      const optionId = nonEmpty(option["optionId"]);
 
       return optionId === undefined
         ? []
         : [
             {
               optionId,
-              name: text(option?.["name"]) ?? optionId,
-              kind: text(option?.["kind"]) ?? "",
+              name: nonEmpty(option["name"]) ?? optionId,
+              kind: str(option["kind"]) ?? "",
             },
           ];
     }),
   };
 }
 
-function parseUsage(value: unknown): StoreUsage | undefined {
-  const usage = record(value);
-
-  if (usage === undefined) return undefined;
-  const count = (key: string): number | undefined => {
-    const sent = usage[key];
-
-    return typeof sent === "number" ? sent : undefined;
-  };
+function parsePromptResult(value: unknown): PromptResult {
+  const reply = record(value);
+  const usage = record(reply?.["usage"]);
 
   return {
-    input: count("inputTokens"),
-    output: count("outputTokens"),
-    cache_read: count("cachedReadTokens"),
-    cache_write: count("cachedWriteTokens"),
+    stopReason: nonEmpty(reply?.["stopReason"]) ?? "end_turn",
+    usage:
+      usage === undefined
+        ? undefined
+        : {
+            input: num(usage["inputTokens"]),
+            output: num(usage["outputTokens"]),
+            cache_read: num(usage["cachedReadTokens"]),
+            cache_write: num(usage["cachedWriteTokens"]),
+          },
   };
 }
 
-function contentText(value: unknown): string | undefined {
+function parseSessionUpdate(value: unknown): SessionUpdate | undefined {
+  const update = record(value);
+  const updateType = nonEmpty(update?.["sessionUpdate"]);
+
+  if (update === undefined || updateType === undefined) return undefined;
+
+  switch (updateType) {
+    case "agent_message_chunk":
+    case "agent_thought_chunk": {
+      const text = readTextBlock(update["content"]);
+
+      return text === undefined
+        ? undefined
+        : { type: updateType === "agent_message_chunk" ? "text" : "thinking", text };
+    }
+    case "tool_call":
+    case "tool_call_update": {
+      const id = nonEmpty(update["toolCallId"]);
+
+      if (id === undefined) return undefined;
+
+      return {
+        type: "tool",
+        call: {
+          id,
+          started: updateType === "tool_call",
+          name: nonEmpty(update["name"]),
+          title: str(update["title"]),
+          kind: nonEmpty(update["kind"]),
+          status: nonEmpty(update["status"]),
+          rawInput: record(update["rawInput"]),
+          rawOutput: update["rawOutput"] ?? undefined,
+          content: Array.isArray(update["content"])
+            ? list(update["content"]).flatMap(parseToolContent)
+            : undefined,
+        },
+      };
+    }
+    case "plan":
+      return {
+        type: "plan",
+        entries: records(update["entries"]).flatMap((entry) => {
+          const content = str(entry["content"]);
+
+          return content === undefined
+            ? []
+            : [{ content, status: nonEmpty(entry["status"]) ?? "pending" }];
+        }),
+      };
+    case "usage_update":
+      return { type: "usage", cost: num(record(update["cost"])?.["amount"]) };
+    case "config_option_update":
+      return Array.isArray(update["configOptions"])
+        ? { type: "config", options: parseConfigOptions(update["configOptions"]) }
+        : undefined;
+    default:
+      return { type: "heartbeat" };
+  }
+}
+
+function parseToolContent(value: unknown): ToolContent[] {
+  const item = record(value);
+
+  if (item?.["type"] === "content") {
+    const text = readTextBlock(item["content"]);
+
+    return text === undefined ? [] : [{ type: "text", text }];
+  }
+
+  if (item?.["type"] === "diff") {
+    const path = nonEmpty(item["path"]);
+    const newText = str(item["newText"]);
+
+    return path === undefined || newText === undefined
+      ? []
+      : [{ type: "diff", path, oldText: str(item["oldText"]), newText }];
+  }
+
+  return [];
+}
+
+function readTextBlock(value: unknown): string | undefined {
   const block = record(value);
 
-  return block?.["type"] === "text" ? text(block["text"]) : undefined;
-}
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : undefined;
+  return block?.["type"] === "text" ? str(block["text"]) : undefined;
 }

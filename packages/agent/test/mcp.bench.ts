@@ -211,7 +211,7 @@ async function closeHttpServer(server: HttpServer): Promise<void> {
 }
 
 async function connectMcpHarness(servers: readonly ExtensionsMCPView[]): Promise<McpHarness> {
-  const expected = new Set(servers.map((entry) => `mcp_${entry.name}`));
+  const expected = new Set(servers.map((entry) => `mcp__${entry.name}`));
   const registered = new Set<string>();
   const ready = Promise.withResolvers<void>();
   const messageListeners = new Set<(event: { readonly data: unknown }) => void>();
@@ -406,8 +406,8 @@ test("MCP tool-call round trip (stdio vs HTTP)", async ({ bench }) => {
       bench("stdio (followMcp -> fake-mcp-server.mjs)", async () => {
         const answer = await active.host.service["extension.tool"](
           {
-            extension: "mcp_bench_stdio",
-            tool: "mcp_bench_stdio_echo_back",
+            extension: "mcp__bench_stdio",
+            tool: "mcp__bench_stdio__echo_back",
             input: { text: "ping" },
             chat: "chat_bench",
             run: "run_bench",
@@ -423,8 +423,8 @@ test("MCP tool-call round trip (stdio vs HTTP)", async ({ bench }) => {
       bench("HTTP (followMcp -> loopback MCP)", async () => {
         const answer = await active.host.service["extension.tool"](
           {
-            extension: "mcp_bench_http",
-            tool: "mcp_bench_http_echo",
+            extension: "mcp__bench_http",
+            tool: "mcp__bench_http__echo",
             input: { text: "ping" },
             chat: "chat_bench",
             run: "run_bench",
@@ -496,8 +496,8 @@ test("Worker RSS with N=20 MCP servers x 50 tools", async ({ bench }) => {
       try {
         const answer = await active.host.service["extension.tool"](
           {
-            extension: "mcp_srv_00",
-            tool: "mcp_srv_00_tool_00",
+            extension: "mcp__srv_00",
+            tool: "mcp__srv_00__tool_00",
             input: { text: "ok" },
             chat: "chat_bench",
             run: "run_bench",

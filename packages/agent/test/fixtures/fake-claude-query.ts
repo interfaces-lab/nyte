@@ -2,28 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { ModelInfo, Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeQuery, ClaudeRun } from "../../src/harness/claude-code.ts";
 
-/**
- * A stand-in for the Claude Agent SDK's `query`, yielding messages shaped as the real CLI's
- * (recorded from Claude Code 2.1.346). Each query is one session; what it was given is kept in
- * `sessions` for the test to read.
- *
- * What a prompt does depends on its last line: `hold` runs a command that waits until the test
- * releases it, `sleep` runs one that waits for an interrupt, `fail` ends in an API error, and
- * anything else thinks, says a line, runs `echo hi` and answers with what it was asked.
- */
 export const FAKE_CLAUDE_MODELS: ModelInfo[] = [
   {
     value: "haiku",
     displayName: "Haiku 5.5",
     description: "Fastest for quick answers",
-    supportsEffort: true,
     supportedEffortLevels: ["low", "medium", "high"],
   },
   {
     value: "opus",
     displayName: "Opus 5.5",
     description: "For complex work",
-    supportsEffort: true,
     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
   },
 ];
@@ -31,55 +20,35 @@ export const FAKE_CLAUDE_MODELS: ModelInfo[] = [
 export interface FakeClaudeSession {
   readonly id: string;
   readonly options: Options;
-  /** The text of each user message the session took, in order. */
   readonly prompts: string[];
-  readonly models: (string | undefined)[];
-  readonly efforts: unknown[];
   interrupts: number;
   closed: boolean;
-  /** Resolves once the session is closed. */
   readonly closing: Promise<void>;
-  /** Resolves once the session has taken `count` user messages. */
   took(count: number): Promise<void>;
 }
 
 export interface FakeClaude {
   readonly query: ClaudeQuery;
   readonly sessions: FakeClaudeSession[];
-  /** Resolves when a `hold` or `sleep` command starts, with the session it runs in. */
   waiting(): Promise<FakeClaudeSession>;
-  /** Lets the command a `hold` prompt runs end. */
   release(): void;
 }
 
-interface Channel {
-  readonly values: AsyncIterable<unknown>;
-  push(value: unknown): void;
-  end(): void;
-}
-
-function channel(): Channel {
-  const queued: unknown[] = [];
+function channel<Value>() {
+  const queued: Value[] = [];
   let wake = Promise.withResolvers<void>();
   let ended = false;
 
-  async function* values(): AsyncGenerator {
-    for (;;) {
-      if (queued.length > 0) {
-        yield queued.shift();
-
-        continue;
-      }
-
-      if (ended) return;
-      await wake.promise;
-      wake = Promise.withResolvers<void>();
-    }
-  }
-
   return {
-    values: values(),
-    push(value) {
+    values: (async function* (): AsyncGenerator<Value> {
+      for (;;) {
+        for (let next = queued.shift(); next !== undefined; next = queued.shift()) yield next;
+        if (ended) return;
+        await wake.promise;
+        wake = Promise.withResolvers<void>();
+      }
+    })(),
+    push(value: Value) {
       queued.push(value);
       wake.resolve();
     },
@@ -93,9 +62,9 @@ function channel(): Channel {
 function readText(message: SDKUserMessage): string {
   const content = message.message.content;
 
-  if (typeof content === "string") return content;
-
-  return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+  return typeof content === "string"
+    ? content
+    : content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 }
 
 export function fakeClaude(): FakeClaude {
@@ -110,8 +79,6 @@ export function fakeClaude(): FakeClaude {
       id: options.resume ?? `session-${randomUUID()}`,
       options,
       prompts: [],
-      models: [],
-      efforts: [],
       interrupts: 0,
       closed: false,
       closing: closed.promise,
@@ -120,59 +87,33 @@ export function fakeClaude(): FakeClaude {
           ? Promise.resolve()
           : new Promise((resolve) => takers.push({ count, resolve })),
     };
-    const out = channel();
+    const out = channel<unknown>();
+    const incoming = channel<SDKUserMessage>();
     let interrupted = Promise.withResolvers<void>();
     let messages = 0;
     let costSoFar = 0;
 
     sessions.push(session);
 
-    const base = (): { session_id: string; uuid: string } => ({
-      session_id: session.id,
-      uuid: randomUUID(),
-    });
-
-    const stream = (event: unknown): void =>
-      out.push({ type: "stream_event", event, parent_tool_use_id: null, ...base() });
-
+    const push = (event: Record<string, unknown>): void =>
+      out.push({ session_id: session.id, parent_tool_use_id: null, ...event });
+    const stream = (event: unknown): void => push({ type: "stream_event", event });
     const startMessage = (): string => {
       const id = `msg_${session.id}_${++messages}`;
 
-      stream({
-        type: "message_start",
-        message: { id, type: "message", role: "assistant", content: [] },
-      });
+      stream({ type: "message_start", message: { id } });
 
       return id;
     };
 
-    const assistant = (id: string, content: unknown[]): void =>
-      out.push({
-        type: "assistant",
-        message: { id, type: "message", role: "assistant", model: options.model, content },
-        parent_tool_use_id: null,
-        ...base(),
-      });
-
     const says = (kind: "text" | "thinking", text: string): void => {
       const id = startMessage();
+      const delta =
+        kind === "text" ? { type: "text_delta", text } : { type: "thinking_delta", thinking: text };
+      const block = kind === "text" ? { type: "text", text } : { type: "thinking", thinking: text };
 
-      stream({ type: "content_block_start", index: 0, content_block: { type: kind, [kind]: "" } });
-      stream({
-        type: "content_block_delta",
-        index: 0,
-        delta:
-          kind === "text"
-            ? { type: "text_delta", text }
-            : { type: "thinking_delta", thinking: text },
-      });
-      assistant(id, [
-        kind === "text"
-          ? { type: "text", text }
-          : { type: "thinking", thinking: text, signature: "sig" },
-      ]);
-      stream({ type: "content_block_stop", index: 0 });
-      stream({ type: "message_stop" });
+      stream({ type: "content_block_delta", delta });
+      push({ type: "assistant", message: { id, content: [block] } });
     };
 
     const runs = (command: string): string => {
@@ -181,48 +122,34 @@ export function fakeClaude(): FakeClaude {
 
       stream({
         type: "content_block_start",
-        index: 0,
-        content_block: { type: "tool_use", id: call, name: "Bash", input: {} },
+        content_block: { type: "tool_use", id: call, name: "Bash" },
       });
-      stream({
-        type: "content_block_delta",
-        index: 0,
-        delta: { type: "input_json_delta", partial_json: JSON.stringify({ command }) },
+      push({
+        type: "assistant",
+        message: {
+          id,
+          content: [{ type: "tool_use", id: call, name: "Bash", input: { command } }],
+        },
       });
-      assistant(id, [{ type: "tool_use", id: call, name: "Bash", input: { command } }]);
-      stream({ type: "content_block_stop", index: 0 });
 
       return call;
     };
 
     const result = (call: string, text: string, isError = false): void =>
-      out.push({
+      push({
         type: "user",
         message: {
-          role: "user",
-          content: [{ tool_use_id: call, type: "tool_result", content: text, is_error: isError }],
+          content: [{ type: "tool_result", tool_use_id: call, content: text, is_error: isError }],
         },
-        parent_tool_use_id: null,
-        tool_use_result: { stdout: text, stderr: "" },
-        ...base(),
       });
 
-    const ends = (answered: string[], fields: Record<string, unknown>): void => {
+    const ends = (answered: string[], fields: Record<string, unknown> = {}): void => {
       costSoFar += 0.001;
-      out.push({
+      push({
         type: "result",
         subtype: "success",
         is_error: false,
-        num_turns: 1,
-        result: "",
-        stop_reason: "end_turn",
         total_cost_usd: costSoFar,
-        usage: {
-          input_tokens: 10,
-          output_tokens: 5,
-          cache_read_input_tokens: 0,
-          cache_creation_input_tokens: 0,
-        },
         model_usage_since_last_result: {
           [options.model ?? "default"]: {
             inputTokens: 10,
@@ -235,9 +162,7 @@ export function fakeClaude(): FakeClaude {
         user_message_uuids: answered,
         user_message_uuid: answered.at(-1),
         queued_turn_count: 0,
-        permission_denials: [],
         ...fields,
-        ...base(),
       });
     };
 
@@ -246,19 +171,10 @@ export function fakeClaude(): FakeClaude {
       const answered = message.uuid === undefined ? [] : [message.uuid];
 
       if (text.includes("fail")) {
-        const id = startMessage();
-
-        out.push({
+        push({
           type: "assistant",
-          message: {
-            id,
-            type: "message",
-            role: "assistant",
-            content: [{ type: "text", text: "API Error: 529 Overloaded" }],
-          },
-          parent_tool_use_id: null,
+          message: { id: startMessage(), content: [] },
           error: "overloaded",
-          ...base(),
         });
         ends(answered, {
           is_error: true,
@@ -281,7 +197,7 @@ export function fakeClaude(): FakeClaude {
           released = Promise.withResolvers<void>();
           result(call, "held");
           says("text", "Held.");
-          ends(answered, {});
+          ends(answered);
 
           return;
         }
@@ -289,20 +205,10 @@ export function fakeClaude(): FakeClaude {
         await interrupted.promise;
         interrupted = Promise.withResolvers<void>();
         result(call, "Interrupted", true);
-        out.push({
-          type: "user",
-          message: {
-            role: "user",
-            content: [{ type: "text", text: "[Request interrupted by user]" }],
-          },
-          parent_tool_use_id: null,
-          ...base(),
-        });
         ends(answered, {
           subtype: "error_during_execution",
           is_error: true,
           errors: ["[ede_diagnostic] result_type=user"],
-          terminal_reason: "aborted_streaming",
         });
 
         return;
@@ -310,81 +216,40 @@ export function fakeClaude(): FakeClaude {
 
       says("thinking", "Let me run it.");
       says("text", "Running it.");
-      const call = runs("echo hi");
-
-      result(call, "hi");
+      result(runs("echo hi"), "hi");
       says("text", `Answered: ${text}`);
-      ends(answered, {});
+      ends(answered);
     };
 
     void (async () => {
-      out.push({
-        type: "system",
-        subtype: "init",
-        cwd: options.cwd,
-        model: options.model,
-        permissionMode: options.permissionMode,
-        tools: ["Bash", "Read", "Edit"],
-        mcp_servers: [],
-        ...base(),
-      });
-
-      const taken: SDKUserMessage[] = [];
-      let arrived = Promise.withResolvers<void>();
-      let read = false;
-
-      void (async () => {
-        for await (const message of prompt) {
-          session.prompts.push(readText(message));
-          for (const taker of takers.filter((waiting) => session.prompts.length >= waiting.count)) {
-            taker.resolve();
-          }
-          takers = takers.filter((waiting) => session.prompts.length < waiting.count);
-          taken.push(message);
-          arrived.resolve();
-        }
-        read = true;
-        arrived.resolve();
-      })();
-
-      for (;;) {
-        const message = taken.shift();
-
-        if (message !== undefined) {
-          await answer(message);
-
-          continue;
-        }
-
-        if (read) break;
-        await arrived.promise;
-        arrived = Promise.withResolvers<void>();
+      for await (const message of prompt) {
+        session.prompts.push(readText(message));
+        for (const taker of takers) if (session.prompts.length >= taker.count) taker.resolve();
+        takers = takers.filter((waiting) => session.prompts.length < waiting.count);
+        incoming.push(message);
       }
+      incoming.end();
+    })();
+
+    void (async () => {
+      push({ type: "system", subtype: "init" });
+      for await (const message of incoming.values) await answer(message);
       out.end();
     })();
 
     const run: ClaudeRun = {
       [Symbol.asyncIterator]: () => out.values[Symbol.asyncIterator](),
-
       async interrupt() {
         session.interrupts += 1;
         interrupted.resolve();
 
         return { still_queued: [] };
       },
-
-      async setModel(model) {
-        session.models.push(model);
-      },
-
-      async applyFlagSettings(settings) {
-        session.efforts.push(settings.effortLevel);
-      },
-
+      async setModel() {},
+      async applyFlagSettings() {},
       async initializationResult() {
         return { models: FAKE_CLAUDE_MODELS };
       },
-
       close() {
         session.closed = true;
         closed.resolve();

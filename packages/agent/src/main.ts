@@ -17,54 +17,47 @@ import { createLink } from "./link.ts";
 import { runManager } from "./manager.ts";
 import type { ProviderEngine } from "./providers/provider.ts";
 import { createProviders } from "./providers/registry.ts";
+import { errorMessage } from "./read.ts";
 import { SCRIPTED_PROVIDER, scriptedEngine } from "./scripted.ts";
 import { VERSION } from "./version.ts";
-
-const SCRIPTED_WORD_DELAY_MS = 30;
 
 async function main(): Promise<void> {
   // WARNING: children that inherit ELECTRON_RUN_AS_NODE start any Electron app as Node.
   delete process.env["ELECTRON_RUN_AS_NODE"];
 
-  const socket = process.argv[2];
+  const socketPath = process.argv[2];
 
-  if (socket === undefined) {
+  if (socketPath === undefined) {
     throw new Error("Give the server's engine socket: node main.ts $NYTE_HOME/server/engine.sock");
   }
 
-  const stopping = new AbortController();
+  const shutdownController = new AbortController();
 
-  process.once("SIGINT", () => stopping.abort());
-  process.once("SIGTERM", () => stopping.abort());
+  process.once("SIGINT", () => shutdownController.abort());
+  process.once("SIGTERM", () => shutdownController.abort());
 
   const link = createLink();
-  const home = process.env["NYTE_HOME"] ?? path.join(os.homedir(), ".nyte");
-
-  const testing = process.env["NYTE_TEST"] === "1";
-
-  const api = apiEngine({ link, home });
-  const agents: ProviderEngine[] = testing ? [] : [harnessEngine({ link }), acpEngine({ link })];
-
+  const nyteHomeDir = process.env["NYTE_HOME"] ?? path.join(os.homedir(), ".nyte");
+  const isTestMode = process.env["NYTE_TEST"] === "1";
+  const api = apiEngine({ link, home: nyteHomeDir });
+  const externalEngines: ProviderEngine[] = isTestMode ? [] : [harnessEngine(), acpEngine()];
   const providers = createProviders({
-    engines: [api, ...agents],
-    scripted: testing
-      ? {
-          provider: SCRIPTED_PROVIDER,
-          engine: scriptedEngine({ wordDelayMs: SCRIPTED_WORD_DELAY_MS }),
-        }
+    engines: [api, ...externalEngines],
+    scripted: isTestMode
+      ? { provider: SCRIPTED_PROVIDER, engine: scriptedEngine({ wordDelayMs: 30 }) }
       : undefined,
   });
 
-  const looks = (engine: ProviderEngine): Promise<void> =>
-    engine.refresh(stopping.signal).catch((error: unknown) => {
+  const refreshEngine = (engine: ProviderEngine): Promise<void> =>
+    providers.look(engine, shutdownController.signal).catch((error: unknown) => {
       console.error(
-        `the ${engine.name} engine couldn't load its providers: ${error instanceof Error ? error.message : String(error)}`,
+        `the ${engine.name} engine couldn't load its providers: ${errorMessage(error)}`,
       );
     });
 
-  const apiLooked = looks(api);
+  const initialApiRefresh = refreshEngine(api);
 
-  for (const engine of agents) void looks(engine);
+  for (const engine of externalEngines) void refreshEngine(engine);
 
   const namespaces: Namespaces = new Map();
   const mcp = mcpControl();
@@ -79,10 +72,10 @@ async function main(): Promise<void> {
 
   try {
     await runManager({
-      socket,
+      socket: socketPath,
       engines: providers.engines,
       version: VERSION,
-      signal: stopping.signal,
+      signal: shutdownController.signal,
       link,
       services: {
         models: providers.service,
@@ -93,7 +86,7 @@ async function main(): Promise<void> {
         await Promise.all([
           extensions.register(server, signal),
           followMcp(server, extensions, VERSION, signal, namespaces, mcp),
-          apiLooked.then(() => providers.publish(server, signal)),
+          initialApiRefresh.then(() => providers.publish(server, signal)),
         ]);
       },
     });

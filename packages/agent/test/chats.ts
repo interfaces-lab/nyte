@@ -59,7 +59,6 @@ export function ended(event: ChatsChange): ChatsRunView | undefined {
 
 const settledRuns = new WeakMap<Events, Set<IdRun>>();
 
-/** Waits for the chat's latest run to end, then reads the messages of the turns that run answered. */
 export async function settle(
   server: Server,
   chat: IdChat,
@@ -83,11 +82,6 @@ export async function settle(
   }
 }
 
-/**
- * Every message on the chat's path, or of the turns one run answered, as `describe` puts it:
- * each turn's own, then the messages its work holds, each read whole. A test reads what the
- * engine wrote this way; a client reads a turn's work only when it shows it.
- */
 export async function transcript(server: Server, chat: IdChat, run?: IdRun): Promise<string[]> {
   const read = await server.call("chats.read", { chat });
   const turns: ChatsTurn[] = [...(read.turns ?? [])];

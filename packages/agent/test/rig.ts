@@ -13,21 +13,16 @@ import type { Events } from "./chats.ts";
 
 export { SERVER_START_MS } from "@nyte-ai/sdk/server/testing";
 
-/** A real server with a worker of the engines given, as `main.ts` wires them. */
 export interface Rig {
-  /** The owner's connection, which a client has. */
   readonly server: Server;
   readonly test: TestServer;
   readonly providers: Providers;
   readonly signal: AbortSignal;
-  /** What the worker logged. */
   readonly log: string[];
-  /** Resolves with the providers once `ready` says the published list is the one waited for. */
   published(ready: (providers: readonly ModelsProvider[]) => boolean): Promise<ModelsProvider[]>;
   newChat(
     options?: Omit<Params<"chats.create">, "id">,
   ): Promise<{ readonly chat: IdChat; readonly events: Events }>;
-  /** Sends `text` and waits for the run it starts to end, then reads what the run wrote. */
   ask(
     chat: IdChat,
     events: Events,
@@ -36,11 +31,6 @@ export interface Rig {
   stop(): Promise<void>;
 }
 
-/**
- * Starts a server on a home of its own and a manager on its engine socket, and has every engine
- * look once for what it has, as the worker does when it starts. `engines` gets the worker's link,
- * which an engine needs to keep its sessions and accounts in the server's store.
- */
 export async function startRig(engines: (link: Link) => readonly ProviderEngine[]): Promise<Rig> {
   const test = await startServer();
   const stopping = new AbortController();

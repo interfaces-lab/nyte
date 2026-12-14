@@ -1,12 +1,4 @@
-import { number, record } from "./read.ts";
-
-function parsed(body: string): unknown {
-  try {
-    return JSON.parse(body);
-  } catch {
-    return undefined;
-  }
-}
+import { num, parseJson, record } from "../read.ts";
 
 /**
  * When a refusal says the account's quota resets, in milliseconds since the epoch: ChatGPT names
@@ -18,13 +10,12 @@ export function quotaResetsAt(
   body: string,
   now = Date.now(),
 ): number | undefined {
-  const error = record(record(parsed(body))?.["error"]);
+  const error = record(parseJson(body)?.["error"]);
   const at =
-    number(error?.["resets_at"]) ??
-    number(Number(headers.get("anthropic-ratelimit-unified-reset")));
+    num(error?.["resets_at"]) ?? num(Number(headers.get("anthropic-ratelimit-unified-reset")));
 
   if (at !== undefined && at > 0) return at * 1000;
-  const left = number(error?.["resets_in_seconds"]);
+  const left = num(error?.["resets_in_seconds"]);
 
   return left !== undefined && left > 0 ? now + left * 1000 : undefined;
 }

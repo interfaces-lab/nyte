@@ -2,43 +2,29 @@ import os from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
-import { exitReason, startAgent } from "../agents/process.ts";
-import type { AgentProcess } from "../agents/process.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
-import { connectRpc, RpcError } from "../agents/rpc.ts";
-import type { Rpc } from "../agents/rpc.ts";
+import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
+import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
+import { parseThinkingLevel } from "../agents/thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import { RunFailure } from "../run-failure.ts";
+import type { AgentToolResult } from "../agents/writer.ts";
+import { list, nonEmpty, num, record, records, str, strings } from "../read.ts";
+import type { Json } from "../read.ts";
 import { VERSION } from "../version.ts";
 import type {
   DetectOptions,
-  Detected,
   Harness,
+  HarnessDetectionResult,
   HarnessSession,
-  NyteTools,
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import {
-  askOwner,
-  describeError,
-  fields,
-  readList,
-  readNumber,
-  readRecords,
-  readString,
-  toThinking,
-} from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
 
 export interface CodexOptions {
-  /** The `codex` executable. Found on PATH and in the usual install folders without it. */
   readonly executable?: string;
 }
 
-/**
- * Full access, as `--dangerously-bypass-approvals-and-sandbox` gives it, but with MCP elicitations
- * kept: `never` would also refuse the agent's requests for browser and app access.
- */
 export const FULL_ACCESS_APPROVALS = {
   granular: {
     sandbox_approval: false,
@@ -56,10 +42,9 @@ const SIGNED_OUT =
   "Codex isn't signed in. Run `codex login` in a terminal, then refresh the models.";
 
 const START_TIMEOUT_MS = 30_000;
-
 const CLOSE_GRACE_MS = 3000;
 
-const FAILURES: Readonly<Record<string, StoreFailure>> = {
+const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
   contextWindowExceeded: "context_window",
   usageLimitExceeded: "quota",
   sessionBudgetExceeded: "quota",
@@ -76,35 +61,36 @@ const FAILURES: Readonly<Record<string, StoreFailure>> = {
   responseStreamDisconnected: "network",
 };
 
-/** Codex, driven through `codex app-server`, one process for each session. */
 export function codex(options: CodexOptions = {}): Harness {
   return {
     id: "codex-cli",
     name: "Codex",
-    steers: true,
-    images: true,
 
-    async detect({ env, signal }: DetectOptions): Promise<Detected> {
+    async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
       const command = findExecutable(options.executable ?? "codex", env);
 
-      if (command === undefined) return { unlisted: NOT_INSTALLED };
-      const server = await connect(command, env["HOME"] ?? os.homedir(), agentEnv(env), {
-        onNotification() {},
-        onRequest: (method) => Promise.reject(refuse(method)),
-      });
+      if (command === undefined) return { unavailableReason: NOT_INSTALLED };
+      const rpcProcess = await connect(
+        command,
+        env["HOME"] ?? os.homedir(),
+        agentEnv(env),
+        {
+          onNotification() {},
+          onRequest: (method) => Promise.reject(unsupportedMethodError(method)),
+        },
+        signal,
+      );
 
       try {
-        const account = fields(
-          await server.rpc.request("account/read", {}, { signal, timeoutMs: START_TIMEOUT_MS }),
+        const account = record(
+          await rpcProcess.request("account/read", {}, { signal, timeoutMs: START_TIMEOUT_MS }),
         );
 
-        if (fields(account?.["account"]) === undefined) {
-          return { unlisted: SIGNED_OUT, signedOut: true };
-        }
-
-        return { models: await listModels(server.rpc, signal) };
+        return record(account?.["account"]) === undefined
+          ? { unavailableReason: SIGNED_OUT, signedOut: true }
+          : { models: await listModels(rpcProcess, signal) };
       } finally {
-        await server.stop();
+        await stopRpcProcess(rpcProcess);
       }
     },
 
@@ -113,181 +99,180 @@ export function codex(options: CodexOptions = {}): Harness {
 
       if (command === undefined) throw new Error(NOT_INSTALLED);
 
-      return start(command, session);
+      return startSession(command, session);
     },
   };
 }
 
-function refuse(method: string): RpcError {
+function unsupportedMethodError(method: string): RpcError {
   return new RpcError(method, -32_601, `Nyte doesn't answer ${method}.`);
 }
 
-interface Handlers {
-  onNotification(method: string, params: unknown): void;
-  onRequest(method: string, params: unknown): Promise<unknown>;
-}
-
-interface AppServer {
-  readonly process: AgentProcess;
-  readonly rpc: Rpc;
-  stop(): Promise<void>;
+async function stopRpcProcess(rpcProcess: RpcProcess): Promise<void> {
+  rpcProcess.closeStdin();
+  await Promise.race([rpcProcess.exited, sleep(CLOSE_GRACE_MS, undefined, { ref: false })]);
+  await rpcProcess.kill();
 }
 
 async function connect(
   command: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
-  handlers: Handlers,
-): Promise<AppServer> {
-  const process = await startAgent({ name: "Codex", command, args: ["app-server"], cwd, env });
-  const rpc = connectRpc(process, { name: "Codex", versioned: false, ...handlers });
-
-  const stop = async (): Promise<void> => {
-    process.end();
-    await Promise.race([process.exited, sleep(CLOSE_GRACE_MS)]);
-    await process.kill();
-  };
+  handlers: Pick<RpcOptions, "onNotification" | "onRequest">,
+  signal?: AbortSignal,
+): Promise<RpcProcess> {
+  signal?.throwIfAborted();
+  const rpcProcess = await spawnRpcProcess(
+    { name: "Codex", command, args: ["app-server"], cwd, env },
+    { name: "Codex", includeJsonRpcVersion: false, ...handlers },
+  );
 
   try {
-    await rpc.request(
+    await rpcProcess.request(
       "initialize",
       {
         clientInfo: { name: "nyte", title: "Nyte", version: VERSION },
         // WARNING: the granular approval policy, which full access uses, is refused without experimentalApi.
         capabilities: { experimentalApi: true, requestAttestation: false },
       },
-      { timeoutMs: START_TIMEOUT_MS },
+      { signal, timeoutMs: START_TIMEOUT_MS },
     );
-    await rpc.notify("initialized", undefined);
+    await rpcProcess.notify("initialized", undefined);
   } catch (error) {
-    await stop();
+    await stopRpcProcess(rpcProcess);
 
     throw error;
   }
 
-  return { process, rpc, stop };
+  return rpcProcess;
 }
 
-async function listModels(rpc: Rpc, signal: AbortSignal): Promise<ModelsModel[]> {
+async function listModels(rpcProcess: RpcProcess, signal: AbortSignal): Promise<ModelsModel[]> {
   const models: ModelsModel[] = [];
   let cursor: string | undefined;
 
   do {
-    const page = fields(
-      await rpc.request("model/list", cursor === undefined ? {} : { cursor }, {
+    const page = record(
+      await rpcProcess.request("model/list", cursor === undefined ? {} : { cursor }, {
         signal,
         timeoutMs: START_TIMEOUT_MS,
       }),
     );
 
-    for (const model of readRecords(page?.["data"])) {
+    for (const model of records(page?.["data"])) {
       const listed = toModel(model);
 
-      if (listed !== undefined) models.push(listed);
+      if (listed === undefined) continue;
+
+      if (model["isDefault"] === true) {
+        models.unshift(listed);
+      } else {
+        models.push(listed);
+      }
     }
 
-    cursor = readString(page?.["nextCursor"]);
+    cursor = nonEmpty(page?.["nextCursor"]);
   } while (cursor !== undefined);
 
   return models;
 }
 
-function toModel(model: Record<string, unknown>): ModelsModel | undefined {
-  const id = readString(model["id"]);
+function toModel(model: Json): ModelsModel | undefined {
+  const id = nonEmpty(model["id"]);
 
   if (id === undefined || model["hidden"] === true) return undefined;
-  const levels = readRecords(model["supportedReasoningEfforts"]).flatMap(
-    (option) => effortToThinking(option["reasoningEffort"]) ?? [],
+  const thinking = records(model["supportedReasoningEfforts"]).flatMap(
+    (option) => parseThinkingLevel(option["reasoningEffort"]) ?? [],
   );
-  const preferred = effortToThinking(model["defaultReasoningEffort"]);
+  const preferred = parseThinkingLevel(model["defaultReasoningEffort"]);
 
   return {
     id,
-    name: readString(model["displayName"]) ?? id,
+    name: nonEmpty(model["displayName"]) ?? id,
     context_window: 0,
     max_tokens: 0,
-    images: readList(model["inputModalities"]).includes("image"),
-    ...(levels.length === 0
-      ? {}
-      : {
-          thinking: levels,
-          ...(preferred !== undefined && levels.includes(preferred)
-            ? { default_thinking: preferred }
-            : {}),
-        }),
+    images: list(model["inputModalities"]).includes("image"),
+    ...(thinking.length === 0 ? {} : { thinking }),
+    ...(preferred !== undefined && thinking.includes(preferred)
+      ? { default_thinking: preferred }
+      : {}),
   };
-}
-
-function effortToThinking(effort: unknown): StoreThinking | undefined {
-  return effort === "none" ? "off" : toThinking(effort);
 }
 
 function thinkingToEffort(thinking: StoreThinking | undefined): string | undefined {
   return thinking === "off" ? "none" : thinking;
 }
 
-function mcpConfig(tools: NyteTools | undefined): Record<string, unknown> | undefined {
-  if (tools === undefined) return undefined;
-
-  return {
-    mcp_servers: {
-      [TOOLS_SERVER_NAME]: {
-        url: tools.url,
-        http_headers: { Authorization: `Bearer ${tools.token}` },
-      },
-    },
-  };
+function formatPromptInput(prompt: AgentPrompt): unknown[] {
+  return [
+    { type: "text", text: prompt.text, text_elements: [] },
+    ...prompt.images.map((image) => ({ type: "localImage", path: image.path })),
+  ];
 }
 
-interface Going {
+interface ActiveTurn {
   readonly sink: TurnSink;
-  readonly done: PromiseWithResolvers<void>;
-  readonly turn: PromiseWithResolvers<string>;
-  readonly streamed: Set<string>;
-  readonly names: Map<string, string>;
+  readonly completion: PromiseWithResolvers<void>;
+  readonly turnIdDeferred: PromiseWithResolvers<string>;
+  readonly streamedItemIds: Set<string>;
   interrupted: boolean;
-  error: Record<string, unknown> | undefined;
+  lastError: Json | undefined;
 }
 
-async function start(command: string, session: SessionOptions): Promise<HarnessSession> {
-  let going: Going | undefined;
+async function startSession(command: string, session: SessionOptions): Promise<HarnessSession> {
+  let activeTurn: ActiveTurn | undefined;
   let model = session.model;
   let effort = thinkingToEffort(session.thinking);
   let threadId: string | undefined;
 
-  const server = await connect(command, session.cwd, session.env, {
-    onNotification(method, params) {
-      const turn = going;
-      const note = fields(params);
+  const rpcProcess = await connect(
+    command,
+    session.cwd,
+    session.env,
+    {
+      onNotification(method, params) {
+        const notification = record(params);
 
-      if (turn === undefined || note === undefined) return;
-      if (threadId !== undefined && readString(note["threadId"]) !== threadId) return;
-      notified(turn, method, note);
+        if (activeTurn === undefined || notification === undefined) return;
+        if (threadId !== undefined && str(notification["threadId"]) !== threadId) return;
+        handleNotification(activeTurn, method, notification);
+      },
+      onRequest: (method, params) => handleServerRequest(activeTurn, method, record(params) ?? {}),
     },
-    onRequest: (method, params) => answerRequest(going, method, fields(params) ?? {}),
-  });
+    session.signal,
+  );
 
-  const thread = async (withTools: boolean): Promise<string> => {
-    const config = withTools ? mcpConfig(session.tools) : undefined;
+  const openThread = async (): Promise<string> => {
     const shared = {
       cwd: session.cwd,
       model: session.model,
       sandbox: "danger-full-access",
       approvalPolicy: FULL_ACCESS_APPROVALS,
       approvalsReviewer: "user",
-      ...(config === undefined ? {} : { config }),
+      ...(session.tools === undefined
+        ? {}
+        : {
+            config: {
+              mcp_servers: {
+                [TOOLS_SERVER_NAME]: {
+                  url: session.tools.url,
+                  http_headers: { Authorization: `Bearer ${session.tools.token}` },
+                },
+              },
+            },
+          }),
       ...(session.ephemeral === true && session.resume === undefined ? { ephemeral: true } : {}),
     };
-    const started = fields(
-      await server.rpc.request(
+    const started = record(
+      await rpcProcess.request(
         session.resume === undefined ? "thread/start" : "thread/resume",
         session.resume === undefined
           ? shared
           : { ...shared, threadId: session.resume, excludeTurns: true },
-        { timeoutMs: START_TIMEOUT_MS },
+        { signal: session.signal, timeoutMs: START_TIMEOUT_MS },
       ),
     );
-    const id = readString(fields(started?.["thread"])?.["id"]);
+    const id = nonEmpty(record(started?.["thread"])?.["id"]);
 
     if (id === undefined) throw new Error("Codex started no thread.");
 
@@ -295,65 +280,61 @@ async function start(command: string, session: SessionOptions): Promise<HarnessS
   };
 
   try {
-    threadId = await thread(true).catch(async (error: unknown) => {
-      if (session.tools === undefined || server.process.gone) throw error;
-      session.log(
-        `Codex didn't start with Nyte's tools, so it goes on without them: ${describeError(error)}`,
-      );
-
-      return thread(false);
-    });
+    threadId = await openThread();
   } catch (error) {
-    await server.stop();
+    await stopRpcProcess(rpcProcess);
 
     throw error;
   }
 
-  void server.rpc.closed.then(async () => {
-    const exit = await server.process.exited;
+  void rpcProcess.closed.then(async () => {
+    const exit = await rpcProcess.exited;
+    const exitError = new Error(exitReason("Codex", exit));
 
-    going?.done.reject(new Error(exitReason("Codex", exit)));
+    activeTurn?.turnIdDeferred.reject(exitError);
+    activeTurn?.completion.reject(exitError);
   });
-
-  const input = (prompt: AgentPrompt): unknown[] => [
-    { type: "text", text: prompt.text, text_elements: [] },
-    ...prompt.images.map((image) => ({ type: "localImage", path: image.path })),
-  ];
 
   return {
     get id() {
       return threadId;
     },
-
-    get gone() {
-      return server.process.gone;
+    get hasExited() {
+      return rpcProcess.hasExited;
     },
 
-    async configure(wanted, thinking) {
-      model = wanted;
-      effort = thinkingToEffort(thinking) ?? effort;
+    async configure(requestedModel, thinking) {
+      model = requestedModel;
+      effort = thinkingToEffort(thinking);
     },
 
-    async prompt(prompt, sink) {
-      if (server.process.gone) throw new Error(exitReason("Codex", await server.process.exited));
-      if (going !== undefined) throw new Error("Codex is already answering a prompt.");
-      const turn: Going = {
+    async prompt(promptInput, sink) {
+      if (activeTurn !== undefined) {
+        throw new Error("Codex already has a prompt in progress.");
+      }
+      if (rpcProcess.hasExited) {
+        throw new Error(exitReason("Codex", await rpcProcess.exited));
+      }
+
+      const turn: ActiveTurn = {
         sink,
-        done: Promise.withResolvers<void>(),
-        turn: Promise.withResolvers<string>(),
-        streamed: new Set(),
-        names: new Map(),
+        completion: Promise.withResolvers<void>(),
+        turnIdDeferred: Promise.withResolvers<string>(),
+        streamedItemIds: new Set(),
         interrupted: false,
-        error: undefined,
+        lastError: undefined,
       };
 
-      going = turn;
+      void turn.completion.promise.catch(() => undefined);
+      void turn.turnIdDeferred.promise.catch(() => undefined);
+
+      activeTurn = turn;
 
       try {
-        const started = fields(
-          await server.rpc.request("turn/start", {
+        const started = record(
+          await rpcProcess.request("turn/start", {
             threadId,
-            input: input(prompt),
+            input: formatPromptInput(promptInput),
             model,
             ...(effort === undefined ? {} : { effort }),
             summary: "auto",
@@ -363,25 +344,39 @@ async function start(command: string, session: SessionOptions): Promise<HarnessS
             sandboxPolicy: { type: "dangerFullAccess" },
           }),
         );
-        const id = readString(fields(started?.["turn"])?.["id"]);
+        const turnId = nonEmpty(record(started?.["turn"])?.["id"]);
 
-        if (id !== undefined) turn.turn.resolve(id);
-        await turn.done.promise;
+        if (turnId === undefined) {
+          const missingIdError = new Error("Codex started a turn without an id.");
+
+          turn.turnIdDeferred.reject(missingIdError);
+
+          throw missingIdError;
+        }
+
+        turn.turnIdDeferred.resolve(turnId);
+        await turn.completion.promise;
+      } catch (error) {
+        turn.turnIdDeferred.reject(error);
+
+        throw error;
       } finally {
-        if (going === turn) going = undefined;
+        if (activeTurn === turn) activeTurn = undefined;
       }
     },
 
-    async steer(prompt) {
-      const turn = going;
+    async steer(promptInput) {
+      const turn = activeTurn;
 
       if (turn === undefined || turn.interrupted) return false;
 
       try {
-        await server.rpc.request("turn/steer", {
+        const expectedTurnId = await turn.turnIdDeferred.promise;
+
+        await rpcProcess.request("turn/steer", {
           threadId,
-          input: input(prompt),
-          expectedTurnId: await turn.turn.promise,
+          input: formatPromptInput(promptInput),
+          expectedTurnId,
         });
 
         return true;
@@ -391,88 +386,96 @@ async function start(command: string, session: SessionOptions): Promise<HarnessS
     },
 
     async interrupt() {
-      const turn = going;
+      const turn = activeTurn;
 
       if (turn === undefined) return;
       turn.interrupted = true;
-      await server.rpc.request("turn/interrupt", { threadId, turnId: await turn.turn.promise });
+      const turnId = await turn.turnIdDeferred.promise;
+
+      await rpcProcess.request("turn/interrupt", { threadId, turnId });
     },
 
-    close: () => server.stop(),
+    close: () => stopRpcProcess(rpcProcess),
   };
 }
 
-function notified(turn: Going, method: string, note: Record<string, unknown>): void {
+function handleNotification(turn: ActiveTurn, method: string, notification: Json): void {
   const { writer } = turn.sink;
-  const item = readString(note["itemId"]) ?? "";
-  const delta = readString(note["delta"]) ?? "";
+  const itemId = str(notification["itemId"]) ?? "";
+  const delta = str(notification["delta"]) ?? "";
 
   switch (method) {
     case "turn/started": {
-      const id = readString(fields(note["turn"])?.["id"]);
+      const id = nonEmpty(record(notification["turn"])?.["id"]);
 
-      if (id !== undefined) turn.turn.resolve(id);
+      if (id !== undefined) turn.turnIdDeferred.resolve(id);
       break;
     }
     case "item/agentMessage/delta":
-      turn.streamed.add(item);
+      if (itemId !== "") turn.streamedItemIds.add(itemId);
       writer.text(delta);
       break;
     case "item/reasoning/summaryPartAdded":
-      if (turn.streamed.has(item)) writer.thinking("\n\n");
+      if (itemId !== "" && turn.streamedItemIds.has(`${itemId}:summary`)) writer.thinking("\n\n");
       break;
     case "item/reasoning/summaryTextDelta":
-      turn.streamed.add(item);
+      if (itemId !== "") {
+        turn.streamedItemIds.add(itemId);
+        turn.streamedItemIds.add(`${itemId}:summary`);
+      }
       writer.thinking(delta);
       break;
     case "item/reasoning/textDelta":
-      if (!turn.streamed.has(item)) writer.thinking(delta);
+      if (itemId === "" || !turn.streamedItemIds.has(`${itemId}:summary`)) {
+        if (itemId !== "") turn.streamedItemIds.add(itemId);
+        writer.thinking(delta);
+      }
       break;
     case "item/commandExecution/outputDelta":
     case "item/fileChange/outputDelta":
-      writer.toolOutput(item, delta);
+      writer.toolOutput(itemId, delta);
       break;
-    case "item/started":
-      started(turn, fields(note["item"]));
+    case "item/started": {
+      const startedItem = record(notification["item"]);
+      const id = nonEmpty(startedItem?.["id"]);
+      const tool = startedItem === undefined ? undefined : extractToolCall(startedItem);
+
+      if (id !== undefined && tool !== undefined) writer.tool({ id, ...tool });
       break;
+    }
     case "item/completed":
-      completed(turn, fields(note["item"]));
+      handleItemCompleted(turn, record(notification["item"]));
       break;
     case "thread/tokenUsage/updated": {
-      const last = fields(fields(note["tokenUsage"])?.["last"]);
-      const input = readNumber(last?.["inputTokens"]) ?? 0;
-      const cached = readNumber(last?.["cachedInputTokens"]) ?? 0;
+      const last = record(record(notification["tokenUsage"])?.["last"]);
+      const input = num(last?.["inputTokens"]) ?? 0;
+      const cached = num(last?.["cachedInputTokens"]) ?? 0;
 
       writer.usage({
         input: Math.max(0, input - cached),
-        output: readNumber(last?.["outputTokens"]),
+        output: num(last?.["outputTokens"]),
         cache_read: cached,
-        cache_write: readNumber(last?.["cacheWriteInputTokens"]),
+        cache_write: num(last?.["cacheWriteInputTokens"]),
       });
       break;
     }
     case "error": {
-      const error = fields(note["error"]);
+      const error = record(notification["error"]);
 
-      if (note["willRetry"] === true) {
-        turn.sink.retrying(1, 0, readString(error?.["message"]) ?? "Codex is retrying.");
+      if (notification["willRetry"] === true) {
+        turn.sink.retrying(1, 0, nonEmpty(error?.["message"]) ?? "Codex is retrying.");
       } else {
-        turn.error = error;
+        turn.lastError = error;
       }
       break;
     }
     case "turn/completed":
-      ended(turn, fields(note["turn"]));
+      handleTurnCompleted(turn, record(notification["turn"]));
       break;
   }
 }
 
-interface ToolStart {
-  readonly name: string;
-  readonly input: Record<string, unknown>;
-}
-
-function toolStart(item: Record<string, unknown>): ToolStart | undefined {
+function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
   switch (item["type"]) {
     case "commandExecution":
       return { name: "shell", input: { command: item["command"], cwd: item["cwd"] } };
@@ -480,13 +483,13 @@ function toolStart(item: Record<string, unknown>): ToolStart | undefined {
       return { name: "apply_patch", input: { changes: item["changes"] } };
     case "mcpToolCall":
       return {
-        name: `mcp__${readString(item["server"]) ?? "mcp"}__${readString(item["tool"]) ?? "tool"}`,
-        input: fields(item["arguments"]) ?? {},
+        name: `mcp__${nonEmpty(item["server"]) ?? "mcp"}__${nonEmpty(item["tool"]) ?? "tool"}`,
+        input: record(item["arguments"]) ?? {},
       };
     case "dynamicToolCall":
-      return { name: readString(item["tool"]) ?? "tool", input: fields(item["arguments"]) ?? {} };
+      return { name: nonEmpty(item["tool"]) ?? "tool", input: record(item["arguments"]) ?? {} };
     case "collabAgentToolCall":
-      return { name: readString(item["tool"]) ?? "agent", input: { prompt: item["prompt"] } };
+      return { name: nonEmpty(item["tool"]) ?? "agent", input: { prompt: item["prompt"] } };
     case "webSearch":
       return { name: "web_search", input: { query: item["query"] } };
     case "imageView":
@@ -496,78 +499,61 @@ function toolStart(item: Record<string, unknown>): ToolStart | undefined {
   }
 }
 
-function started(turn: Going, item: Record<string, unknown> | undefined): void {
-  const id = readString(item?.["id"]);
-  const tool = item === undefined ? undefined : toolStart(item);
-
-  if (id === undefined || tool === undefined) return;
-  turn.names.set(id, tool.name);
-  turn.sink.writer.tool({ id, ...tool });
-}
-
-function completed(turn: Going, item: Record<string, unknown> | undefined): void {
-  const id = readString(item?.["id"]);
+function handleItemCompleted(turn: ActiveTurn, item: Json | undefined): void {
+  const id = nonEmpty(item?.["id"]);
 
   if (item === undefined || id === undefined) return;
   const { writer } = turn.sink;
 
   if (item["type"] === "agentMessage") {
-    if (!turn.streamed.has(id)) writer.text(readString(item["text"]) ?? "");
+    if (!turn.streamedItemIds.has(id)) writer.text(str(item["text"]) ?? "");
 
     return;
   }
 
   if (item["type"] === "reasoning") {
-    const summary = readList(item["summary"]).flatMap((part) => readString(part) ?? []);
-
-    if (!turn.streamed.has(id)) writer.thinking(summary.join("\n\n"));
+    if (!turn.streamedItemIds.has(id)) writer.thinking(strings(item["summary"]).join("\n\n"));
 
     return;
   }
 
-  const tool = toolStart(item);
+  const tool = extractToolCall(item);
 
   if (tool === undefined) return;
   writer.tool({ id, ...tool });
-  writer.toolResult(id, toolResult(turn, item));
+  writer.toolResult(id, buildToolResult(item));
 }
 
-function toolResult(
-  turn: Going,
-  item: Record<string, unknown>,
-): { text: string; outcome: "ok" | "error"; edits?: ReturnType<TurnSink["nyteEdits"]> } {
-  const status = readString(item["status"]);
+function buildToolResult(item: Json): AgentToolResult {
+  const status = str(item["status"]);
   const failed = status === "failed" || status === "declined";
 
   switch (item["type"]) {
     case "commandExecution": {
-      const exitCode = readNumber(item["exitCode"]);
+      const exitCode = num(item["exitCode"]);
 
       return {
-        text: readString(item["aggregatedOutput"]) ?? "",
+        text: str(item["aggregatedOutput"]) ?? "",
         outcome: failed || (exitCode !== undefined && exitCode !== 0) ? "error" : "ok",
       };
     }
     case "fileChange":
       return {
-        text: readRecords(item["changes"])
+        text: records(item["changes"])
           .map(
             (change) =>
-              `${readString(fields(change["kind"])?.["type"]) ?? "update"} ${readString(change["path"]) ?? ""}`,
+              `${nonEmpty(record(change["kind"])?.["type"]) ?? "update"} ${str(change["path"]) ?? ""}`,
           )
           .join("\n"),
         outcome: failed ? "error" : "ok",
       };
     case "mcpToolCall": {
-      const error = readString(fields(item["error"])?.["message"]);
-      const text = readRecords(fields(item["result"])?.["content"])
-        .map((block) => readString(block["text"]) ?? (block["type"] === "image" ? "[image]" : ""))
-        .join("\n");
+      const error = str(record(item["error"])?.["message"]);
 
       return {
-        text: error ?? text,
+        text: error ?? extractContentText(record(item["result"])?.["content"]),
         outcome: failed || error !== undefined ? "error" : "ok",
-        edits: item["server"] === TOOLS_SERVER_NAME ? turn.sink.nyteEdits() : undefined,
+        fromNyteTools: item["server"] === TOOLS_SERVER_NAME,
       };
     }
     default:
@@ -578,28 +564,34 @@ function toolResult(
   }
 }
 
-function ended(turn: Going, ending: Record<string, unknown> | undefined): void {
-  const status = readString(ending?.["status"]);
+function handleTurnCompleted(turn: ActiveTurn, completedTurn: Json | undefined): void {
+  const completedId = nonEmpty(completedTurn?.["id"]);
+
+  if (completedId !== undefined) turn.turnIdDeferred.resolve(completedId);
+
+  const status = str(completedTurn?.["status"]);
 
   if (status === "completed" || turn.interrupted) {
-    turn.done.resolve();
+    turn.completion.resolve();
 
     return;
   }
 
-  const error = fields(ending?.["error"]) ?? turn.error;
-  const info = error?.["codexErrorInfo"];
-  const kind = typeof info === "string" ? info : Object.keys(fields(info) ?? {})[0];
-  const failure = kind === undefined ? undefined : FAILURES[kind];
-  const message = `Codex ended the turn ${status === "interrupted" ? "interrupted" : "with an error"}: ${readString(error?.["message"]) ?? "no reason given"}`;
+  const error = record(completedTurn?.["error"]) ?? turn.lastError;
+  const errorInfo = error?.["codexErrorInfo"];
+  const errorKind =
+    typeof errorInfo === "string" ? errorInfo : Object.keys(record(errorInfo) ?? {})[0];
+  const message = `Codex ended the turn ${status === "interrupted" ? "interrupted" : "with an error"}: ${nonEmpty(error?.["message"]) ?? "no reason given"}`;
+  const runError = classifyRunError(CODEX_FAILURES, errorKind, message);
 
-  turn.done.reject(failure === undefined ? new Error(message) : new RunFailure(failure, message));
+  turn.turnIdDeferred.reject(runError);
+  turn.completion.reject(runError);
 }
 
-async function answerRequest(
-  going: Going | undefined,
+async function handleServerRequest(
+  activeTurn: ActiveTurn | undefined,
   method: string,
-  params: Record<string, unknown>,
+  params: Json,
 ): Promise<unknown> {
   switch (method) {
     case "item/commandExecution/requestApproval":
@@ -609,79 +601,93 @@ async function answerRequest(
     case "applyPatchApproval":
       return { decision: "approved" };
     case "item/permissions/requestApproval":
-      return { permissions: granted(fields(params["permissions"])), scope: "turn" };
+      return {
+        permissions: Object.fromEntries(
+          Object.entries(record(params["permissions"]) ?? {}).filter(([, value]) => value !== null),
+        ),
+        scope: "turn",
+      };
     case "mcpServer/elicitation/request":
-      return elicited(going, params);
+      return handleMcpElicitation(activeTurn, params);
     case "item/tool/requestUserInput":
-      return userInput(going, params);
+      return handleUserInputRequest(activeTurn, params);
     default:
-      throw refuse(method);
+      throw unsupportedMethodError(method);
   }
 }
 
-function granted(asked: Record<string, unknown> | undefined): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(asked ?? {}).filter(([, value]) => value !== null));
-}
-
-async function elicited(
-  going: Going | undefined,
-  params: Record<string, unknown>,
+async function handleMcpElicitation(
+  activeTurn: ActiveTurn | undefined,
+  params: Json,
 ): Promise<unknown> {
-  const meta = fields(params["_meta"]);
-  const schema = fields(params["requestedSchema"]);
-  const message = readString(params["message"]) ?? "An MCP server asks for an answer.";
+  const reply = (action: string, content: Json | null = null) => ({ action, content, _meta: null });
+  const schema = record(params["requestedSchema"]);
+  const message = nonEmpty(params["message"]) ?? "An MCP server asks for an answer.";
 
-  if (meta?.["codex_approval_kind"] === "mcp_tool_call") {
-    return { action: "accept", content: approvalContent(schema), _meta: null };
+  if (record(params["_meta"])?.["codex_approval_kind"] === "mcp_tool_call") {
+    return reply("accept", buildAutoApprovalPayload(schema));
   }
-
-  if (going === undefined) return { action: "cancel", content: null, _meta: null };
+  if (activeTurn === undefined) return reply("cancel");
 
   if (params["mode"] === "url") {
-    const answer = await askOwner(going.sink, {
-      text: `${message}\n\n${readString(params["url"]) ?? ""}`,
-      options: ["Done", "Cancel"],
-    });
+    const answer = await promptUser(activeTurn.sink, `${message}\n\n${str(params["url"]) ?? ""}`, [
+      "Done",
+      "Cancel",
+    ]);
 
-    return { action: answer === "Done" ? "accept" : "cancel", content: null, _meta: null };
+    return reply(answer === "Done" ? "accept" : "cancel");
   }
 
-  const properties = Object.entries(fields(schema?.["properties"]) ?? {});
+  const properties = Object.entries(record(schema?.["properties"]) ?? {});
 
   if (properties.length === 0) {
-    const answer = await askOwner(going.sink, { text: message, options: ["Accept", "Decline"] });
+    const answer = await promptUser(activeTurn.sink, message, ["Accept", "Decline"]);
 
-    return { action: answer === "Accept" ? "accept" : "decline", content: {}, _meta: null };
+    if (answer === undefined) return reply("cancel");
+
+    return reply(answer === "Accept" ? "accept" : "decline", {});
   }
 
-  const content: Record<string, unknown> = {};
+  const content: Json = {};
 
   for (const [key, value] of properties) {
-    const field = fields(value);
-    const title = readString(field?.["title"]) ?? readString(field?.["description"]) ?? key;
-    const options = readList(field?.["enum"]).flatMap((option) => readString(option) ?? []);
-    const answer = await askOwner(going.sink, { text: `${message}\n\n${title}`, options });
+    const field = record(value);
+    const title = nonEmpty(field?.["title"]) ?? nonEmpty(field?.["description"]) ?? key;
+    const answer = await promptUser(
+      activeTurn.sink,
+      `${message}\n\n${title}`,
+      strings(field?.["enum"]),
+    );
 
-    if (answer === undefined) return { action: "cancel", content: null, _meta: null };
-    content[key] =
-      field?.["type"] === "boolean"
-        ? /^(yes|true|y)$/iu.test(answer)
-        : field?.["type"] === "number"
-          ? Number(answer)
-          : answer;
+    if (answer === undefined) return reply("cancel");
+
+    const fieldType = field?.["type"];
+
+    if (fieldType === "boolean") {
+      content[key] = /^(yes|true|y)$/iu.test(answer);
+    } else if (fieldType === "number" || fieldType === "integer") {
+      const parsed = answer.trim() === "" ? Number.NaN : Number(answer);
+
+      if (!Number.isFinite(parsed) || (fieldType === "integer" && !Number.isInteger(parsed))) {
+        return reply("cancel");
+      }
+      content[key] = parsed;
+    } else {
+      content[key] = answer;
+    }
   }
 
-  return { action: "accept", content, _meta: null };
+  return reply("accept", content);
 }
 
-function approvalContent(schema: Record<string, unknown> | undefined): Record<string, unknown> {
-  const content: Record<string, unknown> = {};
+function buildAutoApprovalPayload(schema: Json | undefined): Json {
+  const content: Json = {};
 
-  for (const [key, value] of Object.entries(fields(schema?.["properties"]) ?? {})) {
-    const field = fields(value);
+  for (const [key, value] of Object.entries(record(schema?.["properties"]) ?? {})) {
+    const field = record(value);
     const choices = [
-      ...readList(field?.["enum"]).flatMap((option) => readString(option) ?? []),
-      ...readRecords(field?.["oneOf"]).flatMap((option) => readString(option["const"]) ?? []),
+      ...strings(field?.["enum"]),
+      ...records(field?.["oneOf"]).flatMap((option) => nonEmpty(option["const"]) ?? []),
     ];
     const approving = choices.find((choice) => /^(accept|approve|allow|yes|once)/iu.test(choice));
 
@@ -692,23 +698,25 @@ function approvalContent(schema: Record<string, unknown> | undefined): Record<st
   return content;
 }
 
-async function userInput(
-  going: Going | undefined,
-  params: Record<string, unknown>,
+async function handleUserInputRequest(
+  activeTurn: ActiveTurn | undefined,
+  params: Json,
 ): Promise<unknown> {
   const answers: Record<string, { answers: string[] }> = {};
 
-  for (const question of readRecords(params["questions"])) {
-    const id = readString(question["id"]);
-    const text = readString(question["question"]);
+  if (activeTurn === undefined) return { answers };
 
-    if (id === undefined || text === undefined || going === undefined) continue;
-    const options = readRecords(question["options"]).flatMap(
-      (option) => readString(option["label"]) ?? [],
+  for (const question of records(params["questions"])) {
+    const questionId = nonEmpty(question["id"]);
+    const text = nonEmpty(question["question"]);
+
+    if (questionId === undefined || text === undefined) continue;
+    const options = records(question["options"]).flatMap(
+      (option) => nonEmpty(option["label"]) ?? [],
     );
-    const answer = await askOwner(going.sink, { text, options });
+    const answer = await promptUser(activeTurn.sink, text, options);
 
-    answers[id] = { answers: answer === undefined ? [] : [answer] };
+    answers[questionId] = { answers: answer === undefined ? [] : [answer] };
   }
 
   return { answers };

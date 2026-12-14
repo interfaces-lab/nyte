@@ -7,70 +7,66 @@ import type {
   ServiceHandlers,
 } from "@nyte-ai/sdk/server";
 import type { Engine } from "../manager.ts";
-import type { Kind, Listed, ProviderEngine, SignIn } from "./provider.ts";
+import { errorMessage, untilAborted } from "../read.ts";
+import type { Kind, Listed, ProviderEngine } from "./provider.ts";
 
 export interface ProvidersOptions {
-  /** One engine for each kind it offers. */
   readonly engines: readonly ProviderEngine[];
-  /**
-   * The scripted engine and its provider, for a test only: it is no kind, so the provider is
-   * published without one.
-   */
   readonly scripted?: { readonly provider: Listed; readonly engine: Engine };
-  /** Takes one line about an engine that failed. Lines go to stderr without it. */
   readonly log?: (line: string) => void;
 }
 
-/** What `engine.publish` takes. */
 export type Published = Params<"engine.publish">;
 
-/** The provider layer: every engine's providers as one list, and each provider's engine. */
 export interface Providers {
-  /** The engines a run is handed to, for `runManager`: a provider's turns go to its own engine. */
   readonly engines: readonly Engine[];
-  /** What the server asks about models and accounts, each sent to the provider's engine. */
   readonly service: ServiceHandlers<"models">;
-  /** What would be published now: no ID twice, and every provider with its engine's kind. */
   published(): Published;
-  /** Has every engine look again. Rejects with the first failure, after all have looked. */
+  look(engine: ProviderEngine, signal: AbortSignal): Promise<void>;
   refresh(signal: AbortSignal): Promise<void>;
-  /** Publishes now and again whenever an engine's list changes, until `signal` aborts. */
   publish(server: Server, signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
 
-const ASKED_IN: readonly Kind[] = ["harness", "acp", "api"];
+const ENGINE_KIND_PRIORITY: readonly Kind[] = ["harness", "acp", "api"];
 
 export function createProviders(options: ProvidersOptions): Providers {
   const log = options.log ?? ((line: string) => console.error(line));
   const engines = options.engines.toSorted(
-    (left, right) => ASKED_IN.indexOf(left.kind) - ASKED_IN.indexOf(right.kind),
+    (left, right) =>
+      ENGINE_KIND_PRIORITY.indexOf(left.kind) - ENGINE_KIND_PRIORITY.indexOf(right.kind),
   );
-  const kinds = new Set(engines.map((engine) => engine.kind));
+  const pendingSignInAnswers = new Map<string, (value: string) => void>();
+  const pendingInitialRefresh = new Set<ProviderEngine>();
+  const { scripted } = options;
+  let notifyChange = (): void => {};
 
-  if (kinds.size !== engines.length) throw new Error("Two engines were given for one kind.");
+  const findOwner = (providerId: string): ProviderEngine | undefined =>
+    engines.find((engine) => engine.owns(providerId));
 
-  const waiting = new Map<string, (value: string) => void>();
-  const scripted = options.scripted;
+  const requireApiEngine = (): ProviderEngine => {
+    const engine = engines.find((candidate) => candidate.kind === "api");
 
-  const findOwner = (provider: string): ProviderEngine | undefined =>
-    engines.find((engine) => engine.owns(provider));
+    if (engine === undefined) throw new Error("No engine runs API providers.");
 
-  const owner = (provider: string): ProviderEngine => {
-    const engine = findOwner(provider);
+    return engine;
+  };
 
-    if (engine === undefined) throw new Error(`No engine has a provider ${provider}.`);
+  const requireOwner = (providerId: string): ProviderEngine => {
+    const engine = findOwner(providerId);
+
+    if (engine === undefined) throw new Error(`No engine has a provider ${providerId}.`);
 
     return engine;
   };
 
   const published = (): Published => {
-    const kindOf = new Map<string, Kind | "scripted">();
+    const seenProviderKinds = new Map<string, Kind | "scripted">();
     const providers: ModelsProvider[] = [];
     const problems: ModelsProblem[] = [];
 
     if (scripted !== undefined) {
-      kindOf.set(scripted.provider.id, "scripted");
+      seenProviderKinds.set(scripted.provider.id, "scripted");
       providers.push({ ...scripted.provider });
     }
 
@@ -80,96 +76,119 @@ export function createProviders(options: ProvidersOptions): Providers {
       problems.push(...listing.problems);
 
       for (const provider of listing.providers) {
-        const taken = kindOf.get(provider.id);
+        const existingKind = seenProviderKinds.get(provider.id);
 
-        if (taken !== undefined) {
+        if (existingKind !== undefined) {
           problems.push({
             provider: provider.id,
-            message: `The ${engine.kind} provider ${provider.id} was left out: ${taken === engine.kind ? "it is listed twice" : `a ${taken} provider has that ID`}. A provider ID belongs to one kind.`,
+            message: `The ${engine.kind} provider ${provider.id} was left out: ${existingKind === engine.kind ? "it is listed twice" : `a ${existingKind} provider has that ID`}. A provider ID belongs to one kind.`,
           });
-
           continue;
         }
 
-        kindOf.set(provider.id, engine.kind);
+        seenProviderKinds.set(provider.id, engine.kind);
         providers.push({ ...provider, kind: engine.kind });
       }
     }
 
-    return problems.length === 0 ? { providers } : { providers, problems };
+    const pending = [...new Set([...pendingInitialRefresh].map((engine) => engine.kind))];
+
+    return {
+      providers,
+      ...(problems.length === 0 ? {} : { problems }),
+      ...(pending.length === 0 ? {} : { pending }),
+    };
   };
 
-  const send = async (server: Server, signal: AbortSignal): Promise<Record<string, never>> => {
+  const publishCatalog = async (server: Server, signal: AbortSignal): Promise<void> => {
     await server.call("engine.publish", published(), { signal });
+  };
+
+  const refresh = async (signal: AbortSignal): Promise<void> => {
+    const refreshResults = await Promise.allSettled(
+      engines.map((engine) => engine.refresh(signal)),
+    );
+    const firstRejection = refreshResults.find((result) => result.status === "rejected");
+
+    if (firstRejection !== undefined) throw firstRejection.reason;
+  };
+
+  const waitForSignInAnswer = (requestId: string, signal: AbortSignal): Promise<string> => {
+    signal.throwIfAborted();
+    const answerDeferred = Promise.withResolvers<string>();
+
+    pendingSignInAnswers.set(requestId, answerDeferred.resolve);
+
+    return untilAborted(answerDeferred.promise, signal).finally(() => {
+      if (pendingSignInAnswers.get(requestId) === answerDeferred.resolve) {
+        pendingSignInAnswers.delete(requestId);
+      }
+    });
+  };
+
+  const runAccountAction = async (
+    providerId: string,
+    server: Server,
+    signal: AbortSignal,
+    action: (engine: ProviderEngine) => Promise<void> | undefined,
+  ): Promise<Record<string, never>> => {
+    const engine = requireOwner(providerId);
+    const actionPromise = action(engine);
+
+    if (actionPromise === undefined) {
+      throw new Error(
+        `${providerId} keeps its own accounts${engine.kind === "api" ? "" : ": sign in or out inside the agent itself"}.`,
+      );
+    }
+
+    await actionPromise;
+    await publishCatalog(server, signal);
 
     return {};
   };
 
-  const refresh = async (signal: AbortSignal): Promise<void> => {
-    const looked = await Promise.allSettled(engines.map((engine) => engine.refresh(signal)));
-    const failed = looked.find((result) => result.status === "rejected");
-
-    if (failed !== undefined) throw failed.reason;
-  };
-
-  const awaitAnswer = (id: string, signal: AbortSignal): Promise<string> => {
-    const answered = Promise.withResolvers<string>();
-    const withdrawn = (): void => answered.reject(signal.reason);
-
-    waiting.set(id, answered.resolve);
-    signal.addEventListener("abort", withdrawn, { once: true });
-
-    return answered.promise.finally(() => {
-      if (waiting.get(id) === answered.resolve) waiting.delete(id);
-      signal.removeEventListener("abort", withdrawn);
-    });
-  };
-
-  const keepsItsOwn = (engine: ProviderEngine, provider: string): Error =>
-    new Error(
-      `${provider} keeps its own accounts${engine.kind === "api" ? "" : ": sign in or out inside the agent itself"}.`,
-    );
-
-  const toManager = (engine: ProviderEngine): Engine => ({
-    name: engine.name,
-    answers: (model) => findOwner(model.provider) === engine,
-    run: (turn, signal) => engine.run(turn, signal),
-  });
-
   return {
     engines: [
       ...(scripted === undefined ? [] : [scripted.engine]),
-      ...engines.map((engine) => toManager(engine)),
+      ...engines.map((engine): Engine => ({
+        name: engine.name,
+        answers: (model) => findOwner(model.provider) === engine,
+        run: (turn, signal) => engine.run(turn, signal),
+      })),
     ],
 
     published,
     refresh,
 
-    async publish(server, signal) {
-      let changed = Promise.withResolvers<void>();
-      const wake = (): void => changed.resolve();
-      const stops = engines.map((engine) => engine.watch(wake));
-      const aborted = Promise.withResolvers<void>();
-      const abort = (): void => aborted.resolve();
+    async look(engine, signal) {
+      pendingInitialRefresh.add(engine);
 
-      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await engine.refresh(signal);
+      } finally {
+        pendingInitialRefresh.delete(engine);
+        notifyChange();
+      }
+    },
+
+    async publish(server, signal) {
+      const unsubscribes = engines.map((engine) => engine.watch(() => notifyChange()));
 
       try {
         while (!signal.aborted) {
-          changed = Promise.withResolvers<void>();
+          const nextChange = Promise.withResolvers<void>();
 
-          await send(server, signal).catch((error: unknown) => {
-            if (!signal.aborted) {
-              log(
-                `couldn't publish the providers: ${error instanceof Error ? error.message : String(error)}`,
-              );
-            }
+          notifyChange = nextChange.resolve;
+
+          await publishCatalog(server, signal).catch((error: unknown) => {
+            if (!signal.aborted) log(`couldn't publish the providers: ${errorMessage(error)}`);
           });
-          await Promise.race([changed.promise, aborted.promise]);
+
+          await untilAborted(nextChange.promise, signal).catch(() => undefined);
         }
       } finally {
-        signal.removeEventListener("abort", abort);
-        for (const stop of stops) stop();
+        notifyChange = (): void => {};
+        for (const unsubscribe of unsubscribes) unsubscribe();
       }
     },
 
@@ -182,69 +201,84 @@ export function createProviders(options: ProvidersOptions): Providers {
         try {
           await refresh(signal);
         } finally {
-          await send(server, signal);
+          await publishCatalog(server, signal).catch(() => undefined);
         }
 
         return {};
       },
 
-      async "accounts.select"({ provider, account }, { server, signal }) {
-        const engine = owner(provider);
+      "accounts.select": ({ provider, account }, { server, signal }) =>
+        runAccountAction(provider, server, signal, (engine) =>
+          engine.selectAccount?.({ provider, account }, signal),
+        ),
 
-        if (engine.selectAccount === undefined) throw keepsItsOwn(engine, provider);
-        await engine.selectAccount({ provider, account }, signal);
+      "accounts.rename": ({ provider, account, label }, { server, signal }) =>
+        runAccountAction(provider, server, signal, (engine) =>
+          engine.renameAccount?.({ provider, account }, label, signal),
+        ),
 
-        return send(server, signal);
+      "accounts.remove": ({ provider, account }, { server, signal }) =>
+        runAccountAction(provider, server, signal, (engine) =>
+          engine.removeAccount?.({ provider, account }, signal),
+        ),
+
+      "accounts.login": (request, { server, signal, emit }) =>
+        runAccountAction(request.provider, server, signal, (engine) =>
+          engine.signIn?.({
+            provider: request.provider,
+            method: request.method,
+            label: request.label,
+            browser: request.browser === "host" ? "host" : "elsewhere",
+            signal,
+            show: (step: ModelsStep) => emit(step),
+            ask(step: ModelsStep) {
+              emit(step);
+
+              return waitForSignInAnswer(request.id, signal);
+            },
+          }),
+        ),
+
+      "models.offered": ({ provider }) => {
+        const engine = requireOwner(provider);
+
+        if (engine.offered === undefined) {
+          throw new Error(
+            `${provider} lists its models itself once it is installed and signed in.`,
+          );
+        }
+
+        return Promise.resolve({ models: [...engine.offered(provider)] });
       },
 
-      async "accounts.rename"({ provider, account, label }, { server, signal }) {
-        const engine = owner(provider);
+      async "models.probe"(request, { signal }) {
+        const engine =
+          request.provider === undefined ? requireApiEngine() : requireOwner(request.provider);
 
-        if (engine.renameAccount === undefined) throw keepsItsOwn(engine, provider);
-        await engine.renameAccount({ provider, account }, label, signal);
+        if (engine.probe === undefined) {
+          throw new Error(`${engine.name} has no list of models to scan.`);
+        }
 
-        return send(server, signal);
+        return { models: [...(await engine.probe(request, signal))] };
       },
 
-      async "accounts.remove"({ provider, account }, { server, signal }) {
-        const engine = owner(provider);
+      async "models.add_provider"(request, { server, signal }) {
+        const added = await requireApiEngine().addProvider?.(request, signal);
 
-        if (engine.removeAccount === undefined) throw keepsItsOwn(engine, provider);
-        await engine.removeAccount({ provider, account }, signal);
+        if (added === undefined) throw new Error("No engine adds providers.");
+        await publishCatalog(server, signal);
 
-        return send(server, signal);
-      },
-
-      async "accounts.login"(request, { server, signal, emit }) {
-        const engine = owner(request.provider);
-
-        if (engine.signIn === undefined) throw keepsItsOwn(engine, request.provider);
-
-        const signIn: SignIn = {
-          provider: request.provider,
-          method: request.method,
-          label: request.label,
-          browser: request.browser === "host" ? "host" : "elsewhere",
-          signal,
-          show: (step: ModelsStep) => emit(step),
-          ask(step: ModelsStep) {
-            emit(step);
-
-            return awaitAnswer(request.id, signal);
-          },
-        };
-
-        await engine.signIn(signIn);
-
-        return send(server, signal);
+        return added;
       },
 
       async "accounts.answer"({ id, value }) {
-        const answer = waiting.get(id);
+        const resolveAnswer = pendingSignInAnswers.get(id);
 
-        if (answer === undefined) throw new Error("The sign-in isn't waiting for an answer.");
-        waiting.delete(id);
-        answer(value);
+        if (resolveAnswer === undefined) {
+          throw new Error("The sign-in isn't waiting for an answer.");
+        }
+        pendingSignInAnswers.delete(id);
+        resolveAnswer(value);
 
         return {};
       },

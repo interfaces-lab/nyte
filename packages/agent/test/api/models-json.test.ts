@@ -1,23 +1,21 @@
 import { expect, test } from "vitest";
+import { applyModelsJson } from "../../src/api/catalog.ts";
 import type { ApiProvider } from "../../src/api/catalog.ts";
-import { applyModelsJson } from "../../src/api/models-json.ts";
 import type { Model } from "../../src/api/types.ts";
 
-function model(provider: string, id: string, changes: Partial<Model> = {}): Model {
-  return {
-    id,
-    name: id,
-    provider,
-    api: "anthropic-messages",
-    baseUrl: "https://api.anthropic.com/v1",
-    reasoning: true,
-    images: true,
-    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-    contextWindow: 200_000,
-    maxTokens: 64_000,
-    ...changes,
-  };
-}
+const model = (provider: string, id: string, changes: Partial<Model> = {}): Model => ({
+  id,
+  name: id,
+  provider,
+  api: "anthropic-messages",
+  baseUrl: "https://api.anthropic.com/v1",
+  reasoning: true,
+  images: true,
+  cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  contextWindow: 200_000,
+  maxTokens: 64_000,
+  ...changes,
+});
 
 const CATALOG: ApiProvider[] = [
   {
@@ -49,15 +47,10 @@ const AGENTS = new Map([
   ["antigravity", "the Antigravity agent"],
 ]);
 
-function apply(config: unknown) {
-  return applyModelsJson(CATALOG, JSON.stringify(config), AGENTS);
-}
+const apply = (config: unknown) => applyModelsJson(CATALOG, JSON.stringify(config), AGENTS);
 
-test("without a file the catalog's providers are the list", () => {
+test("without a file the catalog stands, and a matching ID replaces it across every model", () => {
   expect(applyModelsJson(CATALOG, undefined, AGENTS)).toEqual({ providers: CATALOG, problems: [] });
-});
-
-test("a custom provider with a catalog provider's ID replaces it, and each value it sets reaches every model", () => {
   const { providers, problems } = apply({
     providers: {
       anthropic: {
@@ -70,27 +63,20 @@ test("a custom provider with a catalog provider's ID replaces it, and each value
     },
   });
   const anthropic = providers.find((provider) => provider.id === "anthropic");
-
   expect(problems).toEqual([]);
   expect(providers.map((provider) => provider.id)).toEqual(["anthropic", "opencode"]);
   expect(anthropic).toMatchObject({ name: "Anthropic through a proxy", key: "$PROXY_KEY" });
   expect(anthropic?.signIn).toEqual(CATALOG[0]?.signIn);
   expect(
     anthropic?.models.map(({ id, baseUrl, headers, compat }) => ({ id, baseUrl, headers, compat })),
-  ).toEqual([
-    {
-      id: "claude-a",
+  ).toEqual(
+    ["claude-a", "claude-b"].map((id) => ({
+      id,
       baseUrl: "https://proxy.example/v1",
       headers: { "x-team": "nyte" },
       compat: { supportsLongCacheRetention: false },
-    },
-    {
-      id: "claude-b",
-      baseUrl: "https://proxy.example/v1",
-      headers: { "x-team": "nyte" },
-      compat: { supportsLongCacheRetention: false },
-    },
-  ]);
+    })),
+  );
 });
 
 test("of two models with one ID the file's is used, and no ID is listed twice", () => {
@@ -107,7 +93,6 @@ test("of two models with one ID the file's is used, and no ID is listed twice", 
     },
   });
   const models = providers.find((provider) => provider.id === "anthropic")?.models ?? [];
-
   expect(problems).toEqual([]);
   expect(models.map(({ id, name }) => ({ id, name }))).toEqual([
     { id: "claude-a", name: "Claude A, renamed" },
@@ -122,17 +107,13 @@ test("of two models with one ID the file's is used, and no ID is listed twice", 
   });
 });
 
-test("a custom provider that changes the wire format must bring its own models, or it is refused", () => {
+test("changing a catalog provider's wire format requires its own models", () => {
   const refused = apply({
     providers: { anthropic: { api: "openai-completions", baseUrl: "http://localhost:4000/v1" } },
   });
-
   expect(refused.providers.map((provider) => provider.id)).toEqual(["opencode"]);
   expect(refused.problems).toEqual([
-    {
-      provider: "anthropic",
-      message: expect.stringContaining('List its models under "models"'),
-    },
+    { provider: "anthropic", message: expect.stringContaining('List its models under "models"') },
   ]);
 
   const own = apply({
@@ -145,7 +126,6 @@ test("a custom provider that changes the wire format must bring its own models, 
     },
   });
   const anthropic = own.providers.find((provider) => provider.id === "anthropic");
-
   expect(own.problems).toEqual([]);
   expect(anthropic?.api).toBe("openai-completions");
   expect(anthropic?.models.map(({ id, api, baseUrl }) => ({ id, api, baseUrl }))).toEqual([
@@ -156,11 +136,7 @@ test("a custom provider that changes the wire format must bring its own models, 
 test("a custom provider with an agent's ID is refused before its models are read", () => {
   const { providers, problems } = apply({
     providers: {
-      "claude-code": {
-        baseUrl: "http://localhost:1/v1",
-        api: "openai-completions",
-        models: "not even a list",
-      },
+      "claude-code": { baseUrl: "http://localhost:1/v1", api: "openai-completions", models: "bad" },
       antigravity: 7,
       ollama: {
         baseUrl: "http://localhost:11434/v1",
@@ -170,7 +146,6 @@ test("a custom provider with an agent's ID is refused before its models are read
       },
     },
   });
-
   expect(providers.map((provider) => provider.id)).toEqual(["anthropic", "opencode", "ollama"]);
   expect(problems.map((problem) => problem.provider)).toEqual(["claude-code", "antigravity"]);
   expect(problems[0]?.message).toContain("the ID of the Claude Code harness");
@@ -194,11 +169,10 @@ test("a model is listed only when the engine has a wire format and an address fo
       empty: { api: "openai-responses", baseUrl: "http://x" },
     },
   });
-
-  expect(
-    providers.find((provider) => provider.id === "mixed")?.models.map((each) => each.id),
-  ).toEqual(["spoken"]);
-  expect(providers.map((provider) => provider.id)).toEqual(["anthropic", "opencode", "mixed"]);
+  expect(providers.find((p) => p.id === "mixed")?.models.map((each) => each.id)).toEqual([
+    "spoken",
+  ]);
+  expect(providers.map((p) => p.id)).toEqual(["anthropic", "opencode", "mixed"]);
   expect(
     problems.map(
       ({ provider, message }) => `${provider}: ${message.split(": ").slice(1).join(": ")}`,
@@ -220,23 +194,20 @@ test("a model is listed only when the engine has a wire format and an address fo
   ]);
 });
 
-test("a file that isn't JSON loads no custom provider and says so, and no problem ever holds a key", () => {
+test("a file that isn't JSON loads no custom provider, and no problem ever holds a key", () => {
   const broken = applyModelsJson(
     CATALOG,
     '{ "providers": { "x": { "apiKey": "sk-secret-1" ',
     AGENTS,
   );
-
   expect(broken.providers).toEqual(CATALOG);
   expect(broken.problems).toHaveLength(1);
   expect(broken.problems[0]?.message).toMatch(/isn't valid JSON \(line 1 column \d+\)/u);
-
   const refused = apply({
     providers: {
       antigravity: { apiKey: "sk-secret-2", models: [] },
       alien: { api: "nope", apiKey: "sk-secret-3" },
     },
   });
-
   expect(JSON.stringify([broken.problems, refused.problems])).not.toContain("sk-secret");
 });

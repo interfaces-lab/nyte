@@ -126,7 +126,7 @@ const text = (message: ChatsMessage): string =>
 test("a script calls a server tool and an MCP tool, and its step shows both calls", async () => {
   const { result, step } = await script(`
     const said = await tools.shell({ command: "printf one" });
-    const echoed = await tools.mcp_fake_echo_back({ text: "two" });
+    const echoed = await tools.mcp__fake__echo_back({ text: "two" });
     return said + " " + echoed;
   `);
 
@@ -143,8 +143,8 @@ test("a script calls a server tool and an MCP tool, and its step shows both call
     },
     {
       id: "c1:1",
-      name: "mcp_fake_echo_back",
-      tool: { kind: "read", title: "Echo-Back", extension: "mcp_fake" },
+      name: "mcp__fake__echo_back",
+      tool: { kind: "read", title: "Echo-Back", extension: "mcp__fake" },
       input: { text: "two" },
       outcome: "ok",
     },
@@ -155,12 +155,13 @@ test("a script calls a server tool and an MCP tool, and its step shows both call
 test("a codemode MCP server's tools are for scripts only, which find them by its name", async () => {
   const { tools } = await active().engine.call("tools.list", {});
 
-  expect(tools.find((tool) => tool.name === "mcp_fake_echo_back")?.exposure).toBe("code");
+  expect(tools.find((tool) => tool.name === "mcp__fake__echo_back")?.exposure).toBe("code");
 
   const { result, prompt } = await script(`
     let refused = "";
     try { await tools.codemode({ code: "return 1" }); } catch (error) { refused = error.message; }
     return {
+      api: await api("fake"),
       found: (await searchTools("echo", { namespace: "fake" })).map((tool) => tool.name),
       server: await describeNamespace("fake"),
       listed: ALL_TOOLS.some((tool) => tool.name === "codemode"),
@@ -170,21 +171,19 @@ test("a codemode MCP server's tools are for scripts only, which find them by its
   const answer: unknown = JSON.parse(text(result));
 
   expect(answer).toMatchObject({
-    found: ["mcp_fake_echo_back"],
+    api: expect.stringContaining("mcp__fake__echo_back"),
+    found: ["mcp__fake__echo_back"],
     server: {
-      name: "mcp_fake",
+      name: "mcp__fake",
       instructions: expect.stringContaining("Fake tools that echo for tests."),
-      tools: ["mcp_fake_echo_back"],
+      tools: ["mcp__fake__echo_back"],
     },
     listed: false,
     refused: expect.stringMatching(/codemode/u),
   });
-  expect(prompt).toEqual(
-    expect.arrayContaining([
-      expect.stringMatching(/^codemode\/mcp: .*searchTools\(.*describeNamespace\(/su),
-      "mcp_fake/server: MCP server fake (codemode), 1 tool: Fake tools that echo for tests.",
-    ]),
-  );
+  expect(prompt.filter((section) => /mcp|codemode/u.test(section))).toEqual([
+    "mcp/servers: MCP servers. Call the tools of `codemode` servers from codemode scripts.\n- fake (codemode), 1 tool: Fake tools that echo for tests.",
+  ]);
 });
 
 test("a nested call that fails rejects in the script, which names the calls it made when it fails too", async () => {

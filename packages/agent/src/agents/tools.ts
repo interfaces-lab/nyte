@@ -2,13 +2,13 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatsToolKind, ChatsWrite, ExtensionsTool } from "@nyte-ai/sdk/server";
+import { errorMessage } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import { VERSION } from "../version.ts";
 
-/** The name agents know Nyte's MCP server by. A tool `x` reaches most of them as `mcp__nyte__x`. */
 export const TOOLS_SERVER_NAME = "nyte";
 
-const AGENTS_OWN: ReadonlySet<ChatsToolKind> = new Set([
+const AGENT_NATIVE_TOOL_KINDS: ReadonlySet<ChatsToolKind> = new Set([
   "read",
   "list",
   "search",
@@ -17,45 +17,44 @@ const AGENTS_OWN: ReadonlySet<ChatsToolKind> = new Set([
   "fetch",
 ]);
 
-/** Nyte's tools as an MCP server on this machine's loopback, for one agent session. */
 export interface AgentTools {
-  /** The streamable HTTP address, which only this machine reaches. */
   readonly url: string;
-  /** The bearer token every request must carry. */
   readonly token: string;
-  /** Whether there is any tool to offer. An agent isn't given a server with none. */
-  readonly offered: boolean;
-  /** Says which run the agent's calls belong to, or that no run is going. */
+  readonly names: ReadonlySet<string>;
   attach(turn: Pick<Turn, "run" | "runTool"> | undefined): void;
-  /** What the tools called since the last take wrote to files. */
+  withTurn<Result>(
+    turn: Pick<Turn, "run" | "runTool">,
+    work: () => Promise<Result>,
+  ): Promise<Result>;
   takeEdits(): ChatsWrite[];
   close(): Promise<void>;
 }
 
-/** The tools Nyte adds to an agent: the server's and the extensions', less the kinds it has. */
-export function addedTools(tools: readonly ExtensionsTool[]): ExtensionsTool[] {
-  return tools.filter(
-    (tool) => tool.exposure !== "code" && !(tool.kind !== undefined && AGENTS_OWN.has(tool.kind)),
+export async function serveTools(
+  tools: readonly ExtensionsTool[],
+): Promise<AgentTools | undefined> {
+  const servedTools = tools.filter(
+    (tool) =>
+      tool.exposure !== "code" &&
+      !(tool.kind !== undefined && AGENT_NATIVE_TOOL_KINDS.has(tool.kind)),
   );
-}
 
-/**
- * Serves `tools` over MCP. Each call runs on the server as a tool of the attached run, so it is
- * recorded and stopped with the run like any other.
- */
-export async function serveTools(tools: readonly ExtensionsTool[]): Promise<AgentTools> {
+  if (servedTools.length === 0) return undefined;
+
   const [{ Server }, { StreamableHTTPServerTransport }, types] = await Promise.all([
     import("@modelcontextprotocol/sdk/server/index.js"),
     import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
     import("@modelcontextprotocol/sdk/types.js"),
   ]);
   const token = randomBytes(24).toString("hex");
-  const offered = addedTools(tools);
-  let attached: Pick<Turn, "run" | "runTool"> | undefined;
+  let activeTurn: Pick<Turn, "run" | "runTool"> | undefined;
   let edits: ChatsWrite[] = [];
-  let calls = 0;
+  let nextCallSeq = 0;
 
-  const answer = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const handleHttpRequest = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> => {
     if (request.headers.authorization !== `Bearer ${token}`) {
       response.writeHead(401).end();
 
@@ -69,7 +68,7 @@ export async function serveTools(tools: readonly ExtensionsTool[]): Promise<Agen
     }
 
     // WARNING: The SDK refuses a stateless transport used for a second request, so each request gets a server of its own.
-    const server = new Server(
+    const mcpServer = new Server(
       { name: TOOLS_SERVER_NAME, version: VERSION },
       { capabilities: { tools: {} } },
     );
@@ -78,8 +77,8 @@ export async function serveTools(tools: readonly ExtensionsTool[]): Promise<Agen
       enableJsonResponse: true,
     });
 
-    server.setRequestHandler(types.ListToolsRequestSchema, async () => ({
-      tools: offered.map((tool) => ({
+    mcpServer.setRequestHandler(types.ListToolsRequestSchema, async () => ({
+      tools: servedTools.map((tool) => ({
         name: tool.name,
         title: tool.title,
         description: tool.description,
@@ -87,8 +86,8 @@ export async function serveTools(tools: readonly ExtensionsTool[]): Promise<Agen
       })),
     }));
 
-    server.setRequestHandler(types.CallToolRequestSchema, async ({ params }) => {
-      const turn = attached;
+    mcpServer.setRequestHandler(types.CallToolRequestSchema, async ({ params }) => {
+      const turn = activeTurn;
 
       if (turn === undefined) {
         return {
@@ -98,23 +97,21 @@ export async function serveTools(tools: readonly ExtensionsTool[]): Promise<Agen
       }
 
       try {
-        const ran = await turn.runTool(
+        const toolResult = await turn.runTool(
           params.name,
           params.arguments ?? {},
-          `nyte_${turn.run}_${++calls}`,
+          `nyte_${turn.run}_${++nextCallSeq}`,
         );
 
-        edits.push(...(ran.edits ?? []));
+        edits.push(...(toolResult.edits ?? []));
 
         return {
-          content: [{ type: "text" as const, text: ran.output }],
-          isError: ran.outcome !== "ok",
+          content: [{ type: "text" as const, text: toolResult.output }],
+          isError: toolResult.outcome !== "ok",
         };
       } catch (error) {
         return {
-          content: [
-            { type: "text" as const, text: error instanceof Error ? error.message : String(error) },
-          ],
+          content: [{ type: "text" as const, text: errorMessage(error) }],
           isError: true,
         };
       }
@@ -122,56 +119,64 @@ export async function serveTools(tools: readonly ExtensionsTool[]): Promise<Agen
 
     response.once("close", () => {
       void transport.close();
-      void server.close();
+      void mcpServer.close();
     });
-    await server.connect(transport);
+    await mcpServer.connect(transport);
     await transport.handleRequest(request, response);
   };
 
-  const http = createServer((request, response) => {
-    answer(request, response).catch(() => {
+  const httpServer = createServer((request, response) => {
+    handleHttpRequest(request, response).catch(() => {
       if (!response.headersSent) response.writeHead(500).end();
     });
   });
 
-  await new Promise<void>((listening, failed) => {
-    http.once("error", failed);
-    http.listen(0, "127.0.0.1", () => {
-      http.off("error", failed);
-      listening();
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(0, "127.0.0.1", () => {
+      httpServer.off("error", reject);
+      resolve();
     });
   });
 
-  const address = http.address();
+  const address = httpServer.address();
 
   if (address === null || typeof address === "string") {
-    http.close();
-
     throw new Error("Nyte's tools couldn't be served on this machine's loopback.");
   }
 
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
     token,
-    offered: offered.length > 0,
+    names: new Set(servedTools.map((tool) => tool.name)),
 
     attach(turn) {
-      attached = turn;
+      activeTurn = turn;
+    },
+
+    async withTurn(turn, work) {
+      activeTurn = turn;
+
+      try {
+        return await work();
+      } finally {
+        if (activeTurn === turn) activeTurn = undefined;
+      }
     },
 
     takeEdits() {
-      const taken = edits;
+      const drainedEdits = edits;
 
       edits = [];
 
-      return taken;
+      return drainedEdits;
     },
 
     async close() {
-      attached = undefined;
-      const closed = new Promise<void>((done) => http.close(() => done()));
+      activeTurn = undefined;
+      const closed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
 
-      http.closeAllConnections();
+      httpServer.closeAllConnections();
       await closed;
     },
   };

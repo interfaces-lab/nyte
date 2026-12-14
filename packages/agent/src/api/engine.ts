@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ModelsLimits,
@@ -12,64 +12,77 @@ import type {
 } from "@nyte-ai/sdk/server";
 import type { Link } from "../link.ts";
 import { AGENT_NAMES } from "../providers/provider.ts";
-import type { Listed, Listing, ProviderEngine, SignIn } from "../providers/provider.ts";
+import type {
+  AddProviderRequest,
+  Listed,
+  Listing,
+  ProbeRequest,
+  ProviderEngine,
+  SignIn,
+} from "../providers/provider.ts";
+import { errorMessage, parseJson, record } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { Turn } from "../turn.ts";
 import { accountStore, activeAccount } from "./accounts.ts";
-import type { Account, Accounts, AccountStore } from "./accounts.ts";
-import { CATALOG_URL, downloadCatalog } from "./catalog.ts";
-import type { ApiProvider, CatalogStore } from "./catalog.ts";
-import { chatgptLimits, claudeLimits } from "./limits.ts";
-import { runLoop } from "./loop.ts";
-import type { AwakeClock } from "./loop.ts";
-import { applyModelsJson, MODELS_JSON } from "./models-json.ts";
-import { chatgptFlow } from "./oauth/chatgpt.ts";
-import { claudeFlow } from "./oauth/claude.ts";
-import type { OAuthFlow } from "./oauth/flow.ts";
-import { titleChat } from "./titles.ts";
+import type { Account, Accounts } from "./accounts.ts";
 import {
-  partsFrom,
-  steeredFrom,
+  applyModelsJson,
+  CATALOG_URL,
+  downloadCatalog,
+  expandEnv,
+  MODELS_JSON,
+  resolveHeaders,
+  resolveValue,
+} from "./catalog.ts";
+import type { ApiProvider } from "./catalog.ts";
+import { runLoop } from "./loop.ts";
+import type { Clock, LoopHost } from "./loop.ts";
+import { OAUTH_FLOWS_BY_ID } from "./oauth.ts";
+import type { OAuthFlow } from "./oauth.ts";
+import { probeModels } from "./probe.ts";
+import type { Probed } from "./probe.ts";
+import {
+  buildTranscript,
+  extractSteeredUserMessages,
+  formatTranscriptForSummary,
   summaryMessage,
-  toolResultFrom,
-  transcriptFrom,
-  transcriptText,
+  titleChat,
+  toChatsParts,
+  toToolResultMessage,
 } from "./transcript.ts";
-import { thinkingOffered } from "./types.ts";
-import type { AssistantMessage, Auth, Message, Mode, Model, Request, Tool } from "./types.ts";
-import { resolveHeaders, resolveValue } from "./value.ts";
-import { wires } from "./wire/index.ts";
+import { extractText, supportedThinkingLevels } from "./types.ts";
+import type {
+  Api,
+  AssistantMessage,
+  Auth,
+  DeltaHandler,
+  Failure,
+  Message,
+  Mode,
+  Model,
+  ModelRequest,
+  Tool,
+  Wire,
+} from "./types.ts";
+import { anthropicWire } from "./wire/anthropic.ts";
+import { completionsWire } from "./wire/completions.ts";
+import { responsesWire } from "./wire/responses.ts";
 
 export interface ApiEngineOptions {
-  /** The worker's connection outside a run: accounts and the catalog's last copy rest in the server's store. */
   readonly link: Link;
-  /** The owner's Nyte home, where `models.json` is. */
   readonly home: string;
-  /** Where keys are read from when none is stored. The worker's own environment without it. */
   readonly env?: NodeJS.ProcessEnv;
-  /** Each agent's provider ID with what the agent is. No API provider may take one. */
   readonly reserved?: ReadonlyMap<string, string>;
   readonly fetch?: typeof fetch;
   readonly catalogUrl?: string;
-  /**
-   * The system prompt. Without it, the base sentence and the workspace root are merged with the
-   * claim's instructions by order, each in a tag of its order and ID.
-   */
   readonly instructions?: (turn: Turn) => string;
-  /** What retries are timed by, for a test that mustn't wait. */
-  readonly clock?: AwakeClock;
-  /** Takes one line about a provider. Lines go to stderr without it. */
+  readonly clock?: Clock;
   readonly log?: (line: string) => void;
 }
 
-const FLOWS: readonly OAuthFlow[] = [claudeFlow, chatgptFlow];
-
 const MODE_NAMES: Readonly<Record<Mode, string>> = { fast: "Fast", daybreak: "Daybreak" };
-
-const CHARACTERS_A_TOKEN = 2;
-
-const RELOAD_AFTER_MS = 100;
-
+const CHARACTERS_PER_TOKEN = 2;
+const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
 
 const SUMMARY_INSTRUCTIONS = `You are summarizing a conversation between a user and a coding agent, because it has grown too long for the agent to keep reading. The agent will go on from your summary alone, so write everything it needs and nothing else.
@@ -82,14 +95,14 @@ Write:
 
 Write plain text. Do not address the user, and do not call any tool.`;
 
-function combinations(modes: readonly Mode[]): Mode[][] {
+function modeCombinations(modes: readonly Mode[]): Mode[][] {
   return Array.from({ length: 2 ** modes.length - 1 }, (_, index) =>
     modes.filter((_, bit) => Math.floor((index + 1) / 2 ** bit) % 2 === 1),
   );
 }
 
-function variantId(base: string, modes: readonly Mode[]): string {
-  return [base, ...modes].join("-");
+function variantId(baseId: string, modes: readonly Mode[]): string {
+  return [baseId, ...modes].join("-");
 }
 
 function findModel(
@@ -97,24 +110,21 @@ function findModel(
   id: string,
 ): { readonly model: Model; readonly modes: readonly Mode[] } | undefined {
   const exact = provider.models.find((model) => model.id === id);
-
   if (exact !== undefined) return { model: exact, modes: [] };
-
   for (const model of provider.models) {
-    const modes = combinations(model.modes ?? []).find((each) => variantId(model.id, each) === id);
-
+    const modes = modeCombinations(model.modes ?? []).find(
+      (each) => variantId(model.id, each) === id,
+    );
     if (modes !== undefined) return { model, modes };
   }
-
   return undefined;
 }
 
-function published(model: Model, modes: readonly Mode[]): ModelsModel {
-  const thinking = thinkingOffered(model);
+function toModelsModel(model: Model, modes: readonly Mode[]): ModelsModel {
+  const thinking = supportedThinkingLevels(model);
   const { cost } = model;
-  const free =
+  const isFree =
     !cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length;
-
   return {
     id: variantId(model.id, modes),
     name: [model.name, ...modes.map((mode) => MODE_NAMES[mode])].join(" "),
@@ -125,7 +135,7 @@ function published(model: Model, modes: readonly Mode[]): ModelsModel {
     modes: modes.length === 0 && model.modes !== undefined ? [...model.modes] : undefined,
     variant: modes.length === 0 ? undefined : { base: model.id, modes: [...modes] },
     steer: true,
-    cost: free
+    cost: isFree
       ? undefined
       : {
           input: cost.input,
@@ -144,21 +154,20 @@ function published(model: Model, modes: readonly Mode[]): ModelsModel {
   };
 }
 
-function publishedModels(provider: ApiProvider): ModelsModel[] {
-  const ids = new Set(provider.models.map((model) => model.id));
-
+function toPublishedModels(provider: ApiProvider): ModelsModel[] {
+  const existingIds = new Set(provider.models.map((model) => model.id));
   return provider.models.flatMap((model) => [
-    published(model, []),
-    ...combinations(model.modes ?? [])
-      .filter((modes) => !ids.has(variantId(model.id, modes)))
-      .map((modes) => published(model, modes)),
+    toModelsModel(model, []),
+    ...modeCombinations(model.modes ?? [])
+      .filter((modes) => !existingIds.has(variantId(model.id, modes)))
+      .map((modes) => toModelsModel(model, modes)),
   ]);
 }
 
 function defaultInstructions(turn: Turn): string {
   const { sections = [], system, append } = turn.instructions ?? {};
   const folder = turn.chat.folder;
-  const own: ResourcesSection[] = [
+  const builtinSections: ResourcesSection[] = [
     {
       id: "system-prompt",
       order: 0,
@@ -176,202 +185,155 @@ function defaultInstructions(turn: Turn): string {
   ];
   const body =
     system ??
-    [...own, ...sections]
+    [...builtinSections, ...sections]
       .toSorted((left, right) => left.order - right.order || left.id.localeCompare(right.id))
       .map((section) => {
         const tag = `${String(section.order).padStart(4, "0")}-${section.id}`;
-
         return `<${tag}>\n${section.text}\n</${tag}>`;
       })
       .join("\n\n");
-
   return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
 }
 
-/**
- * Engine 1: Nyte does the agent loop and calls the model API directly. Nyte controls the prompt,
- * the tools and the loop, and every tool runs on the server.
- *
- * Its providers are the catalog's with the owner's `models.json` applied. The owner signs in to
- * one with an API key, or with the provider's own sign-in for Claude and ChatGPT. A provider is
- * listed with models only once a request to it can be signed, so every model listed can do a turn.
- */
 export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   const { link, home } = options;
   const env = options.env ?? process.env;
   const fetcher = options.fetch ?? fetch;
   const reserved = options.reserved ?? AGENT_NAMES;
   const log = options.log ?? ((line: string) => console.error(line));
-  const store: AccountStore = accountStore(link);
+  const store = accountStore(link);
   const watchers = new Set<() => void>();
+  const limitsCache = new Map<
+    string,
+    { readonly fetchedAtMs: number; readonly limits?: ModelsLimits }
+  >();
+  const shutdownController = new AbortController();
   let catalog: readonly ApiProvider[] = [];
   let providers: readonly ApiProvider[] = [];
   let listing: Listing = { providers: [], problems: [] };
-  let loaded: Promise<void> | undefined;
-  let watching: FSWatcher | undefined;
-  let reloading: NodeJS.Timeout | undefined;
+  let initialLoad: Promise<void> | undefined;
+  let fileWatcher: FSWatcher | undefined;
+  let reloadTimer: NodeJS.Timeout | undefined;
   let closed = false;
   let configuredOnce = false;
-  const limits = new Map<string, { readonly read: number; readonly limits?: ModelsLimits }>();
-  const idle = new AbortController();
 
-  const speaks = wires(fetcher, {
-    bearer: (model) =>
-      providers.find((provider) => provider.id === model.provider)?.bearer === true,
-  });
-
-  const catalogStore: CatalogStore = {
-    async read(signal) {
-      const server = await link.server(signal);
-      const blob = await server.call("blobs.read", { name: "api/catalog" }, { signal });
-
-      if (blob.value === undefined) return undefined;
-      const kept: unknown = JSON.parse(blob.value);
-
-      if (typeof kept !== "object" || kept === null || !("body" in kept)) return undefined;
-      const etag = "etag" in kept && typeof kept.etag === "string" ? kept.etag : undefined;
-
-      return typeof kept.body === "string" ? { etag, body: kept.body } : undefined;
-    },
-
-    async write(kept, signal) {
-      const server = await link.server(signal);
-
-      await server.call(
-        "blobs.write",
-        { name: "api/catalog", value: JSON.stringify(kept) },
-        { signal },
-      );
-    },
+  const wiresByApi: Readonly<Record<Api, Wire>> = {
+    "anthropic-messages": anthropicWire(fetcher),
+    "openai-responses": responsesWire(fetcher),
+    "openai-completions": completionsWire(fetcher),
   };
 
-  const findFlow = (provider: ApiProvider): OAuthFlow | undefined => {
+  const findOAuthFlow = (provider: ApiProvider): OAuthFlow | undefined => {
     const method = provider.signIn.find((each) => each.method === "oauth");
-
-    return method?.method === "oauth" ? FLOWS.find((flow) => flow.id === method.flow) : undefined;
+    return method?.method === "oauth" ? OAUTH_FLOWS_BY_ID.get(method.flow) : undefined;
   };
 
-  const envKey = (provider: ApiProvider): string | undefined => {
+  const findEnvApiKey = (provider: ApiProvider): string | undefined => {
     for (const method of provider.signIn) {
       if (method.method !== "api_key") continue;
-
       for (const name of method.env) {
         const value = env[name];
-
         if (value !== undefined && value !== "") return value;
       }
     }
-
     return undefined;
   };
 
-  const configured = async (
-    provider: ApiProvider,
-    accounts: Accounts | undefined,
-  ): Promise<boolean> => {
-    if (activeAccount(accounts) !== undefined) return true;
+  const buildListedProviders = (accountsByProvider: Readonly<Record<string, Accounts>>): Listed[] =>
+    providers.map((provider): Listed => {
+      const accounts = accountsByProvider[provider.id];
+      const active = activeAccount(accounts);
+      const signedIn =
+        active !== undefined ||
+        (provider.key !== undefined
+          ? provider.key.startsWith("!") || expandEnv(provider.key, env) !== undefined
+          : findEnvApiKey(provider) !== undefined);
+      return {
+        id: provider.id,
+        name: provider.name,
+        configured: signedIn,
+        sign_in: provider.signIn.flatMap((method): ModelsSignIn[] => {
+          if (method.method === "api_key") return [{ method: "api_key", name: "API key" }];
+          const flow = OAUTH_FLOWS_BY_ID.get(method.flow);
+          return flow === undefined
+            ? []
+            : [{ method: "oauth", name: flow.name, subscription: true }];
+        }),
+        limits:
+          active?.credential.type === "oauth" ? limitsCache.get(provider.id)?.limits : undefined,
+        accounts: (accounts?.accounts ?? []).map((account) => ({
+          id: account.id,
+          label: account.label,
+          method: account.credential.type,
+          active: account.id === active?.id ? true : undefined,
+        })),
+        models: signedIn ? toPublishedModels(provider) : [],
+        offers: provider.models.length,
+      };
+    });
 
-    if (provider.key !== undefined) {
-      if (provider.key.startsWith("!")) return true;
-
-      return (await resolveValue(provider.key, env, AbortSignal.timeout(1000))) !== undefined;
-    }
-
-    return envKey(provider) !== undefined;
+  const publish = async (
+    problems: readonly ModelsProblem[],
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const accountsByProvider = await store
+      .all(signal)
+      .catch((): Readonly<Record<string, Accounts>> => ({}));
+    listing = { providers: buildListedProviders(accountsByProvider), problems };
+    for (const notify of watchers) notify();
   };
 
-  const describe = async (signal?: AbortSignal): Promise<Listed[]> => {
-    const all = await store.all(signal).catch((): Readonly<Record<string, Accounts>> => ({}));
-
-    return Promise.all(
-      providers.map(async (provider): Promise<Listed> => {
-        const accounts = all[provider.id];
-        const active = activeAccount(accounts);
-        const signedIn = await configured(provider, accounts);
-
-        return {
-          id: provider.id,
-          name: provider.name,
-          configured: signedIn,
-          sign_in: provider.signIn.flatMap((method): ModelsSignIn[] => {
-            if (method.method === "api_key") return [{ method: "api_key", name: "API key" }];
-            const flow = FLOWS.find((each) => each.id === method.flow);
-
-            return flow === undefined
-              ? []
-              : [{ method: "oauth", name: flow.name, subscription: true }];
-          }),
-          limits: active?.credential.type === "oauth" ? limits.get(provider.id)?.limits : undefined,
-          accounts: (accounts?.accounts ?? []).map((account) => ({
-            id: account.id,
-            label: account.label,
-            method: account.credential.type,
-            active: account.id === active?.id ? true : undefined,
-          })),
-          // WARNING: A model is listed only when a turn with it can be done, and without a key none can.
-          models: signedIn ? publishedModels(provider) : [],
-        };
-      }),
-    );
+  const publishAndRefreshLimits = async (
+    problems: readonly ModelsProblem[],
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    await publish(problems, signal);
+    void refreshUsageLimits();
   };
 
-  const show = async (problems: readonly ModelsProblem[], signal?: AbortSignal): Promise<void> => {
-    listing = { providers: await describe(signal), problems };
-    for (const changed of watchers) changed();
-    void readLimits();
-  };
-
-  const configure = async (signal?: AbortSignal): Promise<void> => {
+  const reloadModelsConfig = async (signal?: AbortSignal): Promise<void> => {
     const problems: ModelsProblem[] = [];
-    let file: string | undefined;
-
+    let fileContent: string | undefined;
     try {
-      file = await readFile(path.join(home, MODELS_JSON), "utf8");
+      fileContent = await readFile(path.join(home, MODELS_JSON), "utf8");
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
         problems.push({
-          message: `${MODELS_JSON} couldn't be read, so no custom provider was loaded: ${error instanceof Error ? error.message : String(error)}`,
+          message: `${MODELS_JSON} couldn't be read, so no custom provider was loaded: ${errorMessage(error)}`,
         });
       }
     }
-
-    const applied = applyModelsJson(catalog, file, reserved);
-
-    providers = applied.providers;
+    const configured = applyModelsJson(catalog, fileContent, reserved);
+    providers = configured.providers;
     configuredOnce = true;
-    await show([...problems, ...applied.problems], signal);
+    await publishAndRefreshLimits([...problems, ...configured.problems], signal);
   };
 
-  const followFile = (): void => {
-    if (watching !== undefined || closed) return;
-
+  const watchModelsFile = (): void => {
+    if (fileWatcher !== undefined || closed) return;
     try {
-      watching = watch(home, (_event, name) => {
+      fileWatcher = watch(home, (_event, name) => {
         if (name !== MODELS_JSON) return;
-        clearTimeout(reloading);
-        reloading = setTimeout(() => {
-          configure().catch((error: unknown) => {
-            log(
-              `couldn't reload ${MODELS_JSON}: ${error instanceof Error ? error.message : String(error)}`,
-            );
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => {
+          reloadModelsConfig().catch((error: unknown) => {
+            log(`couldn't reload ${MODELS_JSON}: ${errorMessage(error)}`);
           });
-        }, RELOAD_AFTER_MS);
+        }, RELOAD_DEBOUNCE_MS);
       });
-      watching.on("error", () => undefined);
+      fileWatcher.on("error", () => undefined);
     } catch {}
   };
 
-  const refresh = async (signal: AbortSignal): Promise<void> => {
-    const downloaded = await downloadCatalog(catalogStore, {
+  const refreshCatalog = async (signal: AbortSignal): Promise<void> => {
+    const downloaded = await downloadCatalog(link, {
       url: options.catalogUrl ?? CATALOG_URL,
       fetch: fetcher,
       signal,
     });
-
     catalog = downloaded.providers;
-    await configure(signal);
-    followFile();
-
+    await reloadModelsConfig(signal);
+    watchModelsFile();
     if (downloaded.error !== undefined) {
       throw new Error(
         `The model catalog couldn't be downloaded, so ${catalog.length === 0 ? "only the providers of models.json are listed" : "the last copy is in use"}: ${downloaded.error.message}`,
@@ -379,52 +341,50 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     }
   };
 
-  const provider = (id: string): ApiProvider => {
+  const requireProvider = (id: string): ApiProvider => {
     const found = providers.find((each) => each.id === id);
-
     if (found === undefined) throw new Error(`There is no provider ${id}.`);
-
     return found;
   };
 
-  const signInAgainWith = (name: string): RunFailure =>
+  const expiredSignInFailure = (providerName: string): RunFailure =>
     new RunFailure(
       "auth",
-      `The sign-in to ${name} has run out. Sign in again in Settings, then send again.`,
+      `The sign-in to ${providerName} has run out. Sign in again in Settings, then send again.`,
     );
 
-  const oauthToken = async (
-    held: ApiProvider,
+  const refreshOAuthAccount = async (
+    provider: ApiProvider,
     signal: AbortSignal,
-    spent?: string,
+    rejectedAccessToken?: string,
   ): Promise<Account | undefined> => {
-    const flow = findFlow(held);
-
+    const flow = findOAuthFlow(provider);
     if (flow === undefined) return undefined;
-
-    const kept = await store.change(
-      held.id,
+    const updated = await store.change(
+      provider.id,
       async (current) => {
         const account = activeAccount(current);
-
         if (current === undefined || account?.credential.type !== "oauth") return undefined;
         const { credential } = account;
-
-        if (credential.expires > Date.now() && credential.access !== spent) return undefined;
-
-        const fresh = await flow.refresh(credential, fetcher, signal).catch((error: unknown) => {
-          log(`${held.id}: ${error instanceof Error ? error.message : String(error)}`);
-
-          throw signInAgainWith(held.name);
-        });
-
+        if (credential.expires > Date.now() && credential.access !== rejectedAccessToken) {
+          return undefined;
+        }
+        const refreshed = await flow
+          .refresh(credential, fetcher, signal)
+          .catch((error: unknown) => {
+            log(`${provider.id}: ${errorMessage(error)}`);
+            throw expiredSignInFailure(provider.name);
+          });
         return {
           ...current,
           accounts: current.accounts.map((each) =>
             each.id === account.id
               ? {
                   ...each,
-                  credential: { ...fresh, accountId: fresh.accountId ?? credential.accountId },
+                  credential: {
+                    ...refreshed,
+                    accountId: refreshed.accountId ?? credential.accountId,
+                  },
                 }
               : each,
           ),
@@ -432,24 +392,23 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       },
       signal,
     );
-
-    return activeAccount(kept);
+    return activeAccount(updated);
   };
 
-  const authFor = async (model: Model, signal: AbortSignal, spent?: string): Promise<Auth> => {
-    const held = provider(model.provider);
+  const resolveAuth = async (
+    model: Model,
+    signal: AbortSignal,
+    rejectedAccessToken?: string,
+  ): Promise<Auth> => {
+    const provider = requireProvider(model.provider);
     const headers = await resolveHeaders(model.headers, env, signal);
-    const stored = activeAccount(await store.read(held.id, signal));
-
+    const stored = activeAccount(await store.read(provider.id, signal));
     if (stored?.credential.type === "api_key") {
-      return { via: "api_key", key: stored.credential.key, headers };
+      return { via: "api_key", key: stored.credential.key, bearer: provider.bearer, headers };
     }
-
     if (stored?.credential.type === "oauth") {
-      const account = await oauthToken(held, signal, spent);
-
-      if (account?.credential.type !== "oauth") throw signInAgainWith(held.name);
-
+      const account = await refreshOAuthAccount(provider, signal, rejectedAccessToken);
+      if (account?.credential.type !== "oauth") throw expiredSignInFailure(provider.name);
       return {
         via: "oauth",
         key: account.credential.access,
@@ -457,125 +416,296 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         headers,
       };
     }
-
-    const key = held.key === undefined ? envKey(held) : await resolveValue(held.key, env, signal);
-
+    const key =
+      provider.key === undefined
+        ? findEnvApiKey(provider)
+        : await resolveValue(provider.key, env, signal);
     if (key === undefined) {
       throw new RunFailure(
         "auth",
-        `Nyte has no key for ${held.name}. Sign in to it in Settings, then send again.`,
+        `Nyte has no key for ${provider.name}. Sign in to it in Settings, then send again.`,
       );
     }
-
-    return { via: "api_key", key, headers };
+    return { via: "api_key", key, bearer: provider.bearer, headers };
   };
 
-  const readLimits = async (stale = LIMITS_FRESH_MS): Promise<void> => {
+  const refreshUsageLimits = async (staleMs = LIMITS_FRESH_MS): Promise<void> => {
     let changed = false;
-
-    for (const held of providers) {
-      const flow = findFlow(held);
-      const base = held.models[0]?.baseUrl;
-      const kept = limits.get(held.id);
-
-      if (flow === undefined || base === undefined) continue;
-      if (kept !== undefined && Date.now() - kept.read < stale) continue;
-      limits.set(held.id, { read: Date.now(), limits: kept?.limits });
-
+    for (const provider of providers) {
+      const flow = findOAuthFlow(provider);
+      const baseUrl = provider.models[0]?.baseUrl;
+      const cached = limitsCache.get(provider.id);
+      if (flow === undefined || baseUrl === undefined) continue;
+      if (cached !== undefined && Date.now() - cached.fetchedAtMs < staleMs) continue;
+      limitsCache.set(provider.id, { fetchedAtMs: Date.now(), limits: cached?.limits });
       try {
-        const stored = activeAccount(await store.read(held.id, idle.signal));
-
+        const stored = activeAccount(await store.read(provider.id, shutdownController.signal));
         if (stored?.credential.type !== "oauth") continue;
-        const credential = (await oauthToken(held, idle.signal))?.credential;
-
+        const credential = (await refreshOAuthAccount(provider, shutdownController.signal))
+          ?.credential;
         if (credential?.type !== "oauth") continue;
-        const read =
-          flow.id === claudeFlow.id
-            ? await claudeLimits(base, credential.access, fetcher, idle.signal)
-            : await chatgptLimits(
-                base,
-                credential.access,
-                credential.accountId,
-                fetcher,
-                idle.signal,
-              );
-
-        if (read === undefined) continue;
-        limits.set(held.id, { read: Date.now(), limits: read });
+        const fetchedLimits = await flow.limits(
+          baseUrl,
+          credential,
+          fetcher,
+          shutdownController.signal,
+        );
+        if (fetchedLimits === undefined) continue;
+        limitsCache.set(provider.id, { fetchedAtMs: Date.now(), limits: fetchedLimits });
         changed = true;
       } catch {}
     }
-
-    if (changed && !closed) {
-      listing = { providers: await describe(idle.signal), problems: listing.problems };
-      for (const each of watchers) each();
-    }
+    if (changed && !closed) await publish(listing.problems, shutdownController.signal);
   };
 
-  const complete = async (
+  const callModel = async (
     model: Model,
-    request: Request,
+    request: ModelRequest,
     signal: AbortSignal,
+    onDelta?: DeltaHandler,
   ): Promise<AssistantMessage> => {
-    const auth = await authFor(model, signal);
-    let message: AssistantMessage | undefined;
-
-    for await (const event of speaks[model.api].stream(model, request, auth, signal)) {
-      if (event.type === "done") message = event.message;
-    }
-
-    if (message === undefined) throw new Error("The model's response ended without a message.");
-
-    return message;
+    const auth = await resolveAuth(model, signal);
+    const wire = wiresByApi[model.api];
+    const response = await wire(model, request, auth, signal, onDelta);
+    if (response.failure?.class !== "auth" || auth.via !== "oauth") return response;
+    const refreshedAuth = await resolveAuth(model, signal, auth.key);
+    return wire(model, request, refreshedAuth, signal, onDelta);
   };
 
-  const said = (message: AssistantMessage): string =>
-    message.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("")
-      .trim();
+  const completeText = async (
+    model: Model,
+    request: Omit<ModelRequest, "tools">,
+    signal: AbortSignal,
+  ): Promise<{ readonly text: string; readonly failure?: Failure }> => {
+    const response = await callModel(model, { ...request, tools: [] }, signal);
+    return { text: extractText(response.content).trim(), failure: response.failure };
+  };
+
+  const summarizeTranscript = async (
+    model: Model,
+    turn: Turn,
+    transcript: readonly Message[],
+    stepSignal: AbortSignal,
+    instructions = "",
+  ): Promise<string> => {
+    const { text: summary, failure } = await completeText(
+      model,
+      {
+        system:
+          instructions === ""
+            ? SUMMARY_INSTRUCTIONS
+            : `${SUMMARY_INSTRUCTIONS}\n\nThe user asked the summary to: ${instructions}`,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: formatTranscriptForSummary(
+                  transcript,
+                  model.contextWindow * CHARACTERS_PER_TOKEN,
+                ),
+              },
+            ],
+          },
+        ],
+        session: turn.chat.id,
+      },
+      stepSignal,
+    );
+    if (failure !== undefined || summary === "") {
+      throw new RunFailure(
+        failure?.class ?? "provider",
+        `The chat couldn't be summarized: ${failure?.message ?? "the model wrote no summary"}`,
+      );
+    }
+    await turn.compact(summary);
+    return summary;
+  };
+
+  const buildLoopHost = (
+    model: Model,
+    modes: readonly Mode[],
+    turn: Turn,
+    system: string,
+    tools: readonly Tool[],
+  ): LoopHost => {
+    const session = turn.chat.id;
+    let liveItems = new Map<string, string>();
+    const showDelta: DeltaHandler = (kind, index, text) => {
+      const blockKey = `${kind}:${index}`;
+      const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
+      liveItems.set(blockKey, item);
+      turn.progress(item, kind, text);
+    };
+    return {
+      respond: (transcript, stepSignal) =>
+        callModel(
+          model,
+          { system, messages: transcript, tools, thinking: turn.thinking, modes, session },
+          stepSignal,
+          showDelta,
+        ),
+      retrying(attempt, delayMs, reason) {
+        liveItems = new Map();
+        turn.retrying(attempt, delayMs, reason);
+      },
+      async save(message) {
+        const parts = toChatsParts(message);
+        liveItems = new Map();
+        if (parts.length > 0) {
+          await turn.append(parts, {
+            input: message.usage.input,
+            output: message.usage.output,
+            cache_read: message.usage.cacheRead,
+            cache_write: message.usage.cacheWrite,
+            cost: message.usage.cost,
+          });
+        }
+      },
+      callTool: async (call) => toToolResultMessage(await turn.callTool(call.id), turn),
+      async refuseTool(call, reason) {
+        const result = await turn.result({ call: call.id, text: reason, outcome: "error" });
+        return toToolResultMessage(result.message, turn);
+      },
+      takeSteered: async () => extractSteeredUserMessages(await turn.take(), turn),
+      async compact(transcript, stepSignal) {
+        turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
+        return [summaryMessage(await summarizeTranscript(model, turn, transcript, stepSignal))];
+      },
+    };
+  };
 
   const changeAccounts = async (
     id: string,
-    change: (current: Accounts | undefined) => Accounts | undefined,
+    update: (current: Accounts | undefined) => Accounts | undefined,
     signal: AbortSignal,
   ): Promise<void> => {
-    provider(id);
-    await store.change(id, change, signal);
-    await show(listing.problems, signal);
+    requireProvider(id);
+    await store.change(id, update, signal);
+    await publishAndRefreshLimits(listing.problems, signal);
+  };
+
+  const probeProvider = async (
+    provider: ApiProvider,
+    key: string | undefined,
+    signal: AbortSignal,
+  ): Promise<Probed> => {
+    const firstModel = provider.models[0];
+    const headers = await resolveHeaders(firstModel?.headers, env, signal);
+    return probeModels(
+      {
+        address: firstModel?.baseUrl ?? "",
+        api: firstModel?.api ?? provider.api,
+        key,
+        bearer: provider.bearer,
+        headers,
+      },
+      fetcher,
+      signal,
+    );
+  };
+
+  const probe = async (request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]> => {
+    const key =
+      request.key === undefined ? undefined : await resolveValue(request.key, env, signal);
+    const target = request.provider === undefined ? undefined : requireProvider(request.provider);
+    const probed =
+      target === undefined
+        ? await probeModels(
+            { address: request.address ?? "", api: request.api ?? "openai-completions", key },
+            fetcher,
+            signal,
+          )
+        : await probeProvider(target, key, signal);
+    const name = target?.name ?? request.address;
+    if (probed.kind === "refused") throw new Error(`${name} refused that key.`);
+    if (probed.kind === "unreadable") {
+      throw new Error(`${name}'s list of models couldn't be read: ${probed.message}.`);
+    }
+    return probed.models;
+  };
+
+  const addProvider = async (
+    request: AddProviderRequest,
+    signal: AbortSignal,
+  ): Promise<{ readonly provider: string; readonly file: string }> => {
+    const name = request.name.trim();
+    const id = name
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/gu, "-")
+      .replaceAll(/^-|-$/gu, "");
+    if (id === "") throw new Error("Give the provider a name with a letter or a digit in it.");
+    if (
+      reserved.has(id) ||
+      catalog.some((each) => each.id === id) ||
+      providers.some((each) => each.id === id)
+    ) {
+      throw new Error(`A provider ${id} is already there. Give this one another name.`);
+    }
+    const file = path.join(home, MODELS_JSON);
+    const raw = await readFile(file, "utf8").catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
+      throw error;
+    });
+    const parsed = raw.trim() === "" ? {} : parseJson(raw);
+    if (parsed === undefined) {
+      throw new Error(
+        `${MODELS_JSON} isn't valid JSON, so Nyte won't write to it. Fix it, then add the provider again.`,
+      );
+    }
+    const key = request.key?.trim() ?? "";
+    const isKeyReference = key.startsWith("$") || key.startsWith("!");
+    const entry = {
+      name,
+      baseUrl: request.address.trim(),
+      api: request.api,
+      apiKey: isKeyReference ? key : key === "" ? "none" : undefined,
+      models: request.models.map((model) => ({ id: model })),
+    };
+    const written = { ...parsed, providers: { ...record(parsed["providers"]), [id]: entry } };
+    await mkdir(home, { recursive: true });
+    await writeFile(file, `${JSON.stringify(written, null, 2)}\n`);
+    await reloadModelsConfig(signal);
+    if (!isKeyReference && key !== "") {
+      await changeAccounts(
+        id,
+        () => {
+          const account: Account = {
+            id: randomUUIDv7(),
+            label: "API key",
+            credential: { type: "api_key", key },
+          };
+          return { active: account.id, accounts: [account] };
+        },
+        signal,
+      );
+    }
+    return { provider: id, file };
   };
 
   return {
     kind: "api",
     name: "api",
-
-    // WARNING: Runs are claimed while the catalog is still loading. Until it has, every ID that isn't an agent's is taken here, and `run` waits for the load before it says a model is gone.
     owns: (id) =>
       !reserved.has(id) && (!configuredOnce || providers.some((each) => each.id === id)),
     list: () => listing,
-
     watch(changed) {
       watchers.add(changed);
-
       return () => watchers.delete(changed);
     },
-
     refresh(signal) {
-      const looking = refresh(signal);
-
-      loaded ??= looking.catch(() => undefined);
-
-      return looking;
+      const refreshPromise = refreshCatalog(signal);
+      initialLoad ??= refreshPromise.catch(() => undefined);
+      return refreshPromise;
     },
-
     async signIn(request: SignIn) {
-      const held = provider(request.provider);
-      const flow = request.method === "oauth" ? findFlow(held) : undefined;
+      const provider = requireProvider(request.provider);
       let account: Account;
-
       if (request.method === "oauth") {
+        const flow = findOAuthFlow(provider);
         if (flow === undefined) {
-          throw new Error(`${held.name} has no account sign-in. Use an API key.`);
+          throw new Error(`${provider.name} has no account sign-in. Use an API key.`);
         }
         account = {
           id: randomUUIDv7(),
@@ -583,33 +713,38 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           credential: await flow.login(request, fetcher),
         };
       } else {
-        if (!held.signIn.some((method) => method.method === "api_key")) {
-          throw new Error(`${held.name} takes no API key. Sign in with its account.`);
+        if (!provider.signIn.some((method) => method.method === "api_key")) {
+          throw new Error(`${provider.name} takes no API key. Sign in with its account.`);
         }
-
         const key = (
           await request.ask({
             type: "paste",
-            message: `Paste your ${held.name} API key.`,
+            message: `Paste your ${provider.name} API key.`,
             secret: true,
           })
         ).trim();
-
         if (key === "") throw new Error("No key was pasted.");
+        const checked = await probeProvider(provider, key, request.signal);
+        if (checked.kind === "refused") {
+          throw new Error(
+            `${provider.name} refused that key, so it wasn't saved. Check it and paste it again.`,
+          );
+        }
         account = {
           id: randomUUIDv7(),
           label: request.label ?? "API key",
           credential: { type: "api_key", key },
         };
       }
-
       await changeAccounts(
-        held.id,
+        provider.id,
         (current) => ({ active: account.id, accounts: [...(current?.accounts ?? []), account] }),
         request.signal,
       );
     },
-
+    offered: (id) => toPublishedModels(requireProvider(id)),
+    probe,
+    addProvider,
     selectAccount: ({ provider: id, account }, signal) =>
       changeAccounts(
         id,
@@ -617,12 +752,10 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           if (current?.accounts.some((each) => each.id === account) !== true) {
             throw new Error("That account is no longer there.");
           }
-
           return { ...current, active: account };
         },
         signal,
       ),
-
     renameAccount: ({ provider: id, account }, label, signal) =>
       changeAccounts(
         id,
@@ -637,14 +770,12 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
               },
         signal,
       ),
-
     removeAccount: ({ provider: id, account }, signal) =>
       changeAccounts(
         id,
         (current) => {
           if (current === undefined) return undefined;
           const accounts = current.accounts.filter((each) => each.id !== account);
-
           return {
             active: current.active === account ? (accounts[0]?.id ?? null) : current.active,
             accounts,
@@ -652,94 +783,38 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         },
         signal,
       ),
-
     async run(turn, signal) {
-      await loaded;
-
+      await initialLoad;
       if (turn.model === undefined) throw new Error("The run names no model.");
-      const held = providers.find((each) => each.id === turn.model?.provider);
-      const found = held === undefined ? undefined : findModel(held, turn.model.id);
-
-      if (found === undefined) {
+      const targetProvider = providers.find((each) => each.id === turn.model?.provider);
+      const resolved =
+        targetProvider === undefined ? undefined : findModel(targetProvider, turn.model.id);
+      if (resolved === undefined) {
         throw new Error(
           `The model ${turn.model.provider}/${turn.model.id} is no longer offered. Choose another, then send again.`,
         );
       }
-
-      const { model, modes } = found;
-      const wire = speaks[model.api];
+      const { model, modes } = resolved;
       const session = turn.chat.id;
-
       if (turn.untitled === true && turn.compaction === undefined) {
-        void titleChat({
-          link,
-          turn,
-          async complete(request, aborting) {
-            const written = await complete(model, { ...request, tools: [], session }, aborting);
-
-            if (written.failure !== undefined) throw new Error(written.failure.message);
-
-            return said(written);
-          },
+        void titleChat(turn, async (request, titleSignal) => {
+          const { text, failure } = await completeText(model, { ...request, session }, titleSignal);
+          if (failure !== undefined) throw new Error(failure.message);
+          return text;
         }).catch((error: unknown) => {
-          log(
-            `naming ${turn.chat.id} failed: ${error instanceof Error ? error.message : String(error)}`,
-          );
+          log(`naming ${turn.chat.id} failed: ${errorMessage(error)}`);
         });
       }
-
-      const summarize = async (
-        transcript: readonly Message[],
-        aborting: AbortSignal,
-        asked = "",
-      ): Promise<string> => {
-        const written = await complete(
-          model,
-          {
-            system:
-              asked === ""
-                ? SUMMARY_INSTRUCTIONS
-                : `${SUMMARY_INSTRUCTIONS}\n\nThe user asked the summary to: ${asked}`,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: transcriptText(transcript, model.contextWindow * CHARACTERS_A_TOKEN),
-                  },
-                ],
-              },
-            ],
-            tools: [],
-            session,
-          },
-          aborting,
-        );
-        const summary = said(written);
-
-        if (written.failure !== undefined || summary === "") {
-          throw new RunFailure(
-            written.failure?.class ?? "provider",
-            `The chat couldn't be summarized: ${written.failure?.message ?? "the model wrote no summary"}`,
-          );
-        }
-
-        await turn.compact(summary);
-
-        return summary;
-      };
-
       if (turn.compaction !== undefined) {
-        await summarize(
-          await transcriptFrom(turn.history, turn),
+        await summarizeTranscript(
+          model,
+          turn,
+          await buildTranscript(turn.history, turn),
           signal,
           turn.compaction.instructions,
         );
-
         return;
       }
-
       const system = (options.instructions ?? defaultInstructions)(turn);
       const tools = (await turn.tools())
         .filter((tool) => tool.exposure !== "code")
@@ -748,99 +823,26 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           description: tool.description,
           input: tool.input,
         }));
-      const thinking = turn.thinking;
-      let liveItems = new Map<string, string>();
-      let sentWith: string | undefined;
-      let refused: string | undefined;
-
       try {
         await runLoop(
-          await transcriptFrom(turn.history, turn),
-          {
-            async *respond(transcript, aborting) {
-              const auth = await authFor(model, aborting, refused);
-
-              sentWith = auth.via === "oauth" ? auth.key : undefined;
-              refused = undefined;
-              yield* wire.stream(
-                model,
-                { system, messages: transcript, tools, thinking, modes, session },
-                auth,
-                aborting,
-              );
-            },
-
-            show(kind, index, text) {
-              const block = `${kind}:${index}`;
-              const item = liveItems.get(block) ?? `${kind}_${randomUUIDv7()}`;
-
-              liveItems.set(block, item);
-              turn.progress(item, kind, text);
-            },
-
-            retrying(attempt, delayMs, reason) {
-              liveItems = new Map();
-              turn.retrying(attempt, delayMs, reason);
-            },
-
-            async save(message) {
-              const parts = partsFrom(message);
-
-              liveItems = new Map();
-
-              if (parts.length > 0) {
-                await turn.append(parts, {
-                  input: message.usage.input,
-                  output: message.usage.output,
-                  cache_read: message.usage.cacheRead,
-                  cache_write: message.usage.cacheWrite,
-                  cost: message.usage.cost,
-                });
-              }
-            },
-
-            async callTool(call) {
-              return toolResultFrom(await turn.callTool(call.id), turn);
-            },
-
-            async refuseTool(call, reason) {
-              const result = await turn.result({ call: call.id, text: reason, outcome: "error" });
-
-              return toolResultFrom(result.message, turn);
-            },
-
-            async takeSteered() {
-              return steeredFrom(await turn.take(), turn);
-            },
-
-            async reauthorize() {
-              refused = sentWith;
-
-              return refused !== undefined;
-            },
-
-            async compact(transcript, aborting) {
-              turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-
-              return [summaryMessage(await summarize(transcript, aborting))];
-            },
-          },
+          await buildTranscript(turn.history, turn),
+          buildLoopHost(model, modes, turn, system, tools),
           signal,
           { contextWindow: model.contextWindow, clock: options.clock },
         );
       } finally {
-        const kept = limits.get(model.provider);
-
-        if (kept !== undefined) limits.set(model.provider, { read: 0, limits: kept.limits });
-        void readLimits();
+        const cached = limitsCache.get(model.provider);
+        if (cached !== undefined) {
+          limitsCache.set(model.provider, { fetchedAtMs: 0, limits: cached.limits });
+        }
+        void refreshUsageLimits();
       }
     },
-
     async close() {
       closed = true;
-      idle.abort();
-      clearTimeout(reloading);
-      watching?.close();
+      shutdownController.abort();
+      clearTimeout(reloadTimer);
+      fileWatcher?.close();
     },
   };
 }

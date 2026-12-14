@@ -29,8 +29,14 @@ async function connect(url: string, token: string): Promise<Client> {
   return client;
 }
 
-test("an agent is offered the tools it lacks, and a call runs as a tool of the attached run", async () => {
+test("an agent is offered only the tools it lacks, calls require the token, and calls run on the attached turn", async () => {
+  expect(await serveTools(TOOLS.slice(0, 2))).toBeUndefined();
+
   const tools = await serveTools(TOOLS);
+
+  expect(tools).toBeDefined();
+  if (tools === undefined) return;
+
   const ran: unknown[] = [];
   const turn: Pick<Turn, "run" | "runTool"> = {
     run: "run_1",
@@ -42,11 +48,12 @@ test("an agent is offered the tools it lacks, and a call runs as a tool of the a
   };
 
   try {
-    expect(tools.offered).toBe(true);
+    expect([...tools.names]).toEqual(["delegate"]);
+    await expect(connect(tools.url, "not-the-token")).rejects.toThrow();
+
     const client = await connect(tools.url, tools.token);
 
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["delegate"]);
-
     expect(await client.callTool({ name: "delegate", arguments: { task: "look" } })).toMatchObject({
       isError: true,
       content: [{ type: "text", text: "No run is going for this tool call." }],
@@ -62,16 +69,6 @@ test("an agent is offered the tools it lacks, and a call runs as a tool of the a
     expect(tools.takeEdits()).toEqual([]);
 
     await client.close();
-  } finally {
-    await tools.close();
-  }
-});
-
-test("a request without the session's token is refused", async () => {
-  const tools = await serveTools(TOOLS);
-
-  try {
-    await expect(connect(tools.url, "not-the-token")).rejects.toThrow();
   } finally {
     await tools.close();
   }

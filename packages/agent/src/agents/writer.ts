@@ -8,10 +8,10 @@ import type {
   StoreUsage,
 } from "@nyte-ai/sdk/server";
 import type { Turn } from "../turn.ts";
+import { TOOLS_SERVER_NAME } from "./tools.ts";
+import type { AgentTools } from "./tools.ts";
 
-/** A tool an agent runs itself, as it reported it. */
 export interface AgentTool {
-  /** The agent's ID of the call, which its result names. */
   readonly id: string;
   readonly name: string;
   readonly input?: ApiJSONObject;
@@ -19,182 +19,196 @@ export interface AgentTool {
 
 export interface AgentToolResult {
   readonly text: string;
-  /** `ok` unless given. */
   readonly outcome?: ChatsOutcome;
-  /** What the tool wrote to files, when the agent said. */
   readonly edits?: ChatsWrite[];
+  readonly fromNyteTools?: boolean;
 }
 
-/**
- * Writes what an agent does into a run. The agent runs its own loop, so the writer only shows and
- * saves: text and thinking show as they arrive and are saved when a tool ends or the turn does; a
- * tool shows from its start and is saved with its result once it has one.
- */
+export interface AgentWriterOptions {
+  readonly tools?: Pick<AgentTools, "takeEdits">;
+  readonly textOnly?: boolean;
+}
+
 export interface AgentWriter {
   text(delta: string): void;
   thinking(delta: string): void;
-  /** A tool the agent started, or what is now known of one it started earlier. */
   tool(call: AgentTool): void;
-  /** Output of a running tool, to show before its result. */
   toolOutput(id: string, delta: string): void;
   toolResult(id: string, result: AgentToolResult): void;
-  /** Adds tokens and cost the agent reported. They are saved with the next message. */
-  usage(used: StoreUsage): void;
-  /** The text shown and not yet saved, taken out so that it is never saved as a message. */
+  usage(usage: StoreUsage): void;
   takeText(): string;
-  /**
-   * Saves what is left and resolves once the chat has all of it. A tool that never got a result
-   * is saved with the outcome `unknown`. Rejects with the first write the server refused.
-   */
   finish(): Promise<void>;
 }
 
-interface Pending {
+interface BufferedPart {
   readonly type: "text" | "thinking";
   readonly item: string;
   text: string;
 }
 
-interface Running {
+interface InFlightTool {
   name: string;
   input: ApiJSONObject | undefined;
-  shown: string;
+  lastEmittedSignature: string;
 }
 
-const NO_RESULT = "The agent ended the turn without a result for this tool.";
+const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
+const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
 
-export function agentWriter(turn: Turn): AgentWriter {
-  const running = new Map<string, Running>();
-  let pending: Pending[] = [];
-  let unsaved: StoreUsage | undefined;
-  let writes = Promise.resolve();
-  let failed: unknown;
+export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
+  const { tools, textOnly = false } = options;
+  const inFlightTools = new Map<string, InFlightTool>();
+  let bufferedParts: BufferedPart[] = [];
+  let pendingUsage: StoreUsage | undefined;
+  let writeQueue = Promise.resolve();
+  let firstWriteError: unknown;
 
-  const write = (task: () => Promise<unknown>): void => {
-    writes = writes.then(async () => {
-      if (failed !== undefined) return;
+  const enqueueWrite = (task: () => Promise<unknown>): void => {
+    writeQueue = writeQueue.then(async () => {
+      if (firstWriteError !== undefined) return;
 
       try {
         await task();
       } catch (error) {
-        failed = error;
+        firstWriteError = error;
       }
     });
   };
 
-  const say = (type: Pending["type"], delta: string): void => {
+  const appendBufferedDelta = (type: BufferedPart["type"], delta: string): void => {
     if (delta === "") return;
-    let last = pending.at(-1);
+    let last = bufferedParts.at(-1);
 
     if (last?.type !== type) {
       last = { type, item: `${type}_${randomUUIDv7()}`, text: "" };
-      pending.push(last);
+      bufferedParts.push(last);
     }
 
     last.text += delta;
     turn.progress(last.item, type, delta);
   };
 
-  const takeParts = (): ChatsPart[] => {
-    const parts = pending
+  const drainBufferedParts = (): ChatsPart[] => {
+    const parts = bufferedParts
       .filter((part) => part.text.trim() !== "")
       .map((part): ChatsPart => ({ type: part.type, text: part.text }));
 
-    pending = [];
+    bufferedParts = [];
 
     return parts;
   };
 
-  const takeUsage = (): StoreUsage | undefined => {
-    const used = unsaved;
+  const drainPendingUsage = (): StoreUsage | undefined => {
+    const usage = pendingUsage;
 
-    unsaved = undefined;
+    pendingUsage = undefined;
 
-    return used;
+    return usage;
   };
 
-  const save = (id: string, result: AgentToolResult): void => {
-    const tool = running.get(id);
+  const commitToolResult = (id: string, result: AgentToolResult): void => {
+    if (textOnly) return;
+    const existingTool = inFlightTools.get(id);
 
-    running.delete(id);
+    inFlightTools.delete(id);
+    const toolName = existingTool?.name ?? "tool";
+    const nyteEdits =
+      tools !== undefined &&
+      (result.fromNyteTools === true || toolName.startsWith(NYTE_TOOL_PREFIX))
+        ? tools.takeEdits()
+        : [];
+    const edits = [...(result.edits ?? []), ...nyteEdits];
     const call: ChatsPart = {
       type: "tool_call",
       id,
-      name: tool?.name ?? "tool",
-      input: tool?.input ?? {},
+      name: toolName,
+      input: existingTool?.input ?? {},
     };
-    const parts = [...takeParts(), call];
-    const used = takeUsage();
+    const parts = [...drainBufferedParts(), call];
+    const usage = drainPendingUsage();
 
-    // WARNING: The call is saved only with its result. Nothing steered in lands while a call is open, and an agent's tool can run for an hour.
-    write(async () => {
-      await turn.append(parts, used);
+    enqueueWrite(async () => {
+      await turn.append(parts, usage);
       await turn.result({
         call: id,
         text: result.text,
         outcome: result.outcome,
-        edits: result.edits === undefined || result.edits.length === 0 ? undefined : result.edits,
+        edits: edits.length === 0 ? undefined : edits,
       });
     });
   };
 
   return {
-    text: (delta) => say("text", delta),
-    thinking: (delta) => say("thinking", delta),
+    text: (delta) => appendBufferedDelta("text", delta),
+    thinking: (delta) => appendBufferedDelta("thinking", delta),
 
     tool(call) {
-      const known = running.get(call.id);
-      const tool: Running = {
-        name: call.name === "" ? (known?.name ?? "tool") : call.name,
-        input: call.input ?? known?.input,
-        shown: known?.shown ?? "",
+      if (textOnly) return;
+      const existingTool = inFlightTools.get(call.id);
+      const nextTool: InFlightTool = {
+        name: call.name === "" ? (existingTool?.name ?? "tool") : call.name,
+        input: call.input ?? existingTool?.input,
+        lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
       };
-      const shows = JSON.stringify([tool.name, tool.input]);
+      const nextSignature = JSON.stringify([nextTool.name, nextTool.input]);
 
-      running.set(call.id, tool);
-      if (shows === tool.shown) return;
-      tool.shown = shows;
-      turn.progress(call.id, "tool", "", { name: tool.name, input: tool.input });
+      inFlightTools.set(call.id, nextTool);
+      if (nextSignature === nextTool.lastEmittedSignature) return;
+      nextTool.lastEmittedSignature = nextSignature;
+      turn.progress(call.id, "tool", "", { name: nextTool.name, input: nextTool.input });
     },
 
     toolOutput(id, delta) {
-      if (delta !== "" && running.has(id)) turn.progress(id, "tool", delta);
+      if (!textOnly && delta !== "" && inFlightTools.has(id)) turn.progress(id, "tool", delta);
     },
 
-    toolResult: save,
+    toolResult: commitToolResult,
 
-    usage(used) {
-      unsaved = addUsage(unsaved, used);
+    usage(usage) {
+      pendingUsage = addUsage(pendingUsage, usage);
     },
 
     takeText() {
-      const text = pending
+      const text = bufferedParts
         .filter((part) => part.type === "text")
         .map((part) => part.text)
         .join("");
 
-      pending = [];
+      bufferedParts = [];
 
       return text;
     },
 
     async finish() {
-      for (const id of running.keys()) save(id, { text: NO_RESULT, outcome: "unknown" });
+      if (textOnly) {
+        bufferedParts = [];
+        await writeQueue;
 
-      const parts = takeParts();
-      const used = takeUsage();
+        return;
+      }
 
-      if (parts.length > 0) write(() => turn.append(parts, used));
-      await writes;
+      for (const id of inFlightTools.keys()) {
+        commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
+      }
 
-      if (failed !== undefined && !(failed instanceof ServerError && failed.code === "ended")) {
-        throw failed instanceof Error ? failed : new Error("A write to the run was refused.");
+      const parts = drainBufferedParts();
+      const usage = drainPendingUsage();
+
+      if (parts.length > 0) enqueueWrite(() => turn.append(parts, usage));
+      await writeQueue;
+
+      if (
+        firstWriteError !== undefined &&
+        !(firstWriteError instanceof ServerError && firstWriteError.code === "ended")
+      ) {
+        throw firstWriteError instanceof Error
+          ? firstWriteError
+          : new Error("A write to the run was refused.");
       }
     },
   };
 }
 
-/** The sum of two usages, where a count neither has stays absent. */
 export function addUsage(base: StoreUsage | undefined, next: StoreUsage): StoreUsage {
   const sum = (left: number | undefined, right: number | undefined): number | undefined =>
     left === undefined && right === undefined ? undefined : (left ?? 0) + (right ?? 0);

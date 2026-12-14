@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Engine } from "./manager.ts";
 import type { Listed } from "./providers/provider.ts";
 import { RunFailure } from "./run-failure.ts";
-import { asked, joinText } from "./turn.ts";
+import { joinText, userEntriesForTurn } from "./turn.ts";
 import type { Turn } from "./turn.ts";
 import type {
   ChatsEntry,
@@ -13,11 +13,6 @@ import type {
   StoreFailure,
 } from "@nyte-ai/sdk/server";
 
-/**
- * The scripted engine as a provider with one model, `scripted/scripted`: a chat on it is answered
- * by the scripted engine. It is for tests only and is no kind, so it is published without one,
- * and only by a worker that runs for a test.
- */
 export const SCRIPTED_PROVIDER: Listed = {
   id: "scripted",
   name: "Scripted",
@@ -28,10 +23,6 @@ export const SCRIPTED_PROVIDER: Listed = {
 };
 
 export interface ScriptedOptions {
-  /**
-   * The pause after each streamed word, so watchers can see text arrive. Without it, text streams
-   * as fast as the server takes it.
-   */
   readonly wordDelayMs?: number;
 }
 
@@ -44,30 +35,6 @@ interface Script {
   started?: string;
 }
 
-/**
- * A deterministic engine that needs no model. It acts out the lines of the latest user message, or,
- * when its first line is no command below, plays a model answering it: it thinks, looks around, runs
- * the tests, writes a note, asks, or fails, as the message's words ask, and then replies. Lines steered in meanwhile go ahead of the lines left, and a
- * report from a delegated chat is said, not acted out. Tests and offline demos use it.
- *
- *     say TEXT             write TEXT, word by word; \n in TEXT is a line break
- *     think TEXT           think TEXT, which goes out with the next message
- *     run COMMAND          run COMMAND with the server's shell tool
- *     edit PATH | OLD | NEW
- *                          replace OLD with NEW in the file at PATH with the server's edit tool,
- *                          or make the file when OLD is empty; \n in OLD and NEW is a line break
- *     sleep SECONDS        wait
- *     fail TEXT            fail the run with TEXT; when its first word is a failure class, such as
- *                          auth or context_window, the run fails with that class and the rest
- *     ask TEXT | A | B     ask the owner TEXT with the options A and B, or for free text when no
- *                          option is given, and say the answer
- *     delegate A; B        hand the lines A and B to another agent and say its report
- *     background A; B      the same, without waiting for the report
- *     await                wait for the agent the last background line started, and say its report
- *     isolate A; B         as delegate, with the other agent in a copy of the folder
- *     retry N TEXT         fail N attempts with TEXT, as a busy provider does, waiting a second
- *                          after each, then go on
- */
 export function scriptedEngine(options: ScriptedOptions = {}): Engine {
   return {
     name: "scripted",
@@ -84,7 +51,7 @@ export function scriptedEngine(options: ScriptedOptions = {}): Engine {
         turn,
         signal,
         wordDelayMs: options.wordDelayMs ?? 0,
-        linesLeft: userLines(asked(turn)),
+        linesLeft: userLines(userEntriesForTurn(turn)),
         thinkingForNextMessage: [],
       };
 

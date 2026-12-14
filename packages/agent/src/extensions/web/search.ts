@@ -7,14 +7,12 @@ const TIMEOUT_MS = 25_000;
 
 export interface SearchCall {
   readonly query: string;
-  /** The provider setting's value; anything not shipped falls back to Parallel. */
   readonly provider: unknown;
   readonly key: (provider: ShippedProvider) => string | undefined;
   readonly fetch: Fetch;
   readonly signal: AbortSignal;
 }
 
-/** Searches with the chosen provider and answers with the hits as markdown for the model. */
 export async function webSearch({
   query,
   provider: chosen,
