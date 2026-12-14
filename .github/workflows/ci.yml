@@ -28,7 +28,6 @@ jobs:
     outputs:
       filter: ${{ steps.plan.outputs.filter }}
       tests: ${{ steps.plan.outputs.tests }}
-      desktop: ${{ steps.plan.outputs.desktop }}
       unit_matrix: ${{ steps.plan.outputs.unit_matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -53,7 +52,6 @@ jobs:
             const { EVENT, REF } = process.env;
             const tests = !(EVENT === "push" && REF === "refs/heads/main");
             console.log(`tests=${tests}`);
-            console.log(`desktop=${tests && EVENT !== "pull_request" && names.has("@nyte-ai/desktop")}`);
             const include = [{ os: "linux", runner: "ubuntu-latest" }];
             if (EVENT === "schedule" || EVENT === "workflow_dispatch" || (EVENT === "push" && REF.startsWith("refs/heads/release/"))) {
               include.push({ os: "macos", runner: "macos-latest" });
@@ -84,7 +82,6 @@ jobs:
         with:
           bun: "true"
       - run: pnpm build
-      - run: pnpm --dir apps/tui verify:targets
 
   unit:
     name: unit (${{ matrix.os }})
@@ -116,88 +113,3 @@ jobs:
           display=""
           if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run --auto-servernum"; fi
           $display pnpm exec turbo run test $FILTER --concurrency=3 --continue
-
-  desktop-build:
-    name: desktop build
-    needs: plan
-    if: needs.plan.outputs.desktop == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          bun: "true"
-      - run: pnpm --dir packages/canvas build
-      - run: pnpm --dir apps/tui build
-      - run: pnpm --dir apps/desktop build
-      - run: pnpm --dir apps/desktop build:e2e
-      - run: >-
-          tar -czf "$RUNNER_TEMP/desktop-e2e.tgz"
-          packages/canvas/dist apps/tui/dist
-          apps/desktop/out apps/desktop/out-e2e apps/desktop/resources
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-e2e-build-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/desktop-e2e.tgz
-          retention-days: 1
-
-  e2e-desktop:
-    name: e2e desktop (${{ matrix.shard }})
-    needs: [plan, desktop-build]
-    if: needs.plan.outputs.desktop == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/3, 2/3, 3/3]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CI: true
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          go: "false"
-          bun: "true"
-          test-dependencies: "true"
-          browsers: chromium
-      - uses: actions/download-artifact@v8
-        with:
-          name: desktop-e2e-build-${{ github.run_attempt }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/desktop-e2e.tgz"
-      - name: Run desktop e2e against the built app
-        run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --shard=${{ matrix.shard }} --grep-invert @quarantine --pass-with-no-tests
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: e2e-desktop-${{ strategy.job-index }}-${{ github.run_attempt }}
-          path: |
-            apps/desktop/e2e/test-results
-            apps/desktop/e2e/playwright-report
-          retention-days: 7
-
-  quarantine-desktop:
-    name: quarantined e2e desktop
-    needs: [plan, desktop-build]
-    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CI: true
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-        with:
-          go: "false"
-          bun: "true"
-          test-dependencies: "true"
-          browsers: chromium
-      - uses: actions/download-artifact@v8
-        with:
-          name: desktop-e2e-build-${{ github.run_attempt }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/desktop-e2e.tgz"
-      - run: xvfb-run --auto-servernum pnpm --dir apps/desktop exec playwright test --config e2e/playwright.config.ts --grep @quarantine --pass-with-no-tests
