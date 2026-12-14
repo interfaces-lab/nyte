@@ -1,13 +1,14 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsEntry, ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
-import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { showsTool, stepEntries, stepMessages } from "@nyte-ai/sdk/view";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
 import { ChatTranscript } from "../transcript.tsx";
+import { StepEntryView } from "../steps/group.tsx";
 import { ToolCallView } from "./tool-call.tsx";
 
 declare global {
@@ -231,4 +232,76 @@ test("a question still waiting is one line that needs input, and a dismissed one
   expect(words(skipped.querySelector('[aria-label="Questions"]'))).toBe(
     "Which sidebar finish? Skipped Ship it this release? Skipped",
   );
+});
+
+function browsed(calls: readonly (readonly [action: string, input: ChatsStep["input"]])[]) {
+  const messages = stepMessages({
+    steps: calls.map(([action, input], index) =>
+      step({
+        key: `call:b${String(index)}`,
+        name: `browser_${action}`,
+        tool: { kind: "browse", extension: "browser" },
+        input,
+        result: "entry_2",
+        outcome: "ok",
+      }),
+    ),
+    live: [],
+    answer: undefined,
+    run: "completed",
+  }).filter(showsTool);
+  const [entry, ...rest] = stepEntries(messages, true);
+
+  if (entry === undefined || rest.length > 0) throw new Error("The calls aren't one entry.");
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement("div"));
+
+  act(() =>
+    createRoot(host).render(
+      <StepEntryView entry={entry} cwd="/repo" thinkingOnly={false} titled={false} live={false} />,
+    ),
+  );
+
+  return host;
+}
+
+test("browser calls in a row are one card: the page, how many steps, and each step with what it acted on", () => {
+  const card = browsed([
+    ["open", { url: "http://localhost:5173/chat" }],
+    ["click", { ref: "e14" }],
+    ["type", { ref: "e22", text: "hello", submit: true }],
+    ["capture", {}],
+  ]).querySelector('[role="group"][aria-label="Browser"]');
+
+  expect(words(card?.querySelector("button") ?? null)).toBe("Browsed localhost:5173/chat 4 steps");
+  expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
+    "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
+  );
+});
+
+test("one browser call alone is a line, not a card", () => {
+  const row = browsed([["scroll", { direction: "down" }]]);
+
+  expect(row.querySelector('[role="group"]')).toBeNull();
+  expect(words(row)).toBe("Scrolled down");
+});
+
+test("tool lines read by what the tool did: a list of the chat's folder, a started chat, a titled tool", () => {
+  const done: Partial<ChatsStep> = { result: "entry_2", outcome: "ok" };
+
+  expect(words(mount({ ...done, name: "list", tool: { kind: "list", title: "List" } }))).toBe(
+    "Listed repo",
+  );
+  expect(
+    words(mount({ ...done, name: "thread_start", tool: { kind: "other", title: "Start chat" } })),
+  ).toBe("Started chat");
+  expect(
+    words(
+      mount({
+        ...done,
+        name: "deploy_preview",
+        tool: { kind: "other", title: "Deploy preview", extension: "ship" },
+      }),
+    ),
+  ).toBe("Deploy preview");
 });

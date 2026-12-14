@@ -163,6 +163,9 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["webfetch", { verbs: { running: "Fetching page", past: "Fetched page" } }],
   ["web_fetch", { verbs: { running: "Fetching page", past: "Fetched page" } }],
   ["rename_chat", { verbs: { running: "Renaming chat", past: "Renamed chat" } }],
+  ["thread_start", { verbs: { running: "Starting chat", past: "Started chat" } }],
+  ["thread_list", { verbs: { running: "Listing chats", past: "Listed chats" } }],
+  ["job", { verbs: { running: "Checking job", past: "Checked job" } }],
   ["browser_open", { verbs: { running: "Opening page", past: "Opened page" } }],
   ["browser_click", { verbs: { running: "Clicking", past: "Clicked" } }],
   ["browser_type", { verbs: { running: "Typing", past: "Typed" } }],
@@ -178,6 +181,11 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
 ]);
 
+/** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
+export function namedTool(name: string): CustomTool | undefined {
+  return NAMED_TOOLS.get(name);
+}
+
 const MCP_LABEL = /^(?<server>[^:\s]+): (?<name>.+)$/u;
 
 const MCP_NAME = /^mcp__(?<server>.+?)__(?<name>.+)$/u;
@@ -189,7 +197,7 @@ const MCP_NAME = /^mcp__(?<server>.+?)__(?<name>.+)$/u;
  * @category presentation
  */
 export function customTool(label: string): CustomTool {
-  const named = NAMED_TOOLS.get(label);
+  const named = namedTool(label);
 
   if (named !== undefined) return named;
   const mcp = (MCP_LABEL.exec(label) ?? MCP_NAME.exec(label))?.groups;

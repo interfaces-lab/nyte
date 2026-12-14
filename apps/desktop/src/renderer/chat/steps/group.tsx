@@ -8,6 +8,7 @@ import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { stepGroupStyles } from "./group.stylex.ts";
+import { BrowserCallsView } from "../tools/browser-call.tsx";
 import { ToolCallView } from "../tools/tool-call.tsx";
 import { Prose } from "../../shared/prose.tsx";
 import { ThinkingLine } from "./thinking-line.tsx";
@@ -36,6 +37,8 @@ export function StepEntryView({
   switch (entry.kind) {
     case "tool":
       return <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} />;
+    case "browser":
+      return <BrowserCallsView steps={entry.steps} />;
     case "thinking": {
       if (thinkingOnly) {
         const thought = thoughtProse(entry.message, entry.markdown, titled);

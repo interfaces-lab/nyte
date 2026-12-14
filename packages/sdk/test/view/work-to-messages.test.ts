@@ -81,7 +81,27 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     }),
     { kind: "custom", label: "Previewing canvas" },
   ],
-  ["an unknown tool keeps its name", tool("thread_list"), { kind: "custom", label: "thread_list" }],
+  [
+    "a list with no path lists the chat's folder, as the server does",
+    tool("list", { tool: { kind: "list", title: "List" }, input: { limit: 20 } }),
+    { kind: "list", path: "." },
+  ],
+  [
+    "a read with no path is no read of the chat's folder",
+    tool("read", { tool: { kind: "read", title: "Read" } }),
+    { kind: "custom", label: "Read" },
+  ],
+  [
+    "a tool with no words of its own reads by its extension's title",
+    tool("deploy_preview", { tool: { kind: "other", title: "Deploy preview", extension: "ship" } }),
+    { kind: "custom", label: "Deploy preview" },
+  ],
+  [
+    "a tool with words of its own keeps its name, which finds them",
+    tool("thread_start", { tool: { kind: "other", title: "Start chat" } }),
+    { kind: "custom", label: "thread_start" },
+  ],
+  ["an unknown tool keeps its name", tool("grep"), { kind: "custom", label: "grep" }],
   [
     "a script reads as the codemode card's class, whatever its tool is named",
     tool("run_js", { tool: { kind: "script", title: "Script", extension: "codemode" } }),

@@ -11,6 +11,7 @@ import type {
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
 import { partKeys } from "./part-keys.ts";
+import { namedTool } from "./tool-words.ts";
 
 /**
  * NEW GLUE, not a port. Reads one `work.watch`/`work.list` snapshot of a turn as the message
@@ -177,10 +178,11 @@ function agentTitle(text: string): string {
 
 /**
  * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
- * input. A step the server can't classify (an engine's own tool that no extension presents)
- * falls back to its name, which reads as "Ran <name>". A delegate is titled as the server titles
+ * input. A `list` with no path lists the chat's folder. A delegate is titled as the server titles
  * its chat, by its `title` or its task's first line cut to 60 characters, so a card and the
- * chat's row agree.
+ * chat's row agree. A tool with no words of its own reads by the title its extension gave it, and
+ * a step the server can't classify (an engine's own tool that no extension presents) falls back
+ * to its name, which reads as "Ran <name>".
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
@@ -209,7 +211,7 @@ export function toolClass(
     }
     case "read":
     case "list": {
-      const path = inputText(step, "path");
+      const path = inputText(step, "path") ?? (name === "list" ? "." : undefined);
       if (path !== undefined) return { kind, path };
       break;
     }
@@ -249,6 +251,8 @@ export function toolClass(
     const tool = name.startsWith(`${extension}_`) ? name.slice(extension.length + 1) : name;
     return { kind: "custom", label: `${extension.slice(4)}: ${step.tool?.title ?? tool}` };
   }
+  const title = step.tool?.title;
+  if (title !== undefined && namedTool(name) === undefined) return { kind: "custom", label: title };
   return { kind: "custom", label: name === "" ? (step.label ?? "tool") : name };
 }
 

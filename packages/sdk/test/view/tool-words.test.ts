@@ -34,6 +34,15 @@ test("an MCP tool reads as ran, by its title in its server, whether the title is
   });
 });
 
+test("the server's chat and job tools read by what they did, not by their names", () => {
+  expect(customTool("thread_start").verbs).toEqual({
+    running: "Starting chat",
+    past: "Started chat",
+  });
+  expect(customTool("thread_list").verbs.past).toBe("Listed chats");
+  expect(customTool("job").verbs.past).toBe("Checked job");
+});
+
 test("names a recovery step for the failures the user can fix", () => {
   expect(failureNotice({ class: "context_window", message: "" }).recovery).toBe("compact");
   expect(failureNotice({ class: "auth", message: "" }).recovery).toBe("sign-in");
