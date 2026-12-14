@@ -12,13 +12,13 @@ export const modelsSettingsStyles = create({
   },
   problems: { display: "flex", flexDirection: "column", gap: space.s2 },
   problemProvider: { color: role.contentPrimary, fontFamily: type.fontMono },
-  stand: { display: "flex", flexDirection: "column", gap: space.s1_5 },
-  standTitle: {
-    margin: 0,
-    paddingInline: space.s1,
-    color: role.contentSecondary,
-    fontWeight: type.weightMedium,
+  sectionBar: {
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: space.s3,
   },
+  addDetail: { marginInlineStart: space.s2, color: role.contentTertiary },
   none: { paddingInline: space.s1 },
   providerTitle: {
     display: "flex",
@@ -59,6 +59,13 @@ export const modelsSettingsStyles = create({
     paddingInline: space.s3,
     paddingBlock: space.s2,
     color: role.contentSecondary,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: role.strokeQuaternary,
+  },
+  modelFilter: {
+    paddingInline: space.s2,
+    paddingBlock: space.s1_5,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: role.strokeQuaternary,

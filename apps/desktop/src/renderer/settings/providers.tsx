@@ -25,42 +25,19 @@ import type { ModelCatalog, ModelOption, ModelListing, ProviderStatus } from "@n
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useMutation } from "../lib/use-mutation.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
-import { ConnectionMenu, ConnectionRow, ConnectionStatus } from "./connection-list.tsx";
+import { ConnectionMenu, ConnectionRow } from "./connection-list.tsx";
 import { cancelLogin, startLogin, useLoginAttempt } from "../account/login-attempts.ts";
 import type { LoginMethod } from "../account/login-attempts.ts";
 import { LimitCards } from "./limits.tsx";
+import { AddProviderDialog } from "./add-provider.tsx";
 import { providerGroups, providerState } from "./provider-state.ts";
 import { modelsSettingsStyles as styles } from "./providers.stylex.ts";
 import { signInStyles } from "../account/sign-in.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import {
-  BrowserSignInPanel,
-  ChoicePanel,
-  DeviceCodePanel,
-  PastePanel,
-} from "../account/sign-in-panels.tsx";
+import { signInPanel } from "../account/sign-in-panels.tsx";
 import { formatTokens, listingParams, modelSummary, runsOwnLoop } from "@nyte-ai/sdk/view";
 import { Notice } from "./usage-parts.tsx";
-
-function useSetListing(connection: Connection) {
-  return useMutation({
-    mutationFn: async (input: {
-      readonly models: readonly StoreModel[];
-      readonly listing: ModelListing;
-    }) => {
-      for (const model of input.models) {
-        await connection.call("models.set_listing", listingParams(model, input.listing));
-      }
-    },
-    onError: (error: Error) =>
-      toast.add({
-        type: "error",
-        title: "Couldn't change the models shown.",
-        description: error.message,
-      }),
-  });
-}
 
 export const popularProviders = [
   { id: "opencode-go", description: "Low-cost subscription for everyday use", recommended: true },
@@ -89,6 +66,8 @@ export const popularProviders = [
   },
 ];
 
+const FILTER_FROM = 12;
+
 function ModelList({
   connection,
   provider,
@@ -98,15 +77,34 @@ function ModelList({
   provider: ProviderStatus;
   models: readonly ModelOption[];
 }): ReactElement {
-  const setListing = useSetListing(connection);
+  const setListing = useMutation({
+    mutationFn: (input: {
+      readonly models: readonly StoreModel[];
+      readonly listing: ModelListing;
+    }) =>
+      connection.call("models.set_listings", {
+        listings: input.models.map((model) => listingParams(model, input.listing)),
+      }),
+    onError: (error: Error) =>
+      toast.add({
+        type: "error",
+        title: "Couldn't change the models shown.",
+        description: error.message,
+      }),
+  });
+  const [query, setQuery] = useState("");
   const ownLoop = runsOwnLoop(provider.kind);
-  const hidden = models.filter((option) => option.listing === "hidden");
+  const needle = query.trim().toLowerCase();
+  const listed = models.filter((option) =>
+    `${option.name} ${option.id}`.toLowerCase().includes(needle),
+  );
+  const hidden = listed.filter((option) => option.listing === "hidden");
 
   return (
     <div {...props(styles.modelPanel)}>
       <div {...props(text.sm, styles.modelPanelHeader)}>
         <span>Pick a model from the composer’s model menu. Starred models show first</span>
-        {models.length > 1 && (
+        {listed.length > 1 && (
           <Button
             size="sm"
             variant="ghost"
@@ -114,7 +112,7 @@ function ModelList({
               setListing.mutate({
                 models: (hidden.length > 0
                   ? hidden
-                  : models.filter((option) => option.listing !== "favorite")
+                  : listed.filter((option) => option.listing !== "favorite")
                 ).map((option) => ({ provider: option.provider, id: option.id })),
                 listing: hidden.length > 0 ? "shown" : "hidden",
               })
@@ -124,8 +122,22 @@ function ModelList({
           </Button>
         )}
       </div>
+      {models.length > FILTER_FROM && (
+        <div {...props(styles.modelFilter)}>
+          <Input
+            size="sm"
+            icon="search"
+            aria-label={`Filter ${provider.name} models`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={`Filter ${String(models.length)} models`}
+            value={query}
+            onValueChange={setQuery}
+          />
+        </div>
+      )}
       <ul aria-label={`${provider.name} models`} {...props(styles.modelList)}>
-        {models.map((option) => {
+        {listed.map((option) => {
           const model = [{ provider: option.provider, id: option.id }];
           const favorite = option.listing === "favorite";
           const shown = option.listing !== "hidden";
@@ -238,12 +250,20 @@ function ProviderRow({
   connection,
   provider,
   models,
+  switchedOff = false,
+  adding = false,
+  onDismiss,
 }: {
   connection: Connection;
   provider: ProviderStatus;
   models: readonly ModelOption[];
+  switchedOff?: boolean;
+  adding?: boolean;
+  onDismiss?: () => void;
 }): ReactElement {
-  const [keyFormOpen, setKeyFormOpen] = useState(false);
+  const [keyFormOpen, setKeyFormOpen] = useState(
+    adding && provider.sign_in.every((method) => method.method === "api_key"),
+  );
   const [modelsOpen, setModelsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const keyField = useRef<HTMLInputElement>(null);
@@ -260,6 +280,7 @@ function ProviderRow({
     onSuccess: (outcome) => {
       if (outcome.kind === "cancelled") return;
       setKeyFormOpen(false);
+      if (adding) setModelsOpen(true);
       toast.add({ type: "success", title: `Connected to ${provider.name}` });
     },
     onError: (error) =>
@@ -316,21 +337,30 @@ function ProviderRow({
     setKeyFormOpen(true);
   };
 
+  const switchOn = useMutation({
+    mutationFn: (enabled: boolean) =>
+      connection.call("models.set_enabled", { provider: provider.id, enabled }),
+    onError: (error: Error) =>
+      toast.add({
+        type: "error",
+        title: `Couldn't switch ${provider.name} on or off.`,
+        description: error.message,
+      }),
+  });
+
   const busy = login.isPending || logout.isPending;
   const harness = provider.kind === "harness";
   const agent = provider.kind === "acp";
-  const flows = provider.sign_in.filter((method) =>
-    agent ? method.method !== "api_key" : method.method === "oauth",
-  );
+  const flows = provider.sign_in.filter((method) => method.method !== "api_key");
   const browser = flows[0];
   const apiKey = provider.sign_in.find((method) => method.method === "api_key");
 
   const waiting =
     attempt?.cancelling === true
       ? "Cancelling"
-      : attempt?.choice !== undefined
+      : attempt?.asked?.kind === "choice"
         ? "Choose an option to continue"
-        : attempt?.prompt !== undefined
+        : attempt?.asked?.kind === "prompt"
           ? "Waiting for your answer"
           : attempt?.deviceCode !== undefined
             ? "Waiting for approval"
@@ -347,7 +377,7 @@ function ProviderRow({
   const detail =
     waiting ??
     (unknown
-      ? "Connects through the environment"
+      ? "Set up in models.json or the environment"
       : !disconnected
         ? models.length > 0
           ? modelSummary(models)
@@ -444,9 +474,7 @@ function ProviderRow({
         {agent ? "Sign Out" : accounts.length > 1 ? "Remove Account" : "Disconnect Provider"}
       </MenuItem>
     </ConnectionMenu>
-  ) : (
-    <ConnectionStatus tone="on">{harness ? "Installed" : "Connected"}</ConnectionStatus>
-  );
+  ) : undefined;
 
   return (
     <ConnectionRow
@@ -468,58 +496,73 @@ function ProviderRow({
             Cancel
           </Button>
         ) : disconnected ? (
-          !signsInHere ? undefined : flows.length + (apiKey === undefined ? 0 : 1) > 1 ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button variant="outline" loading={login.isPending} disabled={busy}>
-                    {connect}
-                    <span {...props(srOnly)}>
-                      {agent ? " to " : " "}
-                      {provider.name}
-                    </span>
-                    <Icon name="chevron-down" size="xs" />
-                  </Button>
-                }
-              />
-              <MenuContent align="end" finalFocus={() => keyField.current ?? true}>
-                {flows.map((flow) => (
-                  <MenuItem key={flow.method} onClick={() => signIn(flow.method)}>
-                    {signInLabel(flow.name)}
-                  </MenuItem>
-                ))}
-                {apiKey !== undefined && (
-                  <MenuItem icon="key" onClick={addKey}>
-                    Add API Key…
-                  </MenuItem>
-                )}
-              </MenuContent>
-            </Menu>
-          ) : (
-            <Button
-              variant="outline"
-              loading={login.isPending}
-              disabled={logout.isPending}
-              aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
-              onClick={() => {
-                if (browser !== undefined) {
-                  login.mutate({ kind: "browser", method: browser.method });
-                } else {
-                  login.reset();
-                  setKeyFormOpen((open) => !open);
-                }
-              }}
-            >
-              {connect}
-              <span {...props(srOnly)}>
-                {agent ? " to " : " "}
-                {provider.name}
-              </span>
-            </Button>
-          )
+          <span {...props(styles.controls)}>
+            {adding && !keyFormOpen && onDismiss !== undefined && (
+              <Button variant="ghost" disabled={busy} onClick={onDismiss}>
+                Cancel
+                <span {...props(srOnly)}> adding {provider.name}</span>
+              </Button>
+            )}
+            {!signsInHere ? undefined : flows.length + (apiKey === undefined ? 0 : 1) > 1 ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button variant="outline" loading={login.isPending} disabled={busy}>
+                      {connect}
+                      <span {...props(srOnly)}>
+                        {agent ? " to " : " "}
+                        {provider.name}
+                      </span>
+                      <Icon name="chevron-down" size="xs" />
+                    </Button>
+                  }
+                />
+                <MenuContent align="end" finalFocus={() => keyField.current ?? true}>
+                  {flows.map((flow) => (
+                    <MenuItem key={flow.method} onClick={() => signIn(flow.method)}>
+                      {signInLabel(flow.name)}
+                    </MenuItem>
+                  ))}
+                  {apiKey !== undefined && (
+                    <MenuItem icon="key" onClick={addKey}>
+                      Add API Key…
+                    </MenuItem>
+                  )}
+                </MenuContent>
+              </Menu>
+            ) : (
+              <Button
+                variant="outline"
+                loading={login.isPending}
+                disabled={logout.isPending}
+                aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
+                onClick={() => {
+                  if (browser !== undefined) {
+                    signIn(browser.method);
+                  } else {
+                    login.reset();
+                    setKeyFormOpen((open) => !open);
+                  }
+                }}
+              >
+                {connect}
+                <span {...props(srOnly)}>
+                  {agent ? " to " : " "}
+                  {provider.name}
+                </span>
+              </Button>
+            )}
+          </span>
         ) : (
           <span {...props(styles.controls)}>
             {status}
+            {(harness || agent) && (
+              <Switch
+                label={`Use ${provider.name}`}
+                checked={!switchedOff}
+                onCheckedChange={(enabled) => switchOn.mutate(enabled)}
+              />
+            )}
             {browsable && (
               <Button
                 variant="outline"
@@ -538,15 +581,8 @@ function ProviderRow({
         )
       }
       expansion={
-        attempt?.choice !== undefined ? (
-          <ChoicePanel key={attempt.choice.step} login={provider.id} choice={attempt.choice} />
-        ) : attempt?.prompt !== undefined ? (
-          <PastePanel key={attempt.prompt.step} login={provider.id} prompt={attempt.prompt} />
-        ) : attempt?.deviceCode !== undefined ? (
-          <DeviceCodePanel deviceCode={attempt.deviceCode} />
-        ) : attempt?.browser !== undefined ? (
-          <BrowserSignInPanel login={provider.id} browser={attempt.browser} />
-        ) : keyFormOpen && apiKey !== undefined ? (
+        signInPanel(provider.id, attempt) ??
+        (keyFormOpen && apiKey !== undefined ? (
           <InlineForm
             field={keyField}
             label="API key"
@@ -560,6 +596,7 @@ function ProviderRow({
               cancelLogin(provider.id);
               login.reset();
               setKeyFormOpen(false);
+              if (disconnected) onDismiss?.();
             }}
           />
         ) : renameOpen && canSignOut && active !== undefined ? (
@@ -575,7 +612,7 @@ function ProviderRow({
           />
         ) : modelsOpen && browsable ? (
           <ModelList connection={connection} provider={provider} models={models} />
-        ) : undefined
+        ) : undefined)
       }
     />
   );
@@ -590,6 +627,9 @@ export function ProvidersSettings({
   readonly catalog: ModelCatalog | undefined;
   readonly error: string | undefined;
 }): ReactElement | null {
+  const [finding, setFinding] = useState(false);
+  const [adding, setAdding] = useState<string>();
+
   if (catalog === undefined) {
     if (error === undefined) return null;
 
@@ -604,6 +644,9 @@ export function ProvidersSettings({
     catalog.providers,
     popularProviders.map((entry) => entry.id),
   );
+  const addable = [...groups.suggested, ...groups.rest];
+  const pending = addable.find((provider) => provider.id === adding);
+  const modelProviders = pending === undefined ? groups.added : [...groups.added, pending];
 
   const rows = (providers: typeof catalog.providers): ReactElement => (
     <div {...props(settingsPatterns.group, styles.providerList)}>
@@ -613,6 +656,9 @@ export function ProvidersSettings({
           connection={connection}
           provider={provider}
           models={catalog.models.filter((option) => option.provider === provider.id)}
+          switchedOff={catalog.disabled.includes(provider.id)}
+          adding={provider.id === adding}
+          onDismiss={() => setAdding(undefined)}
         />
       ))}
     </div>
@@ -621,27 +667,20 @@ export function ProvidersSettings({
   const kindSection = (
     title: string,
     description: string,
-    body: ReactElement | readonly (ReactElement | null)[],
+    body: ReactElement | undefined,
+    action?: ReactElement,
   ): ReactElement => (
     <section aria-label={title} {...props(settingsPatterns.section)}>
-      <div {...props(settingsPatterns.sectionHeader)}>
-        <h3 {...props(settingsPatterns.sectionTitle)}>{title}</h3>
-        <p {...props(settingsPatterns.sectionDescription)}>{description}</p>
+      <div {...props(styles.sectionBar)}>
+        <div {...props(settingsPatterns.sectionHeader)}>
+          <h3 {...props(settingsPatterns.sectionTitle)}>{title}</h3>
+          <p {...props(settingsPatterns.sectionDescription)}>{description}</p>
+        </div>
+        {action}
       </div>
       {body}
     </section>
   );
-
-  const emptyNote = (text: string): ReactElement => (
-    <p {...props(settingsPatterns.note, styles.none)}>{text}</p>
-  );
-
-  const stands = [
-    { title: "Connected", providers: groups.connected },
-    { title: "Set up outside Nyte", providers: groups.unknown },
-    { title: "Popular", providers: groups.popular },
-    { title: "Other", providers: groups.other },
-  ].filter((group) => group.providers.length > 0);
 
   return (
     <section {...props(styles.providers)}>
@@ -663,29 +702,48 @@ export function ProvidersSettings({
       <LimitCards connection={connection} providers={catalog.providers} />
       {kindSection(
         "Model providers",
-        "Models that Nyte calls itself. Sign in with an API key or an account.",
-        stands.length === 0
-          ? emptyNote("No model providers available.")
-          : stands.map((group) => (
-              <section key={group.title} aria-label={group.title} {...props(styles.stand)}>
-                <h4 {...props(text.sm, styles.standTitle)}>{group.title}</h4>
-                {rows(group.providers)}
-              </section>
-            )),
+        "Models that Nyte calls itself, for Chat and Code. Only the providers you added are here.",
+        modelProviders.length === 0 ? undefined : rows(modelProviders),
+        <Button
+          variant="outline"
+          icon="plus"
+          disabled={addable.length === 0}
+          onClick={() => setFinding(true)}
+        >
+          Add Provider
+        </Button>,
       )}
+      <AddProviderDialog
+        open={finding}
+        suggested={groups.suggested}
+        rest={groups.rest}
+        describe={(provider) =>
+          popularProviders.find((entry) => entry.id === provider.id)?.description
+        }
+        onOpenChange={setFinding}
+        onAdd={(provider) => setAdding(provider.id)}
+      />
       {kindSection(
         "Harnesses",
         "Agents that run on this computer. Sign in inside the agent itself. A harness has full access to this computer.",
-        groups.harnesses.length === 0
-          ? emptyNote("No harness found. Install Claude Code or Codex, and it shows here.")
-          : rows(groups.harnesses),
+        groups.harnesses.length === 0 ? (
+          <p {...props(settingsPatterns.note, styles.none)}>
+            No harness found. Install Claude Code or Codex, and it shows here.
+          </p>
+        ) : (
+          rows(groups.harnesses)
+        ),
       )}
       {kindSection(
         "ACP agents",
         "Command-line agents that Nyte talks to over the Agent Client Protocol. An agent has full access to this computer.",
-        groups.agents.length === 0
-          ? emptyNote("No ACP agent found. Install Antigravity or OpenCode, and it shows here.")
-          : rows(groups.agents),
+        groups.agents.length === 0 ? (
+          <p {...props(settingsPatterns.note, styles.none)}>
+            No ACP agent found. Install Antigravity or OpenCode, and it shows here.
+          </p>
+        ) : (
+          rows(groups.agents)
+        ),
       )}
     </section>
   );

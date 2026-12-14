@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { create, props } from "@stylexjs/stylex";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { TailscalePairing, TailscaleRequest } from "@nyte-ai/sdk/server";
+import type { TailscalePairing, TailscaleRequest, TailscaleWindow } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -11,6 +11,7 @@ import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { useMutation } from "../lib/use-mutation.ts";
 import { CopyButton } from "./remote-share.tsx";
@@ -30,17 +31,41 @@ type Step =
   | { readonly kind: "open"; readonly opened: Opened }
   | { readonly kind: "paired"; readonly name: string };
 
+async function* pairingPart<T>(
+  connection: Connection,
+  pick: (pairing: TailscalePairing) => T,
+  signal: AbortSignal,
+): AsyncIterable<T> {
+  for await (const pairing of connection.watch("server.pairing.watch", {}, { signal })) {
+    yield pick(pairing);
+  }
+}
+
+/**
+ * Watches pairing for the part `pick` takes, rendering again only when that part changes, so the
+ * dialog doesn't follow device connections and the device list doesn't follow the window.
+ */
+export function usePairingFeed<T>(
+  connection: Connection,
+  pick: (pairing: TailscalePairing) => T,
+): FeedState<T> {
+  return useSnapshotFeed(
+    "server.pairing.watch",
+    (signal) => pairingPart(connection, pick, signal),
+    [connection],
+  );
+}
+
 export function PairDeviceDialog({
   connection,
-  pairing,
   address,
   onClose,
 }: {
   readonly connection: Connection;
-  readonly pairing: FeedState<TailscalePairing>;
   readonly address: string | undefined;
   readonly onClose: () => void;
 }): ReactElement {
+  const pairing = usePairingFeed(connection, (snapshot) => snapshot.window);
   const [step, setStep] = useState<Step>({ kind: "opening" });
   const [lapsed, setLapsed] = useState<string | undefined>(undefined);
   const lapse = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -110,7 +135,7 @@ function PairDevice({
   readonly connection: Connection;
   readonly step: Step;
   readonly lapsed: string | undefined;
-  readonly pairing: FeedState<TailscalePairing>;
+  readonly pairing: FeedState<TailscaleWindow | undefined>;
   readonly address: string | undefined;
   readonly onPaired: (name: string) => void;
   readonly onAgain: () => void;
@@ -152,7 +177,7 @@ function PairDevice({
     );
   }
 
-  const window = pairing.status === "ready" ? pairing.data.window : undefined;
+  const window = pairing.status === "ready" ? pairing.data : undefined;
   const opened = step.kind === "open" ? step.opened : undefined;
   const expired = opened !== undefined && window === undefined && lapsed === opened.until;
   const requests = window?.requests ?? [];

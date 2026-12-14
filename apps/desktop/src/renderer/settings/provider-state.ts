@@ -16,10 +16,15 @@ export function providerState(provider: ModelsProvider): ProviderState {
 }
 
 export interface ProviderGroups {
-  readonly connected: readonly ModelsProvider[];
-  readonly unknown: readonly ModelsProvider[];
-  readonly popular: readonly ModelsProvider[];
-  readonly other: readonly ModelsProvider[];
+  /**
+   * The model providers the owner has: signed in here, or set up outside Nyte by a key in the
+   * environment or in models.json.
+   */
+  readonly added: readonly ModelsProvider[];
+  /** The model providers that can be added and are worth offering first, in the order given. */
+  readonly suggested: readonly ModelsProvider[];
+  /** Every other model provider that can be added, by name. */
+  readonly rest: readonly ModelsProvider[];
   /** Agents on this computer that Nyte drives through their SDK; each signs in inside itself. */
   readonly harnesses: readonly ModelsProvider[];
   /** CLI agents Nyte talks to over the Agent Client Protocol, signed in or not. */
@@ -27,26 +32,23 @@ export interface ProviderGroups {
 }
 
 /**
- * The page's groups: the harnesses and the ACP agents each on their own, and the model providers
- * split by where they stand, popular ones in `popularIds`' order. A provider with no kind, as a
- * test engine publishes, is listed with the model providers.
+ * The page's groups: the harnesses and the ACP agents each on their own, the model providers the
+ * owner has, and the ones Add Provider offers, the suggested ones in `suggestedIds`' order. A
+ * provider with no kind, as a test engine publishes, is listed with the model providers.
  */
 export function providerGroups(
   all: readonly ModelsProvider[],
-  popularIds: readonly string[],
+  suggestedIds: readonly string[],
 ): ProviderGroups {
   const providers = all.filter((provider) => !runsOwnLoop(provider.kind));
-  const disconnected = providers.filter((provider) => providerState(provider) === "disconnected");
+  const addable = providers.filter((provider) => providerState(provider) === "disconnected");
 
   return {
-    connected: providers.filter((provider) => providerState(provider) === "connected"),
-    unknown: providers.filter((provider) => providerState(provider) === "unknown"),
-    popular: popularIds.flatMap((id) => {
-      const provider = disconnected.find((candidate) => candidate.id === id);
-
-      return provider === undefined ? [] : [provider];
-    }),
-    other: disconnected.filter((provider) => !popularIds.includes(provider.id)),
+    added: providers.filter((provider) => providerState(provider) !== "disconnected"),
+    suggested: suggestedIds.flatMap((id) => addable.filter((provider) => provider.id === id)),
+    rest: addable
+      .filter((provider) => !suggestedIds.includes(provider.id))
+      .toSorted((left, right) => left.name.localeCompare(right.name)),
     harnesses: all.filter((provider) => provider.kind === "harness"),
     agents: all.filter((provider) => provider.kind === "acp"),
   };

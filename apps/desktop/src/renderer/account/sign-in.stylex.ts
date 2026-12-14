@@ -14,7 +14,7 @@ export const signInStyles = create({
     flexWrap: "wrap",
     columnGap: space.s4,
     rowGap: space.s2,
-    paddingInline: space.s3,
+    paddingInline: space.s4,
     paddingBlock: space.s2_5,
     borderRadius: radius.card,
     borderWidth: 1,

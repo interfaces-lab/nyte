@@ -1,11 +1,10 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { TailscalePairing } from "@nyte-ai/sdk/server";
+import type { TailscaleWindow } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { FeedState } from "@nyte-ai/sdk/react";
 import { PairDeviceDialog } from "./pair-device.tsx";
 
 declare global {
@@ -33,12 +32,16 @@ async function settle(): Promise<void> {
   }
 }
 
-function fakeConnection(): {
+function fakeConnection(window: TailscaleWindow): {
   readonly calls: { readonly method: string; readonly params: unknown }[];
   readonly connection: Connection;
 } {
   const calls: { readonly method: string; readonly params: unknown }[] = [];
   const stub = {
+    async *watch(_method: string, _params: unknown, call: { signal: AbortSignal }) {
+      yield { window, devices: [] };
+      await new Promise((resolve) => call.signal.addEventListener("abort", resolve));
+    },
     call: (method: string, params: unknown) => {
       calls.push({ method, params });
       if (method === "server.pairing.open") {
@@ -55,18 +58,11 @@ function fakeConnection(): {
     },
   };
 
-  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the calls the pairing dialog makes.
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the calls and the watch the pairing dialog makes.
   return { calls, connection: stub as unknown as Connection };
 }
 
-function feed(requests: TailscalePairing["window"]): FeedState<TailscalePairing> {
-  return { status: "ready", data: { window: requests, devices: [] } };
-}
-
-async function render(
-  connection: Connection,
-  pairing: FeedState<TailscalePairing>,
-): Promise<() => void> {
+async function render(connection: Connection): Promise<() => void> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -74,7 +70,6 @@ async function render(
     root.render(
       <PairDeviceDialog
         connection={connection}
-        pairing={pairing}
         address="https://studio.tailnet.ts.net"
         onClose={() => undefined}
       />,
@@ -99,8 +94,8 @@ function button(label: string): HTMLButtonElement {
 }
 
 test("the dialog opens a pairing window, shows its code, and closes it when it goes", async () => {
-  const fake = fakeConnection();
-  const unmount = await render(fake.connection, feed({ until: UNTIL, requests: [] }));
+  const fake = fakeConnection({ until: UNTIL, requests: [] });
+  const unmount = await render(fake.connection);
 
   expect(fake.calls.map((call) => call.method)).toContain("server.pairing.open");
   expect(document.querySelector('[aria-label="Pairing QR code"]')).not.toBeNull();
@@ -113,14 +108,11 @@ test("the dialog opens a pairing window, shows its code, and closes it when it g
 });
 
 test("a device asking to pair shows its code, and Pair confirms it by its key", async () => {
-  const fake = fakeConnection();
-  await render(
-    fake.connection,
-    feed({
-      until: UNTIL,
-      requests: [{ device: "nodekey:abc", name: "iPhone", login: "me@x.com", code: "123456" }],
-    }),
-  );
+  const fake = fakeConnection({
+    until: UNTIL,
+    requests: [{ device: "nodekey:abc", name: "iPhone", login: "me@x.com", code: "123456" }],
+  });
+  await render(fake.connection);
 
   expect(document.body.textContent).toContain("Pair it only if the device shows the same code.");
   expect(document.body.textContent).toContain("123 456");
@@ -136,11 +128,11 @@ test("a device asking to pair shows its code, and Pair confirms it by its key", 
 });
 
 test("Turn Away rejects the device and keeps the window open for another", async () => {
-  const fake = fakeConnection();
-  await render(
-    fake.connection,
-    feed({ until: UNTIL, requests: [{ device: "nodekey:abc", name: "iPad", code: "654321" }] }),
-  );
+  const fake = fakeConnection({
+    until: UNTIL,
+    requests: [{ device: "nodekey:abc", name: "iPad", code: "654321" }],
+  });
+  await render(fake.connection);
 
   await act(async () => button("Turn Away").click());
   await settle();

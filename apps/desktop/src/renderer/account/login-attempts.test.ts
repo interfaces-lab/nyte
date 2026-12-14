@@ -22,7 +22,6 @@ beforeEach(() => {
 
 interface FakeLogin extends Login {
   readonly push: (...steps: ModelsStep[]) => void;
-  readonly end: () => void;
   readonly answers: string[];
   readonly cancels: () => number;
 }
@@ -30,7 +29,6 @@ interface FakeLogin extends Login {
 function fakeLogin(): FakeLogin {
   const queue: ModelsStep[] = [];
   const answers: string[] = [];
-  let ended = false;
   let wake: (() => void) | undefined;
   let cancels = 0;
 
@@ -42,7 +40,6 @@ function fakeLogin(): FakeLogin {
         yield next;
         continue;
       }
-      if (ended) return;
       await new Promise<void>((resolve) => {
         wake = resolve;
         signal.addEventListener("abort", () => resolve(), { once: true });
@@ -62,10 +59,6 @@ function fakeLogin(): FakeLogin {
     },
     push: (...steps) => {
       queue.push(...steps);
-      wake?.();
-    },
-    end: () => {
-      ended = true;
       wake?.();
     },
     answers,
@@ -88,9 +81,9 @@ test("an API key answers the paste step, and done connects", async () => {
   expect(login.answers).toEqual(["sk-1"]);
 });
 
-async function asked(key: string, what: "choice" | "prompt"): Promise<void> {
+async function asked(key: string, kind: "choice" | "prompt"): Promise<void> {
   await vi.waitFor(() => {
-    if (loginAttempt(key)?.[what] === undefined) throw new Error(`no ${what} yet`);
+    if (loginAttempt(key)?.asked?.kind !== kind) throw new Error(`no ${kind} yet`);
   });
 }
 
@@ -113,7 +106,8 @@ test("a choose step waits for the user, and sends the ID of the option chosen", 
 
   expect(opened).toEqual(["https://claude.ai/oauth/authorize?x=1"]);
   expect(login.answers).toEqual([]);
-  expect(loginAttempt("anthropic")?.choice).toMatchObject({
+  expect(loginAttempt("anthropic")?.asked).toMatchObject({
+    kind: "choice",
     message: "Which organization?",
     options: [
       { id: "org-1", label: "Personal" },
@@ -124,11 +118,10 @@ test("a choose step waits for the user, and sends the ID of the option chosen", 
   await answerLogin("anthropic", "org-2");
 
   expect(login.answers).toEqual(["org-2"]);
-  expect(loginAttempt("anthropic")?.choice).toBeUndefined();
+  expect(loginAttempt("anthropic")?.asked).toBeUndefined();
 
   login.push({ type: "failed", message: "The code expired." });
   await expect(outcome).rejects.toThrow("The code expired.");
-  expect(login.answers).toEqual(["org-2"]);
 });
 
 test("a choice that arrives while the last answer is on its way stays to be answered", async () => {
@@ -149,12 +142,18 @@ test("a choice that arrives while the last answer is on its way stays to be answ
   const first = answerLogin("antigravity", "google");
 
   await vi.waitFor(() =>
-    expect(loginAttempt("antigravity")?.choice?.options[0]?.id).toBe("plan-pro"),
+    expect(loginAttempt("antigravity")?.asked).toMatchObject({
+      kind: "choice",
+      options: [{ id: "plan-pro", label: "Pro" }],
+    }),
   );
   sent.resolve();
   await first;
 
-  expect(loginAttempt("antigravity")?.choice?.options).toEqual([{ id: "plan-pro", label: "Pro" }]);
+  expect(loginAttempt("antigravity")?.asked).toMatchObject({
+    kind: "choice",
+    options: [{ id: "plan-pro", label: "Pro" }],
+  });
   expect(login.answers).toEqual(["google"]);
 
   login.push({ type: "done" });
@@ -169,7 +168,8 @@ test("a paste step that no page asks for waits for what the user types", async (
   await asked("opencode-acp", "prompt");
 
   expect(login.answers).toEqual([]);
-  expect(loginAttempt("opencode-acp")?.prompt).toMatchObject({
+  expect(loginAttempt("opencode-acp")?.asked).toMatchObject({
+    kind: "prompt",
     message: "Paste your OpenCode key",
     secret: true,
   });
@@ -177,7 +177,38 @@ test("a paste step that no page asks for waits for what the user types", async (
   await answerLogin("opencode-acp", "key-1");
 
   expect(login.answers).toEqual(["key-1"]);
-  expect(loginAttempt("opencode-acp")?.prompt).toBeUndefined();
+  expect(loginAttempt("opencode-acp")?.asked).toBeUndefined();
+
+  login.push({ type: "done" });
+  await expect(outcome).resolves.toEqual({ kind: "connected" });
+});
+
+test("a paste step after opening a browser keeps the link and preserves message, placeholder, and secret", async () => {
+  const login = fakeLogin();
+  login.push(
+    { type: "open", url: "https://accounts.google.com/o/oauth2/auth" },
+    {
+      type: "paste",
+      message: "Paste the Google sign-in code:",
+      placeholder: "4/0A...",
+      secret: true,
+    },
+  );
+  const outcome = runLogin("antigravity", { kind: "browser" }, () => login);
+
+  await vi.waitFor(() => expect(loginAttempt("antigravity")?.browser?.acceptsCode).toBe(true));
+
+  expect(loginAttempt("antigravity")?.asked).toBeUndefined();
+  expect(loginAttempt("antigravity")?.browser).toEqual({
+    url: "https://accounts.google.com/o/oauth2/auth",
+    acceptsCode: true,
+    message: "Paste the Google sign-in code:",
+    placeholder: "4/0A...",
+    secret: true,
+  });
+
+  await answerLogin("antigravity", "4/0A123");
+  expect(login.answers).toEqual(["4/0A123"]);
 
   login.push({ type: "done" });
   await expect(outcome).resolves.toEqual({ kind: "connected" });

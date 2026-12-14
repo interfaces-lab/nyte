@@ -5,16 +5,17 @@ import { glyph } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { TailscalePairing, TailscaleStatus } from "@nyte-ai/sdk/server";
+import type { TailscaleStatus } from "@nyte-ai/sdk/server";
 import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { openExternal } from "../lib/open-external.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { PairDeviceDialog } from "./pair-device.tsx";
+import { PairDeviceDialog, usePairingFeed } from "./pair-device.tsx";
 import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
 import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
@@ -31,13 +32,7 @@ function useTailscaleFeed(connection: Connection): FeedState<TailscaleStatus> {
   );
 }
 
-export function usePairingFeed(connection: Connection): FeedState<TailscalePairing> {
-  return useSnapshotFeed(
-    "server.pairing.watch",
-    (signal) => connection.watch("server.pairing.watch", {}, { signal }),
-    [connection],
-  );
-}
+const GRACE_MS = 1000;
 
 function account(status: TailscaleStatus): { readonly title: string; readonly detail: string } {
   if (status.login_name !== undefined) {
@@ -81,6 +76,43 @@ function addressProgress(status: TailscaleStatus): string {
 }
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function ServerName({
+  name,
+  pending,
+  onRename,
+}: {
+  readonly name: string;
+  readonly pending: boolean;
+  readonly onRename: (name: string) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState(name);
+
+  const commit = (): void => {
+    const next = draft.trim();
+
+    if (next !== name) onRename(next);
+  };
+
+  return (
+    <SettingsSection>
+      <SettingsRow title="Name" description="Shown on your paired devices">
+        <Input
+          aria-label="Name"
+          value={draft}
+          placeholder={name}
+          maxLength={64}
+          disabled={pending}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit();
+          }}
+        />
+      </SettingsRow>
+    </SettingsSection>
+  );
+}
 
 function RemoteAddress({
   status,
@@ -245,7 +277,7 @@ function HostnameInput({
     <Input
       aria-label="Hostname"
       value={draft}
-      placeholder="nyte"
+      placeholder={current}
       disabled={disabled}
       aria-invalid={draft !== "" && !valid}
       spellCheck={false}
@@ -258,13 +290,36 @@ function HostnameInput({
   );
 }
 
-function PairedDevices({
-  connection,
-  pairing,
+function connections(count: number): string {
+  return count === 0 ? "Not connected" : count === 1 ? "Connected" : `${String(count)} connections`;
+}
+
+function Presence({ connected }: { readonly connected: number }): string | ReactElement {
+  const [held, setHeld] = useState(connected);
+  if (connected > 0 && connected !== held) setHeld(connected);
+  if (connected > 0 || held === 0) return connections(connected);
+
+  return <Dropped held={held} onLapse={() => setHeld(0)} />;
+}
+
+function Dropped({
+  held,
+  onLapse,
 }: {
-  readonly connection: Connection;
-  readonly pairing: FeedState<TailscalePairing>;
-}): ReactElement {
+  readonly held: number;
+  readonly onLapse: () => void;
+}): string {
+  useMountEffect(() => {
+    const timer = setTimeout(onLapse, GRACE_MS);
+
+    return () => clearTimeout(timer);
+  });
+
+  return connections(held);
+}
+
+function PairedDevices({ connection }: { readonly connection: Connection }): ReactElement {
+  const pairing = usePairingFeed(connection, (snapshot) => snapshot.devices);
   const [unpairing, setUnpairing] = useState<{ readonly key: string; readonly name: string }>();
 
   const unpair = useMutation({
@@ -278,7 +333,7 @@ function PairedDevices({
       }),
   });
 
-  const devices = pairing.status === "ready" ? pairing.data.devices : undefined;
+  const devices = pairing.status === "ready" ? pairing.data : undefined;
 
   return (
     <SettingsSection title="Paired Devices">
@@ -299,14 +354,11 @@ function PairedDevices({
                   day: "numeric",
                   year: "numeric",
                 })}`,
-                device.connected === 0
-                  ? "Not connected"
-                  : device.connected === 1
-                    ? "Connected"
-                    : `${String(device.connected)} connections`,
               ]
                 .filter((part) => part !== undefined)
                 .join(" · ")}
+              {" · "}
+              <Presence connected={device.connected} />
             </span>
           }
         >
@@ -337,7 +389,11 @@ function PairedDevices({
 
 export function RemoteAccess({ connection }: { readonly connection: Connection }): ReactElement {
   const view = useTailscaleFeed(connection);
-  const pairingFeed = usePairingFeed(connection);
+  const server = useSnapshotFeed(
+    "server.watch",
+    (signal) => connection.watch("server.watch", {}, { signal }),
+    [connection],
+  );
   const [pairing, setPairing] = useState(false);
   const status = view.status === "ready" ? view.data : null;
 
@@ -366,8 +422,21 @@ export function RemoteAccess({ connection }: { readonly connection: Connection }
     onError: failed("sign out of Tailscale"),
   });
 
+  const rename = useMutation({
+    mutationFn: (name: string) => connection.call("server.rename", { name }),
+    onError: failed("change the name"),
+  });
+
   return (
     <>
+      {server.status === "ready" && (
+        <ServerName
+          key={server.data.name}
+          name={server.data.name}
+          pending={rename.isPending}
+          onRename={(name) => rename.mutate(name)}
+        />
+      )}
       {status?.enabled === true && (
         <RemoteAddress status={status} onPair={() => setPairing(true)} />
       )}
@@ -387,11 +456,10 @@ export function RemoteAccess({ connection }: { readonly connection: Connection }
           <FactRow title="Tailscale" detail={view.message} />
         </SettingsSection>
       )}
-      <PairedDevices connection={connection} pairing={pairingFeed} />
+      <PairedDevices connection={connection} />
       {pairing && (
         <PairDeviceDialog
           connection={connection}
-          pairing={pairingFeed}
           address={status?.https === "available" ? status.address : undefined}
           onClose={() => setPairing(false)}
         />

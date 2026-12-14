@@ -16,7 +16,7 @@ const paper: ExtensionsMCPView = {
   name: "paper",
   url: "http://127.0.0.1:29979/mcp",
   state: "connected",
-  tools: ["mcp_paper_get_page"],
+  tools: ["mcp__paper__get_page"],
 };
 
 const opened: string[] = [];

@@ -6,11 +6,16 @@ import { Button, ButtonLink } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { toast } from "@nyte-ai/ui/toast";
 import { answerLogin } from "./login-attempts.ts";
-import type { BrowserSignIn, DeviceCode, LoginChoice, LoginPrompt } from "./login-attempts.ts";
+import type { LoginAttemptView } from "./login-attempts.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { signInStyles as styles } from "./sign-in.stylex.ts";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
+
+type DeviceCode = NonNullable<LoginAttemptView["deviceCode"]>;
+type BrowserSignIn = NonNullable<LoginAttemptView["browser"]>;
+type LoginChoice = Extract<NonNullable<LoginAttemptView["asked"]>, { readonly kind: "choice" }>;
+type LoginPrompt = Extract<NonNullable<LoginAttemptView["asked"]>, { readonly kind: "prompt" }>;
 
 function linkText(url: string): string {
   if (!URL.canParse(url)) return url;
@@ -19,12 +24,9 @@ function linkText(url: string): string {
   return pathname === "/" ? host : `${host}${pathname}`;
 }
 
-export function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactElement {
+function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactElement {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
-  const { userCode, verificationUri, expiresInSeconds, instructions } = deviceCode;
-
-  const expiryMinutes =
-    expiresInSeconds === undefined ? undefined : Math.max(1, Math.round(expiresInSeconds / 60));
+  const { userCode, verificationUri, instructions } = deviceCode;
 
   return (
     <div {...props(styles.deviceCodePanel)}>
@@ -49,7 +51,6 @@ export function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): Rea
           >
             {linkText(verificationUri)}
           </a>
-          {expiryMinutes !== undefined && `. It expires in about ${String(expiryMinutes)} min.`}
         </span>
         <Button
           iconOnly
@@ -141,17 +142,7 @@ function AnswerForm({
   );
 }
 
-/**
- * A sign-in's `choose` step: what it asks and one button for each option. Nothing is answered until
- * the user presses one, and then with that option's ID.
- */
-export function ChoicePanel({
-  login,
-  choice,
-}: {
-  login: string;
-  choice: LoginChoice;
-}): ReactElement {
+function ChoicePanel({ login, choice }: { login: string; choice: LoginChoice }): ReactElement {
   const title = useId();
   const send = useMutation({
     mutationFn: (option: string) => answerLogin(login, option),
@@ -180,14 +171,7 @@ export function ChoicePanel({
   );
 }
 
-/** A sign-in's `paste` step when no sign-in page asks for it: its message and a field to answer in. */
-export function PastePanel({
-  login,
-  prompt,
-}: {
-  login: string;
-  prompt: LoginPrompt;
-}): ReactElement {
+function PastePanel({ login, prompt }: { login: string; prompt: LoginPrompt }): ReactElement {
   const label = prompt.message ?? "What the sign-in asks for";
 
   return (
@@ -206,7 +190,7 @@ export function PastePanel({
   );
 }
 
-export function BrowserSignInPanel({
+function BrowserSignInPanel({
   login,
   browser,
 }: {
@@ -214,15 +198,12 @@ export function BrowserSignInPanel({
   browser: BrowserSignIn;
 }): ReactElement {
   const host = URL.canParse(browser.url) ? new URL(browser.url).hostname : undefined;
-  const { acceptsCode } = browser;
+  const fallbackNote = `Sign in at ${host ?? "the provider's page"}, then paste the code it shows or the address it ends on.`;
 
   return (
     <div {...props(styles.deviceCodePanel)}>
-      {acceptsCode && (
-        <span {...props(text.base, styles.deviceCodeNote)}>
-          Sign in at {host ?? "the provider's page"}, then paste the code it shows or the address it
-          ends on.
-        </span>
+      {browser.acceptsCode && (
+        <span {...props(text.base, styles.deviceCodeNote)}>{browser.message ?? fallbackNote}</span>
       )}
       <div {...props(styles.deviceCodeRow)}>
         <ButtonLink
@@ -239,10 +220,40 @@ export function BrowserSignInPanel({
           {host === undefined ? "Open Sign-In Page" : `Open ${host}`}
         </ButtonLink>
       </div>
-      {acceptsCode && <AnswerForm answer={(code) => answerLogin(login, code)} />}
+      {browser.acceptsCode && (
+        <AnswerForm
+          label={browser.message ?? "Code or address"}
+          placeholder={browser.placeholder ?? "Paste the code or address"}
+          secret={browser.secret}
+          answer={(code) => answerLogin(login, code)}
+        />
+      )}
       <span role="status" aria-live="polite" {...props(text.sm, styles.deviceCodeNote)}>
-        {acceptsCode ? undefined : "Nyte connects on its own once you sign in."}
+        {browser.acceptsCode ? undefined : "Nyte connects on its own once you sign in."}
       </span>
     </div>
   );
+}
+
+export function signInPanel(
+  login: string,
+  attempt: LoginAttemptView | undefined,
+): ReactElement | undefined {
+  if (attempt?.asked?.kind === "choice") {
+    return <ChoicePanel key={attempt.asked.step} login={login} choice={attempt.asked} />;
+  }
+
+  if (attempt?.asked?.kind === "prompt") {
+    return <PastePanel key={attempt.asked.step} login={login} prompt={attempt.asked} />;
+  }
+
+  if (attempt?.deviceCode !== undefined) {
+    return <DeviceCodePanel deviceCode={attempt.deviceCode} />;
+  }
+
+  if (attempt?.browser !== undefined) {
+    return <BrowserSignInPanel login={login} browser={attempt.browser} />;
+  }
+
+  return undefined;
 }

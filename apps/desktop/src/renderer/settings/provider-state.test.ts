@@ -40,10 +40,11 @@ test("a harness is connected by being installed, and an ACP agent once it is sig
   ).toBe("connected");
 });
 
-test("the page splits the model providers as the old one did, popular ones in the list's order", () => {
+test("the page lists the model providers the owner has, offers the rest in Add Provider, and keeps harnesses and ACP agents apart", () => {
   const groups = providerGroups(
     [
-      provider("xai", { kind: "api" }),
+      provider("claude-code", { kind: "harness", configured: true, sign_in: [] }),
+      provider("xai", { kind: "api", name: "xAI" }),
       provider("openai", { kind: "api" }),
       provider("google", {
         kind: "api",
@@ -51,25 +52,9 @@ test("the page splits the model providers as the old one did, popular ones in th
         sign_in: [{ method: "oauth", name: "Google account" }],
       }),
       provider("anthropic", { kind: "api" }),
+      provider("baseten", { kind: "api", name: "Baseten" }),
       provider("local", { kind: "api", configured: true, sign_in: [] }),
       provider("scripted", { configured: true, sign_in: [] }),
-    ],
-    ["anthropic", "openai", "missing"],
-  );
-
-  expect(groups.connected.map((entry) => entry.id)).toEqual(["google"]);
-  expect(groups.unknown.map((entry) => entry.id)).toEqual(["local", "scripted"]);
-  expect(groups.popular.map((entry) => entry.id)).toEqual(["anthropic", "openai"]);
-  expect(groups.other.map((entry) => entry.id)).toEqual(["xai"]);
-  expect(groups.harnesses).toEqual([]);
-  expect(groups.agents).toEqual([]);
-});
-
-test("the harnesses and the ACP agents each have a group, apart from the model providers", () => {
-  const groups = providerGroups(
-    [
-      provider("claude-code", { kind: "harness", configured: true, sign_in: [] }),
-      provider("anthropic", { kind: "api" }),
       provider("opencode-acp", { kind: "acp", sign_in: [{ method: "oauth", name: "OpenCode" }] }),
       provider("antigravity", {
         kind: "acp",
@@ -78,13 +63,12 @@ test("the harnesses and the ACP agents each have a group, apart from the model p
       }),
       provider("codex-cli", { kind: "harness", configured: true, sign_in: [] }),
     ],
-    ["anthropic", "codex-cli", "antigravity"],
+    ["anthropic", "openai", "google", "codex-cli", "antigravity", "missing"],
   );
 
+  expect(groups.added.map((entry) => entry.id)).toEqual(["google", "local", "scripted"]);
+  expect(groups.suggested.map((entry) => entry.id)).toEqual(["anthropic", "openai"]);
+  expect(groups.rest.map((entry) => entry.id)).toEqual(["baseten", "xai"]);
   expect(groups.harnesses.map((entry) => entry.id)).toEqual(["claude-code", "codex-cli"]);
   expect(groups.agents.map((entry) => entry.id)).toEqual(["opencode-acp", "antigravity"]);
-  expect(groups.connected).toEqual([]);
-  expect(groups.unknown).toEqual([]);
-  expect(groups.popular.map((entry) => entry.id)).toEqual(["anthropic"]);
-  expect(groups.other).toEqual([]);
 });

@@ -27,6 +27,7 @@ function provider(id: string, name: string, change: Partial<ModelsProvider>): Mo
 
 const VIEW: ModelsView = {
   connected: true,
+  disabled: [],
   default: {},
   listings: [],
   problems: [
@@ -90,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   cancelLogin("antigravity");
+  cancelLogin("anthropic");
   document.body.innerHTML = "";
 });
 
@@ -145,38 +147,7 @@ async function press(within: HTMLElement, name: string): Promise<void> {
   await settle();
 }
 
-test("each kind has its own section, and a harness offers no sign-in", async () => {
-  const host = await render(signInConnection([]).connection);
-  const providers = section(host, "Model providers");
-  const harnesses = section(host, "Harnesses");
-  const agents = section(host, "ACP agents");
-
-  expect(providers.textContent).toContain("Anthropic");
-  expect(providers.textContent).not.toContain("Claude Code");
-  expect(providers.textContent).not.toContain("Antigravity");
-  expect(buttons(providers)).toEqual(["Connect Provider Anthropic"]);
-
-  expect(harnesses.textContent).toContain("Sign in inside the agent itself");
-  expect(harnesses.textContent).toContain("Claude Code");
-  expect(harnesses.textContent).toContain("Installed");
-  expect(buttons(harnesses)).toEqual(["Models for Claude Code"]);
-
-  expect(agents.textContent).toContain("Agent Client Protocol");
-  expect(agents.textContent).toContain("Antigravity");
-  expect(buttons(agents)).toEqual(["Sign In to Antigravity"]);
-});
-
-test("every provider the engine refused has a notice saying which and why", async () => {
-  const host = await render(signInConnection([]).connection);
-  const notices = [...section(host, "Provider problems").querySelectorAll('[role="status"]')];
-
-  expect(notices.map((notice) => notice.textContent)).toEqual([
-    "Provider claude-code isn’t available. models.json gives a provider the ID of an agent.",
-    "models.json couldn't be read.",
-  ]);
-});
-
-test("a sign-in's choice shows its options and answers only with the one the user picks", async () => {
+test("each kind has its own section, problems show as notices, and sign-in choices send the picked ID", async () => {
   const { sent, connection } = signInConnection([
     {
       type: "choose",
@@ -188,7 +159,31 @@ test("a sign-in's choice shows its options and answers only with the one the use
     },
   ]);
   const host = await render(connection);
+  const providers = section(host, "Model providers");
+  const harnesses = section(host, "Harnesses");
   const agents = section(host, "ACP agents");
+
+  expect(providers.textContent).not.toContain("No model provider");
+  expect(providers.textContent).not.toContain("Anthropic");
+  expect(providers.textContent).not.toContain("Claude Code");
+  expect(providers.textContent).not.toContain("Antigravity");
+  expect(buttons(providers)).toEqual(["Add Provider"]);
+
+  expect(harnesses.textContent).toContain("Sign in inside the agent itself");
+  expect(harnesses.textContent).toContain("Claude Code");
+  expect(harnesses.textContent).not.toContain("Installed");
+  expect(buttons(harnesses)).toEqual(["Models for Claude Code"]);
+
+  expect(agents.textContent).toContain("Agent Client Protocol");
+  expect(agents.textContent).toContain("Antigravity");
+  expect(buttons(agents)).toEqual(["Sign In to Antigravity"]);
+
+  const notices = [...section(host, "Provider problems").querySelectorAll('[role="status"]')];
+
+  expect(notices.map((notice) => notice.textContent)).toEqual([
+    "Provider claude-code isn’t available. models.json gives a provider the ID of an agent.",
+    "models.json couldn't be read.",
+  ]);
 
   await press(agents, "Sign In to Antigravity");
 
@@ -209,4 +204,59 @@ test("a sign-in's choice shows its options and answers only with the one the use
     { method: "accounts.answer", params: { id: login?.params["id"], value: "api-key" } },
   ]);
   expect(agents.querySelector('[role="group"]')).toBeNull();
+});
+
+async function pick(name: string): Promise<void> {
+  const option = [...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]')].find(
+    (candidate) => candidate.textContent.includes(name),
+  );
+
+  if (option === undefined) throw new Error(`Add Provider doesn't offer ${name}`);
+  await act(async () => option.click());
+  await settle();
+}
+
+test("Add Provider offers the providers that aren't added, and the picked one signs in from the list", async () => {
+  const { sent, connection } = signInConnection([]);
+  const host = await render(connection);
+  const providers = section(host, "Model providers");
+
+  await press(providers, "Add Provider");
+
+  const offered = [...document.querySelectorAll('[data-slot="command-item"]')].map(
+    (option) => option.textContent,
+  );
+
+  expect(offered).toEqual(["AnthropicClaude models from AnthropicAPI key"]);
+
+  await pick("Anthropic");
+
+  expect(document.querySelector('[data-slot="command-item"]')).toBeNull();
+  expect(providers.textContent).toContain("Anthropic");
+  expect(providers.querySelector('input[aria-label="API key"]')).not.toBeNull();
+
+  await press(providers, "Cancel");
+
+  expect(providers.textContent).not.toContain("Anthropic");
+  expect(buttons(providers)).toEqual(["Add Provider"]);
+
+  await press(providers, "Add Provider");
+  await pick("Anthropic");
+
+  const field = providers.querySelector<HTMLInputElement>('input[aria-label="API key"]');
+
+  if (field === null) throw new Error("no API key field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      field,
+      "sk-test",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(providers, "Save API Key");
+
+  expect(sent.find((entry) => entry.method === "accounts.login")?.params).toMatchObject({
+    provider: "anthropic",
+    method: "api_key",
+  });
 });

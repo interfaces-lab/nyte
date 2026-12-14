@@ -5,10 +5,9 @@ import { openExternal } from "../lib/open-external.ts";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-export interface DeviceCode {
+interface DeviceCode {
   readonly userCode: string;
   readonly verificationUri: string;
-  readonly expiresInSeconds?: number;
   readonly instructions?: string;
 }
 
@@ -19,11 +18,7 @@ export interface Login {
   readonly cancel: () => Promise<void>;
 }
 
-/**
- * Starts `accounts.login`. The sign-in belongs to the ID, not to the call: ending the call leaves
- * it running on the server, so `cancel` ends it with `accounts.cancel`.
- */
-export function beginLogin(
+function beginLogin(
   connection: Connection,
   input: { readonly provider: string; readonly method: string; readonly browser: string },
 ): Login {
@@ -56,38 +51,39 @@ export function beginMcpLogin(connection: Connection, name: string): Login {
   };
 }
 
-export interface BrowserSignIn {
-  readonly url: string;
-  readonly acceptsCode: boolean;
-}
+type BrowserSignIn =
+  | { readonly url: string; readonly acceptsCode: false }
+  | {
+      readonly url: string;
+      readonly acceptsCode: true;
+      readonly message: string | undefined;
+      readonly placeholder: string | undefined;
+      readonly secret: boolean;
+    };
 
-/** A `choose` step: the sign-in waits until the user picks one of `options`. */
-export interface LoginChoice {
-  /** Which of the sign-in's steps asked, which tells a second question from the first. */
-  readonly step: number;
-  readonly message: string | undefined;
-  readonly options: readonly StoreOption[];
-}
+type LoginAsked =
+  | {
+      readonly kind: "choice";
+      readonly step: number;
+      readonly message: string | undefined;
+      readonly options: readonly StoreOption[];
+    }
+  | {
+      readonly kind: "prompt";
+      readonly step: number;
+      readonly message: string | undefined;
+      readonly placeholder: string | undefined;
+      readonly secret: boolean;
+    };
 
-/** A `paste` step that no sign-in page asks for: the sign-in waits for what the user types. */
-export interface LoginPrompt {
-  readonly step: number;
-  readonly message: string | undefined;
-  readonly placeholder: string | undefined;
-  readonly secret: boolean;
-}
-
-interface LoginAttemptView {
+export interface LoginAttemptView {
   readonly attempt: string;
   readonly method: "browser" | "api_key";
   readonly deviceCode: DeviceCode | undefined;
   readonly browser: BrowserSignIn | undefined;
-  readonly choice: LoginChoice | undefined;
-  readonly prompt: LoginPrompt | undefined;
+  readonly asked: LoginAsked | undefined;
   readonly cancelling: boolean;
 }
-
-const NOTHING_ASKED = { choice: undefined, prompt: undefined } as const;
 
 type LoginOutcome = { readonly kind: "connected" } | { readonly kind: "cancelled" };
 
@@ -97,25 +93,104 @@ interface Running {
   readonly cancel: () => void;
 }
 
-let attempts: ReadonlyMap<string, Running> = new Map();
+let activeLogins: ReadonlyMap<string, Running> = new Map();
 
 const listeners = new Set<() => void>();
 
-function set(key: string, running: Running | undefined): void {
-  const next = new Map(attempts);
+function setLogin(loginKey: string, running: Running | undefined): void {
+  const next = new Map(activeLogins);
 
-  if (running === undefined) next.delete(key);
-  else next.set(key, running);
-  attempts = next;
+  if (running === undefined) next.delete(loginKey);
+  else next.set(loginKey, running);
+  activeLogins = next;
 
   for (const listener of listeners) listener();
 }
 
-function patch(key: string, attempt: string, change: Partial<LoginAttemptView>): void {
-  const current = attempts.get(key);
+function updateView(
+  loginKey: string,
+  attemptId: string,
+  update: (current: LoginAttemptView) => LoginAttemptView,
+): void {
+  const current = activeLogins.get(loginKey);
 
-  if (current?.view.attempt === attempt) {
-    set(key, { ...current, view: { ...current.view, ...change } });
+  if (current?.view.attempt !== attemptId) return;
+  const nextView = update(current.view);
+
+  if (nextView !== current.view) setLogin(loginKey, { ...current, view: nextView });
+}
+
+function reduceLoginStep(
+  view: LoginAttemptView,
+  step: ModelsStep,
+  stepIndex: number,
+): LoginAttemptView {
+  switch (step.type) {
+    case "open":
+      if (step.url === undefined) return view;
+
+      if (step.code === undefined) {
+        return {
+          ...view,
+          asked: undefined,
+          browser: { url: step.url, acceptsCode: false },
+        };
+      }
+
+      return {
+        ...view,
+        asked: undefined,
+        deviceCode: {
+          userCode: step.code,
+          verificationUri: step.url,
+          instructions: step.message,
+        },
+      };
+    case "paste":
+      if (view.browser === undefined) {
+        return {
+          ...view,
+          asked: {
+            kind: "prompt",
+            step: stepIndex,
+            message: step.message,
+            placeholder: step.placeholder,
+            secret: step.secret === true,
+          },
+        };
+      }
+
+      return {
+        ...view,
+        asked: undefined,
+        browser: {
+          url: view.browser.url,
+          acceptsCode: true,
+          message: step.message,
+          placeholder: step.placeholder,
+          secret: step.secret === true,
+        },
+      };
+    case "choose":
+      return {
+        ...view,
+        asked: {
+          kind: "choice",
+          step: stepIndex,
+          message: step.message,
+          options: step.options ?? [],
+        },
+      };
+    case "waiting":
+      return { ...view, asked: undefined };
+    case "done":
+    case "failed":
+      return view;
+    default: {
+      const exhaustive: never = step.type;
+
+      return exhaustive;
+    }
   }
 }
 
@@ -142,137 +217,76 @@ export function startLogin(
 }
 
 export async function runLogin(
-  key: string,
+  loginKey: string,
   method: LoginMethod,
   begin: () => Login,
 ): Promise<LoginOutcome> {
-  attempts.get(key)?.cancel();
-  const attempt = crypto.randomUUID();
+  activeLogins.get(loginKey)?.cancel();
+  const attemptId = crypto.randomUUID();
   const login = begin();
-  const following = new AbortController();
-  const steps = login.steps(following.signal)[Symbol.asyncIterator]();
+  const streamAbort = new AbortController();
+  const steps = login.steps(streamAbort.signal)[Symbol.asyncIterator]();
   const cancelled = Promise.withResolvers<"cancelled">();
 
-  set(key, {
+  setLogin(loginKey, {
     view: {
-      attempt,
+      attempt: attemptId,
       method: method.kind,
       deviceCode: undefined,
       browser: undefined,
-      ...NOTHING_ASKED,
+      asked: undefined,
       cancelling: false,
     },
     answer: async (value) => {
-      const asked = attempts.get(key)?.view;
+      const pendingAsked = activeLogins.get(loginKey)?.view.asked;
 
       await login.answer(value);
-      const current = attempts.get(key)?.view;
-
-      if (asked === undefined || current === undefined) return;
-      if (asked.choice === undefined && asked.prompt === undefined) return;
-
-      if (current.choice === asked.choice && current.prompt === asked.prompt) {
-        patch(key, attempt, NOTHING_ASKED);
+      if (pendingAsked !== undefined && activeLogins.get(loginKey)?.view.asked === pendingAsked) {
+        updateView(loginKey, attemptId, (current) => ({ ...current, asked: undefined }));
       }
     },
     cancel: () => {
-      patch(key, attempt, { cancelling: true });
+      updateView(loginKey, attemptId, (current) => ({ ...current, cancelling: true }));
       cancelled.resolve("cancelled");
-      following.abort();
+      streamAbort.abort();
       void login.cancel().catch(() => undefined);
     },
   });
 
   try {
-    for (let ordinal = 0; ; ordinal += 1) {
+    for (let stepIndex = 0; ; stepIndex += 1) {
       const next = await Promise.race([steps.next(), cancelled.promise]);
 
       if (next === "cancelled" || next.done === true) return { kind: "cancelled" };
       const step = next.value;
 
-      switch (step.type) {
-        case "open":
-          if (step.url === undefined) break;
+      if (step.type === "done") return { kind: "connected" };
+      if (step.type === "failed") throw new Error(step.message ?? "The sign-in didn't finish.");
 
-          if (step.code === undefined) {
-            patch(key, attempt, {
-              ...NOTHING_ASKED,
-              browser: { url: step.url, acceptsCode: false },
-            });
-            openExternal(
-              step.url,
-              "Couldn't open the sign-in page. Use Open Sign-In Page instead.",
-            );
-          } else {
-            patch(key, attempt, {
-              ...NOTHING_ASKED,
-              deviceCode: {
-                userCode: step.code,
-                verificationUri: step.url,
-                instructions: step.message,
-              },
-            });
-          }
+      if (step.type === "paste" && method.kind === "api_key") {
+        await login.answer(method.key);
+        continue;
+      }
 
-          break;
-        case "paste":
-          if (method.kind === "api_key") await login.answer(method.key);
-          else {
-            const browser = attempts.get(key)?.view.browser;
+      updateView(loginKey, attemptId, (current) => reduceLoginStep(current, step, stepIndex));
 
-            patch(
-              key,
-              attempt,
-              browser === undefined
-                ? {
-                    choice: undefined,
-                    prompt: {
-                      step: ordinal,
-                      message: step.message,
-                      placeholder: step.placeholder,
-                      secret: step.secret === true,
-                    },
-                  }
-                : { ...NOTHING_ASKED, browser: { ...browser, acceptsCode: true } },
-            );
-          }
-
-          break;
-        case "choose":
-          patch(key, attempt, {
-            choice: { step: ordinal, message: step.message, options: step.options ?? [] },
-            prompt: undefined,
-          });
-
-          break;
-        case "waiting":
-          patch(key, attempt, NOTHING_ASKED);
-
-          break;
-        case "done":
-          return { kind: "connected" };
-        case "failed":
-          throw new Error(step.message ?? "The sign-in didn't finish.");
-        default: {
-          const exhaustive: never = step.type;
-
-          return exhaustive;
-        }
+      if (step.type === "open" && step.url !== undefined && step.code === undefined) {
+        openExternal(step.url, "Couldn't open the sign-in page. Use Open Sign-In Page instead.");
       }
     }
   } finally {
-    following.abort();
-    if (attempts.get(key)?.view.attempt === attempt) set(key, undefined);
+    streamAbort.abort();
+    if (activeLogins.get(loginKey)?.view.attempt === attemptId) setLogin(loginKey, undefined);
   }
 }
 
-export function cancelLogin(key: string): void {
-  attempts.get(key)?.cancel();
+export function cancelLogin(loginKey: string): void {
+  activeLogins.get(loginKey)?.cancel();
 }
 
 /** Answers what the sign-in asks now: the code or text to paste, or the ID of the option chosen. */
-export function answerLogin(key: string, value: string): Promise<void> {
-  const running = attempts.get(key);
+export function answerLogin(loginKey: string, value: string): Promise<void> {
+  const running = activeLogins.get(loginKey);
 
   return running === undefined ? Promise.resolve() : running.answer(value);
 }
@@ -283,13 +297,13 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The sign-in running under `key` as its row shows it, or nothing when none is running. */
-export function loginAttempt(key: string): LoginAttemptView | undefined {
-  return attempts.get(key)?.view;
+/** The sign-in running under `loginKey` as its row shows it, or nothing when none is running. */
+export function loginAttempt(loginKey: string): LoginAttemptView | undefined {
+  return activeLogins.get(loginKey)?.view;
 }
 
-export function useLoginAttempt(key: string): LoginAttemptView | undefined {
-  const read = (): LoginAttemptView | undefined => loginAttempt(key);
+export function useLoginAttempt(loginKey: string): LoginAttemptView | undefined {
+  const read = (): LoginAttemptView | undefined => loginAttempt(loginKey);
 
   return useSyncExternalStore(subscribe, read, read);
 }

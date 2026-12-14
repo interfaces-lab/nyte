@@ -57,6 +57,8 @@ interface Settings {
 
 const FADE = "linear-gradient(to left, transparent 15px, black 35px)";
 
+const STAY_RIGHT = { side: "shift", align: "shift" } as const;
+
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact" });
 
 const MODEL_WIDTH = `min(${menu.modelWidth}, var(--available-width))`;
@@ -64,9 +66,10 @@ const MODEL_WIDTH = `min(${menu.modelWidth}, var(--available-width))`;
 const PARAMETER_WIDTH = `min(${menu.parameterWidth}, var(--available-width))`;
 
 const styles = create({
+  inline: { display: "inline-flex" },
   trigger: { maxWidth: "100%", flexShrink: 1 },
-  label: { display: "flex", minWidth: 0 },
-  name: { minWidth: 0 },
+  triggerLabel: { display: "flex", minWidth: 0 },
+  triggerName: { minWidth: 0 },
   triggerDetail: {
     display: "var(--_model-detail-display, inline)",
     flexShrink: 0,
@@ -91,17 +94,17 @@ const styles = create({
     paddingInline: menu.itemPaddingInline,
     color: role.contentTertiary,
   },
-  glass: { display: "inline-flex" },
   groupLabel: { marginInlineStart: `calc(${menu.itemPaddingInline} - ${space.s1_5})` },
   list: { marginInline: `calc(${menu.padding} * -1)` },
   scroll: {
     flex: "1 1 auto",
     minHeight: 0,
-    paddingInlineStart: menu.padding,
-    paddingInlineEnd: `calc(${menu.padding} + ${space.s2})`,
+    paddingInline: menu.padding,
     overflowY: "auto",
+    scrollbarGutter: "auto",
     overscrollBehavior: "contain",
   },
+  footer: { paddingInline: menu.padding },
   empty: {
     display: "flex",
     flexDirection: "column",
@@ -110,18 +113,17 @@ const styles = create({
     paddingBlock: space.s2,
     color: role.contentSecondary,
   },
-  line: { display: "block", overflow: "hidden", whiteSpace: "nowrap" },
-  lineFade: {
+  name: { display: "block", overflow: "hidden", whiteSpace: "nowrap" },
+  nameFade: {
     maskImage: {
       default: "none",
       [when.ancestor("[data-highlighted]")]: FADE,
       [when.ancestor("[data-popup-open]")]: FADE,
     },
   },
-  lineFadeAlways: { maskImage: FADE },
+  nameFadeAlways: { maskImage: FADE },
   detail: { color: role.contentTertiary },
   marks: { display: "inline-flex", alignItems: "center", gap: space.s2_5 },
-  mark: { display: "inline-flex" },
   reset: {
     display: { default: "none", [when.ancestor("[data-highlighted]")]: "inline-flex" },
     transform: "scaleX(-1)",
@@ -136,8 +138,7 @@ const styles = create({
       [when.ancestor("[data-popup-open]")]: "inline",
     },
   },
-  footer: { paddingInline: menu.padding },
-  sub: { width: PARAMETER_WIDTH, minWidth: PARAMETER_WIDTH, maxWidth: PARAMETER_WIDTH },
+  settings: { width: PARAMETER_WIDTH, minWidth: PARAMETER_WIDTH, maxWidth: PARAMETER_WIDTH },
   card: { width: menu.parameterWidth },
   cardBody: { display: "flex", flexDirection: "column", gap: space.s2 },
   cardHead: { display: "flex", flexDirection: "column", gap: space.s0_5 },
@@ -153,7 +154,7 @@ export const ComposerPicker = createContext<
 /** Opens Settings › Providers. The window provides it, so every model picker offers the way in. */
 export const ManageProviders = createContext<(() => void) | undefined>(undefined);
 
-interface OrderWhenOpened {
+interface Opened {
   readonly catalog: ModelCatalog;
   readonly current: ModelOption | undefined;
 }
@@ -182,19 +183,19 @@ export function ModelPicker({
   const saved = useSyncExternalStore(modelSettings.subscribe, modelSettings.get, modelSettings.get);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [order, setOrder] = useState<OrderWhenOpened>();
+  const [edited, setEdited] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Opened>();
 
-  if (open && order === undefined && catalog !== undefined) setOrder({ catalog, current });
+  if (open && opened === undefined && catalog !== undefined) setOpened({ catalog, current });
 
-  const level = supportedThinkingLevel(current, thinkingLevel);
+  const thinking = supportedThinkingLevel(current, thinkingLevel);
   const active = current === undefined ? [] : supportedModes(current, modes);
-  const label = modelTriggerLabel(current, level, active);
+  const label = modelTriggerLabel(current, thinking, active);
   const live = new Map(catalog?.models.map((option) => [option.key, option]));
-  const groups = order === undefined ? [] : pickerGroups(order.catalog, order.current, query);
+  const groups = opened === undefined ? [] : pickerGroups(opened.catalog, opened.current, query);
 
   const settingsFor = (option: ModelOption): Settings => {
-    if (option.key === current?.key) return { thinking: level, modes: active };
+    if (option.key === current?.key) return { thinking, modes: active };
     const stored = saved[option.key];
 
     return {
@@ -246,10 +247,10 @@ export function ModelPicker({
         onOpenChange={(next) => {
           setOpen(next);
 
-          if (!next) setEditing(null);
+          if (!next) setEdited(null);
         }}
         onOpenChangeComplete={(next) => {
-          if (!next) setOrder(undefined);
+          if (!next) setOpened(undefined);
         }}
       >
         <MenuTrigger
@@ -262,8 +263,8 @@ export function ModelPicker({
               aria-description={`Model: ${[label.name, label.detail].filter(Boolean).join(", ")}`}
               xstyle={styles.trigger}
             >
-              <span {...props(styles.label)}>
-                <span {...props(truncate, styles.name)}>{label.name}</span>
+              <span {...props(styles.triggerLabel)}>
+                <span {...props(truncate, styles.triggerName)}>{label.name}</span>
                 {label.detail !== undefined && (
                   <span {...props(styles.triggerDetail)}>{`\u00A0${label.detail}`}</span>
                 )}
@@ -282,7 +283,7 @@ export function ModelPicker({
           xstyle={styles.popup}
         >
           <div {...props(styles.search)}>
-            <span aria-hidden="true" {...props(styles.glass)}>
+            <span aria-hidden="true" {...props(styles.inline)}>
               <Icon name="search" size="sm" />
             </span>
             <MenuInput aria-label="Search models" placeholder="Search models" />
@@ -290,7 +291,7 @@ export function ModelPicker({
           <MenuSeparator />
           <MenuList xstyle={styles.list}>
             <div data-nyte-scrollport {...props(styles.scroll)}>
-              {groups.length === 0 && <Empty catalog={catalog} query={query} />}
+              {groups.length === 0 && <Empty catalog={catalog} query={query.trim()} />}
               {groups.map((group) => (
                 <MenuGroup key={group.id}>
                   {groups.length > 1 && (
@@ -300,27 +301,28 @@ export function ModelPicker({
                   )}
                   {group.options.map((placed) => {
                     const option = live.get(placed.key) ?? placed;
+                    const settings = settingsFor(option);
 
                     return (
                       <ModelRow
                         key={option.key}
                         option={option}
                         current={option.key === current?.key}
-                        settings={settingsFor(option)}
-                        editing={editing === option.key}
-                        peeks={editing === null}
+                        settings={settings}
+                        editing={edited === option.key}
+                        peeks={edited === null}
+                        providers={catalog?.providers}
                         onEditing={(next) => {
-                          setEditing(next ? option.key : null);
+                          setEdited(next ? option.key : null);
 
-                          if (next) choose(option, settingsFor(option));
+                          if (next) choose(option, settings);
                         }}
                         onPick={() => {
-                          choose(option, settingsFor(option));
+                          choose(option, settings);
                           setOpen(false);
                         }}
                         onChange={(next) => choose(option, next)}
                         onStar={onStar}
-                        providers={catalog?.providers}
                       />
                     );
                   })}
@@ -349,14 +351,12 @@ function Empty({
   readonly catalog: ModelCatalog | undefined;
   readonly query: string;
 }): ReactElement {
-  const connected = catalog?.providers.some((provider) => provider.configured) === true;
-
   const [title, hint] =
-    query.trim() !== ""
-      ? [`No models match “${query.trim()}”`]
+    query !== ""
+      ? [`No models match “${query}”`]
       : catalog?.connected !== true
         ? ["No models available"]
-        : connected
+        : catalog.providers.some((provider) => provider.configured)
           ? ["Every model is hidden", "Enable models in Settings › Providers."]
           : ["No providers connected", "Connect a provider in Settings › Providers."];
 
@@ -374,39 +374,39 @@ function ModelRow({
   settings,
   editing,
   peeks,
+  providers,
   onEditing,
   onPick,
   onChange,
   onStar,
-  providers,
 }: {
   readonly option: ModelOption;
   readonly current: boolean;
   readonly settings: Settings;
   readonly editing: boolean;
   readonly peeks: boolean;
+  readonly providers: readonly ModelsProvider[] | undefined;
   readonly onEditing: (open: boolean) => void;
   readonly onPick: () => void;
   readonly onChange: (next: Settings) => void;
   readonly onStar: ((option: ModelOption, starred: boolean) => void) | undefined;
-  readonly providers: readonly ModelsProvider[] | undefined;
 }): ReactElement {
   const levels = thinkingLevelsFor(option);
   const offered = availableModes(option.info);
   const starred = option.listing === "favorite";
   const defaults: Settings = { thinking: supportedThinkingLevel(option, undefined), modes: [] };
   const moved = settings.thinking !== defaults.thinking || settings.modes.length !== 0;
-  const detail = modelTriggerLabel(option, settings.thinking, settings.modes).detail;
+  const { detail } = modelTriggerLabel(option, settings.thinking, settings.modes);
 
   const marks = (
     <span aria-hidden="true" {...props(styles.marks)}>
       {moved && (
-        <span data-row-reset {...props(styles.mark, styles.reset)}>
+        <span data-row-reset {...props(styles.inline, styles.reset)}>
           <Icon name="refresh" size="xs" />
         </span>
       )}
       {current && (
-        <span {...props(styles.mark, moved && styles.hideOnHighlight)}>
+        <span {...props(styles.inline, moved && styles.hideOnHighlight)}>
           <Icon name="checkmark" size="2xs" />
         </span>
       )}
@@ -423,14 +423,16 @@ function ModelRow({
         const target = details.event.target;
         const pressed = next && details.reason === "trigger-press" && target instanceof Element;
 
-        if (pressed && target.closest("[data-row-edit]") === null) {
-          details.cancel();
-
-          if (target.closest("[data-row-reset]") === null) onPick();
-          else onChange(defaults);
-        } else {
+        if (!pressed || target.closest("[data-row-edit]") !== null) {
           onEditing(next);
+
+          return;
         }
+
+        details.cancel();
+
+        if (target.closest("[data-row-reset]") === null) onPick();
+        else onChange(defaults);
       }}
     >
       <PreviewCard>
@@ -439,34 +441,38 @@ function ModelRow({
           closeDelay={0}
           render={<MenuSubTrigger openOnHover={false} icon={modelIcon(option)} meta={marks} />}
         >
-          <span {...props(styles.line, current ? styles.lineFadeAlways : styles.lineFade)}>
+          <span {...props(styles.name, current ? styles.nameFadeAlways : styles.nameFade)}>
             {option.name}
             {detail !== undefined && <span {...props(styles.detail)}> {detail}</span>}
             {current && <span {...props(srOnly)}>, current</span>}
           </span>
         </PreviewCardTrigger>
         {peeks && (
-          <PreviewCardContent side="right" align="start" sideOffset={14} xstyle={styles.card}>
+          <PreviewCardContent
+            side="right"
+            align="start"
+            sideOffset={14}
+            collisionAvoidance={STAY_RIGHT}
+            xstyle={styles.card}
+          >
             <ModelCard option={option} settings={settings} providers={providers} />
           </PreviewCardContent>
         )}
       </PreviewCard>
-      <MenuSubContent sideOffset={2} xstyle={styles.sub}>
+      <MenuSubContent collisionAvoidance={STAY_RIGHT} xstyle={styles.settings}>
         {levels.length > 1 && (
           <>
             <MenuGroup>
               <MenuGroupLabel>Effort</MenuGroupLabel>
               <MenuRadioGroup
                 value={settings.thinking}
-                onValueChange={(value) => {
-                  const thinking = levels.find((entry) => entry === value);
-
-                  if (thinking !== undefined) onChange({ ...settings, thinking });
-                }}
+                onValueChange={(thinking: ModelThinkingLevel) =>
+                  onChange({ ...settings, thinking })
+                }
               >
-                {levels.map((entry) => (
-                  <MenuRadioItem key={entry} value={entry} closeOnClick={false} layout="plain">
-                    {THINKING_LABELS[entry]}
+                {levels.map((level) => (
+                  <MenuRadioItem key={level} value={level} closeOnClick={false} layout="plain">
+                    {THINKING_LABELS[level]}
                   </MenuRadioItem>
                 ))}
               </MenuRadioGroup>

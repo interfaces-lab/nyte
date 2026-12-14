@@ -102,8 +102,12 @@ export function ShareBar({
   return (
     <span aria-hidden="true" {...props(styles.track)}>
       <span
-        {...props(tintScope(tint), styles.fill, tint !== undefined && styles.fillLit)}
-        style={{ transform: `scaleX(${String(Math.min(Math.max(share, 0), 1))})` }}
+        {...props(
+          tintScope(tint),
+          styles.fill,
+          tint !== undefined && styles.fillLit,
+          styles.fillShare(Math.min(Math.max(share, 0), 1)),
+        )}
       />
     </span>
   );
@@ -125,7 +129,7 @@ export function Bone({
   readonly width: number | string;
   readonly height: number;
 }): ReactElement {
-  return <span aria-hidden="true" {...props(styles.bone)} style={{ width, height }} />;
+  return <span aria-hidden="true" {...props(styles.bone, styles.boneSize(width, height))} />;
 }
 
 export function Notice({

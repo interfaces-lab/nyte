@@ -121,6 +121,8 @@ export const usageStyles = create({
     transitionTimingFunction: motion.easeOut,
   },
   fillLit: { backgroundColor: role.chartSeries },
+  fillShare: (share: number) => ({ transform: `scaleX(${String(share)})` }),
+  boneSize: (width: number | string, height: number) => ({ width, height }),
   bone: {
     display: "block",
     flexShrink: 0,
