@@ -43,7 +43,7 @@ export const bubbleStyles = create({
       },
     },
     borderRadius: radius.card,
-    backgroundColor: role.bgMuted,
+    backgroundColor: role.bgElevated,
     boxShadow: "var(--_user-prompt-shadow, none)",
     color: `var(--_user-prompt-color, ${role.contentPrimary})`,
     textAlign: "start",
