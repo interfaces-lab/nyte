@@ -226,6 +226,7 @@ export function ChatTranscript({
   loadPatch,
 }: ChatTranscriptProps): ReactElement {
   const scroll = useTranscriptScroll({
+    chat: transcriptScope?.chatId,
     ready: !loading,
     dock: dock?.element ?? null,
     loadEarlier,
@@ -300,7 +301,7 @@ export function ChatTranscript({
 
   return (
     <TranscriptScopeContext value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
-      <TranscriptControlsContext value={{ hold: scroll.onHold }}>
+      <TranscriptControlsContext value={{ hold: scroll.onHold, reveal: scroll.onReveal }}>
         <FileOpenerContext value={onOpenFile}>
           <div data-testid="transcript" {...props(transcriptStyles.frame)}>
             <FileTypeIconSprite />
@@ -481,6 +482,7 @@ export function ChatTranscript({
                 onHold={scroll.onHold}
                 onInput={scroll.onInput}
                 onPress={scroll.onPress}
+                onSelectionChange={scroll.onSelectionChange}
               />
             )}
             {scroll.viewport !== null && dock !== undefined && (

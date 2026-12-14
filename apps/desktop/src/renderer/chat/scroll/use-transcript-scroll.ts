@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import type { IdChat } from "@nyte-ai/sdk/server";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
   IDLE_HISTORY,
   endScroll,
   initialScroll,
+  leftScroll,
   nextHistory,
   nextMode,
   sampleScroll,
@@ -11,7 +13,13 @@ import {
   touchScroll,
   wroteScroll,
 } from "./follow-mode.ts";
-import type { HistoryEvent, HistoryPager, TranscriptScroll } from "./follow-mode.ts";
+import type {
+  HistoryEvent,
+  HistoryPager,
+  RowPlace,
+  ScrollViewState,
+  TranscriptScroll,
+} from "./follow-mode.ts";
 import {
   distanceFromEnd,
   frameHasInput,
@@ -26,12 +34,11 @@ const EARLIER_SCREENS = 3;
 
 const EARLIER_ROW = "earlier";
 
-interface RowTop {
-  readonly key: string;
-  readonly top: number;
-}
+const places = new Map<IdChat, ScrollViewState>();
 
 export interface TranscriptScrollOptions {
+  /** The chat shown: leaving it remembers the reader's place, and opening it again returns there. */
+  readonly chat: IdChat | undefined;
   readonly ready: boolean;
   /** The composer dock laid over the transcript's end; it holds the scroll-to-bottom button. */
   readonly dock: HTMLElement | null;
@@ -47,6 +54,8 @@ export interface TranscriptScrollHandle {
   readonly onPresent: () => void;
   readonly onResize: () => void;
   readonly onHold: (element: Element) => void;
+  readonly onReveal: (element: Element) => void;
+  readonly onSelectionChange: () => void;
   readonly onInput: (upward: boolean) => void;
   readonly onPress: (pressed: boolean) => void;
   readonly onDock: (height: number) => void;
@@ -61,7 +70,7 @@ function rowKey(element: Element | null | undefined): string | undefined {
   return element instanceof HTMLElement ? element.dataset.rowKey : undefined;
 }
 
-function topRow(viewport: HTMLElement): RowTop | undefined {
+function topRow(viewport: HTMLElement): RowPlace | undefined {
   const edge = viewport.getBoundingClientRect().top;
 
   for (const row of viewport.querySelectorAll(ROW)) {
@@ -91,6 +100,7 @@ function rowByKey(viewport: HTMLElement, key: string): Element | null {
  * visible row where it is, which the old virtualizer did by adjusting for rows above the fold.
  */
 export function useTranscriptScroll({
+  chat,
   ready,
   dock,
   loadEarlier,
@@ -99,8 +109,11 @@ export function useTranscriptScroll({
   const scrollport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [dockHeight, setDockHeight] = useState(0);
-  const position = useRef<TranscriptScroll>(initialScroll({ kind: "end" }));
-  const reading = useRef<RowTop | undefined>(undefined);
+  const [opened] = useState(() =>
+    initialScroll((chat === undefined ? undefined : places.get(chat)) ?? { kind: "end" }),
+  );
+  const position = useRef<TranscriptScroll>(opened);
+  const reading = useRef<RowPlace | undefined>(undefined);
   const history = useRef<HistoryPager>(IDLE_HISTORY);
   const [earlierStalled, setEarlierStalled] = useState(false);
 
@@ -188,6 +201,40 @@ export function useTranscriptScroll({
     }
   };
 
+  const hold = (element: Element): void => {
+    const key = rowKey(element.closest(ROW));
+    const viewport = scrollport.current;
+
+    if (key === undefined || viewport === null) return;
+    position.current = {
+      ...position.current,
+      mode: nextMode(position.current.mode, {
+        kind: "held",
+        anchor: { key, element, top: topIn(viewport, element) },
+      }),
+    };
+  };
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- remembers where the reader left the chat while its rows are still laid out
+  useLayoutEffect(
+    () => () => {
+      const viewport = scrollport.current;
+
+      if (chat === undefined || viewport === null) return;
+      const mode = position.current.mode;
+      const held =
+        mode.kind === "reading" && mode.anchor !== null
+          ? rowByKey(viewport, mode.anchor.key)
+          : null;
+
+      places.set(
+        chat,
+        leftScroll(mode, held === null ? undefined : topIn(viewport, held), topRow(viewport)),
+      );
+    },
+    [chat],
+  );
+
   return {
     viewport,
     setViewport: (element) => {
@@ -219,18 +266,48 @@ export function useTranscriptScroll({
       syncScrollButton(viewport, dock);
       presentHistory();
     },
-    onHold: (element) => {
-      const key = rowKey(element.closest(ROW));
+    onHold: hold,
+    onReveal: (element) => {
       const viewport = scrollport.current;
 
-      if (key === undefined || viewport === null) return;
-      position.current = {
-        ...position.current,
-        mode: nextMode(position.current.mode, {
-          kind: "held",
-          anchor: { key, element, top: topIn(viewport, element) },
-        }),
-      };
+      if (viewport === null) return;
+      const before = viewport.scrollTop;
+      element.scrollIntoView({ block: "nearest" });
+      const by = viewport.scrollTop - before;
+      const mode = position.current.mode;
+
+      if (by === 0) return;
+      position.current = wroteScroll(
+        position.current,
+        viewport.scrollTop,
+        viewport.scrollHeight - viewport.clientHeight,
+      );
+
+      if (mode.kind === "reading" && mode.anchor !== null) {
+        position.current = {
+          ...position.current,
+          mode: nextMode(mode, {
+            kind: "held",
+            anchor: { ...mode.anchor, top: mode.anchor.top - by },
+          }),
+        };
+      }
+    },
+    onSelectionChange: () => {
+      const selection = document.getSelection();
+      const node = selection?.anchorNode;
+      const mode = position.current.mode;
+      const anchor = mode.kind === "reading" ? mode.anchor : null;
+      const row = (node instanceof Element ? node : node?.parentElement)?.closest(ROW);
+
+      if (
+        selection?.isCollapsed === false &&
+        row != null &&
+        content.current?.contains(row) === true &&
+        anchor?.element !== row
+      ) {
+        hold(row);
+      }
     },
     onInput: (upward) => {
       position.current = touchScroll(position.current, upward, performance.now());

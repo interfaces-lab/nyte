@@ -2,6 +2,11 @@ import { beforeAll, expect, test } from "vitest";
 import { testRenderer } from "../../../../test/renderer.ts";
 
 interface Frames {
+  readonly selectionHeld: number;
+  readonly otherFromEnd: number;
+  readonly returnedTo: number;
+  readonly editing: boolean;
+  readonly editAboveComposer: number;
   readonly opened: {
     readonly composerHeight: number;
     readonly endPadding: string;
@@ -33,7 +38,9 @@ const VIEW = 600;
 let frames: Frames;
 
 beforeAll(async () => {
-  const output = await testRenderer(new URL("./transcript-frames.browser-test.tsx", import.meta.url));
+  const output = await testRenderer(
+    new URL("./transcript-frames.browser-test.tsx", import.meta.url),
+  );
 
   expect(output.startsWith("{"), output).toBe(true);
   frames = JSON.parse(output);
@@ -84,4 +91,18 @@ test("rule 3: scroll-to-bottom follows the end, growth right after the reader's 
 
 test("rule 15: a composer that grows keeps Following at the end, above it", () => {
   expect(frames.grown).toEqual({ fromEnd: 0, endPaddingOverComposer: 72 });
+});
+
+test("rule 8: selected text stays where it is while the chat grows under it", () => {
+  expect(frames.selectionHeld).toBe(0);
+});
+
+test("rules 20 and 24: a chat left while reading reopens at the same row, and a chat not shown before opens at its end", () => {
+  expect(frames.otherFromEnd).toBe(0);
+  expect(frames.returnedTo).toBe(0);
+});
+
+test("rule 12: an edit that grows under the composer is brought back above its fade as it is typed", () => {
+  expect(frames.editing).toBe(true);
+  expect(frames.editAboveComposer).toBeGreaterThanOrEqual(32);
 });

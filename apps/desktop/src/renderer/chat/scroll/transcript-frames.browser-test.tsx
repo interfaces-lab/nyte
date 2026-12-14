@@ -1,4 +1,4 @@
-import type { ChatsRunView, ChatsTurn } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, ChatsTurn, IdChat } from "@nyte-ai/sdk/server";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { create, props } from "@stylexjs/stylex";
@@ -10,6 +10,7 @@ import { chatDockStyles } from "../../screens/chat-dock.stylex.ts";
 import "../../theme/tokens.stylex.ts";
 import { ChatTranscript } from "../transcript.tsx";
 import type { TranscriptHandle } from "../transcript.tsx";
+import type { MessageEditing } from "../user-message.tsx";
 import { ScrollToBottom } from "./scroll-to-bottom.tsx";
 
 declare global {
@@ -37,7 +38,7 @@ const ANSWER = Array.from(
     `Paragraph ${String(line + 1)} of the reply, long enough to fill a line of the column.`,
 ).join("\n\n");
 
-function turns(count: number): readonly ChatsTurn[] {
+function turns(count: number, unanswered: boolean): readonly ChatsTurn[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `turn_${String(index)}`,
     run: `run_${String(index)}`,
@@ -45,20 +46,43 @@ function turns(count: number): readonly ChatsTurn[] {
     sequence: String(index * 10),
     text: `Question ${String(index)}`,
     work: { steps: 1 },
-    answer: {
-      id: `answer_${String(index)}`,
-      created_at: "2026-12-11T16:58:01.000Z",
-      sequence: String(index * 10 + 5),
-      text: ANSWER,
-    },
+    ...(unanswered && index === count - 1
+      ? {}
+      : {
+          answer: {
+            id: `answer_${String(index)}`,
+            created_at: "2026-12-11T16:58:01.000Z",
+            sequence: String(index * 10 + 5),
+            text: ANSWER,
+          },
+        }),
   }));
 }
 
-function Chat({ count, tray }: { readonly count: number; readonly tray: boolean }): ReactElement {
+const EDITING: MessageEditing = {
+  branchModel: { catalog: undefined, model: undefined, thinkingLevel: undefined },
+  sources: {
+    suggestionCatalog: { status: "loading" },
+    mentionFiles: { status: "loading" },
+    folder: undefined,
+  },
+  onStarModel: () => undefined,
+  upload: () => Promise.reject(new Error("The fixture takes no files")),
+  onEdit: () => Promise.resolve(),
+};
+
+interface Shown {
+  readonly count: number;
+  readonly tray?: boolean;
+  readonly chat?: IdChat;
+  readonly unanswered?: boolean;
+}
+
+function Chat({ count, tray = false, chat, unanswered = false }: Shown): ReactElement {
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [composer, setComposer] = useState<HTMLDivElement | null>(null);
   const handle = useRef<TranscriptHandle>(null);
-  const shown = turns(count);
+  const shown = turns(count, unanswered);
   const runs: readonly ChatsRunView[] = shown.map((turn) => ({
     id: turn.run,
     status: "completed",
@@ -74,6 +98,12 @@ function Chat({ count, tray }: { readonly count: number; readonly tray: boolean 
           turns={shown}
           runs={runs}
           work={new Map(shown.map((turn) => [turn.id, { status: "ready", data: { steps: [] } }]))}
+          scope={
+            chat === undefined
+              ? undefined
+              : { chatId: chat, readEntry: () => Promise.reject(new Error("Nothing is clipped")) }
+          }
+          messageEditing={unanswered ? EDITING : undefined}
           dock={
             dock === null || composer === null
               ? undefined
@@ -103,10 +133,19 @@ const painted = (): Promise<void> =>
     requestAnimationFrame(() => setTimeout(resolve, 0));
   });
 
-const press = (key: "PageUp" | "PageDown"): Promise<void> =>
+const SHIFT = 8;
+
+const KEYS = {
+  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
+  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
+  line: { key: "Enter", code: "Enter", keyCode: 13, text: "\r", modifiers: SHIFT },
+  letter: { key: "a", code: "KeyA", keyCode: 65, text: "a" },
+};
+
+const press = (key: keyof typeof KEYS): Promise<void> =>
   new Promise((resolve) => {
     document.addEventListener("renderer-key-pressed", () => resolve(), { once: true });
-    window.rendererKey(JSON.stringify({ key, code: key, keyCode: key === "PageUp" ? 33 : 34 }));
+    window.rendererKey(JSON.stringify(KEYS[key]));
   });
 
 function find(root: ParentNode, selector: string): HTMLElement {
@@ -124,6 +163,13 @@ export async function run(): Promise<string> {
   const root = createRoot(host);
   const show = (count: number, tray: boolean): void =>
     flushSync(() => root.render(<Chat count={count} tray={tray} />));
+  const open = async (mount: string, shown: Shown): Promise<void> => {
+    flushSync(() => root.render(<Chat key={mount} {...shown} />));
+    await painted();
+    await painted();
+  };
+  const top = (element: Element): number => Math.round(element.getBoundingClientRect().top);
+  const bottom = (element: Element): number => Math.round(element.getBoundingClientRect().bottom);
 
   try {
     show(6, true);
@@ -140,8 +186,6 @@ export async function run(): Promise<string> {
     const slot = find(host, "[data-slot='scroll-to-bottom']");
     const fromEnd = (): number =>
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
-    const top = (element: Element): number => Math.round(element.getBoundingClientRect().top);
-    const bottom = (element: Element): number => Math.round(element.getBoundingClientRect().bottom);
 
     const opened = {
       composerHeight: composer.getBoundingClientRect().height,
@@ -209,7 +253,45 @@ export async function run(): Promise<string> {
       composerBelowDockTop: top(composer) - top(dock),
     };
 
+    await open("a", { chat: "chat_a", count: 6 });
+    const selected = find(host, '[data-turn-id="turn_5"] [data-row-key^="response:"]');
+    const selectedAt = top(selected);
+    document.getSelection()?.selectAllChildren(find(selected, "p"));
+    await painted();
+    await open("a", { chat: "chat_a", count: 7 });
+    const selectionHeld = top(selected) - selectedAt;
+
+    document.getSelection()?.removeAllRanges();
+    find(host, "textarea").dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }));
+    await painted();
+    const leftAt = top(find(host, '[data-turn-id="turn_4"] [data-row-key^="response:"]'));
+    await open("b", { chat: "chat_b", count: 6 });
+    const other = find(host, '[role="region"]');
+    const otherFromEnd = other.scrollHeight - other.clientHeight - other.scrollTop;
+    await open("a again", { chat: "chat_a", count: 7 });
+    const returnedTo =
+      top(find(host, '[data-turn-id="turn_4"] [data-row-key^="response:"]')) - leftAt;
+
+    await open("c", { chat: "chat_c", count: 3, unanswered: true });
+    const prompt = find(host, '[data-row-key="prompt:turn_2"]');
+    find(prompt, "button").click();
+    await painted();
+    const editing = prompt.contains(document.activeElement);
+
+    for (let line = 0; line < 6; line += 1) {
+      await press("letter");
+      await press("line");
+    }
+    await painted();
+    const editAboveComposer =
+      top(find(host, "[data-stage] > div > div > form")) - bottom(find(prompt, "form"));
+
     return JSON.stringify({
+      selectionHeld,
+      otherFromEnd,
+      returnedTo,
+      editing,
+      editAboveComposer,
       opened,
       wheeled,
       wheeledInTray,

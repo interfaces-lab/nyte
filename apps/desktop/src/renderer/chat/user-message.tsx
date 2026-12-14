@@ -314,7 +314,12 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
             <Composer
               variant="follow-up"
               document={edit.document}
-              onDocumentChange={(document) => patchEdit({ kind: "document", document })}
+              onDocumentChange={(document) => {
+                if (document.text !== edit.document.text && rowRef.current !== null) {
+                  transcript?.reveal(rowRef.current);
+                }
+                patchEdit({ kind: "document", document });
+              }}
               onSubmit={save}
               disabled={edit.saving}
               suggestionCatalog={sources?.suggestionCatalog}

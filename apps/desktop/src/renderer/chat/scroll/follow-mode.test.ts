@@ -3,6 +3,7 @@ import {
   endScroll,
   IDLE_HISTORY,
   initialMode,
+  leftScroll,
   nextHistory,
   nextMode,
   NO_INPUT,
@@ -43,6 +44,34 @@ function scrolled(
 test("a session left at the end opens following it, and one left elsewhere reopens at its row", () => {
   expect(initialMode({ kind: "end" })).toEqual(opening);
   expect(initialMode({ kind: "anchor", key: "prompt:p", offset: 40 })).toEqual(held);
+});
+
+test.each<[string, TranscriptMode, number | undefined, ReturnType<typeof leftScroll>]>([
+  ["rule 20: a chat left Following reopens at the end", following, undefined, { kind: "end" }],
+  [
+    "rule 20: a chat left Reading reopens with its top visible row where it was",
+    reading,
+    undefined,
+    { kind: "anchor", key: "answer:a", offset: -120 },
+  ],
+  [
+    "rule 20: a chat left with a row held reopens with that row where it is now",
+    held,
+    64,
+    { kind: "anchor", key: "prompt:p", offset: 64 },
+  ],
+  [
+    "rule 20: a held row that is gone leaves the top visible row instead",
+    held,
+    undefined,
+    { kind: "anchor", key: "answer:a", offset: -120 },
+  ],
+])("%s", (_name, mode, anchorTop, left) => {
+  expect(leftScroll(mode, anchorTop, { key: "answer:a", top: -120 })).toEqual(left);
+});
+
+test("rule 20: a chat left Reading before any row shows reopens at the end", () => {
+  expect(leftScroll(reading, undefined, undefined)).toEqual({ kind: "end" });
 });
 
 test.each<[string, TranscriptMode, readonly TranscriptEvent[], TranscriptMode]>([

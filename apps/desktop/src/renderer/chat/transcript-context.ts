@@ -37,6 +37,8 @@ export function useTranscriptScope(): TranscriptScope | undefined {
 export interface TranscriptControls {
   /** Reading anchored on `element`: starting an edit holds its row in place (rule 7). */
   readonly hold: (element: Element) => void;
+  /** Brings `element` back above the composer: typing in an edit keeps its box in view (rule 12). */
+  readonly reveal: (element: Element) => void;
 }
 
 export const TranscriptControlsContext = createContext<TranscriptControls | undefined>(undefined);

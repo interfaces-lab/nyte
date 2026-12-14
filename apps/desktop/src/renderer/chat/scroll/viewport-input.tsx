@@ -11,6 +11,7 @@ export function ViewportInput({
   onHold,
   onInput,
   onPress,
+  onSelectionChange,
 }: {
   readonly viewport: HTMLDivElement;
   readonly content: RefObject<HTMLDivElement | null>;
@@ -19,12 +20,14 @@ export function ViewportInput({
   readonly onHold: (element: Element) => void;
   readonly onInput: (upward: boolean) => void;
   readonly onPress: (pressed: boolean) => void;
+  readonly onSelectionChange: () => void;
 }): null {
   const present = useEffectEvent(onPresent);
   const resized = useEffectEvent(onResize);
   const hold = useEffectEvent(onHold);
   const input = useEffectEvent(onInput);
   const press = useEffectEvent(onPress);
+  const select = useEffectEvent(onSelectionChange);
 
   useMountEffect(() => {
     const resize = new ResizeObserver(() => resized(viewport.clientHeight));
@@ -78,6 +81,7 @@ export function ViewportInput({
     window.addEventListener("pointercancel", () => press(false), { signal });
     viewport.addEventListener("keydown", keyed, { signal });
     content.current?.addEventListener("click", clicked, { capture: true, signal });
+    document.addEventListener("selectionchange", () => select(), { signal });
 
     return () => {
       listeners.abort();
