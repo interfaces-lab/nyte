@@ -1,17 +1,17 @@
 import { create, props } from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { useTranscriptScope } from "../transcript-context.ts";
 import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { readMcpCall, toolFacts } from "@nyte-ai/sdk/view";
 import { ToolImages, toolImages } from "./tool-images.tsx";
+import { useFullInput } from "./use-full-input.ts";
 
 const styles = create({
   calls: {
@@ -40,7 +40,7 @@ export function ScriptCallView({
   readonly calls: readonly ToolMessage[];
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const source = useScriptSource(message, open);
+  const code = useFullInput(message, open)?.["code"];
   const { status, running } = toolFacts(message);
   const more = message.moreCalls ?? 0;
   const count = calls.length + more;
@@ -79,7 +79,7 @@ export function ScriptCallView({
         )
       }
     >
-      <pre {...props(toolCardStyles.mono, styles.code)}>{source}</pre>
+      <pre {...props(toolCardStyles.mono, styles.code)}>{typeof code === "string" && code}</pre>
     </ToolCard>
   );
 }
@@ -123,33 +123,4 @@ function callName(call: ToolMessage) {
   return mcp === null
     ? { title: call.state.name, server: undefined, place: undefined }
     : { title: mcp.title, server: mcp.server, place: brandName(mcp.server) };
-}
-
-function useScriptSource(message: ToolMessage, open: boolean): string | undefined {
-  const scope = useTranscriptScope();
-  const [read, setRead] = useState<string>();
-  const shown = message.state.args?.["code"];
-  const entry = message.entry;
-  const reads = open && typeof shown !== "string";
-  const call = message.state.call.replace(/^call:/u, "");
-
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole source once the card opens
-  useEffect(() => {
-    if (!reads || scope === undefined || entry === undefined) return;
-
-    void scope.readEntry(entry).then(
-      (held) => {
-        const part = held.message.parts.find(
-          (made) => made.type === "tool_call" && made.id === call,
-        );
-        const code = part?.input?.["code"];
-
-        if (typeof code === "string") setRead(code);
-      },
-      () => undefined,
-    );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- an entry never changes, so its id names the read
-  }, [reads, scope, entry]);
-
-  return typeof shown === "string" ? shown : read;
 }

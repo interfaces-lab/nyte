@@ -1,4 +1,5 @@
 export * from "./agent-activity.ts";
+export * from "./ask-calls.ts";
 export * from "./attention.ts";
 export * from "./composer-attachment.ts";
 export * from "./composer-document.ts";

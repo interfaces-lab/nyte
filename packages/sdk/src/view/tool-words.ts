@@ -178,7 +178,7 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
 ]);
 
-const MCP_LABEL = /^(?<server>[^:\s]+): (?<name>\S+)$/u;
+const MCP_LABEL = /^(?<server>[^:\s]+): (?<name>.+)$/u;
 
 const MCP_NAME = /^mcp__(?<server>.+?)__(?<name>.+)$/u;
 

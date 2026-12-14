@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { failureNotice, readMcpCall, workedFor } from "../../src/view/tool-words.ts";
+import { customTool, failureNotice, readMcpCall, workedFor } from "../../src/view/tool-words.ts";
 
 test.each<[string, string, string, ReturnType<typeof readMcpCall>]>([
   [
@@ -17,6 +17,21 @@ test.each<[string, string, string, ReturnType<typeof readMcpCall>]>([
   ["a tool that isn't MCP is none", "shell", "shell", null],
 ])("%s", (_, name, label, expected) => {
   expect(readMcpCall(name, label)).toEqual(expected);
+});
+
+test("an MCP tool reads as ran, by its title in its server, whether the title is words or a name", () => {
+  expect(customTool("linear: List issues")).toEqual({
+    verbs: { running: "Running", past: "Ran" },
+    name: "List issues",
+    server: "linear",
+  });
+  expect(customTool("linear: list_issues")).toMatchObject({
+    name: "list_issues",
+    server: "linear",
+  });
+  expect(customTool("Rendering Usage: last week")).toEqual({
+    verbs: { running: "Rendering Usage: last week", past: "Rendering Usage: last week" },
+  });
 });
 
 test("names a recovery step for the failures the user can fix", () => {

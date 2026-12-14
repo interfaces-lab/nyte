@@ -1,0 +1,234 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { ChatsEntry, ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
+import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test, vi } from "vitest";
+import { TranscriptScopeContext } from "../transcript-context.ts";
+import { ChatTranscript } from "../transcript.tsx";
+import { ToolCallView } from "./tool-call.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+function step(extra: Partial<ChatsStep>): ChatsStep {
+  return {
+    key: "call:c1",
+    entry: "entry_1",
+    created_at: "2026-12-11T16:58:01.000Z",
+    kind: "tool",
+    ...extra,
+  };
+}
+
+function mount(
+  extra: Partial<ChatsStep>,
+  readEntry: (entry: string) => Promise<ChatsEntry> = () => new Promise(() => {}),
+): HTMLElement {
+  const [message] = stepMessages({
+    steps: [step(extra)],
+    live: [],
+    answer: undefined,
+    run: "completed",
+  });
+
+  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement("div"));
+
+  act(() =>
+    createRoot(host).render(
+      <TranscriptScopeContext value={{ chatId: "chat_1", readEntry }}>
+        <ToolCallView message={message} cwd="/repo" />
+      </TranscriptScopeContext>,
+    ),
+  );
+
+  return host;
+}
+
+function words(element: Element | null): string {
+  const walker = document.createTreeWalker(element ?? document.body, NodeFilter.SHOW_TEXT);
+  const found: string[] = [];
+
+  while (walker.nextNode() !== null) found.push(walker.currentNode.textContent ?? "");
+
+  return found.join(" ").replaceAll(/\s+/gu, " ").trim();
+}
+
+const LINEAR: Partial<ChatsStep> = {
+  name: "mcp_linear_list_issues",
+  tool: { kind: "other", title: "List issues", extension: "mcp_linear" },
+  result: "entry_2",
+  outcome: "ok",
+  ended_at: "2026-12-11T16:58:02.200Z",
+};
+
+test("an MCP call is a card that reads ran, its title, in its server, over its input and output", () => {
+  const card = mount({
+    ...LINEAR,
+    input: { team: "ENG", open: true },
+    text: "ENG-412 Pinned chats vanish after paging",
+  }).querySelector('[role="group"]');
+
+  expect(card?.getAttribute("aria-label")).toBe("List issues in Linear");
+  expect(words(card?.querySelector("button") ?? null)).toBe("Ran List issues in Linear");
+  expect(words(card?.querySelector("dl") ?? null)).toBe('team "ENG" open true');
+  expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
+    'Input team "ENG" open true Output ENG-412 Pinned chats vanish after paging 1.2s',
+  );
+});
+
+test("an MCP card reads an input too long for its step, and its clipped output, once it opens", async () => {
+  const whole = new Map<string, ChatsEntry>([
+    [
+      "entry_1",
+      {
+        id: "entry_1",
+        number: 1,
+        run: "run_1",
+        created_at: "2026-12-11T16:58:01.000Z",
+        message: {
+          role: "assistant",
+          parts: [
+            { type: "tool_call", id: "c1", name: "mcp_linear_list_issues", input: { q: "x" } },
+          ],
+        },
+      },
+    ],
+    [
+      "entry_2",
+      {
+        id: "entry_2",
+        number: 2,
+        run: "run_1",
+        created_at: "2026-12-11T16:58:02.000Z",
+        message: { role: "tool", parts: [{ type: "text", text: "every issue" }] },
+      },
+    ],
+  ]);
+  const readEntry = vi.fn((entry: string) => {
+    const held = whole.get(entry);
+
+    return held === undefined ? Promise.reject(new Error("No such entry.")) : Promise.resolve(held);
+  });
+  const card = mount({ ...LINEAR, text: "every", clipped: 11 }, readEntry);
+
+  expect(readEntry).not.toHaveBeenCalled();
+  await act(async () => {
+    card.querySelector("button")?.click();
+    await Promise.resolve();
+  });
+
+  expect(words(card.querySelector("[data-tool-body]"))).toBe('Input q "x" Output every issue 1.2s');
+});
+
+const SECRET: Partial<ChatsStep> = {
+  name: "request_secret",
+  tool: { kind: "ask", title: "Ask for a secret", extension: "secrets" },
+  input: { name: "GITHUB_TOKEN", label: "GitHub token", reason: "To open the pull request." },
+  result: "entry_2",
+};
+
+test("a declined secret reads asked for and dismissed, with no failure; a saved one names its file", () => {
+  expect(
+    words(
+      mount({ ...SECRET, outcome: "error", text: "The owner declined to share GitHub token." }),
+    ),
+  ).toBe("Asked for GitHub token · Dismissed");
+  expect(
+    words(
+      mount({
+        ...SECRET,
+        outcome: "ok",
+        text: "The owner gave GitHub token. It is in /home/secrets/GITHUB_TOKEN.",
+      }),
+    ),
+  ).toBe("Got GitHub token GITHUB_TOKEN");
+  expect(words(mount({ ...SECRET, outcome: "error", text: "The owner gave no value." }))).toBe(
+    "Asked for GitHub token · Failed",
+  );
+});
+
+const QUESTIONS: Partial<ChatsStep> = {
+  key: "call:q1",
+  name: "question",
+  tool: { kind: "ask", title: "Ask", extension: "question" },
+  input: {
+    questions: [
+      { header: "Finish", question: "Which sidebar finish?", options: [] },
+      { header: "Ship", question: "Ship it this release?", options: [] },
+    ],
+  },
+};
+
+function transcript(question: Partial<ChatsStep>, status: ChatsRunView["status"]): string {
+  const turn: ChatsTurn = {
+    id: "turn_1",
+    run: "run_1",
+    created_at: "2026-12-11T16:58:00.000Z",
+    sequence: "1",
+    text: "Rename the setting and ask me which default to ship.",
+    work: { steps: 2, calls: 2 },
+  };
+  const read = step({
+    name: "read",
+    tool: { kind: "read", title: "Read" },
+    input: { path: "src/settings.ts" },
+    result: "entry_r",
+    outcome: "ok",
+  });
+
+  return renderToStaticMarkup(
+    <ChatTranscript
+      turns={[turn]}
+      runs={[{ id: "run_1", status, created_at: "2026-12-11T16:58:00.000Z" }]}
+      work={new Map([[turn.id, { status: "ready", data: { steps: [read, step(question)] } }]])}
+    />,
+  );
+}
+
+test("an answered question is a record of each question and answer, outside the steps before it", () => {
+  const html = transcript(
+    {
+      ...QUESTIONS,
+      result: "entry_2",
+      outcome: "ok",
+      text: "Which sidebar finish?: Glass vibrancy\nShip it this release?: Unanswered",
+    },
+    "completed",
+  );
+  const page = document.createElement("div");
+  page.innerHTML = html;
+
+  expect(words(page.querySelector('[role="group"][aria-label="Questions"]'))).toBe(
+    "Which sidebar finish? Glass vibrancy Ship it this release? Unanswered",
+  );
+  expect(html).not.toContain("1 tool");
+});
+
+test("a question still waiting is one line that needs input, and a dismissed one reads skipped", () => {
+  const waiting = document.createElement("div");
+  waiting.innerHTML = transcript(QUESTIONS, "running");
+
+  expect(waiting.querySelector('[aria-label="Questions"]')).toBeNull();
+  expect(words(waiting)).toContain("Asked Finish, Ship · Needs input");
+
+  const skipped = document.createElement("div");
+  skipped.innerHTML = transcript(
+    {
+      ...QUESTIONS,
+      result: "entry_2",
+      outcome: "ok",
+      text: "The user did not answer. Continue with your best judgment and say what you assumed.",
+    },
+    "completed",
+  );
+
+  expect(words(skipped.querySelector('[aria-label="Questions"]'))).toBe(
+    "Which sidebar finish? Skipped Ship it this release? Skipped",
+  );
+});

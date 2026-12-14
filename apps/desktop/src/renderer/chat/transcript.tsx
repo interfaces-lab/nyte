@@ -51,6 +51,7 @@ import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
+import { ToolCallView } from "./tools/tool-call.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type {
   Failure,
@@ -181,6 +182,9 @@ function TurnPart({
         />
       );
     case "part":
+      if (part.message.partKind === "tool") {
+        return <ToolCallView message={part.message} cwd={cwd} />;
+      }
       if (part.message.partKind === "canvas") {
         return <TranscriptCanvasView view={part.message.state} />;
       }

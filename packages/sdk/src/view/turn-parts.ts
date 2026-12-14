@@ -1,3 +1,4 @@
+import { QUESTION_TOOL } from "./ask-calls.ts";
 import { showsText, showsThinking, showsTool } from "./tool-words.ts";
 import type { TextMessage, ThinkingMessage, ToolMessage } from "./tool-words.ts";
 import type { Message } from "./work-to-messages.ts";
@@ -27,6 +28,8 @@ export type TranscriptSlot =
 /** Where one message goes in the transcript's layout. */
 export function transcriptSlot(message: Message): TranscriptSlot {
   if (showsTool(message)) {
+    if (message.state.name === QUESTION_TOOL) return { kind: "part", message };
+
     if (message.state.class.kind === "delegate") {
       const { role } = message.state.class;
 
