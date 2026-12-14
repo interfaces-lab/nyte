@@ -3,6 +3,7 @@ import { formatTokens } from "@nyte-ai/sdk/view";
 import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 import { formatUsd } from "../settings/usage-format.ts";
+import type { ChangeTotals } from "./change-scopes.ts";
 import type { WorkbenchViewKey } from "./model.ts";
 
 /** What a chat spent: its tokens by kind, and their cost in dollars at API prices. */
@@ -73,4 +74,25 @@ export function useRailCompact(folder: WorkbenchViewKey): boolean {
   const read = (): boolean => compact.has(folder);
 
   return useSyncExternalStore(compactChanges.subscribe, read, read);
+}
+
+/** The rail's changes row: "No changes", "Changes" beside its line counts, or the count of files. */
+export function changesSummary(totals: ChangeTotals): {
+  readonly label: string;
+  readonly changed: boolean;
+  readonly added: number;
+  readonly removed: number;
+} {
+  const files = totals.fileCount;
+  const added = totals.stats?.added ?? 0;
+  const removed = totals.stats?.removed ?? 0;
+
+  const label =
+    files === 0
+      ? "No changes"
+      : added + removed > 0
+        ? "Changes"
+        : `${String(files)} changed ${files === 1 ? "file" : "files"}`;
+
+  return { label, changed: files > 0, added, removed };
 }

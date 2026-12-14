@@ -20,12 +20,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
-import {
-  branchReadout,
-  changesRepository,
-  changesSummary,
-  vcsRequestForScope,
-} from "./change-scopes.ts";
+import { branchReadout, changesRepository, vcsRequestForScope } from "./change-scopes.ts";
 import type { BranchReadout, ChangesRepository } from "./change-scopes.ts";
 import { changeTotals, workingRows } from "./changes-model.ts";
 import { useChangesViewOptions } from "./changes-view-options.ts";
@@ -35,6 +30,7 @@ import type { GitStatus } from "./git.ts";
 import { LAUNCH_KINDS, WORKBENCH_KINDS } from "./model.ts";
 import type { WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import {
+  changesSummary,
   chatSpend,
   spendBreakdown,
   spendLabel,

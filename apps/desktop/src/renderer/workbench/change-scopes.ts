@@ -226,18 +226,3 @@ export function branchReadout(snapshot: GitStatus | undefined): BranchReadout | 
     behind: repository.upstream?.behind ?? 0,
   };
 }
-
-export function changesSummary(totals: ChangeTotals) {
-  const files = totals.fileCount;
-  const added = totals.stats?.added ?? 0;
-  const removed = totals.stats?.removed ?? 0;
-
-  const label =
-    files === 0
-      ? "No changes"
-      : added + removed > 0
-        ? "Changes"
-        : `${String(files)} changed ${files === 1 ? "file" : "files"}`;
-
-  return { label, changed: files > 0, added, removed };
-}
