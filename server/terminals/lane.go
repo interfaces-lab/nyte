@@ -133,14 +133,14 @@ func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messag
 		l.at, l.acked = asked.after, asked.after
 	}
 
-	t.mu.Lock()
+	term.mu.Lock()
 	term.lanes = append(term.lanes, l)
-	t.mu.Unlock()
+	term.mu.Unlock()
 
 	defer func() {
-		t.mu.Lock()
+		term.mu.Lock()
 		term.lanes = slices.DeleteFunc(term.lanes, func(other *lane) bool { return other == l })
-		t.mu.Unlock()
+		term.mu.Unlock()
 
 		t.fit(term)
 	}()
@@ -153,11 +153,14 @@ func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messag
 	)
 
 	for {
-		t.mu.Lock()
+		term.mu.Lock()
 		frame, err = term.laneFrame(frame[:0], l, &seen, t.machine)
 		last := len(frame) > 0 && frame[0] == frameExit
-		woken := term.wrote
-		t.mu.Unlock()
+		var woken <-chan struct{}
+		if len(frame) == 0 {
+			woken = term.waitChan()
+		}
+		term.mu.Unlock()
 
 		if err != nil && !errors.Is(err, errMidSequence) {
 			conn.Reset(err.Error())
@@ -183,34 +186,32 @@ func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messag
 
 // laneFrame appends to frame what l should be sent next, or nothing when it
 // has to wait for output, an acknowledgement or the end of a long escape
-// sequence. The caller holds mu.
+// sequence. The caller holds term.mu.
 func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine string) ([]byte, error) {
-	kept := term.log[max(0, len(term.log)-logLimit):]
-	first := term.end - int64(len(kept))
+	keptLen := term.ring.len()
+	first := term.end - int64(keptLen)
 
 	if l.at < first || l.at > term.end {
-		var snapshot []byte
-
-		if term.screen != nil {
-			var err error
-
-			snapshot, err = term.screen.Snapshot()
-			if err != nil && !term.done {
-				return frame, errMidSequence
-			}
-		}
-
-		at := term.end - int64(len(term.held))
-		l.at, l.acked, seen.sized = at, at, false
-
+		at := term.end - int64(term.heldLen)
 		frame = append(frame, frameSnapshot)
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(term.Epoch)) //nolint:gosec // Epochs are positive.
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(at))         //nolint:gosec // Offsets are positive.
 
-		return append(frame, snapshot...), nil
+		if term.screen != nil {
+			var err error
+
+			frame, err = term.snapshotInto(frame)
+			if err != nil && !term.done {
+				return frame[:0], errMidSequence
+			}
+		}
+
+		l.at, l.acked, seen.sized = at, at, false
+
+		return frame, nil
 	}
 
-	now := shown{columns: term.Columns, rows: term.Rows, name: machine, sized: true}
+	now := shown{columns: term.cols, rows: term.rows, name: machine, sized: true}
 	if owner := term.owner(); owner != nil {
 		now.yours, now.name = owner == l, owner.name
 	}
@@ -243,7 +244,7 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 
 		frame = append(frame, frameData)
 		frame = binary.LittleEndian.AppendUint64(frame, uint64(l.at)) //nolint:gosec // Offsets are positive.
-		frame = append(frame, kept[l.at-first:upTo-first]...)
+		frame = term.ring.appendRange(frame, int(l.at-first), int(upTo-first))
 		l.at = upTo
 
 		return frame, nil
@@ -251,14 +252,8 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 
 	if term.done {
 		frame = append(frame, frameExit)
-
-		var code int32
-		if term.Exit != nil && term.Exit.Code != nil {
-			code = int32(*term.Exit.Code) //nolint:gosec // Exit codes fit in 32 bits.
-		}
-
-		frame = append(frame, boolByte(term.Exit != nil && term.Exit.Code != nil))
-		frame = binary.LittleEndian.AppendUint32(frame, uint32(code))
+		frame = append(frame, boolByte(term.hasExitCode))
+		frame = binary.LittleEndian.AppendUint32(frame, uint32(term.exitCode)) //nolint:gosec // Exit codes travel as two's complement.
 
 		var at int64
 		if !term.exitedAt.IsZero() {
@@ -283,10 +278,10 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 		case frame[0] == frameAck && len(frame) == ackLength:
 			at := int64(binary.LittleEndian.Uint64(frame[1:])) //nolint:gosec // Two's complement on the wire.
 
-			t.mu.Lock()
+			term.mu.Lock()
 			beyond := at > l.at
 			l.acked = max(l.acked, at)
-			t.mu.Unlock()
+			term.mu.Unlock()
 
 			if beyond {
 				conn.Reset("ACK counted output that wasn't sent")
@@ -304,7 +299,7 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 				return
 			}
 
-			t.mu.Lock()
+			term.mu.Lock()
 			if mode != modeGive {
 				l.columns, l.rows = columns, rows
 			}
@@ -318,13 +313,13 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 			case len(term.claims) == 0:
 				term.claims = append(term.claims, l.client)
 			}
-			t.mu.Unlock()
+			term.mu.Unlock()
 
 			t.fit(term)
 
-			t.mu.Lock()
+			term.mu.Lock()
 			l.heard = true
-			t.mu.Unlock()
+			term.mu.Unlock()
 
 			select {
 			case l.acknowledged <- struct{}{}:
@@ -339,7 +334,7 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 
 // owner is the attached lane whose size the terminal takes: the latest
 // claimer that is attached and has said a size. With none, the terminal has
-// its base size. The caller holds mu.
+// its base size. The caller holds term.mu.
 func (term *terminal) owner() *lane {
 	for _, claim := range slices.Backward(term.claims) {
 		for _, l := range term.lanes {
@@ -358,24 +353,24 @@ func (t *Terminals) fit(term *terminal) {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
 
-	t.mu.Lock()
+	term.mu.Lock()
 	columns, rows := term.base.columns, term.base.rows
 	if owner := term.owner(); owner != nil {
 		columns, rows = owner.columns, owner.rows
 	}
 
-	if term.Exit != nil || columns == term.Columns && rows == term.Rows {
+	if term.exitedFlag || columns == term.cols && rows == term.rows {
 		term.wake()
-		t.mu.Unlock()
+		term.mu.Unlock()
 
 		return
 	}
-	t.mu.Unlock()
+	term.mu.Unlock()
 
 	if _, err := t.setSize(context.Background(), term, columns, rows); err != nil {
-		t.mu.Lock()
-		exited := term.Exit != nil
-		t.mu.Unlock()
+		term.mu.Lock()
+		exited := term.exitedFlag
+		term.mu.Unlock()
 
 		if !exited {
 			t.log.Error("couldn't give a terminal its owner's size", "terminal", term.ID, "columns", columns, "rows", rows, "error", err)

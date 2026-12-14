@@ -70,9 +70,9 @@ func (t *Terminals) input(_ context.Context, _ api.Owner, p inputParams) (Typed,
 		return Typed{}, err
 	}
 
-	t.mu.Lock()
+	term.mu.Lock()
 	encoded, err := term.encode(p.Parts)
-	t.mu.Unlock()
+	term.mu.Unlock()
 
 	if errors.Is(err, errRemoved) {
 		return Typed{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("terminal %s has exited", p.ID)}
@@ -87,37 +87,78 @@ func (t *Terminals) input(_ context.Context, _ api.Owner, p inputParams) (Typed,
 		return Typed{Bytes: n}, err
 	}
 
-	term.settle.Reset(settleFor)
+	term.armSettle()
 
 	return Typed{Bytes: n}, nil
 }
 
-// encode turns parts into what the program reads, in the modes its screen is
-// in now. The caller holds mu.
-func (term *terminal) encode(parts []InputPart) ([]byte, error) {
-	var (
-		out     []byte
-		encoder *libghostty.KeyEncoder
-		event   *libghostty.KeyEvent
-	)
-
-	defer func() {
-		if encoder != nil {
-			encoder.Close()
-			event.Close()
+// ensureKeyEncoder lazily allocates and caches the terminal's key encoder and
+// event handle so keystrokes avoid per-press CGO malloc/free. Caller holds term.mu.
+func (term *terminal) ensureKeyEncoder() (*libghostty.KeyEncoder, *libghostty.KeyEvent, error) {
+	if term.keyEncoder == nil {
+		enc, err := libghostty.NewKeyEncoder()
+		if err != nil {
+			return nil, nil, err
 		}
-	}()
+		ev, err := libghostty.NewKeyEvent()
+		if err != nil {
+			enc.Close()
+			return nil, nil, err
+		}
+		term.keyEncoder, term.keyEvent = enc, ev
+	}
+	if err := term.keyEncoder.SetFromTerminal(term.screen); err != nil {
+		return nil, nil, err
+	}
+	return term.keyEncoder, term.keyEvent, nil
+}
 
+// ensureMouseEncoder lazily allocates and caches the terminal's mouse encoder
+// and event handle. Caller holds term.mu.
+func (term *terminal) ensureMouseEncoder() (*libghostty.MouseEncoder, *libghostty.MouseEvent, error) {
+	if term.mouseEncoder == nil {
+		enc, err := libghostty.NewMouseEncoder()
+		if err != nil {
+			return nil, nil, err
+		}
+		ev, err := libghostty.NewMouseEvent()
+		if err != nil {
+			enc.Close()
+			return nil, nil, err
+		}
+		term.mouseEncoder, term.mouseEvent = enc, ev
+	}
+	if err := term.mouseEncoder.SetFromTerminal(term.screen); err != nil {
+		return nil, nil, err
+	}
+	return term.mouseEncoder, term.mouseEvent, nil
+}
+
+// encode turns parts into what the program reads, in the modes its screen is
+// in now. The caller holds term.mu.
+func (term *terminal) encode(parts []InputPart) ([]byte, error) {
 	if term.screen == nil {
 		return nil, errRemoved
 	}
 
+	var (
+		out      []byte
+		keyReady bool
+	)
+
 	for i, part := range parts {
 		given := 0
-		for _, set := range []bool{part.Text != "", part.Paste != "", part.Key != nil, part.Wheel != nil} {
-			if set {
-				given++
-			}
+		if part.Text != "" {
+			given++
+		}
+		if part.Paste != "" {
+			given++
+		}
+		if part.Key != nil {
+			given++
+		}
+		if part.Wheel != nil {
+			given++
 		}
 
 		if given != 1 {
@@ -147,25 +188,14 @@ func (term *terminal) encode(parts []InputPart) ([]byte, error) {
 
 			out = append(out, rolled...)
 		default:
-			if encoder == nil {
-				var err error
-				if encoder, err = libghostty.NewKeyEncoder(); err != nil {
+			if !keyReady {
+				if _, _, err := term.ensureKeyEncoder(); err != nil {
 					return nil, err
 				}
-
-				if event, err = libghostty.NewKeyEvent(); err != nil {
-					encoder.Close()
-					encoder = nil
-
-					return nil, err
-				}
-
-				if set := encoder.SetFromTerminal(term.screen); set != nil {
-					return nil, set
-				}
+				keyReady = true
 			}
 
-			pressed, err := pressKey(encoder, event, *part.Key)
+			pressed, err := pressKey(term.keyEncoder, term.keyEvent, *part.Key)
 			if err != nil {
 				return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("part %d: %v", i, err)}
 			}
@@ -210,17 +240,23 @@ func pressKey(encoder *libghostty.KeyEncoder, event *libghostty.KeyEvent, key Ke
 		consumed = mods & libghostty.ModShift
 	}
 
-	for _, set := range []error{
-		event.SetAction(libghostty.KeyActionPress),
-		event.SetKey(name),
-		event.SetMods(mods),
-		event.SetConsumedMods(consumed),
-		event.SetUTF8(key.Text),
-		event.SetUnshiftedCodepoint(unshifted),
-	} {
-		if set != nil {
-			return nil, set
-		}
+	if err := event.SetAction(libghostty.KeyActionPress); err != nil {
+		return nil, err
+	}
+	if err := event.SetKey(name); err != nil {
+		return nil, err
+	}
+	if err := event.SetMods(mods); err != nil {
+		return nil, err
+	}
+	if err := event.SetConsumedMods(consumed); err != nil {
+		return nil, err
+	}
+	if err := event.SetUTF8(key.Text); err != nil {
+		return nil, err
+	}
+	if err := event.SetUnshiftedCodepoint(unshifted); err != nil {
+		return nil, err
 	}
 
 	return encoder.Encode(event)
@@ -246,20 +282,9 @@ func (term *terminal) wheel(w Wheel) ([]byte, error) {
 		return nil, err
 	}
 
-	encoder, err := libghostty.NewKeyEncoder()
+	encoder, event, err := term.ensureKeyEncoder()
 	if err != nil {
 		return nil, err
-	}
-	defer encoder.Close()
-
-	event, err := libghostty.NewKeyEvent()
-	if err != nil {
-		return nil, err
-	}
-	defer event.Close()
-
-	if set := encoder.SetFromTerminal(term.screen); set != nil {
-		return nil, set
 	}
 
 	name := "arrow_down"
@@ -276,25 +301,14 @@ func (term *terminal) wheel(w Wheel) ([]byte, error) {
 }
 
 func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
-	encoder, err := libghostty.NewMouseEncoder()
+	encoder, event, err := term.ensureMouseEncoder()
 	if err != nil {
 		return nil, err
 	}
-	defer encoder.Close()
-
-	event, err := libghostty.NewMouseEvent()
-	if err != nil {
-		return nil, err
-	}
-	defer event.Close()
 
 	// The server has no pixels: each cell counts as one.
-	if set := encoder.SetFromTerminal(term.screen); set != nil {
-		return nil, set
-	}
-
-	if set := encoder.SetSize(libghostty.MouseEncoderSize{ScreenWidth: uint32(term.Columns), ScreenHeight: uint32(term.Rows), CellWidth: 1, CellHeight: 1}); set != nil {
-		return nil, set
+	if err := encoder.SetSize(libghostty.MouseEncoderSize{ScreenWidth: uint32(term.cols), ScreenHeight: uint32(term.rows), CellWidth: 1, CellHeight: 1}); err != nil {
+		return nil, err
 	}
 
 	button := libghostty.MouseButtonFive
@@ -302,15 +316,15 @@ func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 		button = libghostty.MouseButtonFour
 	}
 
-	column, row := min(w.Column, max(term.Columns, 1)-1), min(w.Row, max(term.Rows, 1)-1)
-	for _, set := range []error{
-		event.SetAction(libghostty.MouseActionPress),
-		event.SetButton(button),
-		event.SetPosition(libghostty.MousePosition{X: float32(column) + 0.5, Y: float32(row) + 0.5}),
-	} {
-		if set != nil {
-			return nil, set
-		}
+	column, row := min(w.Column, max(term.cols, 1)-1), min(w.Row, max(term.rows, 1)-1)
+	if err := event.SetAction(libghostty.MouseActionPress); err != nil {
+		return nil, err
+	}
+	if err := event.SetButton(button); err != nil {
+		return nil, err
+	}
+	if err := event.SetPosition(libghostty.MousePosition{X: float32(column) + 0.5, Y: float32(row) + 0.5}); err != nil {
+		return nil, err
 	}
 
 	report, err := encoder.Encode(event)

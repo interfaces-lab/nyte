@@ -200,8 +200,30 @@ func (t *Terminals) Recover(ctx context.Context) error {
 		exited := make(chan struct{})
 		close(exited)
 
+		var (
+			hasCode bool
+			code    int32
+		)
+		if record.Code != nil {
+			hasCode = true
+			code = int32(*record.Code) //nolint:gosec // Exit codes fit in 32 bits.
+		}
+
 		t.mu.Lock()
-		t.terminals[record.ID] = &terminal{Terminal: listed, returned: exited, exited: exited, changed: t.cursor, done: true, wrote: make(chan struct{})}
+		t.terminals[record.ID] = &terminal{
+			Terminal:    listed,
+			returned:    exited,
+			exited:      exited,
+			changed:     t.cursor,
+			ring:        newRingBuf(logLimit),
+			done:        true,
+			wrote:       make(chan struct{}),
+			cols:        listed.Columns,
+			rows:        listed.Rows,
+			exitedFlag:  true,
+			hasExitCode: hasCode,
+			exitCode:    code,
+		}
 		t.mu.Unlock()
 	}
 
@@ -420,24 +442,33 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 		cmd:      cmd,
 		master:   master,
 		launch:   started,
+		ring:     newRingBuf(logLimit),
 		screen:   screen,
 		returned: make(chan struct{}),
 		exited:   make(chan struct{}),
 		wrote:    make(chan struct{}),
 		base:     size{columns: listed.Columns, rows: listed.Rows},
+		cols:     listed.Columns,
+		rows:     listed.Rows,
 	}, nil
 }
 
 func (t *Terminals) abandon(term *terminal) {
 	_ = syscall.Kill(-term.PID, syscall.SIGKILL)
 	_ = term.master.Close()
-	term.screen.Close()
+	term.mu.Lock()
+	term.closeResources()
+	term.mu.Unlock()
 
 	t.running.Go(func() { _ = term.cmd.Wait() })
 }
 
 func (t *Terminals) listen(term *terminal) {
-	term.settle = time.AfterFunc(settleFor, func() { t.readBusy(term) })
+	term.settleArmed.Store(true)
+	term.settle = time.AfterFunc(settleFor, func() {
+		term.settleArmed.Store(false)
+		t.readBusy(term, true)
+	})
 	term.changed = t.advance()
 	t.terminals[term.ID] = term
 
@@ -495,7 +526,7 @@ func (t *Terminals) write(_ context.Context, _ api.Owner, p writeParams) (api.No
 		return api.None{}, err
 	}
 
-	term.settle.Reset(settleFor)
+	term.armSettle()
 
 	return api.None{}, nil
 }
@@ -513,12 +544,15 @@ func (t *Terminals) resize(ctx context.Context, _ api.Owner, p resizeParams) (wr
 		return written{}, err
 	}
 
-	t.mu.Lock()
+	term.mu.Lock()
 	term.base = size{columns: p.Columns, rows: p.Rows}
-	owned, cursor := term.owner() != nil, t.cursor
-	t.mu.Unlock()
+	owned := term.owner() != nil
+	term.mu.Unlock()
 
 	if owned {
+		t.mu.Lock()
+		cursor := t.cursor
+		t.mu.Unlock()
 		return written{Cursor: cursor}, nil
 	}
 
@@ -541,17 +575,23 @@ func (t *Terminals) setSize(ctx context.Context, term *terminal, columns, rows u
 		return written{}, err
 	}
 
+	term.mu.Lock()
+	if term.screen != nil {
+		if err := term.screen.Resize(columns, rows, 0, 0); err != nil {
+			term.mu.Unlock()
+			return written{}, err
+		}
+	}
+	term.cols, term.rows = columns, rows
+	term.resized = term.end
+	term.wake()
+	term.mu.Unlock()
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if err := term.screen.Resize(columns, rows, 0, 0); err != nil {
-		return written{}, err
-	}
-
 	term.Columns, term.Rows = columns, rows
-	term.resized = term.end
 	term.changed = t.advance()
-	term.wake()
 
 	return written{Cursor: t.cursor}, nil
 }
@@ -622,20 +662,19 @@ func (t *Terminals) rerun(ctx context.Context, _ api.Owner, p idParams) (written
 		return store.InsertTerminal(ctx, tx, recorded)
 	})
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
 	if err != nil {
 		t.abandon(term)
 
 		return written{}, err
 	}
 
+	old.mu.Lock()
 	term.claims, term.base = old.claims, old.base
-	if old.screen != nil {
-		old.screen.Close()
-		old.screen = nil
-	}
+	old.closeResources()
+	old.mu.Unlock()
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
 
 	t.listen(term)
 
@@ -677,16 +716,16 @@ func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (writte
 		return written{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("terminal %s is still running; stop it first", p.ID)}
 	}
 
-	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.DeleteTerminal(ctx, tx, p.ID) }); err != nil {
+	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.RemoveTerminal(ctx, tx, p.ID) }); err != nil {
 		return written{}, err
 	}
 
+	term.mu.Lock()
+	term.closeResources()
+	term.mu.Unlock()
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if term.screen != nil {
-		term.screen.Close()
-		term.screen = nil
-	}
 
 	delete(t.terminals, p.ID)
 
@@ -714,23 +753,35 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 		return "", nil, err
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
+	term.mu.Lock()
+	var (
+		text string
+		ex   *Exit
+	)
+	if term.exitedFlag {
+		if term.hasExitCode {
+			code := int(term.exitCode)
+			ex = &Exit{Code: &code}
+		} else {
+			ex = &Exit{}
+		}
+	}
 	if term.screen == nil {
-		return "", term.Exit, nil
+		term.mu.Unlock()
+		return "", ex, nil
 	}
 
 	plain, err := libghostty.NewFormatter(term.screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterUnwrap(true), libghostty.WithFormatterTrim(true))
 	if err != nil {
+		term.mu.Unlock()
 		return "", nil, err
 	}
 
-	defer plain.Close()
+	text, err = plain.FormatString()
+	plain.Close()
+	term.mu.Unlock()
 
-	text, err := plain.FormatString()
-
-	return text, term.Exit, err
+	return text, ex, err
 }
 
 func (t *Terminals) Stop(ctx context.Context, termID id.Terminal) error {
@@ -779,10 +830,7 @@ func notFound(termID id.Terminal) error {
 	return &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("terminal %s doesn't exist", termID)}
 }
 
-func (t *Terminals) readBusy(term *terminal) {
-	t.mutation.Lock()
-	defer t.mutation.Unlock()
-
+func (t *Terminals) readBusy(term *terminal, settled bool) {
 	var group int
 
 	err := term.control(func(fd int) (err error) {
@@ -794,38 +842,71 @@ func (t *Terminals) readBusy(term *terminal) {
 		return
 	}
 
-	resume := resumeOf(group)
+	term.mu.Lock()
+	sameGroup := group == term.lastPgrp
+	term.lastPgrp = group
+	exited := term.exitedFlag
+	term.mu.Unlock()
+	if exited {
+		return
+	}
 
-	var argv []string
-
-	var dir string
-
-	if resume != nil {
-		argv, dir = resume.Argv, resume.Dir
+	// Skip sysctl procinfo lookups for an idle login shell at prompt, or when
+	// the foreground process group is unchanged on a background tick.
+	busy := group != term.PID
+	var (
+		argv []string
+		dir  string
+		res  *store.Resume
+	)
+	if !busy && term.Command == "" {
+		// Idle login shell: never resumable.
+	} else if !sameGroup || settled {
+		res = resumeOf(group)
+		if res != nil {
+			argv, dir = res.Argv, res.Dir
+		}
+	} else {
+		t.mu.Lock()
+		unchanged := term.Exit != nil || busy == term.Busy
+		t.mu.Unlock()
+		if unchanged {
+			return
+		}
+		res = resumeOf(group)
+		if res != nil {
+			argv, dir = res.Argv, res.Dir
+		}
 	}
 
 	t.mu.Lock()
-	busy := group != term.PID
 	moved := !slices.Equal(argv, term.Resume) || dir != term.resumeDir
 	if term.Exit != nil || (busy == term.Busy && !moved) {
 		t.mu.Unlock()
 		return
 	}
-
-	if moved {
+	if !moved {
+		term.Busy = busy
+		term.changed = t.advance()
 		t.mu.Unlock()
-		ctx := context.Background()
-		if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.SetTerminalResume(ctx, tx, term.ID, resume) }); err != nil {
-			t.log.Error("couldn't record how to resume a terminal's agent", "terminal", term.ID, "error", err)
-			return
-		}
-		t.mu.Lock()
-		if term.Exit != nil {
-			t.mu.Unlock()
-			return
-		}
+		return
 	}
+	t.mu.Unlock()
+
+	t.mutation.Lock()
+	defer t.mutation.Unlock()
+
+	ctx := context.Background()
+	if err := t.store.Write(ctx, func(tx *store.Tx) error { return store.SetTerminalResume(ctx, tx, term.ID, res) }); err != nil {
+		t.log.Error("couldn't record how to resume a terminal's agent", "terminal", term.ID, "error", err)
+		return
+	}
+
+	t.mu.Lock()
 	defer t.mu.Unlock()
+	if term.Exit != nil {
+		return
+	}
 	term.Busy, term.Resume, term.resumeDir = busy, argv, dir
 	term.changed = t.advance()
 }
