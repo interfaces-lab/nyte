@@ -15,9 +15,6 @@ export const answerStyles = create({
       ":focus-within": 1,
     },
   },
-  streaming: {
-    marginBlockStart: space.s1_5,
-  },
   latest: {
     "--_reply-time-opacity": 1,
   },

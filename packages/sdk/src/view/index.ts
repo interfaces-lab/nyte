@@ -15,6 +15,7 @@ export * from "./model-catalog.ts";
 export * from "./model-modes.ts";
 export * from "./model-picker.ts";
 export * from "./open-asks.ts";
+export * from "./part-keys.ts";
 export * from "./prompt-history.ts";
 export * from "./prompt-recall.ts";
 export * from "./pull-request.ts";

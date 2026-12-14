@@ -95,7 +95,10 @@ describe("ChatTranscript", () => {
     ];
 
     const work = readyWork("turn_1", [
-      shell("call:1", "pnpm --dir apps/renderer test", "ok"),
+      {
+        ...shell("call:1", "pnpm --dir apps/renderer test", "ok"),
+        created_at: new Date(startMs + 1000).toISOString(),
+      },
       {
         key: "reply_1:0",
         entry: "reply_1",

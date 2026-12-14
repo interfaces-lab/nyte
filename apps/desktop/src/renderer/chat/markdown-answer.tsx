@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
-import { formatDuration, replyAge } from "@nyte-ai/sdk/view";
+import { replyAge, workedFor } from "@nyte-ai/sdk/view";
 import { useCopyConfirmation } from "../lib/use-copy-confirmation.ts";
 import { useNowMinute } from "../lib/use-now-minute.ts";
 import { Prose } from "../shared/prose.tsx";
@@ -17,6 +17,8 @@ const SENT_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 export interface MarkdownAnswerProps {
   readonly markdown: string;
   readonly streaming: boolean;
+  /** It is the answer of a turn that ended, so it says how long the turn worked and has actions. */
+  readonly ended: boolean;
   readonly latest: boolean;
   readonly atMs?: number;
   readonly workedMs?: number;
@@ -104,6 +106,7 @@ function AnswerActions({
 export function MarkdownAnswer({
   markdown,
   streaming,
+  ended,
   latest,
   atMs,
   workedMs,
@@ -114,19 +117,12 @@ export function MarkdownAnswer({
 }: MarkdownAnswerProps): ReactElement | null {
   if (markdown.trim() === "" && !streaming) return null;
 
-  const worked =
-    !streaming && workedMs !== undefined && workedMs >= 1000
-      ? `Worked for ${formatDuration(workedMs)}`
-      : undefined;
+  const worked = ended && workedMs !== undefined ? workedFor(workedMs) : undefined;
 
   return (
     <div
       data-testid="turn-answer"
-      {...props(
-        answerStyles.root,
-        streaming && answerStyles.streaming,
-        !streaming && latest && answerStyles.latest,
-      )}
+      {...props(answerStyles.root, ended && latest && answerStyles.latest)}
     >
       {worked !== undefined && <span {...props(answerStyles.worked)}>{worked}</span>}
       <Prose
@@ -136,9 +132,7 @@ export function MarkdownAnswer({
         onOpenFile={onOpenFile}
         onOpenUrl={onOpenUrl}
       />
-      {!streaming && (
-        <AnswerActions markdown={markdown} atMs={atMs} worked={worked} onFork={onFork} />
-      )}
+      {ended && <AnswerActions markdown={markdown} atMs={atMs} worked={worked} onFork={onFork} />}
     </div>
   );
 }

@@ -1,6 +1,11 @@
 import type { ChatsRunView, ChatsStep, ChatsTurn } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { promptSpans, transcriptTurns, waitingLabel } from "../../src/view/transcript-turns.ts";
+import {
+  promptSpans,
+  transcriptPartKey,
+  transcriptTurns,
+  waitingLabel,
+} from "../../src/view/transcript-turns.ts";
 import type { TurnSteps } from "../../src/view/transcript-turns.ts";
 import { visitBoundary } from "../../src/view/transcript-unread.ts";
 
@@ -92,7 +97,7 @@ test("a turn's replies carry their sequences and rows, with its answer last", ()
   });
 
   expect(only?.replies).toEqual([
-    { id: "text:1", at: 7, row: "response:text:1" },
+    { id: "text:1", at: 7, row: "response:entry_1+text:0" },
     { id: "entry_a", at: 9, row: "answer:entry_a" },
   ]);
 });
@@ -140,6 +145,114 @@ test("a steer that landed mid-run joins its turn under its own span, and a repor
     [false, "entry_woke"],
     [false, "entry_2"],
   ]);
+});
+
+function rows(view: ReturnType<typeof transcriptTurns>[number] | undefined): readonly string[] {
+  return [...(view?.parts ?? []), ...(view?.reply === undefined ? [] : [view.reply])].map(
+    transcriptPartKey,
+  );
+}
+
+test("a thought, a narration and the reply keep their rows from the first streamed word to the saved step", () => {
+  const shown = (
+    saved: readonly ChatsStep[],
+    live: readonly { id: string; kind: "text" | "thinking"; text: string }[],
+    extra: Partial<ChatsTurn> = {},
+    status: ChatsRunView["status"] = "running",
+  ): readonly string[] =>
+    rows(
+      transcriptTurns({
+        turns: [turn("entry_1", "run_1", extra)],
+        runs: [run("run_1", status)],
+        work: new Map([["entry_1", steps(...saved)]]),
+        live: { run: "run_1", items: [...live] },
+      })[0],
+    );
+  const said = (entry: string, part: number, kind: "text" | "thinking"): ChatsStep => ({
+    key: `${entry}:${String(part)}`,
+    entry,
+    created_at: AT,
+    kind,
+    text: kind,
+  });
+  const called: ChatsStep = {
+    key: "call:b",
+    entry: "entry_2",
+    created_at: AT,
+    kind: "tool",
+    name: "read",
+    result: "entry_3",
+    outcome: "ok",
+  };
+  const first = [said("entry_2", 0, "thinking"), said("entry_2", 1, "text"), called];
+  const answer = { id: "entry_4", created_at: AT, text: "All done." };
+
+  const streaming = shown(
+    [],
+    [
+      { id: "thinking_x", kind: "thinking", text: "Hm" },
+      { id: "text_y", kind: "text", text: "Let me look." },
+    ],
+  );
+  expect(streaming).toEqual(["step:entry_1+thinking:0", "response:entry_1+text:0"]);
+  expect(shown(first, [])).toEqual([...streaming, "step:call:b"]);
+
+  const replying = shown(first, [{ id: "text_z", kind: "text", text: "All" }]);
+  expect(replying).toEqual([...streaming, "step:call:b", "response:call:b+text:0"]);
+  expect(shown(first, [{ id: "text_z", kind: "text", text: "All" }], { answer })).toEqual(replying);
+  expect(shown([...first, said("entry_4", 0, "text")], [], { answer }, "completed")).toEqual(
+    replying,
+  );
+});
+
+test("Worked for runs from the message that opened the run to where its last reply began", () => {
+  const at = (seconds: number): string =>
+    new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+  const tool: ChatsStep = {
+    key: "call:a",
+    entry: "entry_t",
+    created_at: at(1),
+    ended_at: at(40),
+    kind: "tool",
+    name: "read",
+    result: "entry_r",
+    outcome: "ok",
+  };
+  const views = transcriptTurns({
+    turns: [
+      turn("entry_1", "run_1", { created_at: at(0), work: { steps: 1, calls: 1 } }),
+      turn("entry_steer", "run_1", {
+        created_at: at(41),
+        work: { steps: 1 },
+        answer: { id: "entry_a", created_at: at(70), text: "Done." },
+      }),
+      turn("entry_2", "run_2", {
+        created_at: at(100),
+        work: { steps: 1 },
+        answer: { id: "entry_b", created_at: at(103), text: "Hello." },
+      }),
+    ],
+    runs: [run("run_1", "completed"), run("run_2", "completed")],
+    work: new Map([
+      ["entry_1", steps(tool)],
+      [
+        "entry_steer",
+        steps({
+          key: "entry_a:0",
+          entry: "entry_a",
+          created_at: at(70),
+          started_at: at(61),
+          ended_at: at(70),
+          kind: "text",
+          text: "Done.",
+        }),
+      ],
+      ["entry_2", steps()],
+    ]),
+    live: undefined,
+  });
+
+  expect(views.map((view) => view.workedMs)).toEqual([undefined, 61_000, undefined]);
 });
 
 test("steps still loading leave the turn unloaded and empty; the last turn of each run is marked", () => {

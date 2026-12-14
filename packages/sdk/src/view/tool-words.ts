@@ -366,6 +366,11 @@ export function formatWholeDuration(ms: number): string {
   return `${String(seconds)}s`;
 }
 
+/** How long a turn worked, as its reply says it: whole seconds, rounded up. */
+export function workedFor(ms: number): string {
+  return `Worked for ${formatWholeDuration(Math.ceil(ms / 1000) * 1000)}`;
+}
+
 /** What a failure notice offers to do about it. */
 export type Recovery = "compact" | "sign-in" | "switch-model";
 

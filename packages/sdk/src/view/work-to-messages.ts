@@ -10,6 +10,7 @@ import type {
   StoreFile,
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
+import { partKeys } from "./part-keys.ts";
 
 /**
  * NEW GLUE, not a port. Reads one `work.watch`/`work.list` snapshot of a turn as the message
@@ -94,6 +95,11 @@ export type PartStatus =
 interface PartBase {
   readonly kind: "part";
   readonly id: string;
+  /**
+   * Set on a text or thinking part, whose `id` changes when its streamed text is saved: the key
+   * it keeps through that. Read it with {@linkcode partKey}.
+   */
+  readonly key?: string;
   readonly at: number;
   readonly status: PartStatus;
 }
@@ -122,6 +128,11 @@ export type Message =
       readonly state: { readonly markdown: string };
     })
   | (PartBase & { readonly partKind: "canvas"; readonly state: CanvasView });
+
+/** What a part is keyed by on screen, the same while it streams and once it is saved. */
+export function partKey(message: Pick<Message, "id" | "key">): string {
+  return message.key ?? message.id;
+}
 
 const OLD_TOOL_KINDS = new Map<string, string>([
   ["bash", "shell"],
@@ -350,10 +361,20 @@ export interface TurnWork {
   readonly run: RunState;
   /** The chat's canvases by the call that first drew each; each shows right after its call. */
   readonly canvases?: ReadonlyMap<string, CanvasView>;
+  /** The turn the steps are of, which keys the parts of its first message apart from other turns'. */
+  readonly turn?: IdEntry;
 }
 
 /** The turn's steps, then its unsaved live thinking and text, as messages in order. */
-export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): readonly Message[] {
+export function stepMessages({
+  steps,
+  live,
+  answer,
+  run,
+  canvases,
+  turn,
+}: TurnWork): readonly Message[] {
+  const keys = partKeys(turn ?? "", steps);
   const progress = new Map(
     live.flatMap((item) => (item.kind === "tool" ? [[`call:${item.id}`, item.text]] : [])),
   );
@@ -374,6 +395,7 @@ export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): 
         messages.push({
           kind: "part",
           id: step.key,
+          key: keys.saved.get(step.key),
           at,
           status: settled,
           partKind: step.kind,
@@ -385,6 +407,7 @@ export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): 
         messages.push({
           kind: "part",
           id: step.key,
+          key: keys.saved.get(step.key),
           at,
           status: settled,
           partKind: "text",
@@ -451,16 +474,20 @@ export function stepMessages({ steps, live, answer, run, canvases }: TurnWork): 
     }
   }
 
+  const streamed = { text: 0, thinking: 0 };
+
   for (const item of live) {
     if (item.kind !== "thinking" && item.kind !== "text") continue;
     messages.push({
       kind: "part",
       id: item.id,
+      key: keys.live(item.kind, streamed[item.kind]),
       at: lastAt,
       status: { kind: "live" },
       partKind: item.kind,
       state: { markdown: item.text },
     });
+    streamed[item.kind] += 1;
   }
 
   const saved = new Set(steps.map((step) => step.key));

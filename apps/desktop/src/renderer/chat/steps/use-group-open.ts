@@ -1,5 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { Type } from "typebox";
+import { persisted } from "../../lib/persisted.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
 
 const SHOWN_LIVE = "live:";
@@ -8,7 +10,20 @@ type Scope = NonNullable<ReturnType<typeof useTranscriptScope>>;
 
 const listeners = new Set<() => void>();
 
-const stepGroups = new Map<string, ReadonlyMap<string, boolean>>();
+const stepsSchema = Type.Array(Type.Tuple([Type.String({ minLength: 1 }), Type.Boolean()]));
+
+const stepGroups = new Map<string, ReturnType<typeof storedGroups>>();
+
+function storedGroups(chat: string) {
+  return persisted(`nyte.desktop.step-groups.v1:${chat}`, stepsSchema, []);
+}
+
+function chatGroups(scope: Scope): ReturnType<typeof storedGroups> {
+  const kept = stepGroups.get(scope.chatId) ?? storedGroups(scope.chatId);
+  stepGroups.set(scope.chatId, kept);
+
+  return kept;
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -19,11 +34,13 @@ function subscribe(listener: () => void): () => void {
 function readGroup(scope: Scope | undefined, key: string | undefined): boolean | undefined {
   return scope === undefined || key === undefined
     ? undefined
-    : stepGroups.get(scope.chatId)?.get(key);
+    : chatGroups(scope)
+        .get()
+        .find(([kept]) => kept === key)?.[1];
 }
 
 function writeGroup(scope: Scope, key: string, value: boolean): void {
-  const groups = new Map(stepGroups.get(scope.chatId));
+  const groups = new Map(chatGroups(scope).get());
   groups.delete(key);
   groups.set(key, value);
 
@@ -34,7 +51,7 @@ function writeGroup(scope: Scope, key: string, value: boolean): void {
   const oldest = kind.slice(0, Math.max(0, kind.length - 64));
 
   for (const stale of oldest) groups.delete(stale);
-  stepGroups.set(scope.chatId, groups);
+  chatGroups(scope).set([...groups]);
 
   for (const listener of listeners) listener();
 }

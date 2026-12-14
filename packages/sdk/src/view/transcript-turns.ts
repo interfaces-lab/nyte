@@ -10,10 +10,12 @@ import type {
   IdEntry,
   StoreEnd,
 } from "../server/client.ts";
+import { parseTimestampMs } from "./format.ts";
+import { partKeys } from "./part-keys.ts";
 import type { Reply } from "./transcript-unread.ts";
 import { displayTranscriptParts } from "./turn-parts.ts";
 import type { TranscriptDisplayPart } from "./turn-parts.ts";
-import { runState, stepMessages } from "./work-to-messages.ts";
+import { partKey, runState, stepMessages } from "./work-to-messages.ts";
 import type { Message, RunState } from "./work-to-messages.ts";
 
 /** A turn's steps as a work feed holds them: read, still loading, or failed to read. */
@@ -73,6 +75,16 @@ export interface TurnView {
   readonly loaded: boolean;
   readonly messages: readonly Message[];
   readonly parts: readonly TranscriptDisplayPart[];
+  /**
+   * The turn's answer as the response part that follows `parts`, under the key its text streamed
+   * with, so the row that showed the reply being written is the row that holds the answer.
+   */
+  readonly reply: ResponsePart | undefined;
+  /**
+   * How long the turn worked before its reply began, from the message that opened its run. Only
+   * the reply that ends a run that did work has it.
+   */
+  readonly workedMs: number | undefined;
   /** The turn's replies with the sequence each was written at, for the unread divider. */
   readonly replies: readonly Reply[];
   /** The provider error the working run waits out before it tries again. */
@@ -112,9 +124,14 @@ export function waitingLabel(
   }
 }
 
-/** A display part's key, stable while the part grows. */
+type ResponsePart = Extract<TranscriptDisplayPart, { readonly kind: "response" }>;
+
+/** A display part's key, stable while the part grows and when its streamed text is saved. */
 export function transcriptPartKey(part: TranscriptDisplayPart): string {
-  return part.kind === "part" ? part.message.id : `${part.kind}:${part.messages[0]?.id ?? ""}`;
+  if (part.kind === "part") return part.message.id;
+  const [first] = part.messages;
+
+  return `${part.kind}:${first === undefined ? "" : partKey(first)}`;
 }
 
 function inFlight(message: Message): boolean {
@@ -150,6 +167,7 @@ export function transcriptTurns({
 }: TranscriptInput): readonly TurnView[] {
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const liveItems = live?.items ?? [];
+  let opened = { at: 0, worked: false };
 
   return turns.map((turn, index): TurnView => {
     const latest = index === turns.length - 1;
@@ -158,17 +176,67 @@ export function transcriptTurns({
     const working = latest && state === "running";
     const feed = work.get(turn.id);
     const steps = feed?.status === "ready" ? feed.data.steps : [];
+    const answer = turn.answer;
+    const said = steps.find((step) => step.kind === "text" && step.entry === answer?.id);
     const messages =
       feed?.status === "ready"
         ? stepMessages({
             steps,
-            live: working ? liveItems : [],
-            answer: turn.answer?.id,
+            live: !working
+              ? []
+              : answer !== undefined && said === undefined
+                ? liveItems.filter((item) => item.kind !== "text")
+                : liveItems,
+            answer: answer?.id,
             run: state,
             canvases,
+            turn: turn.id,
           })
         : [];
     const parts = displayTranscriptParts(messages);
+    const keys = partKeys(turn.id, steps);
+    const reply: ResponsePart | undefined =
+      answer === undefined
+        ? undefined
+        : {
+            kind: "response",
+            messages: [
+              {
+                kind: "part",
+                id: answer.id,
+                key:
+                  feed?.status !== "ready"
+                    ? undefined
+                    : said === undefined
+                      ? keys.live("text", 0)
+                      : keys.saved.get(said.key),
+                at: parseTimestampMs(answer.created_at),
+                status: { kind: "settled", endedAt: undefined },
+                partKind: "text",
+                state: { markdown: answer.text },
+              },
+            ],
+          };
+
+    const joins = turns[index - 1]?.run === turn.run;
+    const hasWork = messages.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
+    opened = joins
+      ? { at: opened.at, worked: opened.worked || hasWork }
+      : { at: parseTimestampMs(turn.created_at), worked: hasWork };
+    const lastOfRun = turns[index + 1]?.run !== turn.run;
+    const replyAt =
+      answer === undefined ? 0 : parseTimestampMs(said?.started_at ?? answer.created_at);
+    const workedMs =
+      answer !== undefined && lastOfRun && state !== "running" && opened.worked
+        ? Math.max(
+            replyAt,
+            ...messages.map((message) =>
+              message.status.kind === "settled"
+                ? (message.status.endedAt ?? message.at)
+                : message.at,
+            ),
+          ) - opened.at
+        : undefined;
     const retry = working ? run?.retry : undefined;
     const busy = messages.some(inFlight);
 
@@ -193,7 +261,7 @@ export function transcriptTurns({
     return {
       turn,
       source: messageSource(turn),
-      joins: turns[index - 1]?.run === turn.run,
+      joins,
       latest,
       run,
       state,
@@ -201,9 +269,11 @@ export function transcriptTurns({
       loaded: feed?.status === "ready" || feed?.status === "error",
       messages,
       parts,
+      reply,
+      workedMs: workedMs !== undefined && workedMs > 0 ? workedMs : undefined,
       replies,
       retry,
-      lastOfRun: turns[index + 1]?.run !== turn.run,
+      lastOfRun,
       live: {
         state: !working
           ? "idle"

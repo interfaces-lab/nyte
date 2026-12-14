@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { failureNotice, readMcpCall } from "../../src/view/tool-words.ts";
+import { failureNotice, readMcpCall, workedFor } from "../../src/view/tool-words.ts";
 
 test.each<[string, string, string, ReturnType<typeof readMcpCall>]>([
   [
@@ -31,4 +31,11 @@ test("names a recovery step for the failures the user can fix", () => {
   expect(failureNotice({ class: "provider", message: "  bad\n  gateway " }).text).toBe(
     "bad gateway",
   );
+});
+
+test("Worked for rounds a turn's time up to the second and counts hours", () => {
+  expect(workedFor(400)).toBe("Worked for 1s");
+  expect(workedFor(18_200)).toBe("Worked for 19s");
+  expect(workedFor(300_000)).toBe("Worked for 5m");
+  expect(workedFor(72 * 60_000 + 1)).toBe("Worked for 1h 12m");
 });

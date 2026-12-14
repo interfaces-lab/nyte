@@ -1,6 +1,7 @@
 import { showsThinking } from "./tool-words.ts";
 import type { ThinkingMessage, ToolMessage } from "./tool-words.ts";
 import type { StepMessage } from "./turn-parts.ts";
+import { partKey } from "./work-to-messages.ts";
 
 /** One line inside a step group: a thought, or a tool call with the calls merged into it. */
 export type StepEntry =
@@ -41,7 +42,7 @@ export function stepEntries(
 
       entries.push({
         kind: "thinking",
-        key: message.id,
+        key: partKey(message),
         message,
         markdown: message.state.markdown,
       });

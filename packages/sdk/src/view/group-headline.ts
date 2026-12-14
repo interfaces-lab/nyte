@@ -5,6 +5,7 @@ import { thinkingHeading } from "./thinking-heading.ts";
 import { stepEntries } from "./group-entries.ts";
 import type { StepEntry } from "./group-entries.ts";
 import type { StepMessage } from "./turn-parts.ts";
+import { partKey } from "./work-to-messages.ts";
 
 /** A step group's headline: the verb, such as "Explored", and what follows it. */
 export interface StepGroupLine {
@@ -59,7 +60,7 @@ export function stepGroupFacts(messages: readonly StepMessage[], running: boolea
     hasContent:
       entries.length > 0 &&
       !(titled && showsThinking(first) && thinkingHeading(first.state.markdown).body.trim() === ""),
-    openKey: first?.id,
+    openKey: first === undefined ? undefined : partKey(first),
   };
 }
 

@@ -1,6 +1,16 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { ChatsRow, ChatsRunView, ChatsTurn, StoreItem } from "@nyte-ai/sdk/server";
+import type {
+  ChatsLive,
+  ChatsRow,
+  ChatsRunView,
+  ChatsStep,
+  ChatsTurn,
+  ChatsWorkChange,
+  IdEntry,
+  StoreItem,
+} from "@nyte-ai/sdk/server";
+import type { FeedState } from "@nyte-ai/sdk/react";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -129,4 +139,139 @@ test("a steer that lands stays the same row: it joins the running turn and only 
   expect(waiting?.hasAttribute("data-sticky-prompt")).toBe(true);
   expect(waiting?.closest("[data-turn-id]")?.getAttribute("data-turn-id")).toBe("entry_steer");
   expect(host.querySelectorAll("[data-sticky-prompt]")).toHaveLength(2);
+});
+
+function ready(
+  turn: IdEntry,
+  steps: readonly ChatsStep[],
+): ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>> {
+  return new Map([[turn, { status: "ready", data: { steps: [...steps] } }]]);
+}
+
+function read(key: string, path: string, entry: string): ChatsStep {
+  return {
+    key,
+    entry,
+    created_at: AT,
+    kind: "tool",
+    name: "read",
+    label: `read ${path}`,
+    tool: { kind: "read", title: "Read" },
+    input: { path },
+    result: `result_${key}`,
+    outcome: "ok",
+  };
+}
+
+const asked: ChatsTurn = {
+  id: "turn_1",
+  run: "run_1",
+  created_at: AT,
+  sequence: "1",
+  text: "Fix the pager.",
+  work: {},
+};
+
+test("the reply that streamed is the node that holds the answer once the turn ends", () => {
+  const live: ChatsLive = { run: "run_1", items: [{ id: "text_x", kind: "text", text: "Fixed" }] };
+  const { host, show } = mount(
+    <ChatTranscript
+      turns={[asked]}
+      runs={[{ id: "run_1", status: "running", created_at: AT }]}
+      work={ready("turn_1", [])}
+      live={live}
+      scope={scope}
+    />,
+  );
+  const reply = host.querySelector('[data-testid="turn-answer"]');
+
+  expect(reply?.textContent).toContain("Fixed");
+  expect(reply?.querySelector('[aria-label="Copy reply"]')).toBeNull();
+
+  show(
+    <ChatTranscript
+      turns={[
+        { ...asked, answer: { id: "entry_a", created_at: AT, sequence: "2", text: "Fixed it." } },
+      ]}
+      runs={[{ id: "run_1", status: "completed", created_at: AT, ended_at: AT }]}
+      work={ready("turn_1", [
+        { key: "entry_a:0", entry: "entry_a", created_at: AT, kind: "text", text: "Fixed it." },
+      ])}
+      scope={scope}
+    />,
+  );
+
+  expect(host.querySelectorAll('[data-testid="turn-answer"]')).toHaveLength(1);
+  expect(host.querySelector('[data-testid="turn-answer"]')).toBe(reply);
+  expect(reply?.textContent).toContain("Fixed it.");
+  expect(reply?.querySelector('[aria-label="Copy reply"]')).not.toBeNull();
+});
+
+test("a live group opened while it thinks is the same group, still open, once the thought is saved", () => {
+  const running: readonly ChatsRunView[] = [{ id: "run_1", status: "running", created_at: AT }];
+  const thinking: ChatsLive = {
+    run: "run_1",
+    items: [{ id: "thinking_x", kind: "thinking", text: "The pager drops pinned rows." }],
+  };
+  const { host, show } = mount(
+    <ChatTranscript
+      turns={[asked]}
+      runs={running}
+      work={ready("turn_1", [])}
+      live={thinking}
+      scope={scope}
+    />,
+  );
+  const group = host.querySelector('[data-row-key^="step:"]');
+  const toggle = group?.querySelector<HTMLElement>("button[aria-expanded]");
+
+  act(() => toggle?.click());
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+
+  show(
+    <ChatTranscript
+      turns={[asked]}
+      runs={running}
+      work={ready("turn_1", [
+        {
+          key: "entry_2:0",
+          entry: "entry_2",
+          created_at: AT,
+          kind: "thinking",
+          text: "The pager drops pinned rows.",
+        },
+        { ...read("call:1", "src/pager.ts", "entry_2"), result: undefined, outcome: undefined },
+      ])}
+      scope={scope}
+    />,
+  );
+
+  expect(host.querySelector('[data-row-key^="step:"]')).toBe(group);
+  expect(group?.querySelector("button[aria-expanded]")).toBe(toggle);
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("a group opened in an earlier session is open when its chat is read again", () => {
+  localStorage.setItem(
+    "nyte.desktop.step-groups.v1:chat_reopened",
+    JSON.stringify([["call:1", true]]),
+  );
+  const { host } = mount(
+    <ChatTranscript
+      turns={[asked]}
+      runs={[{ id: "run_1", status: "completed", created_at: AT, ended_at: AT }]}
+      work={ready("turn_1", [
+        read("call:1", "src/pager.ts", "entry_2"),
+        read("call:2", "src/pages.ts", "entry_2"),
+      ])}
+      scope={{ ...scope, chatId: "chat_reopened" }}
+    />,
+  );
+  const toggle = host.querySelector<HTMLElement>('[data-row-key="step:call:1"] button');
+
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+  act(() => toggle?.click());
+  expect(localStorage.getItem("nyte.desktop.step-groups.v1:chat_reopened")).toBe(
+    JSON.stringify([["call:1", false]]),
+  );
 });

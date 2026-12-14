@@ -35,7 +35,6 @@ import {
   visitBoundary,
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
-import { Prose } from "../shared/prose.tsx";
 import { FilesChangedSlot } from "./files-changed-slot.tsx";
 import { transcriptStyles } from "./transcript.stylex.ts";
 import { FileOpenerContext, useFileOpener } from "./open-file-context.ts";
@@ -47,6 +46,7 @@ import {
 import type { TranscriptScope } from "./transcript-context.ts";
 import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
+import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView, useChildRows } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
@@ -101,12 +101,14 @@ export interface ChatTranscriptProps {
 function TurnPart({
   part,
   running,
+  answer,
   cwd,
   files,
   onOpenUrl,
 }: {
   readonly part: TranscriptDisplayPart;
   readonly running: boolean;
+  readonly answer: Pick<MarkdownAnswerProps, "latest" | "atMs" | "workedMs" | "onFork"> | undefined;
   readonly cwd: string | undefined;
   readonly files: readonly MentionFile[] | undefined;
   readonly onOpenUrl: ((url: string) => void) | undefined;
@@ -147,13 +149,19 @@ function TurnPart({
       return <SubagentGroupView messages={part.messages} parent={parent} />;
     case "response":
       return (
-        <Prose
+        <MarkdownAnswer
           markdown={part.messages.map((message) => message.state.markdown).join("\n\n")}
           streaming={part.messages.some((message) => message.status.kind === "live")}
+          ended={answer !== undefined}
+          latest={answer?.latest ?? false}
+          atMs={answer?.atMs}
+          workedMs={answer?.workedMs}
+          cwd={cwd}
           files={files}
           onOpenFile={
             openFile === undefined ? undefined : (target) => openFile(target.path, target.lines)
           }
+          onFork={answer?.onFork}
           onOpenUrl={onOpenUrl}
         />
       );
@@ -352,17 +360,9 @@ export function ChatTranscript({
                     );
                   }
 
-                  const { turn, source, latest, run, working, parts, retry, lastOfRun } = shown;
+                  const { turn, source, latest, run, working, parts, reply, retry, lastOfRun } =
+                    shown;
                   const liveRow = shown.live;
-                  const durationMs =
-                    run?.ended_at !== undefined
-                      ? Math.max(
-                          0,
-                          parseTimestampMs(run.ended_at) - parseTimestampMs(run.created_at),
-                        )
-                      : undefined;
-                  const hasWork =
-                    parts.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
                   const answer = turn.answer;
                   const failure = lastOfRun ? runFailure(run) : undefined;
                   const notice = failure === undefined ? undefined : failureNotice(failure);
@@ -376,9 +376,12 @@ export function ChatTranscript({
                         { clipped: turn.clipped !== undefined },
                       )}
 
-                      {parts.map((part, partIndex) => (
+                      {(reply === undefined ? parts : [...parts, reply]).map((part, partIndex) => (
                         <Fragment key={transcriptPartKey(part)}>
-                          {unread === transcriptPartKey(part) && <UnreadDivider />}
+                          {unread ===
+                            (part === reply && answer !== undefined
+                              ? `answer:${answer.id}`
+                              : transcriptPartKey(part)) && <UnreadDivider />}
                           <div
                             data-row-key={transcriptPartKey(part)}
                             {...props(transcriptStyles.row)}
@@ -390,6 +393,17 @@ export function ChatTranscript({
                                 partIndex === parts.length - 1 &&
                                 (retry === undefined || liveRow.state === "grouped")
                               }
+                              answer={
+                                part === reply && answer !== undefined && shown.state !== "running"
+                                  ? {
+                                      latest,
+                                      atMs: parseTimestampMs(answer.created_at) || undefined,
+                                      workedMs: shown.workedMs,
+                                      onFork:
+                                        onFork !== undefined ? () => onFork(answer.id) : undefined,
+                                    }
+                                  : undefined
+                              }
                               cwd={cwd}
                               files={files}
                               onOpenUrl={onOpenUrl}
@@ -397,31 +411,6 @@ export function ChatTranscript({
                           </div>
                         </Fragment>
                       ))}
-
-                      {answer !== undefined && unread === `answer:${answer.id}` && (
-                        <UnreadDivider />
-                      )}
-
-                      {answer !== undefined && (
-                        <div data-row-key={`answer:${answer.id}`} {...props(transcriptStyles.row)}>
-                          <MarkdownAnswer
-                            markdown={answer.text}
-                            streaming={false}
-                            latest={latest}
-                            atMs={parseTimestampMs(answer.created_at) || undefined}
-                            workedMs={hasWork ? durationMs : undefined}
-                            cwd={cwd}
-                            files={files}
-                            onOpenFile={
-                              onOpenFile === undefined
-                                ? undefined
-                                : (target) => onOpenFile(target.path, target.lines)
-                            }
-                            onFork={onFork !== undefined ? () => onFork(answer.id) : undefined}
-                            onOpenUrl={onOpenUrl}
-                          />
-                        </div>
-                      )}
 
                       {notice !== undefined && (
                         <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
