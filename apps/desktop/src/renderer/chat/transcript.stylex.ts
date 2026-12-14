@@ -26,6 +26,9 @@ export const transcriptStyles = create({
     overflowAnchor: "none",
     outlineStyle: "none",
     containerType: "size",
+    "--_top-fade": { default: "0px", "[data-top-fade='true']": conversation.edgeFade },
+    maskImage:
+      "linear-gradient(to bottom, transparent, black var(--_top-fade), black calc(100% - var(--_dock-height, 0px) - var(--_dock-fade, 0px)), transparent calc(100% - var(--_dock-height, 0px)))",
   },
   column: {
     boxSizing: "border-box",
@@ -48,11 +51,13 @@ export const transcriptStyles = create({
     minWidth: 0,
     paddingTop: { default: conversation.turnGap, ":first-child": 0 },
   },
+  joinedTurn: { paddingTop: conversation.rowGap },
   row: {
-    display: "flex",
+    display: { default: "flex", ":empty": "none" },
     flexDirection: "column",
     minWidth: 0,
   },
+  tailRow: { paddingTop: conversation.turnGap },
   scrollButton: {
     position: "absolute",
     insetBlockEnd: space.s2,
@@ -67,10 +72,6 @@ export const transcriptStyles = create({
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
     transitionTimingFunction: motion.easeOut,
-  },
-  steeredItem: {
-    paddingTop: space.s2_5,
-    minWidth: 0,
   },
   statusMarker: {
     boxSizing: "border-box",

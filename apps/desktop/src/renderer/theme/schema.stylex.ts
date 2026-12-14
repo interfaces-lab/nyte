@@ -22,6 +22,7 @@ export const conversation = defineConsts({
   turnGap: "var(--nyte-conversation-turn-gap)",
   rowGap: "var(--nyte-conversation-row-gap)",
   rowMinHeight: "var(--nyte-conversation-row-min-height)",
+  edgeFade: "var(--nyte-conversation-edge-fade)",
   letterSpacing: "-0.018em",
   composerNewChatRadius: "var(--nyte-composer-new-chat-radius)",
   composerExpandedRadius: "var(--nyte-composer-expanded-radius)",

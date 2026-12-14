@@ -11,7 +11,13 @@ import {
   wroteScroll,
 } from "./follow-mode.ts";
 import type { HistoryEvent, HistoryPager, TranscriptScroll } from "./follow-mode.ts";
-import { distanceFromEnd, frameHasInput, syncScrollButton, topIn } from "./viewport-dom.ts";
+import {
+  distanceFromEnd,
+  frameHasInput,
+  syncScrollButton,
+  syncSticky,
+  topIn,
+} from "./viewport-dom.ts";
 
 const ROW = "[data-row-key]";
 
@@ -194,6 +200,7 @@ export function useTranscriptScroll({
         now: performance.now(),
       }).state;
       reading.current = topRow(viewport);
+      syncSticky(viewport);
       syncScrollButton(viewport, frame.current);
       presentHistory();
     },
@@ -201,6 +208,7 @@ export function useTranscriptScroll({
       const viewport = scrollport.current;
       if (viewport === null) return;
       settle();
+      syncSticky(viewport);
       syncScrollButton(viewport, frame.current);
       presentHistory();
     },

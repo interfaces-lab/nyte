@@ -63,7 +63,7 @@ export const bubbleStyles = create({
 
 export const turnStyles = create({
   userSticky: {
-    position: "sticky",
+    position: { default: "sticky", "[data-sticky-disabled='true']": "relative" },
     zIndex: layer.stickyContent,
     top: 0,
     containerType: "scroll-state",

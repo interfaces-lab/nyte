@@ -1,6 +1,6 @@
 import type { ChatsRunView, ChatsStep, ChatsTurn } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
-import { transcriptTurns, waitingLabel } from "../../src/view/transcript-turns.ts";
+import { promptSpans, transcriptTurns, waitingLabel } from "../../src/view/transcript-turns.ts";
 import type { TurnSteps } from "../../src/view/transcript-turns.ts";
 import { visitBoundary } from "../../src/view/transcript-unread.ts";
 
@@ -113,6 +113,32 @@ test("only the owner's own message is a prompt: a report and a late answer say w
     { kind: "owner" },
     { kind: "report", from: "chat_child", end: "failed" },
     { kind: "answer", question: "Which branch?" },
+  ]);
+});
+
+test("a steer that landed mid-run joins its turn under its own span, and a report under the span before it", () => {
+  const views = transcriptTurns({
+    turns: [
+      turn("entry_1", "run_1"),
+      turn("entry_steer", "run_1"),
+      turn("entry_report", "run_1", { from: "chat_child", end: "completed" }),
+      turn("entry_woke", "run_2", { from: "chat_child", end: "failed" }),
+      turn("entry_2", "run_3"),
+    ],
+    runs: [run("run_1", "completed"), run("run_2", "completed"), run("run_3", "running")],
+    work: new Map(),
+    live: undefined,
+  });
+
+  expect(views.map((view) => view.joins)).toEqual([false, true, true, false, false]);
+  expect(views.map((view) => view.working)).toEqual([false, false, false, false, true]);
+  expect(
+    promptSpans(views).map((span) => [span.joins, ...span.turns.map((view) => view.turn.id)]),
+  ).toEqual([
+    [false, "entry_1"],
+    [true, "entry_steer", "entry_report"],
+    [false, "entry_woke"],
+    [false, "entry_2"],
   ]);
 });
 

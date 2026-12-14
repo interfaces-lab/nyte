@@ -1,6 +1,6 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
-import type { ChatsRow, ChatsRunView, ChatsTurn } from "@nyte-ai/sdk/server";
+import type { ChatsRow, ChatsRunView, ChatsTurn, StoreItem } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -89,4 +89,44 @@ test("a report's agent name opens the agent beside this chat", () => {
   expect(name?.textContent).toBe("Audit the pager");
   act(() => name?.click());
   expect(open).toHaveBeenCalledWith("chat_child", "chat_parent", agent);
+});
+
+test("a steer that lands stays the same row: it joins the running turn and only then sticks", () => {
+  const runs: readonly ChatsRunView[] = [{ id: "run_1", status: "running", created_at: AT }];
+  const first: ChatsTurn = {
+    id: "turn_1",
+    run: "run_1",
+    created_at: AT,
+    sequence: "1",
+    text: "Fix the pager.",
+    work: {},
+  };
+  const steer: StoreItem = { id: "entry_steer", delivery: "steer", text: "Skip pinned chats." };
+  const landed: ChatsTurn = {
+    id: "entry_steer",
+    run: "run_1",
+    created_at: AT,
+    sequence: "2",
+    text: "Skip pinned chats.",
+    work: {},
+  };
+
+  const { host, show } = mount(
+    <ChatTranscript turns={[first]} runs={runs} work={new Map()} steered={[steer]} scope={scope} />,
+  );
+  const row = (): HTMLElement | null =>
+    host.querySelector<HTMLElement>('[data-row-key="prompt:entry_steer"]');
+  const waiting = row();
+
+  expect(waiting?.textContent).toBe("Skip pinned chats.");
+  expect(waiting?.hasAttribute("data-sticky-prompt")).toBe(false);
+  expect(waiting?.closest("[data-turn-id]")).toBeNull();
+
+  show(<ChatTranscript turns={[first, landed]} runs={runs} work={new Map()} scope={scope} />);
+
+  expect(row()).toBe(waiting);
+  expect(row()?.firstElementChild?.getAttribute("title")).toBeNull();
+  expect(waiting?.hasAttribute("data-sticky-prompt")).toBe(true);
+  expect(waiting?.closest("[data-turn-id]")?.getAttribute("data-turn-id")).toBe("entry_steer");
+  expect(host.querySelectorAll("[data-sticky-prompt]")).toHaveLength(2);
 });

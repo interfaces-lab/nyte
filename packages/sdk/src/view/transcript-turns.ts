@@ -59,6 +59,11 @@ export interface TurnView {
   readonly turn: ChatsTurn;
   /** Whose message opens it: only the owner's own is a prompt. */
   readonly source: MessageSource;
+  /**
+   * Its message landed in the run of the turn before it, as a steer or a report taken mid-run
+   * does, so it continues that turn and opens none of its own.
+   */
+  readonly joins: boolean;
   readonly latest: boolean;
   readonly run: ChatsRunView | undefined;
   readonly state: RunState;
@@ -188,6 +193,7 @@ export function transcriptTurns({
     return {
       turn,
       source: messageSource(turn),
+      joins: turns[index - 1]?.run === turn.run,
       latest,
       run,
       state,
@@ -211,4 +217,33 @@ export function transcriptTurns({
       },
     };
   });
+}
+
+/**
+ * A message with the turns it heads on screen: its own, then those of the reports and late
+ * answers that landed in its run after it. An owner's prompt sticks while its span is in view.
+ */
+export interface PromptSpan {
+  /** The turn that opens it. */
+  readonly id: IdEntry;
+  /** Its opening turn continues the turn before it; see {@linkcode TurnView.joins}. */
+  readonly joins: boolean;
+  readonly turns: readonly TurnView[];
+}
+
+/**
+ * Cuts the turns into {@linkcode PromptSpan}s. A steer that lands mid-run opens its own, so it
+ * takes over from the turn's earlier prompt; a report or late answer that lands mid-run doesn't.
+ */
+export function promptSpans(views: readonly TurnView[]): readonly PromptSpan[] {
+  const spans: { readonly id: IdEntry; readonly joins: boolean; readonly turns: TurnView[] }[] = [];
+
+  for (const view of views) {
+    const open = spans.at(-1);
+
+    if (open !== undefined && view.joins && view.source.kind !== "owner") open.turns.push(view);
+    else spans.push({ id: view.turn.id, joins: view.joins, turns: [view] });
+  }
+
+  return spans;
 }

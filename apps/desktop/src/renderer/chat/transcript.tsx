@@ -26,8 +26,8 @@ import {
   firstUnread,
   messageSource,
   parseTimestampMs,
+  promptSpans,
   runFailure,
-  runState,
   showsTool,
   stepRowView,
   transcriptPartKey,
@@ -51,7 +51,13 @@ import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
 import { SubagentGroupView, useChildRows } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
-import type { TranscriptDisplayPart } from "@nyte-ai/sdk/view";
+import type {
+  MessageSource,
+  PromptSpan,
+  TranscriptDisplayPart,
+  TurnView,
+  UserContent,
+} from "@nyte-ai/sdk/view";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
@@ -163,6 +169,29 @@ function TurnPart({
   }
 }
 
+function spanSections(
+  spans: readonly PromptSpan[],
+  waiting: readonly StoreItem[],
+  rows: (shown: TurnView | StoreItem) => ReactElement,
+): readonly ReactElement[] {
+  return [
+    ...spans.map((span) => (
+      <section
+        key={span.id}
+        data-turn-id={span.id}
+        {...props(transcriptStyles.turn, span.joins && transcriptStyles.joinedTurn)}
+      >
+        {span.turns.map(rows)}
+      </section>
+    )),
+    ...waiting.map((item) => (
+      <section key={item.id} {...props(transcriptStyles.turn)}>
+        {rows(item)}
+      </section>
+    )),
+  ];
+}
+
 export function ChatTranscript({
   turns,
   runs,
@@ -189,39 +218,47 @@ export function ChatTranscript({
   const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
-  const lastTurn = turns.at(-1);
-  const joinsTurn =
-    lastTurn !== undefined && runState(runs.find((run) => run.id === lastTurn.run)) === "running";
   const agents = useChildRows(
     turns.some((turn) => turn.from !== undefined) || steered.some((item) => item.from !== undefined)
       ? transcriptScope?.chatId
       : undefined,
   );
-  const steeredRows = steered.map((item) => {
-    const source = messageSource(item);
-
-    return source.kind === "owner" ? (
-      <div
-        key={item.id}
-        data-row-key={`steer:${item.id}`}
-        {...props(transcriptStyles.steeredItem, userMessageStyles.userSticky)}
-      >
-        <UserMessageView
-          content={{ text: item.text, files: item.files ?? [] }}
-          pending
-          held={held}
+  const leadRow = (
+    id: IdEntry,
+    source: MessageSource,
+    content: UserContent,
+    landed: { readonly clipped: boolean } | undefined,
+  ): ReactElement | false =>
+    source.kind !== "owner" ? (
+      <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
+        <ReportLine
+          source={source}
+          agent={
+            source.kind === "report" ? agents.find((row) => row.id === source.from) : undefined
+          }
+          waiting={landed !== undefined ? undefined : held ? "held" : "next"}
         />
       </div>
     ) : (
-      <div key={item.id} data-row-key={`prompt:${item.id}`} {...props(transcriptStyles.row)}>
-        <ReportLine
-          source={source}
-          agent={agents.find((row) => row.id === item.from)}
-          waiting={held ? "held" : "next"}
-        />
-      </div>
+      (content.text !== "" || content.files.length > 0) && (
+        <div
+          data-row-key={`prompt:${id}`}
+          data-sticky-prompt={landed === undefined ? undefined : ""}
+          {...props(transcriptStyles.row, landed !== undefined && userMessageStyles.userSticky)}
+        >
+          {landed === undefined ? (
+            <UserMessageView content={content} pending held={held} />
+          ) : (
+            <UserMessageView
+              content={content}
+              entry={id}
+              clipped={landed.clipped}
+              editing={messageEditing}
+            />
+          )}
+        </div>
+      )
     );
-  });
 
   const shownTurns = transcriptTurns({
     turns,
@@ -230,6 +267,15 @@ export function ChatTranscript({
     live,
     canvases: transcriptScope?.canvases?.byCall,
   });
+
+  const latestTurn = shownTurns.at(-1);
+  const changes =
+    latestTurn === undefined
+      ? null
+      : changesRowView({
+          state: latestTurn.working ? "pending" : "ready",
+          files: latestTurn.run?.changes?.files ?? [],
+        });
 
   const [visit, setVisit] = useState<number | null>();
   const looking = useWindowFocused();
@@ -292,7 +338,20 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {shownTurns.map((shown) => {
+                {spanSections(promptSpans(shownTurns), steered, (shown) => {
+                  if ("delivery" in shown) {
+                    return (
+                      <Fragment key={shown.id}>
+                        {leadRow(
+                          shown.id,
+                          messageSource(shown),
+                          { text: shown.text, files: shown.files ?? [] },
+                          undefined,
+                        )}
+                      </Fragment>
+                    );
+                  }
+
                   const { turn, source, latest, run, working, parts, retry, lastOfRun } = shown;
                   const liveRow = shown.live;
                   const durationMs =
@@ -307,37 +366,14 @@ export function ChatTranscript({
                   const answer = turn.answer;
                   const failure = lastOfRun ? runFailure(run) : undefined;
                   const notice = failure === undefined ? undefined : failureNotice(failure);
-                  const changes = latest
-                    ? changesRowView({
-                        state: working ? "pending" : "ready",
-                        files: run?.changes?.files ?? [],
-                      })
-                    : null;
 
                   return (
-                    <section key={turn.id} data-turn-id={turn.id} {...props(transcriptStyles.turn)}>
-                      {source.kind !== "owner" ? (
-                        <div data-row-key={`prompt:${turn.id}`} {...props(transcriptStyles.row)}>
-                          <ReportLine
-                            source={source}
-                            agent={agents.find((row) => row.id === turn.from)}
-                          />
-                        </div>
-                      ) : (
-                        ((turn.text !== undefined && turn.text !== "") ||
-                          (turn.files ?? []).length > 0) && (
-                          <div
-                            data-row-key={`prompt:${turn.id}`}
-                            {...props(transcriptStyles.row, userMessageStyles.userSticky)}
-                          >
-                            <UserMessageView
-                              content={{ text: turn.text ?? "", files: turn.files ?? [] }}
-                              entry={turn.id}
-                              clipped={turn.clipped !== undefined}
-                              editing={messageEditing}
-                            />
-                          </div>
-                        )
+                    <Fragment key={turn.id}>
+                      {leadRow(
+                        turn.id,
+                        source,
+                        { text: turn.text ?? "", files: turn.files ?? [] },
+                        { clipped: turn.clipped !== undefined },
                       )}
 
                       {parts.map((part, partIndex) => (
@@ -406,35 +442,40 @@ export function ChatTranscript({
                           </Marker>
                         </div>
                       )}
-
-                      {working && steeredRows}
-
-                      {retry !== undefined && (
-                        <div data-row-key="retry" {...props(transcriptStyles.row)}>
-                          <RetryMarker retry={retry} />
-                        </div>
-                      )}
-
-                      {working && (
-                        <div data-row-key="live" {...props(transcriptStyles.row)}>
-                          <LiveTurn live={liveRow} />
-                        </div>
-                      )}
-
-                      {changes !== null && (
-                        <div data-row-key="changes" {...props(transcriptStyles.row)}>
-                          <FilesChangedSlot
-                            view={changes}
-                            onOpenChanges={onOpenChanges}
-                            loadPatch={loadPatch}
-                          />
-                        </div>
-                      )}
-                    </section>
+                    </Fragment>
                   );
                 })}
 
-                {!joinsTurn && steeredRows}
+                {latestTurn?.retry !== undefined && (
+                  <div
+                    data-row-key="retry"
+                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                  >
+                    <RetryMarker retry={latestTurn.retry} />
+                  </div>
+                )}
+
+                {latestTurn?.working === true && (
+                  <div
+                    data-row-key="live"
+                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                  >
+                    <LiveTurn live={latestTurn.live} />
+                  </div>
+                )}
+
+                {changes !== null && (
+                  <div
+                    data-row-key="changes"
+                    {...props(transcriptStyles.row, transcriptStyles.tailRow)}
+                  >
+                    <FilesChangedSlot
+                      view={changes}
+                      onOpenChanges={onOpenChanges}
+                      loadPatch={loadPatch}
+                    />
+                  </div>
+                )}
 
                 {!loading && error === undefined && turns.length === 0 && steered.length === 0 && (
                   <div {...props(text.base, transcriptStyles.emptyState)}>No messages yet.</div>

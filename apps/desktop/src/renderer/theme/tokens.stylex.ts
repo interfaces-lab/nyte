@@ -58,6 +58,7 @@ export const layout = defineVars({
   "--nyte-conversation-turn-gap": "14px",
   "--nyte-conversation-row-gap": "8px",
   "--nyte-conversation-row-min-height": "22px",
+  "--nyte-conversation-edge-fade": "32px",
   "--nyte-composer-new-chat-radius": "16px",
   "--nyte-composer-expanded-radius": "var(--nyte-composer-new-chat-radius)",
   "--nyte-composer-footer-segment-max-width": "248px",

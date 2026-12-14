@@ -13,11 +13,9 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard } from "./approval-card.tsx";
-import { props } from "@stylexjs/stylex";
 import { ChatTranscript } from "./transcript.tsx";
 import { SubagentsContext } from "./tools/subagent-call.tsx";
 import type { Subagents } from "./tools/subagent-call.tsx";
-import { turnStyles } from "./user-message.stylex.ts";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { useQuestionDock } from "@nyte-ai/sdk/react";
@@ -54,18 +52,8 @@ function shell(key: string, command: string, outcome?: ChatsStep["outcome"]): Ch
   };
 }
 
-function rowClasses(html: string, key: string): readonly string[] {
-  return (new RegExp(`data-row-key="${key}" class="([^"]*)"`, "u").exec(html)?.[1] ?? "").split(
-    " ",
-  );
-}
-
 function sticks(html: string, key: string): boolean {
-  const row = rowClasses(html, key);
-
-  return (props(turnStyles.userSticky).className ?? "")
-    .split(" ")
-    .every((name) => row.includes(name));
+  return html.includes(`data-row-key="${key}" data-sticky-prompt`);
 }
 
 describe("ChatTranscript", () => {
@@ -211,7 +199,7 @@ describe("ChatTranscript", () => {
     expect(html).toContain('title="529 overloaded"');
   });
 
-  it("renders pending steered user messages at the bottom of the transcript", () => {
+  it("draws a pending steer under the running turn, outside it and never sticky, with the live row below", () => {
     const startIso = "2026-12-11T16:58:00.000Z";
     const runs: readonly ChatsRunView[] = [
       { id: "run_live", status: "running", created_at: startIso },
@@ -237,10 +225,15 @@ describe("ChatTranscript", () => {
     const html = renderToStaticMarkup(
       <ChatTranscript turns={turns} runs={runs} work={new Map()} steered={steered} />,
     );
+    const steer = html.indexOf('data-row-key="prompt:steer_1"');
 
     expect(html).toContain("Skip pinned chats, those already dedupe.");
     expect(html).toContain("Lands at the next response");
-    expect(html.indexOf('data-row-key="steer:steer_1"')).toBeLessThan(html.indexOf("</section>"));
+    expect(steer).toBeGreaterThan(html.indexOf("</section>"));
+    expect(steer).toBeLessThan(html.indexOf('data-row-key="live"'));
+    expect(html.indexOf('data-row-key="live"')).toBeGreaterThan(html.lastIndexOf("</section>"));
+    expect(sticks(html, "prompt:turn_live")).toBe(true);
+    expect(sticks(html, "prompt:steer_1")).toBe(false);
   });
 
   it("splits a settled turn into a step group with its verb line and change stats", () => {
@@ -462,7 +455,7 @@ describe("ChatTranscript", () => {
     expect(provider).toContain('role="alert">This request was blocked.</div>');
   });
 
-  it("draws a subagent's report and a late answer as one line each, never as the owner's prompt", () => {
+  it("draws a subagent's report and a late answer as one line each, never as the owner's prompt, and keeps a mid-run report under the prompt it serves", () => {
     const at = "2026-12-11T16:58:00.000Z";
     const agent: ChatsRow = {
       id: "chat_child",
@@ -538,6 +531,10 @@ describe("ChatTranscript", () => {
     expect(shown(true)).toContain("· Held until your next message");
     expect(shown(true)).not.toContain("Lands at the next response");
     expect(sticks(html, "prompt:turn_ask")).toBe(true);
+    expect(html.indexOf('data-row-key="prompt:turn_report"')).toBeLessThan(
+      html.indexOf("</section>"),
+    );
+    expect(html.match(/<section/gu)).toHaveLength(3);
     expect(sticks(html, "prompt:turn_report")).toBe(false);
     expect(sticks(html, "prompt:turn_answer")).toBe(false);
     expect(sticks(html, "prompt:item_report")).toBe(false);
