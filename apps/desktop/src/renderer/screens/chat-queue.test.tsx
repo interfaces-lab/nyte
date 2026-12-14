@@ -31,7 +31,14 @@ function fakeConnection(options: {
   const changes = [options.snapshot];
   const wakes = new Set<() => void>();
   const stub = {
-    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    state: {
+      get: () => ({
+        kind: "open",
+        server: { id: "server", name: "Studio", version: "1", build: "1", schema: "s" },
+        sameSchema: true,
+      }),
+      subscribe: () => () => undefined,
+    },
     outbox: {},
     wake: () => undefined,
     close: () => undefined,
