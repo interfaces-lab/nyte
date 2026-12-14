@@ -58,18 +58,10 @@ export function launch(view: WorkbenchViewKey, kind: LaunchKind): void {
 }
 
 /**
- * Shows or hides a folder's workbench panel, the old titlebar toggle and `workbench.toggle`. One
- * with no tab opens Changes on Uncommitted, the old rail's first launcher.
+ * Shows or hides a folder's workbench, the old titlebar toggle and `workbench.toggle`. One with no
+ * tab opens on the rail.
  */
 export function toggleWorkbench(view: WorkbenchViewKey): void {
-  const state = workbench.getView(view);
-
-  if (!state.expanded && state.tabs.length === 0) {
-    openChanges(view, UNCOMMITTED, null);
-
-    return;
-  }
-
   workbench.dispatch(view, { kind: "toggle" });
 }
 

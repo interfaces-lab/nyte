@@ -204,15 +204,17 @@ describe("workbench view", () => {
     assert.equal(store.getView("/other").tabs.length, 0);
   });
 
-  test("the toggle opens Changes on Uncommitted the first time, then shows and hides it", () => {
+  test("the toggle opens a folder with no tab on the rail, and shows and hides its tabs once it has one", () => {
     toggleWorkbench("/toggle");
     assert.equal(workbench.getView("/toggle").expanded, true);
-    const first = workbench.getView("/toggle").tabs[0];
-    assert.deepEqual(first?.kind === "changes" ? first.scope : undefined, { kind: "uncommitted" });
+    assert.equal(workbench.getView("/toggle").tabs.length, 0);
     toggleWorkbench("/toggle");
     assert.equal(workbench.getView("/toggle").expanded, false);
     openChanges("/toggle", { kind: "staged" }, null);
     assert.equal(workbench.getView("/toggle").expanded, true);
+    assert.equal(workbench.getView("/toggle").tabs.length, 1);
+    toggleWorkbench("/toggle");
+    assert.equal(workbench.getView("/toggle").expanded, false);
     assert.equal(workbench.getView("/toggle").tabs.length, 1);
   });
 

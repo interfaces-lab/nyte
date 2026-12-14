@@ -260,7 +260,8 @@ export function App({
   };
 
   const activeTitle = activeChat?.title;
-  const workbenchOpen = useWorkbenchViewState(activeChat?.folder ?? "").expanded;
+  const workbenchView = useWorkbenchViewState(activeChat?.folder ?? "");
+  const workbenchOpen = workbenchView.expanded && workbenchView.tabs.length > 0;
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 

@@ -20,6 +20,7 @@ import { useWorkbenchViewState, workbench } from "./store.ts";
 import type { ChangesTabPatch } from "./view-reducer.ts";
 import { WorkbenchWorkspaceContext } from "./workbench-workspace.tsx";
 import type { WorkbenchWorkspace } from "./workbench-workspace.tsx";
+import { WorkbenchRail } from "./workbench-rail.tsx";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
@@ -258,7 +259,11 @@ export function WorkbenchPanel({
     observer.observe(panel);
 
     return () => observer.disconnect();
-  }, [view.expanded]);
+  }, [view.expanded, view.tabs.length]);
+
+  if (view.expanded && view.tabs.length === 0) {
+    return <WorkbenchRail connection={connection} folder={folder} narrow={bounds.narrow} />;
+  }
 
   if (!view.expanded) return null;
   const shownTab = view.tabs.find((tab) => tab.id === view.active);

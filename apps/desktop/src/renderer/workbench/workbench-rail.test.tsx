@@ -1,0 +1,279 @@
+// oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
+// @vitest-environment happy-dom
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type {
+  ChatsChange,
+  ChatsUsageList,
+  IdChat,
+  ModelsView,
+  WorkspaceChange,
+} from "@nyte-ai/sdk/server";
+import { MotionGlobalConfig } from "motion/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { SideChatHostContext } from "../side-chat/side-chats.ts";
+import type { SideChatHost } from "../side-chat/side-chats.ts";
+import { toggleWorkbench } from "./commands.ts";
+import { workbench } from "./store.ts";
+import { WorkbenchStage } from "./workbench-stage.tsx";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+const CHAT: IdChat = "chat_00000001-0000-4000-8000-000000000000";
+
+const MODELS: ModelsView = {
+  connected: true,
+  providers: [
+    {
+      id: "anthropic",
+      name: "Anthropic",
+      configured: true,
+      sign_in: [],
+      accounts: [],
+      models: [{ id: "opus", name: "Opus", context_window: 200_000, max_tokens: 32_000 }],
+    },
+  ],
+  default: { model: { provider: "anthropic", id: "opus" } },
+  listings: [],
+};
+
+const USAGE: ChatsUsageList = {
+  chats: [],
+  entries: [
+    {
+      day: "2026-01-01",
+      chat: CHAT,
+      model: { provider: "anthropic", id: "opus" },
+      usage: { input: 1200, output: 300, cache_read: 40_000, cost: 0.4 },
+    },
+    {
+      day: "2026-01-02",
+      chat: CHAT,
+      model: { provider: "anthropic", id: "haiku" },
+      usage: { input: 800, output: 200, cost: 0.02 },
+    },
+    {
+      day: "2026-01-02",
+      chat: "chat_00000002-0000-4000-8000-000000000000",
+      model: { provider: "anthropic", id: "opus" },
+      usage: { input: 9000, output: 9000, cost: 9 },
+    },
+  ],
+};
+
+const REPOSITORY: WorkspaceChange = {
+  cursor: "c1",
+  repository: {
+    root: "/work/repo",
+    head: "0123456789abcdef",
+    branch: "main",
+    upstream: { name: "origin/main", ahead: 2, behind: 1 },
+  },
+  files: [{ id: "a", path: "src/a.ts", status: "modified" }],
+};
+
+const NO_REPOSITORY: WorkspaceChange = { cursor: "c1", files: [] };
+
+function once<T>(value: T, signal: AbortSignal | undefined): AsyncIterable<T> {
+  let sent = false;
+
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => {
+        if (!sent) {
+          sent = true;
+
+          return Promise.resolve({ value, done: false });
+        }
+
+        return new Promise<IteratorResult<T>>((resolve) =>
+          signal?.addEventListener("abort", () => resolve({ value: undefined, done: true })),
+        );
+      },
+    }),
+  };
+}
+
+function fakeConnection(options: {
+  readonly chat?: Partial<ChatsChange["chat"]>;
+  readonly runs?: ChatsChange["runs"];
+  readonly git: WorkspaceChange;
+}): Connection {
+  const snapshot: ChatsChange = {
+    read_through: "0",
+    chat: { id: CHAT, title: "Chat", held: false, context: 84_000, ...options.chat },
+    turns: [],
+    runs: options.runs ?? [],
+    inbox: [],
+  };
+
+  const stub = {
+    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
+      once(
+        method === "turns.watch" ? snapshot : method === "models.watch" ? MODELS : options.git,
+        call?.signal,
+      ),
+    call: (method: string) =>
+      Promise.resolve(
+        method === "usage.list"
+          ? USAGE
+          : method === "git.changes"
+            ? { files: [{ id: "a", path: "src/a.ts", status: "modified", added: 12, removed: 3 }] }
+            : { patches: [], commits: [] },
+      ),
+  };
+
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Stands in for the watches and reads the rail makes.
+  return stub as unknown as Connection;
+}
+
+let root: ReturnType<typeof createRoot> | undefined;
+
+let folders = 0;
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  MotionGlobalConfig.skipAnimations = true;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+});
+
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+async function renderStage(connection: Connection, chat: IdChat | undefined): Promise<string> {
+  folders += 1;
+  const folder = `/work/rail-${String(folders)}`;
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The rail reads only the chat on screen from the host.
+  const host = (chat === undefined ? undefined : { parent: chat }) as SideChatHost | undefined;
+  const container = document.createElement("div");
+
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      <SideChatHostContext value={host}>
+        <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac>
+          <p>chat</p>
+        </WorkbenchStage>
+      </SideChatHostContext>,
+    ),
+  );
+  act(() => toggleWorkbench(folder));
+  await settle();
+
+  return folder;
+}
+
+function rows(): string[] {
+  return [...document.querySelectorAll('nav [data-slot="row"]')].map((row) =>
+    [
+      ...row.querySelectorAll(
+        '[data-slot="row-label"], [data-slot="row-label"] ~ span:not([data-slot="row-actions"])',
+      ),
+    ]
+      .map((part) => part.getAttribute("aria-label") ?? part.textContent)
+      .join(" | "),
+  );
+}
+
+function press(label: string): void {
+  const control =
+    document.querySelector<HTMLElement>(`nav [aria-label="${label}"]`) ??
+    [...document.querySelectorAll<HTMLElement>('nav [data-slot="row-primary"]')].find(
+      (row) => row.querySelector('[data-slot="row-label"]')?.textContent === label,
+    );
+
+  if (control === undefined) throw new Error(`no ${label}`);
+  act(() => control.click());
+}
+
+test("the toggle opens the rail on a folder with no tab: what the chat cost, its context, the branch, the changes and what to open", async () => {
+  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), CHAT);
+
+  expect(workbench.getView(folder)).toMatchObject({ expanded: true, tabs: [] });
+  expect(rows()).toEqual([
+    "$0.42",
+    "42% used | 84K / 200K",
+    "main | ↑2 ↓1",
+    "Changes | 12 added, 3 removed",
+    "Editor",
+    "Terminal",
+  ]);
+  expect(document.querySelector("nav")?.textContent).toContain("On rail-");
+});
+
+test("a folder that is no repository has no branch or changes rows, and offers Changes among what to open", async () => {
+  await renderStage(fakeConnection({ git: NO_REPOSITORY }), CHAT);
+
+  expect(rows()).toEqual(["$0.42", "42% used | 84K / 200K", "Editor", "Changes", "Terminal"]);
+});
+
+test("a subagent's rail adds up its own runs, and a chat that spent nothing says so", async () => {
+  await renderStage(
+    fakeConnection({
+      git: NO_REPOSITORY,
+      chat: { parent: { chat: "chat_parent", run: "run_parent", call: "call" } },
+      runs: [
+        { id: "run_1", created_at: "2026-01-01T00:00:00Z", usage: { input: 900, output: 600 } },
+        { id: "run_2", created_at: "2026-01-01T00:01:00Z", usage: { input: 400, output: 100 } },
+      ],
+    }),
+    CHAT,
+  );
+  expect(rows()[0]).toBe("2.0K tokens");
+
+  act(() => root?.unmount());
+  await renderStage(
+    fakeConnection({
+      git: NO_REPOSITORY,
+      chat: { context: undefined, parent: { chat: "chat_parent", run: "run_parent", call: "c" } },
+    }),
+    CHAT,
+  );
+  expect(rows()).toEqual(["No usage yet", "Editor", "Changes", "Terminal"]);
+});
+
+test("the rail collapses to the icon rail and back, and the toggle hides it", async () => {
+  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), undefined);
+
+  expect(rows()).toEqual(["main | ↑2 ↓1", "Changes | 12 added, 3 removed", "Editor", "Terminal"]);
+
+  press("Collapse workbench");
+  expect(rows()).toEqual([]);
+  expect(
+    [...document.querySelectorAll("nav button")].map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["Expand workbench", "Open Editor", "Open Changes", "Open Terminal"]);
+
+  press("Expand workbench");
+  await settle();
+  expect(rows()).toHaveLength(4);
+
+  act(() => toggleWorkbench(folder));
+  expect(document.querySelector("nav")).toBeNull();
+});
+
+test("the changes row opens Changes on Uncommitted, and the panel takes the rail's place", async () => {
+  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), undefined);
+
+  press("Changes");
+  await settle();
+
+  expect(workbench.getView(folder).tabs).toMatchObject([
+    { kind: "changes", scope: { kind: "uncommitted" } },
+  ]);
+  expect(document.querySelector('nav[aria-label="Workbench navigation"]')).toBeNull();
+  expect(document.querySelector("[data-nyte-workbench]")).not.toBeNull();
+});
