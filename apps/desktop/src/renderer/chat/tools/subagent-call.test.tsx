@@ -10,6 +10,7 @@ const PARENT = "chat_parent";
 
 const MODELS: ModelsView = {
   connected: true,
+  disabled: [],
   default: { model: { provider: "anthropic", id: "claude-sonnet-4-5" } },
   listings: [],
   providers: [
@@ -143,18 +144,6 @@ test("a background agent whose row hasn't arrived is starting up, not done", () 
 
   expect(offPage).toContain("Done");
   expect(offPage).not.toContain("Starting up");
-});
-
-test("an agent's own agents show under its card from the parent's one listing", () => {
-  const html = render(delegate({ input: { task: "Port step groups." }, child: "chat_a" }), [
-    agent("chat_a", "Port step groups"),
-    agent("chat_b", "Headline copy", { parent: "chat_a", status: "running" }),
-    agent("chat_c", "A side chat", { parent: "chat_a", side: true }),
-  ]);
-
-  expect(html).toContain('data-subagent-row="chat_b"');
-  expect(html).toContain("Headline copy");
-  expect(html).not.toContain("A side chat");
 });
 
 test("a follow-up line names the agent it was sent to", () => {

@@ -61,8 +61,8 @@ function words(element: Element | null): string {
 }
 
 const LINEAR: Partial<ChatsStep> = {
-  name: "mcp_linear_list_issues",
-  tool: { kind: "other", title: "List issues", extension: "mcp_linear" },
+  name: "mcp__linear__list_issues",
+  tool: { kind: "other", title: "List issues", extension: "mcp__linear" },
   result: "entry_2",
   outcome: "ok",
   ended_at: "2026-12-11T16:58:02.200Z",
@@ -95,7 +95,7 @@ test("an MCP card reads an input too long for its step, and its clipped output, 
         message: {
           role: "assistant",
           parts: [
-            { type: "tool_call", id: "c1", name: "mcp_linear_list_issues", input: { q: "x" } },
+            { type: "tool_call", id: "c1", name: "mcp__linear__list_issues", input: { q: "x" } },
           ],
         },
       },

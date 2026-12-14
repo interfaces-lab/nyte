@@ -42,9 +42,9 @@ const SUBAGENT_TITLE = "Subagent";
 
 /**
  * NEW GLUE standing in for the old `chats/` directory: the child chats a chat's agents started.
- * `family` is the chat's agents and theirs, read once for every card, line and link of its
- * transcript: `chats.list{parent, nested}`, with the `chats.watch` rows of those whose run goes
- * laid over it.
+ * `family` is the chats the chat's agents started, read once for every card, line and link of
+ * its transcript: `chats.list{parent}`, with the `chats.watch` rows of those whose run goes laid
+ * over it.
  */
 export interface Subagents {
   readonly family: FamilyRows;
@@ -110,8 +110,6 @@ const styles = create({
     textAlign: "start",
   },
   header: { paddingBlock: space.s1_5 },
-  nested: { display: "flex", flexDirection: "column", marginTop: space.s2_5 },
-  nestedRow: { paddingBlock: space.s0_5, paddingInlineStart: space.s3 },
   indicator: {
     display: "flex",
     alignItems: "center",
@@ -324,28 +322,6 @@ function SubagentRow({
   );
 }
 
-function SubagentNestedRows({ session }: { readonly session: IdChat }): ReactElement | null {
-  const children = useFamily().rows.filter((row) => row.parent === session && row.side !== true);
-
-  if (children.length === 0) return null;
-
-  return (
-    <div {...props(styles.nested)}>
-      {children.map((child) => (
-        <SubagentRow
-          key={child.id}
-          title={childTitle(child)}
-          task={child}
-          child={child.id}
-          parent={session}
-          callState="done"
-          xstyle={styles.nestedRow}
-        />
-      ))}
-    </div>
-  );
-}
-
 function findChild(rows: readonly ChatsRow[], toolClass: DelegateToolClass): ChatsRow | undefined {
   return toolClass.child === null ? undefined : rows.find((row) => row.id === toolClass.child);
 }
@@ -398,7 +374,6 @@ export function SubagentCallView({
         callState={callTaskState(message, toolClass, parent, family)}
         xstyle={styles.header}
       />
-      {child !== undefined && <SubagentNestedRows session={child} />}
     </div>
   );
 }

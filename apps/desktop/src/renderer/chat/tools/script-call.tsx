@@ -9,7 +9,7 @@ import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
-import { readMcpCall, toolFacts } from "@nyte-ai/sdk/view";
+import { readMcpCall, toolFacts, transcriptSlot } from "@nyte-ai/sdk/view";
 import { ToolImages, toolImages } from "./tool-images.tsx";
 import { useFullInput } from "./use-full-input.ts";
 
@@ -45,6 +45,7 @@ export function ScriptCallView({
   const more = message.moreCalls ?? 0;
   const count = calls.length + more;
   const images = toolImages(message);
+  const rows = calls.filter((call) => transcriptSlot(call).kind !== "agents");
 
   const places = [...new Set(calls.map((call) => callName(call).place))].filter(
     (place) => place !== undefined,
@@ -68,9 +69,9 @@ export function ScriptCallView({
         </>
       }
       preview={
-        calls.length === 0 && images.length === 0 ? undefined : (
+        rows.length === 0 && images.length === 0 ? undefined : (
           <div {...props(styles.calls, hairline.blockStart)}>
-            {calls.map((call) => (
+            {rows.map((call) => (
               <ScriptCallRow key={call.id} call={call} />
             ))}
             {more > 0 && <span {...props(text.sm, toolCardStyles.muted)}>+{more} more</span>}

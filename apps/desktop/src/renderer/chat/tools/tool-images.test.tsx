@@ -48,8 +48,8 @@ const served = `get_screenshot.png /api/attachments?chat=chat_1&path=${shot.path
 
 test("an MCP call's row shows the image it returned, served from the chat's attachments", () => {
   const markup = row({
-    name: "mcp_paper_get_screenshot",
-    tool: { kind: "other", title: "Get screenshot", extension: "mcp_paper" },
+    name: "mcp__paper__get_screenshot",
+    tool: { kind: "other", title: "Get screenshot", extension: "mcp__paper" },
     outcome: "ok",
     images: [shot],
   });
@@ -74,7 +74,7 @@ test("a script shows the images its calls returned", () => {
   const markup = row({
     name: "codemode",
     tool: { kind: "script", title: "Script", extension: "codemode" },
-    input: { code: "await tools.mcp_paper_get_screenshot({})" },
+    input: { code: "await tools.mcp__paper__get_screenshot({})" },
     outcome: "ok",
     images: [shot],
   });
