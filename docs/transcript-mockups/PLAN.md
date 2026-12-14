@@ -2,14 +2,9 @@
 
 24 commits, stacked in the order below. Each one ships a change a user can see and names the mockup scenario that shows the before and after (`docs/transcript-mockups/index.html#<id>/99/compare`). The regression numbers point into `notes/` (`Q#` = `notes/queue.md` §3, `SA#` = `notes/subagents.md` §3, `T#` = `notes/transcript.md` §3).
 
-The commits are grouped into **12 lanes**. A lane is one agent in its own git worktree under `/Users/workgyver/Developer/nyte-lanes/<lane>`, on branch `lane/<lane>`, producing its commits in order. Lanes don't wait on each other: every commit that needs a server field is in the same lane as that field.
+**Status: landed.** Every commit below is on `big-refactor-2` in this checkout, in table order. The "lane" letters only say which commits were written together. There are no worktrees or side branches left.
 
-The shared checkout carries a lot of uncommitted work from other chats (a rework of tabs, desks, the workbench and `app.tsx`). So there are two kinds of lane:
-
-- **Clean lanes** (AE, B, C, D, F, G, H, I, J) start from `HEAD` plus commit 1 and never see that work. Their commits build and pass alone.
-- **Dirty lanes** (T, K, L) hook into files that work is rewriting, so they start from `HEAD` plus a `baseline` commit that snapshots the shared checkout's uncommitted state. That baseline is never merged; only the lane's own commits are picked.
-
-Once every lane is done, the stack is assembled in table order (see Integration).
+Three commits hook into the tab and workbench rewrite that is still uncommitted in this checkout, so part of each is uncommitted too, and will go in with that rewrite: 11b (`shell/tab-ops.ts`, `shell/chat-panes.tsx`, `app.tsx`), 22 (`app.tsx`) and 23 (`app.tsx`, `app.test.tsx`, `shell/layout.tsx`, `shell/titlebar.tsx`, `shell/titlebar.stylex.ts`, `shell/split-chat-buttons.tsx`, `workbench/workbench-toggle.tsx`).
 
 ## Decisions baked in
 
@@ -274,25 +269,3 @@ Already written. Stage `docs/transcript-mockups/` only.
 - Tests: rail model (which rows for a chat with and without a repository); the toggle shows the rail with no tabs.
 
 ---
-
-## Rules for every lane
-
-- Your worktree is `/Users/workgyver/Developer/nyte-lanes/<lane>` on branch `lane/<lane>`. Work only there, with absolute paths. Never edit, stage or commit in `/Users/workgyver/Developer/nyte` (the shared checkout); read it if you need to. Never `stash`, `reset --hard`, `checkout .` or `clean` anywhere.
-- First: `pnpm install --frozen-lockfile` in your worktree (it has no `node_modules`).
-- One commit per numbered item, message exactly as in the table, in the repo's style (`area: what the user now gets`). No "phase", no WIP commits; amend your own commit if you find a mistake in it. `git add` only the files that commit changes.
-- Dirty lanes only: your branch starts with a commit named `baseline: …`. It is other chats' uncommitted work, not yours. Never amend it. `git show --name-status HEAD` at the start lists those files (`A` is a file that doesn't exist upstream yet). Changes to them can't be merged cleanly, so put your work in new files and keep each edit to a baseline file to a few lines of hookup; list those edits in your report.
-- Before each commit: `pnpm exec oxlint --type-check <files>` and the tests you touched or added. Once at the end of the lane: the touched packages' whole suites (`pnpm --dir packages/sdk test`, `pnpm --dir apps/desktop test`, `pnpm --dir apps/ios test` when the sdk view or API types change, `go test ./...` in the server packages you touched) and `pnpm check`. Eleven other lanes run on this machine at the same time, so a timeout on a slow test is not your bug: rerun it alone before chasing it.
-- Server: read `server/AGENTS.md`. Tests go through the real API on a real socket and never sleep; a test server gets its own home and binary. If you change the API, run `pnpm --dir packages/sdk generate` and commit `server/schema.json` and `packages/sdk/src/server/api.gen.ts` with it. Don't add a database migration unless the commit can't work without one; if you do, say so in your report (the shared checkout has uncommitted migrations whose numbers yours must not take: look in `/Users/workgyver/Developer/nyte/server/store/migrations`).
-- Desktop: load the `nyte-design` and `nyte-styles` skills before touching styles; tokens only, a reduced-motion branch for every animation. Port legacy code from `/tmp/nyte-legacy/apps/app/src` (or `git show 8bfed515f1^:apps/app/src/…`) as close to verbatim as the new data allows, and credit nothing: it's this project's own code.
-- Hot files several lanes touch: `screens/chat-screen.tsx`, `chat/transcript.tsx`, `composer/composer.tsx`, `packages/sdk/src/view/work-to-messages.ts`, `transcript-turns.ts`, `format.ts`, and the generated `api.gen.ts` / `schema.json`. Put new logic in new files or functions and keep the edit in a hot file to the hookup. Don't reorder, rename or reformat what you don't change.
-- No defensive checks for states the code can't reach, no helper used once, no test that restates the code. A test protects a named behaviour a user would notice.
-- Never start dev servers or the app. Compare against the mockup scenario by reading its source (`docs/transcript-mockups/*.js`, `notes/*.md`), not by running Nyte.
-- Don't stop at a partial result. If something in the plan can't be done as written (the data isn't there, the legacy code doesn't fit), do the closest thing that gives the user the "After", and say what you changed and why.
-- Finish with: the commits (hash, message), what each test proves, every file you changed that other lanes are likely to touch, and anything left undone and why.
-
-## Integration
-
-1. Commit 1 on `HEAD`; clean lanes branch from it.
-2. In a clean worktree on branch `transcript-stack`, cherry-pick each lane's commits in table order. On a conflict in `api.gen.ts` or `schema.json`, regenerate; in a hot file, keep both hookups. A dirty lane's hunk in a file that only exists in the shared checkout's uncommitted work can't be committed: it stays uncommitted there, listed in the hand-off.
-3. After the stack is whole: lint, typecheck and run all four suites on it.
-4. Bring the stack into the shared checkout: three-way merge each changed file into the working tree (theirs is the stack, base is the old `HEAD`), run the suites there too, then move `big-refactor-2` to the stack's tip and set the index entries of exactly the stack's files. Other chats' uncommitted work stays uncommitted and untouched.
