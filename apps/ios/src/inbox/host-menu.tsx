@@ -9,58 +9,37 @@ import {
   frame,
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
-import type { SFSymbol } from "expo-symbols";
-import { useConnectionState } from "@nyte-ai/sdk/react";
-import { useConnection, useHost } from "../computers/host-context.tsx";
-import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
+import { useHost, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
+import { machineSymbol, statusCopy, statusShown } from "../computers/host-status.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { sizes, space, textStyles } from "../ui/theme.ts";
 import type { InboxActions } from "./inbox-actions.ts";
 
-const FALLBACK_MACHINE: SFSymbol = "desktopcomputer";
-
 const BAR_MARGINS = space.sheet * 2;
 const BUTTON_GAP = space.gutter;
 
-const MAC_MODELS = [
-  ["macbook", "laptopcomputer"],
-  ["macmini", "macmini"],
-  ["macstudio", "macstudio"],
-  ["macpro", "macpro.gen3"],
-  ["imac", "desktopcomputer"],
-] as const satisfies readonly (readonly [string, SFSymbol])[];
-
 /**
- * The header's host chip: the host's kind of computer, guessed from the name the server gives, and
- * its name, opening the host menu. The chip is React Native, so the bar sizes its glass from the first layout. A
- * SwiftUI menu with an empty label lies over it to open the native menu, since a native bar item
- * can't show a symbol and a title together.
+ * The header's host chip: the host's kind of computer, guessed from the name the server last gave,
+ * and its name, opening the host menu. A brief loss changes nothing here. The chip is React Native,
+ * so the bar sizes its glass from the first layout. A SwiftUI menu with an empty label lies over it
+ * to open the native menu, since a native bar item can't show a symbol and a title together.
  */
-export function HostMenu({
-  status,
-  copy,
-  actions,
-  hasFilter,
-}: {
-  status: HostStatus;
-  copy: StatusCopy;
-  actions: InboxActions;
-  hasFilter: boolean;
-}) {
+export function HostMenu({ actions, hasFilter }: { actions: InboxActions; hasFilter: boolean }) {
   const { host, hosts } = useHost();
-  const connection = useConnectionState(useConnection());
+  const machine = useHostPresentation((shown) => machineSymbol(shown.server));
+  const live = useHostLive();
+  const spoken = useHostPresentation((shown) =>
+    statusShown(shown.status) ? `, ${statusCopy(shown.status, host.name).label}` : "",
+  );
   const windowWidth = useWindowDimensions().width;
   const trailing = hasFilter ? sizes.target * 2 + BUTTON_GAP : sizes.target;
   const reserve = BAR_MARGINS + space.turn + trailing;
   const maxWidth = Math.max(sizes.target, Math.min(sizes.chipMaxWidth, windowWidth - reserve));
-  const machine = connection.kind === "open" ? machineSymbol(connection.server.name) : undefined;
-  const live = status.kind === "live" || status.kind === "syncing";
-  const spoken = copy.shown ? `, ${copy.label}` : "";
 
   return (
     <html.div style={[styles.chip, styles.maxWidth(maxWidth)]}>
       <html.div style={styles.glyph} aria-hidden>
-        <Glyph name={machine ?? FALLBACK_MACHINE} size="status" tone="label" />
+        <Glyph name={machine} size="status" tone="label" />
       </html.div>
       <html.span aria-hidden style={[textStyles.hostName, styles.name]}>
         {host.name}
@@ -112,12 +91,6 @@ export function HostMenu({
       </Host>
     </html.div>
   );
-}
-
-function machineSymbol(name: string): SFSymbol {
-  const model = name.toLowerCase().replaceAll(/[^a-z]/g, "");
-
-  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? FALLBACK_MACHINE;
 }
 
 const styles = css.create({

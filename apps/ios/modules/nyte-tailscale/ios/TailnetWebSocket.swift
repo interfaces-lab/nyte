@@ -6,6 +6,10 @@ import Foundation
 /// the socket's own queue, and the last event is always `closed`. TLS, certificate checks and
 /// framing are URLSession's, end to end with the host: the proxy only carries the bytes.
 ///
+/// A socket made with `inflates` asked its host for deflated messages, with `deflate=1` in its URL.
+/// It inflates each deflated message with its `FrameInflater`, in order, before `handler` sees it,
+/// so `bytes` is always the message the host meant, and closes with 1002 on one it can't inflate.
+///
 /// A failed receive or send only records why. The task's completion, its last delegate event,
 /// decides how the socket ended, so a receive failure that races the peer's close frame can't
 /// hide the peer's code.
@@ -26,6 +30,11 @@ final class TailnetWebSocket: @unchecked Sendable {
 
   private static let abnormalClosure = 1006
 
+  private static let protocolError = 1002
+
+  /// Set when the socket asked for deflated messages. Touched only on `queue`.
+  private let inflater: FrameInflater?
+
   private let queue: DispatchQueue
   private let handler: @Sendable (Event) -> Void
 
@@ -37,41 +46,35 @@ final class TailnetWebSocket: @unchecked Sendable {
   private var failure: Error?
   private var ended = false
 
-  init(url: URL, subprotocol: String?, handler: @escaping @Sendable (Event) -> Void) {
+  init(url: URL, subprotocol: String?, inflates: Bool, handler: @escaping @Sendable (Event) -> Void) {
     self.queue = DispatchQueue(label: "dev.nyte.tailscale.socket")
+    self.inflater = inflates ? FrameInflater() : nil
     self.handler = handler
 
     queue.async { self.open(url, subprotocol) }
   }
 
   func send(_ message: URLSessionWebSocketTask.Message) {
-    queue.async {
-      guard !self.ended, let task = self.task else {
-        return
-      }
-      task.send(message) { [weak self] error in
-        guard let self, let error else {
-          return
-        }
-        self.queue.async { self.fail(error) }
-      }
-    }
+    queue.async { self.write(message) }
   }
 
   func close(code: Int, reason: String) {
-    queue.async {
-      guard !self.ended else {
-        return
-      }
+    queue.async { self.shut(code: code, reason: reason) }
+  }
 
-      guard let task = self.task else {
-        self.end(code: code, reason: reason)
-        return
-      }
-      let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure
-      self.closing = (code, reason)
-      task.cancel(with: closeCode, reason: Data(reason.utf8))
+  /// Sends a close frame, or ends at once when there is no task yet. Runs on `queue`.
+  private func shut(code: Int, reason: String) {
+    guard !ended else {
+      return
     }
+
+    guard let task else {
+      end(code: code, reason: reason)
+      return
+    }
+    let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure
+    closing = (code, reason)
+    task.cancel(with: closeCode, reason: Data(reason.utf8))
   }
 
   private func open(_ url: URL, _ subprotocol: String?) {
@@ -109,20 +112,45 @@ final class TailnetWebSocket: @unchecked Sendable {
           return
         }
         switch result {
-        case .success(let message):
-          switch message {
-          case .string(let text):
-            self.handler(.text(text))
-          case .data(let bytes):
-            self.handler(.bytes(bytes))
-          @unknown default:
-            break
+        case .success(.string(let text)):
+          self.handler(.text(text))
+        case .success(.data(let bytes)):
+          guard let message = self.original(of: bytes) else {
+            self.shut(code: Self.protocolError, reason: "The server sent a frame this app can't inflate.")
+            return
           }
-          self.receive(from: task)
+          self.handler(.bytes(message))
+        case .success:
+          break
         case .failure(let error):
           self.fail(error)
+          return
         }
+        self.receive(from: task)
       }
+    }
+  }
+
+  /// The message the host meant by `bytes`: inflated when this socket asked for deflated messages and
+  /// `bytes` is one, else as it arrived. `nil` when it can't be inflated. Runs on `queue`.
+  private func original(of bytes: Data) -> Data? {
+    guard let inflater, FrameInflater.isDeflated(bytes) else {
+      return bytes
+    }
+
+    return inflater.inflate(bytes, limit: Self.largestMessage)
+  }
+
+  /// Runs on `queue`.
+  private func write(_ message: URLSessionWebSocketTask.Message) {
+    guard !ended, let task else {
+      return
+    }
+    task.send(message) { [weak self] error in
+      guard let self, let error else {
+        return
+      }
+      self.queue.async { self.fail(error) }
     }
   }
 

@@ -12,7 +12,9 @@ export function HostStatusBadge({ copy }: { copy: StatusCopy }) {
 
   return (
     <HStack spacing={space.glyphLabel}>
-      {copy.glyph === "progress" ? <ProgressView modifiers={[accessibilityHidden()]} /> : null}
+      {copy.shown && copy.glyph === "progress" ? (
+        <ProgressView modifiers={[accessibilityHidden()]} />
+      ) : null}
       {warns ? (
         <Image
           systemName="exclamationmark.circle.fill"

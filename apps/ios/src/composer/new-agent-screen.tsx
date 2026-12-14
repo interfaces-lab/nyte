@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useHost, useHostPresentation } from "../computers/host-context.tsx";
+import { statusShown } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
 import { Screen } from "../ui/layout.tsx";
@@ -99,8 +100,8 @@ function NewAgentComposer({
 export function NewAgentState({ projects, idle }: { projects: Projects; idle: ReactNode }) {
   const theme = useTheme();
   const host = useHost().host.name;
-  const { copy } = useHostStatus();
-  if (copy.shown && (projects.kind !== "ready" || projects.all.length === 0)) {
+  const lost = useHostPresentation((shown) => statusShown(shown.status));
+  if (lost && (projects.kind !== "ready" || projects.all.length === 0)) {
     return <OfflineEmptyState resource="folders" />;
   }
 

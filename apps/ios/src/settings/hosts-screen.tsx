@@ -30,7 +30,10 @@ import { firstSectionMargin } from "../ui/form-sheet.tsx";
 import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { TileLabel } from "./setting-rows.tsx";
 
-/** Host actions are available on the Settings form. Forget always requires confirmation. */
+/**
+ * Host actions are available on the Settings form. Forget always requires confirmation. Rename
+ * is the active host's alone: the name is the host's, so only a connected one can take a new one.
+ */
 export function HostsSection() {
   const { host: active, hosts } = useHost();
   const { copy } = useHostStatus();
@@ -48,12 +51,14 @@ export function HostsSection() {
               systemImage="trash"
               onPress={() => confirmForget(host)}
             />
-            <Button
-              label="Rename"
-              systemImage="pencil"
-              onPress={() => router.push(`/hosts/${host.id}`)}
-              modifiers={[tint(tileTints.gray)]}
-            />
+            {host.id === active.id ? (
+              <Button
+                label="Rename"
+                systemImage="pencil"
+                onPress={() => router.push(`/hosts/${host.id}`)}
+                modifiers={[tint(tileTints.gray)]}
+              />
+            ) : null}
           </SwipeActions.Actions>
         </SwipeActions>
       ))}

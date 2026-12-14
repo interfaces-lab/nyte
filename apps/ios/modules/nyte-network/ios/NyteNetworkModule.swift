@@ -22,21 +22,8 @@ public final class NyteNetworkModule: Module {
       return self.latest
     }
 
-    // A monitor reports the current path as soon as it starts.
     OnStartObserving {
-      self.lock.lock()
-      guard self.monitor == nil else {
-        self.lock.unlock()
-        return
-      }
-      let next = NWPathMonitor()
-      self.monitor = next
-      self.lock.unlock()
-
-      next.pathUpdateHandler = { [weak self, weak next] path in
-        self?.report(path, from: next)
-      }
-      next.start(queue: self.queue)
+      self.startMonitor()
     }
 
     OnStopObserving {
@@ -48,6 +35,23 @@ public final class NyteNetworkModule: Module {
 
       stopped?.cancel()
     }
+  }
+
+  /// Starts a monitor unless one runs. A monitor reports the current path as soon as it starts.
+  private func startMonitor() {
+    lock.lock()
+    guard monitor == nil else {
+      lock.unlock()
+      return
+    }
+    let next = NWPathMonitor()
+    monitor = next
+    lock.unlock()
+
+    next.pathUpdateHandler = { [weak self, weak next] path in
+      self?.report(path, from: next)
+    }
+    next.start(queue: queue)
   }
 
   /// Runs on `queue`. A monitor that was stopped reports nothing.

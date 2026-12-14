@@ -15,7 +15,7 @@ import type { StagedPhoto } from "../media/staged-photos.ts";
 import { haptic } from "../ui/haptics.ts";
 import type { ComposerAction } from "./composer-state.ts";
 import type { ChatTarget, ComposerTarget, NewTarget } from "./composer-target.ts";
-import { closeTextEdit } from "./drafts.ts";
+import { clearStartChoice, closeTextEdit } from "./drafts.ts";
 import type { FilesUpdate, PhotosUpdate } from "./drafts.ts";
 
 interface Submitted {
@@ -118,6 +118,7 @@ export function useSubmit({
       }),
     );
     setDraft("");
+    clearStartChoice(store.records);
     void openStartedChat(chat, start.opens);
   };
 

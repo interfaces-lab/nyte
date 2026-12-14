@@ -10,7 +10,7 @@ import {
   parseTimestampMs,
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks } from "@nyte-ai/sdk/view";
-import { useHostStatus } from "../computers/host-context.tsx";
+import { useHostPresentation, useHostStatus } from "../computers/host-context.tsx";
 import { projectName, useProjects } from "../composer/projects.ts";
 import type { InboxShow } from "./inbox-show.ts";
 import { useServerFeeds } from "./server-feeds.tsx";
@@ -51,7 +51,7 @@ export function useInbox(filter: InboxFilter) {
   const feeds = useServerFeeds();
   const folders = useProjects();
   const workspaces = folders.kind === "ready" ? folders.all : [];
-  const watched = feeds.chats.status === "ready" ? feeds.chats.data : undefined;
+  const watched = feeds.shownChats;
   const { chats, marks } = useWatchedChats();
   const request: Params<"chats.list"> | undefined = search
     ? { query: search }
@@ -86,7 +86,8 @@ export function useInbox(filter: InboxFilter) {
     if (members !== undefined) void refetch({ cancelRefetch: false });
   }, [members, refetch]);
 
-  const { status, copy } = useHostStatus(watched !== undefined);
+  const { status, copy } = useHostStatus(feeds.chats.status === "ready");
+  const staleSince = useHostPresentation((shown) => shown.since);
   const now = useInboxClock();
   const findChatWorkspace = (row: ChatsRow) => findWorkspace(row.folder, workspaces)?.id;
   const nameProject = (workspace: IdWorkspace | null) => {
@@ -163,10 +164,10 @@ export function useInbox(filter: InboxFilter) {
     folders,
     status,
     copy,
-    staleSince: feeds.awaySince,
+    staleSince,
     updated:
-      status.kind === "offline" && feeds.awaySince !== undefined
-        ? updatedLabel(feeds.awaySince, now)
+      status.kind === "offline" && staleSince !== undefined
+        ? updatedLabel(staleSince, now)
         : undefined,
     now,
     showMore: () => {

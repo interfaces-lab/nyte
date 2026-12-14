@@ -23,7 +23,12 @@ export type TailnetStatus =
     }
   | { readonly state: "error"; readonly message: string };
 
-/** A WebSocket to a host on the tailnet, dialled through this iPhone's node. It opens when made. */
+/**
+ * A WebSocket to a host on the tailnet, dialled through this iPhone's node. It opens when made. One
+ * made with `inflates` inflates the binary messages a host deflated for it, which it asks for with
+ * `deflate=1` in `url`, so `message` always has the message the host meant. It closes with 1002 on
+ * one it can't inflate.
+ */
 export declare class TailnetSocket extends SharedObject<{
   open(): void;
   message(event: { readonly data: string | Uint8Array }): void;
@@ -35,7 +40,7 @@ export declare class TailnetSocket extends SharedObject<{
    */
   close(event: { readonly code: number; readonly reason: string }): void;
 }> {
-  constructor(url: string, subprotocol: string | null);
+  constructor(url: string, subprotocol: string | null, inflates: boolean);
   ready(): void;
   sendText(text: string): void;
   sendBytes(bytes: Uint8Array): void;

@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 import { EDIT_ENDED_NOTICES, textEditLost } from "@nyte-ai/sdk/view";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason, queuedSendCopy } from "../computers/host-status.ts";
+import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
+import { queuedSendCopy } from "../computers/host-status.ts";
 import { useDelivery } from "../settings/preferences.ts";
 import { useDrawer } from "../ui/drawer.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
@@ -36,7 +36,6 @@ import { useAttachments, errorText } from "./use-attachments.ts";
  */
 export function useComposer(target: ComposerTarget, card: CardGeometry, shortcutsEnabled = true) {
   const { connection, host, store } = useHost();
-  const status = useHostStatus().status;
   const drawer = useDrawer();
   const chat = targetChat(target);
   const answering = target.kind === "chat" ? target.answering : undefined;
@@ -125,7 +124,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     if (!routeFocused) dismissOnLeave();
   }, [routeFocused]);
 
-  const away = hostUnavailableReason(status, host.name);
+  const away = useHostUnavailable();
 
   const send = useSubmit({
     target,

@@ -1,0 +1,6 @@
+{
+  "name": "nyte-forward",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loopback listeners and an in-app browser for opening a host's local web servers on the phone."
+}

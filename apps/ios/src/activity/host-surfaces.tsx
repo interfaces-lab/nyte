@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { useConnectionState } from "@nyte-ai/sdk/react";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useHost, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
 import { useProjects } from "../composer/projects.ts";
 import { useChatNotifications } from "../inbox/chat-notification.ts";
 import { useWatchedChats } from "../inbox/inbox-data.ts";
@@ -18,14 +17,15 @@ import { usePushRegistration } from "./push-registration.ts";
  * link held across a server switch.
  */
 export function HostSurfaces() {
-  const { connection, host, hosts, store } = useHost();
-  const open = useConnectionState(connection).kind === "open";
-  const { status } = useHostStatus();
+  const { host, hosts, store } = useHost();
+  const open = useHostLive();
+  const unreachable = useHostPresentation(
+    ({ status }) =>
+      status.kind === "offline" || status.kind === "away" || status.kind === "blocked",
+  );
   const feeds = useServerFeeds();
   const { chats, ready } = useWatchedChats();
   const folders = useProjects();
-  const unreachable =
-    status.kind === "offline" || status.kind === "away" || status.kind === "blocked";
 
   useWorkActivity(
     feeds.chats.status === "ready" && feeds.activity.status === "ready"

@@ -22,6 +22,7 @@ import { controlDial, DEVICE_NAME, savePairedHost } from "./host-context.tsx";
 import { requestPairing } from "./pairing.ts";
 import type { AskToPair, PairResult } from "./pairing.ts";
 import { tailnet } from "./tailnet.ts";
+import { waitForGate } from "./tailnet-gate.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
 
 type Stage =
@@ -124,12 +125,23 @@ async function pairWith(
   const server = connect(controlDial(link.host.address)());
   const ask: AskToPair = (params, signal) =>
     server.watch("server.pairing.request", params, { signal });
-  const outcome = await requestPairing(ask, {
-    token: link.token,
-    name: DEVICE_NAME,
-    signal,
-    onCode,
-  }).finally(() => server.close());
+  let outcome;
+
+  try {
+    outcome = await requestPairing(ask, { token: link.token, name: DEVICE_NAME, signal, onCode });
+
+    if (
+      outcome.kind === "denied" &&
+      (await server.call("server.version", {}, { signal }).then(
+        (said) => said.id === link.host.id,
+        () => false,
+      ))
+    ) {
+      outcome = { kind: "paired" } as const;
+    }
+  } finally {
+    server.close();
+  }
 
   if (outcome.kind !== "paired") return outcome;
 
@@ -143,16 +155,15 @@ async function pairWith(
   }
 }
 
-/** Waits for the node to get past starting, signing in when it asks, and dials only once it is running. */
 async function readyTailnet(address: string, signal: AbortSignal): Promise<PairResult | undefined> {
-  const gate = await tailnet.waitFor(address, signal, settled);
+  const gate = await waitForGate(tailnet, address, signal, settled);
   if (gate?.kind !== "signIn" && gate?.kind !== "stopped") return blocked(gate);
 
   const signedIn = await tailnet.signIn();
   if (signal.aborted) return { kind: "cancelled" };
   if (signedIn.kind === "failed") return { kind: "tailnetStopped", message: signedIn.message };
   if (signedIn.kind === "cancelled") return { kind: "signIn" };
-  return blocked(await tailnet.waitFor(address, signal, settled));
+  return blocked(await waitForGate(tailnet, address, signal, settled));
 }
 
 function settled(gate: TailnetGate): gate is Exclude<TailnetGate, { kind: "starting" }> {

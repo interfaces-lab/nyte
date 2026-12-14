@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { networkPaths } from "../../modules/nyte-network/src/nyte-network.ts";
-import type { NetworkPath } from "../../modules/nyte-network/src/nyte-network.ts";
+import { createResume } from "./resume.ts";
 import { tailnet } from "./tailnet.ts";
 
 export type Reachability =
@@ -16,52 +16,29 @@ const wakes = new Set<() => void>();
 
 let reachability: Reachability = ONLINE;
 
-let path: NetworkPath | undefined;
+const resume = createResume({
+  backgrounded: AppState.currentState === "background",
+  wakeNode: () => tailnet.wake(),
+  wake: () => {
+    for (const wake of wakes) wake();
+  },
+});
 
-let backgrounded = AppState.currentState === "background";
-
-let recovering: Promise<void> | undefined;
-
-networkPaths.addListener("onChange", (next) => {
-  const before = path;
-  path = next;
-
-  reachability = next.satisfied
+networkPaths.addListener("onChange", (path) => {
+  reachability = path.satisfied
     ? ONLINE
     : reachability.kind === "offline"
       ? reachability
       : { kind: "offline", since: Date.now() };
 
   for (const listener of listeners) listener();
-
-  if (
-    before !== undefined &&
-    next.satisfied &&
-    (!before.satisfied || before.interfaces !== next.interfaces)
-  ) {
-    recover();
-  }
+  resume.path(path);
 });
 
-AppState.addEventListener("change", (next) => {
-  if (next === "background") {
-    backgrounded = true;
-  } else if (next === "active" && backgrounded) {
-    backgrounded = false;
-    recover();
-  }
+AppState.addEventListener("change", (state) => {
+  resume.appState(state);
+  for (const listener of listeners) listener();
 });
-
-/** Wakes the node, then every `onWake` listener, once; a trigger while that runs joins it. */
-function recover(): void {
-  recovering ??= tailnet
-    .wake()
-    .catch(() => undefined)
-    .then(() => {
-      recovering = undefined;
-      for (const wake of wakes) wake();
-    });
-}
 
 export const network = {
   snapshot: (): Reachability => reachability,
@@ -71,9 +48,8 @@ export const network = {
     return () => listeners.delete(listener);
   },
   /**
-   * Calls `listener` after a return from the background, and after the phone comes back online
-   * or moves to other interfaces, once the tailnet node has woken for it. A sheet or Control
-   * Center over the app, or a path event that changes nothing, calls nothing.
+   * Calls `listener` once the tailnet node has woken after a return from the background, or after
+   * the phone comes back online or moves to other interfaces.
    */
   onWake: (listener: () => void): (() => void) => {
     wakes.add(listener);
@@ -84,4 +60,9 @@ export const network = {
 
 export function useReachability(): Reachability {
   return useSyncExternalStore(network.subscribe, network.snapshot);
+}
+
+/** Whether the app is in front: anything but the background, so a sheet over it still counts. */
+export function useForeground(): boolean {
+  return useSyncExternalStore(network.subscribe, resume.foreground);
 }

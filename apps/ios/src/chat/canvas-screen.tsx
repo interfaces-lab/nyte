@@ -9,8 +9,10 @@ import { css, html } from "react-strict-dom";
 import { canvasStartHeight } from "@nyte-ai/canvas/protocol";
 import type { CanvasModule } from "@nyte-ai/canvas/protocol";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { useCanvasesFeed, useConnectionState } from "@nyte-ai/sdk/react";
+import { useCanvasesFeed } from "@nyte-ai/sdk/react";
 import type { CanvasDrawn } from "@nyte-ai/sdk/server";
+import { useHost, useHostPresentation } from "../computers/host-context.tsx";
+import { statusCopy, statusShown } from "../computers/host-status.ts";
 import { DarkScheme } from "../ui/dark-scheme.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
@@ -41,14 +43,15 @@ export function CanvasScreen({
 }) {
   const canvases = chatCanvases(connection, chat);
   const feed = useCanvasesFeed(connection, chat);
-  const state = useConnectionState(connection);
+  const name = useHost().host.name;
+  const away = useHostPresentation((shown) =>
+    statusShown(shown.status) ? statusCopy(shown.status, name).title : undefined,
+  );
   const view =
     feed.status === "ready"
       ? feed.data.canvases.find((candidate) => candidate.canvas === canvas)
       : undefined;
   const read = useDrawnCanvas(canvases, view);
-  const away =
-    state.kind === "away" ? state.reason : state.kind === "refused" ? state.message : undefined;
   const load = canvasLoad(feed.status === "ready", view !== undefined, read, away);
 
   return (

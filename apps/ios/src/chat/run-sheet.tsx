@@ -18,8 +18,7 @@ import {
   waitingLabel,
 } from "@nyte-ai/sdk/view";
 import type { Message } from "@nyte-ai/sdk/view";
-import { useConnection, useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
+import { useConnection, useHostUnavailable } from "../computers/host-context.tsx";
 import { Button } from "../ui/button.tsx";
 import { DEVICE } from "../ui/device.ts";
 import { Inset, Screen } from "../ui/layout.tsx";
@@ -59,10 +58,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
   const info = snapshot?.turns.find((entry) => entry.id === turn);
   const run =
     info === undefined ? undefined : snapshot?.runs.find((entry) => entry.id === info.run);
-  const away = hostUnavailableReason(
-    useHostStatus(work.status === "ready" && !frozen).status,
-    useHost().host.name,
-  );
+  const away = useHostUnavailable();
   const load = runSheetLoad(work, run, info?.answer?.id, away);
   const live = run !== undefined && runIsActive(run) && !frozen;
   const stop = useStopRun();

@@ -103,7 +103,7 @@ function useUnreadRow(active: ActiveChat, looking: boolean): string | undefined 
   const observed = visitBoundary({
     visit,
     readThrough: active.snapshot?.read_through,
-    settled: active.turns.every((turn) => turn.loaded),
+    settled: active.reconciled && active.turns.every((turn) => turn.loaded),
     looking,
     replies,
   });
@@ -117,7 +117,7 @@ function useMarkRead(active: ActiveChat, looking: boolean) {
   const { connection, id } = active;
   const latest = active.turns.at(-1);
   const mark =
-    looking && latest !== undefined && active.fresh
+    looking && latest !== undefined && active.reconciled
       ? `${latest.turn.id}:${String(latest.replies.length)}:${latest.run?.status ?? ""}`
       : undefined;
 

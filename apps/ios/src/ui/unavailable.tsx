@@ -36,7 +36,7 @@ export function Unavailable({
       label={action.label}
       onPress={action.onPress}
       modifiers={[
-        buttonStyle(action.prominent ? "borderedProminent" : "bordered"),
+        buttonStyle(action.prominent ? "glassProminent" : "glass"),
         controlSize("large"),
         tint(action.prominent ? theme.selectedAccent : theme.label),
       ]}

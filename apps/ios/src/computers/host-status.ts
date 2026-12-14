@@ -1,3 +1,4 @@
+import type { SFSymbol } from "expo-symbols";
 import type { ConnectionState, RefusedReason } from "@nyte-ai/sdk/connect";
 import type { Reachability } from "./network.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
@@ -16,39 +17,37 @@ export type BlockedReason =
 /**
  * How the active host stands, the one answer every connection indicator draws. `live` and
  * `syncing` have the host's answer; `syncing` is still loading what the screen shows. `connecting`
- * is the first dial since launch or a host switch. `offline` is this iPhone without a network.
- * `away` is a host that stopped answering, which the connection keeps redialling; `unstable` when
- * the host kept closing the connection soon after it opened. `blocked` needs the person: nothing
- * retries it on its own.
+ * is the first dial since launch or a host switch, unannounced for its first second. `offline` is
+ * this iPhone without a network. `away` is a host that stopped answering, which the connection
+ * keeps redialling: `unreachable` once it has been gone a while, `unstable` when the host kept
+ * closing the connection soon after it opened. `blocked` needs the person: nothing retries it on
+ * its own.
  */
 export type HostStatus =
   | { readonly kind: "live" }
   | { readonly kind: "syncing" }
-  | { readonly kind: "connecting"; readonly since: number }
-  | { readonly kind: "offline"; readonly since: number }
-  | { readonly kind: "away"; readonly since: number; readonly unstable: boolean }
+  | { readonly kind: "connecting"; readonly shown: boolean }
+  | { readonly kind: "offline" }
+  | { readonly kind: "away"; readonly phase: "reconnecting" | "unreachable" | "unstable" }
   | { readonly kind: "blocked"; readonly reason: BlockedReason };
 
-export interface StatusInput {
-  readonly state: ConnectionState;
-  readonly path: Reachability;
-  /** Whether what the screen shows is current with the host. */
-  readonly fresh: boolean;
-  /** When the connection started dialling, or last lost the host. */
-  readonly since: number;
-  /** What the route to the host waits on. A host that answers is live whatever it says. */
-  readonly tailnet: TailnetGate;
-}
-
-export function hostStatus({ state, path, fresh, since, tailnet }: StatusInput): HostStatus {
-  if (path.kind === "offline") return { kind: "offline", since: path.since };
+/**
+ * The host as the connection, the network and the tailnet say it stands this instant, with no
+ * grace: a drop reads `away` at once. A host that answers is live whatever the tailnet says.
+ */
+export function rawStatus(
+  state: ConnectionState,
+  path: Reachability,
+  tailnet: TailnetGate,
+): HostStatus {
+  if (path.kind === "offline") return { kind: "offline" };
 
   if (state.kind !== "open") {
     switch (tailnet.kind) {
       case "ready":
         break;
       case "starting":
-        return { kind: "connecting", since };
+        return { kind: "connecting", shown: true };
       case "signIn":
         return { kind: "blocked", reason: "tailscale-sign-in" };
       case "approval":
@@ -65,20 +64,27 @@ export function hostStatus({ state, path, fresh, since, tailnet }: StatusInput):
 
   switch (state.kind) {
     case "open":
-      return fresh ? { kind: "live" } : { kind: "syncing" };
+      return { kind: "live" };
     case "away":
-      return { kind: "away", since, unstable: state.unstable };
+      return { kind: "away", phase: state.unstable ? "unstable" : "reconnecting" };
     case "refused":
       return { kind: "blocked", reason: state.reason };
     case "connecting":
     case "closed":
-      return { kind: "connecting", since };
+      return { kind: "connecting", shown: true };
     default: {
       const exhaustive: never = state;
 
       return exhaustive;
     }
   }
+}
+
+/** Whether indicators announce `status`. Live and syncing say nothing, nor does a dial's first second. */
+export function statusShown(status: HostStatus): boolean {
+  return status.kind === "connecting"
+    ? status.shown
+    : status.kind !== "live" && status.kind !== "syncing";
 }
 
 /** The connection sheet’s symbol and the banner’s tone. */
@@ -97,16 +103,10 @@ export interface StatusCopy {
   readonly glyph: StatusIcon | undefined;
 }
 
-/** How long a dial or a drop stays unannounced, so a quick reconnect shows nothing. */
-export const STATUS_GRACE_MS = 1000;
-
-/** How long a lost host reads as reconnecting before it reads as unreachable. */
-export const UNREACHABLE_MS = 10_000;
-
 const SAVED_STAY = "Your saved chats stay readable.";
 
-/** The wording of `status` for the host named `host`, at `now`. */
-export function statusCopy(status: HostStatus, host: string, now: number): StatusCopy {
+/** The wording of `status` for the host named `host`. */
+export function statusCopy(status: HostStatus, host: string): StatusCopy {
   switch (status.kind) {
     case "live":
       return quiet("Connected", "Connected");
@@ -115,7 +115,7 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
     case "connecting":
       return {
         ...quiet(`Connecting to ${host}\u2026`, "Connecting\u2026"),
-        shown: now - status.since >= STATUS_GRACE_MS,
+        shown: status.shown,
         glyph: "progress",
       };
     case "offline":
@@ -127,31 +127,34 @@ export function statusCopy(status: HostStatus, host: string, now: number): Statu
         detail: `This ${DEVICE} has no internet connection. Nyte reconnects to ${host} on its own when it\u2019s back. ${SAVED_STAY}`,
         glyph: "offline",
       };
-    case "away": {
-      if (status.unstable) {
-        return {
-          ...quiet(`Connection to ${host} keeps dropping`, "Keeps dropping"),
-          shown: true,
-          detail: `${host} answers, then the connection closes. Nyte keeps reconnecting on its own. ${SAVED_STAY}`,
-          glyph: "warning",
-        };
-      }
-      const away = now - status.since;
-      const shown = away >= STATUS_GRACE_MS;
-
-      return away < UNREACHABLE_MS
-        ? {
+    case "away":
+      switch (status.phase) {
+        case "reconnecting":
+          return {
             ...quiet(`Reconnecting to ${host}\u2026`, "Reconnecting\u2026"),
-            shown,
+            shown: true,
             glyph: "progress",
-          }
-        : {
+          };
+        case "unreachable":
+          return {
             ...quiet(`Can\u2019t reach ${host}`, "Can\u2019t reach"),
-            shown,
+            shown: true,
             detail: `${host} didn\u2019t answer. Check that Tailscale is on here and ${host} is awake with Nyte running. ${SAVED_STAY}`,
             glyph: "warning",
           };
-    }
+        case "unstable":
+          return {
+            ...quiet(`Connection to ${host} keeps dropping`, "Keeps dropping"),
+            shown: true,
+            detail: `${host} answers, then the connection closes. Nyte keeps reconnecting on its own. ${SAVED_STAY}`,
+            glyph: "warning",
+          };
+        default: {
+          const exhaustive: never = status.phase;
+
+          return exhaustive;
+        }
+      }
     case "blocked":
       return blockedCopy(status.reason, host);
     default: {
@@ -180,6 +183,21 @@ export function hostUnavailableReason(status: HostStatus, host: string): string 
       return exhaustive;
     }
   }
+}
+
+const MAC_MODELS = [
+  ["macbook", "laptopcomputer"],
+  ["macmini", "macmini"],
+  ["macstudio", "macstudio"],
+  ["macpro", "macpro.gen3"],
+  ["imac", "desktopcomputer"],
+] as const satisfies readonly (readonly [string, SFSymbol])[];
+
+/** The host's kind of computer, guessed from the name its server gives, if it gave one yet. */
+export function machineSymbol(server: string | undefined): SFSymbol {
+  const model = server?.toLowerCase().replaceAll(/[^a-z]/g, "") ?? "";
+
+  return MAC_MODELS.find(([word]) => model.includes(word))?.[1] ?? "desktopcomputer";
 }
 
 /** What a message waiting in the outbox says until the host has it. */

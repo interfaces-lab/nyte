@@ -1,5 +1,4 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
 import Constants from "expo-constants";
 import {
   addPushTokenListener,
@@ -15,9 +14,9 @@ import {
   getLiveActivityPushTokens,
 } from "@use-voltra/ios-client";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { useConnectionState } from "@nyte-ai/sdk/react";
 import type { Params, PushEnvironment } from "@nyte-ai/sdk/server";
-import { useHost } from "../computers/host-context.tsx";
+import { useHost, useHostLive } from "../computers/host-context.tsx";
+import { useForeground } from "../computers/network.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { appLink } from "./app-links.ts";
 import { hostPath } from "./host-path.ts";
@@ -48,9 +47,9 @@ const registered = new WeakMap<Connection, string>();
  */
 export function usePushRegistration(): void {
   const { connection, host } = useHost();
-  const open = useConnectionState(connection).kind === "open";
+  const open = useHostLive();
   const current = useSyncExternalStore(subscribe, () => tokens);
-  const foreground = useSyncExternalStore(subscribeAppState, inForeground);
+  const foreground = useForeground();
 
   useMountEffect(collectTokens);
 
@@ -216,18 +215,4 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
   return () => listeners.delete(listener);
-}
-
-/**
- * Whether the app holds `push.foreground`: anything but the background. A sheet, Face ID or
- * Control Center over the app leaves it held, so coming back from them restarts nothing.
- */
-export function inForeground(): boolean {
-  return AppState.currentState !== "background";
-}
-
-function subscribeAppState(onChange: () => void): () => void {
-  const subscription = AppState.addEventListener("change", onChange);
-
-  return () => subscription.remove();
 }

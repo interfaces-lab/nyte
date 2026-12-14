@@ -64,8 +64,8 @@ public final class NyteTailscaleModule: Module {
     }
 
     Class(TailnetSocket.self) {
-      Constructor { (url: URL, subprotocol: String?) in
-        TailnetSocket(url: url, subprotocol: subprotocol)
+      Constructor { (url: URL, subprotocol: String?, inflates: Bool) in
+        TailnetSocket(url: url, subprotocol: subprotocol, inflates: inflates)
       }
 
       Function("ready") { (socket: TailnetSocket) in

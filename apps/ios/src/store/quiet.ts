@@ -11,6 +11,14 @@ AppState.addEventListener("change", (state) => {
   for (const save of savers) save();
 });
 
+/** Runs `save` each time the app leaves the foreground, until the returned function stops it. */
+export function saveWhenBackgrounded(save: () => void): () => void {
+  const saver = () => save();
+  savers.add(saver);
+
+  return () => savers.delete(saver);
+}
+
 /**
  * Runs `save` at the screen's quiet moments: when it loses focus or unmounts, and when the app
  * leaves the foreground. MMKV writes synchronously, so a save made as the app goes to the

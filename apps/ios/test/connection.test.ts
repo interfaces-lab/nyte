@@ -70,7 +70,7 @@ describe("saved hosts", () => {
   const studio = { id: "server_1", name: "Studio", address: ADDRESS };
   const laptop = { id: "server_2", name: "Laptop", address: "https://laptop.tail1234.ts.net" };
 
-  it("saves a paired host as active, renames it in place and forgets it", async () => {
+  it("saves a paired host as active, follows what its server says in place and forgets it", async () => {
     const storage = memoryStorage();
     const store = createSavedHostStore(storage);
     await store.load();
@@ -79,13 +79,23 @@ describe("saved hosts", () => {
     await store.save(studio);
     await store.save(laptop);
     await store.select(studio.id);
-    await store.rename(studio.id, "Desk");
+    await store.follow(studio.id, { name: "Desk", address: studio.address });
     expect(store.getSnapshot()).toEqual({
       kind: "saved",
       hosts: [{ ...studio, name: "Desk" }, laptop],
       active: { ...studio, name: "Desk" },
     });
     expect(parseStoredHosts(storage.text ?? "")).toEqual(store.getSnapshot());
+
+    const moved = { ...laptop, address: "https://laptop-nyte.tail1234.ts.net" };
+    await store.follow(laptop.id, moved);
+    await store.follow("server_3", { name: "Unknown", address: ADDRESS });
+    expect(store.getSnapshot()).toEqual({
+      kind: "saved",
+      hosts: [{ ...studio, name: "Desk" }, moved],
+      active: { ...studio, name: "Desk" },
+    });
+    await store.follow(laptop.id, laptop);
 
     await store.save({ ...studio, name: "Studio again" });
     await store.remove(studio.id);

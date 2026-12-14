@@ -20,6 +20,7 @@
     "eas-build-post-install": "pnpm canvas:build",
     "canvas:build": "pnpm --dir ../../packages/canvas build",
     "icons:sync": "node ../../scripts/icons.mjs && node scripts/sync-completion-icons.mjs",
+    "feed-schemas": "node scripts/feed-schemas.mjs && pnpm -w exec oxfmt apps/ios/src/store/feed-schemas.gen.ts",
     "test": "vitest --run",
     "typecheck": "pnpm icons:sync && tsc --noEmit && node scripts/check-compiler.mjs"
   },

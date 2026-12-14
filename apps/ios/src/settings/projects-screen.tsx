@@ -26,12 +26,11 @@ import {
   truncationMode,
 } from "@expo/ui/swift-ui/modifiers";
 import type { WorkspacesWorkspace } from "@nyte-ai/sdk/server";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
+import { useHost, useHostPresentation } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
 import { updatedLabel } from "../inbox/sessions.ts";
-import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { sizes, space, swipeTints, tileTints, useTheme } from "../ui/theme.ts";
 import { firstSectionMargin, formModifiers } from "../ui/form-sheet.tsx";
 import {
@@ -53,15 +52,11 @@ const PROJECTS_FOOTER =
 export function ProjectsPage({ projects }: { projects: Projects }) {
   const theme = useTheme();
   const { host, connection } = useHost();
-  const status = useHostStatus().status;
   const now = useSecondClock(false);
   const folders = projects.kind === "ready" ? projects.all : [];
-  const savedAt = useServerFeeds().awaySince;
-  const answering = status.kind === "live" || status.kind === "syncing";
+  const savedAt = useHostPresentation((shown) => shown.since);
   const footer =
-    answering || savedAt === undefined
-      ? PROJECTS_FOOTER
-      : `${PROJECTS_FOOTER} ${updatedLabel(savedAt, now)}.`;
+    savedAt === undefined ? PROJECTS_FOOTER : `${PROJECTS_FOOTER} ${updatedLabel(savedAt, now)}.`;
   const addFolder = () =>
     promptAddFolder({
       connection,

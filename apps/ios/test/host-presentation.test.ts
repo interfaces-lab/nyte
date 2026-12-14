@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionState, Live } from "@nyte-ai/sdk/connect";
+import {
+  HELD_MS,
+  presentHost,
+  selectLive,
+  STATUS_GRACE_MS,
+  UNREACHABLE_MS,
+} from "../src/computers/host-presentation.ts";
+import type { HostPresentation } from "../src/computers/host-presentation.ts";
+import { machineSymbol, statusCopy, statusShown } from "../src/computers/host-status.ts";
+import type { Reachability } from "../src/computers/network.ts";
+import type { TailnetGate } from "../src/computers/tailnet-gate.ts";
+
+interface Cell<T> extends Live<T> {
+  set(next: T): void;
+}
+
+function cell<T>(value: T): Cell<T> {
+  const listeners = new Set<() => void>();
+
+  return {
+    get: () => value,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set(next) {
+      if (Object.is(next, value)) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+function renders(source: Live<HostPresentation>, select: (shown: HostPresentation) => unknown) {
+  let value = select(source.get());
+  let count = 0;
+  source.subscribe(() => {
+    const next = select(source.get());
+    if (Object.is(next, value)) return;
+    value = next;
+    count += 1;
+  });
+
+  return () => count;
+}
+
+const OPEN: ConnectionState = {
+  kind: "open",
+  server: { version: "1", build: "1", schema: "s", id: "server_studio", name: "Mac Studio" },
+  sameSchema: true,
+};
+
+const away = (unstable = false): ConnectionState => ({
+  kind: "away",
+  reason: "The server didn't answer.",
+  since: Date.now(),
+  unstable,
+});
+
+function host() {
+  const state = cell<ConnectionState>({ kind: "connecting" });
+  const path = cell<Reachability>({ kind: "online" });
+  const gate = cell<TailnetGate>({ kind: "ready" });
+  const seen: number[] = [];
+  const store = presentHost({ state, path, gate, seen: (at) => seen.push(at) });
+  const status = () => store.get().status;
+
+  return { state, path, gate, seen, store, status };
+}
+
+function settled() {
+  const settledHost = host();
+  settledHost.state.set(OPEN);
+  vi.advanceTimersByTime(HELD_MS);
+
+  return { ...settledHost, publishes: renders(settledHost.store, (shown) => shown) };
+}
+
+function blip(state: Cell<ConnectionState>): void {
+  state.set(away());
+  vi.advanceTimersByTime(250);
+  state.set(OPEN);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000_000);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the host's presentation", () => {
+  it("publishes nothing and keeps nothing through 20 brief losses", () => {
+    const studio = settled();
+    const before = studio.store.get();
+    expect(studio.seen).toHaveLength(1);
+
+    for (let loss = 0; loss < 20; loss += 1) {
+      blip(studio.state);
+      vi.advanceTimersByTime(HELD_MS + STATUS_GRACE_MS);
+    }
+
+    expect(studio.publishes()).toBe(0);
+    expect(studio.store.get()).toBe(before);
+    expect(studio.seen).toHaveLength(1);
+  });
+
+  it("shows a lasting loss as reconnecting at a second and unreachable at ten", () => {
+    const studio = settled();
+    studio.state.set(away());
+
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    expect(studio.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    vi.advanceTimersByTime(UNREACHABLE_MS - STATUS_GRACE_MS - 1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    vi.advanceTimersByTime(1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "unreachable" });
+    expect(studio.publishes()).toBe(2);
+  });
+
+  it("times a flapping connection from its first loss, reads it as one loss, and keeps the time once it holds", () => {
+    const studio = settled();
+    const lost = Date.now();
+    const flap = () => {
+      studio.state.set(studio.state.get().kind === "open" ? away() : OPEN);
+    };
+    studio.state.set(away());
+
+    for (let step = 1; step < 5; step += 1) {
+      vi.advanceTimersByTime(200);
+      flap();
+    }
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 800 - 1);
+    expect(studio.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    expect(studio.store.get().since).toBe(lost);
+
+    for (let step = 0; step < 20; step += 1) {
+      vi.advanceTimersByTime(200);
+      flap();
+    }
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    expect(studio.publishes()).toBe(1);
+
+    if (studio.state.get().kind !== "open") studio.state.set(OPEN);
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    expect(studio.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(HELD_MS - STATUS_GRACE_MS);
+    expect(studio.seen).toHaveLength(2);
+  });
+
+  it("shows refused, offline and unstable at once", () => {
+    const refused = settled();
+    refused.state.set({ kind: "refused", reason: "unpaired", message: "Pair again." });
+    expect(refused.status()).toEqual({ kind: "blocked", reason: "unpaired" });
+
+    const offline = settled();
+    offline.path.set({ kind: "offline", since: Date.now() });
+    expect(offline.status()).toEqual({ kind: "offline" });
+
+    const unstable = settled();
+    unstable.state.set(away(true));
+    expect(unstable.status()).toEqual({ kind: "away", phase: "unstable" });
+  });
+
+  it("dials quietly for a second after launch, then says so, and is live the moment it opens", () => {
+    const studio = host();
+    expect(statusShown(studio.status())).toBe(false);
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    expect(studio.status()).toEqual({ kind: "connecting", shown: true });
+
+    const quick = host();
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    quick.state.set(OPEN);
+    expect(quick.status()).toEqual({ kind: "live" });
+  });
+});
+
+describe("what the presentation's readers see", () => {
+  it("keeps the host menu's glyph and sections through a blip, and its glyph through a loss", () => {
+    const studio = settled();
+    const glyph = renders(studio.store, (shown) => machineSymbol(shown.server));
+    const sections = renders(studio.store, selectLive);
+    const spoken = renders(studio.store, (shown) =>
+      statusShown(shown.status) ? statusCopy(shown.status, "Studio").label : "",
+    );
+    expect(machineSymbol(studio.store.get().server)).toBe("macstudio");
+
+    blip(studio.state);
+    vi.advanceTimersByTime(HELD_MS);
+    expect([glyph(), sections(), spoken()]).toEqual([0, 0, 0]);
+
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    expect(machineSymbol(studio.store.get().server)).toBe("macstudio");
+    expect([glyph(), sections(), spoken()]).toEqual([0, 1, 1]);
+  });
+
+  it("leaves feed readers alone through a blip", () => {
+    const studio = settled();
+    const fresh = renders(studio.store, selectLive);
+    const staleSince = renders(studio.store, (shown) => shown.since);
+    const status = renders(studio.store, (shown) => shown.status);
+
+    for (let loss = 0; loss < 5; loss += 1) {
+      blip(studio.state);
+      vi.advanceTimersByTime(HELD_MS);
+    }
+
+    expect([fresh(), staleSince(), status()]).toEqual([0, 0, 0]);
+  });
+
+  it("renders only the connection screen again on retry ticks", () => {
+    const studio = settled();
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS);
+    const publishes = renders(studio.store, (shown) => shown);
+    const retry = cell<number | undefined>(undefined);
+    let screen = 0;
+    retry.subscribe(() => {
+      screen += 1;
+    });
+
+    for (let tick = 1; tick <= 5; tick += 1) retry.set(Date.now() + tick * 1000);
+
+    expect(publishes()).toBe(0);
+    expect(screen).toBe(5);
+  });
+});

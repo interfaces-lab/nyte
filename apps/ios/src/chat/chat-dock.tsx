@@ -108,7 +108,7 @@ function ChatComposer() {
         folder: active.folder,
         running: run !== undefined,
         stop: run === undefined ? "stop" : stop.control(run),
-        inbox: active.snapshot?.inbox,
+        inbox: active.feed.status === "ready" ? active.feed.data.inbox : undefined,
         onSent: () => {
           if (scroller.away) scroller.scrollToEnd();
         },

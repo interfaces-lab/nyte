@@ -1,3 +1,4 @@
+import { followServer } from "@nyte-ai/sdk/connect";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { parseJson } from "../store/saved.ts";
@@ -24,7 +25,11 @@ export interface SavedHostStore {
   /** Saves `host` as the active host, in the place of a saved one with its id. Rejects when the storage does. */
   readonly save: (host: SavedHost) => Promise<void>;
   readonly select: (id: string) => Promise<void>;
-  readonly rename: (id: string, name: string) => Promise<void>;
+  /**
+   * Keeps the saved host `id` under the name and the address its server now says it has. The
+   * active host stays the active one.
+   */
+  readonly follow: (id: string, said: Parameters<typeof followServer>[1]) => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
 }
 
@@ -87,15 +92,15 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
           ? "same"
           : { ...saved, active };
       }),
-    rename: (id, name) =>
+    follow: (id, said) =>
       update((saved) => {
-        const renamed = saved?.hosts.find((one) => one.id === id);
-        if (saved === undefined || renamed === undefined || renamed.name === name) return "same";
-        const next = { ...renamed, name };
+        const before = saved?.hosts.find((one) => one.id === id);
+        const host = before && followServer(before, said);
+        if (saved === undefined || host === undefined || host === before) return "same";
         return {
           kind: "saved",
-          hosts: saved.hosts.map((one) => (one.id === id ? next : one)),
-          active: saved.active.id === id ? next : saved.active,
+          hosts: saved.hosts.map((one) => (one.id === id ? host : one)),
+          active: saved.active.id === id ? host : saved.active,
         };
       }),
     remove: (id) =>

@@ -4,23 +4,23 @@ import Constants from "expo-constants";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
 import type { Connection, Dial } from "@nyte-ai/sdk/connect";
-import { useConnectionState } from "@nyte-ai/sdk/react";
 import { attachmentUpload } from "../media/attachment-upload.ts";
 import { discardAttachment } from "../media/files-picker.ts";
 import { deleteLegacyStores, openHostStore, wipeHostStore } from "../store/host-store.ts";
 import type { HostStore } from "../store/host-store.ts";
 import { loadStoreKey } from "../store/store-key.ts";
-import { useClockValue } from "../ui/second-clock.ts";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { controlUrl } from "./connection.ts";
 import type { SavedHost } from "./connection.ts";
 import { createSavedHostStore } from "./connection-store.ts";
 import { hostUpload, serverUrl } from "./host-http.ts";
-import { hostStatus, statusCopy, STATUS_GRACE_MS, UNREACHABLE_MS } from "./host-status.ts";
+import { presentHost, selectLive } from "./host-presentation.ts";
+import type { HostPresentation, HostPresentationStore } from "./host-presentation.ts";
+import { hostUnavailableReason, statusCopy } from "./host-status.ts";
 import type { HostStatus, StatusCopy } from "./host-status.ts";
-import { network, useReachability } from "./network.ts";
-import { hostSocket, tailnet, useTailnet } from "./tailnet.ts";
-import { tailnetGate } from "./tailnet-gate.ts";
+import { network } from "./network.ts";
+import { controlSocket, tailnet } from "./tailnet.ts";
+import { dialReady } from "./tailnet-gate.ts";
 
 /** The name this iPhone asks to pair under, as the Mac lists it. */
 export const DEVICE_NAME = Constants.deviceName ?? "iPhone";
@@ -34,8 +34,8 @@ export interface HostRuntime {
   /** The app's one connection to the server, for every call, watch and send. */
   readonly connection: Connection;
   readonly store: HostStore;
-  /** When the connection started dialling, or last lost the server. */
-  readonly since: () => number;
+  /** The host as indicators draw it, which a brief loss leaves as it was. */
+  readonly presentation: HostPresentationStore;
   /** Counts the connections opened since launch, so a tree keyed by it starts over on a new one. */
   readonly epoch: number;
 }
@@ -64,7 +64,13 @@ const listeners = new Set<() => void>();
 let state: ActiveHostState = { kind: "loading" };
 let storeKey: StoreKey = { kind: "loading" };
 let storeKeyLoad: Promise<string> | undefined;
-let running: { readonly runtime: HostRuntime; readonly route: string | undefined } | undefined;
+let running:
+  | {
+      readonly runtime: HostRuntime;
+      readonly route: string | undefined;
+      readonly following: AbortController;
+    }
+  | undefined;
 let loaded = false;
 let opened = 0;
 let route = tailnet.snapshot().route;
@@ -79,7 +85,7 @@ tailnet.subscribe(() => {
 
 /** A {@link Dial} to the control socket at `address`, through the route this iPhone uses. */
 export function controlDial(address: string): Dial {
-  return webSocketDial(controlUrl(address), { create: (url) => hostSocket(url) });
+  return webSocketDial(controlUrl(address), { create: controlSocket });
 }
 
 /**
@@ -94,10 +100,6 @@ export async function savePairedHost(host: SavedHost): Promise<void> {
 
 export function switchHost(host: SavedHost): Promise<void> {
   return savedHosts.select(host.id);
-}
-
-export function renameHost(host: SavedHost, name: string): Promise<void> {
-  return savedHosts.rename(host.id, name);
 }
 
 /** The id of the host the app shows now, if any. */
@@ -174,9 +176,7 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
   const store = openHostStore(host.id, key);
   const connection = open(controlDial(host.address), {
     server: host.id,
-    ready: async (signal) => {
-      await tailnet.waitFor(host.address, signal, (gate) => gate.kind === "ready");
-    },
+    ready: dialReady(tailnet, host.address),
     outbox: store.outbox,
     upload: attachmentUpload({
       url: (path) => serverUrl(host.address, path),
@@ -184,24 +184,34 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
       discard: discardAttachment,
     }),
   });
-  let since = Date.now();
-  let wasOpen = false;
-
-  connection.state.subscribe(() => {
-    const isOpen = connection.state.get().kind === "open";
-    if (isOpen !== wasOpen) {
-      since = Date.now();
-      store.records.set(SEEN_KEY, String(since));
-    }
-    wasOpen = isOpen;
+  const presentation = presentHost({
+    state: connection.state,
+    path: { get: network.snapshot, subscribe: network.subscribe },
+    gate: { get: () => tailnet.gate(host.address), subscribe: tailnet.subscribe },
+    seen: (at) => store.records.set(SEEN_KEY, String(at)),
   });
 
+  const following = new AbortController();
+  void followSavedHost(connection, host.id, following.signal).catch(() => undefined);
+
   opened += 1;
-  running = { runtime: { host, connection, store, since: () => since, epoch: opened }, route };
+  running = { runtime: { host, connection, store, presentation, epoch: opened }, route, following };
   return running.runtime;
 }
 
+async function followSavedHost(
+  connection: Connection,
+  id: string,
+  signal: AbortSignal,
+): Promise<void> {
+  for await (const said of connection.watch("server.watch", {}, { signal })) {
+    await savedHosts.follow(id, said).catch(() => undefined);
+  }
+}
+
 function stopRunning(): void {
+  running?.following.abort();
+  running?.runtime.presentation.close();
   running?.runtime.connection.close();
   running = undefined;
 }
@@ -262,28 +272,39 @@ export function useActiveHost(): ActiveHostState {
   return useSyncExternalStore(activeHost.subscribe, activeHost.getSnapshot);
 }
 
+/** What `select` picks from the active host as indicators draw it, rendering again only when that changes. */
+export function useHostPresentation<T>(select: (shown: HostPresentation) => T): T {
+  const { presentation } = useHost();
+
+  return useSyncExternalStore(presentation.subscribe, () => select(presentation.get()));
+}
+
+/** Whether the host shows as answering, which a brief loss leaves true. */
+export function useHostLive(): boolean {
+  return useHostPresentation(selectLive);
+}
+
+/** Why an action that needs the host can't run now, as the screen shows it, or undefined when it can. */
+export function useHostUnavailable(): string | undefined {
+  const name = useHost().host.name;
+
+  return useHostPresentation((shown) => hostUnavailableReason(shown.status, name));
+}
+
+const SYNCING: HostStatus = { kind: "syncing" };
+
 /**
  * The active host's status and its words, the one source every connection indicator reads.
  * `fresh` says whether what the screen shows is current; a surface that shows no host data leaves
- * it true. The words keep time while they depend on it.
+ * it true.
  */
 export function useHostStatus(fresh = true): {
   readonly status: HostStatus;
   readonly copy: StatusCopy;
 } {
-  const { connection, host, since } = useHost();
-  const connectionState = useConnectionState(connection);
-  const path = useReachability();
-  const route = useTailnet();
-  const gate = tailnetGate(route.route ?? "builtIn", route.status, host.address);
-  const status = hostStatus({ state: connectionState, path, fresh, since: since(), tailnet: gate });
-  const timed = status.kind === "connecting" || status.kind === "away";
-  const now = useClockValue(timed, (time) => {
-    if (!timed) return 0;
-    const elapsed = time - status.since;
-    if (status.kind === "away" && elapsed >= UNREACHABLE_MS) return status.since + UNREACHABLE_MS;
-    return elapsed >= STATUS_GRACE_MS ? status.since + STATUS_GRACE_MS : status.since;
-  });
+  const name = useHost().host.name;
+  const shown = useHostPresentation((presented) => presented.status);
+  const status = shown.kind === "live" && !fresh ? SYNCING : shown;
 
-  return { status, copy: statusCopy(status, host.name, now) };
+  return { status, copy: statusCopy(status, name) };
 }

@@ -31,12 +31,7 @@ export function InboxToolbar({
       {primary ? (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.View>
-            <HostMenu
-              status={inbox.status}
-              copy={inbox.copy}
-              actions={actions}
-              hasFilter={chatScope !== undefined}
-            />
+            <HostMenu actions={actions} hasFilter={chatScope !== undefined} />
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       ) : null}
@@ -80,6 +75,7 @@ export function InboxToolbar({
             icon={active ? "eye.fill" : "eye"}
             selected={active}
             tintColor={active ? theme.link : theme.label}
+            separateBackground
             accessibilityLabel="Active chats only"
             accessibilityHint={active ? "Show all chats" : "Show active chats"}
             onPress={() => actions.show(active ? "all" : "active")}

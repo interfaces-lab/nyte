@@ -38,13 +38,13 @@ import { closeSheet, firstSectionMargin, FormSheet } from "../ui/form-sheet.tsx"
 import { space, useTheme } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
 import { ROUTE_CHOICES } from "./connect-copy.ts";
-import { displayAddress, pairingParams, parsePairingLink } from "./connection.ts";
+import { describeError, displayAddress, pairingParams, parsePairingLink } from "./connection.ts";
 import type { SavedHost } from "./connection.ts";
-import { renameHost } from "./host-context.tsx";
+import { useConnection, useHostUnavailable } from "./host-context.tsx";
 import { tailnet, useTailnet } from "./tailnet.ts";
 import type { TailnetRoute } from "./tailnet-gate.ts";
 
-/** Pair by pasting the link the Mac shows, or rename a saved host. */
+/** Pair by pasting the link the Mac shows, or rename the active host on the host itself. */
 export type HostFormMode =
   | { readonly kind: "paste" }
   | { readonly kind: "rename"; readonly host: SavedHost };
@@ -121,20 +121,32 @@ function PasteLinkForm() {
 }
 
 function RenameForm({ host }: { host: SavedHost }) {
+  const connection = useConnection();
+  const unavailable = useHostUnavailable();
   const [name, setName] = useState(host.name);
   const field = useNativeState(host.name);
   const trimmed = name.trim();
+  const ready = trimmed !== "" && unavailable === undefined;
 
   function save() {
-    if (trimmed === "") return;
-    renameHost(host, trimmed).then(closeSheet, () =>
-      toast.error(`Couldn’t rename ${host.name}`, "Try again."),
-    );
+    if (!ready) return;
+    connection
+      .call("server.rename", { name: trimmed })
+      .then(closeSheet, (cause: unknown) =>
+        toast.error(`Couldn’t rename ${host.name}`, describeError(cause)),
+      );
   }
 
   return (
     <FormSheet title="Rename Host">
-      <Section modifiers={[firstSectionMargin]}>
+      <Section
+        modifiers={[firstSectionMargin]}
+        footer={
+          <Text>
+            {unavailable ?? "The name is kept on the host. Every paired device shows it."}
+          </Text>
+        }
+      >
         <Field
           label="Name"
           input={{ text: field, onTextChange: setName, placeholder: host.name }}
@@ -146,7 +158,7 @@ function RenameForm({ host }: { host: SavedHost }) {
         </LabeledContent>
       </Section>
       <Section>
-        <WideButton label="Save" enabled={trimmed !== ""} onPress={save} />
+        <WideButton label="Save" enabled={ready} onPress={save} />
       </Section>
     </FormSheet>
   );

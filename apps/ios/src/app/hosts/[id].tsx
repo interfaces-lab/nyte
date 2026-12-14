@@ -7,9 +7,9 @@ import { DEVICE } from "../../ui/device.ts";
 
 export default function RenameHost() {
   const id = firstParam(useLocalSearchParams().id);
-  const host = useHost().hosts.find((saved) => saved.id === id);
+  const { host } = useHost();
 
-  if (host === undefined) {
+  if (host.id !== id) {
     return (
       <NotFound
         title="Host not found"

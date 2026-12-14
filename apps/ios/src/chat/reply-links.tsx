@@ -7,8 +7,8 @@ import { TailnetHttpError } from "../../modules/nyte-tailscale/src/tailnet-http.
 import { currentQuickLookJob, subscribeQuickLookJob } from "../changes/quick-look-job.ts";
 import { describeError } from "../computers/connection.ts";
 import type { SavedHost } from "../computers/connection.ts";
+import { openForwardedPage } from "../computers/forwarded-page.ts";
 import { useHost } from "../computers/host-context.tsx";
-import { DEVICE } from "../ui/device.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
 import {
@@ -20,7 +20,6 @@ import {
   linkTarget,
   onLoopback,
   placeInFolder,
-  webAddress,
 } from "./link-targets.ts";
 import { folderFileUrl, quickLookServerFile } from "./server-files.ts";
 
@@ -44,16 +43,21 @@ const CHAT_ID = /^[\w-]+$/u;
 
 /**
  * Opens an http(s) link and refuses any other. One on a loopback address belongs to the server's
- * computer, so it opens only when the server is on this device; otherwise a toast says why.
- * Resolves whether the link opened.
+ * computer: it opens as it is when the server is on this device, and otherwise in Safari inside
+ * the app, with its port forwarded from the server while the page is open. Resolves whether the
+ * link opened.
  */
 export function useOpenWebLink(): (url: string) => Promise<boolean> {
-  const { host } = useHost();
+  const { host, connection } = useHost();
 
   return (url) => {
     const target = linkTarget(url);
 
-    if (target.kind === "loopback") return openLoopback(url, host);
+    if (target.kind === "loopback") {
+      return onLoopback(host.address)
+        ? openInBrowser(url)
+        : openForwardedPage(url, host.address, connection);
+    }
 
     return target.kind === "web" ? openInBrowser(url) : Promise.resolve(false);
   };
@@ -132,15 +136,6 @@ function openInBrowser(url: string): Promise<boolean> {
       return false;
     },
   );
-}
-
-function openLoopback(url: string, host: SavedHost): Promise<boolean> {
-  if (onLoopback(host.address)) return openInBrowser(url);
-
-  haptic("error");
-  toast.error(`Can't open ${webAddress(url)} here`, `It's on ${host.name}, not this ${DEVICE}.`);
-
-  return Promise.resolve(false);
 }
 
 async function previewFile({

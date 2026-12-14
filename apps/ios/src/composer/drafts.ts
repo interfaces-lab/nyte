@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useMMKVString } from "react-native-mmkv";
 import { Type } from "typebox";
+import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { beginTextEdit, draftAfterEdit, draftWithReturned } from "@nyte-ai/sdk/view";
@@ -120,6 +121,36 @@ function parseTextEdit(text: string | undefined): TextEdit | undefined {
   }
 
   return Value.Check(TextEditSchema, value) ? value : undefined;
+}
+
+const START_KEY = JSON.stringify(["start", "new"]);
+
+const StartChoiceSchema = Type.Object({
+  model: Type.Object({ provider: Type.String(), id: Type.String() }),
+  thinking: Type.Enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+});
+
+type StartChoice = Static<typeof StartChoiceSchema>;
+
+/**
+ * The model picked for New Agent's next chat, kept beside its draft in the active server's store.
+ * It is that chat's alone: the server's default and every other chat stay as they are. Undefined
+ * until one is picked, while the chat starts on the server's default.
+ */
+export function useStartChoice(): [StartChoice | undefined, (next: StartChoice) => void] {
+  const store = useHost().store;
+  const [text, save] = useMMKVString(START_KEY, store.data);
+  const value: unknown = text === undefined ? undefined : JSON.parse(text);
+
+  return [
+    Value.Check(StartChoiceSchema, value) ? value : undefined,
+    (next) => save(JSON.stringify(next)),
+  ];
+}
+
+/** Forgets New Agent's pick once its chat has started, so the next one starts on the default. */
+export function clearStartChoice(records: KeyValue): void {
+  records.remove(START_KEY);
 }
 
 /** Changes a list of staged photos into the next one. */

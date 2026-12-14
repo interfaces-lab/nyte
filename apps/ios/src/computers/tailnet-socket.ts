@@ -32,10 +32,11 @@ export interface HostSocket {
   readonly readyState: number;
   binaryType: string;
   send(data: string | Uint8Array): void;
-  close(): void;
+  close(code?: number, reason?: string): void;
   addEventListener(type: "open", listener: () => void): void;
   addEventListener(type: "close", listener: (event: SocketClose) => void): void;
   addEventListener(type: "message", listener: (event: { readonly data: unknown }) => void): void;
+  addEventListener(type: "error", listener: () => void): void;
 }
 
 const CONNECTING = 0;
@@ -82,13 +83,14 @@ export function tailnetSocket(native: TailnetSocketLike): HostSocket {
     type: "message",
     listener: (event: { readonly data: unknown }) => void,
   ): void;
+  function addEventListener(type: "error", listener: () => void): void;
   function addEventListener(
-    type: "open" | "close" | "message",
+    type: "open" | "close" | "message" | "error",
     listener: (event: { readonly data: unknown } & SocketClose) => void,
   ): void {
     if (type === "open") opens.add(() => listener({ data: undefined }));
     else if (type === "close") closes.add((event) => listener({ data: undefined, ...event }));
-    else messages.add(listener);
+    else if (type === "message") messages.add(listener);
   }
 
   return {
@@ -101,10 +103,10 @@ export function tailnetSocket(native: TailnetSocketLike): HostSocket {
       if (typeof data === "string") native.sendText(data);
       else native.sendBytes(data);
     },
-    close() {
+    close(code = 1000, reason = "") {
       if (readyState >= CLOSING) return;
       readyState = CLOSING;
-      native.close(1000, "");
+      native.close(code, reason);
     },
     addEventListener,
   };

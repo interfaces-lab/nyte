@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import { createMMKV } from "react-native-mmkv";
 import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
-import { settledRoute, tailnetGate, usesTailnet } from "./tailnet-gate.ts";
-import type { TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
+import { sameStatus, settledRoute, socketPlan, tailnetGate } from "./tailnet-gate.ts";
+import type { SocketPlan, TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
 import { tailnetSocket } from "./tailnet-socket.ts";
 import type { HostSocket } from "./tailnet-socket.ts";
 
@@ -59,28 +59,6 @@ export const tailnet = {
   },
   /** Signs this iPhone's node out of the tailnet. Hosts reached through it stop answering until the next sign-in. */
   signOut: (): Promise<void> => nyteTailscale.signOut(),
-  /** Resolves with the gate on `url` once `until` holds for it, or with undefined once `signal` aborts. */
-  waitFor<Gate extends TailnetGate>(
-    url: string,
-    signal: AbortSignal,
-    until: (gate: TailnetGate) => gate is Gate,
-  ): Promise<Gate | undefined> {
-    return new Promise((resolve) => {
-      const finish = (gate: Gate | undefined): void => {
-        stop();
-        signal.removeEventListener("abort", abort);
-        resolve(gate);
-      };
-      const abort = (): void => finish(undefined);
-      const check = (): void => {
-        const gate = tailnet.gate(url);
-        if (until(gate)) finish(gate);
-      };
-      const stop = tailnet.subscribe(check);
-      signal.addEventListener("abort", abort, { once: true });
-      check();
-    });
-  },
   /**
    * Brings Nyte's node back after the app was in the background or the network changed: starts it
    * if it stopped, then has it check its proxy and rebind. Resolves at once on the Tailscale app's
@@ -96,17 +74,29 @@ export const tailnet = {
 };
 
 /**
- * Opens a socket on a server on the route this iPhone uses: through Nyte's own node, or the
- * phone's network. It fits `webSocketDial`'s `create` for `/api/control`, and a terminal's lane.
+ * Opens a terminal's lane on a server on the route this iPhone uses: through Nyte's own node, or
+ * the phone's network.
  */
 export function hostSocket(url: string, protocol?: string): HostSocket {
-  return usesTailnet(state.route ?? "builtIn", url)
-    ? tailnetSocket(new nyteTailscale.TailnetSocket(url, protocol ?? null))
-    : new WebSocket(url, protocol);
+  return openSocket(socketPlan(state.route ?? "builtIn", url, "lane"), protocol);
+}
+
+/**
+ * Opens the control socket at `url` like `hostSocket`, asking for deflated messages where the socket
+ * can inflate them. It fits `webSocketDial`'s `create`.
+ */
+export function controlSocket(url: string): HostSocket {
+  return openSocket(socketPlan(state.route ?? "builtIn", url, "control"));
 }
 
 export function useTailnet(): TailnetState {
   return useSyncExternalStore(tailnet.subscribe, tailnet.snapshot);
+}
+
+function openSocket(plan: SocketPlan, protocol?: string): HostSocket {
+  return plan.via === "tailnet"
+    ? tailnetSocket(new nyteTailscale.TailnetSocket(plan.url, protocol ?? null, plan.inflates))
+    : new WebSocket(plan.url, protocol);
 }
 
 function choose(route: TailnetRoute): void {
@@ -137,15 +127,7 @@ function storedRoute(): TailnetRoute | undefined {
 }
 
 function publish(next: TailnetState): void {
-  const before = new Map(Object.entries(state.status));
-  const status = Object.entries(next.status);
-  if (
-    next.route === state.route &&
-    before.size === status.length &&
-    status.every(([key, value]) => before.get(key) === value)
-  ) {
-    return;
-  }
+  if (next.route === state.route && sameStatus(next.status, state.status)) return;
   state = next;
 
   for (const listener of listeners) listener();

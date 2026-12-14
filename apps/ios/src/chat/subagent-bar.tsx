@@ -1,11 +1,10 @@
 import { View } from "react-native";
 import { router } from "expo-router";
 import { css, html } from "react-strict-dom";
-import { useConnectionState } from "@nyte-ai/sdk/react";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runIsActive, runSpan } from "@nyte-ai/sdk/view";
 import type { StopControl } from "@nyte-ai/sdk/view";
-import { useConnection } from "../computers/host-context.tsx";
+import { useHostLive } from "../computers/host-context.tsx";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { Bar } from "../ui/layout.tsx";
@@ -29,7 +28,7 @@ export function SubagentBar({
   /** The chat's latest run, from `turns.watch`. */
   run: ChatsRunView | undefined;
 }) {
-  const frozen = useConnectionState(useConnection()).kind !== "open";
+  const frozen = !useHostLive();
   const state = runAgentState(run, frozen);
   const now = useSecondClock(running(state));
   const status = agentStatus({

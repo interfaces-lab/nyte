@@ -13,19 +13,24 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { chatModelChoice, supportedThinkingLevel } from "@nyte-ai/sdk/view";
 import { useTheme, space, sizes, iconSizes } from "../ui/theme.ts";
+import { useStartChoice } from "./drafts.ts";
 import { ChipRule, ModelChip } from "./model-chip.tsx";
 import { projectName } from "./projects.ts";
 import type { Projects } from "./projects.ts";
 import { chosenModel, modelChipLabel, useModels } from "./remote-models.ts";
 
 /**
- * The model and thinking a new chat starts with: the server's default, the one Settings shows under
- * New Agents. Choosing a model here sets that default, as on the desktop, so it carries to the next
- * new chat.
+ * The model and thinking a new chat starts with: the one picked here for it, else the server's
+ * default, the one Settings shows under New Agents. Choosing a model here is for this chat alone,
+ * as on the desktop, and leaves that default as it is.
  */
 export function useStartOptions() {
   const models = useModels();
-  const choice = chatModelChoice(models.kind === "ready" ? models.defaults : undefined, {});
+  const [picked] = useStartChoice();
+  const choice = chatModelChoice(
+    models.kind === "ready" ? models.defaults : undefined,
+    picked ?? {},
+  );
   const option = chosenModel(models, choice).option;
 
   return {
@@ -52,7 +57,7 @@ export function NewAgentOptions({ projects, start }: { projects: Projects; start
         label={start.label}
         onPress={() => {
           Keyboard.dismiss();
-          router.push("/model");
+          router.push({ pathname: "/model", params: { start: "1" } });
         }}
       />
     </>

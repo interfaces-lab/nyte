@@ -45,6 +45,26 @@ export function usesTailnet(route: TailnetRoute, url: string): boolean {
   );
 }
 
+/**
+ * How a socket to `url` opens: through Nyte's own node, or React Native's `WebSocket` on the phone's
+ * network. Through the node, the control socket asks the server to deflate its large binary
+ * messages with `deflate=1`, and the native socket `inflates` them before JavaScript sees them.
+ * React Native's `WebSocket` can't, so it never asks, and neither does a terminal's lane.
+ */
+export type SocketPlan =
+  | { readonly via: "tailnet"; readonly url: string; readonly inflates: boolean }
+  | { readonly via: "network"; readonly url: string };
+
+/** A socket to the server: the `control` socket, or a terminal's `lane` on `/api/data`. */
+export type SocketKind = "control" | "lane";
+
+export function socketPlan(route: TailnetRoute, url: string, kind: SocketKind): SocketPlan {
+  if (!usesTailnet(route, url)) return { via: "network", url };
+  if (kind === "lane") return { via: "tailnet", url, inflates: false };
+
+  return { via: "tailnet", url: `${url}${url.includes("?") ? "&" : "?"}deflate=1`, inflates: true };
+}
+
 export function tailnetGate(route: TailnetRoute, status: TailnetStatus, url: string): TailnetGate {
   if (!usesTailnet(route, url)) return READY;
 
@@ -66,4 +86,56 @@ export function tailnetGate(route: TailnetRoute, status: TailnetStatus, url: str
       return exhaustive;
     }
   }
+}
+
+/** Whether two node statuses say the same; the native side sends a new object each time. */
+export function sameStatus(a: TailnetStatus, b: TailnetStatus): boolean {
+  const before = new Map(Object.entries(a));
+  const after = Object.entries(b);
+
+  return before.size === after.length && after.every(([key, value]) => before.get(key) === value);
+}
+
+/** The gate on each host, and word when it may have changed. `tailnet` fits it. */
+export interface TailnetGates {
+  gate(url: string): TailnetGate;
+  subscribe(listener: () => void): () => void;
+}
+
+/** Resolves with the gate on `url` once `until` holds for it, or with undefined once `signal` aborts. */
+export function waitForGate<Gate extends TailnetGate>(
+  gates: TailnetGates,
+  url: string,
+  signal: AbortSignal,
+  until: (gate: TailnetGate) => gate is Gate,
+): Promise<Gate | undefined> {
+  return new Promise((resolve) => {
+    const finish = (gate: Gate | undefined): void => {
+      stop();
+      signal.removeEventListener("abort", abort);
+      resolve(gate);
+    };
+    const abort = (): void => finish(undefined);
+    const check = (): void => {
+      const gate = gates.gate(url);
+      if (until(gate)) finish(gate);
+    };
+    const stop = gates.subscribe(check);
+    signal.addEventListener("abort", abort, { once: true });
+    check();
+  });
+}
+
+/**
+ * What a connection to the host at `address` waits on before each dial, as `open`'s `ready`: the
+ * gate opening. It waits through starting, sign-in, approval and a stopped node, and ends when the
+ * connection closes, such as on a host switch.
+ */
+export function dialReady(
+  gates: TailnetGates,
+  address: string,
+): (signal: AbortSignal) => Promise<void> {
+  return async (signal) => {
+    await waitForGate(gates, address, signal, (gate) => gate.kind === "ready");
+  };
 }

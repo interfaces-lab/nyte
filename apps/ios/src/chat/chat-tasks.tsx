@@ -1,6 +1,6 @@
 import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
-import { useChildRows, useConnectionState, useTerminalsFeed } from "@nyte-ai/sdk/react";
+import { useChildRows, useTerminalsFeed } from "@nyte-ai/sdk/react";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, ChatsRunView, IdChat, IdRun } from "@nyte-ai/sdk/server";
 import {
@@ -13,8 +13,7 @@ import {
 } from "@nyte-ai/sdk/view";
 import type { ChildTask, JobTask, StopAsked, StopControl } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
-import { useConnection, useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
+import { useConnection, useHostLive, useHostUnavailable } from "../computers/host-context.tsx";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
@@ -50,7 +49,7 @@ export function useChildTasks(chat: IdChat): {
 
   return {
     agents: describeChildren(useChildRows(live, chat, list), blocked),
-    frozen: useConnectionState(connection).kind !== "open",
+    frozen: !useHostLive(),
   };
 }
 
@@ -108,7 +107,7 @@ export interface RunStop {
  */
 export function useStopRun(): RunStop {
   const connection = useConnection();
-  const away = hostUnavailableReason(useHostStatus().status, useHost().host.name);
+  const away = useHostUnavailable();
   const [asked, setAsked] = useState<{ readonly run: IdRun; readonly kind: StopAsked }>();
   const control = (run: Pick<ChatsRunView, "id" | "status">) =>
     stopControl(run, asked?.run === run.id ? asked.kind : undefined);

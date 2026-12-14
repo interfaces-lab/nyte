@@ -8,7 +8,8 @@ import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
-import { useHostStatus } from "../computers/host-context.tsx";
+import { useHostPresentation } from "../computers/host-context.tsx";
+import { statusShown } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { BottomFade } from "../ui/bottom-fade.tsx";
 import { DrawerSwipeArea } from "../ui/drawer.tsx";
@@ -160,8 +161,8 @@ function ProjectRow({
 
 function ProjectListState({ projects }: { projects: Projects }) {
   const theme = useTheme();
-  const { copy } = useHostStatus();
-  if (copy.shown && (projects.kind !== "ready" || projects.all.length === 0)) {
+  const lost = useHostPresentation((shown) => statusShown(shown.status));
+  if (lost && (projects.kind !== "ready" || projects.all.length === 0)) {
     return <OfflineEmptyState resource="folders" />;
   }
 

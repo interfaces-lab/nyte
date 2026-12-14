@@ -1,6 +1,7 @@
 import { createMMKV, deleteMMKV, existsMMKV } from "react-native-mmkv";
 import type { MMKV } from "react-native-mmkv";
 import type { OutboxStore } from "@nyte-ai/sdk/connect";
+import type { KeptStorage } from "./kept.ts";
 import { outboxStore } from "./saved.ts";
 import type { KeyValue } from "./saved.ts";
 
@@ -17,6 +18,8 @@ export interface HostStore {
   readonly data: MMKV;
   /** Where the connection keeps its outbox across restarts. */
   readonly outbox: OutboxStore;
+  /** The records with their keys listed, for the server snapshots kept to draw before the server answers. */
+  readonly kept: KeptStorage;
 }
 
 const LEGACY_INSTANCES = ["nyte.inbox", "nyte.drafts", "nyte.workspaces", "nyte.agent-defaults"];
@@ -33,7 +36,9 @@ export function openHostStore(id: string, encryptionKey: string): HostStore {
     remove: (key) => data.remove(key),
   };
 
-  return { id, data, records, outbox: outboxStore(records) };
+  const kept: KeptStorage = { ...records, getAllKeys: () => data.getAllKeys() };
+
+  return { id, data, records, outbox: outboxStore(records), kept };
 }
 
 /**

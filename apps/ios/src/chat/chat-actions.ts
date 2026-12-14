@@ -16,6 +16,8 @@ import type { TranscriptRow } from "./transcript-items.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
 
+const STALE_INBOX = "This chat is still updating.";
+
 /** One thing the person can do to a message, from its long press or VoiceOver's actions. */
 export interface MessageChoice {
   readonly name: string;
@@ -29,22 +31,28 @@ export interface MessageChoice {
  * composer to edit, which goes on from there as a new branch. One waiting in the server's inbox
  * can go now, open in the composer to edit, move ahead in the queue or be removed. One still in
  * this iPhone's outbox can be removed, or, once refused, taken back into the draft. The inbox's
- * choices need the server; the rest work while it is away.
+ * choices need the server and its current inbox, not the one kept from the last visit; the rest
+ * work while it is away.
  */
 export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
   const { store } = useHost();
   const { connection } = chat;
 
-  const onServer = (failure: string, call: () => Promise<unknown>) => () => {
-    if (chat.away !== undefined) {
+  const refusal = chat.away ?? (chat.fresh ? undefined : STALE_INBOX);
+  const whenCurrent = (failure: string, run: () => void) => () => {
+    if (refusal !== undefined) {
       haptic("error");
-      toast.error(failure, chat.away);
+      toast.error(failure, refusal);
 
       return;
     }
-    call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
+    run();
   };
+  const onServer = (failure: string, call: () => Promise<unknown>) =>
+    whenCurrent(failure, () => {
+      call().catch((cause: unknown) => toast.error(failure, describeError(cause)));
+    });
 
   const copy: readonly MessageChoice[] =
     row.text === ""
@@ -72,7 +80,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
           : []),
       ];
     case "inbox":
-      return inboxChoices(row, chat.chat, connection, store.records, onServer, copy);
+      return inboxChoices(row, chat.chat, connection, store.records, onServer, whenCurrent, copy);
     case "outbox":
       return outboxChoices(row, chat.chat, connection, store.records, copy);
     default: {
@@ -89,6 +97,7 @@ function inboxChoices(
   connection: Connection,
   records: KeyValue,
   onServer: (failure: string, call: () => Promise<unknown>) => () => void,
+  whenCurrent: (failure: string, run: () => void) => () => void,
   copy: readonly MessageChoice[],
 ): readonly MessageChoice[] {
   const waits = row.delivery.kind === "queued" || row.delivery.kind === "held";
@@ -115,7 +124,9 @@ function inboxChoices(
           {
             name: "edit",
             label: "Edit Message",
-            run: () => openTextEdit(records, chat, { kind: "queued", item }),
+            run: whenCurrent("Couldn't edit", () =>
+              openTextEdit(records, chat, { kind: "queued", item }),
+            ),
           },
         ]
       : []),

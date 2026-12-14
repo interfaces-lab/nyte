@@ -2,8 +2,9 @@ import { ServerError } from "@nyte-ai/sdk/server";
 
 /**
  * A server this iPhone paired with. `id` is the id the server gave itself, which keys everything
- * the app keeps for it; a different server answering at `address` is refused. `address` is its
- * tailnet address, such as `https://studio.tail1234.ts.net`.
+ * the app keeps for it; a different server answering at `address` is refused. `name` is what its
+ * owner calls it and `address` its tailnet address, such as `https://studio.tail1234.ts.net`:
+ * both follow the server, which says when either changes.
  */
 export interface SavedHost {
   readonly id: string;

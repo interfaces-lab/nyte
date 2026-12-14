@@ -7,8 +7,7 @@ import type { ChatsRunView, IdChat, WorkspaceChange } from "@nyte-ai/sdk/server"
 import { runComparison, tidyPath } from "@nyte-ai/sdk/view";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
+import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import type { ChangesScope } from "./changes-scope.ts";
 import { agentFiles } from "./diff-lines.ts";
@@ -61,8 +60,7 @@ export function useChangedFiles(
   const feeds = useServerFeeds();
   const turns = useTurnsFeed(connection, chat);
   const snapshot = turns.status === "ready" ? turns.data : undefined;
-  const status = useHostStatus(snapshot !== undefined && feeds.awaySince === undefined);
-  const away = hostUnavailableReason(status.status, host.name);
+  const away = useHostUnavailable();
   const folder = snapshot?.chat.folder ?? listedFolder(feeds, chat);
   const git = useLastGit(connection, folder);
   const repository = git?.repository;

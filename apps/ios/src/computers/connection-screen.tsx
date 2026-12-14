@@ -18,6 +18,7 @@ import {
   menuIndicator,
   monospacedDigit,
 } from "@expo/ui/swift-ui/modifiers";
+import { useConnectionState } from "@nyte-ai/sdk/react";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { FormSheet, firstSectionMargin } from "../ui/form-sheet.tsx";
 import { space, useTheme } from "../ui/theme.ts";
@@ -25,21 +26,26 @@ import { HostStatusBadge } from "../ui/host-status-badge.tsx";
 import { blockedFix } from "./connect-copy.ts";
 import { displayAddress } from "./connection.ts";
 import { openHost } from "./host-actions.ts";
-import { lastSeen, useHost, useHostStatus } from "./host-context.tsx";
+import { lastSeen, useHost, useHostPresentation, useHostStatus } from "./host-context.tsx";
+import { DEVICE } from "../ui/device.ts";
 import { useSecondClock } from "../ui/second-clock.ts";
 import { signInToTailnet, tailnetSignInLabel } from "./tailnet-sign-in.ts";
 
-/** Host diagnostics and setup, available from the host menu and Settings. */
+/**
+ * Host diagnostics and setup, available from the host menu and Settings. The words are the app's,
+ * and the rows under them follow the connection as it is this instant.
+ */
 export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
   const theme = useTheme();
   const open = fromSettings ? router.replace : router.push;
   const { connection, host, hosts, store } = useHost();
   const { status, copy } = useHostStatus();
   const fix = status.kind === "blocked" ? blockedFix(status.reason, host.name) : undefined;
-  const now = useSecondClock(status.kind === "away");
+  const state = useConnectionState(connection);
+  const opened = useHostPresentation((shown) => shown.server !== undefined);
+  const now = useSecondClock(state.kind === "away");
   const retryAt = useSyncExternalStore(connection.retry.subscribe, connection.retry.get);
-  const seen = lastSeen(store);
-  const answering = status.kind === "live" || status.kind === "syncing";
+  const seen = state.kind === "away" && opened ? state.since : lastSeen(store);
   const others = hosts.filter((saved) => saved.id !== host.id);
   const signInTitle = tailnetSignInLabel(status);
   const pairAgain =
@@ -63,12 +69,24 @@ export function ConnectionScreen({ fromSettings }: { fromSettings: boolean }) {
             {displayAddress(host)}
           </Text>
         </LabeledContent>
-        {answering || seen === undefined ? null : (
+        {state.kind === "open" ? (
+          <LabeledContent label="Version">
+            <Text modifiers={[textSelection(true), foregroundStyle(theme.secondaryLabel)]}>
+              {state.server.version}
+            </Text>
+          </LabeledContent>
+        ) : null}
+        {state.kind === "open" && !state.sameSchema ? (
+          <Text modifiers={[foregroundStyle(theme.secondaryLabel)]}>
+            {`${host.name} runs another version of Nyte than this ${DEVICE}. Update the one that’s behind so they match.`}
+          </Text>
+        ) : null}
+        {state.kind === "open" || seen === undefined ? null : (
           <LabeledContent label="Last seen">
             <Text modifiers={[monospacedDigit()]}>{lastSeenLabel(seen, now)}</Text>
           </LabeledContent>
         )}
-        {status.kind === "away" ? (
+        {state.kind === "away" ? (
           <LabeledContent label="Next try">
             <Text modifiers={[monospacedDigit()]}>{nextTryLabel(retryAt, now)}</Text>
           </LabeledContent>

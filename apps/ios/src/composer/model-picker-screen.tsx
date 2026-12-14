@@ -29,8 +29,7 @@ import {
 } from "@nyte-ai/sdk/view";
 import type { ModelMode, ModelOption, SessionModel } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
-import { useHost, useHostStatus } from "../computers/host-context.tsx";
-import { hostUnavailableReason } from "../computers/host-status.ts";
+import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
 import { providerTitle } from "../settings/model-listing.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { haptic } from "../ui/haptics.ts";
@@ -50,12 +49,17 @@ import {
 } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { EffortDots, EffortSlider } from "./effort-slider.tsx";
+import { useStartChoice } from "./drafts.ts";
 import { chosenModel, useModels } from "./remote-models.ts";
 import type { ModelsRead } from "./remote-models.ts";
 
-/** Whose model the picker sets: the server's default for new chats, or one chat's. */
+/**
+ * Whose model the picker sets: the server's default for new chats, the chat New Agent starts next,
+ * or one chat's.
+ */
 export type ModelPickerTarget =
   | { readonly kind: "defaults"; readonly effort?: boolean }
+  | { readonly kind: "start" }
   | { readonly kind: "chat"; readonly chat: IdChat };
 
 type Choosing =
@@ -633,27 +637,36 @@ function useCurrent(target: ModelPickerTarget, models: ModelsRead) {
     queryKey: ["chat-model", host.id, chat],
     queryFn: chat === undefined ? skipToken : () => connection.call("chats.read", { chat }),
   });
-  const header = target.kind === "defaults" ? {} : read.data?.chat;
+  const [start] = useStartChoice();
+  const header =
+    target.kind === "defaults" ? {} : target.kind === "start" ? (start ?? {}) : read.data?.chat;
   const defaults = models.kind === "ready" ? models.defaults : undefined;
 
   return chosenModel(models, header && chatModelChoice(defaults, header));
 }
 
 function useChooseModel(target: ModelPickerTarget, current: SessionModel) {
-  const { connection, host } = useHost();
-  const status = useHostStatus().status;
+  const { connection } = useHost();
   const [state, setState] = useState<Choosing>({ kind: "idle" });
   const [picked, setPicked] = useState<ModelOption>();
   const [thinking, setThinking] = useState<ThinkingLevel>();
-  const away = hostUnavailableReason(status, host.name);
+  const unavailable = useHostUnavailable();
+  const away = target.kind === "start" ? undefined : unavailable;
+  const [, setStart] = useStartChoice();
 
   const apply = (
     option: ModelOption,
     choice: { readonly thinking: ThinkingLevel; readonly modes: readonly ModelMode[] },
     undo: () => void,
   ) => {
-    setState({ kind: "saving", model: option.key });
     const model = modelRefFor(option, choice.modes);
+
+    if (target.kind === "start") {
+      setStart({ model, thinking: choice.thinking });
+
+      return;
+    }
+    setState({ kind: "saving", model: option.key });
     const saved =
       target.kind === "chat"
         ? connection.call("chats.update", { chat: target.chat, model, thinking: choice.thinking })

@@ -10,10 +10,10 @@ final class TailnetSocket: SharedObject {
   private var buffered: [TailnetWebSocket.Event] = []
   private var socket: TailnetWebSocket?
 
-  init(url: URL, subprotocol: String?) {
+  init(url: URL, subprotocol: String?, inflates: Bool) {
     super.init()
 
-    socket = TailnetWebSocket(url: url, subprotocol: subprotocol) { [weak self] event in
+    socket = TailnetWebSocket(url: url, subprotocol: subprotocol, inflates: inflates) { [weak self] event in
       self?.enqueueOrEmit(event)
     }
   }
