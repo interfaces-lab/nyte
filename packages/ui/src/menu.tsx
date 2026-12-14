@@ -73,7 +73,7 @@ const styles = create({
   item: {
     fontWeight: type.weightSemimedium,
     display: "grid",
-    gridTemplateColumns: `${glyph.sm} minmax(0, 1fr) minmax(${menu.metaMinWidth}, auto)`,
+    gridTemplateColumns: `${glyph.sm} minmax(0, 1fr) fit-content(50%)`,
     alignItems: "start",
     columnGap: menu.itemGap,
     minHeight: row.heightMd,
@@ -122,6 +122,7 @@ const styles = create({
     lineHeight: type.leadingBase,
     whiteSpace: "nowrap",
   },
+  metaText: { minWidth: 0 },
   indicator: { display: "flex" },
   input: {
     boxSizing: "border-box",
@@ -233,7 +234,7 @@ const itemVariants = create({
 
 const itemLayouts = create({
   menu: {},
-  plain: { gridTemplateColumns: `minmax(0, 1fr) minmax(${menu.metaMinWidth}, auto)` },
+  plain: { gridTemplateColumns: "minmax(0, 1fr) fit-content(50%)" },
   action: {
     gridTemplateColumns: "auto",
     alignItems: "center",
@@ -301,10 +302,15 @@ function item<Rest, State>(
           </span>
         )}
         <span {...props(truncate, styles.label)}>{children}</span>
-        {meta !== undefined && <span {...props(styles.meta)}>{meta}</span>}
+        {meta !== undefined && <span {...props(styles.meta)}>{metaContent(meta)}</span>}
       </>
     ),
   };
+}
+
+function metaContent(meta: ReactNode): ReactNode {
+  if (typeof meta !== "string" && typeof meta !== "number") return meta;
+  return <span {...props(truncate, styles.metaText)}>{meta}</span>;
 }
 
 const checkmark = <Icon name="checkmark" size="2xs" />;
@@ -503,7 +509,7 @@ export function MenuRadioItem({
         ...rest,
         meta: (
           <>
-            {meta}
+            {metaContent(meta)}
             <MenuPrimitive.RadioItemIndicator {...props(styles.indicator)}>
               {checkmark}
             </MenuPrimitive.RadioItemIndicator>
@@ -525,7 +531,7 @@ export function MenuCheckboxItem({
         ...rest,
         meta: (
           <>
-            {meta}
+            {metaContent(meta)}
             <MenuPrimitive.CheckboxItemIndicator {...props(styles.indicator)}>
               {checkmark}
             </MenuPrimitive.CheckboxItemIndicator>

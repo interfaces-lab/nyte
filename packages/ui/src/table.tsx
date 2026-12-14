@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ColumnSizingState } from "@tanstack/react-table";
-import { createContext, use } from "react";
+import { createContext, Fragment, use } from "react";
 import type {
   ComponentProps,
   MouseEvent as ReactMouseEvent,
@@ -85,21 +85,27 @@ const styles = create({
     boxSizing: "border-box",
     position: "relative",
     paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
-    paddingInline: space.s2_5,
+    paddingInlineStart: space.s2_5,
+    paddingInlineEnd: space.s2_5,
     textAlign: "start",
     verticalAlign: "top",
+  },
+  cellFlush: {
+    paddingInlineStart: { default: space.s2_5, ":first-child": 0 },
+    paddingInlineEnd: { default: space.s2_5, ":last-child": 0 },
   },
   cellSecondary: {
     color: role.contentSecondary,
   },
   head: {
-    backgroundColor: role.bgMutedTranslucent,
     color: role.contentSecondary,
     fontWeight: type.weightMedium,
   },
   footerCell: {
-    backgroundColor: role.bgMutedTranslucent,
     fontWeight: type.weightMedium,
+  },
+  filled: {
+    backgroundColor: role.bgMutedTranslucent,
   },
   center: { textAlign: "center" },
   end: { textAlign: "end" },
@@ -149,6 +155,18 @@ const measureClass = props(styles.measure).className ?? "";
 
 const Layout = createContext<"auto" | "fixed">("auto");
 
+/**
+ * How a {@linkcode Table} sets itself apart from what surrounds it.
+ *
+ * - `"framed"` draws a ring around the table and fills its header and footer, for a table that
+ *   sits among other content, such as prose in a message.
+ * - `"plain"` draws only the rules between rows, and its outer columns line up with the text
+ *   around it, for a table that is the whole body of its section or sits inside a card.
+ */
+export type TableVariant = "framed" | "plain";
+
+const Variant = createContext<TableVariant>("framed");
+
 const Section = createContext<"body" | "footer">("body");
 
 type Align = "start" | "center" | "end";
@@ -157,23 +175,40 @@ export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "
   /** Fixes the layout to this many pixels; the columns take their `TableHead` widths. */
   readonly width?: number | undefined;
   readonly fullWidth?: boolean;
+  /**
+   * Whether the table draws its own frame. See {@linkcode TableVariant}.
+   *
+   * @default "framed"
+   */
+  readonly variant?: TableVariant;
 };
 
-/** A framed table that keeps each column at a readable width and scrolls sideways when they don't fit. */
-export function Table({ width, fullWidth = false, ...rest }: TableProps): ReactElement {
+/** A table that keeps each column at a readable width and scrolls sideways when they don't fit. */
+export function Table({
+  width,
+  fullWidth = false,
+  variant = "framed",
+  ...rest
+}: TableProps): ReactElement {
   return (
     <div
       data-slot="table-container"
       data-nyte-scrollport
-      {...props(styles.container, fullWidth && styles.containerFull, hairline.ring)}
+      {...props(
+        styles.container,
+        fullWidth && styles.containerFull,
+        variant === "framed" && hairline.ring,
+      )}
     >
-      <Layout value={width === undefined ? "auto" : "fixed"}>
-        <table
-          data-slot="table"
-          {...rest}
-          {...props(text.base, styles.table, width !== undefined && styles.fixed(width))}
-        />
-      </Layout>
+      <Variant value={variant}>
+        <Layout value={width === undefined ? "auto" : "fixed"}>
+          <table
+            data-slot="table"
+            {...rest}
+            {...props(text.base, styles.table, width !== undefined && styles.fixed(width))}
+          />
+        </Layout>
+      </Variant>
     </div>
   );
 }
@@ -241,6 +276,7 @@ export function TableHead({
   ...rest
 }: TableHeadProps): ReactElement {
   const fixed = use(Layout) === "fixed";
+  const framed = use(Variant) === "framed";
 
   return (
     <th
@@ -248,8 +284,10 @@ export function TableHead({
       {...rest}
       {...props(
         styles.cell,
+        !framed && styles.cellFlush,
         styles.rule,
         styles.head,
+        framed && styles.filled,
         alignment(align),
         fixed && width !== undefined && styles.width(width),
       )}
@@ -275,6 +313,7 @@ export function TableCell({
   ...rest
 }: TableCellProps): ReactElement {
   const fixed = use(Layout) === "fixed";
+  const framed = use(Variant) === "framed";
   const inFooter = use(Section) === "footer";
 
   return (
@@ -283,7 +322,8 @@ export function TableCell({
       {...rest}
       {...props(
         styles.cell,
-        inFooter ? [hairline.blockStart, styles.footerCell] : styles.rule,
+        !framed && styles.cellFlush,
+        inFooter ? [hairline.blockStart, styles.footerCell, framed && styles.filled] : styles.rule,
         tone === "secondary" && styles.cellSecondary,
         alignment(align),
       )}
@@ -297,6 +337,34 @@ export function TableCell({
 
 function alignment(align: Align) {
   return align === "center" ? styles.center : align === "end" && styles.end;
+}
+
+export interface TablePathProps {
+  /** The path as the user knows it, such as `packages/ui/src/table.tsx`. */
+  readonly path: string;
+}
+
+/**
+ * A file path in a {@linkcode TableCell} that wraps after a slash, so a narrow column breaks it
+ * between names instead of inside one. Copying the cell still copies the path unchanged.
+ */
+export function TablePath({ path }: TablePathProps): ReactElement {
+  const names = path.split(/(?<=[/\\])/);
+
+  return (
+    <>
+      {names.map((name, index) => {
+        const at = names.slice(0, index).join("").length;
+
+        return (
+          <Fragment key={at}>
+            {at > 0 && <wbr />}
+            {name}
+          </Fragment>
+        );
+      })}
+    </>
+  );
 }
 
 /** The slice of a TanStack header with `columnSizingFeature` and `columnResizingFeature` that a resizer drives. */

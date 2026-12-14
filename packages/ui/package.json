@@ -114,11 +114,6 @@
       "types": "./dist/diffs/react.d.ts",
       "default": "./dist/diffs/react.js"
     },
-    "./diffs/worker": {
-      "nyte-source": "./src/diffs/worker.ts",
-      "types": "./dist/diffs/worker.d.ts",
-      "default": "./dist/diffs/worker.js"
-    },
     "./highlights": {
       "nyte-source": "./src/highlights.ts",
       "types": "./dist/highlights.d.ts",
@@ -304,7 +299,6 @@
     "./styles/hairline.stylex": "./src/styles/hairline.stylex.ts",
     "./styles/text.stylex": "./src/styles/text.stylex.ts",
     "./styles/contracts": "./src/styles/contracts.ts",
-    "./test/icon-references": "./test/icon-references.ts",
     "./fonts/inter.css": "./fonts/inter.css",
     "./fonts/*": "./fonts/*",
     "./styles/base.css": "./src/styles/base.css",

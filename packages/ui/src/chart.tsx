@@ -12,8 +12,24 @@ import { text } from "./styles/text.stylex.ts";
 import { role, shadow, type } from "./styles/vars.stylex.ts";
 
 const styles = create({
-  root: { minWidth: 0 },
+  root: { display: "flex", flexDirection: "column", gap: space.s1_5, minWidth: 0 },
+  plot: (height: number) => ({ height, minWidth: 0 }),
   frame: { width: "100%", height: "100%" },
+  keys: (buckets: number) => ({
+    display: "grid",
+    gridTemplateColumns: `repeat(${String(buckets)}, minmax(0, 1fr))`,
+    color: role.contentSecondary,
+  }),
+  key: (from: number, to: number) => ({
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space.s3,
+    gridColumn: `${String(from + 1)} / ${String(to + 1)}`,
+    minWidth: 0,
+    paddingInlineEnd: space.s2,
+  }),
+  keyItem: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
   tip: {
     display: "flex",
     flexDirection: "column",
@@ -39,6 +55,7 @@ const styles = create({
     borderRadius: 2,
     backgroundColor: role.chartSeries,
   },
+  swatchQuiet: { backgroundColor: role.fillPrimary },
   spark: { display: "block", flexShrink: 0, color: role.contentSecondary },
   sparkTinted: { color: role.chartSeries },
   sparkSvg: { display: "block", overflow: "visible" },
@@ -55,12 +72,20 @@ const BAR_GAP_EACH_SIDE = "13.5%";
 
 const AXIS_HEIGHT = 20;
 
+const TICK_GAP = 12;
+
 const NO_MARGIN = { top: 0, right: 0, bottom: 0, left: 0 };
 
+/** One layer of a {@linkcode BarChart}'s stacked bars. */
 export interface ChartSeries {
   readonly key: string;
+  /** Names the series above the bars and in the readout. */
   readonly label: string;
-  readonly tint: Tint;
+  /**
+   * The series' hue. Leave it off for a series that gives context rather than the answer, such as
+   * the period a range is compared against: it draws in a quiet neutral fill.
+   */
+  readonly tint?: Tint | undefined;
 }
 
 export interface ChartBucket {
@@ -71,10 +96,18 @@ export interface ChartBucket {
 
 export interface BarChartProps {
   readonly label: string;
+  /** With two or more, each series is named above the first bar it appears in. */
   readonly series: readonly ChartSeries[];
   readonly buckets: readonly ChartBucket[];
   readonly format: (value: number) => string;
+  /** The bars' height in pixels, without the axis or the series names. @default 88 */
   readonly height?: number;
+  /**
+   * The most bucket labels the axis shows. It shows fewer when they would collide at the chart's
+   * width, always keeping the first and the last.
+   *
+   * @default 5
+   */
   readonly ticks?: number;
   readonly className?: string;
   readonly style?: CSSProperties;
@@ -95,8 +128,72 @@ interface ReadoutProps {
   readonly format: (value: number) => string;
 }
 
+function Swatch({ tint }: { readonly tint: Tint | undefined }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      {...props(
+        tint !== undefined && surfaceTheme[tint],
+        styles.swatch,
+        tint === undefined && styles.swatchQuiet,
+      )}
+    />
+  );
+}
+
+interface SeriesStart {
+  readonly from: number;
+  readonly series: readonly ChartSeries[];
+}
+
+function seriesStarts(
+  series: readonly ChartSeries[],
+  buckets: readonly ChartBucket[],
+): readonly SeriesStart[] {
+  const starts = new Map<number, ChartSeries[]>();
+
+  for (const [index, layer] of series.entries()) {
+    const from = buckets.findIndex((bucket) => (bucket.values[index] ?? 0) > 0);
+
+    if (from >= 0) starts.set(from, [...(starts.get(from) ?? []), layer]);
+  }
+
+  return [...starts]
+    .map(([from, layers]) => ({ from, series: layers }))
+    .toSorted((left, right) => left.from - right.from);
+}
+
+function SeriesKeys({
+  series,
+  buckets,
+}: {
+  readonly series: readonly ChartSeries[];
+  readonly buckets: readonly ChartBucket[];
+}): ReactElement {
+  const starts = seriesStarts(series, buckets);
+
+  return (
+    <div {...props(text.xs, styles.keys(buckets.length))}>
+      {starts.map((start, index) => (
+        <span
+          key={start.from}
+          {...props(styles.key(start.from, starts[index + 1]?.from ?? buckets.length))}
+        >
+          {start.series.map((layer) => (
+            <span key={layer.key} {...props(styles.keyItem)}>
+              <Swatch tint={layer.tint} />
+              {layer.label}
+            </span>
+          ))}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Readout({ bucket, series, format }: ReadoutProps): ReactElement | null {
   if (bucket === undefined) return null;
+  const present = series.filter((_layer, index) => (bucket.values[index] ?? 0) > 0).length;
 
   return (
     <div {...props(text.xs, styles.tip)}>
@@ -107,14 +204,14 @@ function Readout({ bucket, series, format }: ReadoutProps): ReactElement | null 
         return value <= 0 ? null : (
           <span key={layer.key} {...props(styles.tipRow)}>
             <span {...props(styles.tipKey)}>
-              <span aria-hidden="true" {...props(surfaceTheme[layer.tint], styles.swatch)} />
+              <Swatch tint={layer.tint} />
               {layer.label}
             </span>
             <span>{format(value)}</span>
           </span>
         );
       })}
-      {series.length > 1 && (
+      {present > 1 && (
         <span {...props(styles.tipRow, styles.tipTotal)}>
           <span>Total</span>
           <span>{format(bucket.values.reduce((sum, value) => sum + value, 0))}</span>
@@ -135,23 +232,39 @@ export function BarChart({
   style,
   xstyle,
 }: BarChartProps): ReactElement {
+  const labelFor = (key: unknown): string =>
+    buckets.find((bucket) => bucket.key === key)?.label ?? "";
+
   const renderTick = ({
     x,
     y,
     payload,
     index,
     visibleTicksCount,
-  }: XAxisTickContentProps): ReactElement => (
-    <text
-      x={x}
-      y={y}
-      dominantBaseline="text-before-edge"
-      textAnchor={index === 0 ? "start" : index === visibleTicksCount - 1 ? "end" : "middle"}
-      style={BAR_TEXT}
-    >
-      {buckets.find((bucket) => bucket.key === payload.value)?.label}
-    </text>
-  );
+    className,
+  }: XAxisTickContentProps): ReactElement => {
+    const half = payload.offset ?? 0;
+    const edge = index === 0 ? "start" : index === visibleTicksCount - 1 ? "end" : "middle";
+
+    return (
+      <text
+        x={
+          edge === "start"
+            ? payload.coordinate - half
+            : edge === "end"
+              ? payload.coordinate + half
+              : x
+        }
+        y={y}
+        className={className}
+        dominantBaseline="text-before-edge"
+        textAnchor={edge}
+        style={BAR_TEXT}
+      >
+        {labelFor(payload.value)}
+      </text>
+    );
+  };
 
   const renderReadout = ({ active, activeIndex }: TooltipContentProps): ReactElement | null =>
     active ? (
@@ -162,43 +275,47 @@ export function BarChart({
     <div
       role="img"
       aria-label={label}
-      {...mergeStyleProps(props(styles.root, xstyle), className, {
-        height: height + AXIS_HEIGHT,
-        ...style,
-      })}
+      {...mergeStyleProps(props(styles.root, xstyle), className, style)}
     >
-      <Bars
-        data={buckets}
-        responsive
-        {...props(styles.frame)}
-        margin={NO_MARGIN}
-        barCategoryGap={BAR_GAP_EACH_SIDE}
-        accessibilityLayer={false}
-      >
-        <XAxis
-          dataKey="key"
-          height={AXIS_HEIGHT}
-          ticks={tickIndexes(buckets.length, ticks).map((index) => buckets[index]?.key ?? "")}
-          interval={0}
-          tick={renderTick}
-          tickLine={false}
-          tickSize={0}
-          tickMargin={6}
-          axisLine={false}
-        />
-        <YAxis hide domain={[0, "dataMax"]} />
-        <Tooltip content={renderReadout} cursor={false} isAnimationActive={false} />
-        {series.map((layer, index) => (
-          <Bar
-            key={layer.key}
-            dataKey={(bucket: ChartBucket) => bucket.values[index] ?? 0}
-            stackId="stack"
-            isAnimationActive={false}
-            className={props(surfaceTheme[layer.tint]).className}
-            fill={role.chartSeries}
+      {series.length > 1 && <SeriesKeys series={series} buckets={buckets} />}
+      <div {...props(styles.plot(height + AXIS_HEIGHT))}>
+        <Bars
+          data={buckets}
+          responsive
+          {...props(styles.frame)}
+          margin={NO_MARGIN}
+          barCategoryGap={BAR_GAP_EACH_SIDE}
+          accessibilityLayer={false}
+        >
+          <XAxis
+            dataKey="key"
+            height={AXIS_HEIGHT}
+            ticks={tickIndexes(buckets.length, ticks).map((index) => buckets[index]?.key ?? "")}
+            interval="preserveStartEnd"
+            minTickGap={TICK_GAP}
+            tickFormatter={labelFor}
+            tick={renderTick}
+            tickLine={false}
+            tickSize={0}
+            tickMargin={6}
+            axisLine={false}
           />
-        ))}
-      </Bars>
+          <YAxis hide domain={[0, "dataMax"]} />
+          <Tooltip content={renderReadout} cursor={false} isAnimationActive={false} />
+          {series.map((layer, index) => (
+            <Bar
+              key={layer.key}
+              dataKey={(bucket: ChartBucket) => bucket.values[index] ?? 0}
+              stackId="stack"
+              isAnimationActive={false}
+              className={
+                layer.tint === undefined ? undefined : props(surfaceTheme[layer.tint]).className
+              }
+              fill={layer.tint === undefined ? role.fillPrimary : role.chartSeries}
+            />
+          ))}
+        </Bars>
+      </div>
     </div>
   );
 }

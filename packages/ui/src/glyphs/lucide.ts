@@ -305,6 +305,7 @@ export const GLYPHS = {
   "mouse-scroll-up": lucide(Mouse),
   "new-chat": lucide(SquarePen),
   "new-chat-folder": lucide(Plus),
+  "new-window": lucide(Copy),
   nyte: NyteGlyph,
   "panel-left": lucide(PanelLeft),
   "panel-right": lucide(PanelRight),

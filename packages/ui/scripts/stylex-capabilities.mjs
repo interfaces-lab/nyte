@@ -6,7 +6,7 @@ const packageRoot = join(import.meta.dirname, "..");
 
 const root = join(packageRoot, "../..");
 
-const agentsPath = join(packageRoot, "AGENTS.md");
+const skillPath = join(root, ".agents/skills/nyte-styles/SKILL.md");
 
 const require = createRequire(createRequire(import.meta.url).resolve("@stylexjs/unplugin"));
 
@@ -403,7 +403,7 @@ const block = [
   end,
 ].join("\n");
 
-const current = readFileSync(agentsPath, "utf8");
+const current = readFileSync(skillPath, "utf8");
 
 const existing = new RegExp(`${RegExp.escape(start)}[\\s\\S]*?${RegExp.escape(end)}`);
 
@@ -414,7 +414,7 @@ const next = existing.test(current)
 if (process.argv.includes("--check")) {
   if (next !== current) {
     console.error(
-      "StyleX capability block in packages/ui/AGENTS.md is stale. Run: pnpm --dir packages/ui sync:stylex",
+      "StyleX capability block in .agents/skills/nyte-styles/SKILL.md is stale. Run: pnpm --dir packages/ui sync:stylex",
     );
     process.exit(1);
   }
@@ -425,5 +425,5 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  if (next !== current) writeFileSync(agentsPath, next);
+  if (next !== current) writeFileSync(skillPath, next);
 }

@@ -111,6 +111,7 @@ export const ICON_NAMES = [
   "mouse-scroll-up",
   "new-chat",
   "new-chat-folder",
+  "new-window",
   "nyte",
   "panel-left",
   "panel-right",

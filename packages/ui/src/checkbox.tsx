@@ -46,7 +46,8 @@ const styles = create({
     borderStyle: "solid",
     borderRadius: checkbox.radius,
     borderColor: {
-      default: role.bgControlSelected,
+      default: "transparent",
+      [media.forcedColors]: "CanvasText",
       "[data-unchecked]:not([data-indeterminate])": role.strokeSecondary,
       "[data-disabled][data-unchecked]:not([data-indeterminate])": {
         default: "transparent",
@@ -78,7 +79,7 @@ const styles = create({
       "[data-disabled][data-checked]": 0.5,
       "[data-disabled][data-indeterminate]": 0.5,
     },
-    transitionProperty: "background-color, border-color, color, scale",
+    transitionProperty: "background-color, color, scale",
     transitionDuration: {
       default: motion.durationNormal,
       "@media (prefers-reduced-motion: reduce)": "0s",
