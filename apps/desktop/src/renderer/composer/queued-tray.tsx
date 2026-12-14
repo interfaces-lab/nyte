@@ -2,65 +2,26 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
 import { wholeQueued } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
-import type { ReactElement } from "react";
-import { TrayStatus, TraySurface } from "../shared/tray-surface.tsx";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
+import { Tray } from "../chat/trays/tray.tsx";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { tray } from "../theme/schema.stylex.ts";
 
-const ROW_TEXT_INSET = `calc((${tray.rowHeight} - ${type.leadingBase}) / 2)`;
+const PRIMARY = '[data-slot="row-primary"]';
 
 const styles = create({
-  header: {
-    display: "flex",
-    alignItems: "center",
-    paddingBlockStart: space.s2_5,
-    paddingInline: tray.paddingInline,
-    flexShrink: 0,
-  },
-  title: { minWidth: 0 },
-  hint: {
-    flexShrink: 0,
-    color: role.contentSecondary,
-    whiteSpace: "pre",
-  },
-  scroll: {
-    flexShrink: 1,
-    minWidth: 0,
-    minHeight: 0,
-    maxHeight: 260,
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-  },
-  list: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    gap: space.px,
-    minWidth: 0,
-    paddingBlockStart: `calc(${space.s5} - ${ROW_TEXT_INSET})`,
-    paddingBlockEnd: `calc(${space.s2_5} - ${ROW_TEXT_INSET})`,
-    paddingInline: tray.rowInset,
-  },
-  row: {
-    minHeight: tray.rowHeight,
-    "--_row-padding-inline": `calc(${tray.paddingInline} - ${tray.rowInset})`,
-  },
-  rowActions: {
-    marginInlineEnd: `calc(${space.s0_5} + ${tray.rowInset} - ${tray.paddingInline})`,
-  },
-  primary: {
-    color: role.contentSecondary,
-    cursor: "default",
-  },
-  body: {
-    marginBlock: space.s1,
-  },
+  surface: { order: 0 },
+  held: { color: role.contentSecondary },
+  primary: { color: role.contentSecondary, cursor: "default" },
+  body: { marginBlock: space.s1 },
   preview: {
     display: "-webkit-box",
     overflow: "hidden",
@@ -68,6 +29,11 @@ const styles = create({
     overflowWrap: "anywhere",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
+  },
+  more: {
+    paddingBlock: space.s1,
+    paddingInline: `calc(${tray.paddingInline} - ${tray.rowInset})`,
+    color: role.contentTertiary,
   },
 });
 
@@ -219,6 +185,8 @@ export function useQueuedRows(
 export interface QueuedTrayProps {
   /** The rows: after Stop the steers that never landed, then the queued messages. */
   readonly items: readonly StoreItem[];
+  /** How many more wait behind the ones the watch sent. */
+  readonly more?: number;
   /** Every waiting message's ID in delivery order; the items' own order without it. */
   readonly order?: readonly IdEntry[];
   readonly queue: ReturnType<typeof useQueuedRows>;
@@ -226,130 +194,215 @@ export interface QueuedTrayProps {
   readonly held?: boolean;
   readonly editingId?: IdEntry;
   readonly editBlock?: "asking" | "editing" | null;
-  readonly onEdit?: (item: StoreItem) => void;
   readonly enterSteers: boolean;
+  readonly onEdit: (item: StoreItem) => void;
+  readonly onEditBlocked: (reason: string) => void;
+  /** Gives focus back to the composer. */
+  readonly onReturn: () => void;
 }
 
+/**
+ * Adapted from the old `composer-queue.tsx` `ComposerQueue`: the rows take focus one at a time,
+ * and each answers the keys its `aria-description` names.
+ */
 export function QueuedTray({
   items,
+  more = 0,
   order,
   queue: { rows: rowActions, steer: onSteer, move: onMove, cancel: onCancel },
   held = false,
   editingId,
   editBlock = null,
-  onEdit,
   enterSteers,
-}: QueuedTrayProps): ReactElement | null {
-  if (items.length === 0) return null;
+  onEdit,
+  onEditBlocked,
+  onReturn,
+}: QueuedTrayProps): ReactElement {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<IdEntry>();
+  const moving = useRef<IdEntry>(undefined);
   const queued = items.filter((item) => item.delivery === "queue");
   const delivery = order ?? queued.map((item) => item.id);
-  const count = items.length;
+  const count = items.length + more;
+  const shown = items.map((item) => item.id).join(" ");
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps DOM focus on a row moved by keyboard: reordering reinserts rows, which drops focus.
+  useLayoutEffect(() => {
+    const id = moving.current;
+
+    if (id === undefined || document.activeElement !== document.body) return;
+    moving.current = undefined;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-queue-row="${CSS.escape(id)}"] ${PRIMARY}`)
+      ?.focus({ preventScroll: true });
+  }, [shown]);
+
+  const mac = getShellBridge().platform === "darwin";
   const editBlocked =
     editBlock === "editing" ? "Finish editing the queued message first." : undefined;
+  const focusKey = items.some((item) => item.id === active) ? active : items[0]?.id;
+  const deleteKey = mac ? "Meta+Backspace" : "Control+Delete";
+  const moveKey = mac ? "Option" : "Alt";
+  const description = `Enter ${held ? "sends now" : "steers"}. Space or Right Arrow edits. ${moveKey}+Up Arrow or ${moveKey}+Down Arrow moves. ${mac ? "Command+Backspace" : "Ctrl+Delete"} removes. Escape returns to the composer.`;
+
+  const rowButton = (icon: IconName, label: string, run: () => void, title?: string) => (
+    <Button
+      iconOnly
+      icon={icon}
+      aria-label={label}
+      title={title}
+      onClick={(event) => {
+        if (event.currentTarget === document.activeElement) onReturn();
+        run();
+      }}
+    />
+  );
+
+  const keyDown = (event: KeyboardEvent<HTMLElement>, item: StoreItem): void => {
+    if (event.defaultPrevented || event.target !== event.currentTarget) return;
+    const action = rowActions.get(item.id);
+    const locked =
+      event.repeat || editingId === item.id || (action !== undefined && action.kind !== "failed");
+
+    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      const to = placement(queued, delivery, item, event.key === "ArrowUp" ? -1 : 1);
+
+      if (locked || to === undefined) return;
+      moving.current = item.id;
+      onMove(item, to.before);
+
+      return;
+    }
+
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const rows = [...(listRef.current?.querySelectorAll(`[data-queue-row] ${PRIMARY}`) ?? [])];
+      const index = rows.indexOf(event.currentTarget);
+      const step = event.key === "ArrowUp" ? -1 : 1;
+      const next = rows[Math.max(0, Math.min(rows.length - 1, index + step))];
+
+      if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+
+      return;
+    }
+
+    if (locked) return;
+
+    const remove = mac
+      ? event.metaKey && event.key === "Backspace"
+      : event.ctrlKey && event.key === "Delete";
+
+    if (remove) {
+      event.preventDefault();
+      onReturn();
+      onCancel(item);
+
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onReturn();
+      onSteer(item);
+
+      return;
+    }
+
+    if (event.key !== " " && event.key !== "ArrowRight") return;
+    event.preventDefault();
+
+    if (editBlock === null) onEdit(item);
+    else if (editBlocked !== undefined) onEditBlocked(editBlocked);
+  };
 
   return (
-    <TraySurface label="Queued messages">
-      <div {...props(styles.header)}>
-        <span {...props(truncate, styles.title)}>
+    <Tray open={count > 0} label="Queued messages" onClose={onReturn} xstyle={styles.surface}>
+      <Tray.Header>
+        <Tray.Title>
           {String(count)} queued {count === 1 ? "message" : "messages"}
-        </span>
-        {held ? (
-          <span {...props(text.sm, intent.warning, styles.hint)}>
-            {" · Held until your next message"}
-          </span>
-        ) : (
-          enterSteers && <span {...props(text.sm, styles.hint)}> · Enter to steer</span>
-        )}
-      </div>
-      <div data-nyte-scrollport {...props(styles.scroll)}>
-        <div role="list" aria-label="Queued messages" {...props(styles.list)}>
-          {items.map((item) => {
-            const preview = queuedItemPreview(item);
-            const action = rowActions.get(item.id);
-            const above = placement(queued, delivery, item, -1);
-            const below = placement(queued, delivery, item, 1);
-            return (
-              <Row
-                key={item.id}
-                role="listitem"
-                data-queue-row={item.id}
-                revealActions={action?.kind !== "failed"}
-                interactive
-                selected={editingId === item.id}
-                xstyle={styles.row}
+          {held ? (
+            <span {...props(text.sm, intent.warning, styles.held)}>
+              {" · Held until your next message"}
+            </span>
+          ) : (
+            enterSteers && <span {...props(text.sm)}> · Enter to steer</span>
+          )}
+        </Tray.Title>
+      </Tray.Header>
+      <Tray.List ref={listRef} role="list" aria-label="Queued messages">
+        {items.map((item) => {
+          const preview = queuedItemPreview(item);
+          const action = rowActions.get(item.id);
+          const above = placement(queued, delivery, item, -1);
+          const below = placement(queued, delivery, item, 1);
+
+          return (
+            <Tray.Row
+              key={item.id}
+              role="listitem"
+              data-queue-row={item.id}
+              selected={editingId === item.id}
+              revealActions={action?.kind !== "failed"}
+            >
+              <Row.Primary
+                render={<div />}
+                tabIndex={focusKey === item.id ? 0 : -1}
+                aria-keyshortcuts={`ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Enter Space ArrowRight Escape ${deleteKey}`}
+                aria-description={description}
+                onFocus={() => setActive(item.id)}
+                onKeyDown={(event) => keyDown(event, item)}
+                xstyle={styles.primary}
               >
-                <Row.Primary render={<div />} xstyle={styles.primary}>
-                  <Row.Body xstyle={styles.body}>
-                    <span title={preview} {...props(styles.preview)}>
-                      {preview}
-                    </span>
-                    {action?.kind === "cancelling" && (
-                      <TrayStatus role="status">Cancelling…</TrayStatus>
-                    )}
-                    {action?.kind === "sending" && <TrayStatus role="status">Sending…</TrayStatus>}
-                    {action?.kind === "failed" && (
-                      <TrayStatus role="alert">{action.message}</TrayStatus>
-                    )}
-                  </Row.Body>
-                </Row.Primary>
-                {editingId !== item.id && (action === undefined || action.kind === "failed") && (
-                  <Row.Actions xstyle={styles.rowActions}>
-                    {onEdit !== undefined && (
-                      <Button
-                        iconOnly
-                        icon="pencil"
-                        aria-label="Edit Queued Message"
-                        disabled={editBlock !== null}
-                        disabledReason={editBlocked}
-                        onClick={() => onEdit(item)}
-                      />
-                    )}
-                    {held ? (
-                      <Button
-                        iconOnly
-                        icon="arrow-up"
-                        aria-label="Send Now"
-                        title="Starts the next turn with what's waiting"
-                        onClick={() => onSteer(item)}
-                      />
-                    ) : (
-                      <Button
-                        iconOnly
-                        icon="return"
-                        aria-label="Steer"
-                        title="Sends without stopping the agent"
-                        onClick={() => onSteer(item)}
-                      />
-                    )}
-                    {above !== undefined && (
-                      <Button
-                        iconOnly
-                        icon="arrow-up"
-                        aria-label="Move Up"
-                        onClick={() => onMove(item, above.before)}
-                      />
-                    )}
-                    {below !== undefined && (
-                      <Button
-                        iconOnly
-                        icon="arrow-down"
-                        aria-label="Move Down"
-                        onClick={() => onMove(item, below.before)}
-                      />
-                    )}
-                    <Button
-                      iconOnly
-                      icon="trash"
-                      aria-label="Remove Queued Message"
-                      onClick={() => onCancel(item)}
-                    />
-                  </Row.Actions>
-                )}
-              </Row>
-            );
-          })}
-        </div>
-      </div>
-    </TraySurface>
+                <Row.Body xstyle={styles.body}>
+                  <span title={preview} {...props(styles.preview)}>
+                    {preview}
+                  </span>
+                  {action?.kind === "cancelling" && (
+                    <Tray.Status role="status">Cancelling…</Tray.Status>
+                  )}
+                  {action?.kind === "sending" && <Tray.Status role="status">Sending…</Tray.Status>}
+                  {action?.kind === "failed" && (
+                    <Tray.Status role="alert">{action.message}</Tray.Status>
+                  )}
+                </Row.Body>
+              </Row.Primary>
+              {editingId !== item.id && (action === undefined || action.kind === "failed") && (
+                <Tray.RowActions>
+                  <Button
+                    iconOnly
+                    icon="pencil"
+                    aria-label="Edit Queued Message"
+                    disabled={editBlock !== null}
+                    disabledReason={editBlocked}
+                    onClick={() => onEdit(item)}
+                  />
+                  {rowButton(
+                    "arrow-up",
+                    held ? "Send Now" : "Steer",
+                    () => onSteer(item),
+                    held
+                      ? "Starts the next turn with what's waiting"
+                      : "Sends without stopping the agent",
+                  )}
+                  {above !== undefined &&
+                    rowButton("arrow-up", "Move Up", () => onMove(item, above.before))}
+                  {below !== undefined &&
+                    rowButton("arrow-down", "Move Down", () => onMove(item, below.before))}
+                  {rowButton("trash", "Remove Queued Message", () => onCancel(item))}
+                </Tray.RowActions>
+              )}
+            </Tray.Row>
+          );
+        })}
+        {more > 0 && (
+          <div role="listitem" {...props(text.sm, styles.more)}>
+            +{String(more)} more
+          </div>
+        )}
+      </Tray.List>
+    </Tray>
   );
 }

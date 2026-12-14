@@ -350,9 +350,16 @@ const IDLE_QUEUE: QueuedTrayProps["queue"] = {
   move: () => undefined,
 };
 
+const IDLE_TRAY = {
+  queue: IDLE_QUEUE,
+  onEdit: () => undefined,
+  onEditBlocked: () => undefined,
+  onReturn: () => undefined,
+};
+
 describe("QueuedTray", () => {
   it("renders nothing when there are no queued items", () => {
-    expect(renderToStaticMarkup(<QueuedTray items={[]} enterSteers queue={IDLE_QUEUE} />)).toBe("");
+    expect(renderToStaticMarkup(<QueuedTray items={[]} enterSteers {...IDLE_TRAY} />)).toBe("");
   });
 
   it("says the inbox is held in place of the Enter hint, and offers Send Now in place of Steer", () => {
@@ -365,7 +372,7 @@ describe("QueuedTray", () => {
         ]}
         held
         enterSteers
-        queue={IDLE_QUEUE}
+        {...IDLE_TRAY}
       />,
     );
     const steerRow = html.slice(
@@ -392,6 +399,7 @@ describe("QueuedTray", () => {
           makeQueuedItem("q3", "Three."),
         ]}
         enterSteers={false}
+        {...IDLE_TRAY}
         queue={{
           ...IDLE_QUEUE,
           rows: new Map([
@@ -422,7 +430,7 @@ describe("QueuedTray", () => {
           ),
         ]}
         enterSteers
-        queue={IDLE_QUEUE}
+        {...IDLE_TRAY}
       />,
     );
 
@@ -438,7 +446,7 @@ describe("QueuedTray", () => {
       <QueuedTray
         items={[makeQueuedItem("q1", "First follow-up"), makeQueuedItem("q2", "Second follow-up")]}
         enterSteers={false}
-        queue={IDLE_QUEUE}
+        {...IDLE_TRAY}
       />,
     );
 

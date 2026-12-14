@@ -7,6 +7,7 @@ import type {
   ModelsView,
   Params,
   StoreFile,
+  StoreItem,
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
@@ -47,6 +48,7 @@ import {
   runIsActive,
   shownView,
   stepRecall,
+  wholeQueued,
 } from "@nyte-ai/sdk/view";
 import {
   CLOSED_TRAY,
@@ -395,6 +397,19 @@ export function ChatScreen({
       attach: (taken) => patchDraft({ kind: "attached", attachments: taken }),
     });
 
+  const editQueued = (item: StoreItem): void => {
+    notify(undefined);
+    stepPrompts({ kind: "ended" });
+    void wholeQueued(connection, chatId, item).then(
+      (whole) => {
+        if (whole === undefined) return notify(EDIT_ENDED_NOTICES.missing);
+        patchDraft({ kind: "edit", item: whole });
+        inputRef?.current?.focus();
+      },
+      (cause: unknown) => notify(`Couldn't read the message: ${errorText(cause)}`),
+    );
+  };
+
   const saveQueuedEdit = async (payload: ComposerSubmitPayload): Promise<void> => {
     if (queuedEdit === undefined || queuedEdit.saving) return;
     patchDraft({ kind: "save" });
@@ -412,6 +427,7 @@ export function ChatScreen({
         delivery: payload.delivery,
       });
       patchDraft({ kind: "saved" });
+      transcript.current?.follow();
     } catch (cause: unknown) {
       const ended =
         cause instanceof ServerError
@@ -636,6 +652,7 @@ export function ChatScreen({
         )}
         <QueuedTray
           items={trayItems}
+          more={(snapshot?.waiting ?? inbox.length) - inbox.length}
           order={snapshot?.waiting_ids}
           queue={queue}
           held={held}
@@ -643,13 +660,10 @@ export function ChatScreen({
           editBlock={
             answering !== undefined ? "asking" : queuedEdit === undefined ? null : "editing"
           }
-          onEdit={(item) => {
-            notify(undefined);
-            stepPrompts({ kind: "ended" });
-            patchDraft({ kind: "edit", item });
-            inputRef?.current?.focus();
-          }}
           enterSteers={steerQueued !== undefined}
+          onEdit={editQueued}
+          onEditBlocked={notify}
+          onReturn={() => inputRef?.current?.focus({ preventScroll: true })}
         />
         {(agents.length > 0 || terminals.length > 0 || trayView.kind !== "closed") && (
           <div {...props(styles.pills)}>

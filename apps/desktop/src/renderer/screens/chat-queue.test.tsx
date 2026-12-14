@@ -400,3 +400,57 @@ test("a message with no files that the server refuses comes back to the composer
   expect(composerField(host).textContent).toBe("Check dark mode too");
   expect(composer(host).querySelector('[role="alert"]')?.textContent).toBe("The model is offline");
 });
+
+test("editing a queued message the watch clipped opens all of it, and saving sends all of it", async () => {
+  const long = "Describe the token port. ".repeat(60).trim();
+  const clipped: StoreItem = { ...first, text: long.slice(0, 1024), clipped: long.length };
+  const fake = fakeConnection({
+    snapshot: working([clipped]),
+    answer: (method, params) =>
+      method === "chats.read" && params["full_inbox"] === true
+        ? working([{ ...first, text: long }])
+        : undefined,
+  });
+  const host = await render(fake);
+
+  await press(queueRow(host, first.id), "Edit Queued Message");
+
+  expect(composerField(host).textContent).toBe(long);
+
+  await pressEnter(host);
+
+  expect(called(fake, "inbox.edit")).toMatchObject([{ item: first.id, text: long }]);
+});
+
+test("saving an edited queued message follows the transcript to its end", async () => {
+  const fake = fakeConnection({ snapshot: working([first]) });
+  const host = await render(fake);
+  const viewport = host.querySelector<HTMLElement>('[data-nyte-scrollport="balanced"]');
+
+  if (viewport === null) throw new Error("no transcript viewport");
+  Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1000 });
+  Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
+  viewport.scrollTop = 0;
+
+  await press(queueRow(host, first.id), "Edit Queued Message");
+  expect(viewport.scrollTop).toBe(0);
+
+  await pressEnter(host);
+
+  expect(called(fake, "inbox.edit")).toHaveLength(1);
+  expect(viewport.scrollTop).toBe(600);
+});
+
+test("the tray counts every waiting message, not only the ten the watch sends", async () => {
+  const ten = Array.from({ length: 10 }, (_unused, index): StoreItem => ({
+    id: `entry_q${String(index)}`,
+    delivery: "queue",
+    text: `Then fix test ${String(index)}.`,
+  }));
+  const fake = fakeConnection({ snapshot: { ...working(ten), waiting: 12 } });
+  const host = await render(fake);
+
+  expect(queuedTray(host)).toContain("12 queued messages");
+  expect(host.querySelectorAll("[data-queue-row]")).toHaveLength(10);
+  expect(queuedTray(host)).toContain("+2 more");
+});
