@@ -15,9 +15,6 @@
     "test/**/*.ts",
     "test/**/*.tsx",
     "e2e/**/*.ts",
-    "qa/**/*.ts",
-    "scripts/**/*.ts",
-    "bench/**/*.ts",
-    "bench/**/*.tsx"
+    "scripts/**/*.ts"
   ]
 }

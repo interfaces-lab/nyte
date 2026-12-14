@@ -1,9 +1,5 @@
 const MARGIN = 4;
 
-/**
- * Draws a QR code's modules, rows of 0s and 1s with 1 dark, two rows to a line inside the margin a
- * scanner needs. Light modules are blocks, so the code reads when drawn light on dark.
- */
 export function drawQR(rows: readonly string[]): readonly string[] {
   const size = rows.length + 2 * MARGIN;
   const light = (x: number, y: number): boolean => rows[y - MARGIN]?.[x - MARGIN] !== "1";

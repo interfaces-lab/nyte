@@ -53,7 +53,7 @@ export interface CliTheme {
   readonly diffRemovedEmphasis: string;
 }
 
-export const DARK_THEME: CliTheme = Object.freeze({
+const DARK_THEME: CliTheme = Object.freeze({
   mode: "dark",
   transparent: "transparent",
   qrLight: "#ffffff",
@@ -210,10 +210,6 @@ function byColorFgBg(raw: string | undefined): ThemeMode | undefined {
 
 function palette(env: NodeJS.ProcessEnv): "color" | "plain" {
   return env["NO_COLOR"] ? "plain" : "color";
-}
-
-export function themeForMode(mode: ThemeMode, env: NodeJS.ProcessEnv = process.env): CliTheme {
-  return THEMES[mode][palette(env)].solid;
 }
 
 export function themeFor(

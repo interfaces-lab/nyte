@@ -17,7 +17,6 @@ export interface DiffSection {
 export interface OutputDiff {
   readonly path: string;
   readonly sections: readonly DiffSection[];
-  /** The hunks' line numbers are the file's: true for a new file, false when only the replaced text was known. */
   readonly numbered: boolean;
   readonly added: number;
   readonly removed: number;
@@ -56,10 +55,6 @@ function patchSections(file: StructuredPatch): readonly DiffSection[] {
   });
 }
 
-/**
- * The change an edit call asked for, from the text it replaced and the text it put in its place.
- * Without the file around them the hunks can't say where in the file they are.
- */
 export function editDiff(path: string, before: string, after: string): OutputDiff {
   const file = structuredPatch(path, path, before, after, undefined, undefined, { context: 3 });
   let added = 0;

@@ -19,7 +19,6 @@ const LABEL_GAP = 4;
 
 const DETAIL_MIN_WIDTH = 43;
 
-/** The `@` and `/` menu under the composer: a file's name or a command, with its path or description beside it when there is room. */
 export function CompletionMenu(props: { readonly model: CompletionModel }): JSX.Element {
   const app = useApp();
   const { theme } = app;

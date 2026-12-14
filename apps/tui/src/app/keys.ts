@@ -28,10 +28,6 @@ export function createKeymap(renderer: CliRenderer): AppKeymap {
   return keymap;
 }
 
-/**
- * Every key the app answers, in layers: a dialog's keys win over the composer's.
- * A key sends one message, and `reduce` decides what it does.
- */
 export function installKeys(renderer: CliRenderer, keymap: AppKeymap, store: Store): () => void {
   const dialog = () => store.screen().dialog;
   const mention = (): boolean => dialog() === null && store.screen().completion !== null;

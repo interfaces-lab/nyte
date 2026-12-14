@@ -6,12 +6,10 @@ import type { CliTheme } from "../lib/theme.ts";
 import type { Msg } from "../model/msg.ts";
 import type { ScreenModel } from "../model/screen.ts";
 
-/** What every component draws from: the derived screen, the way to say what the user did, and the theme. */
 export interface App {
   readonly screen: Accessor<ScreenModel>;
   dispatch(msg: Msg): void;
   readonly theme: Accessor<CliTheme>;
-  /** How code is coloured: `normal` for replies and tool output, `subtle` for thinking. */
   readonly syntax: Accessor<Syntax>;
   readonly attach: {
     composer(run: (op: ComposerOp) => void): () => void;
@@ -36,7 +34,6 @@ export function useApp(): App {
   return app;
 }
 
-/** The time, read again every `ms` while the component that reads it is mounted. */
 export function useClock(ms: number): Accessor<number> {
   const [now, setNow] = createSignal(Date.now());
   const timer = setInterval(() => setNow(Date.now()), ms);
@@ -46,7 +43,6 @@ export function useClock(ms: number): Accessor<number> {
   return now;
 }
 
-/** Counts up every `ms` while the component that reads it is mounted. */
 export function useTicker(ms: number): Accessor<number> {
   const [tick, setTick] = createSignal(0);
   const timer = setInterval(() => setTick((count) => count + 1), ms);

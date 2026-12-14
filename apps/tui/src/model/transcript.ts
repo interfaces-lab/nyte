@@ -2,6 +2,7 @@ import type { ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
 import { MIN_REPORTED_DURATION_MS } from "../lib/constants.ts";
 import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
+import { sameValue } from "../lib/same.ts";
 import { toolCard } from "../lib/tool-card.ts";
 import type { ToolCall, ToolCardModel } from "../lib/tool-card.ts";
 import { liveRun } from "./chat.ts";
@@ -12,7 +13,6 @@ export type Block =
       readonly kind: "user";
       readonly key: string;
       readonly text: string;
-      /** Where the mentions are in `text`, each shown as `/skill` or `@path`. */
       readonly mentions: readonly Span[];
       readonly pending: boolean;
       readonly cut: boolean;
@@ -52,17 +52,14 @@ export interface TurnModel {
 
 export interface TranscriptModel {
   readonly turns: readonly TurnModel[];
-  /** Older turns are left for `turns.list`. */
   readonly earlier: boolean;
 }
 
 export interface TranscriptInput {
   readonly view: ChatView | null;
-  /** The chat waits on the owner: an activity record of it is blocked. */
   readonly asking: boolean;
   readonly unsent: readonly { readonly id: string; readonly text: string }[];
   readonly expanded: boolean;
-  /** Tool output read whole, by the entry of the call's result. */
   readonly whole: ReadonlyMap<string, string>;
   readonly cwd: string;
   /** The message being rewritten: the transcript stops before it. */
@@ -82,7 +79,88 @@ export function callId(step: ChatsStep): string {
   return step.key.startsWith(CALL) ? step.key.slice(CALL.length) : step.key;
 }
 
+const transcripts = new WeakMap<
+  ChatView,
+  { readonly input: TranscriptInput; readonly model: TranscriptModel }
+>();
+
+const turnModels = new WeakMap<ChatsTurn, TurnModel>();
+
+const stepBlocks = new WeakMap<
+  ChatsStep,
+  {
+    readonly turn: string;
+    readonly expanded: boolean;
+    readonly cwd: string;
+    readonly output: string | undefined;
+    readonly whole: string | undefined;
+    readonly block: Block | null;
+  }
+>();
+
+const textBlocks = new WeakMap<
+  object,
+  { readonly key: string; readonly cwd: string; readonly block: Block }
+>();
+
+function textBlock(source: object, key: string, cwd: string, build: () => Block): Block {
+  const held = textBlocks.get(source);
+
+  if (held !== undefined && held.key === key && held.cwd === cwd) return held.block;
+  const block = build();
+
+  textBlocks.set(source, { key, cwd, block });
+
+  return block;
+}
+
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 export function deriveTranscript(input: TranscriptInput): TranscriptModel {
+  const held = input.view === null ? undefined : transcripts.get(input.view);
+
+  if (
+    held !== undefined &&
+    held.input.asking === input.asking &&
+    held.input.expanded === input.expanded &&
+    held.input.whole === input.whole &&
+    held.input.cwd === input.cwd &&
+    held.input.editing === input.editing &&
+    sameItems(held.input.unsent, input.unsent)
+  ) {
+    return held.model;
+  }
+  const model = buildTranscript(input, held?.model);
+
+  if (input.view !== null) transcripts.set(input.view, { input, model });
+
+  return model;
+}
+
+function keepTurn(
+  source: ChatsTurn | null,
+  next: TurnModel,
+  before: TurnModel | undefined,
+): TurnModel {
+  const kept =
+    before !== undefined &&
+    before.key === next.key &&
+    sameItems(before.blocks, next.blocks) &&
+    sameValue(before.status, next.status)
+      ? before
+      : next;
+
+  if (source !== null) turnModels.set(source, kept);
+
+  return kept;
+}
+
+function buildTranscript(
+  input: TranscriptInput,
+  before: TranscriptModel | undefined,
+): TranscriptModel {
   const { view } = input;
   const turns: TurnModel[] = [];
 
@@ -105,29 +183,47 @@ export function deriveTranscript(input: TranscriptInput): TranscriptModel {
               ? view.live.items
               : [];
 
-      turns.push({
-        key: turn.id,
-        blocks: turnBlocks(turn, work, live, input),
-        status: ends ? turnStatus(run, turn === latest && input.asking, live) : null,
-      });
+      turns.push(
+        keepTurn(
+          turn,
+          {
+            key: turn.id,
+            blocks: turnBlocks(turn, work, live, input),
+            status: ends ? turnStatus(run, turn === latest && input.asking, live) : null,
+          },
+          turnModels.get(turn),
+        ),
+      );
     }
   }
 
   if (input.unsent.length > 0) {
-    turns.push({
-      key: "unsent",
-      blocks: input.unsent.map((message): Block => ({
-        kind: "user",
-        key: message.id,
-        ...shownMentions(message.text, input.cwd),
-        pending: true,
-        cut: false,
-      })),
-      status: null,
-    });
+    turns.push(
+      keepTurn(
+        null,
+        {
+          key: "unsent",
+          blocks: input.unsent.map((message) =>
+            textBlock(message, message.id, input.cwd, () => ({
+              kind: "user",
+              key: message.id,
+              ...shownMentions(message.text, input.cwd),
+              pending: true,
+              cut: false,
+            })),
+          ),
+          status: null,
+        },
+        before?.turns.at(-1),
+      ),
+    );
   }
 
-  return { turns, earlier: view?.earlier !== null && view !== null };
+  const earlier = view?.earlier !== null && view !== null;
+
+  return before !== undefined && before.earlier === earlier && sameItems(before.turns, turns)
+    ? before
+    : { turns, earlier };
 }
 
 function turnBlocks(
@@ -139,17 +235,25 @@ function turnBlocks(
   const blocks: Block[] = [];
 
   if (turn.text !== undefined || turn.files !== undefined) {
-    blocks.push({
-      kind: "user",
-      key: turn.id,
-      ...shownMentions(turn.text ?? "", input.cwd),
-      pending: false,
-      cut: turn.clipped !== undefined,
-    });
+    blocks.push(
+      textBlock(turn, turn.id, input.cwd, () => ({
+        kind: "user",
+        key: turn.id,
+        ...shownMentions(turn.text ?? "", input.cwd),
+        pending: false,
+        cut: turn.clipped !== undefined,
+      })),
+    );
   }
 
   if (work?.earlier !== null && work !== null) {
-    blocks.push({ kind: "note", key: `${turn.id}:earlier`, text: "earlier steps not shown" });
+    blocks.push(
+      textBlock(work, `${turn.id}:earlier`, "", () => ({
+        kind: "note",
+        key: `${turn.id}:earlier`,
+        text: "earlier steps not shown",
+      })),
+    );
   }
 
   const liveTools = new Map(
@@ -165,35 +269,71 @@ function turnBlocks(
 
   for (const item of live) {
     if (item.text === "" || item.kind === "tool" || item.kind === "retry") continue;
+    const key = `${turn.id}:live:${item.id}`;
+
     blocks.push(
-      item.kind === "thinking"
-        ? { kind: "thinking", key: `${turn.id}:live:${item.id}`, text: item.text, live: true }
-        : {
-            kind: "text",
-            key: `${turn.id}:live:${item.id}`,
-            text: codeMentions(item.text, input.cwd),
-            live: true,
-            cut: false,
-          },
+      textBlock(item, key, input.cwd, () =>
+        item.kind === "thinking"
+          ? { kind: "thinking", key, text: item.text, live: true }
+          : { kind: "text", key, text: codeMentions(item.text, input.cwd), live: true, cut: false },
+      ),
     );
   }
 
   const answer = turn.answer;
 
   if (answer !== undefined && answer.text !== "") {
-    blocks.push({
-      kind: "text",
-      key: answer.id,
-      text: codeMentions(answer.text, input.cwd),
-      live: false,
-      cut: answer.clipped !== undefined,
-    });
+    blocks.push(
+      textBlock(answer, answer.id, input.cwd, () => ({
+        kind: "text",
+        key: answer.id,
+        text: codeMentions(answer.text, input.cwd),
+        live: false,
+        cut: answer.clipped !== undefined,
+      })),
+    );
   }
 
   return blocks;
 }
 
 function stepBlock(
+  turn: ChatsTurn,
+  step: ChatsStep,
+  liveTools: ReadonlyMap<string, string>,
+  input: TranscriptInput,
+): Block | null {
+  const output = step.kind === "tool" ? liveTools.get(callId(step)) : undefined;
+  const whole =
+    step.kind === "tool" && step.result !== undefined ? input.whole.get(step.result) : undefined;
+  const held = stepBlocks.get(step);
+
+  if (
+    held !== undefined &&
+    held.turn === turn.id &&
+    held.expanded === input.expanded &&
+    held.cwd === input.cwd &&
+    held.output === output &&
+    held.whole === whole
+  ) {
+    return held.block;
+  }
+
+  const block = buildStepBlock(turn, step, liveTools, input);
+
+  stepBlocks.set(step, {
+    turn: turn.id,
+    expanded: input.expanded,
+    cwd: input.cwd,
+    output,
+    whole,
+    block,
+  });
+
+  return block;
+}
+
+function buildStepBlock(
   turn: ChatsTurn,
   step: ChatsStep,
   liveTools: ReadonlyMap<string, string>,

@@ -6,7 +6,6 @@ export function lowerFirst(phrase: string): string {
   return `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`;
 }
 
-/** A span as a tool or a turn shows it: 0.4s, 12s, 3m 5s, 1h 2m. A negative span reads as zero. */
 export function formatDuration(ms: number): string {
   const seconds = Math.max(0, ms) / 1000;
 
@@ -88,7 +87,6 @@ export interface PowerlineState {
   readonly dirty: boolean;
   readonly model: string;
   readonly effort?: StoreThinking;
-  /** How full the chat's context is, such as 12k/200k 6%. */
   readonly context?: string;
   readonly queued: number;
 }
@@ -100,7 +98,6 @@ export interface PowerlineSegment {
   readonly tone: PowerlineTone;
 }
 
-/** A token count the way a footer shows it: 950, 12k, 1.2M. */
 export function tokenCount(tokens: number): string {
   if (tokens < 1000) return String(tokens);
 

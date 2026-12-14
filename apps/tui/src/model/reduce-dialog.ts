@@ -51,6 +51,8 @@ export function open(state: State, name: DialogName): Step {
       return show(listDialog({ kind: name }, true));
     case "thinking":
       return show(listDialog({ kind: name }, false));
+    case "settings":
+      return show(listDialog({ kind: name }, true));
     case "tree":
       return openTree(state);
 
@@ -200,6 +202,25 @@ export function close(state: State): Step {
     return stay({ ...state, dialog: null, later: dialog.purpose.record, option: 0 }, FOCUS);
   }
 
+  if (dialog.kind === "prompt" && dialog.purpose.kind === "pair-link") {
+    return stay(state, { kind: "exit", code: 0 });
+  }
+
+  if (dialog.kind === "joining") {
+    return stay(
+      {
+        ...state,
+        dialog: {
+          kind: "prompt",
+          purpose: { kind: "pair-link", error: null },
+          value: "",
+          back: null,
+        },
+      },
+      { kind: "join-cancel" },
+    );
+  }
+
   if (dialog.kind === "pair") {
     return stay(
       { ...state, dialog: null },
@@ -214,7 +235,9 @@ export function close(state: State): Step {
       ? dialog.back
       : dialog.purpose.kind === "provider"
         ? listDialog({ kind: "accounts" }, true)
-        : null;
+        : dialog.purpose.kind === "devices"
+          ? listDialog({ kind: "remote" }, false)
+          : null;
 
   const remote =
     dialog.kind === "list" && dialog.purpose.kind === "remote"
@@ -234,6 +257,8 @@ export function accept(state: State): Step {
   if (dialog.kind === "login") return acceptLogin(state, dialog);
 
   if (dialog.kind === "pair") return answerPairing(state, dialog, true);
+
+  if (dialog.kind === "joining") return stay(state);
 
   if (dialog.kind === "prompt") return acceptPrompt(state, dialog);
   const item = dialogItems(state, dialog)[dialog.selected];
@@ -336,6 +361,11 @@ function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "pr
       );
     case "hostname":
       return stay(back, call("server.tailscale.enable", value === "" ? {} : { hostname: value }));
+    case "pair-link":
+      return stay(
+        { ...state, dialog: { kind: "joining", host: null, code: null } },
+        { kind: "join", link: value },
+      );
     case "account-label":
       return stay(
         back,
@@ -383,6 +413,16 @@ function acceptItem(state: State, dialog: List, id: string): Step {
 
     case "thinking":
       return stay({ ...closed, thinking: readThinking(id) ?? null }, FOCUS);
+    case "settings":
+      return stay({ ...state, dialog: listDialog({ kind: "setting", id }, false) });
+    case "setting": {
+      const value: unknown = JSON.parse(id);
+
+      return stay(
+        { ...state, dialog: listDialog({ kind: "settings" }, true) },
+        call("settings.set", { id: purpose.id, value }),
+      );
+    }
     case "accounts":
       return stay({ ...state, dialog: listDialog({ kind: "provider", provider: id }, false) });
     case "provider":
@@ -401,6 +441,13 @@ function acceptItem(state: State, dialog: List, id: string): Step {
       return stay(state, call("inbox.remove", { chat: state.chat.id, item: id }));
     case "remote":
       return remoteAction(state, id);
+    case "devices": {
+      const device = state.paired.find((one) => one.key === id);
+
+      return device === undefined
+        ? stay(state)
+        : stay(state, call("server.pairing.remove", { device: id }, `Removed ${device.name}.`));
+    }
     case "git":
       return listKey(state, dialog, " ");
     case "refs":
@@ -474,6 +521,15 @@ function providerAction(state: State, provider: string, id: string): Step {
   const target = id.slice(colon + 1);
 
   switch (action) {
+    case "switch":
+      return stay(
+        state,
+        call(
+          "models.set_enabled",
+          { provider, enabled: target === "on" },
+          target === "on" ? "Switched on." : "Switched off.",
+        ),
+      );
     case "login":
       return stay(state, { kind: "login", provider, method: target, browser: state.browser });
     case "select":
@@ -539,9 +595,11 @@ function remoteAction(state: State, id: string): Step {
       return stay(state, call("server.tailscale.logout", {}));
     case "hostname":
       return prompt(state, { kind: "hostname" }, remote?.hostname ?? "");
+    case "devices":
+      return stay({ ...state, dialog: listDialog({ kind: "devices" }, true) });
     case "pair":
       return stay(
-        { ...state, dialog: { kind: "pair", qr: null, requests: [], ended: false } },
+        { ...state, dialog: { kind: "pair", qr: null, link: null, requests: [], ended: false } },
         { kind: "watch-remote", open: false },
         { kind: "pair", open: true },
       );
@@ -617,6 +675,7 @@ function runCommand(state: State, id: string): Step {
     case "chats":
     case "models":
     case "thinking":
+    case "settings":
     case "accounts":
     case "messages":
     case "fork":

@@ -8,7 +8,6 @@ import type { Screen, Tui } from "./app.ts";
 import { seed } from "./stack.ts";
 import type { ScriptedTurn, Stack } from "./stack.ts";
 
-/** The screen `bun test` plays every interaction on. */
 export const OFFSCREEN: Screen = { kind: "offscreen", width: 100, height: 40 };
 
 const WAIT_MS = 30_000;
@@ -44,50 +43,34 @@ export type Key = keyof typeof KEYS;
 
 const PRESSES: ReadonlyMap<string, (tui: Tui) => void> = new Map(Object.entries(KEYS));
 
-/** What an interaction does, step by step. Each step waits for the screen or the server it names. */
 export interface Qa {
   readonly stack: Stack;
-  /** The git repository the interaction works in, its own. */
   readonly folder: string;
-  /** The chat it opened with, or the new chat the screen starts on. */
   readonly chat: IdChat;
   readonly tui: Tui;
   type(text: string): Promise<void>;
-  /** Presses a key, or a plain letter as a dialog's action. */
   press(key: Key | (string & {})): Promise<void>;
-  /** Waits until the screen shows `text`. */
   sees(text: string): Promise<void>;
-  /** Waits until a row of the screen holds `line` and nothing else. */
   seesLine(line: string): Promise<void>;
-  /** Waits until the screen no longer shows `text`. */
   lacks(text: string): Promise<void>;
-  /** Waits until `holds` answers true, such as what the server reads back. */
   expect(what: string, holds: () => boolean | Promise<boolean>): Promise<void>;
-  /** Opens the command palette and runs the command labelled `label`. */
   command(label: string): Promise<void>;
 }
 
-/** One thing a person does with the TUI, played the same way by `bun test` and by `qa:show`. */
 export interface Interaction {
   readonly name: string;
-  /** Turns a seeded chat already holds. Without them the screen opens on a new chat. */
   readonly seed?: readonly ScriptedTurn[];
-  /** Files written into the repository before the screen opens, left uncommitted. */
   readonly files?: Readonly<Record<string, string>>;
-  /** Gives the repository a remote, a bare repository of its own named origin. */
   readonly remote?: true;
-  /** What the external editor gives back when Ctrl+G opens it. */
   readonly edited?: string;
   play(qa: Qa): Promise<void>;
 }
 
-/** Told about each step once it holds, with the screen as it is then. `qa:show` pauses on it. */
 export type Watch = (step: string, tui: Tui) => Promise<void>;
 
 export interface Playing {
   readonly screen?: Screen;
   readonly watch?: Watch;
-  /** Stops the interaction at its next step or wait. */
   readonly signal?: AbortSignal;
 }
 
@@ -151,7 +134,6 @@ export function hasLine(frame: string, line: string): boolean {
   return frame.split("\n").some((row) => row.replace(/[█▐▌▄▀]\s*$/u, "").trim() === line);
 }
 
-/** Plays one interaction on a fresh repository and screen, telling `watch` about each step. */
 export async function play(
   stack: Stack,
   interaction: Interaction,

@@ -249,7 +249,6 @@ function ListBody(props: { readonly model: Of<"list"> }): JSX.Element {
   );
 }
 
-/** Every dialog, in 0.3.3's panel: a bold title, what the model says about it, its body and its keys. */
 export function DialogPanel(props: { readonly model: DialogModel }): JSX.Element {
   const { theme, syntax } = useApp();
   const dimensions = useTerminalDimensions();

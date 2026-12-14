@@ -54,7 +54,13 @@ const BUILTINS = [
   { name: "help", description: "Show the keys", action: "help" },
   { name: "new", description: "Start a new chat", action: "new" },
   { name: "resume", description: "Resume a chat", action: "chats" },
-  { name: "login", description: "Sign in to a provider", action: "accounts" },
+  { name: "model", description: "Choose the model for new chats", action: "models" },
+  { name: "settings", description: "Change settings, such as the theme", action: "settings" },
+  {
+    name: "login",
+    description: "Sign in to a provider, or switch an agent on or off",
+    action: "accounts",
+  },
   { name: "edit", description: "Edit a message you sent", action: "messages" },
   { name: "tree", description: "Move to a chat branch", action: "tree" },
   { name: "fork", description: "Start a new chat from a message you sent", action: "fork" },
@@ -197,13 +203,32 @@ export function beginFork(state: State, turn: string): Step {
   );
 }
 
+const NO_PATHS: ReadonlySet<string> = new Set();
+
+const NO_SKILLS: ReadonlyMap<string, string> = new Map();
+
+const pathSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+const skillMaps = new WeakMap<object, ReadonlyMap<string, string>>();
+
 /** What the draft's mentions can name, as far as the chat folder's skills and files are read. */
 export function mentionable(state: State): Mentionable {
-  return {
-    folder: chatFolder(state),
-    skills: new Map((state.skills?.list ?? []).map((skill) => [skill.name, skill.path])),
-    paths: new Set(state.files?.paths ?? []),
-  };
+  const files = state.files?.paths;
+  const skills = state.skills?.list;
+  let paths = files === undefined ? NO_PATHS : pathSets.get(files);
+  let named = skills === undefined ? NO_SKILLS : skillMaps.get(skills);
+
+  if (paths === undefined && files !== undefined) {
+    paths = new Set(files);
+    pathSets.set(files, paths);
+  }
+
+  if (named === undefined && skills !== undefined) {
+    named = new Map(skills.map((skill) => [skill.name, skill.path]));
+    skillMaps.set(skills, named);
+  }
+
+  return { folder: chatFolder(state), skills: named ?? NO_SKILLS, paths: paths ?? NO_PATHS };
 }
 
 export function editWith(state: State, turn: string, sent: string): Step {

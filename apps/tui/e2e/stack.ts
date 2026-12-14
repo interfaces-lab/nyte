@@ -11,24 +11,16 @@ const ROOT = resolve(import.meta.dirname, "../../..");
 const READY_MS = 60_000;
 const KILL_MS = 5000;
 
-/** A Nyte server of this checkout on a home of its own, with the engine, which answers chats on `scripted/scripted`. */
 export interface Stack {
   readonly home: string;
   readonly socket: string;
-  /** The `nyte` the server runs, for `NYTE_EXECUTABLE`. */
   readonly nyte: string;
-  /** A git repository the chats work in. */
   readonly folder: string;
   readonly log: string;
   readonly server: Server;
   stop(): Promise<void>;
 }
 
-/**
- * Builds this checkout's server, unless `NYTE_BIN` names one, and runs it with the engine on a home
- * under `/tmp`, writing both their logs to one file. It answers once the engine is connected and
- * the scripted model is the default.
- */
 export async function startStack(): Promise<Stack> {
   const dir = mkdtempSync("/tmp/nyte-e2e-");
   const home = join(dir, "home");
@@ -190,12 +182,10 @@ async function engineConnected(server: Server): Promise<void> {
   throw new Error("The engine never connected to the server.");
 }
 
-/** One message of a fake transcript: what the user writes, and the lines the scripted engine acts out. */
 export interface ScriptedTurn {
   readonly lines: readonly string[];
 }
 
-/** The transcript `seed` writes: thinking, a shell call, an edit, markdown, and a run that fails. */
 export const FAKE_TRANSCRIPT: readonly ScriptedTurn[] = [
   {
     lines: [
@@ -213,13 +203,8 @@ export const FAKE_TRANSCRIPT: readonly ScriptedTurn[] = [
   { lines: ["fail The scripted model gave up on purpose."] },
 ];
 
-/** A question the fake transcript can end on, so the run waits for an answer. */
 export const FAKE_QUESTION: ScriptedTurn = { lines: ["ask Ship it today? | Yes | No"] };
 
-/**
- * Makes a chat in `folder` titled `title` and sends each turn, waiting for its run to end before the
- * next. A turn that asks a question ends once the run is waiting for the answer.
- */
 export async function seed(
   stack: Stack,
   title: string,
@@ -241,7 +226,6 @@ export async function seed(
 
 const ENDED: ReadonlySet<string | undefined> = new Set(["completed", "failed", "stopped"]);
 
-/** Waits until the run `entry` started has ended, or waits on the owner. */
 export async function settled(server: Server, chat: IdChat, entry: IdEntry): Promise<void> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), READY_MS);

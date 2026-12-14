@@ -12,7 +12,6 @@ export type ComposerOp =
   | { readonly kind: "set"; readonly text: string; readonly cursor: number }
   | { readonly kind: "focus" };
 
-/** What `reduce` asks the runner to do. Each has one handler in `effects/runner.ts`. */
 export type Effect =
   | { readonly kind: "follow"; readonly chat: IdChat }
   | { readonly kind: "watch-chats"; readonly limit: number }
@@ -29,7 +28,6 @@ export type Effect =
       readonly generation: number;
     }
   | {
-      /** Follows the work of `turn`, the latest one, or stops following when it is null. */
       readonly kind: "watch-work";
       readonly chat: IdChat;
       readonly turn: IdEntry | null;
@@ -45,7 +43,6 @@ export type Effect =
   | { readonly kind: "read-whole"; readonly chat: IdChat; readonly entries: readonly IdEntry[] }
   | { readonly kind: "new-chat"; readonly draft: string }
   | {
-      /** Starts a chat as a copy of this one's path up to `entry`, or its head when null, and opens it with `draft`. */
       readonly kind: "fork";
       readonly chat: IdChat;
       readonly entry: IdEntry | null;
@@ -54,7 +51,6 @@ export type Effect =
   | {
       readonly kind: "send";
       readonly chat: IdChat;
-      /** Set for a chat the server doesn't have yet, which is created first. */
       readonly create: {
         readonly folder: string;
         readonly model: StoreModel | null;
@@ -72,11 +68,8 @@ export type Effect =
   | {
       readonly kind: "call";
       readonly method: Method;
-      /** The method's own params: build this effect with `call` in `reduce.ts`, which checks them. */
       readonly params: object;
-      /** Shown once the call has answered. */
       readonly done: string | null;
-      /** Run once the call has answered, for what the call changed that no watch reports. */
       readonly next: Effect | null;
     }
   | { readonly kind: "discard"; readonly ids: readonly IdEntry[] }
@@ -93,6 +86,13 @@ export type Effect =
   | { readonly kind: "watch-git"; readonly folder: string }
   | { readonly kind: "watch-remote"; readonly open: boolean }
   | { readonly kind: "pair"; readonly open: boolean }
+  | { readonly kind: "join"; readonly link: string }
+  | { readonly kind: "join-cancel" }
+  | {
+      readonly kind: "resolve-folder";
+      readonly cwd: string;
+      readonly serverHome: string | undefined;
+    }
   | {
       readonly kind: "load-changes";
       readonly run: IdRun;

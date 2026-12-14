@@ -1,3 +1,4 @@
+import type { NewFile } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { entryText } from "../model/chat.ts";
@@ -7,7 +8,6 @@ import type { Msg } from "../model/msg.ts";
 import type { Ports } from "./ports.ts";
 
 export interface Runner {
-  /** Starts what runs for as long as the app does: the connection's state, the outbox, the chat list and the first chat. */
   start(chat: IdChat | null): void;
   run(effect: Effect): void;
   readonly exited: Promise<number>;
@@ -33,41 +33,67 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   const { outbox } = connection;
   const life = new AbortController();
   const exit = Promise.withResolvers<number>();
-  const scopes = new Map<string, AbortController>();
+  const scopes = new Map<string, { readonly controller: AbortController; readonly unbind: () => void }>();
 
   const onlyStream = (name: string): AbortSignal => {
-    scopes.get(name)?.abort();
+    const prior = scopes.get(name);
+
+    if (prior !== undefined) {
+      prior.unbind();
+      prior.controller.abort();
+    }
     const controller = new AbortController();
-    scopes.set(name, controller);
-    life.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    const abort = (): void => controller.abort();
+
+    life.signal.addEventListener("abort", abort, { once: true });
+    scopes.set(name, {
+      controller,
+      unbind: () => life.signal.removeEventListener("abort", abort),
+    });
 
     return controller.signal;
   };
 
   const failed = (cause: unknown): void => {
-    if (!life.signal.aborted) dispatch({ kind: "notice", tone: "error", text: reason(cause) });
+    if (life.signal.aborted || connection.state.get().kind === "refused") return;
+    dispatch({ kind: "notice", tone: "error", text: reason(cause) });
   };
+  let sending: Promise<void> = Promise.resolve();
+  let joining: AbortController | null = null;
 
   const followOnceSent = async (id: IdEntry, chat: IdChat): Promise<void> => {
     const sent = await new Promise<boolean>((settled) => {
+      let done = false;
+      const finish = (value: boolean): void => {
+        if (done) return;
+        done = true;
+        settled(value);
+      };
       const check = (): boolean => {
         const state = outbox.get().find((one) => one.id === id)?.state;
 
         if (state === "sending") return false;
-        settled(state === "sent");
+        finish(state === "sent");
 
         return true;
       };
 
       if (check()) return;
+      const onAbort = (): void => {
+        leave();
+        finish(false);
+      };
       const leave = outbox.subscribe(() => {
-        if (check()) leave();
+        if (check()) {
+          life.signal.removeEventListener("abort", onAbort);
+          leave();
+        }
       });
 
-      life.signal.addEventListener("abort", leave, { once: true });
+      life.signal.addEventListener("abort", onAbort, { once: true });
     });
 
-    if (sent) await follow(chat);
+    if (sent && !life.signal.aborted) dispatch({ kind: "chat-created", chat });
   };
 
   const follow = async (chat: IdChat): Promise<void> => {
@@ -86,6 +112,32 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
           : { kind: "notice", tone: "error", text: reason(cause) },
       );
     }
+  };
+
+  const queueSend = (
+    chat: IdChat,
+    create: Of<"send">["create"],
+    text: string,
+    delivery: Of<"send">["delivery"],
+    files: readonly NewFile[],
+  ): void => {
+    const id = outbox.send({
+      chat,
+      text,
+      delivery,
+      ...(files.length === 0 ? {} : { files }),
+      ...(create === null
+        ? {}
+        : {
+            create: {
+              folder: create.folder,
+              ...(create.model === null ? {} : { model: create.model }),
+              ...(create.thinking === null ? {} : { thinking: create.thinking }),
+            },
+          }),
+    });
+
+    if (create !== null) void followOnceSent(id, chat);
   };
 
   const handlers: { readonly [K in Effect["kind"]]: (effect: Of<K>) => Promise<void> | void } = {
@@ -162,22 +214,24 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     send({ chat, create, text, delivery }) {
-      const id = outbox.send({
-        chat,
-        text,
-        delivery,
-        ...(create === null
-          ? {}
-          : {
-              create: {
-                folder: create.folder,
-                ...(create.model === null ? {} : { model: create.model }),
-                ...(create.thinking === null ? {} : { thinking: create.thinking }),
-              },
-            }),
-      });
+      const { remote } = ports;
 
-      if (create !== null) void followOnceSent(id, chat);
+      if (remote === null) {
+        queueSend(chat, create, text, delivery, []);
+
+        return;
+      }
+
+      sending = sending
+        .then(async () => {
+          if (life.signal.aborted) return;
+          const { files, refused } = await remote.attachments(text);
+
+          if (life.signal.aborted) return;
+          if (refused === null) queueSend(chat, create, text, delivery, files);
+          else dispatch({ kind: "send-refused", chat, text, reason: refused });
+        })
+        .catch(failed);
     },
 
     edit: ({ chat, entry, text }) => void outbox.edit({ chat, entry, text }),
@@ -277,7 +331,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
         return;
       }
 
-      dispatch({ kind: "pair-opened", qr: opened.qr });
+      dispatch({ kind: "pair-opened", qr: opened.qr, link: opened.link });
 
       for await (const pairing of connection.watch("server.pairing.watch", {}, { signal })) {
         dispatch({ kind: "pairing", pairing });
@@ -289,9 +343,79 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
       if (!effect.open) return;
 
-      const events = connection.watch("server.tailscale.watch", {}, { signal });
+      const group = new AbortController();
+      const abortGroup = (): void => group.abort();
 
-      for await (const status of events) dispatch({ kind: "remote", status });
+      signal.addEventListener("abort", abortGroup, { once: true });
+
+      const watchPairings = async (): Promise<void> => {
+        for await (const pairing of connection.watch("server.pairing.watch", {}, { signal: group.signal })) {
+          dispatch({ kind: "pairing", pairing });
+        }
+      };
+      const watchTailscale = async (): Promise<void> => {
+        for await (const status of connection.watch("server.tailscale.watch", {}, { signal: group.signal })) {
+          dispatch({ kind: "remote", status });
+        }
+      };
+
+      try {
+        await Promise.all([
+          watchPairings().catch((cause: unknown) => {
+            group.abort();
+            throw cause;
+          }),
+          watchTailscale().catch((cause: unknown) => {
+            group.abort();
+            throw cause;
+          }),
+        ]);
+      } finally {
+        signal.removeEventListener("abort", abortGroup);
+      }
+    },
+
+    async join({ link }) {
+      const { remote } = ports;
+
+      if (remote === null || life.signal.aborted) return;
+      joining?.abort();
+      const asking = new AbortController();
+
+      joining = asking;
+      const outcome = await remote.join(
+        link,
+        {
+          host: (name) => {
+            if (!asking.signal.aborted && !life.signal.aborted) {
+              dispatch({ kind: "join-host", name });
+            }
+          },
+          code: (code) => {
+            if (!asking.signal.aborted && !life.signal.aborted) {
+              dispatch({ kind: "join-code", code });
+            }
+          },
+        },
+        asking.signal,
+      );
+
+      if (joining === asking) joining = null;
+      if (asking.signal.aborted || life.signal.aborted) return;
+
+      if (outcome.kind === "paired") remote.rejoin(outcome.host);
+      else if (outcome.kind === "failed") dispatch({ kind: "join-failed", text: outcome.text });
+    },
+
+    "join-cancel": () => joining?.abort(),
+
+    async "resolve-folder"({ cwd, serverHome }) {
+      const { remote } = ports;
+
+      if (remote === null) return;
+      const folder = await remote.startFolder(cwd, serverHome);
+
+      if (!life.signal.aborted) dispatch({ kind: "folder-resolved", folder });
     },
 
     async "load-changes"(effect) {
@@ -374,7 +498,21 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     composer: (effect) => ports.composer.current()?.(effect.op),
     scroll: (effect) => ports.scroll.current()?.(effect.to),
     copy: (effect) => ports.terminal.copy(effect.text),
-    "open-url": (effect) => ports.terminal.open(effect.url),
+    async "open-url"(effect) {
+      const ready = await ports.remote?.ensureCallback(effect.url);
+
+      if (ready === false) {
+        dispatch({
+          kind: "notice",
+          tone: "error",
+          text: "Another app on this Mac is using the sign-in callback port. Free it and try signing in again.",
+        });
+
+        return;
+      }
+
+      ports.terminal.open(effect.url);
+    },
     notify: (effect) => ports.terminal.notify(effect.title, effect.body),
 
     async editor(effect) {
@@ -419,6 +557,16 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     }
   };
 
+  const watchSettings = async (): Promise<void> => {
+    for await (const { settings } of connection.watch(
+      "settings.watch",
+      {},
+      { signal: life.signal },
+    )) {
+      dispatch({ kind: "settings", settings });
+    }
+  };
+
   return {
     start(chat) {
       const report = (): void => {
@@ -441,6 +589,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       );
       watchChats(CHAT_PAGE).catch(failed);
       watchModels().catch(failed);
+      watchSettings().catch(failed);
       watchActivity().catch(failed);
 
       if (chat !== null) void follow(chat);
@@ -448,6 +597,8 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     run,
     exited: exit.promise,
     dispose() {
+      joining?.abort();
+      joining = null;
       life.abort();
     },
   };

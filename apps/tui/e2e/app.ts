@@ -12,7 +12,6 @@ import { createHandle, uuidIds } from "../src/effects/ports.ts";
 import type { TerminalPort } from "../src/effects/ports.ts";
 import type { Stack } from "./stack.ts";
 
-/** What the app asked of the terminal, which a test reads back. */
 export interface TerminalCalls {
   readonly titles: string[];
   readonly notifications: { readonly title: string; readonly body: string }[];
@@ -20,10 +19,6 @@ export interface TerminalCalls {
   readonly opened: string[];
 }
 
-/**
- * Where the app draws: an offscreen test renderer of a fixed size, or the real terminal,
- * full screen, through the renderer `nyte` itself opens, reading keys from `input`.
- */
 export type Screen =
   | { readonly kind: "offscreen"; readonly width: number; readonly height: number }
   | { readonly kind: "terminal"; readonly input: NodeJS.ReadStream };
@@ -34,11 +29,8 @@ export interface Tui {
   readonly renderer: CliRenderer;
   readonly app: MountedApp;
   readonly terminal: TerminalCalls;
-  /** Sends keys to the app as the terminal would. */
   readonly keys: Keys;
-  /** The screen as text, one line per row. */
   frame(): string;
-  /** Waits for the screen to draw what has happened so far. */
   settle(): Promise<void>;
   type(text: string): Promise<void>;
   close(): Promise<void>;
@@ -85,16 +77,11 @@ async function terminal(input: NodeJS.ReadStream): Promise<Surface> {
   };
 }
 
-/**
- * Mounts the real app, the same tree `runTui` mounts, on `screen`, connected to the stack's
- * server, with `chat` on screen, or a new chat when it is left out.
- */
 export async function mountTui(
   stack: Stack,
   options: {
     readonly chat?: IdChat;
     readonly folder?: string;
-    /** What the external editor gives back when Ctrl+G opens it. */
     readonly edited?: string;
     readonly screen?: Screen;
   } = {},
@@ -121,7 +108,14 @@ export async function mountTui(
   const ids = uuidIds();
   const app = mountApp(
     surface.renderer,
-    { connection, terminal: port, composer: createHandle(), scroll: createHandle(), ids },
+    {
+      connection,
+      terminal: port,
+      composer: createHandle(),
+      scroll: createHandle(),
+      ids,
+      remote: null,
+    },
     {
       cwd: options.folder ?? stack.folder,
       target: options.chat ?? ids.chat(),

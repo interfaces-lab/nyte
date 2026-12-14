@@ -44,14 +44,12 @@ export interface ToolCardModel {
   readonly body: CardBody;
 }
 
-/** One tool call as the transcript knows it: from its step, its output so far and, once read, its input. */
 export interface ToolCall {
   readonly name: string;
   readonly label: string;
   readonly input: Readonly<Record<string, unknown>> | null;
   readonly state: "running" | "ok" | "error";
   readonly output: string;
-  /** The output's whole length when the server sent only its start. */
   readonly clipped: number | null;
   readonly edits: readonly ChatsEditView[];
 }
@@ -183,7 +181,6 @@ function counts(call: ToolCall, diff: OutputDiff | null): string | undefined {
   return diff === null ? undefined : `+${String(diff.added)} -${String(diff.removed)}`;
 }
 
-/** The card a tool call draws: a heading with its mark, what it did and a summary, and a body. */
 export function toolCard(call: ToolCall, expanded: boolean, cwd: string): ToolCardModel {
   const kind = KINDS[call.name] ?? "other";
   const named = subject(call, kind, cwd);

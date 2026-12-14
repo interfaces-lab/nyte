@@ -64,7 +64,6 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
   }
 }
 
-/** The line that ends a turn: what the run is doing now, or how it ended. */
 export function TurnStatusRow(props: {
   readonly status: TurnStatus;
   readonly turn: string;

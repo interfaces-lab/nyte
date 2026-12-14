@@ -3,15 +3,8 @@ import type { ProgramStatus } from "./program-status.ts";
 import { encodeResume, sameResume } from "./program-resume.ts";
 import type { ResumeReport } from "./program-resume.ts";
 
-/**
- * Everything the app tells the terminal about itself as a program: its status
- * (OSC 7501) and how to bring it back (OSC 7577). This is the one place either is
- * written. Hand it a `write` to the terminal and call it whenever state changes;
- * it sends only what changed.
- */
 export interface ProgramReports {
   status(status: ProgramStatus): void;
-  /** Call with the current resume command on every change of chat. Does nothing without a token. */
   resume(report: ResumeReport): void;
   /**
    * The terminal is ours again, after a stop or a child that drew on it. Another
@@ -26,9 +19,7 @@ export interface ProgramReports {
 }
 
 export interface ProgramReportsOptions {
-  /** Writes to the terminal. May throw once the terminal is gone; `end` swallows that, nothing else does. */
   write(bytes: string): void;
-  /** From `takeResumeToken`. Null means the terminal doesn't resume programs. */
   readonly token: string | null;
   readonly pid: number;
   readonly windows: boolean;

@@ -15,7 +15,6 @@ function Chunk(props: { readonly chunk: HeadingChunk }): JSX.Element {
   return <span style={{ fg: theme()[props.chunk.role] }}>{props.chunk.text}</span>;
 }
 
-/** A tool call's card: its heading, then its output or its diff on the code background. */
 export function CardView(props: {
   readonly id: string;
   readonly card: ToolCardModel;

@@ -13,7 +13,6 @@ export interface Store {
   dispatch(msg: Msg): void;
 }
 
-/** The one loop: a message goes through `reduce`, the screen is derived from the state, and the effects go to `run`. */
 export function createStore(initial: State, run: (effect: Effect) => void): Store {
   let current = initial;
   const [state, setState] = createSignal(current);

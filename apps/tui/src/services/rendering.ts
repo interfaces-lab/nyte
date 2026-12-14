@@ -13,7 +13,6 @@ export const TUI_RENDERER_CONFIG = {
   clock: new WallClock(),
 } satisfies CliRendererConfig;
 
-/** The full-screen renderer the TUI draws on, with the terminal already set up. */
 export async function openTuiRenderer(
   input: NodeJS.ReadStream,
   output: NodeJS.WriteStream,

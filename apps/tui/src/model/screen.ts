@@ -5,6 +5,8 @@ import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
 import { tokenCount } from "../lib/format.ts";
 import type { PowerlineState } from "../lib/format.ts";
+import { THEME_CHOICES } from "../lib/theme.ts";
+import type { ThemeChoice } from "../lib/theme.ts";
 import { choices, headRun, liveRun } from "./chat.ts";
 import { dialogFrame, dialogItems, modelInEffect } from "./dialogs.ts";
 import type { DialogFrame, Item } from "./dialogs.ts";
@@ -18,19 +20,16 @@ import type { Notice, State, Tone } from "./state.ts";
 import { deriveTranscript } from "./transcript.ts";
 import type { TranscriptModel } from "./transcript.ts";
 
-/** A key and what it does, as the line under the composer shows it. */
 export interface Hint {
   readonly keycap: string;
   readonly label: string;
 }
 
-/** A message waiting for the next turn, or attached to the run that is going. */
 export interface QueueRow {
   readonly text: string;
   readonly place: "queued" | "attached" | "held";
 }
 
-/** The menu under the composer while an `@`, or a `/` that starts the draft, is typed. */
 export interface CompletionModel {
   readonly trigger: "@" | "/";
   readonly items: readonly CompletionItem[];
@@ -57,35 +56,29 @@ export type DialogModel =
 
 export interface ScreenModel {
   readonly transcript: TranscriptModel;
-  /** Tool output and diffs are shown whole. */
   readonly expanded: boolean;
   readonly queue: readonly QueueRow[];
-  /** Waiting messages past the ones `queue` holds. */
   readonly moreWaiting: number;
   readonly question: { readonly question: ActivityRecord; readonly selected: number } | null;
   readonly completion: CompletionModel | null;
-  /** The draft's mentions the composer marks, as offsets into the draft. */
   readonly mentions: readonly Span[];
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
   readonly editing: boolean;
   readonly working: "queued" | "running" | "stopping" | "unresponsive" | null;
   readonly notice: Notice | null;
-  /** What the composer's bottom edge names: the folder and branch, the model and the thinking level. */
   readonly powerline: Partial<PowerlineState>;
-  /** The connection to the server, when it isn't simply open. */
   readonly connection: { readonly text: string; readonly tone: Tone } | null;
   readonly hints: readonly Hint[];
   readonly welcome: boolean;
   readonly folder: string;
   readonly title: string;
   readonly program: ProgramStatus;
-  /** The chat a restarted terminal should reopen: null for a chat the server doesn't have yet. */
   readonly resume: IdChat | null;
-  /** A letter is an action in the open dialog and not text for it. */
   readonly letters: boolean;
-  /** Up and Down choose instead of moving the cursor. */
   readonly choosing: boolean;
+  /** The owner's `terminal.theme` setting. */
+  readonly theme: ThemeChoice;
 }
 
 export function deriveScreen(state: State): ScreenModel {
@@ -140,6 +133,11 @@ export function deriveScreen(state: State): ScreenModel {
     choosing:
       state.dialog === null &&
       (state.completion !== null || (choices(question) !== null && state.draft === "")),
+    theme:
+      THEME_CHOICES.find(
+        (choice) =>
+          choice === state.settings.find((setting) => setting.id === "terminal.theme")?.value,
+      ) ?? "auto",
   };
 }
 
@@ -178,8 +176,11 @@ function dialogModel(state: State): DialogModel | null {
       value: dialog.value,
       secret: dialog.purpose.kind === "secret",
       ...(dialog.purpose.kind === "secret" ? { placeholder: "type or paste it here" } : {}),
+      ...(dialog.purpose.kind === "pair-link" ? { placeholder: "nyte://pair?…" } : {}),
     };
   }
+
+  if (dialog.kind === "joining") return { ...frame, kind: "wait" };
 
   if (dialog.kind === "login") {
     const step = dialog.step;
@@ -276,20 +277,35 @@ function powerline(state: State): Partial<PowerlineState> {
 }
 
 function connection(state: State): ScreenModel["connection"] {
+  const { host } = state;
+
   switch (state.connection.kind) {
     case "connecting":
-      return { text: "Connecting to the Nyte server…", tone: "dim" };
+      return {
+        text: host === null ? "Connecting to the Nyte server…" : `Connecting to ${host}…`,
+        tone: "dim",
+      };
     case "away":
-      return { text: `No Nyte server: ${state.connection.reason}`, tone: "error" };
+      return host === null
+        ? { text: `No Nyte server: ${state.connection.reason}`, tone: "error" }
+        : {
+            text: `Can't reach ${host}: ${state.connection.reason.replace(/\.$/u, "")}. It may be asleep, or off the tailnet.`,
+            tone: "error",
+          };
     case "refused":
-      return { text: state.connection.message, tone: "error" };
+      return host !== null && state.connection.reason === "unpaired"
+        ? { text: `This Mac isn't paired with ${host}`, tone: "warning" }
+        : { text: state.connection.message, tone: "error" };
     case "closed":
       return { text: "Disconnected from the Nyte server", tone: "dim" };
     case "open":
       return state.connection.sameSchema
         ? null
         : {
-            text: `${state.connection.server.name} runs another version: nyte server restart`,
+            text:
+              host === null
+                ? `${state.connection.server.name} runs another version: nyte server restart`
+                : `${host} runs another version of Nyte. Update the Mac that's behind so they match.`,
             tone: "warning",
           };
     default: {
@@ -330,7 +346,6 @@ function hints(state: State, question: ActivityRecord | null): readonly Hint[] {
   return state.expanded ? [{ keycap: "ctrl+o", label: "collapse" }] : [];
 }
 
-/** What the terminal is told this program is doing, in the Program Status Protocol's states. */
 export function programStatus(state: State): ProgramStatus {
   const view = state.chat.view;
   const title = view === null || view.info.title === "" ? null : view.info.title;

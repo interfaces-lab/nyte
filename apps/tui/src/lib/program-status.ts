@@ -15,13 +15,11 @@ export type ProgramState =
 
 export type ProgramStatus = ProgramState & { readonly title: string | null };
 
-/** What the status needs to know about the chat's runs, in no server's vocabulary. */
 export interface RunFacts {
   readonly running: boolean;
   readonly last: {
     readonly end: "completed" | "failed" | "stopped";
     readonly failure: string | null;
-    /** `done` means a result the user hasn't looked at, so a seen one reads as idle. */
     readonly seen: boolean;
   } | null;
 }

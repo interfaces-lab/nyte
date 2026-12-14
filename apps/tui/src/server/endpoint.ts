@@ -1,30 +1,75 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Dial } from "@nyte-ai/sdk/connect";
-import { connect } from "@nyte-ai/sdk/server";
+import type { Dial, SavedHost } from "@nyte-ai/sdk/connect";
+import { connect, ServerError } from "@nyte-ai/sdk/server";
+import type { Result, Server } from "@nyte-ai/sdk/server";
 import { localSocket } from "@nyte-ai/sdk/server/node";
 import { CliError } from "../cli/errors.ts";
+import { printable } from "../cli/report.ts";
+import { fileHostStore, hostsPath, normalizeAddress } from "./hosts.ts";
+import type { HostStore } from "./hosts.ts";
 
+/**
+ * Where the server is. A remote one names the host this Mac paired with when it knows it, so a
+ * different server answering at its address is refused.
+ */
 export type Endpoint =
   | { readonly kind: "local"; readonly home: string; readonly socket: string }
-  | { readonly kind: "remote"; readonly url: string };
+  | { readonly kind: "remote"; readonly url: string; readonly host: SavedHost | null };
 
-/** Where the server is: `--host-url`, else the socket in `--home`, `$NYTE_HOME` or `~/.nyte`. */
+const CONNECT_TIMEOUT_MS = 10_000;
+
 export function resolveEndpoint(
-  flags: { readonly home?: string; readonly hostUrl?: string },
+  flags: { readonly home?: string; readonly host?: string; readonly hostUrl?: string },
   env: Readonly<Record<string, string | undefined>>,
+  hosts: HostStore = fileHostStore(hostsPath(env)),
 ): Endpoint {
-  if (flags.hostUrl !== undefined) return { kind: "remote", url: flags.hostUrl };
-  const home = flags.home ?? env["NYTE_HOME"] ?? join(homedir(), ".nyte");
+  if (flags.host !== undefined) {
+    const host = hosts.find(flags.host);
+
+    if (host === undefined) {
+      throw new CliError(
+        "not_found",
+        `This Mac hasn't paired with a server called ${printable(flags.host)}.`,
+        {
+          next: [{ label: "Pair with it", argv: ["nyte", "--host-url", "<URL>"] }],
+        },
+      );
+    }
+
+    return remoteEndpoint(host);
+  }
+
+  if (flags.hostUrl !== undefined) {
+    const url = normalizeAddress(flags.hostUrl) ?? flags.hostUrl.trim().replace(/\/+$/u, "");
+
+    return { kind: "remote", url, host: hosts.find(url) ?? null };
+  }
+
+  const envHome = env["NYTE_HOME"];
+  const home =
+    flags.home ?? (envHome !== undefined && envHome !== "" ? envHome : join(homedir(), ".nyte"));
 
   return { kind: "local", home, socket: join(home, "server", "nyte.sock") };
 }
 
+export function remoteEndpoint(host: SavedHost): Endpoint {
+  return { kind: "remote", url: host.address, host };
+}
+
+/** The server's address with `path`, on the WebSocket scheme that goes with it. */
+export function socketUrl(address: string, path: string): string {
+  const url = new URL(path, address);
+
+  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
+
+  return url.toString();
+}
+
 export function dialer(endpoint: Endpoint): Dial {
   if (endpoint.kind === "local") return localSocket(endpoint.socket);
-  const url = new URL("/api/control", endpoint.url);
-  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
+  const url = socketUrl(endpoint.url, "/api/control?compress=1");
 
   return () => new WebSocket(url);
 }
@@ -39,20 +84,90 @@ export function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
 }
 
 /**
- * Answers once the server does. A local server that doesn't is started with `NYTE_EXECUTABLE`,
- * the nyte that opened this app, so it is that build and never another nyte on the PATH.
+ * Opens one live connection for one-shot commands (`nyte -p`), auto-starting a local server when
+ * needed and verifying a remote server's pinned ID before returning both the server and its
+ * `server.version` answer (avoiding a throwaway probe connection and a duplicate version RPC).
  */
-export async function reachServer(
+export async function openReachableServer(
   endpoint: Endpoint,
   env: Readonly<Record<string, string | undefined>>,
-): Promise<void> {
-  const unanswered = await probe(endpoint);
+  signal?: AbortSignal,
+): Promise<{ readonly server: Server; readonly version: Result<"server.version"> }> {
+  const attempt = async (): Promise<
+    | { readonly ok: true; readonly server: Server; readonly version: Result<"server.version"> }
+    | { readonly ok: false; readonly error: CliError; readonly retryLocal: boolean }
+  > => {
+    const server = connect(dialer(endpoint)());
+    const timeout = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
+    const callSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
 
-  if (unanswered === null) return;
+    try {
+      const version = await server.call("server.version", {}, { signal: callSignal });
+
+      if (endpoint.kind === "remote" && endpoint.host !== null && version.id !== endpoint.host.id) {
+        server.close();
+
+        return {
+          ok: false,
+          retryLocal: false,
+          error: new CliError(
+            "conflict",
+            `Another server answered at ${endpoint.url}, not ${printable(endpoint.host.name)}.`,
+            {
+              next: [{ label: "Pair with it again", argv: ["nyte", "--host-url", endpoint.url] }],
+            },
+          ),
+        };
+      }
+
+      return { ok: true, server, version };
+    } catch (cause) {
+      server.close();
+
+      if (signal?.aborted === true) {
+        return {
+          ok: false,
+          retryLocal: false,
+          error: new CliError("canceled", "Canceled before connecting to the Nyte server."),
+        };
+      }
+
+      if (endpoint.kind === "remote" && cause instanceof ServerError && cause.code === "denied") {
+        return {
+          ok: false,
+          retryLocal: false,
+          error: new CliError(
+            "auth_required",
+            `This Mac isn't paired with the Nyte server at ${endpoint.url}.`,
+            {
+              next: [{ label: "Pair with it", argv: ["nyte", "--host-url", endpoint.url] }],
+            },
+          ),
+        };
+      }
+
+      const message =
+        timeout.aborted
+          ? "timed out waiting for an answer"
+          : cause instanceof Error
+            ? cause.message
+            : String(cause);
+
+      return {
+        ok: false,
+        retryLocal: endpoint.kind === "local",
+        error: serverNotRunning(endpoint, message),
+      };
+    }
+  };
+
+  const first = await attempt();
+
+  if (first.ok) return { server: first.server, version: first.version };
   const nyte = env["NYTE_EXECUTABLE"];
 
-  if (endpoint.kind !== "local" || nyte === undefined || nyte === "") {
-    throw serverNotRunning(endpoint, unanswered);
+  if (!first.retryLocal || endpoint.kind !== "local" || nyte === undefined || nyte === "") {
+    throw first.error;
   }
 
   const started = await run(nyte, ["server", "start", "--home", endpoint.home]);
@@ -67,23 +182,21 @@ export async function reachServer(
     });
   }
 
-  const still = await probe(endpoint);
+  const second = await attempt();
 
-  if (still !== null) throw serverNotRunning(endpoint, still);
+  if (!second.ok) throw second.error;
+
+  return { server: second.server, version: second.version };
 }
 
-async function probe(endpoint: Endpoint): Promise<string | null> {
-  const server = connect(dialer(endpoint)());
+export async function reachServer(
+  endpoint: Endpoint,
+  env: Readonly<Record<string, string | undefined>>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const { server } = await openReachableServer(endpoint, env, signal);
 
-  try {
-    await server.call("server.version", {});
-
-    return null;
-  } catch (cause) {
-    return cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    server.close();
-  }
+  server.close();
 }
 
 function run(

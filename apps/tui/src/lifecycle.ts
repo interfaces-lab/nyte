@@ -6,7 +6,7 @@ const ENDINGS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export type Ending = (typeof ENDINGS)[number];
 
-let shutdownDeadlineMs = 1500;
+const shutdownDeadlineMs = 1500;
 
 export function exitStatus(ending: Ending): number {
   return 128 + constants.signals[ending];
@@ -51,10 +51,6 @@ export function watchTerminal(
 }
 
 let armed = false;
-
-export function extendShutdown(ms: number): void {
-  shutdownDeadlineMs = ms;
-}
 
 export function exitWithin(status: number): void {
   if (armed) return;

@@ -5,7 +5,6 @@ import { useApp } from "../../app/context.tsx";
 import type { ScreenModel } from "../../model/screen.ts";
 import type { Notice } from "../../model/state.ts";
 
-/** The lines under the composer: the connection when it isn't simply open, and the latest notice. */
 export function NoticeLine(): JSX.Element {
   const app = useApp();
   const theme = () => app.theme();

@@ -1,4 +1,3 @@
-/** What a draft's mentions can name: the folder's skills, and its files and folders relative to it. */
 export interface Mentionable {
   readonly folder: string;
   readonly skills: ReadonlyMap<string, string>;
@@ -39,10 +38,6 @@ function sentAs(typed: string, known: Mentionable): string | null {
   return fileUrl(`${known.folder.replace(/\/$/u, "")}/${folder ?? name}`);
 }
 
-/**
- * The `/skill`, `@skill` and `@path` a draft names, each with the text it is sent as: the desktop's
- * `[$name](path)` for a skill and `@file://` for a file or folder.
- */
 export function draftMentions(
   text: string,
   known: Mentionable,
@@ -94,7 +89,6 @@ function sentTokens(text: string, folder: string) {
   });
 }
 
-/** Sent text as it is read, each token shown as its label (`/name`, or `@path` relative to `folder` when inside it), with where each label is. */
 export function shownMentions(
   text: string,
   folder: string,
@@ -113,7 +107,6 @@ export function shownMentions(
   return { text: out + text.slice(at), mentions };
 }
 
-/** Markdown with each sent token as its label in inline code, since a reply can't hold a chip. */
 export function codeMentions(text: string, folder: string): string {
   let out = "";
   let at = 0;

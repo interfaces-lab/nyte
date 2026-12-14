@@ -11,6 +11,7 @@ import {
 import { toolOutputPreview } from "../../lib/tool-card.ts";
 import type { Span } from "../../lib/mentions.ts";
 import type { Block, TurnModel, TurnStatus } from "../../model/transcript.ts";
+import { createKeyed } from "../keyed.ts";
 import { Column } from "./block.tsx";
 import { CardView } from "./card.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -181,13 +182,14 @@ function BlockView(props: {
   );
 }
 
-/** One turn: the message, every step of the work and the answer, and the line saying how it went. */
 export function TurnView(props: {
   readonly turn: TurnModel;
   readonly expanded: boolean;
 }): JSX.Element {
-  const keys = createMemo(() => props.turn.blocks.map((block) => block.key));
-  const byKey = createMemo(() => new Map(props.turn.blocks.map((block) => [block.key, block])));
+  const blocks = createKeyed(
+    () => props.turn.blocks,
+    (block) => block.key,
+  );
   const { theme } = useApp();
   const worked = (): string | null => {
     const status = props.turn.status;
@@ -201,17 +203,13 @@ export function TurnView(props: {
 
   return (
     <Column id={`turn:${props.turn.key}`}>
-      <For each={keys()}>
+      <For each={blocks.keys()}>
         {(key) => (
-          <Show when={byKey().get(key)}>
-            {(block: Accessor<Block>) => (
-              <BlockView
-                block={block()}
-                expanded={props.expanded}
-                suffix={key === props.turn.blocks.at(-1)?.key ? worked() : null}
-              />
-            )}
-          </Show>
+          <BlockView
+            block={blocks.item(key)}
+            expanded={props.expanded}
+            suffix={key === props.turn.blocks.at(-1)?.key ? worked() : null}
+          />
         )}
       </For>
       <Show when={worked() === null ? props.turn.status : null}>

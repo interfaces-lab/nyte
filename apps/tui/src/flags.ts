@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import type { StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
 import { CliError, suggest } from "./cli/errors.ts";
 import { readThinking, THINKING_LEVELS } from "./model/dialogs.ts";
+import { normalizeAddress } from "./server/hosts.ts";
 
 export type Target =
   | { readonly kind: "new" }
@@ -18,6 +19,7 @@ export interface Flags {
   readonly model?: StoreModel;
   readonly thinking?: StoreThinking;
   readonly home?: string;
+  readonly host?: string;
   readonly hostUrl?: string;
   readonly prompt: readonly string[];
 }
@@ -31,6 +33,7 @@ const OPTIONS = {
   model: { type: "string" },
   thinking: { type: "string" },
   home: { type: "string" },
+  host: { type: "string" },
   "host-url": { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean" },
@@ -49,6 +52,7 @@ Options:
       --chat <CHAT_ID>    Open this chat
   -h, --help              Show this page
       --home <DIR>        Use the Nyte server of this home (default $NYTE_HOME, then ~/.nyte)
+      --host <NAME>       Use a Nyte server this Mac paired with, by its name
       --host-url <URL>    Use the Nyte server at this address on your tailnet
       --json              With -p, print the run as JSON lines
       --model <MODEL>     Start a new chat on this model, as <PROVIDER>/<MODEL>
@@ -106,14 +110,20 @@ export function parseFlags(args: readonly string[]): Flags {
     usage("--chat takes a chat's ID, which reads chat_ and a UUID.");
   }
 
-  if (values["host-url"] !== undefined && !URL.canParse(values["host-url"])) {
+  if (values.host !== undefined && values.host.trim() === "") {
+    usage("--host takes the name of a server this Mac paired with.");
+  }
+
+  if (values["host-url"] !== undefined && normalizeAddress(values["host-url"]) === null) {
     usage(
       "--host-url takes the server's address on your tailnet, such as https://nyte.example.ts.net.",
     );
   }
 
-  if (values["host-url"] !== undefined && values.home !== undefined) {
-    usage("Use either --home or --host-url.");
+  if (
+    [values.home, values.host, values["host-url"]].filter((one) => one !== undefined).length > 1
+  ) {
+    usage("Use one of --home, --host and --host-url.");
   }
   const print = values.print === true;
 
@@ -166,6 +176,7 @@ export function parseFlags(args: readonly string[]): Flags {
       : { model: { provider: values.model.slice(0, slash), id: values.model.slice(slash + 1) } }),
     ...(thinking === undefined ? {} : { thinking }),
     ...(values.home === undefined ? {} : { home: values.home }),
+    ...(values.host === undefined ? {} : { host: values.host }),
     ...(values["host-url"] === undefined ? {} : { hostUrl: values["host-url"] }),
   };
 }

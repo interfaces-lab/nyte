@@ -10,7 +10,6 @@ export function paint(presentation: Presentation, style: keyof typeof SGR, text:
   return presentation.color ? `\u001B[${SGR[style]}m${text}\u001B[0m` : text;
 }
 
-/** Text from the server or a file, made safe to print: a control character can't move the cursor or hide a line. */
 export function printable(text: string): string {
   return text.replaceAll(
     /[^\P{Cc}\n\t]/gu,

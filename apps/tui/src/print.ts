@@ -7,12 +7,14 @@ import type {
   IdChat,
   IdEntry,
   IdRun,
+  Result,
   Server,
 } from "@nyte-ai/sdk/server";
+import { homedir } from "node:os";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
-import { connect, ServerError } from "@nyte-ai/sdk/server";
-import { CliError } from "./cli/errors.ts";
+import { ServerError } from "@nyte-ai/sdk/server";
+import { CliError, shellCommand } from "./cli/errors.ts";
 import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
 import { nextJson, paint, printable } from "./cli/report.ts";
@@ -21,8 +23,10 @@ import { encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
 import { applyChatEvent, choices, entryText } from "./model/chat.ts";
 import type { ChatView } from "./model/chat.ts";
-import { dialer, reachServer } from "./server/endpoint.ts";
+import { openReachableServer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
+import { attachmentsFor, remoteUploader, startFolder } from "./server/remote-files.ts";
+import type { Attachments } from "./server/remote-files.ts";
 
 interface PrintOptions {
   readonly flags: Flags;
@@ -33,9 +37,19 @@ interface PrintOptions {
 }
 
 const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "stopped"]);
+const MAX_PARALLEL_UPLOADS = 4;
 
-function refused(cause: unknown, chat: string): CliError {
+function endpointArgs(flags: Flags): readonly string[] {
+  if (flags.host !== undefined) return ["--host", flags.host];
+  if (flags.hostUrl !== undefined) return ["--host-url", flags.hostUrl];
+  if (flags.home !== undefined) return ["--home", flags.home];
+
+  return [];
+}
+
+function refused(cause: unknown, chat: string, signal?: AbortSignal): CliError {
   if (cause instanceof CliError) return cause;
+  if (signal?.aborted === true) return new CliError("canceled", "Canceled.");
 
   if (cause instanceof ServerError && cause.code === "not_found") {
     return new CliError("not_found", `Couldn't find the chat ${chat}.`, {
@@ -44,6 +58,31 @@ function refused(cause: unknown, chat: string): CliError {
   }
 
   return new CliError("failed", cause instanceof Error ? cause.message : String(cause));
+}
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = Array.from({ length: items.length });
+  let next = 0;
+
+  const run = async (): Promise<void> => {
+    for (;;) {
+      const index = next;
+
+      next += 1;
+      if (index >= items.length) return;
+      const item = items[index];
+
+      if (item !== undefined) results[index] = await worker(item);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+
+  return results;
 }
 
 async function readPrompt(flags: Flags, mode: Mode): Promise<string> {
@@ -64,33 +103,122 @@ async function readPrompt(flags: Flags, mode: Mode): Promise<string> {
   return prompt;
 }
 
-async function targetChat(server: Server, options: PrintOptions): Promise<IdChat> {
-  const { flags } = options;
+async function uploadRemoteFiles(
+  options: PrintOptions,
+  chat: IdChat,
+  files: Attachments["files"],
+): Promise<readonly { readonly path: string }[]> {
+  const { endpoint } = options;
 
-  if (flags.target.kind === "chat") return flags.target.id;
+  if (endpoint.kind === "local" || files.length === 0) return [];
+  const upload = remoteUploader(endpoint.url);
+
+  try {
+    return await mapConcurrent(files, MAX_PARALLEL_UPLOADS, async (file) => {
+      const kept = await upload({
+        chat,
+        file: { ...file, id: crypto.randomUUID() },
+        signal: options.signal,
+      });
+
+      return { path: kept.path };
+    });
+  } catch (cause) {
+    if (options.signal.aborted) throw new CliError("canceled", "Canceled while uploading files.");
+    if (cause instanceof ServerError) {
+      throw new CliError(cause.code === "bad_request" ? "invalid_arguments" : "failed", cause.message);
+    }
+
+    throw new CliError(
+      "network_error",
+      `Couldn't upload local files to ${endpoint.url}: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+}
+
+async function prepareRun(
+  server: Server,
+  version: Result<"server.version">,
+  options: PrintOptions,
+  prompt: string,
+): Promise<{ readonly chat: IdChat; readonly files: readonly { readonly path: string }[] }> {
+  const { flags, endpoint } = options;
+  const statRemote = (path: string) => server.call("files.stat", { path });
+
+  const pendingAttachments: Promise<Attachments> =
+    endpoint.kind === "local"
+      ? Promise.resolve({ files: [], refused: null })
+      : attachmentsFor({ text: prompt, localHome: homedir(), statRemote });
+
+  if (flags.target.kind === "chat") {
+    const attachments = await pendingAttachments;
+
+    if (attachments.refused !== null) {
+      throw new CliError("invalid_arguments", attachments.refused);
+    }
+
+    const files = await uploadRemoteFiles(options, flags.target.id, attachments.files);
+
+    return { chat: flags.target.id, files };
+  }
 
   if (flags.target.kind === "latest") {
-    const { chats } = await server.call("chats.list", {});
+    const [{ chats }, attachments] = await Promise.all([
+      server.call("chats.list", {}),
+      pendingAttachments,
+    ]);
+
+    if (attachments.refused !== null) {
+      throw new CliError("invalid_arguments", attachments.refused);
+    }
+
     const latest = chats.find((row) => row.parent === undefined);
 
     if (latest === undefined) {
       throw new CliError("not_found", "Can't continue the latest chat. There are no chats yet.", {
-        next: [{ label: "Start one", argv: ["nyte", "--print", "<PROMPT>"] }],
+        next: [
+          { label: "Start one", argv: ["nyte", ...endpointArgs(flags), "--print", "<PROMPT>"] },
+        ],
       });
     }
 
-    return latest.id;
+    const files = await uploadRemoteFiles(options, latest.id, attachments.files);
+
+    return { chat: latest.id, files };
   }
+
+  const [folder, attachments] = await Promise.all([
+    endpoint.kind === "local"
+      ? Promise.resolve(options.cwd)
+      : startFolder({
+          localCwd: options.cwd,
+          localHome: homedir(),
+          serverHome: version.home,
+          statRemote,
+        }),
+    pendingAttachments,
+  ]);
+
+  if (attachments.refused !== null) {
+    throw new CliError("invalid_arguments", attachments.refused);
+  }
+
   const chat: IdChat = `chat_${crypto.randomUUID()}`;
+  const [, files] = await Promise.all([
+    server
+      .call("chats.create", {
+        id: chat,
+        folder,
+        ...(flags.model === undefined ? {} : { model: flags.model }),
+        ...(flags.thinking === undefined ? {} : { thinking: flags.thinking }),
+      })
+      .catch((cause: unknown) => {
+        throw refused(cause, chat, options.signal);
+      }),
+    uploadRemoteFiles(options, chat, attachments.files),
+  ]);
 
-  await server.call("chats.create", {
-    id: chat,
-    folder: options.cwd,
-    ...(flags.model === undefined ? {} : { model: flags.model }),
-    ...(flags.thinking === undefined ? {} : { thinking: flags.thinking }),
-  });
-
-  return chat;
+  return { chat, files };
 }
 
 function secretName(question: ActivityRecord): string {
@@ -220,17 +348,24 @@ function report(status: ProgramState): void {
   if (process.stderr.isTTY) process.stderr.write(encode({ ...status, title: null }));
 }
 
-/** Sends one prompt and prints what the run it joins writes, until that run ends. Answers with the exit code. */
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
   const prompt = await readPrompt(flags, mode);
-  await reachServer(options.endpoint, process.env);
-  const server = connect(dialer(options.endpoint)());
+  const { server, version } = await openReachableServer(
+    options.endpoint,
+    process.env,
+    options.signal,
+  );
+  const watching = new AbortController();
+  let stop: (() => void) | null = null;
 
   try {
-    const chat = await targetChat(server, options);
+    const { chat, files } = await prepareRun(server, version, options, prompt);
     const sent: IdEntry = `entry_${crypto.randomUUID()}`;
-    const open: NextStep = { label: "Open the chat", argv: ["nyte", "--chat", chat] };
+    const open: NextStep = {
+      label: "Open the chat",
+      argv: ["nyte", ...endpointArgs(flags), "--chat", chat],
+    };
 
     let view: ChatView | null = null;
     let mine: ChatsTurn | null = null;
@@ -243,14 +378,14 @@ export async function printRun(options: PrintOptions): Promise<number> {
       if (followed === null) return;
       void server.call("runs.stop", { chat, run: followed }).catch(() => undefined);
     };
-    const stop = (): void => {
+
+    stop = (): void => {
       stopAsked = true;
       stopFollowed();
     };
 
     options.signal.addEventListener("abort", stop, { once: true });
 
-    const watching = new AbortController();
     const answered = new Set<string>();
     let records: readonly ActivityRecord[] = [];
     const blocked: CliError[] = [];
@@ -318,9 +453,10 @@ export async function printRun(options: PrintOptions): Promise<number> {
         id: sent,
         text: prompt,
         delivery: flags.queue ? "queue" : "steer",
+        ...(files.length === 0 ? {} : { files: [...files] }),
       })
       .catch((cause: unknown) => {
-        throw refused(cause, chat);
+        throw refused(cause, chat, options.signal);
       });
     report({ state: "working", msg: "Working" });
 
@@ -348,9 +484,6 @@ export async function printRun(options: PrintOptions): Promise<number> {
       }
     }
 
-    options.signal.removeEventListener("abort", stop);
-    watching.abort();
-
     const [asked] = blocked;
 
     if (asked !== undefined) throw asked;
@@ -364,7 +497,16 @@ export async function printRun(options: PrintOptions): Promise<number> {
     }
 
     if (flags.json) {
-      for (const step of await readWork(server, chat, mine.id)) {
+      const steps = await readWork(server, chat, mine.id);
+      const texts = await Promise.all(
+        steps.map((step) => (step.kind === "text" ? stepText(server, chat, step) : Promise.resolve(null))),
+      );
+
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+
+        if (step === undefined) continue;
+
         if (step.kind === "tool") {
           out({
             type: "tool",
@@ -373,7 +515,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
           });
         }
 
-        if (step.kind === "text") out({ type: "text", text: await stepText(server, chat, step) });
+        if (step.kind === "text") out({ type: "text", text: texts[i] ?? "" });
       }
       out({ type: "result", outcome: ended.status, chat, run: ended.id, next: nextJson([open]) });
     } else if (mine.answer !== undefined) {
@@ -403,12 +545,14 @@ export async function printRun(options: PrintOptions): Promise<number> {
 
     if (!flags.json && mode.stderr.rich) {
       process.stderr.write(
-        `\n  Continue this chat:\n    ${paint(mode.stderr, "cyan", `nyte --chat ${chat}`)}\n`,
+        `\n  Continue this chat:\n    ${paint(mode.stderr, "cyan", shellCommand(open.argv))}\n`,
       );
     }
 
     return 0;
   } finally {
+    if (stop !== null) options.signal.removeEventListener("abort", stop);
+    watching.abort();
     server.close();
   }
 }

@@ -16,16 +16,18 @@ import { createKeymap, installKeys } from "./keys.ts";
 import { createStore } from "./store.ts";
 import type { Store } from "./store.ts";
 
-/** Where the app starts: the folder, the chat on screen and the choices for a new chat. */
 export interface AppStart {
   readonly cwd: string;
   readonly target: IdChat;
-  /** The server has the chat, so it is followed; otherwise it starts blank. */
   readonly created: boolean;
   readonly resumeLatest: boolean;
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
+  /** The server's name when it runs on another Mac; null when it runs on this one. */
+  readonly host?: string | null;
+  /** What the screen says first, such as that this Mac just paired. */
+  readonly notice?: string;
 }
 
 export interface MountedApp {
@@ -61,7 +63,6 @@ function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
   return { normal: style(false), subtle: style(true) };
 }
 
-/** Mounts the chat on a renderer, the terminal's or a test's, and starts following the server. */
 export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): MountedApp {
   return createRoot((dispose) => {
     const runner = createRunner(ports, (msg) => store.dispatch(msg));
@@ -75,12 +76,14 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
         model: start.model,
         thinking: start.thinking,
         browser: start.browser,
+        host: start.host ?? null,
+        ...(start.notice === undefined ? {} : { notice: { tone: "ok", text: start.notice } }),
       }),
       (effect) => runner.run(effect),
     );
 
     const [mode, setMode] = createSignal(renderer.themeMode);
-    const theme = createMemo(() => themeFor("auto", mode()));
+    const theme = createMemo(() => themeFor(store.screen().theme, mode()));
     const syntax = createMemo(() => syntaxStyles(theme(), renderer));
     const onTheme = (): void => void setMode(renderer.themeMode);
 
@@ -94,7 +97,10 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
     createEffect(() => ports.terminal.programStatus(store.screen().program));
     createEffect(() => ports.terminal.programResume(store.screen().resume));
 
-    const onFocus = (): void => store.dispatch({ kind: "focus", focused: true });
+    const onFocus = (): void => {
+      ports.connection.wake();
+      store.dispatch({ kind: "focus", focused: true });
+    };
     const onBlur = (): void => store.dispatch({ kind: "focus", focused: false });
 
     renderer.on(CliRenderEvents.FOCUS, onFocus);

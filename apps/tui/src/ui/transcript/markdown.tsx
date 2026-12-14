@@ -2,13 +2,12 @@ import type { JSX } from "@opentui/solid";
 import { createMemo } from "solid-js";
 import { useApp } from "../../app/context.tsx";
 
-export function hasIncompleteHeadingPrefix(text: string): boolean {
-  const line = text.slice(text.lastIndexOf("\n") + 1);
+function withoutHalfWrittenHeading(text: string): string {
+  const lineStart = text.lastIndexOf("\n") + 1;
 
-  return /^\s{0,3}#{1,6}\s*$/u.test(line);
+  return /^\s{0,3}#{1,6}\s*$/u.test(text.slice(lineStart)) ? text.slice(0, lineStart) : text;
 }
 
-/** A reply or a thought as markdown. While it streams, a heading still being written isn't drawn yet. */
 export function Markdown(props: {
   readonly id?: string;
   readonly content: string;
@@ -20,9 +19,7 @@ export function Markdown(props: {
   const { theme, syntax } = useApp();
 
   const content = createMemo(() =>
-    props.streaming && hasIncompleteHeadingPrefix(props.content)
-      ? props.content.slice(0, props.content.lastIndexOf("\n") + 1)
-      : props.content,
+    props.streaming ? withoutHalfWrittenHeading(props.content) : props.content,
   );
 
   return (

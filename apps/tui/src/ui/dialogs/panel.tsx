@@ -29,7 +29,6 @@ export function cut(text: string, width: number): string {
   return truncateDisplay(text, width, width <= 1 ? "" : GLYPHS.ellipsis);
 }
 
-/** A dim line in a dialog: what it is waiting for, or why it has nothing. */
 export function Note(props: {
   readonly text: string;
   readonly tone?: "dim" | "error";
@@ -48,7 +47,6 @@ export function Note(props: {
   );
 }
 
-/** The frame every dialog draws in: a title, its body, and the keys it takes. */
 export function Panel(props: {
   readonly id?: string;
   readonly title: string;
@@ -90,7 +88,6 @@ export function Panel(props: {
   );
 }
 
-/** One choice in a dialog's list, marked when it is the one Enter takes. */
 export function ChoiceRow(props: {
   readonly label: string;
   readonly selected: boolean;

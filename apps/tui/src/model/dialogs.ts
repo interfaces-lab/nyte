@@ -3,6 +3,7 @@ import type {
   ChatsRow,
   ModelsProvider,
   ModelsView,
+  SettingsSetting,
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
@@ -38,7 +39,8 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   { id: "rename", label: "Rename this chat", when: (state) => state.chat.created },
   { id: "models", label: "Choose the model for new chats" },
   { id: "thinking", label: "Choose how hard the model thinks" },
-  { id: "accounts", label: "Sign in to a provider, or switch account" },
+  { id: "settings", label: "Settings" },
+  { id: "accounts", label: "Sign in to a provider, switch account, or switch an agent on or off" },
   { id: "refresh-models", label: "Download the model catalog again" },
   { id: "messages", label: "Edit a message", when: (state) => state.chat.created },
   { id: "tree", label: "Switch branch", detail: "esc esc", when: (state) => state.chat.created },
@@ -92,11 +94,11 @@ const COMMANDS: readonly (Item & { readonly when?: (state: State) => boolean })[
   {
     id: "changes",
     label: "Review what the run changed",
-    when: (state) => changedRun(state.chat.view) !== null,
+    when: (state) => latestRunWithChanges(state.chat.view) !== null,
   },
   { id: "git", label: "Git: status, stage, commit, push" },
   { id: "search", label: "Search the folder's files" },
-  { id: "remote", label: "Remote access over Tailscale" },
+  { id: "remote", label: "Remote access over Tailscale", when: (state) => state.host === null },
   { id: "tools", label: "Expand or collapse tool output", detail: "ctrl+o" },
   { id: "copy", label: "Copy the last reply" },
   { id: "editor", label: "Write the message in your editor", detail: "ctrl+g" },
@@ -111,8 +113,7 @@ export function offered(state: State, id: string): boolean {
   return command !== undefined && (command.when?.(state) ?? true);
 }
 
-/** The newest run on the transcript that has a change card. */
-export function changedRun(view: ChatView | null) {
+function latestRunWithChanges(view: ChatView | null) {
   if (view === null) return null;
   const onPath = new Set(view.turns.map((turn) => turn.run));
 
@@ -131,14 +132,14 @@ function firstLine(text: string): string {
 
 function chatItem(row: ChatsRow, state: State): Item {
   const status = row.status;
-  const asking = state.activity.some(
+  const hasBlockedQuestion = state.activity.some(
     (record) => record.chat === row.id && record.state === "blocked",
   );
   const waiting = row.waiting ?? 0;
 
   const detail = [
     row.id === state.chat.id ? "open here" : null,
-    asking ? "asking" : null,
+    hasBlockedQuestion ? "asking" : null,
     status === "queued" ||
     status === "running" ||
     status === "stopping" ||
@@ -157,7 +158,7 @@ function chatItem(row: ChatsRow, state: State): Item {
     tone:
       row.id === state.chat.id
         ? "accent"
-        : asking
+        : hasBlockedQuestion
           ? "warning"
           : status === "running"
             ? "running"
@@ -293,6 +294,11 @@ function remoteItems(state: State): readonly Item[] {
       : [
           { id: "pair", label: "Pair a device", detail: "show a code to scan" },
           { id: "copy", label: `Copy ${remote.address}` },
+          {
+            id: "devices",
+            label: "Paired devices",
+            detail: `${String(state.paired.length)} paired`,
+          },
         ]),
     ...(remote.enabled
       ? [
@@ -329,13 +335,15 @@ function modelItems(state: State): readonly Item[] {
   if (view === null) return [];
   const listings = new Map(view.listings.map((listing) => [modelKey(listing.model), listing]));
   const chosen = modelInEffect(state);
-  const byDefault = view.default.model;
+  const defaultModel = view.default.model;
 
   return view.providers
+    .filter((provider) => !view.disabled.includes(provider.id))
     .flatMap((provider) =>
       provider.models.map((model) => {
         const key = modelKey({ provider: provider.id, id: model.id });
-        const starred = listings.get(key)?.starred === true;
+        const savedListing = listings.get(key);
+        const starred = savedListing?.starred === true;
 
         const item: Item = {
           id: key,
@@ -343,7 +351,7 @@ function modelItems(state: State): readonly Item[] {
           detail: [
             provider.name,
             kindLabel(provider),
-            byDefault !== undefined && modelKey(byDefault) === key ? "the default" : null,
+            defaultModel !== undefined && modelKey(defaultModel) === key ? "the default" : null,
             provider.configured ? null : "not signed in",
             model.status ?? null,
           ]
@@ -353,7 +361,7 @@ function modelItems(state: State): readonly Item[] {
         };
 
         return {
-          hidden: listings.get(key)?.hidden === true,
+          hidden: savedListing?.hidden === true,
           rank: starred ? 0 : provider.configured ? 1 : 2,
           item,
         };
@@ -380,12 +388,41 @@ function thinkingItems(state: State): readonly Item[] {
   }));
 }
 
+function settingChoices(
+  setting: SettingsSetting,
+): readonly { readonly id: string; readonly label: string; readonly chosen: boolean }[] {
+  const now = setting.value ?? setting.default;
+  const values =
+    setting.type === "switch"
+      ? [
+          { value: true, title: "on" },
+          { value: false, title: "off" },
+        ]
+      : (setting.choices ?? []);
+
+  return values.map((choice) => ({
+    id: JSON.stringify(choice.value),
+    label: choice.title,
+    chosen: choice.value === now,
+  }));
+}
+
 function providerItems(state: State, id: string): readonly Item[] {
   const provider = state.models?.providers.find((candidate) => candidate.id === id);
 
   if (provider === undefined) return [];
+  const off = state.models?.disabled.includes(provider.id) === true;
 
   return [
+    ...(provider.kind === "harness" || provider.kind === "acp"
+      ? [
+          {
+            id: off ? "switch:on" : "switch:off",
+            label: `Switch ${provider.name} ${off ? "on" : "off"}`,
+            detail: off ? "its models are left out of the list" : "its models are in the list",
+          },
+        ]
+      : []),
     ...provider.sign_in.map((method) => ({
       id: `login:${method.method}`,
       label: `Sign in with ${method.name}`,
@@ -408,7 +445,7 @@ function providerItems(state: State, id: string): readonly Item[] {
   ];
 }
 
-function limits(state: State, id: string): string | null {
+function formatProviderLimits(state: State, id: string): string | null {
   const found = state.models?.providers.find((candidate) => candidate.id === id)?.limits;
 
   if (found === undefined) return null;
@@ -423,20 +460,16 @@ function limits(state: State, id: string): string | null {
     .join(" · ");
 }
 
-function engineStatus(catalog: ModelsView | null): string | null {
+function catalogStatus(catalog: ModelsView | null): string | null {
   if (catalog === null) return "Reading the models…";
 
-  if (!catalog.connected && catalog.providers.length === 0) {
-    return "The server's engine hasn't published any models or providers yet.";
-  }
-
-  return catalog.connected ? null : "No engine is connected; this is what the last one published.";
-}
-
-function catalogStatus(catalog: ModelsView | null): string | null {
   const lines = [
-    engineStatus(catalog),
-    ...(catalog?.problems ?? []).map((problem) =>
+    catalog.connected
+      ? null
+      : catalog.providers.length === 0
+        ? "The server's engine hasn't published any models or providers yet."
+        : "No engine is connected; this is what the last one published.",
+    ...(catalog.problems ?? []).map((problem) =>
       problem.provider === undefined ? problem.message : `${problem.provider}: ${problem.message}`,
     ),
   ].filter((line) => line !== null);
@@ -469,25 +502,59 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
       return modelItems(state);
     case "thinking":
       return thinkingItems(state);
+    case "settings":
+      return state.settings
+        .filter((setting) => setting.type === "choice" || setting.type === "switch")
+        .map((setting) => ({
+          id: setting.id,
+          label:
+            setting.section === undefined ? setting.title : `${setting.section} · ${setting.title}`,
+          detail: settingChoices(setting).find((choice) => choice.chosen)?.label ?? "",
+        }));
+    case "setting": {
+      const setting = state.settings.find((candidate) => candidate.id === purpose.id);
+
+      return setting === undefined
+        ? []
+        : settingChoices(setting).map((choice) => ({
+            id: choice.id,
+            label: choice.label,
+            tone: choice.chosen ? "accent" : "foreground",
+          }));
+    }
     case "accounts":
       return (state.models?.providers ?? [])
-        .filter((provider) => provider.sign_in.length > 0 || provider.accounts.length > 0)
+        .filter(
+          (provider) =>
+            provider.sign_in.length > 0 ||
+            provider.accounts.length > 0 ||
+            kindLabel(provider) !== null,
+        )
         .toSorted((a, b) => b.accounts.length - a.accounts.length)
-        .map((provider): Item => ({
-          id: provider.id,
-          label: provider.name,
-          detail: [
-            kindLabel(provider),
-            provider.accounts.length === 0
-              ? "not signed in"
-              : provider.accounts
-                  .map((account) => `${account.label}${account.active === true ? " (in use)" : ""}`)
-                  .join(", "),
-          ]
-            .filter((part) => part !== null)
-            .join(" · "),
-          tone: provider.configured ? "foreground" : "dim",
-        }));
+        .map((provider): Item => {
+          const off = state.models?.disabled.includes(provider.id) === true;
+
+          return {
+            id: provider.id,
+            label: provider.name,
+            detail: [
+              kindLabel(provider),
+              off ? "off" : null,
+              provider.accounts.length > 0
+                ? provider.accounts
+                    .map(
+                      (account) => `${account.label}${account.active === true ? " (in use)" : ""}`,
+                    )
+                    .join(", ")
+                : provider.sign_in.length > 0
+                  ? "not signed in"
+                  : null,
+            ]
+              .filter((part) => part !== null)
+              .join(" · "),
+            tone: provider.configured && !off ? "foreground" : "dim",
+          };
+        });
     case "provider":
       return providerItems(state, purpose.provider);
     case "git":
@@ -517,6 +584,17 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
         label: file.path,
         detail: file.binary === true ? "binary" : `+${String(file.added)} −${String(file.removed)}`,
       }));
+    case "devices":
+      return state.paired.map((device) => ({
+        id: device.key,
+        label: device.name,
+        detail: [
+          device.login,
+          device.connected > 0 ? "connected now" : `paired ${device.paired_at.slice(0, 10)}`,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" · "),
+      }));
     default: {
       const _exhaustive: never = purpose;
 
@@ -530,12 +608,12 @@ export function dialogItems(state: State, dialog: List): readonly Item[] {
   const items = purposeItems(state, dialog.purpose);
   const words = (dialog.filter ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
 
-  const older: readonly Item[] =
+  const loadOlderItem: readonly Item[] =
     dialog.purpose.kind === "chats" && state.chatsMore
       ? [{ id: OLDER_CHATS, label: "Load older chats", tone: "dim" }]
       : [];
 
-  if (words.length === 0 || dialog.purpose.kind === "search") return [...items, ...older];
+  if (words.length === 0 || dialog.purpose.kind === "search") return [...items, ...loadOlderItem];
 
   return [
     ...items.filter((item) => {
@@ -543,7 +621,7 @@ export function dialogItems(state: State, dialog: List): readonly Item[] {
 
       return words.every((word) => text.includes(word));
     }),
-    ...older,
+    ...loadOlderItem,
   ];
 }
 
@@ -583,7 +661,9 @@ function remoteStatus(state: State): string {
     .join(" · ");
 }
 
-const PROMPTS: Readonly<Record<Exclude<PromptPurpose["kind"], "secret">, DialogFrame>> = {
+const PROMPTS: Readonly<
+  Record<Exclude<PromptPurpose["kind"], "secret" | "pair-link">, DialogFrame>
+> = {
   rename: { title: "Rename this chat", status: null, hint: "enter rename · esc cancel" },
   search: { title: "Search the folder's files", status: null, hint: "enter search · esc cancel" },
   commit: { title: "Commit what is staged", status: null, hint: "enter commit · esc back" },
@@ -600,13 +680,39 @@ const PROMPTS: Readonly<Record<Exclude<PromptPurpose["kind"], "secret">, DialogF
   },
 };
 
+function joiningFrame(dialog: Extract<Dialog, { readonly kind: "joining" }>): DialogFrame {
+  const host = dialog.host ?? "the server";
+
+  return {
+    title: `Pair with ${host}`,
+    status:
+      dialog.code === null
+        ? `Connecting to ${host}…`
+        : `This Mac shows ${dialog.code.slice(0, 3)} ${dialog.code.slice(3)}. Confirm it on ${host}, and only if ${host} shows the same.`,
+    hint: "esc cancel",
+  };
+}
+
 export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
   if (dialog.kind === "text") {
     return { title: dialog.title, status: null, hint: "↑↓ scroll · esc back" };
   }
 
+  if (dialog.kind === "joining") return joiningFrame(dialog);
+
   if (dialog.kind === "prompt") {
     const { purpose } = dialog;
+
+    if (purpose.kind === "pair-link") {
+      const host = state.host ?? "The server";
+      const ask = `${host} only works with devices paired with it. On ${host}, copy a pairing link and paste it here: in Nyte, ctrl+k › Remote access › Pair a device, then c; with only the server running, nyte server pair.`;
+
+      return {
+        title: "Pair this Mac",
+        status: purpose.error === null ? ask : `${purpose.error}\n\n${ask}`,
+        hint: "enter pair · esc quit",
+      };
+    }
 
     if (purpose.kind !== "secret") return PROMPTS[purpose.kind];
     const record = state.activity.find((candidate) => candidate.id === purpose.record);
@@ -653,6 +759,15 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
       };
     case "remote":
       return { title: "Remote access", status: remoteStatus(state), hint: "enter run · esc close" };
+    case "devices":
+      return {
+        title: "Paired devices",
+        status:
+          state.paired.length === 0
+            ? "No devices are paired."
+            : "Each can use this server until you remove it.",
+        hint: "enter remove · esc back",
+      };
     case "models":
       return {
         title: "Model for new chats",
@@ -665,14 +780,29 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
         status:
           state.models === null
             ? "Reading the models…"
-            : dialogItems(state, dialog).length === 0
+            : thinkingItems(state).length === 0
               ? "The model in effect has no thinking levels."
               : null,
         hint: "enter choose · ctrl+d make it the default · esc close",
       };
+    case "settings":
+      return {
+        title: "Settings",
+        status: state.settings.length === 0 ? "Reading the settings…" : null,
+        hint: "type to filter · enter change · esc close",
+      };
+    case "setting": {
+      const setting = state.settings.find((candidate) => candidate.id === purpose.id);
+
+      return {
+        title: setting?.title ?? "Setting",
+        status: setting?.description ?? null,
+        hint: "enter choose · esc close",
+      };
+    }
     case "accounts":
       return {
-        title: "Providers and accounts",
+        title: "Providers, agents and accounts",
         status: catalogStatus(state.models),
         hint: "type to filter · enter open · esc close",
       };
@@ -681,7 +811,10 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
         title:
           state.models?.providers.find((provider) => provider.id === purpose.provider)?.name ??
           purpose.provider,
-        status: state.models === null ? "Reading the models…" : limits(state, purpose.provider),
+        status:
+          state.models === null
+            ? "Reading the models…"
+            : formatProviderLimits(state, purpose.provider),
         hint: "enter run · esc back",
       };
     case "git":
@@ -727,7 +860,7 @@ export function dialogFrame(state: State, dialog: Dialog): DialogFrame {
 
 function pairFrame(dialog: Extract<Dialog, { readonly kind: "pair" }>): DialogFrame {
   const title = "Pair a device";
-  const asking = dialog.requests[0];
+  const pendingRequest = dialog.requests[0];
 
   if (dialog.ended) {
     return { title, status: "The code expired, or another device was paired.", hint: "esc close" };
@@ -735,19 +868,23 @@ function pairFrame(dialog: Extract<Dialog, { readonly kind: "pair" }>): DialogFr
 
   if (dialog.qr === null) return { title, status: "Making a pairing code…", hint: "esc cancel" };
 
-  if (asking === undefined) {
+  if (pendingRequest === undefined) {
     return {
       title,
       status: "Scan it with Nyte on the device. It works for five minutes, for one device.",
-      hint: "esc withdraw the code",
+      hint:
+        dialog.link === null ? "esc withdraw the code" : "c copy the link · esc withdraw the code",
     };
   }
 
-  const who = asking.login === undefined ? asking.name : `${asking.name} (${asking.login})`;
+  const who =
+    pendingRequest.login === undefined
+      ? pendingRequest.name
+      : `${pendingRequest.name} (${pendingRequest.login})`;
 
   return {
     title,
-    status: `${who} asks to pair, showing ${asking.code.slice(0, 3)} ${asking.code.slice(3)}. Pair it only if your device shows the same.`,
+    status: `${who} asks to pair, showing ${pendingRequest.code.slice(0, 3)} ${pendingRequest.code.slice(3)}. Pair it only if your device shows the same.`,
     hint: "enter pair · n turn away · esc withdraw the code",
   };
 }
@@ -797,7 +934,7 @@ export function listDialog(purpose: ListPurpose, filterable: boolean): List {
 }
 
 export function changesDialog(state: State): List | null {
-  const run = changedRun(state.chat.view);
+  const run = latestRunWithChanges(state.chat.view);
   const changes = run?.changes;
 
   if (run === null || changes?.before === undefined || changes.after === undefined) return null;

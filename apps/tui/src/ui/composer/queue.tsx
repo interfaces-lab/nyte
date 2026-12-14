@@ -81,7 +81,6 @@ function Line(props: { readonly row: QueueRow; readonly hint: string | null }): 
   );
 }
 
-/** The messages waiting under the transcript. A click opens the inbox; the server can't reorder them. */
 export function QueueRows(): JSX.Element {
   const { screen } = useApp();
   const dimensions = useTerminalDimensions();

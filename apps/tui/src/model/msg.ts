@@ -13,6 +13,7 @@ import type {
   ModelsStep,
   ModelsView,
   Result,
+  SettingsSetting,
   TailscalePairing,
   TailscaleStatus,
   WorkspaceChange,
@@ -21,7 +22,6 @@ import type {
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { SearchMatch, Tone } from "./state.ts";
 
-/** What a whole entry was read for, once `turns.watch` sent only the start of its text. */
 export type EntryPurpose = "edit" | "copy" | "fork";
 
 export type DialogName =
@@ -34,12 +34,12 @@ export type DialogName =
   | "remote"
   | "models"
   | "thinking"
+  | "settings"
   | "accounts"
   | "git"
   | "changes"
   | "help";
 
-/** What the server and the terminal reported. */
 export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
@@ -76,10 +76,17 @@ export type Fact =
       readonly chat: IdChat;
       readonly texts: readonly { readonly entry: IdEntry; readonly text: string }[];
     }
-  | { readonly kind: "pair-opened"; readonly qr: readonly string[] }
+  | { readonly kind: "pair-opened"; readonly qr: readonly string[]; readonly link: string }
+  | { readonly kind: "join-host"; readonly name: string }
+  | { readonly kind: "join-code"; readonly code: string }
+  | { readonly kind: "join-failed"; readonly text: string }
+  | { readonly kind: "folder-resolved"; readonly folder: string }
+  | { readonly kind: "chat-created"; readonly chat: IdChat }
+  | { readonly kind: "send-refused"; readonly chat: IdChat; readonly text: string; readonly reason: string }
   | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
   | { readonly kind: "pair-failed"; readonly text: string }
   | { readonly kind: "models"; readonly view: ModelsView }
+  | { readonly kind: "settings"; readonly settings: readonly SettingsSetting[] }
   | { readonly kind: "activity"; readonly records: readonly ActivityRecord[] }
   | { readonly kind: "login-started"; readonly id: string; readonly provider: string }
   | { readonly kind: "login-step"; readonly id: string; readonly step: ModelsStep }
@@ -107,7 +114,6 @@ export type Fact =
   | { readonly kind: "search-done"; readonly query: string }
   | { readonly kind: "edited"; readonly text: string };
 
-/** What the user asked for. */
 export type Intent =
   | { readonly kind: "draft"; readonly text: string; readonly cursor: number }
   | { readonly kind: "submit"; readonly delivery: "steer" | "queue" }

@@ -4,7 +4,6 @@ import { useApp } from "../app/context.tsx";
 import type { ScreenModel } from "../model/screen.ts";
 import { ChoiceRow, Panel } from "./dialogs/panel.tsx";
 
-/** The question a run is waiting on: its text and its options, or the composer for the answer. */
 export function QuestionPanel(props: {
   readonly model: NonNullable<ScreenModel["question"]>;
 }): JSX.Element {

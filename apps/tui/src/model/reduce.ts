@@ -1,4 +1,4 @@
-import type { Unsent } from "@nyte-ai/sdk/connect";
+import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatsRow, ChatsTree, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
 import {
   applyChatEvent,
@@ -10,7 +10,7 @@ import {
   userTurns,
 } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
-import { dialogItems } from "./dialogs.ts";
+import { dialogItems, modelInEffect } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
@@ -73,7 +73,14 @@ function reduceMsg(state: State, msg: Msg): Step {
     case "pair-opened":
     case "pairing":
     case "pair-failed":
+    case "join-host":
+    case "join-code":
+    case "join-failed":
+    case "folder-resolved":
+    case "chat-created":
+    case "send-refused":
     case "models":
+    case "settings":
     case "activity":
     case "login-started":
     case "login-step":
@@ -99,7 +106,7 @@ function reduceMsg(state: State, msg: Msg): Step {
 function fact(state: State, msg: Fact): Step {
   switch (msg.kind) {
     case "connection":
-      return stay({ ...state, connection: msg.state });
+      return connected(state, msg.state);
     case "focus":
       return stay({ ...state, focused: msg.focused, unseen: msg.focused ? null : state.unseen });
     case "chats-event":
@@ -128,19 +135,67 @@ function fact(state: State, msg: Fact): Step {
       return wholeArrived(state, msg);
     case "pair-opened":
       return state.dialog?.kind === "pair"
-        ? stay({ ...state, dialog: { ...state.dialog, qr: msg.qr } })
+        ? stay({ ...state, dialog: { ...state.dialog, qr: msg.qr, link: msg.link } })
         : stay(state);
-    case "pairing":
+    case "pairing": {
+      const paired = { ...state, paired: msg.pairing.devices };
+
       return state.dialog?.kind === "pair" && state.dialog.qr !== null
         ? stay({
-            ...state,
+            ...paired,
             dialog: {
               ...state.dialog,
               requests: msg.pairing.window?.requests ?? [],
               ended: msg.pairing.window === undefined,
             },
           })
+        : stay(paired);
+    }
+    case "join-host":
+      return state.dialog?.kind === "joining"
+        ? stay({ ...state, dialog: { ...state.dialog, host: msg.name } })
         : stay(state);
+    case "join-code":
+      return state.dialog?.kind === "joining"
+        ? stay({ ...state, dialog: { ...state.dialog, code: msg.code } })
+        : stay(state);
+    case "join-failed":
+      return state.dialog?.kind === "joining"
+        ? stay({ ...state, dialog: pairLink(msg.text) })
+        : stay(state);
+    case "folder-resolved":
+      return stay(
+        {
+          ...state,
+          cwd: msg.folder,
+          folderResolved: true,
+          ...(state.notice?.text.startsWith("Still connecting to ") ? { notice: null } : {}),
+        },
+        ...(state.chat.created ? [] : [{ kind: "watch-git", folder: msg.folder } as const]),
+      );
+    case "chat-created":
+      return state.chat.id === msg.chat
+        ? stay(state, { kind: "follow", chat: msg.chat })
+        : stay(state);
+    case "send-refused": {
+      const restore = msg.chat === state.chat.id && state.draft === "" ? msg.text : null;
+
+      return stay(
+        {
+          ...state,
+          notice: { tone: "error", text: msg.reason },
+          ...(restore === null ? {} : { draft: restore, cursor: restore.length }),
+        },
+        ...(restore === null
+          ? []
+          : [
+              {
+                kind: "composer",
+                op: { kind: "set", text: restore, cursor: restore.length },
+              } as const,
+            ]),
+      );
+    }
     case "pair-failed":
       return state.dialog?.kind === "pair"
         ? stay({ ...state, dialog: null, notice: { tone: "error", text: msg.text } }, FOCUS)
@@ -149,6 +204,8 @@ function fact(state: State, msg: Fact): Step {
       return stay({ ...state, remote: msg.status });
     case "models":
       return stay({ ...state, models: msg.view });
+    case "settings":
+      return stay({ ...state, settings: msg.settings });
     case "activity": {
       const seen = new Set(state.activity.map((record) => record.id));
       const asked = msg.records.find(
@@ -201,7 +258,7 @@ function fact(state: State, msg: Fact): Step {
         ...discardSent(state),
         CLEAR,
         FOCUS,
-        { kind: "watch-git", folder: state.cwd },
+        ...(state.folderResolved ? [{ kind: "watch-git", folder: state.cwd } as const] : []),
         {
           kind: "watch-work",
           chat: state.chat.id,
@@ -313,19 +370,27 @@ function loginStepped(state: State, id: string, step: ModelsStep): Step {
       FOCUS,
     );
   }
+  const alreadyOpened = dialog.openedUrls ?? [];
+  const shouldOpen =
+    step.type === "open" &&
+    step.url !== undefined &&
+    !alreadyOpened.includes(step.url) &&
+    state.browser === "host";
   const next: State = {
     ...state,
     dialog: {
       ...dialog,
       step,
       url: step.type === "open" ? step.url : step.type === "paste" ? dialog.url : undefined,
+      openedUrls:
+        shouldOpen && step.url !== undefined ? [...alreadyOpened, step.url] : alreadyOpened,
       code: step.type === "open" ? step.code : step.type === "paste" ? dialog.code : undefined,
       value: "",
       selected: 0,
     },
   };
 
-  return step.type === "open" && step.url !== undefined && state.browser === "host"
+  return shouldOpen && step.url !== undefined
     ? stay(next, { kind: "open-url", url: step.url })
     : stay(next);
 }
@@ -370,6 +435,25 @@ function outboxChanged(state: State, unsent: readonly Unsent[]): Step {
           ]),
     ),
   );
+}
+
+function pairLink(error: string | null): Dialog {
+  return { kind: "prompt", purpose: { kind: "pair-link", error }, value: "", back: null };
+}
+
+function connected(state: State, connection: ConnectionState): Step {
+  const next: State = { ...state, connection };
+  if (connection.kind === "refused" && connection.reason === "unpaired" && state.host !== null) {
+    return stay({ ...next, dialog: pairLink(null), completion: null });
+  }
+
+  return connection.kind === "open" && state.connection.kind !== "open" && !state.folderResolved
+    ? stay(next, {
+        kind: "resolve-folder",
+        cwd: state.cwd,
+        serverHome: connection.server.home,
+      })
+    : stay(next);
 }
 
 function landed({ state, effects }: Step): Step {
@@ -501,7 +585,7 @@ function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-eve
 
   if (view === null || !view.turns.some((turn) => turn.id === msg.turn)) return stay(state);
   const work = new Map(view.work);
-  const turnWork = applyWorkEvent(msg.event);
+  const turnWork = applyWorkEvent(msg.event, view.work.get(msg.turn) ?? null);
   work.set(msg.turn, turnWork);
 
   return readWhole(withView(state, { ...view, work }));
@@ -589,6 +673,13 @@ function intent(state: State, msg: Intent): Step {
       }
 
       if (state.dialog?.kind === "pair") {
+        if (msg.key === "c" && !state.dialog.ended && state.dialog.link !== null) {
+          return stay(
+            { ...state, notice: { tone: "ok", text: "Copied the pairing link." } },
+            { kind: "copy", text: state.dialog.link },
+          );
+        }
+
         return msg.key === "n" ? answerPairing(state, state.dialog, false) : stay(state);
       }
 
@@ -675,6 +766,16 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
 
   if (text === "") return stay(state);
 
+  if (!state.chat.created && !state.folderResolved) {
+    return stay({
+      ...state,
+      notice: {
+        tone: "dim",
+        text: `Still connecting to ${state.host ?? "the server"}; send it again in a moment.`,
+      },
+    });
+  }
+
   const sent = expandMentions(text, mentionable(state));
   const next: State = { ...emptied(state), editing: null, notice: null };
 
@@ -698,7 +799,13 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
       chat: state.chat.id,
       create: state.chat.created
         ? null
-        : { folder: state.cwd, model: state.model, thinking: state.thinking },
+        : {
+            folder: state.cwd,
+            model: modelInEffect(state),
+            thinking:
+              state.thinking ??
+              (state.model === null ? (state.models?.default.thinking ?? null) : null),
+          },
       text: sent,
       delivery,
     },

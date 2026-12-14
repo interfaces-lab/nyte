@@ -11,10 +11,9 @@ import type { Relaunch } from "../lib/program-resume.ts";
 import { editInExternalEditor } from "../services/external-editor.ts";
 import type { TerminalPort } from "./ports.ts";
 
-/** The terminal's port over the renderer. Status and resume reports go through `reports`, which decides what to send. */
 export function terminalPort(
   renderer: CliRenderer,
-  options: { readonly reports: ProgramReports; readonly relaunch: Relaunch },
+  options: { readonly reports: ProgramReports; readonly relaunch: () => Relaunch },
 ): TerminalPort & { dispose(): Promise<void> } {
   const clipboard = createClipboard({
     host: createHostClipboard(),
@@ -24,7 +23,7 @@ export function terminalPort(
   return {
     setTitle: (title) => renderer.setTerminalTitle(title),
     programStatus: (status) => options.reports.status(status),
-    programResume: (chat) => options.reports.resume(resumeCommand(options.relaunch, chat)),
+    programResume: (chat) => options.reports.resume(resumeCommand(options.relaunch(), chat)),
     notify(title, body) {
       renderer.triggerNotification(body, title);
     },

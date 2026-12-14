@@ -15,6 +15,7 @@ import type {
   IdRun,
   StoreItem,
 } from "@nyte-ai/sdk/server";
+import { keepSame } from "../lib/same.ts";
 
 export interface LiveItem {
   readonly id: string;
@@ -22,54 +23,40 @@ export interface LiveItem {
   readonly text: string;
 }
 
-/** A run's unsaved work. In `turns.watch` only text items carry their text. */
 export interface Live {
   readonly run: IdRun;
   readonly items: readonly LiveItem[];
 }
 
-/** One turn's work as `work.list` and `work.watch` have brought it. */
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
-  /** The key of the first step held, when older steps are left. */
   readonly earlier: string | null;
   readonly live: Live | null;
 }
 
-/** One chat as `turns.watch` has brought it so far, with the pages read before it. */
 export interface ChatView {
   readonly info: ChatsChatHeader;
   readonly head: IdEntry | null;
-  /** The turns on the chat's path that are held, oldest first. */
   readonly turns: readonly ChatsTurn[];
-  /** The turns `turns.list` paged in before the snapshot's, oldest first. */
   readonly older: readonly ChatsTurn[];
   readonly runs: ReadonlyMap<IdRun, ChatsRunView>;
-  /** The oldest turn held, when older ones are left for `turns.list`. */
   readonly earlier: IdEntry | null;
-  /** The first turn of the snapshot: while it stays, the pages held still join the snapshot. */
   readonly start: IdEntry | null;
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
   readonly live: Live | null;
-  /** The work read for each turn, while the work is open. */
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
-  /** Counts branch resets. A page or work read for an older one no longer fits and is dropped. */
   readonly generation: number;
 }
 
-/**
- * Applies one `turns.watch` snapshot. While it starts at the turn it started at, the pages read
- * before it still join it, so they and the turns' work stay; when it starts elsewhere, everything
- * resets and starts a new generation so stale page or work reads are dropped.
- */
 export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatView {
   const info = event.chat;
 
   if (info === undefined) throw new Error("Each chat snapshot must carry the chat.");
 
-  const sent = event.turns ?? [];
+  const sent = keepSame(view?.turns ?? [], event.turns ?? [], (turn) => turn.id);
+  const sentRuns = keepSame(view?.runs.values() ?? [], event.runs ?? [], (run) => run.id);
   const start = sent[0]?.id ?? null;
   const base = {
     info,
@@ -78,7 +65,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
     inbox: event.inbox ?? [],
     waiting: event.waiting ?? 0,
     waitingIds: event.waiting_ids ?? [],
-    live: liveFrom(event.live),
+    live: liveFrom(event.live, view?.live ?? null),
   };
 
   if (view === null || view.start !== start) {
@@ -86,7 +73,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
       ...base,
       turns: sent,
       older: [],
-      runs: new Map((event.runs ?? []).map((run) => [run.id, run])),
+      runs: new Map(sentRuns.map((run) => [run.id, run])),
       earlier: event.earlier ?? null,
       work: new Map(),
       generation: (view?.generation ?? 0) + 1,
@@ -100,7 +87,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
 
     if (run !== undefined) runs.set(run.id, run);
   }
-  for (const run of event.runs ?? []) runs.set(run.id, run);
+  for (const run of sentRuns) runs.set(run.id, run);
 
   return {
     ...base,
@@ -113,7 +100,6 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
   };
 }
 
-/** Puts a page of older turns before the ones held. Runs held stay, since the watch keeps them current. */
 export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   const runs = new Map(view.runs);
 
@@ -128,22 +114,29 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-/** Turns one `work.list` result or `work.watch` snapshot into what is held of a turn's work. */
-export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
+export function applyWorkEvent(event: ChatsWorkChange, before: TurnWork | null = null): TurnWork {
   return {
-    steps: event.steps ?? [],
+    steps: keepSame(before?.steps ?? [], event.steps ?? [], (step) => step.key),
     earlier: event.earlier ?? null,
-    live: liveFrom(event.live),
+    live: liveFrom(event.live, before?.live ?? null),
   };
 }
 
-function liveFrom(next: ChatsLive | undefined): Live | null {
+function liveFrom(next: ChatsLive | undefined, before: Live | null): Live | null {
   if (next === undefined) return null;
 
-  return {
-    run: next.run,
-    items: next.items.map((item): LiveItem => ({ id: item.id, kind: item.kind, text: item.text })),
-  };
+  const items = keepSame(
+    before?.run === next.run ? before.items : [],
+    next.items.map((item): LiveItem => ({ id: item.id, kind: item.kind, text: item.text })),
+    (item) => item.id,
+  );
+
+  return before !== null &&
+    before.run === next.run &&
+    before.items.length === items.length &&
+    before.items.every((item, index) => item === items[index])
+    ? before
+    : { run: next.run, items };
 }
 
 const GOING: ReadonlySet<string | undefined> = new Set([
@@ -157,7 +150,6 @@ export function going(run: ChatsRunView | null | undefined): boolean {
   return GOING.has(run?.status);
 }
 
-/** The run that is queued, going or stopping, if there is one. */
 export function liveRun(view: ChatView | null): ChatsRunView | null {
   if (view === null) return null;
   let found: ChatsRunView | null = null;
@@ -169,7 +161,6 @@ export function liveRun(view: ChatView | null): ChatsRunView | null {
   return found;
 }
 
-/** The run of the latest turn: the one whose end the transcript shows last. */
 export function headRun(view: ChatView | null): ChatsRunView | null {
   const latest = view?.turns.at(-1);
 
@@ -183,12 +174,10 @@ export function entryText(entry: ChatsEntry): string {
     .join("\n");
 }
 
-/** The owner's own messages among the turns held, the ones an edit can rewrite. */
 export function userTurns(view: ChatView | null): readonly ChatsTurn[] {
   return (view?.turns ?? []).filter((turn) => turn.from === undefined);
 }
 
-/** The options a question offers, or null when it wants free text: a record without actions takes text. */
 export function choices(
   question: ActivityRecord | null | undefined,
 ): readonly ActivityAction[] | null {

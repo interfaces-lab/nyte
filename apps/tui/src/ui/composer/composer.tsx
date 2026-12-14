@@ -9,7 +9,6 @@ import type { Span } from "../../lib/mentions.ts";
 import { cellOffset } from "../../lib/width.ts";
 import { Footer } from "../chrome/footer.tsx";
 
-/** The message box. It reports each edit and takes the model's edits back. */
 export function Composer(): JSX.Element {
   const app = useApp();
   const { theme, screen } = app;
