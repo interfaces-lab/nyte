@@ -90,6 +90,11 @@ export const turnStyles = create({
     animationDuration: motion.durationSlow,
     animationTimingFunction: motion.easeOut,
   },
+  userHeld: {
+    display: "block",
+    marginBlockStart: space.s1_5,
+    color: role.contentSecondary,
+  },
   userImages: {
     display: "flex",
     flexWrap: "wrap",

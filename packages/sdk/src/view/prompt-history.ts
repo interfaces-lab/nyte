@@ -1,5 +1,6 @@
 import type { Connection } from "../connect/index.ts";
 import type { ChatsTurn, IdChat, IdEntry } from "../server/client.ts";
+import { messageSource } from "./transcript-turns.ts";
 
 const RECALLED_PROMPTS = 10;
 
@@ -105,7 +106,8 @@ function taken(history: PromptHistory): PromptHistory {
     const [turn, older] = rest;
 
     if (turn === undefined || (older === undefined && history.before !== null)) break;
-    const prompt = turn.from === undefined && (older === undefined || older.run !== turn.run);
+    const prompt =
+      messageSource(turn).kind === "owner" && (older === undefined || older.run !== turn.run);
 
     if (prompt && turn.clipped !== undefined) break;
     rest = rest.slice(1);

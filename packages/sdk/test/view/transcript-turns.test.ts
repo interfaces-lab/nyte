@@ -97,6 +97,25 @@ test("a turn's replies carry their sequences and rows, with its answer last", ()
   ]);
 });
 
+test("only the owner's own message is a prompt: a report and a late answer say what they are", () => {
+  const views = transcriptTurns({
+    turns: [
+      turn("entry_1", "run_1"),
+      turn("entry_2", "run_1", { from: "chat_child", end: "failed" }),
+      turn("entry_3", "run_2", { answers: { question: "Which branch?" } }),
+    ],
+    runs: [run("run_1", "completed"), run("run_2", "completed")],
+    work: new Map(),
+    live: undefined,
+  });
+
+  expect(views.map((view) => view.source)).toEqual([
+    { kind: "owner" },
+    { kind: "report", from: "chat_child", end: "failed" },
+    { kind: "answer", question: "Which branch?" },
+  ]);
+});
+
 test("steps still loading leave the turn unloaded and empty; the last turn of each run is marked", () => {
   const views = transcriptTurns({
     turns: [turn("entry_1", "run_1"), turn("entry_2", "run_1"), turn("entry_3", "run_2")],

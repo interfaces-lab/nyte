@@ -521,6 +521,7 @@ export function ChatScreen({
           live={live}
           readThrough={snapshot?.read_through}
           steered={steeredItems}
+          held={snapshot?.chat.held}
           cwd={folder}
           files={mentions.data}
           loading={turnsFeed.status === "loading"}

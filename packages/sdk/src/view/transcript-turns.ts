@@ -6,7 +6,9 @@ import type {
   ChatsStep,
   ChatsTurn,
   ChatsWaiting,
+  IdChat,
   IdEntry,
+  StoreEnd,
 } from "../server/client.ts";
 import type { Reply } from "./transcript-unread.ts";
 import { displayTranscriptParts } from "./turn-parts.ts";
@@ -34,9 +36,29 @@ export interface LiveRowFacts {
   readonly waiting: string | undefined;
 }
 
+/**
+ * Whose words a message is: the owner's own, a subagent's report with how the run that wrote it
+ * ended, or the owner's answer to a question the agent had stopped waiting on.
+ */
+export type MessageSource =
+  | { readonly kind: "owner" }
+  | { readonly kind: "report"; readonly from: IdChat; readonly end: StoreEnd | undefined }
+  | { readonly kind: "answer"; readonly question: string };
+
+/** Reads the source of a turn's message, or of one still waiting in the inbox. */
+export function messageSource(message: Pick<ChatsTurn, "from" | "end" | "answers">): MessageSource {
+  if (message.from !== undefined) return { kind: "report", from: message.from, end: message.end };
+
+  if (message.answers !== undefined) return { kind: "answer", question: message.answers.question };
+
+  return { kind: "owner" };
+}
+
 /** One turn as the transcript lays it out; see {@linkcode transcriptTurns}. */
 export interface TurnView {
   readonly turn: ChatsTurn;
+  /** Whose message opens it: only the owner's own is a prompt. */
+  readonly source: MessageSource;
   readonly latest: boolean;
   readonly run: ChatsRunView | undefined;
   readonly state: RunState;
@@ -165,6 +187,7 @@ export function transcriptTurns({
 
     return {
       turn,
+      source: messageSource(turn),
       latest,
       run,
       state,

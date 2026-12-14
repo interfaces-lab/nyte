@@ -1,6 +1,7 @@
 import type {
   ActivityRecord,
   ChatsLive,
+  ChatsRow,
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
@@ -12,7 +13,11 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApprovalCard } from "./approval-card.tsx";
+import { props } from "@stylexjs/stylex";
 import { ChatTranscript } from "./transcript.tsx";
+import { SubagentsContext } from "./tools/subagent-call.tsx";
+import type { Subagents } from "./tools/subagent-call.tsx";
+import { turnStyles } from "./user-message.stylex.ts";
 import { FilesChangedCard } from "./files-changed-card.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { useQuestionDock } from "@nyte-ai/sdk/react";
@@ -47,6 +52,20 @@ function shell(key: string, command: string, outcome?: ChatsStep["outcome"]): Ch
     input: { command },
     ...(outcome === undefined ? {} : { result: `result_${key}`, outcome }),
   };
+}
+
+function rowClasses(html: string, key: string): readonly string[] {
+  return (new RegExp(`data-row-key="${key}" class="([^"]*)"`, "u").exec(html)?.[1] ?? "").split(
+    " ",
+  );
+}
+
+function sticks(html: string, key: string): boolean {
+  const row = rowClasses(html, key);
+
+  return (props(turnStyles.userSticky).className ?? "")
+    .split(" ")
+    .every((name) => row.includes(name));
 }
 
 describe("ChatTranscript", () => {
@@ -441,6 +460,108 @@ describe("ChatTranscript", () => {
     const provider = failed("provider", "This request was blocked.");
     expect(provider).toContain("This request was blocked.");
     expect(provider).toContain('role="alert">This request was blocked.</div>');
+  });
+
+  it("draws a subagent's report and a late answer as one line each, never as the owner's prompt", () => {
+    const at = "2026-12-11T16:58:00.000Z";
+    const agent: ChatsRow = {
+      id: "chat_child",
+      title: "Audit the pager",
+      parent: "chat_parent",
+      created_at: at,
+      updated_at: at,
+      sequence: "1",
+    };
+    const subagents: Subagents = {
+      live: [agent],
+      blocked: new Set(),
+      list: () => Promise.resolve([agent]),
+      open: () => undefined,
+    };
+    const turns: readonly ChatsTurn[] = [
+      { id: "turn_ask", run: "run_1", created_at: at, sequence: "1", text: "Fix it.", work: {} },
+      {
+        id: "turn_report",
+        run: "run_1",
+        created_at: at,
+        sequence: "2",
+        from: "chat_child",
+        end: "failed",
+        text: "The pager audit ran out of budget.",
+        work: {},
+      },
+      {
+        id: "turn_answer",
+        run: "run_2",
+        created_at: at,
+        sequence: "3",
+        answers: { question: "Should I squash the 6 commits?" },
+        text: "The user answered your earlier question:\nSquash: yes",
+        work: {},
+      },
+    ];
+    const runs: readonly ChatsRunView[] = [
+      { id: "run_1", status: "completed", created_at: at },
+      { id: "run_2", status: "running", created_at: at },
+    ];
+    const waiting: StoreItem = {
+      id: "item_report",
+      delivery: "steer",
+      from: "chat_child",
+      end: "stopped",
+      text: "Half an audit.",
+    };
+    const shown = (held: boolean): string =>
+      renderToStaticMarkup(
+        <SubagentsContext value={subagents}>
+          <ChatTranscript
+            turns={turns}
+            runs={runs}
+            work={new Map()}
+            steered={[waiting]}
+            held={held}
+            scope={{ chatId: "chat_parent", readEntry: () => Promise.reject(new Error("unread")) }}
+          />
+        </SubagentsContext>,
+      );
+    const html = shown(false);
+
+    expect(html.match(/data-testid="turn-user"/gu)).toHaveLength(1);
+    expect(html).not.toContain("ran out of budget");
+    expect(html).not.toContain("Half an audit");
+    expect(html).not.toContain("Squash: yes");
+    expect(html).toMatch(/>Failed<\/span>.*Audit the pager/u);
+    expect(html).toMatch(
+      /Answered<\/span><span[^>]*>Should I squash the 6 commits\?<\/span><span[^>]*>· after the agent moved on/u,
+    );
+    expect(html).toMatch(/>Stopped<\/span>.*Audit the pager.*· Lands at the next response/u);
+    expect(shown(true)).toContain("· Held until your next message");
+    expect(shown(true)).not.toContain("Lands at the next response");
+    expect(sticks(html, "prompt:turn_ask")).toBe(true);
+    expect(sticks(html, "prompt:turn_report")).toBe(false);
+    expect(sticks(html, "prompt:turn_answer")).toBe(false);
+    expect(sticks(html, "prompt:item_report")).toBe(false);
+  });
+
+  it("says under the owner's waiting steer that Stop holds it, in place of the promise that it lands", () => {
+    const at = "2026-12-11T16:58:00.000Z";
+    const shown = (held: boolean): string =>
+      renderToStaticMarkup(
+        <ChatTranscript
+          turns={[
+            { id: "turn_1", run: "run_1", created_at: at, sequence: "1", text: "Go.", work: {} },
+          ]}
+          runs={[{ id: "run_1", status: held ? "stopped" : "running", created_at: at }]}
+          work={new Map()}
+          steered={[{ id: "steer_1", delivery: "steer", text: "Skip pinned chats." }]}
+          held={held}
+        />,
+      );
+
+    expect(shown(true)).toContain("Held until your next message");
+    expect(shown(true)).not.toContain("Lands at the next response");
+    expect(shown(false)).toContain('title="Lands at the next response"');
+    expect(shown(false)).not.toContain("Held until your next message");
   });
 
   it("puts one New divider before the first reply past the read mark", () => {

@@ -1,4 +1,4 @@
-import type { ChatsTurn, IdChat } from "../../src/server/client.ts";
+import type { ChatsTurn } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
 import { loadedPrompts, readPrompts } from "../../src/view/prompt-history.ts";
 import type { PromptReader } from "../../src/view/prompt-history.ts";
@@ -8,7 +8,7 @@ let sequence = 0;
 function turn(
   text: string,
   run: string,
-  extra: { readonly from?: IdChat; readonly clipped?: number } = {},
+  extra: Pick<ChatsTurn, "from" | "answers" | "clipped"> = {},
 ): ChatsTurn {
   sequence += 1;
 
@@ -33,7 +33,11 @@ test("the history holds the chat's last ten prompts the user wrote, newest first
     turn(`prompt ${String(index)}`, String(index)),
   );
 
-  const turns = [...prompts, turn("from a side chat", "side", { from: "chat_side" })];
+  const turns = [
+    ...prompts,
+    turn("from a side chat", "side", { from: "chat_side" }),
+    turn("a late answer", "late", { answers: { question: "Which branch?" } }),
+  ];
 
   expect(loadedPrompts({ turns }).prompts).toEqual(
     Array.from({ length: 10 }, (_, index) => `prompt ${String(11 - index)}`),

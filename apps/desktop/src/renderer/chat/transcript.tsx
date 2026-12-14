@@ -24,6 +24,7 @@ import {
   changesRowView,
   failureNotice,
   firstUnread,
+  messageSource,
   parseTimestampMs,
   runFailure,
   runState,
@@ -47,7 +48,8 @@ import type { TranscriptScope } from "./transcript-context.ts";
 import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
-import { SubagentGroupView } from "./tools/subagent-call.tsx";
+import { SubagentGroupView, useChildRows } from "./tools/subagent-call.tsx";
+import { ReportLine } from "./report-line.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type { TranscriptDisplayPart } from "@nyte-ai/sdk/view";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
@@ -72,6 +74,8 @@ export interface ChatTranscriptProps {
   /** The chat's read mark from `turns.watch`: replies past it when the chat opens are new. */
   readonly readThrough?: StoreSequence;
   readonly steered?: readonly StoreItem[];
+  /** The chat holds its inbox since Stop: what waits lands with the owner's next message. */
+  readonly held?: boolean;
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];
   readonly loading?: boolean;
@@ -166,6 +170,7 @@ export function ChatTranscript({
   live,
   readThrough,
   steered = [],
+  held = false,
   cwd,
   files,
   loading = false,
@@ -187,15 +192,36 @@ export function ChatTranscript({
   const lastTurn = turns.at(-1);
   const joinsTurn =
     lastTurn !== undefined && runState(runs.find((run) => run.id === lastTurn.run)) === "running";
-  const steeredRows = steered.map((item) => (
-    <div
-      key={item.id}
-      data-row-key={`steer:${item.id}`}
-      {...props(transcriptStyles.steeredItem, userMessageStyles.userSticky)}
-    >
-      <UserMessageView content={{ text: item.text, files: item.files ?? [] }} pending />
-    </div>
-  ));
+  const agents = useChildRows(
+    turns.some((turn) => turn.from !== undefined) || steered.some((item) => item.from !== undefined)
+      ? transcriptScope?.chatId
+      : undefined,
+  );
+  const steeredRows = steered.map((item) => {
+    const source = messageSource(item);
+
+    return source.kind === "owner" ? (
+      <div
+        key={item.id}
+        data-row-key={`steer:${item.id}`}
+        {...props(transcriptStyles.steeredItem, userMessageStyles.userSticky)}
+      >
+        <UserMessageView
+          content={{ text: item.text, files: item.files ?? [] }}
+          pending
+          held={held}
+        />
+      </div>
+    ) : (
+      <div key={item.id} data-row-key={`prompt:${item.id}`} {...props(transcriptStyles.row)}>
+        <ReportLine
+          source={source}
+          agent={agents.find((row) => row.id === item.from)}
+          waiting={held ? "held" : "next"}
+        />
+      </div>
+    );
+  });
 
   const shownTurns = transcriptTurns({
     turns,
@@ -267,7 +293,7 @@ export function ChatTranscript({
                 )}
 
                 {shownTurns.map((shown) => {
-                  const { turn, latest, run, working, parts, retry, lastOfRun } = shown;
+                  const { turn, source, latest, run, working, parts, retry, lastOfRun } = shown;
                   const liveRow = shown.live;
                   const durationMs =
                     run?.ended_at !== undefined
@@ -290,19 +316,28 @@ export function ChatTranscript({
 
                   return (
                     <section key={turn.id} data-turn-id={turn.id} {...props(transcriptStyles.turn)}>
-                      {((turn.text !== undefined && turn.text !== "") ||
-                        (turn.files ?? []).length > 0) && (
-                        <div
-                          data-row-key={`prompt:${turn.id}`}
-                          {...props(transcriptStyles.row, userMessageStyles.userSticky)}
-                        >
-                          <UserMessageView
-                            content={{ text: turn.text ?? "", files: turn.files ?? [] }}
-                            entry={turn.id}
-                            clipped={turn.clipped !== undefined}
-                            editing={turn.from === undefined ? messageEditing : undefined}
+                      {source.kind !== "owner" ? (
+                        <div data-row-key={`prompt:${turn.id}`} {...props(transcriptStyles.row)}>
+                          <ReportLine
+                            source={source}
+                            agent={agents.find((row) => row.id === turn.from)}
                           />
                         </div>
+                      ) : (
+                        ((turn.text !== undefined && turn.text !== "") ||
+                          (turn.files ?? []).length > 0) && (
+                          <div
+                            data-row-key={`prompt:${turn.id}`}
+                            {...props(transcriptStyles.row, userMessageStyles.userSticky)}
+                          >
+                            <UserMessageView
+                              content={{ text: turn.text ?? "", files: turn.files ?? [] }}
+                              entry={turn.id}
+                              clipped={turn.clipped !== undefined}
+                              editing={messageEditing}
+                            />
+                          </div>
+                        )
                       )}
 
                       {parts.map((part, partIndex) => (
