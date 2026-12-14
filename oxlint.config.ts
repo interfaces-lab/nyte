@@ -97,7 +97,6 @@ export default defineConfig({
     "scripts/oxlint/*/fixtures/**",
     "**/*.gen.*",
     "**/.local/**",
-    "docs/transcript-mockups/**",
   ],
   plugins: [
     "react",
@@ -307,6 +306,8 @@ export default defineConfig({
         "nyte-design/no-light-dark-outside-tokens": "error",
         "nyte-design/no-faded-ink": "error",
         "nyte-design/disabled-ink": "error",
+        "nyte-design/inset-holds-gap": "error",
+        "nyte-design/stylex-import-handles": "error",
         "nyte-primitives/no-clickable-non-control": "error",
         "nyte-primitives/drag-only-touch-action": "error",
         "nyte-primitives/restore-popup-focus": "error",

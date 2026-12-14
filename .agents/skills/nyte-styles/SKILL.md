@@ -12,7 +12,7 @@ contains: "@stylexjs/stylex"
 
 # Nyte styles
 
-Read visual values from tokens; add a token only for a new reusable decision. Typography line-heights, `stylex.when.*` markers, and supported StyleX features live in `packages/ui/AGENTS.md`.
+Read visual values from tokens; add a token only for a new reusable decision. Take line heights from the `text` presets or `type.leading*`. What StyleX supports, `stylex.when.*` markers included, is at the end of this skill.
 
 ## Composition and cascade
 
@@ -48,5 +48,43 @@ Read visual values from tokens; add a token only for a new reusable decision. Ty
 ## Tokens and themes
 
 - Put new values in the right `defineVars` group with a handle in `vars` or `schema`.
+- Inside `create()`, read only `defineVars`, `defineConsts` and `defineMarker` handles from another `.stylex` module. StyleX compiles any other import from one (a plain object of `space.*` steps, a string, an alias) to `var(--hash)`, which nothing sets, so the declaration silently drops while typecheck and build pass. Declare the value in the file that uses it, or export it with `defineConsts`. `nyte-design/stylex-import-handles` checks this.
 - `createTheme` re-declares every var in its group and masks ancestor values. Group only the vars a theme changes (`roles` is the intentional exception). Keep runtime vars written on `<html>` (e.g., chat width) out of themed groups.
 - Verify visible changes in both light and dark mode.
+
+## What StyleX supports
+
+`pnpm --dir packages/ui sync:stylex` writes this block from probes; `check:stylex` fails when it is stale.
+
+<!-- STYLEX-CAPS:START -->
+
+StyleX v0.19.2. Use CSS-native solutions. Don't build JS workarounds for supported features.
+
+| Group | Works | Doesn't work |
+| --- | --- | --- |
+| `AT-RULES` | `@media`, `(hover: hover)`, `(prefers-reduced-motion)`, `(prefers-color-scheme)`, `(scripting)`, `@supports`, `@container`, `@container (+named)`, `@starting-style`, `@starting-style (transform)`, `@scope` | `@layer`, `@property (explicit)`: compiles but invalid CSS output |
+| `PSEUDO-CLS` | `:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`, `:first-child`, `:last-child`, `:nth-child()`, `:where()`, `:is()`, `:has()`, `:not()`, `:placeholder-shown`, `:checked`, `:empty`, `:modal`, `:user-valid`, `:user-invalid` | None |
+| `PSEUDO-EL` | `::before`, `::after`, `::placeholder`, `::selection`, `::backdrop`, `::marker`, `::file-selector-button`, `::view-transition-old/new` | None |
+| `COMPOUND` | `::backdrop+condition`, `RTL :is([dir="rtl"] *)`, `nested @media+pseudo` | None |
+| `VALUES` | `var()`, `calc()`, `clamp()`, `round()`, `round(up, …)`, `light-dark()`, `color-mix()`, `container-type`, `container-name`, `color-scheme`, `accent-color`, `textWrap:balance`, `textWrap:pretty`, `fieldSizing:content`, `interpolateSize:allow-keywords` | None |
+| `ANIM` | `transition shorthand`, `transition longhands`, `transitionBehavior:allow-discrete`, `animation longhands`, `stylex.keyframes`, `stylex.viewTransitionClass()` | `animation shorthand`: rejected: animation is not supported |
+| `WHEN (stylex.when.*)` | `ancestor(':hover')`, `ancestor(':focus-within')`, `ancestor(':active')`, `ancestor(':disabled')`, `ancestor('[data-attr]')`, `ancestor(…)+@media`, `descendant(':hover')`, `siblingBefore(':checked')`, `siblingAfter(':checked')`, `anySibling(':hover')`, `defineMarker() scoped ancestor` | None |
+| `NESTING` | None | `CSS nesting with &`: rejected: Invalid pseudo or at-rule |
+| `API` | `stylex.firstThatWorks()`, `stylex.positionTry()`, `stylex.types.color()`, `stylex.types.length()`, `stylex.defineConsts()` | None |
+| `DYNAMIC` | `functions in stylex.create` | None |
+| `VARS` | `stylex.defineVars`, `stylex.createTheme (require .stylex.ts files)` | None |
+| `ANCHOR` | `anchorName`, `positionAnchor`, `anchor()` | None |
+| `LAYOUT` | `grid`, `flex+gap`, `aspect-ratio`, `overscrollBehavior`, `scrollbarGutter`, `scrollbarWidth`, `scrollbarColor`, `logical props` | None |
+
+- Hover on touch: guard it with `@media (hover: hover)`.
+- Dialog or popover entry: `@starting-style` with `transitionBehavior: allow-discrete`, not `useState` plus `requestAnimationFrame`.
+- Parent state that styles a child: `stylex.when.ancestor(':hover', marker)` with a `stylex.defineMarker()` exported from a StyleX module, not CSS nesting. The ancestor must pass `marker` to its `stylex.props()` call. Prefer a component-scoped `defineMarker()` over `defaultMarker()`, which leaks state from outer containers.
+- Responsive to a container: `@container`, not `ResizeObserver`.
+- Zebra striping: `:nth-child(even)`, not `index % 2` in JS.
+- CSS fallback values: `stylex.firstThatWorks()`, not a manual fallback.
+- Runtime values: `stylex.create({ s: (value) => ({ prop: value }) })`, not inline styles.
+- Conditional styles: `stylex.props(condition && styles.x)`, not class name toggling.
+
+Verify with `pnpm --dir packages/ui check:stylex`.
+
+<!-- STYLEX-CAPS:END -->

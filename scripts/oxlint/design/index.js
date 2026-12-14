@@ -1,6 +1,7 @@
 import controlSize from "./rules/control-size.js";
 import disabledInk from "./rules/disabled-ink.js";
 import guardedHover from "./rules/guarded-hover.js";
+import insetHoldsGap from "./rules/inset-holds-gap.js";
 import logicalProperties from "./rules/logical-properties.js";
 import noFadedInk from "./rules/no-faded-ink.js";
 import noInlineStyle from "./rules/no-inline-style.js";
@@ -9,6 +10,7 @@ import noRawColors from "./rules/no-raw-colors.js";
 import noRawFontWeight from "./rules/no-raw-font-weight.js";
 import sizeGrid from "./rules/size-grid.js";
 import spacingScale from "./rules/spacing-scale.js";
+import stylexImportHandles from "./rules/stylex-import-handles.js";
 import touchInTokens from "./rules/touch-in-tokens.js";
 
 export default {
@@ -26,5 +28,7 @@ export default {
     "no-faded-ink": noFadedInk,
     "disabled-ink": disabledInk,
     "no-inline-style": noInlineStyle,
+    "inset-holds-gap": insetHoldsGap,
+    "stylex-import-handles": stylexImportHandles,
   },
 };
