@@ -121,7 +121,7 @@ func serveTelling(t *testing.T, controlURL string, paired func([]string)) (*nyte
 	dir := t.TempDir()
 	trusted := certificate(t, dir)
 	log := slog.New(slog.DiscardHandler)
-	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Log: log, Paired: paired})
+	remote := tailscale.New(tailscale.Options{Dir: dir, ControlURL: controlURL, ServerID: "server_test", Name: func() string { return "Studio" }, Log: log, Paired: paired})
 	registry := api.NewRegistry(append(remote.Methods(), api.Define("test.who", "Say which device called.", who))...)
 
 	serving, stop := context.WithCancel(context.Background())
@@ -253,7 +253,7 @@ type requested struct {
 
 func openLink(t *testing.T, local *nytetest.Client) string {
 	t.Helper()
-	link := local.Call("server.pairing.open", nytetest.Params{"name": "Studio"}).Decode[struct {
+	link := local.Call("server.pairing.open", nytetest.Params{}).Decode[struct {
 		Link string   `json:"link"`
 		QR   []string `json:"qr"`
 	}]("")
@@ -576,6 +576,28 @@ func TestCrossOriginAndUnreadyHostAreRefused(t *testing.T) {
 	unready := gatedHost(t, "", okWho)
 	if status, _, err := ask(t, httpClient, unready, ""); err != nil || status != http.StatusForbidden {
 		t.Errorf("unready host: got %d (%v), want 403", status, err)
+	}
+}
+
+func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //nolint:paralleltest // serve sets TS_DEBUG_ACME_DIRECTORY_URL with t.Setenv.
+	controlURL := control(t, sameUser)
+	local, _, status, trusted := serve(t, controlURL)
+
+	phone := device(t, controlURL, trusted)
+	pair(t, local, phone, status)
+	session := connect(t, phone, status)
+
+	renamed := local.Call("server.tailscale.enable", nytetest.Params{"hostname": "studio-nyte"}).Decode[tailscale.Status]("")
+	if renamed.State != tailscale.StateRunning || renamed.Hostname != "studio-nyte" {
+		t.Fatalf("renaming the device answered %+v, want it still running, asking for studio-nyte", renamed)
+	}
+	if _, apiErr := session.call("test.who", `{}`); apiErr != nil {
+		t.Errorf("the connection open before the rename answered %v, want it kept", apiErr)
+	}
+
+	kept := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
+	if kept.Hostname != "studio-nyte" {
+		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", kept.Hostname)
 	}
 }
 

@@ -17,15 +17,17 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
+type pairingRequest struct {
+	Device string `json:"device"`
+	Name   string `json:"name"`
+	Login  string `json:"login"`
+	Code   string `json:"code"`
+}
+
 type pairing struct {
 	Window *struct {
-		Until    time.Time `json:"until"`
-		Requests []struct {
-			Device string `json:"device"`
-			Name   string `json:"name"`
-			Login  string `json:"login"`
-			Code   string `json:"code"`
-		} `json:"requests"`
+		Until    time.Time        `json:"until"`
+		Requests []pairingRequest `json:"requests"`
 	} `json:"window"`
 	Devices []pairedDevice `json:"devices"`
 }
@@ -39,20 +41,58 @@ type pairedDevice struct {
 }
 
 func pairCommand(e *env) *cobra.Command {
-	var name string
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "pair",
 		Short: "Show a QR code for another device to pair with, and confirm it",
 		Long: "nyte server pair shows a QR code that Nyte on another device scans to ask to\n" +
 			"pair, through the server's tailnet address. Once it asks, both show the same\n" +
 			"code: compare them, then confirm. The code works for five minutes, for one\n" +
-			"device, and Ctrl+C withdraws it.",
+			"device, and Ctrl+C withdraws it. The device shows the server under its name,\n" +
+			"which nyte server rename changes.",
 		Args:    noArgs,
-		Example: "  Pair your phone:\n    nyte server pair\n\n  Name this server on the device:\n    nyte server pair --name Studio",
-		RunE:    func(*cobra.Command, []string) error { return e.pair(name) },
+		Example: "  Pair your phone:\n    nyte server pair",
+		RunE:    func(*cobra.Command, []string) error { return e.pair() },
 	}
-	cmd.Flags().StringVar(&name, "name", "", "what the device saves this server as (default this machine's name)")
-	return cmd
+}
+
+func renameCommand(e *env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename <NAME>",
+		Short: "Name the server, as every paired device shows it",
+		Long: "The Nyte server starts with its machine's name, and with what tells it from\n" +
+			"another server on the same machine. Paired devices show a new name at once.\n" +
+			"An empty name puts back the one it started with.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				return nil
+			}
+			return usageFor(cmd, cmd.CommandPath()+" takes one name; quote a name with spaces")
+		},
+		Example: "  Call this server Studio:\n    nyte server rename Studio\n\n  Put back the name it started with:\n    nyte server rename \"\"",
+		RunE:    func(_ *cobra.Command, args []string) error { return e.rename(args[0]) },
+	}
+}
+
+func (e *env) rename(name string) error {
+	p, err := e.paths()
+	if err != nil {
+		return err
+	}
+	ctx, stop := stopOnSignal(stopSignals...)
+	defer stop()
+
+	answer, err := call(ctx, p, "server.rename", map[string]string{"name": name}, answerWithin, nil)
+	if err != nil {
+		return err
+	}
+	var renamed struct {
+		Name string `json:"name"`
+	}
+	if decodeErr := json.Unmarshal(answer, &renamed); decodeErr != nil {
+		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable name", rows: []row{{"Reason", decodeErr.Error()}}}
+	}
+	e.done("Renamed the Nyte server", row{"Name", printable(renamed.Name)})
+	return nil
 }
 
 func devicesCommand(e *env) *cobra.Command {
@@ -70,7 +110,12 @@ func devicesCommand(e *env) *cobra.Command {
 			if len(args) == 1 && strings.HasPrefix(args[0], "nodekey:") {
 				return nil
 			}
-			return usage(cmd.CommandPath()+" takes one device's key, nodekey: and 64 hex digits", "nyte", "server", "devices")
+			return &failure{
+				reason:   "usage",
+				exit:     exitUsage,
+				headline: cmd.CommandPath() + " takes one device's key, nodekey: and 64 hex digits",
+				next:     []step{{label: "See the paired devices", argv: []string{"nyte", "server", "devices"}}},
+			}
 		},
 		Example: "  Unpair a device, by the key nyte server devices shows:\n    nyte server devices remove nodekey:<HEX>",
 		RunE:    func(_ *cobra.Command, args []string) error { return e.removeDevice(args[0]) },
@@ -78,7 +123,7 @@ func devicesCommand(e *env) *cobra.Command {
 	return cmd
 }
 
-func (e *env) pair(name string) error {
+func (e *env) pair() error {
 	in, ok := e.stdin.(*os.File)
 	ci := os.Getenv("CI")
 	if !ok || !isTerminal(in) || !isTerminal(e.stderr) || e.json || (ci != "" && ci != "0" && ci != "false") {
@@ -96,8 +141,11 @@ func (e *env) pair(name string) error {
 	ctx, stop := stopOnSignal(stopSignals...)
 	defer stop()
 
-	answer, err := call(ctx, p, "server.pairing.open", map[string]string{"name": name}, answerWithin, nil)
+	answer, err := call(ctx, p, "server.pairing.open", nil, answerWithin, nil)
 	if err != nil {
+		if ctx.Err() != nil {
+			return &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
+		}
 		if failed, ok := errors.AsType[*failure](err); ok && failed.reason == string(api.CodeConflict) {
 			failed.next = []step{{label: "Put the server on your tailnet", argv: []string{"nyte", "api", "call", "server.tailscale.enable"}}}
 		}
@@ -110,22 +158,28 @@ func (e *env) pair(name string) error {
 		Until time.Time `json:"until"`
 	}
 	if decodeErr := json.Unmarshal(answer, &opened); decodeErr != nil {
-		return decodeErr
+		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable pairing code", rows: []row{{"Reason", decodeErr.Error()}}}
 	}
 
 	qr := drawQR(opened.QR)
-	if e.colored() {
+	if e.coloredOn(e.stdout) {
 		var painted strings.Builder
 		for line := range strings.Lines(qr) {
-			painted.WriteString(e.paint(strings.TrimSuffix(line, "\n"), "97;40") + "\n")
+			painted.WriteString(e.paintOn(e.stdout, strings.TrimSuffix(line, "\n"), "97;40") + "\n")
 		}
 		qr = painted.String()
 	}
-	_, _ = fmt.Fprint(e.stdout, qr)
+	if _, writeErr := fmt.Fprint(e.stdout, qr); writeErr != nil {
+		_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, probeWithin, nil)
+		return writeErr
+	}
 	e.note("Scan it with Nyte on the device, then compare the codes. Ctrl+C withdraws it.")
+	e.note("On a Mac, paste this link in Nyte instead: " + opened.Link)
 
-	device, deviceName, err := e.confirmOne(ctx, p)
-	_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, answerWithin, nil)
+	device, deviceName, shouldClose, err := e.confirmOne(ctx, p, opened.Until)
+	if shouldClose {
+		_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, probeWithin, nil)
+	}
 	if err != nil {
 		return err
 	}
@@ -133,8 +187,8 @@ func (e *env) pair(name string) error {
 	return nil
 }
 
-func (e *env) confirmOne(ctx context.Context, p paths) (device, name string, err error) {
-	events := make(chan pairing)
+func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device, name string, shouldClose bool, err error) {
+	events := make(chan pairing, 1)
 	watching, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 
@@ -145,12 +199,13 @@ func (e *env) confirmOne(ctx context.Context, p paths) (device, name string, err
 			if decodeErr := json.Unmarshal(raw, &seen); decodeErr != nil {
 				return decodeErr
 			}
+			// Coalesce snapshots so the watcher never blocks while waiting on stdin.
 			select {
-			case events <- seen:
-				return nil
-			case <-watching.Done():
-				return watching.Err()
+			case <-events:
+			default:
 			}
+			events <- seen
+			return nil
 		})
 		watched <- watchErr
 	}()
@@ -165,36 +220,18 @@ func (e *env) confirmOne(ctx context.Context, p paths) (device, name string, err
 	}()
 
 	asked := map[string]bool{}
-	opened := false
-	for {
-		var seen pairing
-		select {
-		case <-ctx.Done():
-			return "", "", &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
-		case watchErr := <-watched:
-			return "", "", watchErr
-		case seen = <-events:
-		}
+	var (
+		latest   pairing
+		prompted *pairingRequest
+	)
 
-		if seen.Window == nil {
-			if !opened {
+	nextRequest := func(reqs []pairingRequest) *pairingRequest {
+		for i := range reqs {
+			req := reqs[i]
+			if asked[req.Device+" "+req.Code] {
 				continue
 			}
-			return "", "", &failure{
-				reason:   "conflict",
-				exit:     exitFailed,
-				headline: "The pairing code expired before a device was confirmed",
-				next:     []step{{label: "Show a new one", argv: []string{"nyte", "server", "pair"}}},
-			}
-		}
-		opened = true
-
-		for _, req := range seen.Window.Requests {
-			if asked[req.Device] {
-				continue
-			}
-			asked[req.Device] = true
-
+			asked[req.Device+" "+req.Code] = true
 			who := printable(req.Name)
 			if req.Login != "" {
 				who += " (" + printable(req.Login) + ")"
@@ -204,30 +241,98 @@ func (e *env) confirmOne(ctx context.Context, p paths) (device, name string, err
 				code = code[:3] + " " + code[3:]
 			}
 			_, _ = fmt.Fprintf(e.stderr, "%s%s asks to pair, showing %s. Pair it? [y/N] ", e.gutter("?", "", "36"), who, code)
+			return &req
+		}
+		return nil
+	}
 
-			var line string
-			select {
-			case <-ctx.Done():
+	windowClosed := func() error {
+		return &failure{
+			reason:   "conflict",
+			exit:     exitFailed,
+			headline: "The pairing code expired or was replaced before a device was confirmed",
+			next:     []step{{label: "Show a new one", argv: []string{"nyte", "server", "pair"}}},
+		}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			if prompted != nil {
 				_, _ = fmt.Fprintln(e.stderr)
-				return "", "", &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
-			case read, ok := <-lines:
-				if !ok {
-					return "", "", &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code: there was no answer"}
+			}
+			return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
+		case watchErr := <-watched:
+			if prompted != nil {
+				_, _ = fmt.Fprintln(e.stderr)
+			}
+			if watchErr == nil {
+				return "", "", true, &failure{reason: "unknown_outcome", exit: exitFailed, headline: "The Nyte server ended the pairing stream before a device was confirmed"}
+			}
+			return "", "", true, watchErr
+		case seen := <-events:
+			latest = seen
+			if seen.Window == nil || !seen.Window.Until.Equal(until) {
+				if prompted != nil {
+					_, _ = fmt.Fprintln(e.stderr)
 				}
-				line = read
+				return "", "", false, windowClosed()
+			}
+			if prompted != nil {
+				stillWaiting := false
+				for _, req := range seen.Window.Requests {
+					if req.Device == prompted.Device && req.Code == prompted.Code {
+						stillWaiting = true
+						break
+					}
+				}
+				if !stillWaiting {
+					_, _ = fmt.Fprintln(e.stderr)
+					e.note("That request is no longer waiting.")
+					prompted = nil
+				}
+			}
+			if prompted == nil {
+				prompted = nextRequest(seen.Window.Requests)
+			}
+		case line, ok := <-lines:
+			if !ok {
+				if prompted != nil {
+					_, _ = fmt.Fprintln(e.stderr)
+				}
+				return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code: there was no answer"}
+			}
+			if prompted == nil {
+				// Ignore stray Enter presses typed while no prompt is active.
+				continue
 			}
 
+			req := *prompted
+			prompted = nil
 			method := "server.pairing.reject"
 			if answer := strings.ToLower(strings.TrimSpace(line)); answer == "y" || answer == "yes" {
 				method = "server.pairing.confirm"
 			}
 			if _, err = call(ctx, p, method, map[string]string{"device": req.Device}, answerWithin, nil); err != nil {
-				return "", "", err
+				if ctx.Err() != nil {
+					return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
+				}
+				if failed, ok := errors.AsType[*failure](err); ok && failed.reason == string(api.CodeNotFound) {
+					e.note("That request is no longer waiting.")
+					if latest.Window != nil && latest.Window.Until.Equal(until) {
+						prompted = nextRequest(latest.Window.Requests)
+					}
+					continue
+				}
+				return "", "", true, err
 			}
 			if method == "server.pairing.confirm" {
-				return req.Device, req.Name, nil
+				return req.Device, req.Name, false, nil
 			}
 			e.note("Turned it away. The code still works for another device.")
+			if latest.Window != nil && latest.Window.Until.Equal(until) {
+				prompted = nextRequest(latest.Window.Requests)
+			}
 		}
 	}
 }
@@ -237,7 +342,9 @@ func (e *env) devices() error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	sigCtx, stop := stopOnSignal(stopSignals...)
+	defer stop()
+	ctx, cancel := context.WithCancel(sigCtx)
 	defer cancel()
 
 	var (
@@ -288,7 +395,9 @@ func (e *env) removeDevice(key string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := call(context.Background(), p, "server.pairing.remove", map[string]string{"device": key}, answerWithin, nil); err != nil {
+	ctx, stop := stopOnSignal(stopSignals...)
+	defer stop()
+	if _, err := call(ctx, p, "server.pairing.remove", map[string]string{"device": key}, answerWithin, nil); err != nil {
 		if failed, ok := errors.AsType[*failure](err); ok && failed.reason == string(api.CodeNotFound) {
 			failed.next = []step{{label: "See the paired devices", argv: []string{"nyte", "server", "devices"}}}
 		}

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math/big"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,8 +24,8 @@ import (
 
 const (
 	openFor       = 5 * time.Minute
-	unpaired      = api.ListenerClosedError("the device was unpaired from the server")
-	errNotWaiting = "No device with that key is waiting to pair: it may have given up, or the window closed."
+	errUnpaired   = api.ListenerClosedError("the device was unpaired from the server")
+	notWaitingMsg = "No device with that key is waiting to pair: it may have given up, or the window closed."
 )
 
 // Answer reports the state of a pairing request.
@@ -43,6 +42,7 @@ func (Answer) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{AnswerWaiting, AnswerPaired, AnswerRejected, AnswerClosed}}
 }
 
+// PairedDevice describes a remote device allowed to connect over the tailnet.
 type PairedDevice struct {
 	api.Object
 	Key       string    `json:"key"`
@@ -52,6 +52,7 @@ type PairedDevice struct {
 	Connected int       `json:"connected"`
 }
 
+// Request describes a pending pairing request awaiting owner confirmation.
 type Request struct {
 	api.Object
 	Device string `json:"device"`
@@ -60,21 +61,18 @@ type Request struct {
 	Code   string `json:"code"`
 }
 
+// Window describes an open pairing window and its pending requests.
 type Window struct {
 	api.Object
 	Until    time.Time `json:"until"`
 	Requests []Request `json:"requests"`
 }
 
+// Pairing is the snapshot emitted by server.pairing.watch.
 type Pairing struct {
 	api.Object
 	Window  *Window        `json:"window,omitzero"`
 	Devices []PairedDevice `json:"devices"`
-}
-
-type openParams struct {
-	api.Object
-	Name string `json:"name,omitzero"`
 }
 
 type opened struct {
@@ -102,8 +100,9 @@ type requested struct {
 }
 
 type pairs struct {
-	path   string
-	paired func(devices []string)
+	path     string
+	paired   func(devices []string)
+	notifyMu sync.Mutex
 
 	mu      sync.Mutex
 	devices map[string]PairedDevice
@@ -196,11 +195,20 @@ func (p *pairs) present(key string) func() {
 	}
 }
 
-// told tells the Paired option which devices are paired. The caller holds p.mu.
-func (p *pairs) told() {
-	if p.paired != nil {
-		p.paired(slices.Sorted(maps.Keys(p.devices)))
+// notifyPaired invokes the Paired callback outside p.mu, serialized by notifyMu
+// so concurrent confirm/remove calls deliver snapshots in order without holding p.mu.
+func (p *pairs) notifyPaired() {
+	if p.paired == nil {
+		return
 	}
+	p.notifyMu.Lock()
+	defer p.notifyMu.Unlock()
+
+	p.mu.Lock()
+	keys := slices.Sorted(maps.Keys(p.devices))
+	p.mu.Unlock()
+
+	p.paired(keys)
 }
 
 func (p *pairs) wake() {
@@ -254,7 +262,7 @@ func (p *pairs) save(devices map[string]PairedDevice) error {
 
 func (t *Node) pairingMethods() []api.Method {
 	return []api.Method{
-		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and name, which is what the device saves the server under: the machine's host name unless name is given, cut to 64 bytes. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
+		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and its name as server.version reports it, which is what the device saves the server under until it connects and follows server.watch. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
 		api.Stream("server.pairing.watch", "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.", t.watchPairing, api.Local, api.Repeatable),
 		api.Define("server.pairing.confirm", "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.", t.confirmPairing, api.Local),
 		api.Define("server.pairing.reject", "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.", t.rejectPairing, api.Local),
@@ -264,7 +272,7 @@ func (t *Node) pairingMethods() []api.Method {
 	}
 }
 
-func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (opened, error) {
+func (t *Node) openPairing(context.Context, api.Owner, api.None) (opened, error) {
 	t.mu.Lock()
 	address := t.status.Address
 	t.mu.Unlock()
@@ -272,12 +280,29 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 		return opened{}, &api.Error{Code: api.CodeConflict, Message: "The server isn't reachable on the tailnet yet, so a device has nowhere to pair: enable Tailscale and wait for its HTTPS address."}
 	}
 
-	name := cleanName(params.Name)
-	if name == "" {
-		host, _ := os.Hostname()
-		name = cleanName(host)
-	}
 	token := rand.Text()
+
+	link := (&url.URL{Scheme: "nyte", Host: "pair", RawQuery: url.Values{
+		"address": {address},
+		"server":  {t.opts.ServerID},
+		"name":    {t.opts.Name()},
+		"token":   {token},
+	}.Encode()}).String()
+
+	code, err := qr.Encode(link, qr.M)
+	if err != nil {
+		return opened{}, fmt.Errorf("encoding pairing QR: %w", err)
+	}
+	rows, row := make([]string, code.Size), make([]byte, code.Size)
+	for y := range rows {
+		for x := range row {
+			row[x] = '0'
+			if code.Black(x, y) {
+				row[x] = '1'
+			}
+		}
+		rows[y] = string(row)
+	}
 
 	p := t.pairs
 	p.mu.Lock()
@@ -296,27 +321,6 @@ func (t *Node) openPairing(_ context.Context, _ api.Owner, params openParams) (o
 	p.window = opening
 	p.wake()
 
-	link := (&url.URL{Scheme: "nyte", Host: "pair", RawQuery: url.Values{
-		"address": {address},
-		"server":  {t.opts.ServerID},
-		"name":    {name},
-		"token":   {token},
-	}.Encode()}).String()
-
-	code, err := qr.Encode(link, qr.M)
-	if err != nil {
-		panic(fmt.Sprintf("tailscale: pairing link exceeds QR capacity: %v", err))
-	}
-	rows, row := make([]string, code.Size), make([]byte, code.Size)
-	for y := range rows {
-		for x := range row {
-			row[x] = '0'
-			if code.Black(x, y) {
-				row[x] = '1'
-			}
-		}
-		rows[y] = string(row)
-	}
 	return opened{Link: link, QR: rows, Until: until}, nil
 }
 
@@ -331,24 +335,27 @@ func (t *Node) watchPairing(ctx context.Context, _ api.Owner, _ api.None, emit f
 func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParams) (api.None, error) {
 	p := t.pairs
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	waiting := p.waiting(params.Device)
 	if waiting == nil {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: errNotWaiting}
+		p.mu.Unlock()
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: notWaitingMsg}
 	}
 
 	devices := maps.Clone(p.devices)
 	devices[params.Device] = PairedDevice{Key: params.Device, Name: waiting.request.Name, Login: waiting.request.Login, PairedAt: time.Now().UTC()}
 	if err := p.save(devices); err != nil {
+		p.mu.Unlock()
 		return api.None{}, &api.Error{Code: api.CodeConflict, Message: "The list of paired devices couldn't be saved, so the device is still waiting: " + err.Error()}
 	}
 
 	p.devices = devices
-	p.told()
 	waiting.answer <- AnswerPaired
 	delete(p.window.asking, params.Device)
 	p.shut(AnswerClosed)
+	p.mu.Unlock()
+
+	p.notifyPaired()
 	return api.None{}, nil
 }
 
@@ -359,7 +366,7 @@ func (t *Node) rejectPairing(_ context.Context, _ api.Owner, params deviceParams
 
 	waiting := p.waiting(params.Device)
 	if waiting == nil {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: errNotWaiting}
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: notWaitingMsg}
 	}
 
 	waiting.answer <- AnswerRejected
@@ -377,24 +384,27 @@ func (t *Node) closePairing(context.Context, api.Owner, api.None) (api.None, err
 func (t *Node) removePairing(_ context.Context, _ api.Owner, params deviceParams) (api.None, error) {
 	p := t.pairs
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	if _, ok := p.devices[params.Device]; !ok {
+		p.mu.Unlock()
 		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: "No device with that key is paired."}
 	}
 
 	devices := maps.Clone(p.devices)
 	delete(devices, params.Device)
 	if err := p.save(devices); err != nil {
+		p.mu.Unlock()
 		return api.None{}, &api.Error{Code: api.CodeConflict, Message: "The list of paired devices couldn't be saved, so the device is still paired: " + err.Error()}
 	}
 
 	p.devices = devices
-	p.told()
 	for _, cancel := range p.open[params.Device] {
-		cancel(unpaired)
+		cancel(errUnpaired)
 	}
 	p.wake()
+	p.mu.Unlock()
+
+	p.notifyPaired()
 	return api.None{}, nil
 }
 
