@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
 import { extname, normalize, resolve, sep } from "node:path";
+import { writeAtomically } from "./write-atomically.ts";
 
 const CREDENTIAL_HEADER = "x-nyte-shell-token";
 
@@ -24,6 +25,13 @@ const MIME_TYPES = new Map<string, string>([
 export interface LocalProxyOptions {
   readonly socketPath: string;
   readonly rendererDist?: string;
+  readonly rendererPort?: number;
+  /**
+   * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
+   * localStorage by origin, so the drafts and settings a window keeps there come back only
+   * when the next launch listens on the same port.
+   */
+  readonly portFile?: string;
 }
 
 export interface LocalProxyHandle {
@@ -135,6 +143,40 @@ function writeRawHeaders(req: IncomingMessage): string {
   return lines.join("\r\n");
 }
 
+function apiPath(pathname: string): boolean {
+  return pathname === "/api" || pathname.startsWith("/api/");
+}
+
+function readKeptPort(path: string): number | undefined {
+  try {
+    const port = Number(readFileSync(path, "utf8").trim());
+
+    return Number.isInteger(port) && port > 0 && port < 65_536 ? port : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// WARNING: Stay below macOS's ephemeral range; an outgoing connection there would take the kept port.
+function freshPort(): number {
+  return randomInt(20_000, 40_000);
+}
+
+function listen(server: Server, port: number): Promise<boolean> {
+  return new Promise<boolean>((resolveListening, rejectListening) => {
+    const failed = (error: NodeJS.ErrnoException): void => {
+      if (port !== 0 && error.code === "EADDRINUSE") resolveListening(false);
+      else rejectListening(error);
+    };
+
+    server.once("error", failed);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", failed);
+      resolveListening(true);
+    });
+  });
+}
+
 function rejectSocket(socket: Duplex): void {
   socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
@@ -174,7 +216,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     }
 
     const parsed = new URL(req.url ?? "/", expectedOrigin);
-    const isApi = parsed.pathname === "/api" || parsed.pathname.startsWith("/api/");
+    const isApi = apiPath(parsed.pathname);
 
     if (!isApi && distDir !== undefined && (req.method === "GET" || req.method === "HEAD")) {
       if (serveStaticFile(distDir, parsed.pathname, res)) return;
@@ -186,7 +228,9 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
     const upstream = httpRequest(
       {
-        socketPath: options.socketPath,
+        ...(isApi || options.rendererPort === undefined
+          ? { socketPath: options.socketPath }
+          : { host: "127.0.0.1", port: options.rendererPort }),
         method: req.method,
         path: req.url ?? "/",
         headers: strippedHeaders(req.headers),
@@ -216,7 +260,11 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       return;
     }
 
-    const upstream = connectNet(options.socketPath);
+    const upstream =
+      apiPath(new URL(req.url ?? "/", expectedOrigin).pathname) ||
+      options.rendererPort === undefined
+        ? connectNet(options.socketPath)
+        : connectNet(options.rendererPort, "127.0.0.1");
 
     const teardown = (): void => {
       socket.destroy();
@@ -233,13 +281,12 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     });
   });
 
-  await new Promise<void>((resolveReady, rejectReady) => {
-    server.once("error", rejectReady);
-    server.listen(0, "127.0.0.1", () => {
-      server.off("error", rejectReady);
-      resolveReady();
-    });
-  });
+  const kept = options.portFile === undefined ? undefined : readKeptPort(options.portFile);
+  const tries = kept === undefined ? [freshPort(), freshPort(), freshPort()] : [kept];
+
+  for (const port of [...tries, 0]) {
+    if (await listen(server, port)) break;
+  }
 
   const address = server.address();
 
@@ -250,6 +297,12 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
 
   expectedHost = `127.0.0.1:${address.port}`;
   expectedOrigin = `http://${expectedHost}`;
+
+  if (options.portFile !== undefined && address.port !== kept) {
+    await writeAtomically(options.portFile, `${String(address.port)}\n`).catch((cause: unknown) =>
+      console.error("Couldn't keep the window origin's port", cause),
+    );
+  }
 
   return {
     origin: expectedOrigin,

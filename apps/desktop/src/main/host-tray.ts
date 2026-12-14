@@ -2,6 +2,9 @@ import { join } from "node:path";
 import process from "node:process";
 import { app, clipboard, Menu, nativeImage, nativeTheme, Tray } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
+import { updateLabel } from "../shared/update-label.ts";
+import type { UpdateState } from "../shared/update-state.ts";
+import { menuChats } from "./host-menu.ts";
 import { readHostStatus } from "./host-status.ts";
 import type { HostIssue, HostProbe, HostReading, HostStatus } from "./host-status.ts";
 import type { ServerLink } from "./server-link.ts";
@@ -22,11 +25,6 @@ const STATUS_COLORS = {
   stopped: [255, 59, 48],
 } as const satisfies Readonly<Record<HostStatus, readonly [number, number, number]>>;
 
-const MAC_VERSION = process.getSystemVersion().split(".").map(Number);
-
-const SUBLABELS =
-  (MAC_VERSION[0] ?? 0) > 14 || ((MAC_VERSION[0] ?? 0) === 14 && (MAC_VERSION[1] ?? 0) >= 4);
-
 const ISSUE_LABELS = {
   engine: "The server's engine isn't running",
   unreachable: "Nyte couldn't start the server",
@@ -40,7 +38,9 @@ interface HostTrayOptions {
   /** Starts the server the app ships, offered while none runs. */
   start?(): void;
   checkForUpdates(): void;
+  updateState(): UpdateState;
   openApp(): void;
+  openChat(id: string): void;
   openSettings(): void;
 }
 
@@ -131,7 +131,7 @@ function items(
   headerIcon: NativeImage,
 ): MenuItemConstructorOptions[] {
   const state = options.link.snapshot();
-
+  const chats = menuChats(state.rows, state.records, Date.now());
   const versions = [
     `Nyte ${app.getVersion()}`,
     ...(state.version === undefined ? [] : [`Nyte Server ${state.version}`]),
@@ -139,8 +139,8 @@ function items(
 
   return [
     {
-      label: SUBLABELS ? "Nyte Server" : `Nyte Server: ${STATUS_LABELS[reading.status]}`,
-      sublabel: SUBLABELS ? STATUS_LABELS[reading.status] : undefined,
+      label: "Nyte Server",
+      sublabel: STATUS_LABELS[reading.status],
       icon: headerIcon,
       click: () => options.openApp(),
     },
@@ -151,17 +151,41 @@ function items(
     ...(reading.status === "stopped" && options.start !== undefined
       ? [{ label: "Start Nyte Server", click: () => options.start?.() }]
       : []),
-    { type: "separator" },
-    ...versions.map((label): MenuItemConstructorOptions => ({
-      label,
-      toolTip: "Copy Versions",
-      click: () => void clipboard.writeText(versions.join("\n")),
+    ...(chats.listed.length === 0 ? [] : [{ type: "separator" } as const]),
+    ...chats.listed.map((chat): MenuItemConstructorOptions => ({
+      label: chat.title,
+      sublabel: chat.detail,
+      click: () => options.openChat(chat.id),
     })),
+    ...(chats.more === 0
+      ? []
+      : [{ label: `${String(chats.more)} More…`, click: () => options.openApp() }]),
     { type: "separator" },
-    { label: "Check for Updates…", click: () => options.checkForUpdates() },
-    { label: "Settings…", click: () => options.openSettings() },
+    {
+      label: versions[0],
+      sublabel: state.version === app.getVersion() ? "App and server" : versions[1],
+      icon: nativeImage.createMenuSymbol("doc.on.doc"),
+      toolTip: "Copy Versions",
+      click: () =>
+        void clipboard.writeText(
+          [...versions, `macOS ${process.getSystemVersion()} (${process.arch})`].join("\n"),
+        ),
+    },
     { type: "separator" },
-    { label: "Quit Nyte", click: () => app.quit() },
+    { label: updateLabel(options.updateState()), click: () => options.checkForUpdates() },
+    {
+      label: "Settings…",
+      accelerator: "CommandOrControl+,",
+      registerAccelerator: false,
+      click: () => options.openSettings(),
+    },
+    { type: "separator" },
+    {
+      label: "Quit Nyte",
+      accelerator: "CommandOrControl+Q",
+      registerAccelerator: false,
+      click: () => app.quit(),
+    },
   ];
 }
 

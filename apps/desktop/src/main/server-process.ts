@@ -1,6 +1,4 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
@@ -74,14 +72,6 @@ async function server(command: ServerCommand, verb: "start" | "restart"): Promis
 
     throw new Error(stderr === "" ? String(cause) : stderr, { cause });
   });
-}
-
-/** The short hash `nyte server status` names a build by: the first 12 hex digits of the executable's SHA-256. */
-export async function executableBuild(path: string): Promise<string> {
-  return createHash("sha256")
-    .update(await readFile(path))
-    .digest("hex")
-    .slice(0, 12);
 }
 
 export type ServerStart =

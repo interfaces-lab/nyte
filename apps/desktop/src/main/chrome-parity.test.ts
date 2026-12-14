@@ -43,6 +43,9 @@ describe("application menu template", () => {
       "New Tab",
       "Reopen Closed Tab",
       "Close Tab",
+      "Split Right",
+      "Split Down",
+      "Close Pane",
     ]);
 
     const viewSubmenu = submenuItems(template, "View");

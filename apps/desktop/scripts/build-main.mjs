@@ -8,15 +8,15 @@ const esmRequire = {
   js: 'import { createRequire as __nyteCreateRequire } from "node:module"; const require = __nyteCreateRequire(import.meta.url);',
 };
 
-await Promise.all([
-  build({
+export const mainBuilds = [
+  {
     entryPoints: [resolve(root, "src/main/launch.ts")],
     outfile: resolve(root, "out/main/launch.js"),
     format: "esm",
     platform: "node",
     target: "node24",
-  }),
-  build({
+  },
+  {
     entryPoints: [resolve(root, "src/main/index.ts")],
     outfile: resolve(root, "out/main/index.js"),
     bundle: true,
@@ -26,8 +26,8 @@ await Promise.all([
     sourcemap: true,
     banner: esmRequire,
     external: ["electron", "bufferutil", "utf-8-validate"],
-  }),
-  build({
+  },
+  {
     entryPoints: [resolve(root, "src/preload/index.ts")],
     outfile: resolve(root, "out/preload/index.cjs"),
     bundle: true,
@@ -36,8 +36,8 @@ await Promise.all([
     target: "node24",
     sourcemap: true,
     external: ["electron"],
-  }),
-  build({
+  },
+  {
     entryPoints: [resolve(root, "src/preload/browser-page.ts")],
     outfile: resolve(root, "out/preload/browser-page.cjs"),
     bundle: true,
@@ -46,5 +46,7 @@ await Promise.all([
     target: "node24",
     sourcemap: true,
     external: ["electron"],
-  }),
-]);
+  },
+];
+
+if (import.meta.main) await Promise.all(mainBuilds.map((options) => build(options)));

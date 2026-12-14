@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -234,6 +234,50 @@ describe("startLocalProxy", () => {
     expect(upstream.lastCredential()).toBeUndefined();
   });
 
+  it("sends everything outside /api to the renderer server, sockets included", async () => {
+    const upstream = await startMockUpstream();
+    const renderer = createServer((req, res) => res.end(`vite:${req.url ?? ""}`));
+    const wss = new WebSocketServer({ server: renderer });
+
+    wss.on("connection", (ws) => ws.send("vite-hmr"));
+    await new Promise<void>((resolve) => renderer.listen(0, "127.0.0.1", resolve));
+    cleanups.push(
+      () => new Promise<void>((resolve) => renderer.close(() => resolve())),
+      () => wss.close(),
+    );
+
+    const address = renderer.address();
+    const proxy = await startLocalProxy({
+      socketPath: upstream.socketPath,
+      rendererPort: typeof address === "object" && address !== null ? address.port : 0,
+    });
+
+    cleanups.push(() => proxy.close());
+
+    const credential = { "x-nyte-shell-token": proxy.token };
+
+    expect(await (await fetch(`${proxy.origin}/main.tsx`, { headers: credential })).text()).toBe(
+      "vite:/main.tsx",
+    );
+    expect(await (await fetch(`${proxy.origin}/api/help`, { headers: credential })).text()).toBe(
+      "ok:/api/help",
+    );
+
+    const hmr = await new Promise<string>((resolve, reject) => {
+      const ws = new WebSocket(`${proxy.origin.replace("http://", "ws://")}/?token=t`, {
+        headers: { ...credential, origin: proxy.origin },
+      });
+
+      ws.once("error", reject);
+      ws.once("message", (data) => {
+        ws.close();
+        resolve(Buffer.isBuffer(data) ? data.toString("utf8") : "");
+      });
+    });
+
+    expect(hmr).toBe("vite-hmr");
+  });
+
   it("marks only /assets/* files immutable when rendererDist is explicitly passed", async () => {
     const upstream = await startMockUpstream();
     const distDir = join(upstream.dir, "dist");
@@ -272,5 +316,38 @@ describe("startLocalProxy", () => {
     expect(assetRes.status).toBe(200);
     expect(assetRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(await assetRes.text()).toBe("console.log('ok');");
+  });
+
+  it("listens on the port it kept, so the page's origin and storage outlive a relaunch", async () => {
+    const upstream = await startMockUpstream();
+    const portFile = join(upstream.dir, "window-port");
+
+    const first = await startLocalProxy({ socketPath: upstream.socketPath, portFile });
+    await first.close();
+    const second = await startLocalProxy({ socketPath: upstream.socketPath, portFile });
+
+    cleanups.push(() => second.close());
+
+    expect(second.origin).toBe(first.origin);
+    expect(readFileSync(portFile, "utf8").trim()).toBe(new URL(first.origin).port);
+  });
+
+  it("moves to another port when something else holds the kept one, and keeps that", async () => {
+    const upstream = await startMockUpstream();
+    const portFile = join(upstream.dir, "window-port");
+    const squatter = createServer();
+
+    await new Promise<void>((resolve) => squatter.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => squatter.close(() => resolve())));
+    const address = squatter.address();
+    const taken = typeof address === "object" && address !== null ? address.port : 0;
+    writeFileSync(portFile, `${String(taken)}\n`);
+
+    const proxy = await startLocalProxy({ socketPath: upstream.socketPath, portFile });
+
+    cleanups.push(() => proxy.close());
+
+    expect(new URL(proxy.origin).port).not.toBe(String(taken));
+    expect(readFileSync(portFile, "utf8").trim()).toBe(new URL(proxy.origin).port);
   });
 });

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { IpcRendererEvent } from "electron";
 import {
   parseShellAppInfo,
@@ -42,6 +42,8 @@ const bridge: ShellBridge = {
 
     return result.filter((entry): entry is string => typeof entry === "string");
   },
+
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
 
   async openExternal(url: string) {
     await invokeUnknown(SHELL_CHANNELS.openExternal, url);

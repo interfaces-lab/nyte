@@ -33,7 +33,34 @@ function singleSnapshotStream<T>(snapshot: T, signal?: AbortSignal): AsyncIterab
 
 const OPEN_STATE = { kind: "open" } as const;
 
+function fixtureDesk(fixture: ScenarioFixture) {
+  const content =
+    fixture.initialChatId === undefined
+      ? { kind: "draft", draft: "tab-initial", started_at: 0 }
+      : { kind: "chat", chat: fixture.initialChatId };
+
+  return {
+    desks: [
+      {
+        id: "desk_main",
+        label: "Main",
+        revision: 1,
+        tabs: [
+          {
+            id: "tab-initial",
+            preview: fixture.initialTabPreview,
+            layout: { root: { kind: "pane", id: "tab-initial", content } },
+          },
+        ],
+        benches: [],
+      },
+    ],
+  };
+}
+
 function createFixtureConnection(fixture: ScenarioFixture): Connection {
+  let revision = 1;
+
   const stub = {
     state: {
       get: () => OPEN_STATE,
@@ -46,11 +73,15 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
           ? { commands: [] }
           : method === "chats.list"
             ? { chats: [] }
-            : {},
+            : method === "desks.change"
+              ? { revision: (revision += 1) }
+              : {},
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":
           return singleSnapshotStream(fixture.chats, options?.signal);
+        case "desks.watch":
+          return singleSnapshotStream(fixtureDesk(fixture), options?.signal);
         case "turns.watch":
           return singleSnapshotStream(fixture.turns, options?.signal);
         case "work.watch":
@@ -89,8 +120,7 @@ export function PortedScenarioRoot({ scenario }: { readonly scenario: ScenarioId
   return (
     <App
       connection={connection}
-      initialChatId={fixture.initialChatId}
-      initialTabPreview={fixture.initialTabPreview}
+      savedTabs
       initialSidebarOpen={fixture.initialSidebarOpen}
       initialSearchOpen={fixture.initialSearchOpen}
     />

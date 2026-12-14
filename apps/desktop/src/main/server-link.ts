@@ -3,7 +3,7 @@ import type { ActivityRecord, ChatsRow, Server, SettingsSetting } from "@nyte-ai
 import { dial } from "@nyte-ai/sdk/server/node";
 import type { ServerActivity } from "../shared/update-state.ts";
 
-/** What main knows of the server it follows: the feeds the Dock, the menu bar icon and keep-awake read. */
+/** What main knows of the server it follows: the feeds the Dock and the menu bar icon read. */
 export interface ServerSnapshot {
   readonly connected: boolean;
   readonly version: string | undefined;

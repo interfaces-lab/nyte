@@ -2,17 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir, release, userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  app,
-  BrowserWindow,
-  dialog,
-  Menu,
-  nativeTheme,
-  powerSaveBlocker,
-  screen,
-  session,
-  shell,
-} from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
 import type { ServerActivity } from "../shared/update-state.ts";
@@ -32,7 +22,6 @@ import { installStagedCli } from "./dialogs.ts";
 import { createHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
 import type { HostProbe } from "./host-status.ts";
-import { holdAwake } from "./keep-awake.ts";
 import { installLaunchAgent, LAUNCH_AGENT_LABEL } from "./launchd.ts";
 import { launchctl, LEGACY_HOST_LABEL, retireLegacyHost } from "./legacy-host.ts";
 import { installProxyCredential, startLocalProxy } from "./local-proxy.ts";
@@ -87,6 +76,7 @@ let browserHost: BrowserHost | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
+let trayChat: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
 let serverProcess: Pick<HostProbe, "starting" | "stale" | "failed"> = {
   starting: false,
@@ -96,7 +86,6 @@ let serverProcess: Pick<HostProbe, "starting" | "stale" | "failed"> = {
 
 const updatesReady = Promise.withResolvers<void>();
 const readyWindows = new WeakSet<BrowserWindow>();
-const awake = holdAwake(powerSaveBlocker);
 const alerts = new Alerts(() => BrowserWindow.getFocusedWindow() !== null);
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
@@ -104,6 +93,8 @@ const earlyProxy: Promise<LocalProxyHandle | undefined> =
     ? startLocalProxy({
         socketPath,
         rendererDist: explicitRendererDist ?? (app.isPackaged ? rendererDistPath : undefined),
+        rendererPort: Number(process.env["NYTE_RENDERER_PORT"]) || undefined,
+        portFile: join(app.getPath("userData"), "window-port"),
       })
     : Promise.resolve(undefined);
 
@@ -396,7 +387,6 @@ let wasWorking = false;
 
 function followSnapshot(link: ServerLink): void {
   link.subscribe((snapshot) => {
-    awake.update(snapshot);
     alerts.update(snapshot);
     hostTray?.refresh();
 
@@ -460,6 +450,10 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       windowPresenters.get(window)?.();
       readyWindows.add(window);
       openWith.ready();
+      if (trayChat !== undefined) {
+        window.webContents.send(SHELL_CHANNELS.onNotificationClick, trayChat);
+      }
+      trayChat = undefined;
     },
     onZoomUpdated: (window, factor) => {
       placeWindowButtons(window);
@@ -538,12 +532,26 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       process: () => serverProcess,
       ...(bundledNyte === undefined ? {} : { start: keepServer }),
       checkForUpdates: () => void checkForUpdates(),
+      updateState: () => updates?.state() ?? { kind: "idle" },
       openApp: () => {
         app.focus({ steal: true });
         const window = appWindows().at(-1);
 
         if (window === undefined) createWindow();
         else revealWindow(window);
+      },
+      openChat: (id) => {
+        app.focus({ steal: true });
+        const window = frontmostReadyWindow();
+
+        if (window === undefined) {
+          trayChat = id;
+          if (appWindows().length === 0) createWindow();
+
+          return;
+        }
+        revealWindow(window);
+        window.webContents.send(SHELL_CHANNELS.onNotificationClick, id);
       },
       openSettings: () => {
         app.focus({ steal: true });
@@ -564,7 +572,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 });
 
 app.on("will-quit", () => {
-  awake.close();
+  if (app.isReady()) session.defaultSession.flushStorageData();
   serverLink?.stop();
   serverLink = undefined;
   browserService?.stop();

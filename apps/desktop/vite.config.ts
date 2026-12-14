@@ -38,7 +38,12 @@ export default defineConfig({
     }),
     react({ compiler: true }),
   ],
+  server: {
+    warmup: { clientFiles: ["./main.tsx"] },
+  },
   optimizeDeps: {
+    // WARNING: StyleX's unplugin loads each import of a StyleX file; holding deps until the crawl ends deadlocks a cold start.
+    holdUntilCrawlEnd: false,
     exclude: ["@nyte-ai/ui"],
     include: ["react", "react-dom/client"],
   },

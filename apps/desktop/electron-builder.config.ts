@@ -17,12 +17,17 @@ const nightly = version.includes("-nightly.");
 
 const ENGINE = ["nyte-agent.cjs", "codemode-worker.cjs", "quickjs.wasm"];
 
-const CLI = [
+const BUILT_CLI = [
   { from: "../../server/nyte", to: "nyte" },
   { from: "../tui/dist/nyte-tui", to: "nyte-tui" },
   { from: "../tui/dist/nyte-tui.version", to: "nyte.version" },
   ...ENGINE.map((name) => ({ from: `../../packages/agent/dist/${name}`, to: name })),
 ];
+
+const cliFrom = process.env["NYTE_CLI_FROM"];
+
+const CLI =
+  cliFrom === undefined ? BUILT_CLI : BUILT_CLI.map(({ to }) => ({ from: join(cliFrom, to), to }));
 
 const CLI_ENTITLEMENTS = join(import.meta.dirname, "..", "tui", "entitlements.plist");
 
@@ -92,6 +97,14 @@ async function verifyBundledCli(context: AfterPackContext): Promise<void> {
     }
   }
 
+  if (
+    !(await readFile(join(resources, "nyte-agent.cjs"), "utf8")).includes(JSON.stringify(version))
+  ) {
+    throw new Error(
+      `The bundled engine isn't ${version}, and the server turns away an engine of another version: build packages/agent with NYTE_RELEASE_VERSION=${version}.`,
+    );
+  }
+
   for (const name of ["nyte", "nyte-tui"]) {
     const cli = join(resources, name);
     const images = nativeImages(await readFile(cli));
@@ -145,6 +158,16 @@ const mac = {
   sign: (options) =>
     sign({
       ...options,
+      ignore: (file) =>
+        (cliFrom !== undefined &&
+          ["nyte", "nyte-tui"].some(
+            (name) => file === join(options.app, "Contents", "Resources", name),
+          )) ||
+        [options.ignore ?? []]
+          .flat()
+          .some((pattern) =>
+            typeof pattern === "function" ? pattern(file) : new RegExp(pattern, "u").test(file),
+          ),
       optionsForFile: (file) => {
         const defaults = options.optionsForFile?.(file) ?? {};
 

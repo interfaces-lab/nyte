@@ -232,6 +232,7 @@ function makeStreamingTurns(inbox: readonly StoreItem[] = []): ChatsChange {
 
 const MODELS_VIEW: ModelsView = {
   connected: true,
+  disabled: [],
   default: {
     model: { provider: "anthropic", id: "claude-sonnet-4-5" },
     thinking: "medium",

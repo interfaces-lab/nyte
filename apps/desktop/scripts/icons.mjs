@@ -84,10 +84,6 @@ try {
   await copyFile(mac[1024], join(build, "icon.png"));
   await copyFile(mac[256], join(resources, "icon.png"));
   await copyFile(
-    await render("day", 1024, macPlate(1024), ["--shadow"]),
-    join(build, "icon-day.png"),
-  );
-  await copyFile(
     await render("day", 256, macPlate(256), ["--shadow"]),
     join(resources, "icon-day.png"),
   );

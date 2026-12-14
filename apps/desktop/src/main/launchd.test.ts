@@ -9,7 +9,6 @@ import {
   installLaunchAgent,
   LAUNCH_AGENT_LABEL,
   launchAgentPath,
-  uninstallLaunchAgent,
 } from "./launchd.ts";
 
 const tempDirs: string[] = [];
@@ -85,7 +84,7 @@ describe("launchd", () => {
     ).toContain("OK");
   });
 
-  it("writes the agent once, rewrites it when the app moves, and removes it", () => {
+  it("writes the agent once, and rewrites it when the app moves", () => {
     const home = createTempHome();
     const expectedPath = launchAgentPath(home);
 
@@ -100,8 +99,5 @@ describe("launchd", () => {
     expect(readFileSync(expectedPath, "utf8")).toContain(
       "<string>/Applications/Other.app/Contents/Resources/nyte</string>",
     );
-
-    expect(uninstallLaunchAgent(home)).toEqual({ installed: false, path: expectedPath });
-    expect(getLaunchAgentStatus(home)).toEqual({ installed: false, path: expectedPath });
   });
 });

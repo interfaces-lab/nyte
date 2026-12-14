@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ShellLaunchAgentStatus } from "../shared/bridge-contract.ts";
@@ -109,12 +102,4 @@ export function installLaunchAgent(input: InstallLaunchAgentInput): boolean {
   renameSync(temporaryPath, path);
 
   return true;
-}
-
-export function uninstallLaunchAgent(homeDir?: string): ShellLaunchAgentStatus {
-  const path = launchAgentPath(homeDir);
-
-  if (existsSync(path)) unlinkSync(path);
-
-  return { installed: false, path };
 }

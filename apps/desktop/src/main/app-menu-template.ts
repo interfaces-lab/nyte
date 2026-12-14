@@ -57,6 +57,21 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
       accelerator: "CommandOrControl+W",
       click: () => options.dispatch("close-tab"),
     },
+    { type: "separator" },
+    {
+      label: "Split Right",
+      accelerator: "CommandOrControl+D",
+      click: () => options.dispatch("split-right"),
+    },
+    {
+      label: "Split Down",
+      accelerator: "Shift+CommandOrControl+D",
+      click: () => options.dispatch("split-down"),
+    },
+    {
+      label: "Close Pane",
+      click: () => options.dispatch("close-pane"),
+    },
   ];
 
   const installCli: MenuItemConstructorOptions | undefined =

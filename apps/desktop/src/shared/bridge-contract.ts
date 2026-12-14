@@ -13,6 +13,9 @@ export type ShellMenuCommand =
   | "new-tab"
   | "close-tab"
   | "reopen-tab"
+  | "split-right"
+  | "split-down"
+  | "close-pane"
   | "toggle-sidebar"
   | "search"
   | "focus-composer"
@@ -69,6 +72,8 @@ export interface ShellBridge {
   readonly platform: string;
   pickFolder(defaultPath?: string): Promise<string | null>;
   pickFiles(options?: ShellPickFilesOptions): Promise<readonly string[]>;
+  /** Where a dropped or pasted file lives on disk; empty when it has no path, such as a file made in the page. */
+  pathForFile(file: File): string;
   openExternal(url: string): Promise<void>;
   revealInFolder(path: string): Promise<void>;
   openPath(path: string): Promise<void>;
@@ -143,7 +148,10 @@ export const SHELL_CHANNELS = {
   checkForUpdates: "nyte-shell:check-for-updates",
   getLaunchAgentStatus: "nyte-shell:get-launch-agent-status",
   listFonts: "nyte-shell:list-fonts",
-} as const satisfies Record<Exclude<keyof ShellBridge, "platform">, `nyte-shell:${string}`>;
+} as const satisfies Record<
+  Exclude<keyof ShellBridge, "platform" | "pathForFile">,
+  `nyte-shell:${string}`
+>;
 
 export function parseShellTheme(value: unknown): ShellTheme | undefined {
   if (value === "system" || value === "light" || value === "dark") return value;

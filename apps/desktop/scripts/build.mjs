@@ -119,10 +119,22 @@ if (shouldPackage && !compiled && bundlesCli) {
   );
 }
 
+const cliFrom = process.env.NYTE_CLI_FROM;
+
 const missing = [
   [join(desktopRoot, "out", "renderer", "index.html"), "pnpm --dir apps/desktop build"],
   [join(desktopRoot, "out", "main", "index.js"), "pnpm --dir apps/desktop build"],
-  ...(bundlesCli
+  ...(bundlesCli && cliFrom !== undefined
+    ? [
+        "nyte",
+        "nyte-tui",
+        "nyte.version",
+        "nyte-agent.cjs",
+        "codemode-worker.cjs",
+        "quickjs.wasm",
+      ].map((name) => [join(cliFrom, name), `copy it into ${cliFrom}`])
+    : []),
+  ...(bundlesCli && cliFrom === undefined
     ? [
         [join(desktopRoot, "..", "tui", "dist", "nyte-tui"), "pnpm build:tui"],
         [join(serverRoot, "nyte"), "pnpm build:server"],

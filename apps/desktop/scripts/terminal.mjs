@@ -21,10 +21,6 @@ const SGR = control("[0-9;]*m");
 
 const KIB = 1024;
 
-export function formatSize(bytes) {
-  return `${(bytes / KIB).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KiB`;
-}
-
 export function formatBytes(bytes) {
   if (bytes < KIB * KIB) return `${(bytes / KIB).toFixed(1)} KiB`;
 

@@ -1,4 +1,4 @@
-// compose <plate.png> <output.png> <canvas> <plate> [--shadow]. See build/ICONS.md.
+// compose <plate.png> <output.png> <canvas> <plate> [--shadow].
 
 import CoreGraphics
 import Foundation
