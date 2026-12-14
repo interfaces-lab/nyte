@@ -10,6 +10,43 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
+// A binary frame starts with its tag. A client's are TagRequest, TagRequestDef,
+// TagRequestRef and TagCancel; the server answers a binary request with
+// binary frames: tag | uvarint id | payload.
+//
+// Two kinds of frame are sent only to a client that asked for them in the
+// query of GET /api/control:
+//
+// With patch=1, an event of a stream may come as TagPatch: 9 | uvarint id |
+// patch, where the patch is JSON that turns the call's previous event, as the
+// client rebuilt it, into this one. A call's first event is always a full
+// TagEvent, and responses are never patched. A patch P on a base B is one of:
+//
+//	[0, V]           V.
+//	[1, M, R?, O?]   B is an object. M maps a key to the patch of its value; a
+//	                 key B lacks is added, by [0, V]. R lists the keys removed
+//	                 ([] when only O follows). O lists every key of the result
+//	                 in order; without it the order is B's keys left, in B's
+//	                 order, then the keys M adds, in M's order.
+//	[2, F, K, M?, T?] B is an array: B[F:F+K], with M mapping an index into
+//	                 that slice, in decimal, to its element's patch, then T's
+//	                 elements. M is {} when only T follows.
+//	[3, F, K, S]     B is a string: B[F:F+K] + S, offsets in UTF-16 code
+//	                 units as JavaScript counts them.
+//
+// With deflate=1, the server keeps one DEFLATE stream for the connection's
+// life: raw DEFLATE (RFC 1951, no zlib or gzip header, a 32 KB window) that it
+// never resets and never ends with a final block, so each frame compresses
+// against the frames before it. A binary frame of at least deflateFrom (64)
+// bytes, patches included, is written whole into the stream, tag and id and
+// payload, and sync-flushed; the bytes that write and flush made, ending in
+// the empty stored block 00 00 ff ff, go as one message: TagDeflated (10) |
+// those bytes. Frames enter the stream in the order they go on the socket. The
+// client inflates the bytes after the tag of every TagDeflated message, in the
+// order they arrive, with one inflater it keeps for the connection, and gets
+// exactly the one frame. Shorter binary frames, and every text frame, go as
+// they are and never enter the stream. iOS's WebSocket refuses
+// permessage-deflate, so the app inflates these in its own socket.
 const (
 	TagRequest       byte = 1
 	TagCancel        byte = 2
@@ -19,6 +56,8 @@ const (
 	TagResponseEmpty byte = 6
 	TagRequestDef    byte = 7
 	TagRequestRef    byte = 8
+	TagPatch         byte = 9
+	TagDeflated      byte = 10
 
 	maxMethodName = 128
 	maxSlots      = 256
@@ -104,12 +143,22 @@ func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 
 func appendBinaryReply(dst []byte, tag byte, id uint64, payload jsontext.Value, refused *api.Error) []byte {
 	if refused != nil {
+		if cap(dst)-len(dst) < 1+binary.MaxVarintLen64+1+len(refused.Message) {
+			grown := make([]byte, len(dst), len(dst)+1+binary.MaxVarintLen64+1+len(refused.Message))
+			copy(grown, dst)
+			dst = grown
+		}
 		dst = binary.AppendUvarint(append(dst, TagError), id)
 		dst = append(dst, refused.Code.Wire())
 		return append(dst, refused.Message...)
 	}
 	if tag == TagResponse && isEmptyParams(payload) {
 		return binary.AppendUvarint(append(dst, TagResponseEmpty), id)
+	}
+	if cap(dst)-len(dst) < 1+binary.MaxVarintLen64+len(payload) {
+		grown := make([]byte, len(dst), len(dst)+1+binary.MaxVarintLen64+len(payload))
+		copy(grown, dst)
+		dst = grown
 	}
 	dst = binary.AppendUvarint(append(dst, tag), id)
 	return append(dst, payload...)

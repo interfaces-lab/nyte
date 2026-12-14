@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -121,6 +122,11 @@ type session struct {
 	log      *slog.Logger
 	caller   api.Caller
 	closed   chan struct{}
+
+	// patch says the client takes TagPatch, and deflate, when it takes
+	// TagDeflated, is the connection's DEFLATE stream.
+	patch   bool
+	deflate *stream
 
 	mu       sync.Mutex
 	calls    map[string]*outgoing
@@ -247,7 +253,8 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		defer h.open.Done()
 
 		caller := r.Context().Value(callerKey{}).(api.Caller)
-		offer, err := registry.Offer(caller, r.URL.Query()["serve"])
+		query := r.URL.Query()
+		offer, err := registry.Offer(caller, query["serve"])
 		if refused, ok := errors.AsType[*api.Error](err); ok {
 			writeAPIError(w, http.StatusBadRequest, refused)
 			return
@@ -260,9 +267,14 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			connLog = log.With("device", owner.Device.Name, "login", owner.Device.Login)
 		}
 
+		compression := websocket.CompressionDisabled
+		if query.Get("compress") == "1" {
+			compression = websocket.CompressionNoContextTakeover
+		}
 		conn, err := keepalive.Accept(w, r, &websocket.AcceptOptions{
-			// WARNING: iOS's URLSessionWebSocketTask offers permessage-deflate but fails every compressed frame with a protocol error.
-			CompressionMode: websocket.CompressionDisabled,
+			// WARNING: iOS's URLSessionWebSocketTask offers permessage-deflate but fails every compressed frame with a protocol error; only opt-in clients set compress=1.
+			CompressionMode:      compression,
+			CompressionThreshold: 512,
 		}, liveness)
 		if err != nil {
 			if device {
@@ -286,6 +298,10 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			caller:   caller,
 			closed:   make(chan struct{}),
 			calls:    map[string]*outgoing{},
+			patch:    query.Get("patch") == "1",
+		}
+		if query.Get("deflate") == "1" {
+			s.deflate = newStream()
 		}
 		ended = s.serve(ctx, r.Context(), offer)
 	})
@@ -475,8 +491,9 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			if before != nil {
 				<-before
 			}
+			var last jsontext.Value
 			result, refused := s.invoke(running, method, call.Params, func(event jsontext.Value) error {
-				return s.writeReply(key, TagEvent, event, nil)
+				return s.writeEvent(key, &last, event)
 			})
 			s.mu.Lock()
 			delete(cancels, key)
@@ -520,15 +537,47 @@ func (s *session) sendResponse(id callID, result jsontext.Value, refused *api.Er
 	}
 }
 
+// writeEvent sends a stream's event, as a patch on last, the call's event
+// before, when the client takes patches and the patch is clearly smaller.
+func (s *session) writeEvent(id callID, last *jsontext.Value, event jsontext.Value) error {
+	if !id.binary || !s.patch {
+		return s.writeReply(id, TagEvent, event, nil)
+	}
+	before := *last
+	*last = bytes.Clone(event)
+	if len(before) > 0 && len(event) >= patchFrom {
+		if patch, ok := diffJSON(before, event); ok && len(patch) < len(event)/4*3 {
+			return s.writeBinary(appendBinaryReply(nil, TagPatch, id.number, patch, nil))
+		}
+	}
+	return s.writeReply(id, TagEvent, event, nil)
+}
+
 func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refused *api.Error) error {
 	if id.binary {
-		return keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, appendBinaryReply(nil, tag, id.number, payload, refused))
+		return s.writeBinary(appendBinaryReply(nil, tag, id.number, payload, refused))
 	}
 	frame := Frame{Type: FrameResponse, ID: id.text, Result: payload, Error: refused}
 	if tag == TagEvent {
 		frame = Frame{Type: FrameEvent, ID: id.text, Event: payload}
 	}
 	return s.writeText(frame)
+}
+
+// writeBinary sends frame, through the connection's DEFLATE stream when the
+// client takes TagDeflated and frame is long enough to gain from it.
+func (s *session) writeBinary(frame []byte) error {
+	if s.deflate == nil || len(frame) < deflateFrom {
+		return keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, frame)
+	}
+	s.deflate.mu.Lock()
+	defer s.deflate.mu.Unlock()
+	if err := keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, s.deflate.deflate(frame)); err != nil {
+		// The client's inflater missed what the stream holds now.
+		_ = s.conn.CloseNow()
+		return err
+	}
+	return nil
 }
 
 func (s *session) writeText(message any) error {

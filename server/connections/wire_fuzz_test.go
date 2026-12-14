@@ -71,3 +71,30 @@ func FuzzTextFrameUnmarshal(f *testing.F) {
 		}
 	})
 }
+
+func FuzzPatch(f *testing.F) {
+	long := `the model writes on and on; the model writes on and on; the model writes on and on`
+	f.Add([]byte(`{"a":1,"b":"x"}`), []byte(`{"b":"x","c":[1,2]}`))
+	f.Add([]byte(`[{"id":"a","n":1},{"id":"b"}]`), []byte(`[{"id":"b","n":2},{"id":"c"}]`))
+	f.Add([]byte(`{"text":"`+long+`"}`), []byte(`{"text":"`+long+` 😀 more"}`))
+	f.Add([]byte(`"0123é`+long+`"`), []byte(`"3é`+long+`\n\u00e9"`))
+	f.Add([]byte(`["a","b","c"]`), []byte(`["b","c","d"]`))
+	f.Add([]byte(`{"\u0061":1, "b" : [ 1 , 2 ]}`), []byte(`{"b":[2],"a":1}`))
+
+	f.Fuzz(func(t *testing.T, base, next []byte) {
+		if !jsontext.Value(base).IsValid() || !jsontext.Value(next).IsValid() {
+			return
+		}
+		patch, ok := diffJSON(base, next)
+		if !ok {
+			t.Fatalf("diffJSON(%s, %s) failed", base, next)
+		}
+		got, err := ApplyPatch(base, patch)
+		if err != nil {
+			t.Fatalf("patch %s on %s: %v", patch, base, err)
+		}
+		if normal(t, got) != normal(t, next) {
+			t.Fatalf("patch %s on %s made %s, want %s", patch, base, got, next)
+		}
+	})
+}

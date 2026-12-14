@@ -1,0 +1,385 @@
+package connections_test
+
+import (
+	"bytes"
+	"compress/flate"
+	"context"
+	"encoding/binary"
+	"encoding/json/jsontext"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/coder/websocket"
+
+	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/connections"
+)
+
+type script struct {
+	api.Object
+	Events []api.JSONObject `json:"events"`
+}
+
+type scripted struct {
+	api.Object
+	Data api.JSONObject `json:"data"`
+}
+
+// play emits the events it is given in order, then answers with the last.
+func play(_ context.Context, _ api.Owner, p script, emit func(scripted) error) (scripted, error) {
+	for _, event := range p.Events {
+		if err := emit(scripted{Data: event}); err != nil {
+			return scripted{}, err
+		}
+	}
+	return scripted{Data: p.Events[len(p.Events)-1]}, nil
+}
+
+func dialQuery(t *testing.T, socket, query string) *websocket.Conn {
+	t.Helper()
+	conn, _, err := websocket.Dial(t.Context(), "ws://nyte/api/control"+query, &websocket.DialOptions{HTTPClient: connections.Client(socket)}) //nolint:bodyclose // The connection owns the response of an upgrade.
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SetReadLimit(-1)
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return conn
+}
+
+// inflater is a client's end of a connection's DEFLATE stream: it inflates
+// each TagDeflated message's bytes with one decompressor, in order.
+type inflater struct {
+	in      chan []byte
+	starved chan struct{}
+	pending []byte
+	mu      sync.Mutex
+	out     bytes.Buffer
+	err     error
+}
+
+func newInflater() *inflater {
+	f := &inflater{in: make(chan []byte), starved: make(chan struct{})}
+	go func() {
+		r := flate.NewReader(f)
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := r.Read(buf)
+			f.mu.Lock()
+			f.out.Write(buf[:n])
+			if err != nil {
+				f.err = err
+			}
+			f.mu.Unlock()
+			if err != nil {
+				close(f.starved)
+				return
+			}
+		}
+	}()
+	<-f.starved
+	return f
+}
+
+// ReadByte and Read hand the decompressor what arrived, and say when it has
+// taken all of it: it asks for more only once it has given out every byte the
+// input before made.
+func (f *inflater) ReadByte() (byte, error) {
+	var b [1]byte
+	_, err := f.Read(b[:])
+	return b[0], err
+}
+
+func (f *inflater) Read(p []byte) (int, error) {
+	for len(f.pending) == 0 {
+		f.starved <- struct{}{}
+		chunk, ok := <-f.in
+		if !ok {
+			return 0, io.EOF
+		}
+		f.pending = chunk
+	}
+	n := copy(p, f.pending)
+	f.pending = f.pending[n:]
+	return n, nil
+}
+
+// inflate is the frame a TagDeflated message's bytes hold.
+func (f *inflater) inflate(compressed []byte) ([]byte, error) {
+	f.in <- compressed
+	<-f.starved
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	frame := bytes.Clone(f.out.Bytes())
+	f.out.Reset()
+	return frame, nil
+}
+
+func (f *inflater) close() { close(f.in) }
+
+// frame is a binary frame as the client read it: deflated says it came as
+// TagDeflated, size is the message's length, and raw is the frame inside.
+type frame struct {
+	tag      byte
+	id       uint64
+	payload  []byte
+	raw      []byte
+	deflated bool
+	size     int
+}
+
+// reader reads one connection's frames.
+type reader struct {
+	conn     *websocket.Conn
+	inflater *inflater
+}
+
+func newReader(t *testing.T, conn *websocket.Conn) *reader {
+	t.Helper()
+	r := &reader{conn: conn, inflater: newInflater()}
+	t.Cleanup(r.inflater.close)
+	return r
+}
+
+func (r *reader) decode(raw []byte) (frame, error) {
+	f := frame{size: len(raw)}
+	if len(raw) > 0 && raw[0] == connections.TagDeflated {
+		if !bytes.HasSuffix(raw, []byte{0, 0, 0xff, 0xff}) {
+			return f, fmt.Errorf("a deflated message ends % x, not in a sync flush", raw[max(len(raw)-4, 0):])
+		}
+		f.deflated = true
+		var err error
+		if raw, err = r.inflater.inflate(raw[1:]); err != nil {
+			return f, err
+		}
+	}
+	if len(raw) < 2 {
+		return f, fmt.Errorf("a frame of %d bytes", len(raw))
+	}
+	id, n := binary.Uvarint(raw[1:])
+	f.tag, f.id, f.payload, f.raw = raw[0], id, raw[1+n:], raw
+	return f, nil
+}
+
+func (r *reader) next(t *testing.T) frame {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), within)
+	defer cancel()
+	kind, raw, err := r.conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read a frame: %v", err)
+	}
+	if kind != websocket.MessageBinary {
+		t.Fatalf("the server sent the text frame %.80s, want a binary one", raw)
+	}
+	f, err := r.decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func playScript(t *testing.T, conn *websocket.Conn, id uint64, events []string) {
+	t.Helper()
+	params := `{"events":[` + strings.Join(events, ",") + `]}`
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, 0, "test.play", jsontext.Value(params), false)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func event(data string) string { return `{"data":` + data + `}` }
+
+func snapshot(text string, items ...string) string {
+	var list []string
+	for _, item := range items {
+		list = append(list, fmt.Sprintf(`{"id":%q,"body":"%s"}`, item, strings.Repeat(item, 40)))
+	}
+	return fmt.Sprintf(`{"title":"A chat","items":[%s],"text":%q}`, strings.Join(list, ","), text)
+}
+
+func TestAStreamSendsPatchesToAClientThatTakesThem(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play))
+	conn := dialQuery(t, socket, "?patch=1")
+	r := newReader(t, conn)
+
+	reply := strings.Repeat("The reply streams in. ", 8)
+	events := []string{
+		snapshot(reply, "a", "b", "c"),
+		snapshot(reply+"And grows 😀.", "a", "b", "c"),
+		snapshot(reply+"And grows 😀. Then the window slides.", "b", "c", "d"),
+		snapshot("Everything changed", "x", "y"),
+		`{"small":true}`,
+		`{"small":false}`,
+	}
+	playScript(t, conn, 1, events)
+
+	var tags []byte
+	var built []byte
+	for i := range events {
+		f := r.next(t)
+		tags = append(tags, f.tag)
+		switch f.tag {
+		case connections.TagEvent:
+			built = f.payload
+		case connections.TagPatch:
+			var err error
+			if built, err = connections.ApplyPatch(built, f.payload); err != nil {
+				t.Fatalf("event %d: %v", i, err)
+			}
+		}
+		if string(built) != event(events[i]) {
+			t.Errorf("event %d rebuilt as\n%s\nwant\n%s", i, built, event(events[i]))
+		}
+	}
+	answer := r.next(t)
+	tags = append(tags, answer.tag)
+	if string(answer.payload) != event(events[len(events)-1]) {
+		t.Errorf("the response is %s, want the last event whole", answer.payload)
+	}
+
+	want := []byte{connections.TagEvent, connections.TagPatch, connections.TagPatch, connections.TagEvent, connections.TagEvent, connections.TagEvent, connections.TagResponse}
+	if !slices.Equal(tags, want) {
+		t.Errorf("the frames came tagged %v, want %v: a patch only when it is clearly smaller, never for a response", tags, want)
+	}
+
+	playScript(t, conn, 2, events[1:2])
+	if f := r.next(t); f.tag != connections.TagEvent || f.id != 2 {
+		t.Errorf("a new call's first event came tagged %d for call %d, want whole: patches don't cross calls", f.tag, f.id)
+	}
+}
+
+func TestOnlyAClientThatAsksGetsPatchesOrDeflatedFrames(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play))
+	long := strings.Repeat("text that compresses well ", 60)
+	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
+
+	for _, query := range []string{"", "?compress=1", "?patch=0&deflate=yes"} {
+		conn := dialQuery(t, socket, query)
+		r := newReader(t, conn)
+		playScript(t, conn, 1, events)
+		for i := range len(events) + 1 {
+			if f := r.next(t); f.deflated || f.tag == connections.TagPatch {
+				t.Errorf("with the query %q frame %d came tagged %d, deflated %v", query, i, f.tag, f.deflated)
+			}
+		}
+	}
+
+	conn := dialQuery(t, socket, "?patch=1&deflate=1")
+	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.play","params":{"events":[`+strings.Join(events, ",")+`]}}`)
+	for i := range events {
+		if got, want := next(t, conn), "event a "+event(events[i]); got != want {
+			t.Errorf("a text request's event %d is\n%.120s\nwant it whole\n%.120s", i, got, want)
+		}
+	}
+}
+
+func TestDeflatedFramesShareOneStream(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play))
+	// A frame is its tag, its id and {"data":{"s":"…"}}, 19 bytes and the text.
+	sized := func(n int) string { return fmt.Sprintf(`{"s":%q}`, strings.Repeat("z", n-19)) }
+	noise := rand.New(rand.NewPCG(1, 2))
+	var varied strings.Builder
+	for varied.Len() < 5000 {
+		fmt.Fprintf(&varied, "%x", noise.Uint64())
+	}
+
+	conn := dialQuery(t, socket, "?deflate=1")
+	r := newReader(t, conn)
+	events := []string{sized(63), sized(64), `{"s":"` + varied.String() + `"}`}
+	playScript(t, conn, 1, events)
+	var got []string
+	var sizes []int
+	for _, data := range append(events, events[2]) {
+		f := r.next(t)
+		got = append(got, fmt.Sprintf("%d bytes, tag %d, deflated %v", len(f.raw), f.tag, f.deflated))
+		sizes = append(sizes, f.size)
+		if string(f.payload) != event(data) {
+			t.Errorf("a frame carried %.60s, want %.60s", f.payload, event(data))
+		}
+	}
+	whole := len(event(events[2])) + 2
+	want := []string{
+		"63 bytes, tag 3, deflated false",
+		"64 bytes, tag 3, deflated true",
+		fmt.Sprintf("%d bytes, tag 3, deflated true", whole),
+		fmt.Sprintf("%d bytes, tag 4, deflated true", whole),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the frames were\n%q\nwant\n%q", got, want)
+	}
+	if sizes[3]*20 > sizes[2] {
+		t.Errorf("a frame the stream had just seen took %d bytes, after %d the first time: the stream keeps its window", sizes[3], sizes[2])
+	}
+
+	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.play","params":{"events":[`+events[2]+`]}}`)
+	for _, want := range []string{"event a " + event(events[2]), "response a " + event(events[2])} {
+		if got := next(t, conn); got != want {
+			t.Errorf("a text request on a deflating connection got %.60s, want %.60s", got, want)
+		}
+	}
+	playScript(t, conn, 2, events[1:2])
+	if f := r.next(t); f.id != 2 || !f.deflated || string(f.payload) != event(events[1]) {
+		t.Errorf("after text frames the stream carried %.60s for call %d, want call 2's event", f.payload, f.id)
+	}
+}
+
+func TestDeflatedFramesFromManyCallsInflateInOrder(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play))
+	conn := dialQuery(t, socket, "?patch=1&deflate=1")
+	r := newReader(t, conn)
+
+	const calls, each = 24, 12
+	want := map[uint64][]string{}
+	for id := range uint64(calls) {
+		var events []string
+		text := fmt.Sprintf("call %d writes ", id)
+		for i := range each {
+			text += strings.Repeat(fmt.Sprintf("%d:%d ", id, i), 20)
+			events = append(events, snapshot(text, "a", fmt.Sprint(i)))
+		}
+		want[id+1] = events
+	}
+	for id, events := range want {
+		playScript(t, conn, id, events)
+	}
+
+	built := map[uint64][]byte{}
+	seen := map[uint64]int{}
+	for range calls * (each + 1) {
+		f := r.next(t)
+		events := want[f.id]
+		switch f.tag {
+		case connections.TagEvent:
+			built[f.id] = f.payload
+		case connections.TagPatch:
+			var err error
+			if built[f.id], err = connections.ApplyPatch(built[f.id], f.payload); err != nil {
+				t.Fatalf("call %d event %d: %v", f.id, seen[f.id], err)
+			}
+		case connections.TagResponse:
+			if string(f.payload) != event(events[each-1]) {
+				t.Errorf("call %d answered %.60s", f.id, f.payload)
+			}
+			continue
+		}
+		if got := string(built[f.id]); got != event(events[seen[f.id]]) {
+			t.Fatalf("call %d event %d rebuilt as %.80s, want %.80s", f.id, seen[f.id], got, event(events[seen[f.id]]))
+		}
+		seen[f.id]++
+	}
+}
