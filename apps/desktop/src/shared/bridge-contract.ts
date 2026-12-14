@@ -59,6 +59,12 @@ export interface ShellLaunchAgentStatus {
   readonly path: string;
 }
 
+/** The font families installed on this computer, by whether their glyphs share one width. */
+export interface ShellFontCatalog {
+  readonly sans: readonly string[];
+  readonly monospace: readonly string[];
+}
+
 export interface ShellBridge {
   readonly platform: string;
   pickFolder(defaultPath?: string): Promise<string | null>;
@@ -100,6 +106,7 @@ export interface ShellBridge {
   getAppInfo(): Promise<ShellAppInfo>;
   checkForUpdates(): Promise<ShellUpdateStatus>;
   getLaunchAgentStatus(): Promise<ShellLaunchAgentStatus>;
+  listFonts(): Promise<ShellFontCatalog>;
 }
 
 export const SHELL_CHANNELS = {
@@ -135,6 +142,7 @@ export const SHELL_CHANNELS = {
   getAppInfo: "nyte-shell:get-app-info",
   checkForUpdates: "nyte-shell:check-for-updates",
   getLaunchAgentStatus: "nyte-shell:get-launch-agent-status",
+  listFonts: "nyte-shell:list-fonts",
 } as const satisfies Record<Exclude<keyof ShellBridge, "platform">, `nyte-shell:${string}`>;
 
 export function parseShellTheme(value: unknown): ShellTheme | undefined {
@@ -237,4 +245,16 @@ export function parseShellLaunchAgentStatus(value: unknown): ShellLaunchAgentSta
   if (typeof value.installed !== "boolean" || typeof value.path !== "string") return undefined;
 
   return { installed: value.installed, path: value.path };
+}
+
+export function parseShellFontCatalog(value: unknown): ShellFontCatalog | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (!("sans" in value) || !("monospace" in value)) return undefined;
+
+  const families = (list: unknown): list is string[] =>
+    Array.isArray(list) && list.every((family) => typeof family === "string");
+
+  if (!families(value.sans) || !families(value.monospace)) return undefined;
+
+  return { sans: value.sans, monospace: value.monospace };
 }

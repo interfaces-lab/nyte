@@ -145,6 +145,7 @@ function createBrowserFallback(): ShellBridge {
     onOpenFolder: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
     getLaunchAgentStatus: () => Promise.resolve({ installed: false, path: "" }),
+    listFonts: () => Promise.resolve({ sans: [], monospace: [] }),
   };
 }
 

@@ -1,11 +1,36 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { settings, sidebar } from "../theme/schema.stylex.ts";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const settingsStyles = create({
+  valueField: { width: settings.controlMaxWidth, maxWidth: "100%" },
   section: {
     display: { default: "flex", ":not(:has([data-settings-row]))": "none" },
+  },
+  steps: {
+    display: "flex",
+    flexDirection: "column",
+    width: {
+      default: 150,
+      "@media (max-width: 500px)": "100%",
+      "@container (max-width: 500px)": "100%",
+    },
+    minWidth: 0,
+    maxWidth: "100%",
+    boxSizing: "border-box",
+  },
+  stepsSlider: {
+    width: "100%",
+    paddingBlock: space.s2,
+  },
+  stepsLabels: {
+    display: "flex",
+    justifyContent: "space-between",
+    marginTop: space.s1,
+    color: role.contentSecondary,
+    fontSize: type.fontSm,
+    lineHeight: type.leadingSm,
   },
   navigation: {
     display: "flex",

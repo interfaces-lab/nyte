@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 import {
   parseShellAppInfo,
+  parseShellFontCatalog,
   parseShellLaunchAgentStatus,
   parseShellMenuCommand,
   parseShellResolvedTheme,
@@ -237,6 +238,12 @@ const bridge: ShellBridge = {
     );
 
     return parsed ?? { installed: false, path: "" };
+  },
+
+  async listFonts() {
+    const parsed = parseShellFontCatalog(await invokeUnknown(SHELL_CHANNELS.listFonts));
+
+    return parsed ?? { sans: [], monospace: [] };
   },
 };
 

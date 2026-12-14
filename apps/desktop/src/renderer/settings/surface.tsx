@@ -7,6 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { AgentSettings } from "./agent.tsx";
+import { AppearanceSettings } from "./appearance.tsx";
 import type { PlacedSettings } from "./placement.ts";
 import { ProvidersSettings } from "./providers.tsx";
 import { RemoteAccess } from "./remote-access.tsx";
@@ -15,6 +16,7 @@ import { PluginGroups } from "./server-settings.tsx";
 import { SETTINGS_SECTIONS, namesCustomSection, readCustomSection } from "./sections.ts";
 import type { OpenSection, SettingsSection } from "./sections.ts";
 import { settingsStyles as styles } from "./settings.stylex.ts";
+import { ThemesSettings } from "./themes.tsx";
 import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
 
 export function SettingsSurface({
@@ -63,6 +65,8 @@ export function SettingsSurface({
   const { title } = SETTINGS_SECTIONS[section];
   const pages: Record<SettingsSection, ReactNode> = {
     "remote-access": <RemoteAccess connection={connection} />,
+    appearance: <AppearanceSettings />,
+    themes: <ThemesSettings />,
     usage: (
       <UsageSettings connection={connection} modelsView={modelsView} workspaces={workspaces} />
     ),

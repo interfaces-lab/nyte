@@ -2,9 +2,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SwitchField } from "@nyte-ai/ui/switch";
 import type { SwitchFieldProps } from "@nyte-ai/ui/switch";
 import type { PickerTriggerProps } from "@nyte-ai/ui/button";
+import {
+  NumberField,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from "@nyte-ai/ui/number-field";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
+import { useSetting } from "../theme/appearance-store.ts";
+import type { Preference } from "../theme/appearance-store.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settingsStyles } from "./settings.stylex.ts";
 
@@ -106,6 +115,25 @@ export function SettingsSwitchRow({
   );
 }
 
+interface Bound<T> {
+  readonly setting: Preference<T>;
+  readonly title: string;
+  readonly description?: string;
+}
+
+export function SwitchRow(input: Bound<boolean>): ReactElement {
+  const value = useSetting(input.setting);
+
+  return (
+    <SettingsSwitchRow
+      title={input.title}
+      description={input.description}
+      checked={value}
+      onCheckedChange={(checked) => input.setting.set(checked)}
+    />
+  );
+}
+
 interface Option<T extends string> {
   readonly value: T;
   readonly label: string;
@@ -150,5 +178,49 @@ export function OptionSelect<T extends string>({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+export function SelectRow<T extends string>(
+  input: Bound<T> & { readonly options: readonly [Option<NoInfer<T>>, ...Option<NoInfer<T>>[]] },
+): ReactElement {
+  const value = useSetting(input.setting);
+
+  return (
+    <SettingsRow title={input.title} description={input.description}>
+      <OptionSelect
+        label={input.title}
+        options={input.options}
+        value={value}
+        xstyle={settingsStyles.valueField}
+        onValueChange={(next) => input.setting.set(next)}
+      />
+    </SettingsRow>
+  );
+}
+
+export function NumberRow(
+  input: Bound<number> & { readonly min: number; readonly max: number },
+): ReactElement {
+  const value = useSetting(input.setting);
+
+  return (
+    <SettingsRow title={input.title} description={input.description}>
+      <NumberField
+        key={value}
+        defaultValue={value}
+        min={input.min}
+        max={input.max}
+        onValueCommitted={(next) => {
+          if (next !== null) input.setting.set(next);
+        }}
+      >
+        <NumberFieldGroup xstyle={settingsStyles.valueField}>
+          <NumberFieldDecrement />
+          <NumberFieldInput aria-label={input.title} />
+          <NumberFieldIncrement />
+        </NumberFieldGroup>
+      </NumberField>
+    </SettingsRow>
   );
 }

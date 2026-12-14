@@ -18,6 +18,7 @@ import type {
   ShellUpdateStatus,
 } from "../shared/bridge-contract.ts";
 import { getLaunchAgentStatus } from "./launchd.ts";
+import { localFonts } from "./native/fonts.ts";
 
 export interface OsVerbsOptions {
   readonly createWindow: (parent?: BrowserWindow, url?: string) => BrowserWindow;
@@ -365,6 +366,8 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
   handle(SHELL_CHANNELS.checkForUpdates, () => options.checkForUpdates());
 
   handle(SHELL_CHANNELS.getLaunchAgentStatus, () => getLaunchAgentStatus());
+
+  handle(SHELL_CHANNELS.listFonts, () => localFonts());
 
   nativeTheme.on("updated", broadcastTheme);
 
