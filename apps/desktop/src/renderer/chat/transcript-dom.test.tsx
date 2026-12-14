@@ -70,9 +70,9 @@ test("a report's agent name opens the agent beside this chat", () => {
   };
   const open = vi.fn<Subagents["open"]>();
   const subagents: Subagents = {
-    live: [agent],
+    family: { rows: [agent], listed: true },
     blocked: new Set(),
-    list: () => Promise.resolve([agent]),
+    models: undefined,
     open,
   };
   const turns: readonly ChatsTurn[] = [

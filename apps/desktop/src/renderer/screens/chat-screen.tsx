@@ -22,6 +22,7 @@ import { QuestionCard } from "../chat/question-card.tsx";
 import {
   useCanvasesFeed,
   useCatalogFeed,
+  useFamilyRows,
   useGitFeed,
   useQuestionDock,
   useTerminalsFeed,
@@ -30,7 +31,7 @@ import {
   useTurnWork,
 } from "@nyte-ai/sdk/react";
 import { SecretCard } from "../chat/secret-card.tsx";
-import { SubagentsContext, useSubagentRows } from "../chat/tools/subagent-call.tsx";
+import { SubagentsContext } from "../chat/tools/subagent-call.tsx";
 import { listAgents, SubagentTray } from "../chat/trays/agents.tsx";
 import { BackgroundWork, listTerminals } from "../chat/trays/jobs.tsx";
 import {
@@ -193,7 +194,7 @@ export function ChatScreen({
   const [listChildren] = useState(
     () =>
       async (parent: IdChat): Promise<readonly ChatsRow[]> =>
-        (await connection.call("chats.list", { parent })).chats,
+        (await connection.call("chats.list", { parent, nested: true })).chats,
   );
 
   const turnsFeed = useTurnsFeed(connection, chatId);
@@ -305,14 +306,14 @@ export function ChatScreen({
   };
 
   const subagents: Subagents = {
-    live: chats,
+    family: useFamilyRows(chats, chatId, listChildren),
     blocked: new Set(
       activityRecords.flatMap((record) =>
         record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
       ),
     ),
-    list: listChildren,
     open: (child, parent, row) => onOpenChat?.(child, parent, row),
+    models: modelsView,
   };
 
   const chatActivities = activityRecords.filter(
@@ -338,7 +339,10 @@ export function ChatScreen({
     cleared,
   );
   const agents = listAgents(
-    describeChildren(useSubagentRows(subagents, chatId), subagents.blocked),
+    describeChildren(
+      subagents.family.rows.filter((row) => row.parent === chatId),
+      subagents.blocked,
+    ),
     cleared,
   );
   const trayView = showTray(kept, {

@@ -469,9 +469,9 @@ describe("ChatTranscript", () => {
       sequence: "1",
     };
     const subagents: Subagents = {
-      live: [agent],
+      family: { rows: [agent], listed: true },
       blocked: new Set(),
-      list: () => Promise.resolve([agent]),
+      models: undefined,
       open: () => undefined,
     };
     const turns: readonly ChatsTurn[] = [

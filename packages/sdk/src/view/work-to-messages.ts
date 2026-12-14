@@ -167,10 +167,18 @@ function labelSubject(
   return subject === "" ? undefined : subject;
 }
 
+function agentTitle(text: string): string {
+  const line = Array.from(text.trim().split("\n")[0] ?? "");
+
+  return line.length > 60 ? `${line.slice(0, 60).join("").trim()}…` : line.join("");
+}
+
 /**
  * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
  * input. A step the server can't classify (an engine's own tool that no extension presents)
- * falls back to its name, which reads as "Ran <name>".
+ * falls back to its name, which reads as "Ran <name>". A delegate is titled as the server titles
+ * its chat, by its `title` or its task's first line cut to 60 characters, so a card and the
+ * chat's row agree.
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
@@ -211,12 +219,12 @@ export function toolClass(
             : "task"
           : DELEGATE_TOOLS.get(name);
       if (role === undefined) break;
-      const task = inputText(step, "task") ?? labelSubject(step, ": ");
+      const task = inputText(step, "title") ?? inputText(step, "task") ?? labelSubject(step, ": ");
       const named = inputText(step, "chat");
       return {
         kind: "delegate",
         role,
-        title: task === undefined ? null : (task.trim().split("\n")[0] ?? null),
+        title: task === undefined ? null : agentTitle(task),
         child: step.child ?? (named?.startsWith("chat_") === true ? named : null),
       };
     }

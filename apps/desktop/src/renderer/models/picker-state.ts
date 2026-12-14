@@ -1,4 +1,11 @@
-import type { StoreModel as ModelRef } from "@nyte-ai/sdk/server";
+import type { ModelsView, StoreModel as ModelRef } from "@nyte-ai/sdk/server";
+import {
+  chatModelChoice,
+  MODE_LABELS,
+  MODEL_MODES,
+  sessionModel,
+  toModelCatalog,
+} from "@nyte-ai/sdk/view";
 import type { IconName } from "@nyte-ai/ui/icon";
 
 const PROVIDER_ICONS = new Map<string, IconName>(
@@ -35,4 +42,26 @@ export function providerIcon(providerId: string): IconName {
 
 export function modelIcon(model: ModelRef): IconName {
   return providerIcon(model.provider);
+}
+
+/**
+ * A chat's model as a line names it, "Claude Sonnet 4.5 Fast": its name and the switches it has
+ * on, or its ID when the server doesn't list it. A chat without a model of its own runs the
+ * server's default.
+ */
+export function modelDisplayName(
+  models: ModelsView | undefined,
+  model: ModelRef | undefined,
+): string | undefined {
+  const choice = chatModelChoice(models?.default, { model });
+
+  if (models === undefined || choice.model === undefined) return undefined;
+  const { option, modes } = sessionModel(toModelCatalog(models), choice);
+
+  if (option === undefined) return choice.model.id;
+
+  return [
+    option.name,
+    ...MODEL_MODES.filter((mode) => modes.includes(mode)).map((mode) => MODE_LABELS[mode]),
+  ].join(" ");
 }

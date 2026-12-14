@@ -1,7 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { useContext } from "react";
 import type { ReactElement } from "react";
-import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { taskLabel } from "@nyte-ai/sdk/view";
 import type { MessageSource } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -89,16 +88,14 @@ function WaitingNote({ waiting }: { readonly waiting: Waiting | undefined }): Re
  */
 export function ReportLine({
   source,
-  agent,
   waiting,
 }: {
   readonly source: Exclude<MessageSource, { readonly kind: "owner" }>;
-  /** The reporting subagent's row, once the chat's children are listed. */
-  readonly agent?: ChatsRow;
   readonly waiting?: Waiting;
 }): ReactElement {
   const parent = useTranscriptScope()?.chatId;
-  const open = useContext(SubagentsContext)?.open;
+  const subagents = useContext(SubagentsContext);
+  const open = subagents?.open;
 
   if (source.kind === "answer") {
     return (
@@ -111,6 +108,7 @@ export function ReportLine({
     );
   }
 
+  const agent = subagents?.family.rows.find((row) => row.id === source.from);
   const name = (
     <>
       <span aria-hidden="true" {...props(styles.agentIcon)}>

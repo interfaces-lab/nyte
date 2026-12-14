@@ -48,7 +48,7 @@ import type { OpenFile } from "./open-file-context.ts";
 import { MarkdownAnswer } from "./markdown-answer.tsx";
 import type { MarkdownAnswerProps } from "./markdown-answer.tsx";
 import { StepEntryView, StepGroupFactsView } from "./steps/group.tsx";
-import { SubagentGroupView, useChildRows } from "./tools/subagent-call.tsx";
+import { SubagentGroupView } from "./tools/subagent-call.tsx";
 import { ReportLine } from "./report-line.tsx";
 import { ViewportInput } from "./scroll/viewport-input.tsx";
 import type {
@@ -226,11 +226,6 @@ export function ChatTranscript({
   const scroll = useTranscriptScroll({ ready: !loading, loadEarlier });
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
-  const agents = useChildRows(
-    turns.some((turn) => turn.from !== undefined) || steered.some((item) => item.from !== undefined)
-      ? transcriptScope?.chatId
-      : undefined,
-  );
   const leadRow = (
     id: IdEntry,
     source: MessageSource,
@@ -241,9 +236,6 @@ export function ChatTranscript({
       <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
         <ReportLine
           source={source}
-          agent={
-            source.kind === "report" ? agents.find((row) => row.id === source.from) : undefined
-          }
           waiting={landed !== undefined ? undefined : held ? "held" : "next"}
         />
       </div>

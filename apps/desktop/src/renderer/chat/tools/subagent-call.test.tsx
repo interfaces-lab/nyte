@@ -1,0 +1,180 @@
+import type { ChatsRow, ChatsStep, ModelsView } from "@nyte-ai/sdk/server";
+import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import { TranscriptScopeContext } from "../transcript-context.ts";
+import { SubagentGroupView, SubagentsContext } from "./subagent-call.tsx";
+import { ToolCallView } from "./tool-call.tsx";
+
+const PARENT = "chat_parent";
+
+const MODELS: ModelsView = {
+  connected: true,
+  default: { model: { provider: "anthropic", id: "claude-sonnet-4-5" } },
+  listings: [],
+  providers: [
+    {
+      id: "anthropic",
+      name: "Anthropic",
+      configured: true,
+      sign_in: [],
+      accounts: [],
+      models: [
+        {
+          id: "claude-sonnet-4-5",
+          name: "Claude Sonnet 4.5",
+          context_window: 200_000,
+          max_tokens: 16_384,
+        },
+      ],
+    },
+  ],
+};
+
+function agent(id: string, title: string, extra: Partial<ChatsRow> = {}): ChatsRow {
+  return {
+    id,
+    title,
+    parent: PARENT,
+    created_at: "2026-12-11T10:00:02Z",
+    updated_at: "2026-12-11T10:00:02Z",
+    sequence: "2",
+    ...extra,
+  };
+}
+
+function delegate(extra: Partial<ChatsStep>): ChatsStep {
+  return {
+    key: "call:c1",
+    entry: "entry_call",
+    created_at: "2026-12-11T10:00:01Z",
+    kind: "tool",
+    name: "delegate",
+    tool: { kind: "delegate", title: "Delegate" },
+    ...extra,
+  };
+}
+
+function render(
+  step: ChatsStep,
+  rows: readonly ChatsRow[],
+  view: "card" | "line" = "card",
+): string {
+  const message = stepMessages({
+    steps: [step],
+    live: [],
+    answer: undefined,
+    run: "running",
+  }).find(showsTool);
+
+  if (message === undefined) throw new Error("The step isn't a tool.");
+
+  return renderToStaticMarkup(
+    <TranscriptScopeContext value={{ chatId: PARENT, readEntry: () => new Promise(() => {}) }}>
+      <SubagentsContext
+        value={{
+          family: { rows, listed: true },
+          blocked: new Set(),
+          open: () => undefined,
+          models: MODELS,
+        }}
+      >
+        {view === "card" ? (
+          <SubagentGroupView messages={[message]} parent={PARENT} />
+        ) : (
+          <ToolCallView message={message} cwd="/repo" />
+        )}
+      </SubagentsContext>
+    </TranscriptScopeContext>,
+  );
+}
+
+test("a working agent's card says what the agent is doing now, beside its name and model", () => {
+  const html = render(
+    delegate({ input: { task: "Audit the lint rules.", title: "Audit lint" }, child: "chat_a" }),
+    [
+      agent("chat_a", "Audit lint", {
+        status: "running",
+        folder: "/repo",
+        activity: {
+          kind: "tool",
+          name: "read",
+          tool: { kind: "read" },
+          input: { path: "/repo/src/chat/transcript.tsx" },
+        },
+      }),
+    ],
+  );
+
+  expect(html).toContain("Audit lint");
+  expect(html).toContain("Claude Sonnet 4.5");
+  expect(html).toContain("Reading transcript.tsx");
+  expect(html).not.toContain(">Working<");
+});
+
+test("a working agent between steps reads Working, and one that ended on Stop reads Stopped", () => {
+  const step = delegate({ input: { task: "Audit the lint rules." }, child: "chat_a" });
+
+  expect(render(step, [agent("chat_a", "Audit", { status: "running" })])).toContain(">Working<");
+
+  const stopped = render(step, [agent("chat_a", "Audit", { status: "stopped" })]);
+
+  expect(stopped).toContain("Stopped");
+  expect(stopped).not.toContain("Done");
+});
+
+test("a background agent whose row hasn't arrived is starting up, not done", () => {
+  const started = delegate({
+    input: { task: "Prototype the search index.", background: true },
+    child: "chat_new",
+    result: "entry_result",
+    outcome: "ok",
+    ended_at: "2026-12-11T10:00:05Z",
+  });
+
+  const early = render(started, [agent("chat_older", "An earlier agent")]);
+
+  expect(early).toContain("Starting up");
+  expect(early).not.toContain("Done");
+
+  const offPage = render(started, [
+    agent("chat_later", "A later agent", { created_at: "2026-12-11T10:09:00Z" }),
+  ]);
+
+  expect(offPage).toContain("Done");
+  expect(offPage).not.toContain("Starting up");
+});
+
+test("an agent's own agents show under its card from the parent's one listing", () => {
+  const html = render(delegate({ input: { task: "Port step groups." }, child: "chat_a" }), [
+    agent("chat_a", "Port step groups"),
+    agent("chat_b", "Headline copy", { parent: "chat_a", status: "running" }),
+    agent("chat_c", "A side chat", { parent: "chat_a", side: true }),
+  ]);
+
+  expect(html).toContain('data-subagent-row="chat_b"');
+  expect(html).toContain("Headline copy");
+  expect(html).not.toContain("A side chat");
+});
+
+test("a follow-up line names the agent it was sent to", () => {
+  const html = render(
+    {
+      key: "call:c2",
+      entry: "entry_call",
+      created_at: "2026-12-11T10:01:00Z",
+      kind: "tool",
+      name: "send",
+      label: "send chat_a",
+      tool: { kind: "delegate", title: "Send" },
+      input: { chat: "chat_a", text: "Also check the tab strip." },
+      result: "entry_result",
+      outcome: "ok",
+    },
+    [agent("chat_a", "Audit lint rules")],
+    "line",
+  );
+
+  expect(html).toContain("Audit lint rules");
+  expect(html).not.toContain("Subagent");
+});

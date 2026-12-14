@@ -45,6 +45,22 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "delegate", role: "create", title: "Check", child: null },
   ],
   [
+    "a delegate is named by its title, as the server names its chat",
+    tool("delegate", {
+      tool: { kind: "delegate" },
+      input: { task: "Find how the legacy client backed off.\nReport it.", title: "Backoff" },
+    }),
+    { kind: "delegate", role: "task", title: "Backoff", child: null },
+  ],
+  [
+    "a delegate without a title is named by its task's first line, cut as the server cuts it",
+    tool("delegate", {
+      tool: { kind: "delegate" },
+      input: { task: `${"abcdefghi ".repeat(7)}\nand the rest` },
+    }),
+    { kind: "delegate", role: "task", title: `${"abcdefghi ".repeat(6).trim()}…`, child: null },
+  ],
+  [
     "an await names the subagent it waits on before its step links it",
     tool("await", { tool: { kind: "delegate" }, input: { chat: "chat_child" } }),
     { kind: "delegate", role: "await", title: null, child: "chat_child" },
