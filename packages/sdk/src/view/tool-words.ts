@@ -213,8 +213,8 @@ export function customTool(label: string): CustomTool {
 
 /**
  * An MCP call's server and tool title, or null when the tool isn't an MCP tool. The server names
- * MCP tools `mcp_<server>_<tool>`, which the transcript labels `<server>: <title>`; older chats
- * name them `mcp__<server>__<tool>`.
+ * MCP tools `mcp__<server>__<tool>`, which the transcript labels `<server>: <title>`; older chats
+ * name them `mcp_<server>_<tool>`.
  *
  * @category presentation
  */

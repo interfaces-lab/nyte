@@ -397,7 +397,7 @@ test("closing while a dial waits on ready aborts the wait and leaves no socket a
     ready: (signal) =>
       new Promise((_resolve, reject) => {
         waiting = signal;
-        signal.addEventListener("abort", () => reject(signal.reason as Error));
+        signal.addEventListener("abort", () => reject(new Error("The connection closed.")));
       }),
   });
 

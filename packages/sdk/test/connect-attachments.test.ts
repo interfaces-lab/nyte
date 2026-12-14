@@ -133,8 +133,8 @@ test("a WebSocket dial names the services it serves in the query, and sends byte
   serving.send(new Uint8Array([1, 2, 3]).subarray(1));
 
   expect(sockets.made.map((socket) => socket.url)).toEqual([
-    "wss://studio.tailnet.ts.net/api/control",
-    "wss://studio.tailnet.ts.net/api/control?serve=canvas&serve=browser",
+    "wss://studio.tailnet.ts.net/api/control?patch=1",
+    "wss://studio.tailnet.ts.net/api/control?serve=canvas&serve=browser&patch=1",
   ]);
   expect(sockets.made[1]?.binaryType).toBe("arraybuffer");
   expect(sockets.made[1]?.frames).toEqual([new Uint8Array([2, 3])]);

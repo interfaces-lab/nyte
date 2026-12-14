@@ -14,3 +14,5 @@ export {
 } from "./attachments.ts";
 export type { AttachmentUpload, UploadFile } from "./attachments.ts";
 export type { Live } from "./live.ts";
+export { followServer, parsePairingLink, requestPairing } from "./pairing.ts";
+export type { AskToPair, PairingLink, PairOutcome, SavedHost } from "./pairing.ts";

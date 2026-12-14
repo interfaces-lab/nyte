@@ -248,8 +248,9 @@ export function toolClass(
 
   const extension = step.tool?.extension;
   if (extension?.startsWith("mcp_") === true) {
-    const tool = name.startsWith(`${extension}_`) ? name.slice(extension.length + 1) : name;
-    return { kind: "custom", label: `${extension.slice(4)}: ${step.tool?.title ?? tool}` };
+    const tool = name.startsWith(extension) ? name.slice(extension.length) : name;
+    const server = extension.replace(/^mcp_+/u, "");
+    return { kind: "custom", label: `${server}: ${step.tool?.title ?? tool.replace(/^_+/u, "")}` };
   }
   const title = step.tool?.title;
   if (title !== undefined && namedTool(name) === undefined) return { kind: "custom", label: title };

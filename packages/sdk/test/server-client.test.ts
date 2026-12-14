@@ -295,7 +295,7 @@ it("an event still queued when the socket drops is not delivered after the drop"
 
 it.each([
   { kind: "an error frame without its code", frame: [5, 1] },
-  { kind: "a frame of a kind it doesn't know", frame: [9, 1, 0] },
+  { kind: "a frame of a kind it doesn't know", frame: [10, 1, 0] },
 ])("fails the call it was sent for when the server sends $kind", async ({ frame }) => {
   const { socket, deliver } = mockSocket(true);
   const asked = connect(socket).call("server.version", {});

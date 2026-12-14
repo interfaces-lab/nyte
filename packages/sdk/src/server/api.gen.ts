@@ -454,6 +454,125 @@ export interface ChatsWrite {
   old_text?: string;
   new_text?: string;
 }
+export interface DesksBench {
+  folder: string;
+  tabs: DesksBenchTab[];
+  layout?: DesksLayout;
+}
+export type DesksBenchKind = "terminal" | "changes" | "editor" | "file" | "browser" | "side";
+export interface DesksBenchTab {
+  id: string;
+  kind: DesksBenchKind;
+  terminal?: IdTerminal;
+  owner?: DesksOwner;
+  scope?: DesksScope;
+  path?: string;
+  preview?: boolean;
+  url?: string;
+  surface?: string;
+}
+export type DesksContent = {
+  chat?: string;
+  draft?: string;
+  kind: "chat" | "draft";
+  started_at?: number;
+} | string;
+export interface DesksDesk {
+  id: string;
+  label: string;
+  revision: number;
+  tabs: DesksTab[];
+  benches: DesksBench[];
+}
+export interface DesksDeskList {
+  desks: DesksDesk[];
+}
+export type DesksEdge = "start" | "end" | "top" | "bottom";
+export interface DesksLayout {
+  root: DesksNode;
+  zoom?: string;
+}
+export interface DesksNewPane {
+  id: string;
+  content: DesksContent;
+}
+export interface DesksNode {
+  active?: string;
+  children?: ({
+    collapsed?: boolean;
+    node: DesksNode;
+    size: number | {
+      px: number;
+    };
+  })[];
+  content?: {
+    chat?: string;
+    draft?: string;
+    kind: "chat" | "draft";
+    started_at?: number;
+  } | string;
+  direction?: "row" | "column";
+  id: string;
+  kind: "pane" | "stack" | "split";
+  panes?: DesksNode[];
+}
+export interface DesksOp {
+  kind: DesksOpKind;
+  tab?: string;
+  new_tab?: DesksTab;
+  index?: number;
+  preview?: boolean;
+  layout?: DesksTarget;
+  pane?: string;
+  new_pane?: DesksNewPane;
+  place?: DesksPlace;
+  content?: DesksContent;
+  split?: string;
+  sizes?: DesksSize[];
+  node?: string;
+  collapsed?: boolean;
+  folder?: string;
+  bench_tab?: DesksBenchTab;
+  bench?: DesksBench;
+  patch?: DesksPatch;
+}
+export type DesksOpKind = "tab.open" | "tab.close" | "tab.move" | "tab.set" | "pane.open" | "pane.move" | "pane.close" | "pane.replace" | "pane.reorder" | "pane.activate" | "pane.resize" | "pane.zoom" | "pane.collapse" | "bench.open" | "bench.add" | "bench.close" | "bench.set";
+export type DesksOwner = "user" | "job";
+export interface DesksPatch {
+  scope?: DesksScope;
+  path?: string;
+  preview?: boolean;
+  url?: string;
+}
+export interface DesksPlace {
+  kind: DesksPlaceKind;
+  target: string;
+  edge?: DesksEdge;
+  size?: DesksSize;
+  index?: number;
+  split?: string;
+  stack?: string;
+}
+export type DesksPlaceKind = "beside" | "into";
+export interface DesksScope {
+  kind: DesksScopeKind;
+  turn_id?: IdRun;
+  oid?: string;
+  base?: string;
+}
+export type DesksScopeKind = "uncommitted" | "staged" | "unstaged" | "thread" | "turn" | "commit";
+export type DesksSize = number | {
+  px: number;
+};
+export interface DesksTab {
+  id: string;
+  preview: boolean;
+  layout: DesksLayout;
+}
+export interface DesksTarget {
+  tab?: string;
+  bench?: string;
+}
 export interface ExtensionsCommand {
   name: string;
   description: string;
@@ -603,6 +722,7 @@ export interface ModelsProvider {
   accounts: ModelsAccount[];
   limits?: ModelsLimits;
   models: ModelsModel[];
+  offers?: number;
 }
 export interface ModelsSignIn {
   method: string;
@@ -629,6 +749,7 @@ export interface ModelsView {
   problems?: ModelsProblem[];
   default: StoreDefault;
   listings: StoreListing[];
+  disabled: string[];
 }
 export interface ModelsWindow {
   id: string;
@@ -637,6 +758,7 @@ export interface ModelsWindow {
   resets_at?: number;
   window_minutes?: number;
 }
+export type ModelsWire = "openai-completions" | "openai-responses" | "anthropic-messages";
 export interface PortsForward {
   ticket: string;
   expires: string;
@@ -1082,6 +1204,10 @@ export interface WorkspaceSpan {
   start: WorkspacePosition;
   end: WorkspacePosition;
 }
+export interface WorkspaceStat {
+  exists: boolean;
+  folder?: boolean;
+}
 export interface WorkspaceUpstream {
   name: string;
   ahead: number;
@@ -1303,7 +1429,6 @@ export interface Methods {
       parent?: IdChat;
       archived?: boolean;
       side?: boolean;
-      nested?: boolean;
     };
     result: ChatsListChange;
   };
@@ -1383,6 +1508,61 @@ export interface Methods {
       entry?: ChatsEntry;
       notice?: string;
     };
+  };
+  "desks.change": {
+    params: {
+      desk: string;
+      base?: number;
+      ops: DesksOp[];
+    };
+    result: {
+      revision: number;
+    };
+  };
+  "desks.create": {
+    params: {
+      id: string;
+      label: string;
+      tab: string;
+      pane: string;
+      draft: string;
+    };
+    result: {
+      id: string;
+      label: string;
+      revision: number;
+      tabs: DesksTab[];
+      benches: DesksBench[];
+    };
+  };
+  "desks.list": {
+    params: {};
+    result: DesksDeskList;
+  };
+  "desks.move": {
+    params: {
+      desk: string;
+      index: number;
+    };
+    result: {};
+  };
+  "desks.remove": {
+    params: {
+      desk: string;
+    };
+    result: {};
+  };
+  "desks.rename": {
+    params: {
+      desk: string;
+      label: string;
+    };
+    result: {};
+  };
+  "desks.watch": {
+    params: {};
+    events: DesksDeskList;
+    result: {};
   };
   "documents.change": {
     params: {
@@ -1543,6 +1723,12 @@ export interface Methods {
     result: {
       truncated?: boolean;
     };
+  };
+  "files.stat": {
+    params: {
+      path: string;
+    };
+    result: WorkspaceStat;
   };
   "files.watch": {
     params: {
@@ -1861,9 +2047,41 @@ export interface Methods {
     };
     result: {};
   };
+  "models.add_provider": {
+    params: {
+      name: string;
+      address: string;
+      api: ModelsWire;
+      key?: string;
+      models: string[];
+    };
+    result: {
+      provider: string;
+      file: string;
+    };
+  };
   "models.list": {
     params: {};
     result: ModelsView;
+  };
+  "models.offered": {
+    params: {
+      provider: string;
+    };
+    result: {
+      models: ModelsModel[];
+    };
+  };
+  "models.probe": {
+    params: {
+      provider?: string;
+      address?: string;
+      api?: ModelsWire;
+      key?: string;
+    };
+    result: {
+      models: string[];
+    };
   };
   "models.refresh": {
     params: {};
@@ -1879,11 +2097,28 @@ export interface Methods {
       thinking?: StoreThinking;
     };
   };
+  "models.set_enabled": {
+    params: {
+      provider: string;
+      enabled: boolean;
+    };
+    result: {};
+  };
   "models.set_listing": {
     params: {
       model: StoreModel;
       hidden?: boolean;
       starred?: boolean;
+    };
+    result: {};
+  };
+  "models.set_listings": {
+    params: {
+      listings: {
+        model: StoreModel;
+        hidden?: boolean;
+        starred?: boolean;
+      }[];
     };
     result: {};
   };
@@ -2119,9 +2354,7 @@ export interface Methods {
     result: {};
   };
   "server.pairing.open": {
-    params: {
-      name?: string;
-    };
+    params: {};
     result: {
       link: string;
       qr: string[];
@@ -2155,6 +2388,20 @@ export interface Methods {
     params: {};
     events: TailscalePairing;
     result: {};
+  };
+  "server.rename": {
+    params: {
+      name: string;
+    };
+    result: {
+      version: string;
+      build: string;
+      schema: string;
+      id: string;
+      name: string;
+      address?: string;
+      home?: string;
+    };
   };
   "server.stop": {
     params: {};
@@ -2191,7 +2438,22 @@ export interface Methods {
       schema: string;
       id: string;
       name: string;
+      address?: string;
+      home?: string;
     };
+  };
+  "server.watch": {
+    params: {};
+    events: {
+      version: string;
+      build: string;
+      schema: string;
+      id: string;
+      name: string;
+      address?: string;
+      home?: string;
+    };
+    result: {};
   };
   "settings.set": {
     params: {
@@ -2381,6 +2643,7 @@ export interface Methods {
       chat: IdChat;
       turn: IdEntry;
       before?: string;
+      brief?: boolean;
     };
     result: ChatsWorkChange;
   };
@@ -2389,6 +2652,7 @@ export interface Methods {
       chat: IdChat;
       turn: IdEntry;
       before?: string;
+      brief?: boolean;
     };
     events: ChatsWorkChange;
     result: {};
@@ -2576,6 +2840,38 @@ export interface Services {
       };
       result: {};
     };
+    "models.offered": {
+      params: {
+        provider: string;
+      };
+      result: {
+        models: ModelsModel[];
+      };
+    };
+    "models.probe": {
+      params: {
+        provider?: string;
+        address?: string;
+        api?: ModelsWire;
+        key?: string;
+      };
+      result: {
+        models: string[];
+      };
+    };
+    "models.add_provider": {
+      params: {
+        name: string;
+        address: string;
+        api: ModelsWire;
+        key?: string;
+        models: string[];
+      };
+      result: {
+        provider: string;
+        file: string;
+      };
+    };
   };
 }
 
@@ -2675,6 +2971,32 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true
   },
   "commands.run": {},
+  "desks.change": {
+    "ordered": true
+  },
+  "desks.create": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "desks.list": {
+    "repeatable": true
+  },
+  "desks.move": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "desks.remove": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "desks.rename": {
+    "repeatable": true,
+    "ordered": true
+  },
+  "desks.watch": {
+    "repeatable": true,
+    "stream": true
+  },
   "documents.change": {},
   "documents.open": {
     "repeatable": true,
@@ -2712,6 +3034,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "files.remove": {},
   "files.search": {
     "stream": true
+  },
+  "files.stat": {
+    "repeatable": true
   },
   "files.watch": {
     "repeatable": true,
@@ -2803,12 +3128,17 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "models.add_provider": {},
   "models.list": {
     "repeatable": true
   },
+  "models.offered": {},
+  "models.probe": {},
   "models.refresh": {},
   "models.set_default": {},
+  "models.set_enabled": {},
   "models.set_listing": {},
+  "models.set_listings": {},
   "models.watch": {
     "repeatable": true,
     "stream": true
@@ -2885,6 +3215,7 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "local": true,
     "stream": true
   },
+  "server.rename": {},
   "server.stop": {
     "local": true
   },
@@ -2906,6 +3237,10 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "server.version": {
     "repeatable": true
+  },
+  "server.watch": {
+    "repeatable": true,
+    "stream": true
   },
   "settings.set": {},
   "settings.watch": {
@@ -2976,6 +3311,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   }
 };
 
-export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","internal"] as const;
+export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "a5a5a9722d67";
+export const schemaHash = "cda651e292f2";

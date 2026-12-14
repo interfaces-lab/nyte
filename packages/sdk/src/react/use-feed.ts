@@ -5,7 +5,6 @@ import type {
   ChatsChange,
   ChatsListChange,
   ChatsWorkChange,
-  ExtensionsMCPView,
   IdChat,
   IdEntry,
   ModelsView,
@@ -166,19 +165,40 @@ export function useTurnsFeed(
   );
 }
 
-/** The steps of one turn, from `work.watch`. */
+/** How {@linkcode useWorkFeed} and {@linkcode useTurnSteps} read a turn's steps. */
+export interface WorkReadOptions {
+  /**
+   * Read the steps as `work.list` and `work.watch` send them with `brief`: each tool call's step
+   * says what the call was and how it ended, without its output, the files it wrote, the images it
+   * returned or the calls made inside it other than those that delegate, and live thinking and
+   * tool output carry only their kind. Enough for a transcript that doesn't open the calls, and a
+   * page holds far more steps.
+   *
+   * @default false
+   */
+  readonly brief?: boolean;
+}
+
+/** The steps of one turn, from `work.watch`; see {@linkcode WorkReadOptions} for `brief`. */
 export function useWorkFeed(
   connection: Connection,
   chatId: IdChat | undefined,
   turnId: IdEntry | undefined,
+  { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsWorkChange> {
   const key =
-    chatId === undefined || turnId === undefined ? undefined : `work.watch:${chatId}:${turnId}`;
+    chatId === undefined || turnId === undefined
+      ? undefined
+      : `work.watch:${chatId}:${turnId}${brief ? ":brief" : ""}`;
   return useSnapshotFeed(
     key,
     (signal) =>
-      connection.watch("work.watch", { chat: chatId ?? "", turn: turnId ?? "" }, { signal }),
-    [connection, chatId, turnId],
+      connection.watch(
+        "work.watch",
+        { chat: chatId ?? "", turn: turnId ?? "", ...(brief ? { brief } : {}) },
+        { signal },
+      ),
+    [connection, chatId, turnId, brief],
   );
 }
 
@@ -258,15 +278,6 @@ export function useSettingsFeed(
     (signal) => connection.watch("settings.watch", {}, { signal }),
     [connection],
   );
-}
-
-/** The MCP servers, from `mcp.watch`. */
-export function useMcpFeed(
-  connection: Connection,
-): FeedState<{ readonly servers: readonly ExtensionsMCPView[] }> {
-  return useSnapshotFeed("mcp.watch", (signal) => connection.watch("mcp.watch", {}, { signal }), [
-    connection,
-  ]);
 }
 
 /** The owner's workspaces, from `workspaces.watch`. */

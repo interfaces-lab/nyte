@@ -4,12 +4,18 @@ import { customTool, failureNotice, readMcpCall, workedFor } from "../../src/vie
 test.each<[string, string, string, ReturnType<typeof readMcpCall>]>([
   [
     "an MCP tool of this server reads its server and title from its label",
+    "mcp__paper__get_selection",
+    "paper: Get selection",
+    { server: "paper", title: "Get selection" },
+  ],
+  [
+    "an older chat's MCP tool reads them from its label too",
     "mcp_paper_get_selection",
     "paper: Get selection",
     { server: "paper", title: "Get selection" },
   ],
   [
-    "an old chat's MCP tool falls back to its name",
+    "an MCP tool whose label names no server falls back to its name",
     "mcp__linear__list_issues",
     "list_issues",
     { server: "linear", title: "list_issues" },

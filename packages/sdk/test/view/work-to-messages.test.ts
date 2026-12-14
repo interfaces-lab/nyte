@@ -70,7 +70,7 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   ],
   [
     "an MCP tool reads as its title in its server",
-    tool("mcp_paper_get_screenshot", { tool: { kind: "other", extension: "mcp_paper" } }),
+    tool("mcp__paper__get_screenshot", { tool: { kind: "other", extension: "mcp__paper" } }),
     { kind: "custom", label: "paper: get_screenshot" },
   ],
   [
@@ -145,9 +145,9 @@ test("a script's calls become its nested messages, settled, failed or still runn
           calls: [
             {
               id: "toolu_1:0",
-              name: "mcp_paper_get_selection",
-              label: "mcp_paper_get_selection",
-              tool: { kind: "other", title: "Get selection", extension: "mcp_paper" },
+              name: "mcp__paper__get_selection",
+              label: "mcp__paper__get_selection",
+              tool: { kind: "other", title: "Get selection", extension: "mcp__paper" },
               input: { frame: "a" },
               outcome: "ok",
               created_at: "2026-12-11T16:58:02.000Z",

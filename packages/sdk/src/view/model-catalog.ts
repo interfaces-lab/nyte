@@ -1,5 +1,6 @@
 import type {
   ModelsKind,
+  ModelsModel,
   ModelsProblem,
   ModelsProvider,
   ModelsView,
@@ -45,7 +46,32 @@ export interface ModelCatalog {
   readonly providers: readonly ProviderStatus[];
   /** The providers the engine refused, and why. */
   readonly problems: readonly ModelsProblem[];
+  /** The harnesses and ACP agents the owner switched off, by provider ID. Their models aren't listed. */
+  readonly disabled: readonly string[];
   readonly models: readonly ModelOption[];
+}
+
+type ModelVariant = ModelInfo["variants"][number];
+
+function groupVariantsByBase(
+  providerId: string,
+  models: readonly ModelsModel[],
+): ReadonlyMap<string, readonly ModelVariant[]> {
+  const grouped = new Map<string, ModelVariant[]>();
+
+  for (const model of models) {
+    if (model.variant === undefined) continue;
+    const entry: ModelVariant = {
+      modes: model.variant.modes,
+      ref: { provider: providerId, id: model.id },
+    };
+    const existing = grouped.get(model.variant.base);
+
+    if (existing === undefined) grouped.set(model.variant.base, [entry]);
+    else existing.push(entry);
+  }
+
+  return grouped;
 }
 
 /**
@@ -56,13 +82,20 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
   const listings = new Map(
     view.listings.map((entry) => [`${entry.model.provider}/${entry.model.id}`, entry]),
   );
-  const models = view.providers.flatMap((provider) =>
-    provider.models.flatMap((model): ModelOption[] => {
+  const models = view.providers.flatMap((provider) => {
+    const off = view.disabled.includes(provider.id);
+    const variantsByBase = groupVariantsByBase(provider.id, provider.models);
+
+    return provider.models.flatMap((model): ModelOption[] => {
       if (model.variant !== undefined) return [];
       const key = `${provider.id}/${model.id}`;
-      const listed = listings.get(key);
+      const savedListing = listings.get(key);
       const listing =
-        listed?.starred === true ? "favorite" : listed?.hidden === true ? "hidden" : "shown";
+        savedListing?.starred === true
+          ? "favorite"
+          : savedListing?.hidden === true
+            ? "hidden"
+            : "shown";
 
       return [
         {
@@ -76,23 +109,20 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
           defaultThinking: model.default_thinking ?? "off",
           info: {
             ref: { provider: provider.id, id: model.id },
-            variants: provider.models.flatMap((variant) =>
-              variant.variant?.base === model.id
-                ? [{ modes: variant.variant.modes, ref: { provider: provider.id, id: variant.id } }]
-                : [],
-            ),
+            variants: variantsByBase.get(model.id) ?? [],
           },
           listing,
-          listed: provider.configured && listed?.hidden !== true,
+          listed: provider.configured && !off && savedListing?.hidden !== true,
         },
       ];
-    }),
-  );
+    });
+  });
 
   return {
     connected: view.connected,
     providers: view.providers,
     problems: view.problems ?? [],
+    disabled: view.disabled,
     models,
   };
 }

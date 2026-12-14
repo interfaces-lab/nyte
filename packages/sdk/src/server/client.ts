@@ -1,5 +1,6 @@
 import { errorCodes } from "./api.gen.ts";
 import type { Methods, Services } from "./api.gen.ts";
+import { applyPatch } from "./patch.ts";
 
 export type * from "./api.gen.ts";
 export type * from "./extensions.ts";
@@ -70,6 +71,7 @@ export type Serving = { readonly [S in Service]?: ServiceHandlers<S> };
 
 interface Pending {
   readonly event?: (event: unknown) => void;
+  last?: unknown;
   readonly done: (result: unknown) => void;
   readonly failed: (error: unknown) => void;
 }
@@ -82,7 +84,16 @@ type End =
 const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 3;
-const TAG = { cancel: 2, event: 3, response: 4, error: 5, empty: 6, def: 7, ref: 8 } as const;
+const TAG = {
+  cancel: 2,
+  event: 3,
+  response: 4,
+  error: 5,
+  empty: 6,
+  def: 7,
+  ref: 8,
+  patch: 9,
+} as const;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const scratch = new Uint8Array(4096);
@@ -162,6 +173,11 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     }
   };
 
+  const unpatchable = (id: number, call: Pending, message: string): void => {
+    cancel(id);
+    call.failed(new ServerError("internal", message));
+  };
+
   const handleBinary = (bytes: Uint8Array): void => {
     const len = bytes.length;
     if (len < 2) return;
@@ -178,9 +194,31 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     const call = pending.get(id);
     if (call === undefined) return;
     const tag = bytes[0];
-    if (tag === TAG.event) {
-      if (call.event) parseJSON(bytes.subarray(pos), call.event);
-      return;
+    if (tag === TAG.event || tag === TAG.patch) {
+      const deliver = call.event;
+      if (deliver === undefined) return;
+      let event: unknown;
+      try {
+        event = JSON.parse(decoder.decode(bytes.subarray(pos)));
+      } catch {
+        if (tag === TAG.event) {
+          call.last = undefined;
+          return;
+        }
+        return unpatchable(id, call, "The server sent an event patch this client can't read.");
+      }
+      if (tag === TAG.patch) {
+        if (call.last === undefined) {
+          return unpatchable(id, call, "The server sent an event patch before any event.");
+        }
+        try {
+          event = applyPatch(call.last, event);
+        } catch {
+          return unpatchable(id, call, "The server sent an event patch this client can't apply.");
+        }
+      }
+      call.last = event;
+      return deliver(event);
     }
     pending.delete(id);
     if (tag === TAG.empty) return call.done({});

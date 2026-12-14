@@ -9,6 +9,7 @@ import { expect, test } from "vitest";
 import { useTurnsFeed } from "../../src/react/use-feed.ts";
 import { useTurnSteps } from "../../src/react/use-transcript-feed.ts";
 import type { TurnSteps } from "../../src/react/use-transcript-feed.ts";
+import type { WorkReadOptions } from "../../src/react/use-feed.ts";
 
 declare const document: Document;
 declare global {
@@ -29,35 +30,53 @@ function steps(count: number): ChatsStep[] {
 
 function serving(held: Record<IdEntry, ChatsStep[]>) {
   const listed: (string | undefined)[] = [];
+  const asked: string[] = [];
   const failing = new Set<string>();
-  const watchers = new Map<IdEntry, (snapshot: ChatsWorkChange) => void>();
+  const watchers = new Map<string, (snapshot: ChatsWorkChange) => void>();
 
-  const page = (turn: IdEntry, before: string | undefined): ChatsWorkChange => {
+  const page = (turn: IdEntry, before: string | undefined, brief: boolean): ChatsWorkChange => {
     const all = held[turn] ?? [];
     const end = before === undefined ? all.length : all.findIndex((one) => one.key === before);
     const start = Math.max(0, end - PAGE);
+    const shown = all.slice(start, end);
 
-    return { steps: all.slice(start, end), earlier: start > 0 ? all[start]?.key : undefined };
+    return {
+      steps: brief ? shown.map((one) => ({ ...one, text: "brief" })) : shown,
+      earlier: start > 0 ? all[start]?.key : undefined,
+    };
   };
 
   const stub = {
     state: { get: () => ({ kind: "open" as const }), subscribe: () => () => undefined },
-    call: (_method: string, params: { turn: IdEntry; before?: string }) => {
+    call: (method: string, params: { turn: IdEntry; before?: string; brief?: boolean }) => {
       listed.push(params.before);
+      asked.push(`${method}${params.brief === true ? " brief" : ""}`);
 
       return params.before !== undefined && failing.delete(params.before)
         ? Promise.reject(new Error("socket closed"))
-        : Promise.resolve(page(params.turn, params.before));
+        : Promise.resolve(page(params.turn, params.before, params.brief === true));
     },
-    watch: (_method: string, params: { turn: IdEntry }, call: { signal: AbortSignal }) => ({
-      [Symbol.asyncIterator]: () => ({
-        next: () =>
-          new Promise<IteratorResult<ChatsWorkChange>>((resolve) => {
-            watchers.set(params.turn, (value) => resolve({ value, done: false }));
-            call.signal.addEventListener("abort", () => resolve({ value: undefined, done: true }));
-          }),
-      }),
-    }),
+    watch: (
+      method: string,
+      params: { turn: IdEntry; brief?: boolean },
+      call: { signal: AbortSignal },
+    ) => {
+      asked.push(`${method}${params.brief === true ? " brief" : ""}`);
+
+      return {
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<ChatsWorkChange>>((resolve) => {
+              watchers.set(`${params.turn}${params.brief === true ? " brief" : ""}`, (value) =>
+                resolve({ value, done: false }),
+              );
+              call.signal.addEventListener("abort", () =>
+                resolve({ value: undefined, done: true }),
+              );
+            }),
+        }),
+      };
+    },
     close: () => undefined,
   };
 
@@ -65,16 +84,24 @@ function serving(held: Record<IdEntry, ChatsStep[]>) {
     // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the two methods the hook calls.
     connection: stub as unknown as Connection,
     listed,
+    asked,
     failing,
-    send: (turn: IdEntry) => act(async () => watchers.get(turn)?.(page(turn, undefined))),
+    send: (turn: IdEntry, brief = false) =>
+      act(async () =>
+        watchers.get(`${turn}${brief ? " brief" : ""}`)?.(page(turn, undefined, brief)),
+      ),
   };
 }
 
-async function following(connection: Connection, turns: readonly IdEntry[]) {
+async function following(
+  connection: Connection,
+  turns: readonly IdEntry[],
+  options?: WorkReadOptions,
+) {
   const seen: TurnSteps[] = [];
 
   function Consumer() {
-    seen.push(useTurnSteps(connection, "chat_1", turns));
+    seen.push(useTurnSteps(connection, "chat_1", turns, options));
 
     return null;
   }
@@ -158,6 +185,68 @@ test("a turn past eight pages, or one whose page failed, says older steps are le
   expect(shown.keys("cut")).toEqual(["s1", "s2", "s3", "s4", "s5"]);
   expect(shown.earlier("cut")).toBeUndefined();
   shown.close();
+});
+
+test("brief steps are read and watched in the brief form, and the default reads the full one", async () => {
+  const briefly = serving({ turn_1: steps(3), turn_2: steps(3) });
+  const brief = await following(briefly.connection, ["turn_1", "turn_2"], { brief: true });
+
+  await briefly.send("turn_2", true);
+
+  expect(brief.keys("turn_1")).toEqual(["s1", "s2", "s3"]);
+  expect(brief.keys("turn_2")).toEqual(["s1", "s2", "s3"]);
+  expect(new Set(briefly.asked)).toEqual(new Set(["work.watch brief", "work.list brief"]));
+  const texts = brief.seen.flatMap((each) =>
+    [...each.work.values()].flatMap((held) =>
+      held.status === "ready" ? held.data.steps.map((one) => one.text) : [],
+    ),
+  );
+  expect(new Set(texts)).toEqual(new Set(["brief"]));
+  brief.close();
+
+  const fully = serving({ turn_1: steps(3), turn_2: steps(3) });
+  const full = await following(fully.connection, ["turn_1", "turn_2"]);
+
+  await fully.send("turn_2");
+
+  expect(full.keys("turn_2")).toEqual(["s1", "s2", "s3"]);
+  expect(new Set(fully.asked)).toEqual(new Set(["work.watch", "work.list"]));
+  full.close();
+});
+
+test("turning brief on reads every turn again in the brief form and never shows the full steps meanwhile", async () => {
+  const server = serving({ turn_1: steps(3), turn_2: steps(3) });
+  const seen: { brief: boolean; texts: (string | undefined)[] }[] = [];
+  let shorten = (): void => undefined;
+
+  function Consumer() {
+    const [brief, setBrief] = useState(false);
+
+    shorten = () => setBrief(true);
+    const { work } = useTurnSteps(server.connection, "chat_1", ["turn_1", "turn_2"], { brief });
+    seen.push({
+      brief,
+      texts: [...work.values()].flatMap((held) =>
+        held.status === "ready" ? held.data.steps.map((one) => one.text) : [],
+      ),
+    });
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Consumer)));
+  await server.send("turn_2");
+
+  expect(seen.at(-1)?.texts).toEqual(["s1", "s2", "s3", "s1", "s2", "s3"]);
+
+  await act(async () => shorten());
+  await server.send("turn_2", true);
+
+  expect(seen.at(-1)?.texts).toEqual(Array.from({ length: 6 }, () => "brief"));
+  const mixed = seen.filter((each) => each.brief && each.texts.some((text) => text !== "brief"));
+  expect(mixed).toHaveLength(0);
+  act(() => root.unmount());
 });
 
 test("trying again after the turns watch failed watches again, from loading", async () => {

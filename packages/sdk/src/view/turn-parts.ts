@@ -50,8 +50,17 @@ export function transcriptSlot(message: Message): TranscriptSlot {
   return { kind: "part", message };
 }
 
-/** Groups a turn's messages into {@linkcode TranscriptDisplayPart} runs. */
-export function displayTranscriptParts(messages: readonly Message[]): TranscriptDisplayPart[] {
+/**
+ * Groups a turn's messages into {@linkcode TranscriptDisplayPart} runs. The agents a script
+ * started follow the script as the agents its turn started do, out of its step group.
+ */
+export function displayTranscriptParts(turn: readonly Message[]): TranscriptDisplayPart[] {
+  const messages = turn.flatMap((message) => [
+    message,
+    ...((showsTool(message) && message.calls) || []).filter(
+      (call) => transcriptSlot(call).kind === "agents",
+    ),
+  ]);
   const display: TranscriptDisplayPart[] = [];
 
   let open:

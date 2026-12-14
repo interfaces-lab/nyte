@@ -4,6 +4,7 @@ import { chatContext, contextPercent } from "../../src/view/context-usage.ts";
 
 const MODELS: ModelsView = {
   connected: true,
+  disabled: [],
   providers: [
     {
       id: "anthropic",

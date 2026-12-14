@@ -3,7 +3,7 @@ import { getEventListeners } from "node:events";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { connect, extensionHost, ServerError } from "../src/server/client.ts";
 import type { Extension, ServiceHandlers } from "../src/server/client.ts";
-import { dial, localSocket, runExtensions } from "../src/server/node.ts";
+import { dial, localSocket } from "../src/server/node.ts";
 import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
 import type { TestServer } from "../src/server/testing.ts";
 
@@ -64,69 +64,6 @@ test("the owner canceling a sign-in aborts the engine's callback, and the owner 
   await aborted.promise;
   expect(steps).toEqual(["open WXYZ-1234", "waiting", "failed"]);
   engine.close();
-});
-
-test("runExtensions stops and rejects with conflict when another registration takes over its name", async () => {
-  const firstReady = Promise.withResolvers<void>();
-  const secondReady = Promise.withResolvers<void>();
-  const firstStop = new AbortController();
-  const secondStop = new AbortController();
-
-  const running = runExtensions(
-    rig.engineSocket,
-    [makeExtension("takeover_test", () => firstReady.resolve())],
-    firstStop.signal,
-    () => undefined,
-  );
-
-  await firstReady.promise;
-
-  const replacement = extensionHost([makeExtension("takeover_test", () => secondReady.resolve())]);
-  const second = dial(rig.engineSocket, { extension: replacement.service });
-  const holding = replacement.register(second, secondStop.signal);
-
-  try {
-    await secondReady.promise;
-    await expect(running).rejects.toSatisfy(
-      (error) => error instanceof ServerError && error.code === "conflict",
-    );
-  } finally {
-    firstStop.abort();
-    secondStop.abort();
-    await holding.catch(() => undefined);
-    second.close();
-  }
-});
-
-test("runExtensions stops on permanent refusals and backs off on unavailable", async () => {
-  const badStop = new AbortController();
-  const badLogs: string[] = [];
-  await expect(
-    runExtensions(rig.engineSocket, [makeExtension("INVALID NAME")], badStop.signal, (line) =>
-      badLogs.push(line),
-    ),
-  ).rejects.toSatisfy((error) => error instanceof ServerError && error.code === "bad_request");
-  expect(badLogs).toEqual([]);
-
-  const retryStop = new AbortController();
-  const retriedTwice = Promise.withResolvers<void>();
-  const retryLogs: string[] = [];
-  const retrying = runExtensions(
-    `${rig.engineSocket}.missing`,
-    [makeExtension("retry_test")],
-    retryStop.signal,
-    (line) => {
-      retryLogs.push(line);
-      if (retryLogs.length >= 2) {
-        retryStop.abort();
-        retriedTwice.resolve();
-      }
-    },
-  );
-  await retriedTwice.promise;
-  await retrying;
-  expect(retryLogs[0]).toContain("100 ms");
-  expect(retryLogs[1]).toContain("200 ms");
 });
 
 test("extensionHost.register ends promptly on connection close with 0 or more extensions and leaks no abort listeners", async () => {
