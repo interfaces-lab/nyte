@@ -5,6 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	imagepng "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -507,5 +511,69 @@ func TestAMovedHomeKeepsAndServesItsAttachments(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(moved, chat, filepath.Base(filepath.Dir(unsent.Path)))); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the upload never sent survived Maintain: %v", err)
+	}
+}
+
+func TestAnUploadedImageIsScaledToWhatAModelTakes(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	chat := r.chat(t, "")
+
+	// A photo held sideways: its pixels are 2400x1200 with the top of the
+	// scene, red, in the left half, and EXIF orientation 6 says to turn it.
+	sideways := image.NewRGBA(image.Rect(0, 0, 2400, 1200))
+	for y := range 1200 {
+		for x := range 2400 {
+			shade := color.RGBA{B: 255, A: 255}
+			if x < 1200 {
+				shade = color.RGBA{R: 255, A: 255}
+			}
+			sideways.SetRGBA(x, y, shade)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, sideways, nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := "\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	photo := slices.Concat(encoded.Bytes()[:2], []byte(exif), encoded.Bytes()[2:])
+
+	small := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	var icon bytes.Buffer
+	if err := imagepng.Encode(&icon, small); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, sent := range []struct {
+		name          string
+		content       []byte
+		width, height int
+	}{
+		{"photo.jpg", photo, 1000, 2000},
+		{"icon.png", icon.Bytes(), 4, 4},
+	} {
+		landed := r.upload(t, chat, uuid.NewV7().String(), sent.name, sent.content)
+		kept, err := os.ReadFile(landed.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if landed.Size != int64(len(kept)) {
+			t.Errorf("%s landed as %d bytes, want the %d kept", sent.name, landed.Size, len(kept))
+		}
+		if unscaled := sent.width == 4; unscaled != bytes.Equal(kept, sent.content) {
+			t.Errorf("%s was kept as sent: %t, want %t", sent.name, !unscaled, unscaled)
+		}
+		shown, _, err := image.Decode(bytes.NewReader(kept))
+		if err != nil {
+			t.Fatalf("%s is kept as a file that isn't an image: %v", sent.name, err)
+		}
+		if size := shown.Bounds().Size(); size != image.Pt(sent.width, sent.height) {
+			t.Errorf("%s is kept at %v, want %dx%d", sent.name, size, sent.width, sent.height)
+		}
+		if sent.name == "photo.jpg" {
+			if red, _, blue, _ := shown.At(500, 200).RGBA(); red < 0xC000 || blue > 0x4000 {
+				t.Errorf("the top of the photo is %v, want the red its orientation puts there", shown.At(500, 200))
+			}
+		}
 	}
 }

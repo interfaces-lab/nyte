@@ -23,16 +23,12 @@ const (
 )
 
 // diffJSON returns a patch that turns base into next, in the format TagPatch
-// documents, and false when either isn't JSON it can split. It looks inside
-// only the members, elements and strings whose bytes differ.
-func diffJSON(base, next jsontext.Value) (jsontext.Value, bool) {
-	base, next = bytes.TrimSpace(base), bytes.TrimSpace(next)
-	if len(base) == 0 || len(next) == 0 {
-		return nil, false
-	}
+// documents. Both are JSON the server marshalled. It looks inside only the
+// members, elements and strings whose bytes differ.
+func diffJSON(base, next jsontext.Value) jsontext.Value {
 	d := differ{out: make([]byte, 0, 256)}
 	d.diff(base, next, 0)
-	return d.out, true
+	return d.out
 }
 
 type differ struct{ out []byte }
@@ -244,7 +240,8 @@ func (d *differ) text(base, next []byte) bool {
 	if err != nil {
 		return false
 	}
-	d.out = append(quoted, ']')
+	d.out = quoted
+	d.out = append(d.out, ']')
 	return true
 }
 

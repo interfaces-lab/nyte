@@ -60,10 +60,7 @@ func (r *ringBuf) write(p []byte) {
 }
 
 func (r *ringBuf) grow(needed int) {
-	nextCap := len(r.buf)
-	if nextCap < ringInitialCap {
-		nextCap = ringInitialCap
-	}
+	nextCap := max(len(r.buf), ringInitialCap)
 	for nextCap < needed {
 		nextCap *= 2
 	}

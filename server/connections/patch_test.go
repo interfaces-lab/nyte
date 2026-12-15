@@ -19,7 +19,7 @@ import (
 func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
 	var p []jsontext.Value
 	if err := json.Unmarshal(patch, &p); err != nil || len(p) == 0 {
-		return nil, fmt.Errorf("patch %s isn't an array: %v", patch, err)
+		return nil, fmt.Errorf("patch %s isn't an array: %w", patch, err)
 	}
 	var kind int
 	if err := json.Unmarshal(p[0], &kind); err != nil {
@@ -84,7 +84,8 @@ func applyObject(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error
 	}
 	var removed, order []string
 	if len(p) > 2 {
-		if err := json.Unmarshal(p[2], &removed); err != nil {
+		err = json.Unmarshal(p[2], &removed)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -93,7 +94,8 @@ func applyObject(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error
 		values[m.name] = m.value
 	}
 	if len(p) > 3 {
-		if err := json.Unmarshal(p[3], &order); err != nil {
+		err = json.Unmarshal(p[3], &order)
+		if err != nil {
 			return nil, err
 		}
 	} else {
@@ -193,8 +195,8 @@ func applyString(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error
 }
 
 // normal writes raw the one way jsontext writes it, keeping its order.
-func normal(t testing.TB, raw []byte) string {
-	t.Helper()
+func normal(tb testing.TB, raw []byte) string {
+	tb.Helper()
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
 	var out bytes.Buffer
 	enc := jsontext.NewEncoder(&out)
@@ -204,7 +206,7 @@ func normal(t testing.TB, raw []byte) string {
 			break
 		}
 		if err := enc.WriteToken(tok); err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 	}
 	return out.String()
@@ -214,11 +216,8 @@ func normal(t testing.TB, raw []byte) string {
 // byte, key order included.
 func roundTrip(t *testing.T, base, next string) string {
 	t.Helper()
-	patch, ok := diffJSON(jsontext.Value(base), jsontext.Value(next))
-	if !ok {
-		t.Fatalf("diffJSON(%s, %s) failed", base, next)
-	}
-	if !jsontext.Value(patch).IsValid() {
+	patch := diffJSON(jsontext.Value(base), jsontext.Value(next))
+	if !patch.IsValid() {
 		t.Fatalf("the patch %s isn't JSON", patch)
 	}
 	got, err := ApplyPatch(jsontext.Value(base), patch)
@@ -312,13 +311,10 @@ func TestPatchRefusesWhatItCantSplit(t *testing.T) {
 		{`{"a":1`, `{"a":2}`},
 		{`"\ud800` + strings.Repeat("x", 64) + `"`, `"\ud800` + strings.Repeat("x", 65) + `"`},
 	} {
-		patch, ok := diffJSON(jsontext.Value(c.base), jsontext.Value(c.next))
-		if want := `[0,` + c.next + `]`; !ok || string(patch) != want {
+		patch := diffJSON(jsontext.Value(c.base), jsontext.Value(c.next))
+		if want := `[0,` + c.next + `]`; string(patch) != want {
 			t.Errorf("diffJSON(%s, %s) = %s, want %s", c.base, c.next, patch, want)
 		}
-	}
-	if patch, ok := diffJSON(nil, jsontext.Value(`{}`)); ok {
-		t.Errorf("diffJSON with no base made %s", patch)
 	}
 }
 
@@ -514,7 +510,7 @@ func BenchmarkPatchSnapshot(b *testing.B) {
 	b.SetBytes(int64(len(next)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if patch, _ := diffJSON(base, next); len(patch) > 200 {
+		if patch := diffJSON(base, next); len(patch) > 200 {
 			b.Fatalf("the patch is %d bytes", len(patch))
 		}
 	}

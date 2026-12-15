@@ -661,7 +661,6 @@ func (t *Terminals) rerun(ctx context.Context, _ api.Owner, p idParams) (written
 
 		return store.InsertTerminal(ctx, tx, recorded)
 	})
-
 	if err != nil {
 		t.abandon(term)
 
@@ -859,14 +858,15 @@ func (t *Terminals) readBusy(term *terminal, settled bool) {
 		dir  string
 		res  *store.Resume
 	)
-	if !busy && term.Command == "" {
+	switch {
+	case !busy && term.Command == "":
 		// Idle login shell: never resumable.
-	} else if !sameGroup || settled {
+	case !sameGroup || settled:
 		res = resumeOf(group)
 		if res != nil {
 			argv, dir = res.Argv, res.Dir
 		}
-	} else {
+	default:
 		t.mu.Lock()
 		unchanged := term.Exit != nil || busy == term.Busy
 		t.mu.Unlock()

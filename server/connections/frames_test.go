@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -199,7 +200,7 @@ func event(data string) string { return `{"data":` + data + `}` }
 func snapshot(text string, items ...string) string {
 	var list []string
 	for _, item := range items {
-		list = append(list, fmt.Sprintf(`{"id":%q,"body":"%s"}`, item, strings.Repeat(item, 40)))
+		list = append(list, fmt.Sprintf(`{"id":%q,"body":%q}`, item, strings.Repeat(item, 40)))
 	}
 	return fmt.Sprintf(`{"title":"A chat","items":[%s],"text":%q}`, strings.Join(list, ","), text)
 }
@@ -350,7 +351,7 @@ func TestDeflatedFramesFromManyCallsInflateInOrder(t *testing.T) {
 		text := fmt.Sprintf("call %d writes ", id)
 		for i := range each {
 			text += strings.Repeat(fmt.Sprintf("%d:%d ", id, i), 20)
-			events = append(events, snapshot(text, "a", fmt.Sprint(i)))
+			events = append(events, snapshot(text, "a", strconv.Itoa(i)))
 		}
 		want[id+1] = events
 	}

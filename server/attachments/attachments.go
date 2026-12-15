@@ -2,6 +2,7 @@
 package attachments
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -102,12 +103,33 @@ func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err = fitImage(tmp.Name()); err != nil {
+		refuse(rw, err)
+		return
+	}
+
 	landed, err := a.land(tmp.Name(), filepath.Join(a.dir, chat.String(), upload), name)
 	if err != nil {
 		refuse(rw, err)
 		return
 	}
 	reply(rw, http.StatusOK, landed)
+}
+
+// fitImage scales the image at path down to what a model takes, so a large
+// one sent to a chat reaches the model. Any other file is left as it is.
+func fitImage(path string) error {
+	if info, err := os.Stat(path); err != nil || info.Size() > chats.ImageBytes {
+		return err
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // G304: path is the temporary file this upload was written to.
+	if err != nil {
+		return err
+	}
+	if fitted := chats.FitImage(data); !bytes.Equal(fitted, data) {
+		return os.WriteFile(path, fitted, 0o600) //nolint:gosec // G703: path is the temporary file this upload was written to.
+	}
+	return nil
 }
 
 func (a *Attachments) land(tmp, folder, name string) (store.File, error) {

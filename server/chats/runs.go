@@ -390,11 +390,15 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 			return err
 		}
 		if chat.Model == nil {
-			listings, err := store.GetListings(ctx, tx)
+			var (
+				listings []store.Listing
+				disabled []string
+			)
+			listings, err = store.GetListings(ctx, tx)
 			if err != nil {
 				return err
 			}
-			disabled, err := store.GetDisabled(ctx, tx)
+			disabled, err = store.GetDisabled(ctx, tx)
 			if err != nil {
 				return err
 			}
@@ -485,7 +489,8 @@ func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, e
 		}
 		taken.Instructions.Sections = append(taken.Instructions.Sections, section)
 	}
-	if err = emit(*taken); err != nil {
+	err = emit(*taken)
+	if err != nil {
 		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 	}
 
@@ -771,7 +776,8 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 		if p.Failure != store.FailureQuota {
 			return runResult{}, apiErr(api.CodeBadRequest, "runs.finish: only a quota failure takes resets_at")
 		}
-		if err := c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunResetsAt(ctx, tx, run.ID, p.ResetsAt) }); err != nil {
+		err = c.store.Write(ctx, func(tx *store.Tx) error { return store.SetRunResetsAt(ctx, tx, run.ID, p.ResetsAt) })
+		if err != nil {
 			return runResult{}, err
 		}
 	}

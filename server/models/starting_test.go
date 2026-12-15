@@ -1,6 +1,7 @@
 package models_test
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -14,9 +15,7 @@ func offering(id, kind string, models ...params) params {
 
 func offered(id string, extra params) params {
 	model := params{"id": id, "name": id, "context_window": 1000, "max_tokens": 100}
-	for name, value := range extra {
-		model[name] = value
-	}
+	maps.Copy(model, extra)
 	return model
 }
 

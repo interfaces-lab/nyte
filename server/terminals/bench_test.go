@@ -25,13 +25,13 @@ func newBenchTerminal(b *testing.B) *terminal {
 	})
 
 	term := &terminal{
-		Terminal: Terminal{Columns: 120, Rows: 40, Epoch: 1},
-		ring:     newRingBuf(logLimit),
-		screen:   screen,
-		wrote:    make(chan struct{}),
-		cols:     120,
-		rows:     40,
-		settle:   time.AfterFunc(time.Hour, func() {}),
+		Columns: 120, Rows: 40, Epoch: 1,
+		ring:   newRingBuf(logLimit),
+		screen: screen,
+		wrote:  make(chan struct{}),
+		cols:   120,
+		rows:   40,
+		settle: time.AfterFunc(time.Hour, func() {}),
 	}
 	b.Cleanup(func() {
 		term.stopSettle()

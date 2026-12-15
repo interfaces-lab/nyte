@@ -85,10 +85,7 @@ func FuzzPatch(f *testing.F) {
 		if !jsontext.Value(base).IsValid() || !jsontext.Value(next).IsValid() {
 			return
 		}
-		patch, ok := diffJSON(base, next)
-		if !ok {
-			t.Fatalf("diffJSON(%s, %s) failed", base, next)
-		}
+		patch := diffJSON(base, next)
 		got, err := ApplyPatch(base, patch)
 		if err != nil {
 			t.Fatalf("patch %s on %s: %v", patch, base, err)

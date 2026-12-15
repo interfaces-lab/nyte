@@ -52,151 +52,381 @@ linters:
       rules:
         foundation:
           list-mode: lax
-          files: ["!$test", "**/id/*.go", "**/procinfo/*.go", "**/store/*.go", "**/supervisor/*.go", "**/tree/*.go"]
+          files:
+            [
+              "!$test",
+              "**/id/*.go",
+              "**/procinfo/*.go",
+              "**/store/*.go",
+              "**/supervisor/*.go",
+              "**/tree/*.go",
+            ]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "foundation packages sit below the API"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "foundation packages sit below chats"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "foundation packages sit below the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "foundation packages sit below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "foundation packages sit below the workspace"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/api,
+                desc: "foundation packages sit below the API",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "foundation packages sit below chats",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "foundation packages sit below the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "foundation packages sit below connections",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "foundation packages sit below the workspace",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         api:
           list-mode: lax
           files: ["!$test", "**/api/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "the registry knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "the registry knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "the registry knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the registry knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the registry knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "the registry knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "the registry knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "the registry knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "the registry knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "the registry knows no module",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         chats:
           list-mode: lax
           files: ["!$test", "**/chats/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "chats starts no processes; the broker does"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the broker calls chats, never the reverse"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "chats is handed Folders, what it needs from the workspace"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "chats is below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "chats starts no processes; the broker does",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "the broker calls chats, never the reverse",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "chats is handed Folders, what it needs from the workspace",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "chats is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         broker:
           list-mode: lax
           files: ["!$test", "**/broker/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "only chats writes saved state"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the broker is below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "only chats writes saved state",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "the broker is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         connections:
           list-mode: lax
           files: ["!$test", "**/connections/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "connections reaches modules only through the registry"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "connections reaches modules only through the registry"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "connections reaches modules only through the registry"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "connections reaches modules only through the registry"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "connections reaches modules only through the registry",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "connections reaches modules only through the registry",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "connections reaches modules only through the registry",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "connections reaches modules only through the registry",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         workspace:
           list-mode: lax
           files: ["!$test", "**/workspace/*.go", "**/workspace/**/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "the workspace never touches the store"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "the workspace is below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "the broker calls the workspace, never the reverse"}
-            - {pkg: github.com/interfaces-lab/nyte/server/language, desc: "language servers sit on the workspace, never the reverse"}
-            - {pkg: github.com/interfaces-lab/nyte/server/terminals, desc: "terminals sit beside the workspace"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the workspace is below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "the workspace never touches the store",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "the workspace is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "the broker calls the workspace, never the reverse",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/language,
+                desc: "language servers sit on the workspace, never the reverse",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/terminals,
+                desc: "terminals sit beside the workspace",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "the workspace is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         terminals:
           list-mode: lax
           files: ["!$test", "**/terminals/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a terminal's process lives on its PTY, not under a watcher"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "terminals are below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "terminals are below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "terminals sit beside the workspace, not on it"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "terminals are below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "a terminal's process lives on its PTY, not under a watcher",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "terminals are below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "terminals are below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "terminals sit beside the workspace, not on it",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "terminals are below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         language:
           list-mode: lax
           files: ["!$test", "**/language/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "language servers keep nothing in the store"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "language is below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "language is below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/terminals, desc: "language sits on the workspace alone"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "language is below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "language servers keep nothing in the store",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "language is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "language is below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/terminals,
+                desc: "language sits on the workspace alone",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "language is below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         resources:
           list-mode: lax
           files: ["!$test", "**/resources/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "chats reads resources, never the reverse"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "resources are below chats and the broker"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "resources read a folder's files on their own, outside the workspace"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "resources start no processes"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "resources are below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "chats reads resources, never the reverse",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "resources are below chats and the broker",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "resources read a folder's files on their own, outside the workspace",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "resources start no processes",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "resources are below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         tailscale:
           list-mode: lax
           files: ["!$test", "**/tailscale/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "tailscale keeps nothing in the store"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "tailscale lets a caller in; it knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "tailscale lets a caller in; it knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "tailscale lets a caller in; it knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "cli hands tailscale what to serve"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "tailscale keeps nothing in the store",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "tailscale lets a caller in; it knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "tailscale lets a caller in; it knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "tailscale lets a caller in; it knows no module",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "cli hands tailscale what to serve",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         data:
           list-mode: lax
           files: ["!$test", "**/data/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/api, desc: "data carries bytes; the methods that issue its tickets live in their modules"}
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "data knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "data knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "data knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "data knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "data knows no module"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "data is served beside connections, as one of its routes"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/api,
+                desc: "data carries bytes; the methods that issue its tickets live in their modules",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/store, desc: "data knows no module" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "data knows no module",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/chats, desc: "data knows no module" }
+            - { pkg: github.com/interfaces-lab/nyte/server/broker, desc: "data knows no module" }
+            - { pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "data knows no module" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "data is served beside connections, as one of its routes",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         ports:
           list-mode: lax
           files: ["!$test", "**/ports/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "ports keep nothing in the store"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "ports start no processes; they read the ones that run"}
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "ports are the machine's, not a chat's"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "ports are the machine's, not a chat's"}
-            - {pkg: github.com/interfaces-lab/nyte/server/workspace, desc: "ports sit beside the workspace"}
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "ports are below connections"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "ports keep nothing in the store",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "ports start no processes; they read the ones that run",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "ports are the machine's, not a chat's",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "ports are the machine's, not a chat's",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/workspace,
+                desc: "ports sit beside the workspace",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "ports are below connections",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         client:
           list-mode: lax
           files: ["!$test", "**/client/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/chats, desc: "a client reaches chats only over a socket"}
-            - {pkg: github.com/interfaces-lab/nyte/server/store, desc: "a client reaches the store only over a socket"}
-            - {pkg: github.com/interfaces-lab/nyte/server/broker, desc: "a client reaches the broker only over a socket"}
-            - {pkg: github.com/interfaces-lab/nyte/server/supervisor, desc: "a client starts no processes; the server's tools run over a socket"}
-            - {pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/chats,
+                desc: "a client reaches chats only over a socket",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/store,
+                desc: "a client reaches the store only over a socket",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/broker,
+                desc: "a client reaches the broker only over a socket",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/supervisor,
+                desc: "a client starts no processes; the server's tools run over a socket",
+              }
+            - { pkg: github.com/interfaces-lab/nyte/server/app, desc: "only cli builds the app" }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
         app:
           list-mode: lax
           files: ["!$test", "**/app/*.go"]
           deny:
-            - {pkg: github.com/interfaces-lab/nyte/server/connections, desc: "the app is served by connections, which cli wires"}
-            - {pkg: github.com/interfaces-lab/nyte/server/cli$, desc: "nothing imports cli but cmd/nyte"}
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/connections,
+                desc: "the app is served by connections, which cli wires",
+              }
+            - {
+                pkg: github.com/interfaces-lab/nyte/server/cli$,
+                desc: "nothing imports cli but cmd/nyte",
+              }
     govet:
       enable: [shadow]
     gocritic:

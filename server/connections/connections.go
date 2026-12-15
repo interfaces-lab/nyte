@@ -546,7 +546,7 @@ func (s *session) writeEvent(id callID, last *jsontext.Value, event jsontext.Val
 	before := *last
 	*last = bytes.Clone(event)
 	if len(before) > 0 && len(event) >= patchFrom {
-		if patch, ok := diffJSON(before, event); ok && len(patch) < len(event)/4*3 {
+		if patch := diffJSON(before, event); len(patch) < len(event)/4*3 {
 			return s.writeBinary(appendBinaryReply(nil, TagPatch, id.number, patch, nil))
 		}
 	}

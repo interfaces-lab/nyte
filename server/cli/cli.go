@@ -314,8 +314,6 @@ func (e *env) paintOn(out *os.File, text, code string) string {
 
 func (e *env) rich() bool { return isTerminal(e.stderr) && os.Getenv("TERM") != "dumb" }
 
-func (e *env) colored() bool { return e.coloredOn(e.stderr) }
-
 func (e *env) coloredOn(out *os.File) bool {
 	if _, off := os.LookupEnv("NO_COLOR"); off {
 		return false

@@ -1,6 +1,8 @@
 package chats
 
 import (
+	"slices"
+
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -44,8 +46,8 @@ func (w *working) doing() doing {
 	if w.synced && len(w.open) > 0 {
 		return doing{kind: ActivityTool, call: w.open[len(w.open)-1]}
 	}
-	for at := len(w.draft.tools) - 1; at >= 0; at-- {
-		if item := w.draft.tools[at]; item.name != "" {
+	for _, v := range slices.Backward(w.draft.tools) {
+		if item := v; item.name != "" {
 			return doing{kind: ActivityTool, call: Part{ID: item.id, Name: item.name, Input: item.input}}
 		}
 	}

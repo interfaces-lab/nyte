@@ -2,6 +2,7 @@ package chats
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -122,9 +123,22 @@ func (c *Chats) keepImage(chat id.Chat, data []byte, name string) (Part, error) 
 	return Part{Type: PartFile, Path: path, Name: named, Mime: mime, Size: int64(len(fitted)), Text: note}, nil
 }
 
+// FitImage is the image data fitted to what a model takes, for a file a
+// client uploads. It is data itself when that fits already, or isn't an image
+// that can be scaled.
+func FitImage(data []byte) []byte {
+	fitted, _, _, err := fitImage(data)
+	if err != nil {
+		return data
+	}
+	return fitted
+}
+
 // fitImage is data as an image a model takes: as it is when it fits, or
 // scaled to fit imageSide a side and encoded as PNG or JPEG within imageSent,
-// with a note giving the scale to map its coordinates back.
+// with a note giving the scale to map its coordinates back. A JPEG it encodes
+// again is turned the way its EXIF orientation says, which the new file
+// doesn't carry.
 func fitImage(data []byte) (fitted []byte, mime, note string, err error) {
 	mime = ImageType(data)
 	if mime == "" {
@@ -146,14 +160,22 @@ func fitImage(data []byte) (fitted []byte, mime, note string, err error) {
 		return nil, "", "", fmt.Errorf("it can't be read as %s: %w", mime, err)
 	}
 
+	orientation := 1
+	if mime == "image/jpeg" {
+		orientation = jpegOrientation(data)
+	}
 	scale := min(1, float64(imageSide)/float64(width), float64(imageSide)/float64(height))
 	to := image.Pt(max(1, int(math.Round(float64(width)*scale))), max(1, int(math.Round(float64(height)*scale))))
 	for {
-		if fitted, encoded, ok := encodeWithin(decoded, to, mime == "image/jpeg"); ok {
+		if fitted, encoded, ok := encodeWithin(decoded, to, orientation, mime == "image/jpeg"); ok {
 			if to.X == width && to.Y == height {
 				return fitted, encoded, "", nil
 			}
-			return fitted, encoded, fmt.Sprintf("Scaled from %dx%d to %dx%d; multiply its coordinates by %.2f to map them to the original.", width, height, to.X, to.Y, float64(width)/float64(to.X)), nil
+			from, shown := image.Pt(width, height), to
+			if orientation >= 5 {
+				from, shown = image.Pt(height, width), image.Pt(to.Y, to.X)
+			}
+			return fitted, encoded, fmt.Sprintf("Scaled from %dx%d to %dx%d; multiply its coordinates by %.2f to map them to the original.", from.X, from.Y, shown.X, shown.Y, float64(width)/float64(to.X)), nil
 		}
 		if to.X == 1 && to.Y == 1 {
 			return nil, "", "", errors.New("it can't be made small enough to send")
@@ -162,12 +184,12 @@ func fitImage(data []byte) (fitted []byte, mime, note string, err error) {
 	}
 }
 
-func encodeWithin(decoded image.Image, to image.Point, jpegFirst bool) ([]byte, string, bool) {
+func encodeWithin(decoded image.Image, to image.Point, orientation int, jpegFirst bool) ([]byte, string, bool) {
 	scaled := decoded
-	if decoded.Bounds().Size() != to {
+	if decoded.Bounds().Size() != to || orientation > 1 {
 		canvas := image.NewRGBA(image.Rectangle{Max: to})
 		draw.CatmullRom.Scale(canvas, canvas.Bounds(), decoded, decoded.Bounds(), draw.Src, nil)
-		scaled = canvas
+		scaled = oriented(canvas, orientation)
 	}
 
 	// A quality of 0 is PNG.
@@ -189,4 +211,92 @@ func encodeWithin(decoded image.Image, to image.Point, jpegFirst bool) ([]byte, 
 		}
 	}
 	return nil, "", false
+}
+
+// oriented is from turned the way an EXIF orientation of 2 to 8 says to show
+// it, and from itself for any other.
+func oriented(from *image.RGBA, orientation int) *image.RGBA {
+	if orientation < 2 || orientation > 8 {
+		return from
+	}
+	width, height := from.Rect.Dx(), from.Rect.Dy()
+	size := image.Pt(width, height)
+	if orientation >= 5 {
+		size = image.Pt(height, width)
+	}
+	turned := image.NewRGBA(image.Rectangle{Max: size})
+	for y := range height {
+		for x := range width {
+			var to image.Point
+			switch orientation {
+			case 2:
+				to = image.Pt(width-1-x, y)
+			case 3:
+				to = image.Pt(width-1-x, height-1-y)
+			case 4:
+				to = image.Pt(x, height-1-y)
+			case 5:
+				to = image.Pt(y, x)
+			case 6:
+				to = image.Pt(height-1-y, x)
+			case 7:
+				to = image.Pt(height-1-y, width-1-x)
+			case 8:
+				to = image.Pt(y, width-1-x)
+			}
+			at, put := from.PixOffset(x, y), turned.PixOffset(to.X, to.Y)
+			copy(turned.Pix[put:put+4], from.Pix[at:at+4])
+		}
+	}
+	return turned
+}
+
+// jpegOrientation is the EXIF orientation of a JPEG, 1 to 8, and 1 when it
+// has none.
+func jpegOrientation(data []byte) int {
+	for at := 2; at+4 <= len(data) && data[at] == 0xFF; {
+		marker := data[at+1]
+		if marker == 0xFF {
+			at++
+			continue
+		}
+		size := int(binary.BigEndian.Uint16(data[at+2:]))
+		// The image itself starts at SOS, and nothing after it is metadata.
+		if marker == 0xDA || size < 2 || at+2+size > len(data) {
+			break
+		}
+		if tiff, ok := bytes.CutPrefix(data[at+4:at+2+size], []byte("Exif\x00\x00")); ok && marker == 0xE1 {
+			return tiffOrientation(tiff)
+		}
+		at += 2 + size
+	}
+	return 1
+}
+
+func tiffOrientation(tiff []byte) int {
+	if len(tiff) < 8 {
+		return 1
+	}
+	var order binary.ByteOrder = binary.LittleEndian
+	if tiff[0] == 'M' {
+		order = binary.BigEndian
+	}
+	first := uint64(order.Uint32(tiff[4:]))
+	if first+2 > uint64(len(tiff)) {
+		return 1
+	}
+	entries := tiff[first+2:]
+	for range order.Uint16(tiff[first:]) {
+		if len(entries) < 12 {
+			break
+		}
+		if order.Uint16(entries) == 0x0112 {
+			if found := int(order.Uint16(entries[8:])); found >= 1 && found <= 8 {
+				return found
+			}
+			break
+		}
+		entries = entries[12:]
+	}
+	return 1
 }
