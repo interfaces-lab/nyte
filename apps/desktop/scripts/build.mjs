@@ -86,11 +86,14 @@ const stages = [
 
 if (!compiled) {
   if (assets === undefined) {
-    stages.push({
-      title: "Compile renderer",
-      tail: true,
-      run: () => pnpm("exec", "vite", "build", "--logLevel", "info"),
-    });
+    stages.push(
+      { title: "Canvas shell", run: () => pnpm("--dir", "../../packages/canvas", "build") },
+      {
+        title: "Compile renderer",
+        tail: true,
+        run: () => pnpm("exec", "vite", "build", "--logLevel", "info"),
+      },
+    );
   }
 
   stages.push({ title: "Compile main and preload", run: () => node("scripts/build-main.mjs") });

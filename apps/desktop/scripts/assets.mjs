@@ -104,17 +104,16 @@ async function buildDesktopAssets(directory) {
   const identity = await sourceIdentity();
   await mkdir(destination);
 
-  for (const name of ["desktop"]) {
-    const result = spawnSync(
-      process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-      ["--dir", `apps/${name}`, "exec", "vite", "build"],
-      {
-        cwd: root,
-        env: { ...process.env, NODE_ENV: "production" },
-        stdio: "inherit",
-        shell: process.platform === "win32",
-      },
-    );
+  for (const { name, args } of [
+    { name: "canvas", args: ["--dir", "packages/canvas", "build"] },
+    { name: "desktop", args: ["--dir", "apps/desktop", "exec", "vite", "build"] },
+  ]) {
+    const result = spawnSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", args, {
+      cwd: root,
+      env: { ...process.env, NODE_ENV: "production" },
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
 
     if (result.error) throw result.error;
 
