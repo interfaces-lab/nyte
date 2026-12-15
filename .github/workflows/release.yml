@@ -223,6 +223,7 @@ jobs:
 
   tui:
     needs: [version, assets]
+    if: ${{ needs.version.outputs.cli != '[]' }}
     permissions:
       contents: read
       id-token: write

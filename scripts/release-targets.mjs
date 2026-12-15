@@ -7,7 +7,7 @@ const RELEASE_TARGETS = [
     platform: "darwin",
     arch: "arm64",
     runner: "blacksmith-6vcpu-macos-15",
-    cli: true,
+    cli: false,
     desktop: ["--mac", "--arm64"],
   },
   {
