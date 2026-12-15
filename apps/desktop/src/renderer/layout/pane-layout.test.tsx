@@ -1,12 +1,15 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
+import { create, props } from "@stylexjs/stylex";
 import { act, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { PaneMetrics } from "./geometry.ts";
-import { PaneLayout, PaneWhenFocused, usePane } from "./pane-layout.tsx";
+import type { PaneActionName } from "./pane-actions.ts";
+import { PaneLayout, PaneWhenFocused, usePane, usePaneActions } from "./pane-layout.tsx";
+import type { PaneActions, PaneLayoutProps, PaneLook, PaneState } from "./pane-layout.tsx";
 import { createLayout, reduceLayout } from "./tree.ts";
 import type { Layout, LayoutAction, LayoutRules, PaneNode } from "./tree.ts";
 
@@ -15,6 +18,8 @@ declare global {
 }
 
 const METRICS: PaneMetrics = { gap: 1, min: { width: 100, height: 60 } };
+
+const looks = create({ pane: { order: 7 }, drop: { order: 9 } });
 
 let next = 0;
 
@@ -32,8 +37,16 @@ function Content({ note }: { readonly note: string }): ReactNode {
   return <input aria-label={note} defaultValue="" />;
 }
 
+const seen = new Map<string, PaneState>();
+
+const asks = new Map<string, PaneActions["dispatch"]>();
+
 function FocusMark(): ReactNode {
   const pane = usePane();
+  const actions = usePaneActions();
+
+  seen.set(pane.id, pane);
+  asks.set(pane.id, actions.dispatch);
 
   return <span data-mark={pane.id}>{pane.focused ? "focused" : "idle"}</span>;
 }
@@ -60,7 +73,11 @@ function dispatch(action: LayoutAction<string>): void {
   for (const listener of listeners) listener();
 }
 
-function Harness(): ReactNode {
+type Owner = Partial<PaneLayoutProps<string>>;
+
+let owner: Owner = {};
+
+function Harness({ owned = {} }: { readonly owned?: Owner }): ReactNode {
   const layout = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -78,6 +95,7 @@ function Harness(): ReactNode {
       paneLabel={(pane) => pane.content}
       metrics={METRICS}
       separatorLabel="Resize notes"
+      {...owned}
     />
   );
 }
@@ -87,6 +105,9 @@ let root: Root;
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   current = createLayout("a", "a");
+  owner = {};
+  seen.clear();
+  asks.clear();
   renders.clear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
@@ -178,6 +199,72 @@ test("F6 moves the focus to the next pane and wraps", () => {
   expect(document.querySelector('[data-mark="a"]')?.textContent).toBe("focused");
 });
 
+function field(note: string): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>(`input[aria-label="${note}"]`);
+
+  if (input === null) throw new Error(`No input in ${note}.`);
+
+  return input;
+}
+
+function mark(note: string): string | null | undefined {
+  return field(note).closest("[data-nyte-pane]")?.querySelector("[data-mark]")?.textContent;
+}
+
+function point(type: string, target: EventTarget, init: PointerEventInit = {}): void {
+  act(() => {
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, ...init }));
+  });
+}
+
+function splitFocusedOnB(): void {
+  act(() => root.render(<Harness owned={owner} />));
+  act(() =>
+    dispatch({ kind: "open", content: "b", place: { kind: "beside", target: "a", edge: "end" } }),
+  );
+}
+
+test("a press on another pane leaves the focus where it is until the pointer is let go", () => {
+  splitFocusedOnB();
+  const input = field("a");
+
+  point("pointerdown", input);
+  act(() => input.focus());
+  expect([mark("a"), mark("b")]).toEqual(["idle", "focused"]);
+
+  point("pointermove", window, { buttons: 1 });
+  expect([mark("a"), mark("b")]).toEqual(["idle", "focused"]);
+
+  point("pointerup", input);
+  expect([mark("a"), mark("b")]).toEqual(["focused", "idle"]);
+});
+
+test.each([
+  { ending: "a cancelled press", type: "pointercancel", init: {} },
+  { ending: "a pointer that comes back with its button up", type: "pointermove", init: {} },
+])("$ending hands the focus over as a release does", ({ type, init }) => {
+  splitFocusedOnB();
+
+  point("pointerdown", field("a"));
+  point(type, window, { pointerId: 2, ...init });
+  expect(mark("a")).toBe("idle");
+
+  point(type, window, init);
+  expect(mark("a")).toBe("focused");
+});
+
+test("focus that arrives with no press, as Tab brings it, moves the layout's focus at once", () => {
+  splitFocusedOnB();
+
+  act(() => field("a").focus());
+  expect([mark("a"), mark("b")]).toEqual(["focused", "idle"]);
+
+  point("pointerdown", field("a"));
+  point("pointerup", field("a"));
+  act(() => field("b").focus());
+  expect([mark("a"), mark("b")]).toEqual(["idle", "focused"]);
+});
+
 test("Escape restores a zoomed pane", () => {
   act(() => root.render(<Harness />));
   act(() =>
@@ -206,4 +293,113 @@ test("a separator resizes its split from the keyboard, one step per key", () => 
 
   expect(separator?.getAttribute("aria-valuenow")).toBe("50");
   expect(separator?.getAttribute("aria-label")).toBe("Resize notes");
+});
+
+function paneShowing(note: string): string {
+  return field(note).closest<HTMLElement>("[data-nyte-pane]")?.dataset.nytePane ?? "";
+}
+
+function ask(note: string, action: PaneActionName): void {
+  const dispatchTo = asks.get(paneShowing(note));
+
+  if (dispatchTo === undefined) throw new Error(`No pane shows ${note}.`);
+  act(() => dispatchTo(action));
+}
+
+test("a pane reads where it sits along the layout's top edge, and which actions would do something", () => {
+  splitFocusedOnB();
+  act(() =>
+    dispatch({
+      kind: "open",
+      content: "c",
+      place: { kind: "beside", target: paneShowing("b"), edge: "bottom" },
+    }),
+  );
+  const state = (note: string): PaneState | undefined => seen.get(paneShowing(note));
+
+  expect(["a", "b", "c"].map((note) => [state(note)?.topEdge, state(note)?.topStart])).toEqual([
+    [true, true],
+    [true, false],
+    [false, false],
+  ]);
+  expect(state("a")?.actions).toEqual([
+    "pane.focus",
+    "pane.focus_next",
+    "pane.focus_previous",
+    "pane.zoom",
+    "pane.close",
+    "pane.collapse",
+  ]);
+});
+
+test("a pane's chrome names an action and the layout resolves it: zoom toggles, collapse folds, focus steps", () => {
+  splitFocusedOnB();
+
+  ask("a", "pane.zoom");
+  expect(current.zoom).toBe("a");
+  expect(seen.get("a")).toMatchObject({ zoomed: true, focused: true });
+
+  ask("a", "pane.zoom");
+  expect(current.zoom).toBeNull();
+
+  ask("a", "pane.focus_next");
+  expect(current.focus[0]).toBe(paneShowing("b"));
+
+  ask("b", "pane.collapse");
+  expect(current.root.kind === "split" && current.root.children[1].collapsed).toBe(true);
+  expect(current.focus[0]).toBe("a");
+});
+
+test("a split and a close go to the layout's owner; with no owner for it, a close leaves the tree and no split is on offer", () => {
+  const asked: string[] = [];
+
+  owner = {
+    maxGroups: 3,
+    onSplit: (pane, edge) => asked.push(`split ${pane} ${edge}`),
+    onClose: (pane, group) => asked.push(`close ${pane} in ${group}`),
+  };
+  splitFocusedOnB();
+  const b = paneShowing("b");
+
+  expect(seen.get("a")?.actions).toContain("pane.split.down");
+  ask("a", "pane.split.down");
+  ask("b", "pane.split.right");
+  ask("b", "pane.close");
+  expect(asked).toEqual(["split a bottom", `split ${b} end`, `close ${b} in ${b}`]);
+  expect(hosts()).toHaveLength(2);
+
+  act(() => root.render(<Harness owned={{}} />));
+  expect(seen.get("a")?.actions).not.toContain("pane.split.down");
+  ask("a", "pane.split.down");
+  ask("b", "pane.close");
+  expect(asked).toHaveLength(3);
+  expect(hosts()).toEqual(["a"]);
+});
+
+test("the layout places its parts and leaves their look to its owner: the hosts and the overlay take the owner's styles, the sash takes the gap", () => {
+  owner = {
+    metrics: { gap: 12, min: METRICS.min },
+    paneStyle: looks.pane,
+    dropStyle: looks.drop,
+    drop: { group: "a", edge: "end" },
+  };
+  splitFocusedOnB();
+  const layoutElement = document.querySelector<HTMLElement>("[data-nyte-layout]");
+  const sash = document.querySelector<HTMLElement>('[role="separator"]');
+  const overlay = document.querySelector<HTMLElement>("[data-nyte-drop-preview]");
+
+  expect(layoutElement?.dataset.nyteGap).toBe("12");
+  const classed = (element: Element | null | undefined, look: PaneLook): boolean =>
+    (props(look).className ?? "")
+      .split(" ")
+      .every((name) => name !== "" && element?.classList.contains(name) === true);
+
+  expect(
+    [...document.querySelectorAll("[data-nyte-pane]")].every((host) => classed(host, looks.pane)),
+  ).toBe(true);
+  expect(classed(overlay, looks.drop)).toBe(true);
+  expect(classed(overlay, looks.pane)).toBe(false);
+  expect(overlay?.dataset.nyteDropPreview).toBe("end");
+  expect(sash?.style.inlineSize).toBe("12px");
+  expect(sash?.style.insetInlineStart).toMatch(/ - 0px\)$/);
 });

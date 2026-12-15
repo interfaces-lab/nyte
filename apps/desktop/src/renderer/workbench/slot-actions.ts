@@ -1,4 +1,4 @@
-import { minimumLength } from "../layout/geometry.ts";
+import { layoutFits } from "../layout/geometry.ts";
 import { findGroup, listGroups } from "../layout/tree.ts";
 import type { Edge, Place } from "../layout/tree.ts";
 import { fileActions } from "../editor/file-store.ts";
@@ -41,10 +41,7 @@ export function slotFits(
   const moved = runLayout(layout, { kind: "move", pane: slot, place });
 
   return (
-    moved !== layout &&
-    (body === undefined ||
-      (minimumLength(moved.root, "row", WORKBENCH_METRICS) <= body.width &&
-        minimumLength(moved.root, "column", WORKBENCH_METRICS) <= body.height))
+    moved !== layout && (body === undefined || layoutFits(moved.root, body, WORKBENCH_METRICS))
   );
 }
 
@@ -64,7 +61,7 @@ export function moveSlot(view: WorkbenchViewKey, slot: string, place: Place): vo
   });
 }
 
-/** Whether the slot shows in another group than the one in the titlebar. */
+/** Whether the slot shows in another group than the one in the panel's header. */
 export function outsideMain(view: WorkbenchViewState, slot: string): boolean {
   const layout = view.layout;
   const primary = layout === null ? undefined : primaryGroup(layout);

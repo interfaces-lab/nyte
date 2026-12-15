@@ -11,12 +11,12 @@ import type {
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import type { SideChatHost } from "../side-chat/side-chats.ts";
 import { toggleWorkbench } from "./commands.ts";
 import { workbench } from "./store.ts";
-import { WorkbenchStage } from "./workbench-stage.tsx";
+import { WorkbenchRailSeat, WorkbenchStage } from "./workbench-stage.tsx";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -141,6 +141,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
@@ -266,7 +267,7 @@ test("the rail collapses to the icon rail and back, and the toggle opens the pan
   expect(document.querySelector("[data-nyte-workbench]")).not.toBeNull();
   expect(rows()).toEqual(["Editor", "Changes", "Terminal"]);
 
-  act(() => toggleWorkbench(folder));
+  act(() => document.querySelector<HTMLElement>('[aria-label="Close workbench"]')?.click());
   await settle();
   expect(document.querySelector("[data-nyte-workbench]")).toBeNull();
   expect(rows()).toHaveLength(4);
@@ -283,4 +284,72 @@ test("the changes row opens Changes on Uncommitted, and the panel takes the rail
   ]);
   expect(document.querySelector('nav[aria-label="Workbench navigation"]')).toBeNull();
   expect(document.querySelector("[data-nyte-workbench]")).not.toBeNull();
+});
+
+test("in a stage of cards the closed rail sits inside the pane that has the focus, moves with it, and leaves when the panel opens", async () => {
+  folders += 1;
+  const folder = `/work/rail-${String(folders)}`;
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The rail reads only the chat on screen from the host.
+  const host = { parent: CHAT } as SideChatHost;
+  const container = document.createElement("div");
+  const connection = fakeConnection({ git: REPOSITORY });
+  let draws = 0;
+  let watching = 0;
+  const Observer = globalThis.ResizeObserver;
+
+  class CountedObserver extends Observer {
+    override observe(target: Element): void {
+      if (target.parentElement?.matches("[data-pane]") === true) watching += 1;
+      super.observe(target);
+    }
+  }
+
+  vi.stubGlobal("ResizeObserver", CountedObserver);
+  const draw = (focused: "left" | "right"): void =>
+    act(() =>
+      root?.render(
+        <SideChatHostContext value={host}>
+          <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac card>
+            <SideChatHostContext value={undefined}>
+              <span data-draw={draws} />
+              <article data-pane="left">
+                <WorkbenchRailSeat taken={focused === "left"}>left chat</WorkbenchRailSeat>
+              </article>
+              <article data-pane="right">
+                <WorkbenchRailSeat taken={focused === "right"}>right chat</WorkbenchRailSeat>
+              </article>
+            </SideChatHostContext>
+          </WorkbenchStage>
+        </SideChatHostContext>,
+      ),
+    );
+  const seated = (): (string | undefined)[] =>
+    [...document.querySelectorAll('nav[aria-label="Workbench navigation"]')].map(
+      (rail) => rail.closest<HTMLElement>("[data-pane]")?.dataset.pane,
+    );
+
+  document.body.append(container);
+  root = createRoot(container);
+  draw("left");
+  await settle();
+
+  expect(seated()).toEqual(["left"]);
+  expect(rows().slice(0, 2)).toEqual(["$0.42", "42% used | 84K / 200K"]);
+  expect(watching).toBe(1);
+
+  for (draws = 1; draws < 4; draws += 1) draw("left");
+  expect(watching).toBe(1);
+
+  draw("right");
+  await settle();
+  expect(seated()).toEqual(["right"]);
+
+  act(() => toggleWorkbench(folder));
+  expect(seated()).toEqual([]);
+  expect(document.querySelector("section[data-nyte-workbench]")?.closest("[data-pane]")).toBeNull();
+  expect(document.querySelector("section[data-nyte-workbench]")).not.toBeNull();
+
+  act(() => document.querySelector<HTMLElement>('[aria-label="Close workbench"]')?.click());
+  await settle();
+  expect(seated()).toEqual(["right"]);
 });

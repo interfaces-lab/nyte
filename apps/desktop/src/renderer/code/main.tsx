@@ -1,0 +1,110 @@
+import "@nyte-ai/ui/styles/schema.stylex";
+import "../theme/faces.ts";
+import "../theme/global.css";
+
+import { open, webSocketDial } from "@nyte-ai/sdk/connect";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import { TooltipProvider } from "@nyte-ai/ui/tooltip";
+import { StrictMode, useState } from "react";
+import type { ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import type { CodeBridge, CodeTab } from "../../shared/code-contract.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { ensureHighlighterPreloaded } from "./app-commands.ts";
+import { App } from "./app.tsx";
+import type { HostBridge } from "./app.tsx";
+import { applyAppearance } from "./appearance.ts";
+import { baseName } from "./format.ts";
+import { deviceSettings as settings } from "./settings/device.ts";
+import type { DeviceSettings } from "./settings/device.ts";
+
+function windowTitle(folder: string): string {
+  return `Nyte Code — ${baseName(folder)}`;
+}
+
+function Root({
+  connection,
+  bridge,
+  first,
+  home,
+  settings,
+}: {
+  readonly connection: Connection;
+  readonly bridge: CodeBridge | undefined;
+  readonly first: {
+    readonly folder: string;
+    readonly tab: CodeTab | undefined;
+    readonly sidebarOpen: boolean | undefined;
+  };
+  readonly home: string;
+  readonly settings: DeviceSettings;
+}): ReactElement {
+  const [folder, setFolder] = useState(first.folder);
+
+  const host: HostBridge | undefined =
+    bridge === undefined
+      ? undefined
+      : {
+          openFolder: async () => {
+            const picked = await bridge.openFolder();
+
+            if (picked === null) return;
+            document.title = windowTitle(picked);
+            setFolder(picked);
+          },
+          onCommand: bridge.onCommand,
+          openNyte: bridge.openNyte,
+          windows: bridge.windows,
+        };
+
+  return (
+    <TooltipProvider>
+      <App
+        key={folder}
+        connection={connection}
+        folder={folder}
+        home={home}
+        settings={settings}
+        {...(host === undefined ? {} : { host })}
+        {...(folder === first.folder && first.tab !== undefined ? { initialTab: first.tab } : {})}
+        {...(folder === first.folder && first.sidebarOpen !== undefined
+          ? { initialSidebarOpen: first.sidebarOpen }
+          : {})}
+      />
+    </TooltipProvider>
+  );
+}
+
+const container = document.getElementById("root");
+const query = new URLSearchParams(location.search);
+const folder = query.get("folder") ?? "";
+const sidebar = query.get("sidebar");
+const tab = query.get("tab");
+
+if (container !== null) {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const connection = open(webSocketDial(`${protocol}//${location.host}/api/control`));
+
+  document.title = windowTitle(folder);
+  applyAppearance(settings);
+  ensureHighlighterPreloaded();
+  window.addEventListener("beforeunload", () => connection.close());
+
+  createRoot(container).render(
+    <StrictMode>
+      <Root
+        connection={connection}
+        bridge={window.nyteCode}
+        first={{
+          folder,
+          tab: tab === null ? undefined : JSON.parse(tab),
+          sidebarOpen: sidebar === null ? undefined : sidebar !== "0",
+        }}
+        home={query.get("home") ?? ""}
+        settings={settings}
+      />
+    </StrictMode>,
+  );
+
+  requestAnimationFrame(() => getShellBridge().windowReady());
+}

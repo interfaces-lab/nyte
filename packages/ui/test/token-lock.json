@@ -781,6 +781,8 @@
       "--nyte-settings-section-gap",
       "--nyte-shell-card-inset",
       "--nyte-shell-card-radius",
+      "--nyte-shell-header-height",
+      "--nyte-shell-lead-clear",
       "--nyte-shell-region-padding-block-start",
       "--nyte-sidebar-ask-row-height",
       "--nyte-sidebar-gutter",
@@ -797,7 +799,6 @@
       "--nyte-sidebar-width",
       "--nyte-tab-min-width",
       "--nyte-tab-width",
-      "--nyte-titlebar-height",
       "--nyte-titlebar-traffic-light-inset",
       "--nyte-tray-gap",
       "--nyte-tray-header-height",
@@ -1081,8 +1082,9 @@
     "desktop/src/renderer/theme/schema.stylex.ts shell": [
       "cardInset",
       "cardRadius",
+      "headerHeight",
+      "leadClear",
       "regionPaddingBlockStart",
-      "titlebarHeight",
       "trafficLightInset"
     ],
     "desktop/src/renderer/theme/schema.stylex.ts sidebar": [

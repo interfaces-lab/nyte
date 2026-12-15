@@ -1,26 +1,10 @@
 import { create } from "@stylexjs/stylex";
-import {
-  control,
-  layer,
-  media,
-  radius,
-  row,
-  space,
-  target,
-} from "@nyte-ai/ui/styles/schema.stylex";
+import { control, media, radius, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { shell } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
-import { appearance, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const workbenchStyles = create({
-  root: {
-    position: "relative",
-    display: "flex",
-    minWidth: 0,
-    minHeight: 0,
-    height: "100%",
-    flexShrink: 0,
-  },
   panel: {
     position: "relative",
     display: "flex",
@@ -49,18 +33,6 @@ export const workbenchStyles = create({
   },
   railHost: { width: workbench.railWidth, minWidth: workbench.railWidth },
   railHostCompact: { width: workbench.iconRailWidth, minWidth: workbench.iconRailWidth },
-  panelOverlay: {
-    position: "absolute",
-    zIndex: layer.workbench,
-    insetBlock: 0,
-    insetInlineEnd: 0,
-    minWidth: 0,
-    width: "100cqi",
-    maxWidth: "100cqi",
-    "--nyte-hairline-elevation": shadow.shadowWorkbench,
-  },
-  panelOverlayStart: { insetInlineEnd: "auto", insetInlineStart: 0 },
-  panelHidden: { display: "none" },
   panelBody: { display: "flex", flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" },
   rail: {
     display: "flex",
@@ -140,14 +112,6 @@ export const workbenchStyles = create({
     marginInline: space.s1_5,
     backgroundColor: role.strokeQuaternary,
   },
-  panelSlot: {
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-  },
-  panelSlotHidden: { display: "none" },
   launcher: {
     display: "flex",
     flexDirection: "column",
@@ -167,8 +131,16 @@ export const workbenchStyles = create({
     insetInlineStart: `calc(${workbench.sashWidth} / -2)`,
     width: workbench.sashWidth,
   },
+  /** Between two cards the sash takes the gap that parts them. */
+  panelSashCard: {
+    insetBlock: 0,
+    insetInlineStart: `calc(-1 * ${shell.cardInset})`,
+    width: shell.cardInset,
+  },
   panelCover: { flex: 1, minWidth: 0 },
-  groupHeader: { paddingInlineStart: space.s1 },
+  panelCardBeside: { marginInlineStart: shell.cardInset },
+  panelClip: { display: "flex", flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 },
+  panelClipCard: { overflow: "clip", borderRadius: shell.cardRadius },
   groupTabs: { display: "flex", flex: 1, minWidth: 0, overflowX: "clip" },
   groupTabList: {
     display: "flex",

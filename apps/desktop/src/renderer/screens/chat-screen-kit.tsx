@@ -7,7 +7,9 @@ import type {
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import { act } from "react";
+import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { ChatScreen } from "./chat-screen.tsx";
 import { ChatStage } from "./chat-stage.tsx";
 import { TrustDialogHost } from "./folder-trust.tsx";
@@ -145,6 +147,50 @@ export async function settle(): Promise<void> {
   }
 }
 
+function tree(fake: Fake, props: Partial<ChatScreenProps>): ReactElement {
+  return (
+    <>
+      <ChatStage
+        connection={fake.connection}
+        chatId={props.chatId ?? CHAT}
+        fallbackFolder={props.fallbackFolder}
+        mac
+        screen={{
+          modelsView: undefined,
+          activityRecords: props.activityRecords ?? [],
+          chats: props.chats ?? [],
+          onOpenChat: props.onOpenChat,
+          disabled: props.disabled ?? false,
+        }}
+      >
+        <ChatScreen
+          connection={fake.connection}
+          chatId={CHAT}
+          modelsView={undefined}
+          activityRecords={[]}
+          {...props}
+        />
+      </ChatStage>
+      <TrustDialogHost />
+    </>
+  );
+}
+
+const roots = new WeakMap<HTMLElement, Root>();
+
+/** Renders the screen again in `host` with other props, as its owner would on a new row. */
+export async function rerender(
+  host: HTMLElement,
+  fake: Fake,
+  props: Partial<ChatScreenProps> = {},
+): Promise<void> {
+  const root = roots.get(host);
+
+  if (root === undefined) throw new Error("render() didn't make this host");
+  act(() => root.render(tree(fake, props)));
+  await settle();
+}
+
 export async function render(
   fake: Fake,
   props: Partial<ChatScreenProps> = {},
@@ -152,34 +198,8 @@ export async function render(
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() =>
-    root.render(
-      <>
-        <ChatStage
-          connection={fake.connection}
-          chatId={props.chatId ?? CHAT}
-          fallbackFolder={props.fallbackFolder}
-          mac
-          screen={{
-            modelsView: undefined,
-            activityRecords: props.activityRecords ?? [],
-            chats: props.chats ?? [],
-            onOpenChat: props.onOpenChat,
-            disabled: props.disabled ?? false,
-          }}
-        >
-          <ChatScreen
-            connection={fake.connection}
-            chatId={CHAT}
-            modelsView={undefined}
-            activityRecords={[]}
-            {...props}
-          />
-        </ChatStage>
-        <TrustDialogHost />
-      </>,
-    ),
-  );
+  roots.set(host, root);
+  act(() => root.render(tree(fake, props)));
   mounted.push(() => {
     act(() => root.unmount());
     host.remove();

@@ -21,7 +21,9 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<TypeToCompose input={{ current: { focus } }} mac />));
+  act(() =>
+    root.render(<TypeToCompose input={{ current: { focus, takeFiles: () => undefined } }} mac />),
+  );
 });
 
 afterEach(() => {

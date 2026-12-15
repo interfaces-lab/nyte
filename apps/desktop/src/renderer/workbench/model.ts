@@ -62,7 +62,7 @@ export type KindTab<Kind extends WorkbenchTabKind> = {
 
 export type WorkbenchTab = { [Kind in WorkbenchTabKind]: KindTab<Kind> }[WorkbenchTabKind];
 
-/** A tab in the titlebar's strip: every tab but the files, which show as one Editor tab. */
+/** A tab in the panel's strip: every tab but the files, which show as one Editor tab. */
 export type WorkbenchStripTab =
   | Exclude<WorkbenchTab, { readonly kind: "file" | "editor" }>
   | {

@@ -1,18 +1,16 @@
 import { workbenchStyles } from "./workbench.stylex.ts";
 import { props } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef } from "react";
+import { use, useRef } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView } from "@nyte-ai/sdk/server";
-import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { PaneLayout, usePane, usePaneLayout } from "../layout/pane-layout.tsx";
+import { PaneLayout, usePane, usePaneActions, usePaneLayout } from "../layout/pane-layout.tsx";
 import type { PaneLayoutHandle } from "../layout/pane-layout.tsx";
-import { PaneActions, PaneHeader } from "../layout/parts.tsx";
 import { Sash } from "../layout/sash.tsx";
 import type { SashStep } from "../layout/sash.tsx";
 import { listGroups } from "../layout/tree.ts";
@@ -22,7 +20,6 @@ import {
   WORKBENCH_CENTER_WIDTH_MIN,
   DEFAULT_WIDTH,
   workbenchSeparatorValue,
-  setActiveWorkbenchWidth,
   workbenchWidthBounds,
 } from "./width.ts";
 import { browserSurface, tabSlot, WORKBENCH_KINDS } from "./model.ts";
@@ -37,6 +34,16 @@ import { EditorPanel } from "../editor/editor-panel.tsx";
 import { openExternal } from "../lib/open-external.ts";
 import { basename } from "@nyte-ai/sdk/view";
 import { SideChatPanel } from "../side-chat/side-chat-panel.tsx";
+import {
+  cardSurface,
+  groupDrop,
+  groupPane,
+  PaneAction,
+  PaneActions,
+  PaneBody,
+  PaneHeader,
+} from "../shell/pane-chrome.tsx";
+import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import { TerminalPanel } from "../terminal/terminal-panel.tsx";
 import { BrowserPanel } from "../browser/browser-panel.tsx";
 import { terminalHost } from "../terminal/terminal-host.ts";
@@ -46,6 +53,8 @@ import { closeGroup, slotLabel } from "./slot-actions.ts";
 import { SlotMenuItems } from "./slot-menu.tsx";
 import { holdLayoutHandle, updateFrame, useWorkbenchFrame } from "./workbench-frame.ts";
 import { primaryGroup, WORKBENCH_METRICS } from "./workbench-layout.ts";
+import { WorkbenchTabStrip } from "./workbench-tab-strip.tsx";
+import { WorkbenchPanelActions } from "./workbench-toggle.tsx";
 
 type ReadyWorkspace = Extract<WorkbenchWorkspace, { readonly kind: "ready" }>;
 
@@ -145,7 +154,8 @@ function PanelContent({
 
 function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): ReactElement {
   const pane = usePane();
-  const pager = usePaneLayout();
+  const actions = usePaneActions();
+  const layout = usePaneLayout();
   const tabs = useWorkbenchViewState(viewKey).tabs;
   const terminals = useTerminalRuntime();
 
@@ -157,11 +167,11 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
     });
 
   return (
-    <PaneHeader style={workbenchStyles.groupHeader}>
+    <PaneHeader rule>
       <Tabs.Root
         value={pane.activeTab}
         xstyle={workbenchStyles.groupTabs}
-        onValueChange={(slot) => pager.focusPane(String(slot))}
+        onValueChange={(slot) => layout.dispatch("pane.focus", String(slot))}
       >
         <Tabs.List aria-label="Group tabs" xstyle={workbenchStyles.groupTabList}>
           {pane.tabs.map((slot) => {
@@ -196,36 +206,17 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
         </Tabs.List>
       </Tabs.Root>
       <PaneActions>
-        <Button
-          size="2xs"
-          variant="ghost"
-          iconOnly
+        <PaneAction
+          label={pane.zoomed ? "Restore Group" : "Maximize Group"}
           icon={pane.zoomed ? "minimize" : "expand"}
-          aria-label={pane.zoomed ? "Restore group" : "Maximize group"}
-          title={pane.zoomed ? "Restore Group" : "Maximize Group"}
-          onClick={() => pager.run({ kind: "zoom", pane: pane.zoomed ? null : pane.id })}
+          onClick={() => actions.dispatch("pane.zoom")}
         />
-        <Button
-          size="2xs"
-          variant="ghost"
-          iconOnly
+        <PaneAction
+          label="Collapse Group"
           icon="collapse"
-          aria-label="Collapse group"
-          title="Collapse Group"
-          onClick={() => {
-            if (pane.zoomed) pager.run({ kind: "zoom", pane: null });
-            pager.run({ kind: "collapse", node: pane.group, collapsed: true });
-          }}
+          onClick={() => actions.dispatch("pane.collapse")}
         />
-        <Button
-          size="2xs"
-          variant="ghost"
-          iconOnly
-          icon="x"
-          aria-label="Close group"
-          title="Close Group"
-          onClick={() => closeGroup(viewKey, pane.group)}
-        />
+        <PaneAction label="Close Group" icon="x" onClick={() => actions.dispatch("pane.close")} />
       </PaneActions>
     </PaneHeader>
   );
@@ -253,12 +244,11 @@ function WorkbenchSlot({
   return (
     <>
       {header && <GroupHeader viewKey={viewKey} />}
-      <div
+      <PaneBody
         id={`${viewKey}-panel-${slot}`}
         role="tabpanel"
         aria-labelledby={`${viewKey}-tab-${slot}`}
         aria-label={WORKBENCH_KINDS[tab.kind === "file" ? "editor" : tab.kind].label}
-        {...props(workbenchStyles.panelSlot)}
       >
         <PanelContent
           tab={tab}
@@ -268,17 +258,21 @@ function WorkbenchSlot({
           runs={runs}
           workspace={workspace}
         />
-      </div>
+      </PaneBody>
     </>
   );
 }
 
 /**
  * The workbench panel beside a chat, the old `shell/workbench.tsx` for one folder: a resizable
- * column on the chat's end side, or the whole stage while it covers the chat. Its body is a pane
- * tree of the folder's slots; the first group's tabs show in the titlebar, and every other group
- * has a header of its own. With no tab the body offers what to open. Closed, the rail stands in
- * its place, as in the old app; the titlebar toggle switches between the two.
+ * column on the chat's end side, or the whole stage while it covers the chat. Beside chat panes
+ * it is a `card` of its own, like each of them. Its first row is its header: the first group's
+ * tabs, then Maximize and Close. Its body is a pane tree of the folder's slots, which the layout
+ * engine places as groups parted by hairlines inside the one card; every group but the first has
+ * a header of its own, whose buttons name what they ask of the engine, and closing a group closes
+ * its tabs. With no tab the body offers what to open. Closed, the rail stands
+ * in its place, as in the old app, or as a `card` it draws nothing and the stage seats the rail
+ * inside the focused chat's card; a chat pane's toggle switches between the two.
  */
 export function WorkbenchPanel({
   connection,
@@ -286,6 +280,7 @@ export function WorkbenchPanel({
   runs,
   stageWidth,
   covering,
+  card = false,
 }: {
   readonly connection: Connection;
   /** The chat's folder; its view keeps the panel's tabs and width. */
@@ -295,10 +290,13 @@ export function WorkbenchPanel({
   readonly stageWidth: number;
   /** The panel takes the whole stage and hides the chat. */
   readonly covering: boolean;
+  /** The panel is a card on the window, a gap from the chat's cards, not a column of the card around it. */
+  readonly card?: boolean;
 }): ReactElement | null {
   const viewKey: WorkbenchViewKey = folder;
   const view = useWorkbenchViewState(viewKey);
   const frame = useWorkbenchFrame(viewKey);
+  const chat = use(SideChatHostContext)?.parent;
   const panelRef = useRef<HTMLElement | null>(null);
   const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);
   const stage = stageWidth > 0 ? stageWidth : 2 * WORKBENCH_CENTER_WIDTH_MIN;
@@ -366,22 +364,10 @@ export function WorkbenchPanel({
     return () => holdLayoutHandle(viewKey, null);
   };
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- tells the titlebar how wide the open panel is, so its tabs sit above it
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-
-    if (!view.expanded || panel === null) return undefined;
-    const update = (): void => setActiveWorkbenchWidth(panel.getBoundingClientRect().width);
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(panel);
-
-    return () => observer.disconnect();
-  }, [view.expanded, view.tabs.length]);
-
   if (!view.expanded) {
-    return <WorkbenchRail connection={connection} folder={folder} narrow={bounds.narrow} />;
+    return card ? null : (
+      <WorkbenchRail connection={connection} folder={folder} chat={chat} narrow={bounds.narrow} />
+    );
   }
 
   const renderPane = (pane: PaneNode<string>): ReactElement => (
@@ -396,61 +382,73 @@ export function WorkbenchPanel({
         aria-label="Workbench"
         {...props(
           workbenchStyles.panel,
-          covering
-            ? workbenchStyles.panelCover
-            : [hairline.inlineStartAfter, workbenchStyles.panelOpen],
+          covering ? workbenchStyles.panelCover : workbenchStyles.panelOpen,
+          card
+            ? [cardSurface, !covering && workbenchStyles.panelCardBeside]
+            : !covering && hairline.inlineStartAfter,
           workbenchStyles.panelWidth(view.width.pixels),
           workbenchStyles.chatMin(frame.chatMin),
         )}
       >
-        <div ref={observeBody} data-nyte-workbench-body="" {...props(workbenchStyles.panelBody)}>
-          {!covering && (
-            <Sash
-              orientation="vertical"
-              label="Resize workbench"
-              value={separator}
-              valueText={`${String(separator.now)}%`}
-              title="Drag to resize. Double-click to reset."
-              style={workbenchStyles.panelSash}
-              onDragStart={() => {
-                drag.current = { from: panelWidth, next: panelWidth };
-              }}
-              onDrag={(delta) => {
-                const current = drag.current;
+        {!covering && (
+          <Sash
+            orientation="vertical"
+            label="Resize workbench"
+            value={separator}
+            valueText={`${String(separator.now)}%`}
+            title="Drag to resize. Double-click to reset."
+            style={card ? workbenchStyles.panelSashCard : workbenchStyles.panelSash}
+            onDragStart={() => {
+              drag.current = { from: panelWidth, next: panelWidth };
+            }}
+            onDrag={(delta) => {
+              const current = drag.current;
 
-                if (current === undefined) return;
-                current.next = clampWorkbenchWidthToBounds(current.from - delta, bounds);
-                paintWidth(current.next);
-              }}
-              onDragEnd={(commit) => {
-                const current = drag.current;
+              if (current === undefined) return;
+              current.next = clampWorkbenchWidthToBounds(current.from - delta, bounds);
+              paintWidth(current.next);
+            }}
+            onDragEnd={(commit) => {
+              const current = drag.current;
 
-                drag.current = undefined;
+              drag.current = undefined;
 
-                if (current === undefined) return;
+              if (current === undefined) return;
 
-                if (commit) setWidth(current.next);
-                else paintWidth(view.width.pixels);
-              }}
-              onStep={step}
-              onReset={() => setWidth(DEFAULT_WIDTH.pixels)}
-            />
-          )}
-          {view.layout === null ? (
-            <WorkbenchLauncher folder={folder} />
-          ) : (
-            <PaneLayout
-              ref={holdHandle}
-              layout={view.layout}
-              onAction={(action) => workbench.dispatch(viewKey, { kind: "layout", action })}
-              renderPane={renderPane}
-              paneLabel={(pane) => slotLabel(view.tabs, pane.content)}
-              metrics={WORKBENCH_METRICS}
-              separatorLabel="Resize workbench groups"
-              separatorRule="always"
-              drop={frame.drop}
-            />
-          )}
+              if (commit) setWidth(current.next);
+              else paintWidth(view.width.pixels);
+            }}
+            onStep={step}
+            onReset={() => setWidth(DEFAULT_WIDTH.pixels)}
+          />
+        )}
+        <div {...props(workbenchStyles.panelClip, card && workbenchStyles.panelClipCard)}>
+          <PaneHeader edge={covering ? "lead" : "top"}>
+            <WorkbenchTabStrip viewKey={viewKey} chat={chat} />
+            <PaneActions>
+              <WorkbenchPanelActions folder={folder} />
+            </PaneActions>
+          </PaneHeader>
+          <div ref={observeBody} data-nyte-workbench-body="" {...props(workbenchStyles.panelBody)}>
+            {view.layout === null ? (
+              <WorkbenchLauncher folder={folder} />
+            ) : (
+              <PaneLayout
+                ref={holdHandle}
+                layout={view.layout}
+                onAction={(action) => workbench.dispatch(viewKey, { kind: "layout", action })}
+                onClose={(_pane, group) => closeGroup(viewKey, group)}
+                renderPane={renderPane}
+                paneLabel={(pane) => slotLabel(view.tabs, pane.content)}
+                metrics={WORKBENCH_METRICS}
+                separatorLabel="Resize workbench groups"
+                separatorRule="always"
+                paneStyle={groupPane}
+                drop={frame.drop}
+                dropStyle={groupDrop}
+              />
+            )}
+          </div>
         </div>
       </section>
     </WorkbenchWorkspaceContext>

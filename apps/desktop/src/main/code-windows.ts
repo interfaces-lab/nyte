@@ -1,0 +1,246 @@
+import { basename } from "node:path";
+import { BrowserWindow, dialog, ipcMain, screen } from "electron";
+import { CODE_CHANNELS } from "../shared/code-contract.ts";
+import type {
+  CodeAcceptTab,
+  CodeCommitDrop,
+  CodeCommitDropResult,
+  CodeDragHover,
+  CodeDragMove,
+  CodeMenuCommand,
+  CodeTab,
+} from "../shared/code-contract.ts";
+import { besideBounds, cascadeBounds, insideRect, tearOffBounds } from "./code-window-layout.ts";
+import type { Point, Rect } from "./code-window-layout.ts";
+
+/** What a new Nyte Code window starts on. */
+export interface CodeWindowStart {
+  readonly title: string;
+  readonly query: Readonly<Record<string, string>>;
+  readonly bounds?: Rect;
+}
+
+export interface CodeWindowsPorts {
+  /** Makes a window on the renderer's Code page. */
+  readonly create: (start: CodeWindowStart) => BrowserWindow;
+  /** Shows the chat window, making one when none is open. */
+  readonly openNyte: () => void;
+  readonly home: string;
+}
+
+export interface CodeWindows {
+  /** Shows `folder` in Nyte Code: the window already on it, or a new one beside `from`. */
+  open(folder: string, from?: BrowserWindow): void;
+  has(window: BrowserWindow): boolean;
+  /** Sends a menu command to the Nyte Code window in front. */
+  command(command: CodeMenuCommand): void;
+  /** Opens another window on the folder of the one in front. */
+  newWindow(): void;
+}
+
+interface Entry {
+  readonly window: BrowserWindow;
+  folder: string;
+}
+
+interface ActiveDrag {
+  readonly dragId: string;
+  readonly senderId: number;
+  hoveredId: number | null;
+}
+
+interface DropHit {
+  readonly id: number;
+  readonly entry: Entry;
+  readonly localX: number;
+  readonly localY: number;
+}
+
+function codeWindowTitle(folder: string): string {
+  return `Nyte Code — ${basename(folder)}`;
+}
+
+const BESIDE_MIN_WIDTH = 720;
+
+export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
+  const entries = new Map<number, Entry>();
+  let activeDrag: ActiveDrag | null = null;
+
+  const front = (): Entry | undefined =>
+    entries.get(BrowserWindow.getFocusedWindow()?.webContents.id ?? -1) ??
+    [...entries.values()].at(-1);
+
+  const reveal = (window: BrowserWindow): void => {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  };
+
+  const create = (folder: string, options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect }) => {
+    const window = ports.create({
+      title: codeWindowTitle(folder),
+      query: {
+        folder,
+        home: ports.home,
+        ...(options.tab === undefined ? {} : { tab: JSON.stringify(options.tab) }),
+        ...(options.sidebar === false ? { sidebar: "0" } : {}),
+      },
+      ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
+    });
+    const id = window.webContents.id;
+    const entry: Entry = { window, folder };
+
+    entries.set(id, entry);
+    window.on("focus", () => {
+      entries.delete(id);
+      entries.set(id, entry);
+    });
+    window.on("closed", () => {
+      entries.delete(id);
+      if (activeDrag?.senderId === id || activeDrag?.hoveredId === id) clearDrag();
+    });
+  };
+
+  const sendHover = (id: number, event: CodeDragHover | null): void => {
+    entries.get(id)?.window.webContents.send(CODE_CHANNELS.dragHover, event);
+  };
+
+  const clearDrag = (): void => {
+    const hoveredId = activeDrag?.hoveredId ?? null;
+
+    activeDrag = null;
+    if (hoveredId !== null) sendHover(hoveredId, null);
+  };
+
+  const dropTarget = (senderId: number, folder: string, point: Point): DropHit | undefined => {
+    for (const [id, entry] of [...entries.entries()].toReversed()) {
+      if (id === senderId || entry.folder !== folder) continue;
+      if (entry.window.isMinimized() || !entry.window.isVisible()) continue;
+      const content = entry.window.getContentBounds();
+
+      if (!insideRect(point, content)) continue;
+      const scale = entry.window.webContents.getZoomFactor();
+
+      return {
+        id,
+        entry,
+        localX: (point.x - content.x) / scale,
+        localY: (point.y - content.y) / scale,
+      };
+    }
+
+    return undefined;
+  };
+
+  const open = (folder: string, from?: BrowserWindow): void => {
+    const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
+
+    if (shown !== undefined) {
+      reveal(shown.window);
+
+      return;
+    }
+
+    if (from === undefined || from.isFullScreen()) {
+      create(folder, {});
+
+      return;
+    }
+    const bounds = from.getBounds();
+
+    create(folder, {
+      bounds: besideBounds(bounds, screen.getDisplayMatching(bounds).workArea, BESIDE_MIN_WIDTH),
+    });
+  };
+
+  const newWindow = (source = front()): void => {
+    if (source === undefined) return;
+    const bounds = source.window.getBounds();
+
+    create(source.folder, {
+      bounds: cascadeBounds(bounds, screen.getDisplayMatching(bounds).workArea),
+    });
+  };
+
+  ipcMain.on(CODE_CHANNELS.open, (event, folder: string) =>
+    open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined),
+  );
+  ipcMain.on(CODE_CHANNELS.openNyte, ports.openNyte);
+  ipcMain.on(CODE_CHANNELS.newWindow, (event) => newWindow(entries.get(event.sender.id)));
+  ipcMain.on(CODE_CHANNELS.closeWindow, (event) => entries.get(event.sender.id)?.window.close());
+  ipcMain.on(CODE_CHANNELS.dragMove, (event, { dragId, folder, label }: CodeDragMove) => {
+    const senderId = event.sender.id;
+    const hit = dropTarget(senderId, folder, screen.getCursorScreenPoint());
+    const before = activeDrag?.hoveredId ?? null;
+
+    if (before !== null && before !== (hit?.id ?? null)) sendHover(before, null);
+    activeDrag = { dragId, senderId, hoveredId: hit?.id ?? null };
+    if (hit !== undefined) {
+      sendHover(hit.id, { dragId, localX: hit.localX, localY: hit.localY, label });
+    }
+  });
+  ipcMain.on(CODE_CHANNELS.dragCancel, (event, dragId: string) => {
+    if (activeDrag?.dragId === dragId || activeDrag?.senderId === event.sender.id) clearDrag();
+  });
+
+  ipcMain.handle(CODE_CHANNELS.openFolder, async (event): Promise<string | null> => {
+    const entry = entries.get(event.sender.id);
+
+    if (entry === undefined) return null;
+    const picked = await dialog.showOpenDialog(entry.window, {
+      properties: ["openDirectory", "createDirectory"],
+      defaultPath: entry.folder,
+    });
+    const chosen = picked.filePaths[0];
+
+    if (chosen === undefined) return null;
+    entry.folder = chosen;
+    entry.window.setTitle(codeWindowTitle(chosen));
+
+    return chosen;
+  });
+  ipcMain.handle(
+    CODE_CHANNELS.commitDrop,
+    (event, { transfer, grabOffset, onlyTab }: CodeCommitDrop): CodeCommitDropResult => {
+      clearDrag();
+      const sender = entries.get(event.sender.id);
+
+      if (sender === undefined) return { outcome: "cancelled" };
+      const point = screen.getCursorScreenPoint();
+      const hit = dropTarget(event.sender.id, transfer.folder, point);
+
+      if (hit !== undefined) {
+        const accept: CodeAcceptTab = { localX: hit.localX, localY: hit.localY, transfer };
+
+        hit.entry.window.webContents.send(CODE_CHANNELS.acceptTab, accept);
+        reveal(hit.entry.window);
+
+        return { outcome: "merged", shouldCloseSource: onlyTab && entries.size > 1 };
+      }
+      const bounds = tearOffBounds(
+        point,
+        grabOffset,
+        sender.window.getBounds(),
+        screen.getDisplayNearestPoint(point).workArea,
+      );
+
+      if (onlyTab) {
+        if (!sender.window.isMaximized() && !sender.window.isFullScreen()) {
+          sender.window.setBounds(bounds);
+        }
+
+        return { outcome: "repositioned" };
+      }
+      create(transfer.folder, { tab: transfer.tab, sidebar: false, bounds });
+
+      return { outcome: "torn-off" };
+    },
+  );
+
+  return {
+    open,
+    has: (window) => [...entries.values()].some((entry) => entry.window === window),
+    command: (command) => front()?.window.webContents.send(CODE_CHANNELS.command, command),
+    newWindow: () => newWindow(),
+  };
+}

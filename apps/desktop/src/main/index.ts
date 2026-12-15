@@ -15,6 +15,9 @@ import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
 import { startBrowserService } from "./browser-service.ts";
 import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
+import { codeMenuTemplate } from "./code-menu.ts";
+import { startCodeWindows } from "./code-windows.ts";
+import type { CodeWindows, CodeWindowStart } from "./code-windows.ts";
 import type { BrowserServiceHandle } from "./browser-service.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
@@ -65,6 +68,10 @@ const rendererHtmlUrl = pathToFileURL(rendererHtmlPath);
 
 const MIN_WIDTH = 500;
 const MIN_HEIGHT = 520;
+const CODE_MIN_WIDTH = 720;
+const ZOOM_STEP = 0.1;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 3;
 const REVEAL_SAFETY_MS = 350;
 
 const windowPresenters = new WeakMap<BrowserWindow, () => void>();
@@ -73,6 +80,7 @@ let unregisterOsVerbs: (() => void) | undefined;
 let unregisterCanvasPreview: (() => void) | undefined;
 let browserService: BrowserServiceHandle | undefined;
 let browserHost: BrowserHost | undefined;
+let codeWindows: CodeWindows | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
@@ -137,6 +145,13 @@ function navigationAllowed(url: string): boolean {
   }
 }
 
+function loadCode(window: BrowserWindow, query: Readonly<Record<string, string>>): void {
+  const url = new URL("code.html", process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin);
+
+  url.search = new URLSearchParams(query).toString();
+  void window.loadURL(url.toString());
+}
+
 function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
   if (targetUrl !== undefined && navigationAllowed(targetUrl)) {
     void window.loadURL(targetUrl);
@@ -167,17 +182,18 @@ function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
   void window.loadURL("about:blank");
 }
 
-function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
+function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowStart): BrowserWindow {
   const parentBounds =
     parent !== undefined && !parent.isDestroyed() ? parent.getBounds() : undefined;
   const window = new BrowserWindow({
     width: parentBounds?.width ?? 1280,
     height: parentBounds?.height ?? 820,
     ...(parentBounds === undefined ? {} : { x: parentBounds.x + 24, y: parentBounds.y + 24 }),
-    minWidth: MIN_WIDTH,
+    ...code?.bounds,
+    minWidth: code === undefined ? MIN_WIDTH : CODE_MIN_WIDTH,
     minHeight: MIN_HEIGHT,
     show: false,
-    title: "Nyte",
+    title: code?.title ?? "Nyte",
     backgroundColor: windowBackgroundColor(),
     ...(process.platform === "darwin" ? macOSWindowChrome() : {}),
     webPreferences: {
@@ -185,11 +201,11 @@ function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      webviewTag: true,
+      webviewTag: code === undefined,
     },
   });
 
-  browserHost?.hostWindow(window);
+  if (code === undefined) browserHost?.hostWindow(window);
 
   let shown = false;
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
@@ -262,7 +278,8 @@ function createWindow(parent?: BrowserWindow, url?: string): BrowserWindow {
     openExternalLink(nextUrl);
   });
 
-  loadRenderer(window, url);
+  if (code === undefined) loadRenderer(window, url);
+  else loadCode(window, code.query);
 
   return window;
 }
@@ -278,15 +295,38 @@ function createTab(parent?: BrowserWindow, url?: string): BrowserWindow {
   return next;
 }
 
-function appWindows(): BrowserWindow[] {
+function shownWindows(): BrowserWindow[] {
   return withoutPreviews(BrowserWindow.getAllWindows());
 }
 
+function appWindows(): BrowserWindow[] {
+  return shownWindows().filter((window) => codeWindows?.has(window) !== true);
+}
+
 function dispatchMenuCommand(command: ShellMenuCommand): void {
-  const target = BrowserWindow.getFocusedWindow() ?? appWindows()[0];
+  const focused = BrowserWindow.getFocusedWindow();
+  const target = focused !== null && appWindows().includes(focused) ? focused : appWindows()[0];
 
   if (target === undefined || target.isDestroyed()) return;
   target.webContents.send(SHELL_CHANNELS.onMenuCommand, command);
+}
+
+function openNyte(): void {
+  const window = appWindows().at(-1) ?? createWindow();
+
+  if (readyWindows.has(window)) revealWindow(window);
+}
+
+function zoomFocused(step: -1 | 0 | 1): void {
+  const window = BrowserWindow.getFocusedWindow();
+
+  if (window === null || window.isDestroyed()) return;
+  const now = window.webContents.getZoomFactor();
+  const next = step === 0 ? 1 : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, now + step * ZOOM_STEP));
+
+  window.webContents.setZoomFactor(next);
+  placeWindowButtons(window);
+  sendZoom(window, next);
 }
 
 function getAppInfo(): ShellAppInfo {
@@ -402,9 +442,7 @@ function frontmostReadyWindow(): BrowserWindow | undefined {
 
   if (focused !== null && readyWindows.has(focused)) return focused;
 
-  return BrowserWindow.getAllWindows().findLast(
-    (window) => !window.isDestroyed() && readyWindows.has(window),
-  );
+  return appWindows().findLast((window) => !window.isDestroyed() && readyWindows.has(window));
 }
 
 function revealWindow(window: BrowserWindow): void {
@@ -448,6 +486,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     getAppInfo,
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
+      if (codeWindows?.has(window) === true) return;
       readyWindows.add(window);
       openWith.ready();
       if (trayChat !== undefined) {
@@ -462,6 +501,11 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     },
   });
 
+  codeWindows = startCodeWindows({
+    create: (start) => createWindow(undefined, undefined, start),
+    openNyte,
+    home: nyteHome,
+  });
   browserHost = startBrowserHost();
   unregisterCanvasPreview = registerCanvasPreview();
 
@@ -524,6 +568,20 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     updatesReady.resolve();
   })();
 
+  const codeMenu = Menu.buildFromTemplate(
+    codeMenuTemplate({
+      name: app.getName(),
+      command: (command) => codeWindows?.command(command),
+      newWindow: () => codeWindows?.newWindow(),
+      openNyte,
+      zoom: zoomFocused,
+    }),
+  );
+
+  // WARNING: macOS has one menu bar for the app; it has to follow which kind of window is in front.
+  app.on("browser-window-focus", (_event, window) => {
+    Menu.setApplicationMenu(codeWindows?.has(window) === true ? codeMenu : menu);
+  });
   Menu.setApplicationMenu(menu);
 
   if (process.platform === "darwin") {
@@ -593,6 +651,6 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (appWindows().length === 0) createWindow();
+    if (shownWindows().length === 0) createWindow();
   });
 });

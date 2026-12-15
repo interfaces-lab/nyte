@@ -6,6 +6,9 @@ export const paletteTabStyles = create({
   tabsBar: {
     flexShrink: 0,
   },
+  list: {
+    marginBlockStart: space.s2,
+  },
   tabs: {
     padding: space.s2,
     overflowX: "auto",

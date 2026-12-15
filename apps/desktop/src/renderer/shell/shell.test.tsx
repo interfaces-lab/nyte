@@ -61,12 +61,18 @@ describe("tab state", () => {
 });
 
 describe("ShellLayout", () => {
-  it("renders titlebar, tab strip, sidebar, main content, and the bell", () => {
+  it("renders the tab row above the card once there are two tabs, the sidebar, the content and the bell", () => {
+    let ids = 0;
+    const createId = (): string => `id_${String((ids += 1))}`;
     const state = windowTabs(
       reduce(
-        newChatDesk(),
-        { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "preview" },
-        () => "tab_1",
+        reduce(
+          newChatDesk(),
+          { kind: "open", place: { kind: "chat", chatId: "c1" }, intent: "permanent" },
+          createId,
+        ),
+        { kind: "new-tab" },
+        createId,
       ),
     );
     const tabs = buildTabItems(
@@ -92,6 +98,7 @@ describe("ShellLayout", () => {
         onSidebarWidthChange={() => undefined}
         onCloseAbout={() => undefined}
         mac
+        codeSwitch={<span>Open in Nyte Code</span>}
         bell={<span>Needs You, 1 item</span>}
         tabStrip={{
           tabs,
@@ -113,14 +120,23 @@ describe("ShellLayout", () => {
       </ShellLayout>,
     );
 
+    expect(tabs).toHaveLength(2);
     expect(html).toContain("Keep pinned chats visible");
     expect(html).toContain("Sidebar Content");
     expect(html).toContain("Main Content");
     expect(html).toContain("Needs You, 1 item");
     expect(html).toContain("Hide sidebar");
+    expect(html.indexOf('role="tablist"')).toBeLessThan(html.indexOf("<main"));
+    const order = ["Hide sidebar", "Open in Nyte Code", "Needs You, 1 item", "Sidebar Content"].map(
+      (part) => html.indexOf(part),
+    );
+
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(html).toContain("--_head-controls:3");
   });
 
-  it("renders collapsed sidebar state", () => {
+  it("renders no tab row for one tab, and the collapsed sidebar state", () => {
     const state = windowTabs(newChatDesk());
     const tabs = buildTabItems(state, []);
 
@@ -155,5 +171,8 @@ describe("ShellLayout", () => {
     expect(html).toContain("Show sidebar");
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain("Full Width Main");
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain("<header");
+    expect(html).toContain("--_head-controls:1");
   });
 });

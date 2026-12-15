@@ -1,7 +1,15 @@
 import { release } from "node:os";
 
-export const TITLEBAR_HEIGHT = 40;
+const CARD_INSET = 8;
 
+const HEADER_HEIGHT = 36;
+
+const LEADING_TRACK = 40;
+
+/**
+ * Where the traffic lights sit: centred on the window's first card row, which starts
+ * `--nyte-shell-card-inset` (8px) down and is `--nyte-shell-header-height` (36px) tall.
+ */
 export function macOSTrafficLightPosition(
   zoomFactor: number,
   darwinRelease: string = release(),
@@ -9,7 +17,7 @@ export function macOSTrafficLightPosition(
   const diameter = Number.parseFloat(darwinRelease) >= 25 ? 14 : 16;
 
   return {
-    x: Math.floor((TITLEBAR_HEIGHT - diameter) / 2) + 1,
-    y: Math.max(0, Math.round((TITLEBAR_HEIGHT * zoomFactor - diameter) / 2)),
+    x: Math.floor((LEADING_TRACK - diameter) / 2) + 1,
+    y: Math.max(0, Math.round((CARD_INSET + HEADER_HEIGHT / 2) * zoomFactor - diameter / 2)),
   };
 }

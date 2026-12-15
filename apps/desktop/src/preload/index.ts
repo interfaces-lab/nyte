@@ -21,6 +21,7 @@ import type {
 } from "../shared/bridge-contract.ts";
 import "./browser-bridge.ts";
 import "./canvas-preview.ts";
+import "./code-bridge.ts";
 
 async function invokeUnknown(channel: string, ...args: readonly unknown[]): Promise<unknown> {
   return ipcRenderer.invoke(channel, ...args);

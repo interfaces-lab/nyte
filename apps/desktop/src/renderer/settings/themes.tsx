@@ -44,7 +44,7 @@ export function ThemesSettings(): ReactElement {
   );
 }
 
-function ThemeImport(): ReactElement {
+export function ThemeImport(): ReactElement {
   const imported = useSetting(preferences.importedThemes);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -85,7 +85,7 @@ function ThemeImport(): ReactElement {
   );
 }
 
-function ThemePicker({ scheme }: { readonly scheme: ColorScheme }): ReactElement {
+export function ThemePicker({ scheme }: { readonly scheme: ColorScheme }): ReactElement {
   const choices = useSetting(preferences.themes);
   const imported = useSetting(preferences.importedThemes);
   const selected = findTheme(scheme, choices, imported);

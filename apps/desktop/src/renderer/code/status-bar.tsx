@@ -1,0 +1,352 @@
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { LanguageStatus, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import { Button } from "@nyte-ai/ui/button";
+import { Icon } from "@nyte-ai/ui/icon";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
+import { Toggle } from "@nyte-ai/ui/toggle";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { create, props } from "@stylexjs/stylex";
+import { useState } from "react";
+import type { ReactElement } from "react";
+import { useCursor } from "./cursors.ts";
+import { baseName, LANGUAGE_STATE_LABELS, plural } from "./format.ts";
+import { GitBranchMenu } from "./git-branch-menu.tsx";
+
+export interface CursorLocation {
+  readonly line: number;
+  readonly column: number;
+}
+
+export interface StatusBarProps {
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly repository: WorkspaceRepository | null;
+  readonly activePath: string | null;
+  readonly cursorSlot?: string | undefined;
+  readonly errors: number;
+  readonly warnings: number;
+  readonly problemsOpen?: boolean;
+  readonly terminalOpen?: boolean;
+  readonly onToggleProblems: () => void;
+  readonly onToggleTerminal: () => void;
+  readonly onGoToLine: () => void;
+  readonly onOpenLanguageSettings: () => void;
+  readonly onBranchChanged?: () => void;
+}
+
+const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
+  ts: "TypeScript",
+  mts: "TypeScript",
+  cts: "TypeScript",
+  tsx: "TypeScript React",
+  js: "JavaScript",
+  mjs: "JavaScript",
+  cjs: "JavaScript",
+  jsx: "JavaScript React",
+  go: "Go",
+  rs: "Rust",
+  py: "Python",
+  json: "JSON",
+  jsonc: "JSON with Comments",
+  md: "Markdown",
+  mdx: "MDX",
+  html: "HTML",
+  htm: "HTML",
+  css: "CSS",
+  scss: "SCSS",
+  yaml: "YAML",
+  yml: "YAML",
+  toml: "TOML",
+  sh: "Shell",
+  bash: "Shell",
+  zsh: "Shell",
+  sql: "SQL",
+  graphql: "GraphQL",
+  gql: "GraphQL",
+  c: "C",
+  h: "C",
+  cc: "C++",
+  cpp: "C++",
+  cxx: "C++",
+  hpp: "C++",
+  java: "Java",
+  kt: "Kotlin",
+  kts: "Kotlin",
+  swift: "Swift",
+  rb: "Ruby",
+  php: "PHP",
+  xml: "XML",
+  svg: "SVG",
+  zig: "Zig",
+  lua: "Lua",
+  proto: "Protocol Buffers",
+  mod: "Go Module",
+  sum: "Go Sum",
+};
+
+const LANGUAGE_BY_BASENAME: Readonly<Record<string, string>> = {
+  dockerfile: "Dockerfile",
+  makefile: "Makefile",
+  gnumakefile: "Makefile",
+  "cmakelists.txt": "CMake",
+  "go.mod": "Go Module",
+  "go.work": "Go Workspace",
+};
+
+export function languageLabelForPath(path: string): string {
+  const base = baseName(path).toLowerCase();
+  const named = LANGUAGE_BY_BASENAME[base];
+
+  if (named !== undefined) return named;
+
+  const dot = base.lastIndexOf(".");
+
+  if (dot <= 0 || dot === base.length - 1) return "Plain Text";
+
+  return LANGUAGE_BY_EXTENSION[base.slice(dot + 1)] ?? "Plain Text";
+}
+
+const POLL_BACKOFF_MS = [150, 300, 500, 1000, 1500, 2000] as const;
+const MAX_STARTING_POLLS = 18;
+
+function LanguageIndicator({
+  connection,
+  folder,
+  path,
+  onClick,
+}: {
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly path: string;
+  readonly onClick: () => void;
+}): ReactElement {
+  const [servers, setServers] = useState<readonly LanguageStatus[]>([]);
+
+  useMountEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let polls = 0;
+
+    const query = (): void => {
+      void connection.call("language.status", { folder, path }, { signal: controller.signal }).then(
+        (answer) => {
+          if (controller.signal.aborted) return;
+          setServers(answer.servers);
+
+          if (
+            answer.servers.some((server) => server.state === "starting") &&
+            polls < MAX_STARTING_POLLS
+          ) {
+            const delay = POLL_BACKOFF_MS[Math.min(polls, POLL_BACKOFF_MS.length - 1)] ?? 2000;
+
+            polls += 1;
+            timer = window.setTimeout(query, delay);
+          }
+        },
+        () => undefined,
+      );
+    };
+
+    query();
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  });
+
+  const language = languageLabelForPath(path);
+  const failed = servers.find((server) => server.state === "failed");
+  const starting = servers.find((server) => server.state === "starting");
+  const missing = servers.find((server) => server.state === "missing");
+
+  const tooltip =
+    servers.length === 0
+      ? `${language}\nOpen Editor Settings`
+      : `${servers
+          .map((server) => {
+            const base = `${server.name}: ${LANGUAGE_STATE_LABELS[server.state]}`;
+
+            return server.message !== undefined && server.message.length > 0
+              ? `${base} — ${server.message}`
+              : base;
+          })
+          .join("\n")}\nOpen Editor Settings`;
+
+  return (
+    <div {...props(styles.languageGroup)}>
+      {failed !== undefined && (
+        <Button
+          size="xs"
+          variant="ghost"
+          tone="danger"
+          icon="triangle-alert"
+          title={tooltip}
+          onClick={onClick}
+        >
+          <bdi {...props(styles.serverText, truncate)}>{failed.name} failed</bdi>
+        </Button>
+      )}
+      {failed === undefined && starting !== undefined && (
+        <span title={tooltip} {...props(styles.starting)}>
+          <bdi {...props(styles.serverText, truncate)}>Starting {starting.name}…</bdi>
+        </span>
+      )}
+      {failed === undefined && starting === undefined && missing !== undefined && (
+        <Button size="xs" variant="ghost" tone="warning" title={tooltip} onClick={onClick}>
+          <bdi {...props(styles.serverText, truncate)}>{missing.name} missing</bdi>
+        </Button>
+      )}
+      <Button size="xs" variant="ghost" title={tooltip} onClick={onClick}>
+        <span>{language}</span>
+      </Button>
+    </div>
+  );
+}
+
+export function StatusBar({
+  connection,
+  folder,
+  repository,
+  activePath,
+  cursorSlot,
+  errors,
+  warnings,
+  problemsOpen = false,
+  terminalOpen = false,
+  onToggleProblems,
+  onToggleTerminal,
+  onGoToLine,
+  onOpenLanguageSettings,
+  onBranchChanged,
+}: StatusBarProps): ReactElement {
+  const cursor = useCursor(cursorSlot);
+
+  return (
+    <footer aria-label="Status bar" {...props(text.xs, styles.bar)}>
+      <div {...props(styles.group)}>
+        {repository !== null && (
+          <GitBranchMenu
+            connection={connection}
+            folder={folder}
+            repository={repository}
+            side="top"
+            onBranchChanged={onBranchChanged}
+          />
+        )}
+        <Toggle
+          size="xs"
+          pressed={problemsOpen}
+          title={`Problems: ${plural(errors, "error")}, ${plural(warnings, "warning")}`}
+          onPressedChange={onToggleProblems}
+        >
+          <span {...props(srOnly)}>
+            Problems: {plural(errors, "error")}, {plural(warnings, "warning")}
+          </span>
+          <span aria-hidden="true" {...props(styles.problems)}>
+            <span
+              {...props(
+                errors > 0 && intent.danger,
+                styles.problemMetric,
+                errors > 0 && styles.problemAccent,
+              )}
+            >
+              <Icon name="circle-x" size="xs" />
+              <span>{errors}</span>
+            </span>
+            <span
+              {...props(
+                warnings > 0 && intent.warning,
+                styles.problemMetric,
+                warnings > 0 && styles.problemAccent,
+              )}
+            >
+              <Icon name="triangle-alert" size="xs" />
+              <span>{warnings}</span>
+            </span>
+          </span>
+        </Toggle>
+        <Toggle size="xs" icon="console" pressed={terminalOpen} onPressedChange={onToggleTerminal}>
+          Terminal
+        </Toggle>
+      </div>
+
+      <div {...props(styles.group, styles.trailing)}>
+        {cursor !== undefined && (
+          <Button size="xs" variant="ghost" title="Go to Line" onClick={onGoToLine}>
+            <span {...props(styles.tabular)}>
+              Ln {cursor.line}, Col {cursor.column}
+            </span>
+          </Button>
+        )}
+        {activePath !== null && (
+          <LanguageIndicator
+            key={`${folder}\0${activePath}`}
+            connection={connection}
+            folder={folder}
+            path={activePath}
+            onClick={onOpenLanguageSettings}
+          />
+        )}
+      </div>
+    </footer>
+  );
+}
+
+const styles = create({
+  bar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.s2,
+    flexShrink: 0,
+    height: control.heightSm,
+    paddingInline: space.s2_5,
+    color: role.contentTertiary,
+    userSelect: "none",
+  },
+  group: {
+    display: "flex",
+    alignItems: "center",
+    gap: space.s0_5,
+    minWidth: 0,
+  },
+  trailing: {
+    flexShrink: 0,
+  },
+  languageGroup: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s0_5,
+  },
+  starting: {
+    display: "inline-flex",
+    alignItems: "center",
+    paddingInline: space.s1_5,
+    color: role.contentTertiary,
+  },
+  problems: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s1_5,
+    fontVariantNumeric: "tabular-nums",
+  },
+  problemMetric: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space.s0_5,
+  },
+  problemAccent: {
+    color: role.strokeAccent,
+  },
+  serverText: {
+    maxWidth: 160,
+  },
+  tabular: {
+    fontVariantNumeric: "tabular-nums",
+  },
+});

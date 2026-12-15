@@ -38,11 +38,8 @@ import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
 import { NeedsYou } from "./shell/needs-you.tsx";
 import { useAttention } from "./shell/use-attention.ts";
 import { SidebarLayers } from "./shell/sidebar-layers.tsx";
-import { useWorkbenchViewState, workbench } from "./workbench/store.ts";
-import { WorkbenchTabStrip } from "./workbench/workbench-tab-strip.tsx";
-import { WorkbenchToggle } from "./workbench/workbench-toggle.tsx";
-import { coversChat, useWorkbenchFrame } from "./workbench/workbench-frame.ts";
-import { SplitChatButtons } from "./shell/split-chat-buttons.tsx";
+import { workbench } from "./workbench/store.ts";
+import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./shell/desk-store.ts";
 import { forgetStoredTabs, readStoredTabs } from "./shell/stored-tabs.ts";
@@ -54,6 +51,7 @@ import {
   tabPlace,
 } from "./shell/tab-state.ts";
 import type { OpenTabIntent, TabAction, WindowTabsState } from "./shell/tab-state.ts";
+import type { TabStripProps } from "./shell/tab-strip.tsx";
 import {
   claimMainDesk,
   createWindowTabs,
@@ -280,10 +278,6 @@ export function App({
     selectedChatId === undefined
       ? undefined
       : (chats.find((row) => row.id === selectedChatId) ?? openedChildren.get(selectedChatId)?.row);
-  const parentChatId =
-    selectedChatId === undefined
-      ? undefined
-      : (openedChildren.get(selectedChatId)?.parent ?? activeChat?.parent);
 
   const mac = getShellBridge().platform === "darwin";
   const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
@@ -320,9 +314,6 @@ export function App({
   const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
-  const workbenchView = useWorkbenchViewState(workbenchFolder ?? "");
-  const workbenchOpen = workbenchView.expanded;
-  const workbenchCovers = coversChat(workbenchView, useWorkbenchFrame(workbenchFolder ?? ""));
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
@@ -365,7 +356,7 @@ export function App({
     const tab = activeWindowTab(currentTabs());
     const pane = tab === undefined ? undefined : tabFocus(tab);
 
-    if (pane !== undefined) chatPanes.current?.focusPane(pane.id);
+    if (pane !== undefined) chatPanes.current?.dispatch("pane.focus", pane.id);
   };
 
   const startNewChat = (): void => {
@@ -438,6 +429,9 @@ export function App({
       case "settings":
         setSettings((current) => ({ ...current, open: !current.open }));
         break;
+      case "open-code":
+        fire(openCode(workbenchFolder ?? draftFolder));
+        break;
     }
   };
 
@@ -480,14 +474,41 @@ export function App({
     blocked.blockedChatIds,
   );
 
+  const tabStrip: Omit<TabStripProps, "mac"> = {
+    tabs: tabItems,
+    activeTabId: tabs.activeTabId,
+    onActivate: (tabId) => dispatchTabs({ kind: "activate-tab", tabId }),
+    onClose: (tabId) => dispatchTabs({ kind: "close-tab", tabId }),
+    onCloseOthers: (tabId) => dispatchTabs({ kind: "close-others", tabId }),
+    onCloseRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
+    onMoveTab: (tabId, index) => dispatchTabs({ kind: "move-tab", tabId, index }),
+    onKeep: (tabId) => dispatchTabs({ kind: "keep-tab", tabId }),
+    onNewTab: () => dispatchTabs({ kind: "new-tab" }),
+    onPinChat: (chatId, pinned) => fire(connection.call("chats.update", { chat: chatId, pinned })),
+    onRenameChat: (chatId, title) => fire(connection.call("chats.update", { chat: chatId, title })),
+    onForkChat: (chatId) => {
+      const id: IdChat = `chat_${crypto.randomUUID()}`;
+
+      fire(
+        connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id, "permanent")),
+      );
+    },
+  };
+
   return (
     <ManageProviders value={() => openSettings("providers")}>
       <ShellLayout
+        cards={!settings.open && activeTab?.view.kind === "chats"}
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         mac={mac}
+        codeSwitch={
+          window.nyteCode === undefined ? undefined : (
+            <OpenCodeButton folder={workbenchFolder ?? draftFolder} />
+          )
+        }
         bell={
           <NeedsYou
             waiting={attention.waiting}
@@ -495,57 +516,10 @@ export function App({
             onDismissWaiting={attention.dismiss}
           />
         }
-        splitChat={
-          settings.open || chatLayout?.root.kind !== "pane" || workbenchCovers ? undefined : (
-            <SplitChatButtons mac={mac} onSplit={(edge) => dispatchTabs({ kind: "split", edge })} />
-          )
-        }
-        workbenchToggle={
-          workbenchFolder === undefined || settings.open ? undefined : (
-            <WorkbenchToggle folder={workbenchFolder} mac={mac} />
-          )
-        }
-        workbenchTabs={
-          workbenchFolder === undefined ||
-          selectedChatId === undefined ||
-          settings.open ||
-          !workbenchOpen ? undefined : (
-            <WorkbenchTabStrip
-              key={workbenchFolder}
-              viewKey={workbenchFolder}
-              chat={selectedChatId}
-            />
-          )
-        }
-        parentChatId={parentChatId}
-        onOpenParent={(parent) => openChat(parent, "preview")}
         banner={<ConnectionBanner connection={connection} />}
         about={aboutInfo}
         onCloseAbout={() => setAboutInfo(undefined)}
-        tabStrip={{
-          tabs: tabItems,
-          activeTabId: tabs.activeTabId,
-          onActivate: (tabId) => dispatchTabs({ kind: "activate-tab", tabId }),
-          onClose: (tabId) => dispatchTabs({ kind: "close-tab", tabId }),
-          onCloseOthers: (tabId) => dispatchTabs({ kind: "close-others", tabId }),
-          onCloseRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
-          onMoveTab: (tabId, index) => dispatchTabs({ kind: "move-tab", tabId, index }),
-          onKeep: (tabId) => dispatchTabs({ kind: "keep-tab", tabId }),
-          onNewTab: () => dispatchTabs({ kind: "new-tab" }),
-          onPinChat: (chatId, pinned) =>
-            fire(connection.call("chats.update", { chat: chatId, pinned })),
-          onRenameChat: (chatId, title) =>
-            fire(connection.call("chats.update", { chat: chatId, title })),
-          onForkChat: (chatId) => {
-            const id: IdChat = `chat_${crypto.randomUUID()}`;
-
-            fire(
-              connection
-                .call("chats.fork", { chat: chatId, id })
-                .then(() => openChat(id, "permanent")),
-            );
-          },
-        }}
+        tabStrip={tabStrip}
         sidebar={
           <SidebarLayers
             settingsOpen={settings.open}
@@ -715,6 +689,11 @@ export function App({
                         disabled: !open,
                         chats,
                         rowFor: findRow,
+                        blockedChatIds: blocked.blockedChatIds,
+                        tabs: tabStrip,
+                        findParent: (chatId) =>
+                          openedChildren.get(chatId)?.parent ?? findRow(chatId)?.parent,
+                        onOpenParent: (parent) => openChat(parent, "preview"),
                         modelsView,
                         activityRecords,
                         workspaces,

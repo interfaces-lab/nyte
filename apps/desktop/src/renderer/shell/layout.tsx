@@ -10,8 +10,10 @@ import { Sash } from "../layout/sash.tsx";
 import { persisted } from "../lib/persisted.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
-import { Titlebar } from "./titlebar.tsx";
-import type { TitlebarProps } from "./titlebar.tsx";
+import { cardSurface } from "./pane-chrome.tsx";
+import type { TabStripProps } from "./tab-strip.tsx";
+import { titlebarStyles } from "./titlebar.stylex.ts";
+import { TabRow, WindowHead } from "./titlebar.tsx";
 
 export const SIDEBAR_DEFAULT_WIDTH = 256;
 const SIDEBAR_MIN_WIDTH = 200;
@@ -35,8 +37,19 @@ export function useSidebarWidth(): readonly [number, (width: number) => void] {
   return [width, (next) => storedWidth.set(clampSidebarWidth(next))];
 }
 
-export interface ShellLayoutProps extends TitlebarProps {
+export interface ShellLayoutProps {
+  readonly sidebarOpen: boolean;
+  readonly sidebarWidth: number;
+  readonly onToggleSidebar: () => void;
   readonly onSidebarWidthChange: (width: number) => void;
+  readonly mac: boolean;
+  readonly tabStrip: Omit<TabStripProps, "mac">;
+  /** The switch to Nyte Code, where the client has it. */
+  readonly codeSwitch?: ReactNode;
+  /** The Needs You bell. */
+  readonly bell?: ReactNode;
+  /** The content draws its own cards on the window, as chat panes and their workbench do. Otherwise one card holds it. */
+  readonly cards?: boolean;
   readonly sidebar: ReactNode;
   readonly banner?: ReactNode;
   readonly about?: ShellAppInfo;
@@ -44,6 +57,11 @@ export interface ShellLayoutProps extends TitlebarProps {
   readonly children: ReactNode;
 }
 
+/**
+ * The window: the sidebar, then the stage, whose cards sit straight on the window with no bar
+ * above them. The first card row is level with the traffic lights, and the window's head lies over
+ * its start. A second tab adds a row for the tabs above the cards, level with the lights instead.
+ */
 export function ShellLayout({
   sidebarOpen,
   sidebarWidth,
@@ -51,12 +69,9 @@ export function ShellLayout({
   onToggleSidebar,
   mac,
   tabStrip,
+  codeSwitch,
   bell,
-  splitChat,
-  workbenchToggle,
-  workbenchTabs,
-  parentChatId,
-  onOpenParent,
+  cards = false,
   sidebar,
   banner,
   about,
@@ -65,31 +80,37 @@ export function ShellLayout({
 }: ShellLayoutProps): ReactElement {
   const [dragWidth, setDragWidth] = useState<number | undefined>();
   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
+  const tabRow = tabStrip.tabs.length > 1;
+  const headControls = [codeSwitch, bell].filter((control) => control !== undefined).length + 1;
 
   return (
     <TooltipProvider>
       <ToastProvider>
-        <div data-nyte-shell {...props(styles.shell)}>
-          <Titlebar
+        <div
+          data-nyte-shell
+          {...props(
+            styles.shell,
+            titlebarStyles.headControls(headControls),
+            !sidebarOpen && !tabRow && titlebarStyles.leadClear,
+          )}
+        >
+          <div aria-hidden {...props(styles.dragBand)} />
+          <WindowHead
             sidebarOpen={sidebarOpen}
             sidebarWidth={width}
-            onToggleSidebar={onToggleSidebar}
             mac={mac}
-            tabStrip={tabStrip}
+            onToggleSidebar={onToggleSidebar}
+            codeSwitch={codeSwitch}
             bell={bell}
-            splitChat={splitChat}
-            workbenchToggle={workbenchToggle}
-            workbenchTabs={workbenchTabs}
-            parentChatId={parentChatId}
-            onOpenParent={onOpenParent}
           />
-          <div {...props(styles.stage)}>
-            <div
-              {...props(
-                styles.sidebarSeat,
-                sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
-              )}
-            >
+          <div
+            {...props(
+              styles.sidebarSeat,
+              sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
+            )}
+          >
+            <div aria-hidden {...props(styles.sidebarHead)} />
+            <div {...props(styles.railSeat)}>
               <SidebarRail open={sidebarOpen} width={width}>
                 {sidebar}
               </SidebarRail>
@@ -120,7 +141,17 @@ export function ShellLayout({
                 />
               )}
             </div>
-            <main {...props(styles.main, !sidebarOpen && styles.mainSidebarHidden)}>
+          </div>
+          <div {...props(styles.column)}>
+            {tabRow && <TabRow {...tabStrip} mac={mac} sidebarOpen={sidebarOpen} />}
+            <main
+              {...props(
+                styles.main,
+                tabRow && styles.mainBelowTabRow,
+                !sidebarOpen && styles.mainSidebarHidden,
+                !cards && [cardSurface, styles.mainClip],
+              )}
+            >
               {banner}
               {children}
             </main>

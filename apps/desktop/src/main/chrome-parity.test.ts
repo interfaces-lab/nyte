@@ -13,15 +13,15 @@ function submenuItems(
 }
 
 describe("macOS traffic lights", () => {
-  it("centers traffic lights vertically in the 40px titlebar across zoom factors", () => {
-    expect(macOSTrafficLightPosition(1, "24.6.0")).toEqual({ x: 13, y: 12 });
-    expect(macOSTrafficLightPosition(1, "25.0.0")).toEqual({ x: 14, y: 13 });
-    expect(macOSTrafficLightPosition(1.5, "25.0.0")).toEqual({ x: 14, y: 23 });
+  it("centers traffic lights on the card's header row across zoom factors", () => {
+    expect(macOSTrafficLightPosition(1, "24.6.0")).toEqual({ x: 13, y: 18 });
+    expect(macOSTrafficLightPosition(1, "25.0.0")).toEqual({ x: 14, y: 19 });
+    expect(macOSTrafficLightPosition(1.5, "25.0.0")).toEqual({ x: 14, y: 32 });
   });
 });
 
 describe("application menu template", () => {
-  it("builds macOS menu with exact chat-only commands and zero multi-app switcher items", () => {
+  it("builds the macOS menu with the chat window's commands and the switch to Nyte Code", () => {
     const dispatch = vi.fn();
     const newWindow = vi.fn();
     const checkForUpdates = vi.fn();
@@ -50,6 +50,7 @@ describe("application menu template", () => {
 
     const viewSubmenu = submenuItems(template, "View");
     expect(viewSubmenu.map((item) => item.label).filter(Boolean)).toEqual([
+      "Nyte Code",
       "Toggle Sidebar",
       "Search",
       "Focus Composer",

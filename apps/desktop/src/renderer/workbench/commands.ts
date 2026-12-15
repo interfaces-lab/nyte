@@ -2,12 +2,16 @@ import { fileActions } from "../editor/file-store.ts";
 import { launchTerminal } from "../terminal/terminal-tabs.ts";
 import type { LaunchKind, WorkbenchChangesScope, WorkbenchViewKey } from "./model.ts";
 import { absolutePath, workspaceFile } from "./paths.ts";
+import { resolvePaneAction } from "../layout/pane-actions.ts";
+import type { PaneLimits } from "../layout/pane-actions.ts";
 import { findGroup, shownPane, visibleGroups } from "../layout/tree.ts";
 import { workbench } from "./store.ts";
 import { layoutHandle } from "./workbench-frame.ts";
 import { groupSlots, primaryGroup } from "./workbench-layout.ts";
 
 const UNCOMMITTED: WorkbenchChangesScope = { kind: "uncommitted" };
+
+const NO_SPLITS: PaneLimits = { splits: false, maxGroups: undefined };
 
 export function openChanges(
   view: WorkbenchViewKey,
@@ -119,30 +123,22 @@ export function toggleTerminal(view: WorkbenchViewKey): void {
   if (state.expanded && layout !== null && dock !== undefined && dock.id !== primary?.id) {
     const shown = visibleGroups(layout).some((group) => group.id === dock.id);
     const focused = groupSlots(dock).includes(layout.focus[0]);
+    const action = shown && focused ? "pane.collapse" : "pane.focus";
+    const pane = shownPane(dock).id;
+    const handle = layoutHandle(view);
 
-    if (shown && focused) {
-      if (layout.zoom !== null) {
-        workbench.dispatch(view, {
-          kind: "layout",
-          action: { kind: "zoom", pane: null },
-        });
-      }
+    if (handle === undefined) {
+      const outcome = resolvePaneAction(layout, action, pane, NO_SPLITS);
 
-      workbench.dispatch(view, {
-        kind: "layout",
-        action: { kind: "collapse", node: dock.id, collapsed: true },
-      });
-    } else {
-      const pane = shownPane(dock).id;
-      const handle = layoutHandle(view);
+      const changes =
+        outcome?.kind === "tree"
+          ? outcome.changes
+          : outcome?.kind === "focus"
+            ? [{ kind: "focus", pane: outcome.pane } as const]
+            : [];
 
-      if (handle === undefined) {
-        workbench.dispatch(view, {
-          kind: "layout",
-          action: { kind: "focus", pane },
-        });
-      } else handle.focusPane(pane);
-    }
+      for (const change of changes) workbench.dispatch(view, { kind: "layout", action: change });
+    } else handle.dispatch(action, pane);
 
     return;
   }

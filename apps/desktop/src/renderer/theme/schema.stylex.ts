@@ -2,9 +2,12 @@ import { defineConsts } from "@stylexjs/stylex";
 import "./tokens.stylex.ts";
 
 export const shell = defineConsts({
-  titlebarHeight: "var(--nyte-titlebar-height)",
+  /** A card's first row, its title and actions; the tab strip above the cards is as tall. */
+  headerHeight: "var(--nyte-shell-header-height)",
   trafficLightInset: "var(--nyte-titlebar-traffic-light-inset)",
   cardInset: "var(--nyte-shell-card-inset)",
+  /** How far the top start card's first row starts in, past the window's controls that sit over it. */
+  leadClear: "var(--nyte-shell-lead-clear, 0px)",
   regionPaddingBlockStart: "var(--nyte-shell-region-padding-block-start)",
   cardRadius: "var(--nyte-shell-card-radius)",
 });

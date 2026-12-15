@@ -50,7 +50,7 @@ export function slotTab(view: WorkbenchViewState, slot: string): WorkbenchTabId 
   return activeEditorFile(view)?.id ?? view.tabs.find((tab) => tab.kind === "editor")?.id;
 }
 
-/** The group whose tabs show in the titlebar: the first in the tree. */
+/** The group whose tabs show in the panel's header: the first in the tree. */
 export function primaryGroup(layout: Layout<string>): GroupNode<string> | undefined {
   return listGroups(layout.root)[0];
 }

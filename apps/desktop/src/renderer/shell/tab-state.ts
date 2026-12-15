@@ -194,6 +194,34 @@ export function tabMenu(tab: TabItemView, tabs: readonly TabItemView[]): TabMenu
   };
 }
 
+/**
+ * What the menu on a chat pane's title offers: the chat's own actions, and Keep Open while its tab
+ * is a preview. Closing stays with the tab in the strip.
+ */
+export function paneMenu(
+  row: ChatsRow | undefined,
+  preview: boolean,
+  blockedChatIds?: ReadonlySet<IdChat>,
+): TabMenu {
+  return {
+    keepOpen: preview,
+    ...(row === undefined
+      ? {}
+      : {
+          chat: {
+            id: row.id,
+            pinned: row.pinned === true,
+            pinnable: row.parent === undefined,
+            forkable: !RUNNING.has(taskStateForChat(row, blockedChatIds)),
+            folder: row.folder,
+          },
+        }),
+    closable: false,
+    closeOthers: false,
+    closeRight: false,
+  };
+}
+
 /** A New Chat pane holding a typed draft, by its draft ID: it stays open, and Reopen brings it back. */
 export type DraftedTab = (draft: string) => boolean;
 

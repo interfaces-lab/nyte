@@ -73,7 +73,7 @@ test("one group shows its slots with no header, the hidden one mounted, and a sp
     ["one", undefined],
     ["two", "true"],
   ]);
-  expect(document.querySelector('[aria-label="Close group"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Close Group"]')).toBeNull();
 
   const layout = workbench.getView(folder).layout;
   const group = layout === null ? undefined : findGroup(layout.root, "two");
@@ -91,12 +91,12 @@ test("one group shows its slots with no header, the hidden one mounted, and a sp
   );
 
   expect(hosts().every((host) => host.dataset.shown === "true")).toBe(true);
-  expect(document.querySelectorAll('[aria-label="Close group"]')).toHaveLength(1);
+  expect(document.querySelectorAll('[aria-label="Close Group"]')).toHaveLength(1);
 
-  const close = document.querySelector<HTMLElement>('[aria-label="Close group"]');
+  const close = document.querySelector<HTMLElement>('[aria-label="Close Group"]');
 
   act(() => close?.click());
-  expect(document.querySelector('[aria-label="Close group"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Close Group"]')).toBeNull();
   expect(hosts()).toHaveLength(2);
 });
 
@@ -108,5 +108,31 @@ test("a maximized workbench hides the chat, which stays mounted, until it is res
   expect(chatHost().inert).toBe(true);
   expect(chatHost().textContent).toBe("chat");
   act(() => workbench.dispatch(folder, { kind: "toggle-maximized" }));
+  expect(chatHost().inert).toBe(false);
+});
+
+test("the open panel's first row holds its tabs, then Maximize and Close", () => {
+  renderStage();
+  const panel = document.querySelector<HTMLElement>("section[data-nyte-workbench]");
+  const header = panel?.querySelector("[data-nyte-workbench-body]")?.previousElementSibling;
+  const press = (label: string): void =>
+    act(() => header?.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
+  const buttons = (): (string | null)[] =>
+    [...(header?.querySelectorAll("button:not([role])") ?? [])].map(
+      (button) => button.getAttribute("aria-label") ?? button.textContent,
+    );
+
+  expect(header?.querySelector('[role="tablist"][aria-label="Workbench tabs"]')).not.toBeNull();
+  expect(buttons().slice(-3)).toEqual([
+    "New workbench tab",
+    "Maximize workbench",
+    "Close workbench",
+  ]);
+
+  press("Maximize workbench");
+  expect(chatHost().inert).toBe(true);
+  expect(buttons()[0]).toBe("Chat");
+  expect(buttons().slice(-2)).toEqual(["Restore workbench", "Close workbench"]);
+  press("Restore workbench");
   expect(chatHost().inert).toBe(false);
 });

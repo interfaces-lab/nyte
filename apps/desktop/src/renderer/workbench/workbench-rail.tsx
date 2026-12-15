@@ -1,5 +1,4 @@
 import { props } from "@stylexjs/stylex";
-import { use } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { useModelsFeed, useTurnsFeed } from "@nyte-ai/sdk/react";
@@ -19,7 +18,6 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { ChangeStats } from "../shared/change-stats.tsx";
-import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import { branchReadout, changesRepository, vcsRequestForScope } from "./change-scopes.ts";
 import type { BranchReadout, ChangesRepository } from "./change-scopes.ts";
 import { changeTotals, workingRows } from "./changes-model.ts";
@@ -280,11 +278,12 @@ function DoubleChevron({ back = false }: { readonly back?: boolean }): ReactElem
 function Rail({
   connection,
   folder,
+  chat,
 }: {
   readonly connection: Connection;
   readonly folder: WorkbenchViewKey;
+  readonly chat: IdChat | undefined;
 }): ReactElement {
-  const chat = use(SideChatHostContext)?.parent;
   const status = useVcsSnapshot(connection, folder, true).data;
   const repository = changesRepository(status);
   const readout = branchReadout(status);
@@ -366,11 +365,7 @@ function CompactRail({ folder }: { readonly folder: WorkbenchViewKey }): ReactEl
  * What the open panel shows while its folder has no tab, the old workbench's launcher: a row per
  * thing to open.
  */
-export function WorkbenchLauncher({
-  folder,
-}: {
-  readonly folder: WorkbenchViewKey;
-}): ReactElement {
+export function WorkbenchLauncher({ folder }: { readonly folder: WorkbenchViewKey }): ReactElement {
   return (
     <nav aria-label="Open in workbench" {...props(workbenchStyles.launcher)}>
       {LAUNCH_KINDS.map((kind) => (
@@ -387,9 +382,9 @@ export function WorkbenchLauncher({
 
 /**
  * What the workbench shows while its panel is closed, the old `shell/workbench-rail.tsx`: the
- * chat's cost and context, the branch, the changes, and a row per thing to open. Collapsed, or on
- * a stage too narrow for the chat beside it, it is the icon rail. The old rail's Open Tabs is not
- * ported; the titlebar lists the tabs while the panel is open.
+ * chat's cost and context, the branch, the changes, and a row per thing to open. Collapsed, or
+ * `narrow`, it is the icon rail. The old rail's Open Tabs is not ported; the panel's header lists
+ * the tabs while it is open.
  *
  * The context is the composer meter's: `turns.watch` against the model's window. The cost of a
  * chat the owner started is what `usage.list` counts toward it, its subagents and side chats
@@ -399,11 +394,14 @@ export function WorkbenchLauncher({
 export function WorkbenchRail({
   connection,
   folder,
+  chat,
   narrow,
 }: {
   readonly connection: Connection;
   readonly folder: WorkbenchViewKey;
-  /** The stage has no room for the rail's rows beside the chat. */
+  /** The chat on screen, whose cost and context the rail shows. */
+  readonly chat: IdChat | undefined;
+  /** There is no room for the rail's rows beside the chat. */
   readonly narrow: boolean;
 }): ReactElement {
   const compact = useRailCompact(folder) || narrow;
@@ -416,7 +414,11 @@ export function WorkbenchRail({
         compact ? workbenchStyles.railHostCompact : workbenchStyles.railHost,
       )}
     >
-      {compact ? <CompactRail folder={folder} /> : <Rail connection={connection} folder={folder} />}
+      {compact ? (
+        <CompactRail folder={folder} />
+      ) : (
+        <Rail connection={connection} folder={folder} chat={chat} />
+      )}
     </section>
   );
 }

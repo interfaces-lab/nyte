@@ -14,11 +14,9 @@ import { NEEDS_YOU_ANCHOR, needsYouStyles as styles } from "./needs-you.stylex.t
 const BADGE_CAP = 9;
 
 /**
- * Base UI traps focus in a popover only when it holds a close part, so the list renders a hidden one.
- *
- * The title bar clips the bell when the workbench leaves the chat side no room, and Chromium hides a box
- * anchored to a clipped anchor, so the stack lets go of the bell until it shows again. A bell
- * clipped flush to the edge still counts as intersecting, so only a visible area counts as shown.
+ * The bell in the window's head, beside the sidebar toggle: its list opens under it, and toasts
+ * stack from it. Base UI traps focus in a popover only when it holds a close part, so the list
+ * renders a hidden one.
  *
  * `waiting` are the chats that wait on the person now, listed with the held toasts until they are
  * answered or dismissed; `urgent` marks the count when one of them asks a question, for a secret or
@@ -37,7 +35,6 @@ export function NeedsYou({
   const heldToasts = useHeldToasts();
   const held = [...waiting, ...heldToasts];
   const [open, setOpen] = useState(false);
-  const [bellShown, setBellShown] = useState(true);
   const [visits, setVisits] = useState<Visits>({ opened: 0, closed: 0 });
   const bell = useRef<HTMLButtonElement>(null);
   const live = toasts.filter((item) => item.transitionStatus !== "ending");
@@ -76,7 +73,7 @@ export function NeedsYou({
         setVisits({ ...visits, opened: eventTime(details.event) });
       }}
     >
-      <span ref={observeBell(setBellShown)} {...props(styles.anchor)}>
+      <span {...props(styles.anchor)}>
         <Popover.Trigger
           ref={bell}
           render={<Button iconOnly icon="bell" aria-label={label(holding.length)} />}
@@ -90,9 +87,9 @@ export function NeedsYou({
           </span>
         )}
       </span>
-      <ToastStack anchor={bellShown ? NEEDS_YOU_ANCHOR : undefined} hidden={open} />
+      <ToastStack anchor={NEEDS_YOU_ANCHOR} hidden={open} />
       <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={4}>
+        <Popover.Positioner side="bottom" align="start" sideOffset={4}>
           <NeedsYouList
             live={live}
             held={held}
@@ -109,27 +106,6 @@ export function NeedsYou({
       </Popover.Portal>
     </Popover.Root>
   );
-}
-
-function observeBell(
-  onChange: (shown: boolean) => void,
-): (bell: HTMLElement | null) => (() => void) | undefined {
-  return (bell) => {
-    if (bell === null) return undefined;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries.at(-1);
-
-        if (entry !== undefined) onChange(entry.intersectionRatio > 0);
-      },
-      { threshold: 0.01 },
-    );
-
-    observer.observe(bell);
-
-    return () => observer.disconnect();
-  };
 }
 
 function eventTime(event: Event): number {

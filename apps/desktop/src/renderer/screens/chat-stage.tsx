@@ -8,9 +8,10 @@ import { useChatStage } from "./published-stage.ts";
 import { SideConversation } from "./chat-screen.tsx";
 
 /**
- * The chat panes beside the focused chat's workbench. The workbench opens the folder of the chat
- * the person is looking at and lists its runs; its Side Chat tab draws that chat's side chats. The
- * panes themselves sit outside that side chat host, as each chat is its own host.
+ * The chat panes beside the focused chat's workbench, each a card on the window. The workbench
+ * opens the folder of the chat the person is looking at and lists its runs; its Side Chat tab
+ * draws that chat's side chats. The panes themselves sit outside that side chat host, as each chat
+ * is its own host.
  */
 export function ChatStage({
   connection,
@@ -47,6 +48,7 @@ export function ChatStage({
         runs={stage?.runs}
         mac={mac}
         chatMinWidth={chatMinWidth}
+        card
       >
         <SideChatHostContext value={undefined}>{children}</SideChatHostContext>
       </WorkbenchStage>

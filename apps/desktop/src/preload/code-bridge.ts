@@ -1,0 +1,46 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { IpcRendererEvent } from "electron";
+import { CODE_CHANNELS } from "../shared/code-contract.ts";
+import type {
+  CodeAcceptTab,
+  CodeBridge,
+  CodeDragHover,
+  CodeMenuCommand,
+} from "../shared/code-contract.ts";
+
+const code: CodeBridge = {
+  open: (folder) => ipcRenderer.send(CODE_CHANNELS.open, folder),
+  openNyte: () => ipcRenderer.send(CODE_CHANNELS.openNyte),
+  openFolder: () => ipcRenderer.invoke(CODE_CHANNELS.openFolder),
+  onCommand: (listener) => {
+    const forward = (_event: IpcRendererEvent, command: CodeMenuCommand): void => listener(command);
+
+    ipcRenderer.on(CODE_CHANNELS.command, forward);
+
+    return () => ipcRenderer.off(CODE_CHANNELS.command, forward);
+  },
+  windows: {
+    dragMove: (payload) => ipcRenderer.send(CODE_CHANNELS.dragMove, payload),
+    dragCancel: (dragId) => ipcRenderer.send(CODE_CHANNELS.dragCancel, dragId),
+    commitDrop: (payload) => ipcRenderer.invoke(CODE_CHANNELS.commitDrop, payload),
+    closeWindow: () => ipcRenderer.send(CODE_CHANNELS.closeWindow),
+    newWindow: () => ipcRenderer.send(CODE_CHANNELS.newWindow),
+    onDragHover: (listener) => {
+      const forward = (_event: IpcRendererEvent, hover: CodeDragHover | null): void =>
+        listener(hover);
+
+      ipcRenderer.on(CODE_CHANNELS.dragHover, forward);
+
+      return () => ipcRenderer.off(CODE_CHANNELS.dragHover, forward);
+    },
+    onAcceptTab: (listener) => {
+      const forward = (_event: IpcRendererEvent, accept: CodeAcceptTab): void => listener(accept);
+
+      ipcRenderer.on(CODE_CHANNELS.acceptTab, forward);
+
+      return () => ipcRenderer.off(CODE_CHANNELS.acceptTab, forward);
+    },
+  },
+};
+
+contextBridge.exposeInMainWorld("nyteCode", code);

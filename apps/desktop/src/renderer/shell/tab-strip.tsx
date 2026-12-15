@@ -17,7 +17,7 @@ import { Tabs } from "@nyte-ai/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
-import type { MouseEvent, ReactElement } from "react";
+import type { ComponentProps, MouseEvent, ReactElement } from "react";
 import { useStripOrder } from "../layout/strip-order.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
@@ -47,8 +47,9 @@ function copy(text: string): void {
   void getShellBridge().writeClipboardText(text);
 }
 
-function TabMenuItems({
-  tab,
+/** The items of a chat's menu, on its tab in the strip or on its pane's title. */
+export function TabMenuItems({
+  title,
   menu,
   mac,
   onKeep,
@@ -59,7 +60,8 @@ function TabMenuItems({
   onRename,
   onForkChat,
 }: {
-  readonly tab: TabItemView;
+  /** The chat's title, which Copy offers. */
+  readonly title: string;
   readonly menu: TabMenu;
   readonly mac: boolean;
   readonly onKeep: () => void;
@@ -101,7 +103,7 @@ function TabMenuItems({
           <ContextMenuSub>
             <ContextMenuSubTrigger icon="copy">Copy</ContextMenuSubTrigger>
             <ContextMenuSubContent>
-              <ContextMenuItem layout="plain" onClick={() => copy(tab.title)}>
+              <ContextMenuItem layout="plain" onClick={() => copy(title)}>
                 Title
               </ContextMenuItem>
               {chat.folder !== undefined && (
@@ -138,6 +140,78 @@ function TabMenuItems({
   );
 }
 
+/**
+ * The field a chat's title turns into while it is renamed: Enter or leaving it keeps the new
+ * title, Escape the old one.
+ */
+export function RenameTitle({
+  title,
+  xstyle,
+  onRename,
+  onDone,
+}: {
+  readonly title: string;
+  readonly xstyle?: ComponentProps<typeof Input>["xstyle"];
+  readonly onRename: (title: string) => void;
+  readonly onDone: () => void;
+}): ReactElement {
+  const [draft, setDraft] = useState(title);
+  const settled = useRef(false);
+
+  const settle = (keep: boolean): void => {
+    if (settled.current) return;
+    settled.current = true;
+    const next = normalizeChatTitle(draft);
+
+    onDone();
+    if (keep && next.length > 0 && next !== title) onRename(next);
+  };
+
+  return (
+    <Input
+      aria-label={`Rename ${title}`}
+      autoFocus
+      focusRing={false}
+      size="sm"
+      xstyle={xstyle}
+      value={draft}
+      onFocus={(event) => event.currentTarget.select()}
+      onValueChange={setDraft}
+      onBlur={() => settle(true)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") settle(true);
+        if (event.key === "Escape") settle(false);
+      }}
+    />
+  );
+}
+
+/** Opens a New Chat in a tab of its own, as ⌘T does. */
+export function NewTabButton({
+  mac,
+  onNewTab,
+}: {
+  readonly mac: boolean;
+  readonly onNewTab: () => void;
+}): ReactElement {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            iconOnly
+            icon="plus"
+            aria-label="New chat tab"
+            title={undefined}
+            onClick={onNewTab}
+          />
+        }
+      />
+      <TooltipContent shortcut={[mac ? "⌘" : "Ctrl", "T"]}>New Chat Tab</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function tabAriaLabel(tab: TabItemView): string {
   const parts = [tab.title];
   if (tab.mark !== undefined && tab.mark.state !== "done") {
@@ -148,6 +222,11 @@ function tabAriaLabel(tab: TabItemView): string {
   return parts.join(", ");
 }
 
+/**
+ * The window's tabs, a pill each: click to show, drag to reorder, and a menu for the tab's chat and
+ * for closing. The window shows the strip once it has two tabs; a tab that holds a split carries
+ * the split icon.
+ */
 export function TabStrip({
   tabs,
   activeTabId,
@@ -165,23 +244,7 @@ export function TabStrip({
 }: TabStripProps): ReactElement {
   const closable = tabs.length > 1;
   const order = useStripOrder({ ids: tabs.map((tab) => tab.id), onMove: onMoveTab });
-  const [renaming, setRenaming] = useState<{ readonly tabId: string; readonly draft: string }>();
-  const editing = useRef<string>(undefined);
-
-  const endRename = (): void => {
-    editing.current = undefined;
-    setRenaming(undefined);
-  };
-
-  const commitRename = (tab: TabItemView): void => {
-    if (renaming === undefined || editing.current !== tab.id) return;
-    const title = normalizeChatTitle(renaming.draft);
-
-    endRename();
-    if (tab.chatId !== undefined && title.length > 0 && title !== tab.title) {
-      onRenameChat(tab.chatId, title);
-    }
-  };
+  const [renaming, setRenaming] = useState<string>();
 
   return (
     <Tabs.Root value={activeTabId} xstyle={styles.strip} onValueChange={onActivate}>
@@ -194,23 +257,16 @@ export function TabStrip({
             const showMark = mark !== undefined && (mark.state !== "done" || unread);
             const menu = tabMenu(tab, tabs);
 
-            if (renaming?.tabId === tab.id) {
+            if (renaming === tab.id) {
               return (
                 <div key={tab.id} {...props(styles.slot)}>
-                  <Input
-                    aria-label={`Rename ${tab.title}`}
-                    autoFocus
-                    focusRing={false}
-                    size="sm"
+                  <RenameTitle
+                    title={tab.title}
                     xstyle={styles.rename}
-                    value={renaming.draft}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onValueChange={(draft) => setRenaming({ tabId: tab.id, draft })}
-                    onBlur={() => commitRename(tab)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") commitRename(tab);
-                      if (event.key === "Escape") endRename();
+                    onRename={(title) => {
+                      if (tab.chatId !== undefined) onRenameChat(tab.chatId, title);
                     }}
+                    onDone={() => setRenaming(undefined)}
                   />
                 </div>
               );
@@ -285,7 +341,7 @@ export function TabStrip({
                     <ContextMenuTrigger render={<div {...box} />}>{content}</ContextMenuTrigger>
                     <ContextMenuContent aria-label={`${tab.title} tab actions`}>
                       <TabMenuItems
-                        tab={tab}
+                        title={tab.title}
                         menu={menu}
                         mac={mac}
                         onKeep={() => onKeep(tab.id)}
@@ -293,10 +349,7 @@ export function TabStrip({
                         onCloseOthers={() => onCloseOthers(tab.id)}
                         onCloseRight={() => onCloseRight(tab.id)}
                         onPinChat={onPinChat}
-                        onRename={() => {
-                          editing.current = tab.id;
-                          setRenaming({ tabId: tab.id, draft: tab.title });
-                        }}
+                        onRename={() => setRenaming(tab.id)}
                         onForkChat={onForkChat}
                       />
                     </ContextMenuContent>
@@ -308,20 +361,7 @@ export function TabStrip({
         </div>
       </Tabs.List>
       <span {...props(styles.control)}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                iconOnly
-                icon="plus"
-                aria-label="New chat tab"
-                title={undefined}
-                onClick={onNewTab}
-              />
-            }
-          />
-          <TooltipContent shortcut={[mac ? "⌘" : "Ctrl", "T"]}>New Chat Tab</TooltipContent>
-        </Tooltip>
+        <NewTabButton mac={mac} onNewTab={onNewTab} />
       </span>
     </Tabs.Root>
   );

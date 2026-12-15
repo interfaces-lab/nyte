@@ -198,6 +198,7 @@ export function FilePalette({
           aria-label={
             commands !== undefined ? tab.label : mode.kind === "symbol" ? "Symbols" : "Files"
           }
+          xstyle={commands === undefined ? undefined : paletteTabStyles.list}
         >
           <Command.Empty>
             {mode.kind === "files" && filesError !== null ? (

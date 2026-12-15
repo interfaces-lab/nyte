@@ -1,16 +1,12 @@
-import { elementVariable } from "../lib/element-variable.ts";
 import { workbench } from "./tokens.stylex.ts";
 
-const activeWidth = elementVariable("--nyte-active-workbench-width", "500px");
-
-/** Hands the open panel's width to the titlebar, whose workbench tabs sit above the panel. */
-export const attachActiveWorkbenchWidth = activeWidth.attach;
-
-export function setActiveWorkbenchWidth(width: number): void {
-  activeWidth.set(`${String(width)}px`);
-}
-
 export const WORKBENCH_CENTER_WIDTH_MIN = workbench.centerWidthMin;
+
+/**
+ * The narrowest chat pane that holds the rail's rows: narrower, and the rows, 214px wide, would
+ * leave the chat beside them less than the centre's minimum, so the pane gets the icon rail.
+ */
+export const RAIL_PANE_WIDTH_MIN = WORKBENCH_CENTER_WIDTH_MIN + 214;
 
 export interface WorkbenchWidth {
   readonly pixels: number;

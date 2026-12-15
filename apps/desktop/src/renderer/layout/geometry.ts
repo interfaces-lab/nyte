@@ -99,19 +99,38 @@ export function boxAt(
   };
 }
 
-/** The half of a box a drop on one of its edges takes, or the whole box for a drop in its centre. */
-export function edgeBox(box: Box, edge: Edge | "center"): Box {
+/** Whether every group of a layout keeps its minimum size in a frame of this size. */
+export function layoutFits<C>(
+  root: LayoutNode<C>,
+  frame: { readonly width: number; readonly height: number },
+  metrics: PaneMetrics,
+): boolean {
+  return (
+    minimumLength(root, "row", metrics) <= frame.width &&
+    minimumLength(root, "column", metrics) <= frame.height
+  );
+}
+
+/**
+ * The box a drop on one of a group's edges would take, or the whole box for a drop in its centre:
+ * half the group, less half the `gap` that would part the two panes.
+ */
+export function edgeBox(box: Box, edge: Edge | "center", gap = 0): Box {
+  const half = (length: Piecewise): Piecewise => add(scale(length, 0.5), constant(-gap / 2));
+  const past = (start: Piecewise, length: Piecewise): Piecewise =>
+    add(add(start, scale(length, 0.5)), constant(gap / 2));
+
   switch (edge) {
     case "center":
       return box;
     case "start":
-      return { ...box, width: scale(box.width, 0.5) };
+      return { ...box, width: half(box.width) };
     case "end":
-      return { ...box, x: add(box.x, scale(box.width, 0.5)), width: scale(box.width, 0.5) };
+      return { ...box, x: past(box.x, box.width), width: half(box.width) };
     case "top":
-      return { ...box, height: scale(box.height, 0.5) };
+      return { ...box, height: half(box.height) };
     case "bottom":
-      return { ...box, y: add(box.y, scale(box.height, 0.5)), height: scale(box.height, 0.5) };
+      return { ...box, y: past(box.y, box.height), height: half(box.height) };
     default: {
       const _exhaustive: never = edge;
 

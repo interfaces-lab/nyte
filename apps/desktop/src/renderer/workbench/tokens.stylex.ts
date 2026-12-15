@@ -10,7 +10,6 @@ export const workbench = defineConsts({
   centerWidthMin: 360,
   editorWidthMin: 480,
   widthDefault: 588,
-  activeWidth: "var(--nyte-active-workbench-width, 500px)",
   railWidth: "var(--nyte-workbench-rail-width, 214px)",
   railGap: "var(--nyte-workbench-rail-gap, 16px)",
   rowGap: "var(--nyte-workbench-row-gap, var(--nyte-row-gap))",

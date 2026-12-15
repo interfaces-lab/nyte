@@ -11,6 +11,7 @@ import {
   fakeConnection,
   mounted,
   render,
+  rerender,
   settle,
   shot,
   snapshot,
@@ -267,6 +268,47 @@ test("the Agents tray dots a finished agent that is unread, and marks one that e
   expect(marks("Step groups")).toEqual(["Done"]);
   expect(marks("Audit lint rules")).toEqual(["Unread"]);
   expect(marks("Scroll anchoring")).toEqual(["Stopped"]);
+});
+
+test("a chat on show is marked read at each row that lands unread, and not while the window is away", async () => {
+  const row = (extra: Partial<ChatsRow>): ChatsRow => ({
+    id: CHAT,
+    title: "Parent",
+    created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T10:05:00Z",
+    sequence: "2",
+    ...extra,
+  });
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const onMarkRead = vi.fn();
+  const fake = fakeConnection({ snapshot: snapshot() });
+  const host = await render(fake, { chats: [row({ unread: true })], onMarkRead });
+
+  expect(onMarkRead).toHaveBeenCalledTimes(1);
+
+  await rerender(host, fake, { chats: [row({})], onMarkRead });
+  expect(onMarkRead).toHaveBeenCalledTimes(1);
+
+  await rerender(host, fake, { chats: [row({ unread: true, sequence: "5" })], onMarkRead });
+  expect(onMarkRead).toHaveBeenCalledTimes(2);
+
+  await rerender(host, fake, { chats: [row({ sequence: "5" })], onMarkRead });
+  expect(onMarkRead).toHaveBeenCalledTimes(2);
+
+  focused.mockReturnValue(false);
+  await act(async () => {
+    window.dispatchEvent(new Event("blur"));
+  });
+  await rerender(host, fake, { chats: [row({ unread: true, sequence: "8" })], onMarkRead });
+  expect(onMarkRead).toHaveBeenCalledTimes(2);
+
+  focused.mockReturnValue(true);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(onMarkRead).toHaveBeenCalledTimes(3);
+  expect(onMarkRead).toHaveBeenLastCalledWith(CHAT);
+  focused.mockRestore();
 });
 
 test("a sent message shows its images, and an edit sends chats.edit with kept and new files", async () => {

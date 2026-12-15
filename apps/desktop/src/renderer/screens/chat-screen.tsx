@@ -84,6 +84,7 @@ import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
 import { TrustOffer, trustWithheld } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
+import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
 import { chatDockStyles } from "./chat-dock.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
@@ -135,6 +136,8 @@ export interface ChatScreenProps {
   readonly disabled?: boolean;
   readonly inputRef?: RefObject<ComposerFocus | null>;
   readonly onMarkRead?: (chatId: IdChat) => void;
+  /** On screen, so what lands in the chat is read as it lands. */
+  readonly visible?: boolean;
   /** The chat this one is a side chat of: it shows in that chat's Side Chat tab, without a workbench of its own. */
   readonly sideOf?: IdChat;
 }
@@ -150,6 +153,7 @@ export function ChatScreen({
   disabled = false,
   inputRef,
   onMarkRead,
+  visible = true,
   sideOf,
 }: ChatScreenProps): ReactElement {
   const owner: DraftOwner = `chat:${chatId}`;
@@ -219,14 +223,18 @@ export function ChatScreen({
   const gitFeed = useGitFeed(connection, folder);
 
   const hasSnapshot = snapshot !== undefined;
+  const looking = useWindowFocused() && visible;
+  const row = chats.find((item) => item.id === chatId);
+  const unseen = row?.unread === true ? row.sequence : undefined;
+  const due = hasSnapshot && looking && (row === undefined || unseen !== undefined);
   const markRead = useEffectEvent((id: IdChat) => {
     onMarkRead?.(id);
   });
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- Acknowledge chat read once its initial snapshot arrives.
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a chat on show is read once its snapshot arrives, and again at each row that lands unread while the person looks at it
   useEffect(() => {
-    if (hasSnapshot) markRead(chatId);
-  }, [chatId, hasSnapshot]);
+    if (due) markRead(chatId);
+  }, [chatId, due, unseen]);
 
   const inbox = snapshot?.inbox ?? [];
   const steeredItems = inbox.filter((item) => item.delivery === "steer");

@@ -131,6 +131,12 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
       label: "View",
       submenu: [
         {
+          label: "Nyte Code",
+          accelerator: "Control+Shift+2",
+          click: () => options.dispatch("open-code"),
+        },
+        { type: "separator" },
+        {
           label: "Toggle Sidebar",
           accelerator: "CommandOrControl+B",
           click: () => options.dispatch("toggle-sidebar"),

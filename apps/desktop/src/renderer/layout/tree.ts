@@ -178,13 +178,41 @@ export function visibleGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
   return walk(layout.root);
 }
 
-/** The shown pane `step` groups away from the focused one in visual order, wrapping around. */
-export function stepPane<C>(layout: Layout<C>, step: 1 | -1): string | undefined {
+/** The groups along the layout's top edge, from the start: the zoomed one alone while zoomed. */
+export function topGroups<C>(layout: Layout<C>): readonly GroupNode<C>[] {
+  if (layout.zoom !== null) {
+    const zoomed = findGroup(layout.root, layout.zoom);
+
+    if (zoomed !== undefined) return [zoomed];
+  }
+
+  const walk = (node: LayoutNode<C>): readonly GroupNode<C>[] => {
+    if (node.kind !== "split") return [node];
+    const shown = node.children.filter((child) => child.collapsed !== true);
+    const across = shown.length === 0 ? node.children : shown;
+
+    return node.direction === "row"
+      ? across.flatMap((child) => walk(child.node))
+      : walk(across[0].node);
+  };
+
+  return walk(layout.root);
+}
+
+/**
+ * The shown pane `step` groups away from a pane in visual order, wrapping around. It steps from
+ * the focused pane unless `from` names another.
+ */
+export function stepPane<C>(
+  layout: Layout<C>,
+  step: 1 | -1,
+  from: string = layout.focus[0],
+): string | undefined {
   const order = visibleGroups(layout).map((group) => shownPane(group).id);
 
   if (order.length < 2) return undefined;
-  const focused = findGroup(layout.root, layout.focus[0]);
-  const at = order.indexOf(focused === undefined ? "" : shownPane(focused).id);
+  const start = findGroup(layout.root, from);
+  const at = order.indexOf(start === undefined ? "" : shownPane(start).id);
 
   return order[(at + step + order.length) % order.length];
 }

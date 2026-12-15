@@ -1,35 +1,58 @@
 import { Button } from "@nyte-ai/ui/button";
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
-import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { toggleWorkbench } from "./commands.ts";
 import { useWorkbenchViewState, workbench } from "./store.ts";
 
-const styles = create({
-  controls: { display: "inline-flex", alignItems: "center", gap: space.px },
-});
-
 /**
- * The titlebar's workbench controls: Maximize or Restore while it is open, and the old
- * `PanelToggle` with `id="workbench-toggle"`, which shows or hides the chat folder's workbench
- * panel, as ⌘⌥B does.
+ * A chat pane's switch for its folder's workbench panel, the old `PanelToggle`: it shows or hides
+ * the panel, as ⌘⌥B does. The focused pane's is the `primary` one and carries
+ * `id="workbench-toggle"`, where the focus goes when the panel's last tab closes.
  */
 export function WorkbenchToggle({
   folder,
   mac,
+  primary,
 }: {
   readonly folder: string;
   readonly mac: boolean;
+  readonly primary: boolean;
 }): ReactElement {
-  const view = useWorkbenchViewState(folder);
-  const open = view.expanded;
+  const open = useWorkbenchViewState(folder).expanded;
 
   return (
-    <span {...props(styles.controls)}>
-      {open && view.tabs.length > 0 && (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Toggle
+            id={primary ? "workbench-toggle" : undefined}
+            iconOnly
+            indicator="glyph"
+            aria-label={open ? "Close workbench panel" : "Open workbench panel"}
+            aria-keyshortcuts={mac ? "Meta+Alt+B" : "Control+Alt+B"}
+            pressed={open}
+            onPressedChange={() => toggleWorkbench(folder)}
+          >
+            <PanelToggleIcon side="right" visible={open} />
+          </Toggle>
+        }
+      />
+      <TooltipContent shortcut={mac ? ["⌘", "⌥", "B"] : ["Ctrl", "Alt", "B"]}>
+        {open ? "Close Workbench Panel" : "Open Workbench Panel"}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The open panel's own controls, at the end of its header: Maximize or Restore, and Close. */
+export function WorkbenchPanelActions({ folder }: { readonly folder: string }): ReactElement {
+  const view = useWorkbenchViewState(folder);
+
+  return (
+    <>
+      {view.tabs.length > 0 && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -51,23 +74,17 @@ export function WorkbenchToggle({
       <Tooltip>
         <TooltipTrigger
           render={
-            <Toggle
-              id="workbench-toggle"
+            <Button
               iconOnly
-              indicator="glyph"
-              aria-label={open ? "Close workbench panel" : "Open workbench panel"}
-              aria-keyshortcuts={mac ? "Meta+Alt+B" : "Control+Alt+B"}
-              pressed={open}
-              onPressedChange={() => toggleWorkbench(folder)}
-            >
-              <PanelToggleIcon side="right" visible={open} />
-            </Toggle>
+              icon="x"
+              aria-label="Close workbench"
+              title={undefined}
+              onClick={() => toggleWorkbench(folder)}
+            />
           }
         />
-        <TooltipContent shortcut={mac ? ["⌘", "⌥", "B"] : ["Ctrl", "Alt", "B"]}>
-          {open ? "Close Workbench Panel" : "Open Workbench Panel"}
-        </TooltipContent>
+        <TooltipContent>Close Workbench</TooltipContent>
       </Tooltip>
-    </span>
+    </>
   );
 }

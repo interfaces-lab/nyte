@@ -1,11 +1,14 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { props } from "@stylexjs/stylex";
-import type { StyleXStyles } from "@stylexjs/stylex";
+import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
 import { createContext, use, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactElement, ReactNode, Ref } from "react";
 import { boxStyle, edgeBox, layoutGeometry, WHOLE } from "./geometry.ts";
 import type { Box, Geometry, PaneMetrics, Separator } from "./geometry.ts";
 import { layoutStyles as styles } from "./layout.stylex.ts";
+import { availablePaneActions, PANE_ACTIONS, resolvePaneAction } from "./pane-actions.ts";
+import type { PaneActionName, PaneLimits } from "./pane-actions.ts";
+import { createPressFocus } from "./press-focus.ts";
 import { measureSeparator, sizesAfterMove } from "./resize.ts";
 import type { Frame } from "./resize.ts";
 import { Sash } from "./sash.tsx";
@@ -16,10 +19,13 @@ import {
   listPanes,
   reduceLayout,
   shownPane,
-  stepPane,
+  topGroups,
   visibleGroups,
 } from "./tree.ts";
 import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode, PaneSize } from "./tree.ts";
+
+/** Styles the layout's owner lays over an element the layout places: anything `props` takes. */
+export type PaneLook = StyleXArray<CompiledStyles | null | undefined | false>;
 
 /** What a part of a pane reads about its pane. */
 export interface PaneState {
@@ -34,15 +40,27 @@ export interface PaneState {
   /** The panes of this pane's stack, by ID; just this pane outside a stack. */
   readonly tabs: readonly string[];
   readonly activeTab: string;
+  /** The pane's group lies along the layout's top edge. */
+  readonly topEdge: boolean;
+  /** The pane's group is the first along the top edge: the layout's top start corner. */
+  readonly topStart: boolean;
+  /** The actions that would do something for this pane now. */
+  readonly actions: readonly PaneActionName[];
 }
 
-/** The commands a pane's own parts may run: every action that carries no content. */
-export type PaneCommand = Exclude<LayoutAction<never>, { readonly kind: "open" | "replace" }>;
-
 export interface PaneLayoutApi {
-  readonly run: (command: PaneCommand) => void;
-  /** Focuses a pane and its content: the target it registered, the element it last focused, or its first control. */
-  readonly focusPane: (id: string) => void;
+  /**
+   * Runs a named action on a pane. `pane.focus` also focuses the pane's content: the target it
+   * registered, the element it last focused, or its first control.
+   */
+  readonly dispatch: (action: PaneActionName, target: string) => void;
+}
+
+/** The actions of the pane a component renders in. */
+export interface PaneActions {
+  readonly dispatch: (action: PaneActionName) => void;
+  /** Whether the action would do anything now, for chrome to offer it or switch it off. */
+  readonly can: (action: PaneActionName) => boolean;
 }
 
 export interface PaneLayoutHandle extends PaneLayoutApi {
@@ -60,6 +78,15 @@ export interface DropPreview {
  * change of tab never moves a pane's DOM node or remounts its content. The tree only decides where
  * each host sits, through CSS boxes that follow the container with no script. The layout's owner
  * keeps it; this view shows it and reports actions.
+ *
+ * The layout is headless: it places the hosts, the separators and the drop overlay, and draws
+ * nothing else. What a pane looks like is its owner's: `paneStyle` and `dropStyle` dress the host
+ * and the overlay, and whatever `renderPane` returns reads its pane with `usePane` and asks for
+ * changes by name through `usePaneActions`.
+ *
+ * A pane takes the focus when something in it is pressed or focused. A press reports its focus
+ * when the pointer is let go, so nothing that follows the focus moves under a held button; the
+ * keyboard and commands move it at once.
  */
 export interface PaneLayoutProps<C> {
   readonly layout: Layout<C>;
@@ -72,19 +99,23 @@ export interface PaneLayoutProps<C> {
   readonly separatorLabel: string;
   readonly separatorRule?: "hover" | "always";
   readonly drop?: DropPreview | null;
+  /** Makes the content of a new pane beside `pane`; without it no pane offers a split. */
+  readonly onSplit?: (pane: string, edge: Edge) => void;
+  /** Lets go of a pane's content and closes it; without it the pane just leaves the tree. */
+  readonly onClose?: (pane: string, group: string) => void;
+  /** The most groups the layout holds, past which no pane offers a split. */
+  readonly maxGroups?: number;
+  /** The look of each pane's host, on top of its place. */
+  readonly paneStyle?: PaneLook;
+  /** The look of the drop overlay, on top of its place. */
+  readonly dropStyle?: PaneLook;
   readonly ref?: Ref<PaneLayoutHandle>;
-  readonly style?: StyleXStyles;
 }
 
 interface LayoutBus extends PaneLayoutApi {
-  readonly connect: (handlers: BusHandlers) => () => void;
+  readonly connect: (dispatch: PaneLayoutApi["dispatch"]) => () => void;
   readonly register: (pane: string, focus: () => void) => () => void;
   readonly target: (pane: string) => (() => void) | undefined;
-}
-
-interface BusHandlers {
-  readonly run: (command: PaneCommand) => void;
-  readonly focusDom: (pane: string) => void;
 }
 
 const PaneContext = createContext<PaneState | undefined>(undefined);
@@ -99,6 +130,14 @@ const STEP = 0.02;
 
 const LARGE_STEP = 0.1;
 
+const NO_ACTIONS: readonly PaneActionName[] = [];
+
+function readActions(joined: string): readonly PaneActionName[] {
+  const names = new Set(joined.split(" "));
+
+  return PANE_ACTIONS.filter((name) => names.has(name));
+}
+
 const RESIZE_RULES: LayoutRules<unknown> = {
   identify: () => undefined,
   newId: () => "",
@@ -108,22 +147,18 @@ const RESIZE_RULES: LayoutRules<unknown> = {
 const FOCUSABLE = 'textarea, input, [contenteditable="true"], button, [href], [tabindex="0"]';
 
 function createBus(): LayoutBus {
-  let handlers: BusHandlers | undefined;
+  let dispatch: PaneLayoutApi["dispatch"] | undefined;
   const targets = new Map<string, () => void>();
 
   return {
     connect: (next) => {
-      handlers = next;
+      dispatch = next;
 
       return () => {
-        if (handlers === next) handlers = undefined;
+        if (dispatch === next) dispatch = undefined;
       };
     },
-    run: (command) => handlers?.run(command),
-    focusPane: (id) => {
-      handlers?.run({ kind: "focus", pane: id });
-      requestAnimationFrame(() => handlers?.focusDom(id));
-    },
+    dispatch: (action, target) => dispatch?.(action, target),
     register: (pane, focus) => {
       targets.set(pane, focus);
 
@@ -144,65 +179,102 @@ export function PaneLayout<C>({
   separatorLabel,
   separatorRule = "hover",
   drop = null,
+  onSplit,
+  onClose,
+  maxGroups,
+  paneStyle,
+  dropStyle,
   ref,
-  style,
 }: PaneLayoutProps<C>): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const lastFocused = useRef(new Map<string, HTMLElement>());
   const [bus] = useState(createBus);
-  const run = useEffectEvent((command: PaneCommand) => onAction(command));
+  const [presses] = useState(createPressFocus);
+  const limits: PaneLimits = { splits: onSplit !== undefined, maxGroups };
+  const takeFocus = useEffectEvent((pane: string) => {
+    if (layout.focus[0] !== pane) onAction({ kind: "focus", pane });
+  });
 
-  useMountEffect(() =>
-    bus.connect({
-      run: (command) => run(command),
-      focusDom: (id) => {
-        const host = root.current?.querySelector<HTMLElement>(
-          `[data-nyte-pane="${CSS.escape(id)}"]`,
-        );
+  const focusContent = (id: string): void => {
+    const host = root.current?.querySelector<HTMLElement>(`[data-nyte-pane="${CSS.escape(id)}"]`);
 
-        if (host === null || host === undefined || host.inert) return;
-        const target = bus.target(id);
+    if (host === null || host === undefined || host.inert) return;
+    const target = bus.target(id);
 
-        if (target !== undefined) {
-          target();
+    if (target !== undefined) {
+      target();
 
-          return;
-        }
+      return;
+    }
 
-        const remembered = lastFocused.current.get(id);
+    const remembered = lastFocused.current.get(id);
 
-        if (remembered?.isConnected === true && host.contains(remembered)) {
-          remembered.focus({ preventScroll: true });
+    if (remembered?.isConnected === true && host.contains(remembered)) {
+      remembered.focus({ preventScroll: true });
 
-          return;
-        }
+      return;
+    }
 
-        (host.querySelector<HTMLElement>(FOCUSABLE) ?? host).focus({ preventScroll: true });
-      },
-    }),
-  );
+    (host.querySelector<HTMLElement>(FOCUSABLE) ?? host).focus({ preventScroll: true });
+  };
 
-  useImperativeHandle(
-    ref,
-    () => ({ run: bus.run, focusPane: bus.focusPane, element: () => root.current }),
-    [bus],
-  );
+  const dispatch = useEffectEvent((action: PaneActionName, target: string) => {
+    const outcome = resolvePaneAction(layout, action, target, limits);
+
+    switch (outcome?.kind) {
+      case undefined:
+        return;
+      case "focus": {
+        const pane = outcome.pane;
+
+        onAction({ kind: "focus", pane });
+        requestAnimationFrame(() => focusContent(pane));
+
+        return;
+      }
+
+      case "tree":
+        for (const change of outcome.changes) onAction(change);
+
+        return;
+      case "split":
+        onSplit?.(outcome.pane, outcome.edge);
+
+        return;
+      case "close":
+        if (onClose === undefined) onAction({ kind: "close", pane: outcome.pane });
+        else onClose(outcome.pane, outcome.group);
+
+        return;
+      default: {
+        const _exhaustive: never = outcome;
+
+        return _exhaustive;
+      }
+    }
+  });
+
+  useMountEffect(() => presses.connect((pane) => takeFocus(pane)));
+  useMountEffect(() => bus.connect((action, target) => dispatch(action, target)));
+
+  useImperativeHandle(ref, () => ({ dispatch: bus.dispatch, element: () => root.current }), [bus]);
 
   const geometry = layoutGeometry(layout, metrics);
   const shownGroups = new Set(visibleGroups(layout).map((group) => group.id));
   const zoomedGroup = layout.zoom === null ? undefined : findGroup(layout.root, layout.zoom)?.id;
+  const top = topGroups(layout).map((group) => group.id);
   const panes = listPanes(layout.root).toSorted((left, right) =>
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
   );
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "F6" || event.altKey || event.ctrlKey || event.metaKey) return;
-    const next = stepPane(layout, event.shiftKey ? -1 : 1);
+    const action = event.shiftKey ? "pane.focus_previous" : "pane.focus_next";
 
-    if (next === undefined) return;
+    if (resolvePaneAction(layout, action, layout.focus[0], limits) === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    bus.focusPane(next);
+    bus.dispatch(action, layout.focus[0]);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -223,7 +295,8 @@ export function PaneLayout<C>({
       <div
         ref={root}
         data-nyte-layout=""
-        {...props(styles.root, style)}
+        data-nyte-gap={metrics.gap}
+        {...props(styles.root)}
         onKeyDownCapture={onKeyDownCapture}
         onKeyDown={onKeyDown}
       >
@@ -244,14 +317,19 @@ export function PaneLayout<C>({
               focused={layout.focus[0] === pane.id}
               zoomed={zoomed}
               groups={shownGroups.size}
+              topEdge={top.includes(group.id)}
+              topStart={top[0] === group.id}
+              actions={availablePaneActions(layout, pane.id, limits).join(" ")}
+              look={paneStyle}
               layered={shownGroups.size >= LAYER_FROM}
               box={zoomed ? WHOLE : (geometry.groups.get(group.id) ?? WHOLE)}
               label={paneLabel(pane)}
               renderPane={renderPane}
-              onFocusPane={(target) => {
+              onPress={(pointerId) => presses.press(pointerId, pane.id)}
+              onFocusWithin={(target) => {
                 if (target instanceof HTMLElement) lastFocused.current.set(pane.id, target);
 
-                if (layout.focus[0] !== pane.id) onAction({ kind: "focus", pane: pane.id });
+                presses.request(pane.id);
               }}
             />
           );
@@ -274,8 +352,8 @@ export function PaneLayout<C>({
           <div
             aria-hidden
             data-nyte-drop-preview={drop.edge}
-            {...props(styles.drop)}
-            style={boxStyle(edgeBox(dropBox, drop.edge))}
+            {...props(styles.drop, dropStyle)}
+            style={boxStyle(edgeBox(dropBox, drop.edge, metrics.gap))}
           />
         )}
       </div>
@@ -292,11 +370,16 @@ interface PaneSlotProps<C> {
   readonly focused: boolean;
   readonly zoomed: boolean;
   readonly groups: number;
+  readonly topEdge: boolean;
+  readonly topStart: boolean;
+  readonly actions: string;
+  readonly look: PaneLook;
   readonly layered: boolean;
   readonly box: Box;
   readonly label: string;
   readonly renderPane: (pane: PaneNode<C>) => ReactNode;
-  readonly onFocusPane: (target: EventTarget | null) => void;
+  readonly onPress: (pointerId: number) => void;
+  readonly onFocusWithin: (target: EventTarget) => void;
 }
 
 function PaneSlot<C>({
@@ -308,11 +391,16 @@ function PaneSlot<C>({
   focused,
   zoomed,
   groups,
+  topEdge,
+  topStart,
+  actions,
+  look,
   layered,
   box,
   label,
   renderPane,
-  onFocusPane,
+  onPress,
+  onFocusWithin,
 }: PaneSlotProps<C>): ReactElement {
   const body = renderPane(pane);
   const tabsKey = tabs.join("\n");
@@ -325,6 +413,9 @@ function PaneSlot<C>({
     groups,
     tabs: tabsKey.split("\n"),
     activeTab,
+    topEdge,
+    topStart,
+    actions: actions === "" ? NO_ACTIONS : readActions(actions),
   };
 
   return (
@@ -340,15 +431,14 @@ function PaneSlot<C>({
       tabIndex={-1}
       {...props(
         styles.host,
+        look,
         !shown && styles.hostHidden,
         zoomed && styles.hostZoomed,
         layered && styles.hostLayer,
       )}
       style={boxStyle(box)}
-      onPointerDownCapture={() => {
-        if (!focused) onFocusPane(null);
-      }}
-      onFocusCapture={(event) => onFocusPane(event.target)}
+      onPointerDownCapture={(event) => onPress(event.pointerId)}
+      onFocusCapture={(event) => onFocusWithin(event.target)}
     >
       <PaneContext value={state}>{body}</PaneContext>
     </div>
@@ -372,20 +462,21 @@ function separatorKey(separator: Separator): string {
 
 function sashStyle(separator: Separator, gap: number): CSSProperties {
   const box = boxStyle(separator.box);
-  const pad = `${String((SASH_HIT - gap) / 2)}px`;
+  const hit = Math.max(SASH_HIT, gap);
+  const pad = `${String((hit - gap) / 2)}px`;
 
   return separator.direction === "row"
     ? {
         insetInlineStart: `calc(${String(box.insetInlineStart)} - ${pad})`,
         insetBlockStart: box.insetBlockStart,
-        inlineSize: `${String(SASH_HIT)}px`,
+        inlineSize: `${String(hit)}px`,
         blockSize: box.blockSize,
       }
     : {
         insetInlineStart: box.insetInlineStart,
         insetBlockStart: `calc(${String(box.insetBlockStart)} - ${pad})`,
         inlineSize: box.inlineSize,
-        blockSize: `${String(SASH_HIT)}px`,
+        blockSize: `${String(hit)}px`,
       };
 }
 
@@ -517,13 +608,24 @@ export function usePane(): PaneState {
   return state;
 }
 
-/** Commands for the layout this pane renders in; stable across renders. */
+/** The layout this pane renders in, to run an action on any of its panes; stable across renders. */
 export function usePaneLayout(): PaneLayoutApi {
   const bus = use(BusContext);
 
   if (bus === undefined) throw new Error("usePaneLayout() needs a PaneLayout around it.");
 
   return bus;
+}
+
+/** The actions of the pane this component renders in: what its chrome's buttons call. */
+export function usePaneActions(): PaneActions {
+  const pane = usePane();
+  const layout = usePaneLayout();
+
+  return {
+    dispatch: (action) => layout.dispatch(action, pane.id),
+    can: (action) => pane.actions.includes(action),
+  };
 }
 
 /** Registers what focusing this pane focuses, such as its composer, so F6 and focus commands land on it. */

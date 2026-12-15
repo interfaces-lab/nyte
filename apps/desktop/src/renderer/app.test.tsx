@@ -1,11 +1,14 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { props } from "@stylexjs/stylex";
 import { App } from "./app.tsx";
 import { getShellBridge } from "./lib/shell-bridge.ts";
+import { paneHost } from "./shell/pane-marker.stylex.ts";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -54,7 +57,10 @@ interface WireDesk {
   readonly benches: readonly unknown[];
 }
 
-function fakeConnection(initial: ConnectionState): {
+function fakeConnection(
+  initial: ConnectionState,
+  chats?: readonly ChatsRow[],
+): {
   readonly connection: Connection;
   readonly set: (next: ConnectionState) => void;
 } {
@@ -74,6 +80,8 @@ function fakeConnection(initial: ConnectionState): {
     },
     async *watch(method: string, _params: unknown, call?: { signal?: AbortSignal }) {
       let seen = -1;
+
+      if (method === "chats.watch" && chats !== undefined) yield { chats };
 
       while (method === "desks.watch" && call?.signal?.aborted !== true) {
         if (seen !== version) {
@@ -228,7 +236,242 @@ test("the chat area stays empty until the window's desk arrives", async () => {
 
   await settle();
   expect(document.querySelectorAll("[data-nyte-pane]")).toHaveLength(1);
-  expect(document.querySelectorAll('[role="tab"]')).toHaveLength(1);
+});
+
+const paneHosts = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>("[data-nyte-pane]"),
+];
+
+const paneHeader = (pane: HTMLElement | undefined): HTMLElement | null =>
+  pane?.querySelector<HTMLElement>("[data-pane-header]") ?? null;
+
+const tabStrip = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]');
+
+test("one tab has no strip: its pane's header carries the title, New Chat Tab and the pane's actions", async () => {
+  const fake = fakeConnection(OPEN);
+  render(fake.connection);
+  await settle();
+  const header = paneHeader(paneHosts()[0]);
+
+  expect(tabStrip()).toBeNull();
+  expect(document.querySelector("[data-nyte-shell] > div > header")).toBeNull();
+  expect(header?.textContent).toBe("New Chat");
+  expect(header?.querySelector('[aria-label="New chat tab"]')).not.toBeNull();
+  expect(header?.querySelector('[aria-label="Split Right"]')).not.toBeNull();
+  expect(header?.querySelector('[aria-label="Split Down"]')).not.toBeNull();
+  expect(header?.querySelector('[aria-label="Close Pane"]')).toBeNull();
+});
+
+test("the switch to Nyte Code sits in the window's head after the sidebar toggle, not in a pane's header", async () => {
+  Object.assign(window, { nyteCode: { open: () => undefined } });
+  mounted.push(() => {
+    delete window.nyteCode;
+  });
+  const fake = fakeConnection(OPEN);
+  render(fake.connection);
+  await settle();
+  const toggle = document.querySelector('[aria-label="Hide sidebar"]');
+  const head = toggle?.parentElement?.parentElement;
+
+  expect(
+    [...(head?.querySelectorAll("button") ?? [])].map((button) =>
+      button.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Hide sidebar", "Open in Nyte Code", "Needs You"]);
+  expect(paneHosts()[0]?.querySelector('[aria-label="Open in Nyte Code"]')).toBeNull();
+});
+
+test("a second tab puts the strip in a row above the cards, and the pane's header keeps only its own title", async () => {
+  const fake = fakeConnection(OPEN);
+  render(fake.connection);
+  await settle();
+  const customize = [...document.querySelectorAll<HTMLElement>("aside button")].find(
+    (button) => button.textContent === "Customize",
+  );
+
+  act(() => customize?.click());
+  await settle();
+  const row = document.querySelector<HTMLElement>("[data-nyte-shell] > div > header");
+  const main = document.querySelector("main");
+  const tabs = [...(tabStrip()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])];
+
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["New Chat", "Customize"]);
+  expect(row?.contains(tabStrip())).toBe(true);
+  expect(row?.nextElementSibling).toBe(main);
+
+  act(() => tabs[0]?.click());
+  expect(paneHosts()).toHaveLength(1);
+  expect(main?.contains(paneHosts()[0] ?? null)).toBe(true);
+  expect(paneHeader(paneHosts()[0])?.textContent).toBe("New Chat");
+  expect([...document.querySelectorAll('[aria-label="New chat tab"]')]).toEqual([
+    row?.querySelector('[aria-label="New chat tab"]'),
+  ]);
+});
+
+test("each pane of a split is a marked host with a header of its own, and one of them has the focus", async () => {
+  const fake = fakeConnection(OPEN);
+  render(fake.connection);
+  await settle();
+
+  act(() => document.querySelector<HTMLElement>('[aria-label="Split Right"]')?.click());
+  const marker = props(paneHost).className ?? "";
+  const focused = (): boolean[] => paneHosts().map((pane) => pane.dataset.focused === "true");
+
+  expect(paneHosts().map((pane) => paneHeader(pane)?.textContent)).toEqual([
+    "New Chat",
+    "New Chat",
+  ]);
+  expect(tabStrip()).toBeNull();
+  expect(document.querySelectorAll('[aria-label="New chat tab"]')).toHaveLength(1);
+  expect(marker).not.toBe("");
+  expect(paneHosts().every((pane) => pane.classList.contains(marker))).toBe(true);
+  expect(
+    paneHosts().map((pane) => paneHeader(pane)?.querySelector('[aria-label="Close Pane"]')),
+  ).not.toContain(null);
+  expect(focused().filter(Boolean)).toHaveLength(1);
+
+  const other = paneHosts().find((pane) => pane.dataset.focused !== "true");
+
+  act(() => {
+    other?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    other?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  });
+  expect(other?.dataset.focused).toBe("true");
+  expect(focused().filter(Boolean)).toHaveLength(1);
+});
+
+const CHAT = "Keep pinned chats visible";
+
+let folders = 0;
+
+function folderChat(): ChatsRow {
+  folders += 1;
+
+  return {
+    id: "chat_folder",
+    title: CHAT,
+    folder: `/work/press-${String(folders)}`,
+    created_at: "2026-12-11T10:00:00Z",
+    updated_at: "2026-12-11T14:00:00Z",
+    sequence: "1",
+    status: "completed",
+  };
+}
+
+interface Stage {
+  readonly focused: string | null | undefined;
+  readonly panes: number;
+  readonly workbench: boolean;
+  readonly rail: string | null | undefined;
+}
+
+function stage(): Stage {
+  const rail = document.querySelector('nav[aria-label="Workbench navigation"]');
+
+  return {
+    focused: paneHosts()
+      .find((pane) => pane.dataset.focused === "true")
+      ?.getAttribute("aria-label"),
+    panes: paneHosts().length,
+    workbench: document.querySelector("section[data-nyte-workbench]") !== null,
+    rail: rail === null ? null : rail.closest("[data-nyte-pane]")?.getAttribute("aria-label"),
+  };
+}
+
+function control(pane: string, label: string): HTMLElement {
+  const found = paneHosts()
+    .find((host) => host.getAttribute("aria-label") === pane)
+    ?.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+
+  if (found == null) throw new Error(`No ${label} in ${pane}.`);
+
+  return found;
+}
+
+async function splitBesideFolderChat(): Promise<void> {
+  const fake = fakeConnection(OPEN, [folderChat()]);
+  render(fake.connection);
+  await settle();
+  const row = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-primary"]')].find(
+    (candidate) => candidate.textContent.includes(CHAT),
+  );
+
+  act(() => row?.click());
+  await settle();
+  act(() => control(CHAT, "Split Right").click());
+  await settle();
+}
+
+function stepFocus(): void {
+  act(() => {
+    document
+      .querySelector("[data-nyte-stage-chat] [data-nyte-layout]")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", bubbles: true }));
+  });
+}
+
+test("a press on a control of the unfocused pane keeps the workbench and the panes where they are until the release, and the click runs", async () => {
+  await splitBesideFolderChat();
+  stepFocus();
+  act(() => control(CHAT, "Open workbench panel").click());
+  const held: Stage = { focused: CHAT, panes: 2, workbench: true, rail: null };
+
+  expect(stage()).toEqual(held);
+  const close = control("New Chat", "Close Pane");
+
+  act(() => {
+    close.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+    close.focus();
+  });
+  expect(stage()).toEqual(held);
+
+  act(() => {
+    close.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+  });
+  expect(stage()).toEqual({ focused: "New Chat", panes: 2, workbench: false, rail: null });
+
+  act(() => close.click());
+  expect(stage()).toMatchObject({ focused: CHAT, panes: 1 });
+});
+
+test("a press in the unfocused chat leaves the rail out of its card until the release", async () => {
+  await splitBesideFolderChat();
+  const idle: Stage = { focused: "New Chat", panes: 2, workbench: false, rail: null };
+
+  expect(stage()).toEqual(idle);
+  const split = control(CHAT, "Split Down");
+
+  act(() => {
+    split.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+    split.focus();
+  });
+  expect(stage()).toEqual(idle);
+
+  act(() => {
+    split.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+  });
+  expect(stage()).toEqual({ ...idle, focused: CHAT, rail: CHAT });
+
+  act(() => split.click());
+  expect(stage().panes).toBe(3);
+});
+
+test("the keyboard moves the focus, and the rail and the workbench with it, at once", async () => {
+  await splitBesideFolderChat();
+  expect(stage()).toMatchObject({ focused: "New Chat", rail: null });
+
+  stepFocus();
+  expect(stage()).toMatchObject({ focused: CHAT, rail: CHAT });
+
+  act(() => control(CHAT, "Open workbench panel").click());
+  expect(stage()).toMatchObject({ workbench: true, rail: null });
+
+  act(() => control("New Chat", "Split Right").focus());
+  expect(stage()).toMatchObject({ focused: "New Chat", workbench: false, rail: null });
+
+  stepFocus();
+  expect(stage()).toMatchObject({ focused: CHAT, workbench: true });
 });
 
 test("⌘D splits the tab into two chat panes, each with its own header, and ⌘⇧D splits down", async () => {
@@ -264,20 +507,6 @@ test("⌘D splits the tab into two chat panes, each with its own header, and ⌘
   expect(document.querySelectorAll("[data-nyte-pane][data-focused]")).toHaveLength(1);
 });
 
-test("the titlebar offers Split Right and Split Down while the tab has one pane", async () => {
-  const fake = fakeConnection(OPEN);
-  render(fake.connection);
-  await settle();
-  const split = (label: string): HTMLElement | null =>
-    document.querySelector(`header [aria-label="${label}"]`);
-
-  expect(split("Split Down")).not.toBeNull();
-  act(() => split("Split Right")?.click());
-  expect(document.querySelectorAll("[data-nyte-pane]")).toHaveLength(2);
-  expect(split("Split Right")).toBeNull();
-  expect(split("Split Down")).toBeNull();
-});
-
 test("each pane of a split shows its controls, and they act on that pane", async () => {
   const opened: (string | undefined)[] = [];
   Object.assign(window, {
@@ -299,7 +528,7 @@ test("each pane of a split shows its controls, and they act on that pane", async
   const control = (pane: HTMLElement | undefined, label: string): HTMLElement | null =>
     pane?.querySelector(`[aria-label="${label}"]`) ?? null;
 
-  act(() => document.querySelector<HTMLElement>('header [aria-label="Split Right"]')?.click());
+  act(() => document.querySelector<HTMLElement>('[aria-label="Split Right"]')?.click());
   expect(panes()).toHaveLength(2);
   expect(
     panes().map((pane) =>

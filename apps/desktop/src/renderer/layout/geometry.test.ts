@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { boxAt, layoutGeometry } from "./geometry.ts";
+import { boxAt, edgeBox, layoutFits, layoutGeometry, minimumLength } from "./geometry.ts";
 import type { PaneMetrics } from "./geometry.ts";
 import { CONTAINER, constant, evaluate, piecewiseCss } from "./piecewise.ts";
 import { divide } from "./divide.ts";
@@ -115,5 +115,47 @@ describe("geometry", () => {
 
     expect(widths(folded, 800)).toEqual([800, 0]);
     expect(layoutGeometry(folded, METRICS).separators).toEqual([]);
+  });
+});
+
+describe("cards", () => {
+  const CARDS: PaneMetrics = { gap: 8, min: { width: 320, height: 200 } };
+
+  test("the gaps between cards count toward the least a row takes", () => {
+    const layout = row(1, 1, 1);
+
+    expect(minimumLength(layout.root, "row", CARDS)).toBe(3 * 320 + 2 * 8);
+    expect(minimumLength(layout.root, "column", CARDS)).toBe(200);
+    expect(layoutFits(layout.root, { width: 976, height: 200 }, CARDS)).toBe(true);
+    expect(layoutFits(layout.root, { width: 975, height: 200 }, CARDS)).toBe(false);
+    expect(layoutFits(layout.root, { width: 976, height: 199 }, CARDS)).toBe(false);
+  });
+
+  test("two cards share what the gap leaves, and the separator is the gap", () => {
+    const geometry = layoutGeometry(row(1, 1), CARDS);
+    const frame = { width: 1008, height: 400 };
+    const [first, second] = [...geometry.groups.values()].map((box) => boxAt(box, frame));
+    const separator = geometry.separators[0];
+
+    expect([first?.x, first?.width, second?.x, second?.width]).toEqual([0, 500, 508, 500]);
+    expect(separator && boxAt(separator.box, frame)).toMatchObject({ x: 500, width: 8 });
+  });
+
+  test("a drop on an edge previews the card it would make: half the group, less half the gap", () => {
+    const [box] = [...layoutGeometry(row(1, 1), CARDS).groups.values()];
+
+    if (box === undefined) throw new Error("A row has a first group.");
+    const frame = { width: 1008, height: 400 };
+    const at = (edge: Parameters<typeof edgeBox>[1]) => {
+      const placed = boxAt(edgeBox(box, edge, CARDS.gap), frame);
+
+      return [placed.x, placed.y, placed.width, placed.height];
+    };
+
+    expect(at("center")).toEqual([0, 0, 500, 400]);
+    expect(at("start")).toEqual([0, 0, 246, 400]);
+    expect(at("end")).toEqual([254, 0, 246, 400]);
+    expect(at("top")).toEqual([0, 0, 500, 196]);
+    expect(at("bottom")).toEqual([0, 204, 500, 196]);
   });
 });

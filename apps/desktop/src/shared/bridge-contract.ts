@@ -22,7 +22,8 @@ export type ShellMenuCommand =
   | "zoom-in"
   | "zoom-out"
   | "zoom-reset"
-  | "settings";
+  | "settings"
+  | "open-code";
 
 export interface ShellAppInfo {
   readonly name: string;
@@ -183,6 +184,9 @@ export function parseShellMenuCommand(value: unknown): ShellMenuCommand | undefi
     case "new-tab":
     case "close-tab":
     case "reopen-tab":
+    case "split-right":
+    case "split-down":
+    case "close-pane":
     case "toggle-sidebar":
     case "search":
     case "focus-composer":
@@ -190,6 +194,7 @@ export function parseShellMenuCommand(value: unknown): ShellMenuCommand | undefi
     case "zoom-out":
     case "zoom-reset":
     case "settings":
+    case "open-code":
       return value;
     default:
       return undefined;

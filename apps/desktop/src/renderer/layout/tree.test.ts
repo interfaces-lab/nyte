@@ -6,6 +6,7 @@ import {
   listGroups,
   reduceLayout,
   stepPane,
+  topGroups,
   visibleGroups,
 } from "./tree.ts";
 import type { Layout, LayoutAction, LayoutNode, LayoutRules } from "./tree.ts";
@@ -335,6 +336,26 @@ describe("collapse and zoom", () => {
     expect(show(zoomed)).toBe("column(a t) @a zoomed");
     expect(visibleGroups(zoomed).map((group) => group.id)).toEqual(["a"]);
     expect(show(run(zoomed, { kind: "focus", pane: paneId(layout, "t") }))).toBe("column(a t) @t");
+  });
+
+  test("the top edge is the first row's groups from the start, a column's first child, and the zoomed group alone", () => {
+    const two = run(start(), {
+      kind: "open",
+      content: "b",
+      place: { kind: "beside", target: "a", edge: "end" },
+    });
+    const three = run(two, {
+      kind: "open",
+      content: "c",
+      place: { kind: "beside", target: paneId(two, "b"), edge: "bottom" },
+    });
+    const top = (layout: Layout<Note>): Note[] =>
+      topGroups(layout).map((group) => (group.kind === "pane" ? group.content : group.id));
+
+    expect(show(three)).toBe("row(a column(b c)) @c");
+    expect(top(three)).toEqual(["a", "b"]);
+    expect(top(run(three, { kind: "zoom", pane: paneId(three, "c") }))).toEqual(["c"]);
+    expect(top(docked())).toEqual(["a"]);
   });
 
   test("a zoomed pane that closes ends the zoom", () => {
