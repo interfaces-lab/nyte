@@ -51,7 +51,10 @@ function closeServer(server: Server): Promise<void> {
 }
 
 function errorCode(cause: unknown): string | undefined {
-  return typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string"
+  return typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    typeof cause.code === "string"
     ? cause.code
     : undefined;
 }
@@ -60,7 +63,9 @@ function errorCode(cause: unknown): string | undefined {
 export function forwardable(ports: readonly PortsPort[]): ReadonlySet<number> {
   return new Set(
     ports
-      .filter((one) => one.port >= LOWEST_PORT && one.port <= HIGHEST_PORT && REACHABLE.has(one.address))
+      .filter(
+        (one) => one.port >= LOWEST_PORT && one.port <= HIGHEST_PORT && REACHABLE.has(one.address),
+      )
       .map((one) => one.port),
   );
 }
@@ -270,7 +275,11 @@ export function forwardPorts(options: ForwarderOptions): PortForwarder {
           server.close();
           const code = errorCode(cause);
 
-          if (host === "::1" && servers.length > 0 && (code === "EAFNOSUPPORT" || code === "EADDRNOTAVAIL")) {
+          if (
+            host === "::1" &&
+            servers.length > 0 &&
+            (code === "EAFNOSUPPORT" || code === "EADDRNOTAVAIL")
+          ) {
             continue;
           }
 

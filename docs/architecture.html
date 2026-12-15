@@ -1,621 +1,3011 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nyte architecture: who owns what</title>
-<style>
-:root {
-  --bg: #fbfaf8; --panel: #ffffff; --ink: #1c1b19; --ink2: #5f5c56; --ink3: #8d8981; --rule: #e7e4de;
-  --server: #2f6fdb; --server-bg: #eaf1fd; --agent: #8a4fd8; --agent-bg: #f3ecfd;
-  --client: #1d8a5b; --client-bg: #e7f6ee; --wire: #c27a12; --wire-bg: #fdf3e2; --world: #6b6b6b; --world-bg: #efefef;
-  --hot: #e5484d; --radius: 10px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615; --panel: #1f1f1d; --ink: #ecebe8; --ink2: #b0ada6; --ink3: #7f7c76; --rule: #33322f;
-    --server-bg: #1b2a44; --agent-bg: #2b1f40; --client-bg: #15322a; --wire-bg: #3a2c14; --world-bg: #2a2a29;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-header { padding: 28px 32px 8px; max-width: 1360px; margin: 0 auto; }
-h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
-.sub { color: var(--ink2); margin: 0; max-width: 820px; }
-nav { display: flex; gap: 4px; padding: 16px 32px 0; max-width: 1360px; margin: 0 auto; border-bottom: 1px solid var(--rule); }
-nav button { border: 0; background: none; color: var(--ink2); font: inherit; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); font-weight: 600; }
-main { max-width: 1360px; margin: 0 auto; padding: 20px 32px 60px; }
-section[hidden] { display: none; }
-.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.server { --c: var(--server); --cb: var(--server-bg); }
-.agent { --c: var(--agent); --cb: var(--agent-bg); }
-.client { --c: var(--client); --cb: var(--client-bg); }
-.wire { --c: var(--wire); --cb: var(--wire-bg); }
-.world { --c: var(--world); --cb: var(--world-bg); }
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nyte architecture: who owns what</title>
+    <style>
+      :root {
+        --bg: #fbfaf8;
+        --panel: #ffffff;
+        --ink: #1c1b19;
+        --ink2: #5f5c56;
+        --ink3: #8d8981;
+        --rule: #e7e4de;
+        --server: #2f6fdb;
+        --server-bg: #eaf1fd;
+        --agent: #8a4fd8;
+        --agent-bg: #f3ecfd;
+        --client: #1d8a5b;
+        --client-bg: #e7f6ee;
+        --wire: #c27a12;
+        --wire-bg: #fdf3e2;
+        --world: #6b6b6b;
+        --world-bg: #efefef;
+        --hot: #e5484d;
+        --radius: 10px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --panel: #1f1f1d;
+          --ink: #ecebe8;
+          --ink2: #b0ada6;
+          --ink3: #7f7c76;
+          --rule: #33322f;
+          --server-bg: #1b2a44;
+          --agent-bg: #2b1f40;
+          --client-bg: #15322a;
+          --wire-bg: #3a2c14;
+          --world-bg: #2a2a29;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Inter",
+          system-ui,
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 28px 32px 8px;
+        max-width: 1360px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 4px;
+        letter-spacing: -0.01em;
+      }
+      .sub {
+        color: var(--ink2);
+        margin: 0;
+        max-width: 820px;
+      }
+      nav {
+        display: flex;
+        gap: 4px;
+        padding: 16px 32px 0;
+        max-width: 1360px;
+        margin: 0 auto;
+        border-bottom: 1px solid var(--rule);
+      }
+      nav button {
+        border: 0;
+        background: none;
+        color: var(--ink2);
+        font: inherit;
+        padding: 8px 12px;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+      }
+      nav button[aria-selected="true"] {
+        color: var(--ink);
+        border-color: var(--ink);
+        font-weight: 600;
+      }
+      main {
+        max-width: 1360px;
+        margin: 0 auto;
+        padding: 20px 32px 60px;
+      }
+      section[hidden] {
+        display: none;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .server {
+        --c: var(--server);
+        --cb: var(--server-bg);
+      }
+      .agent {
+        --c: var(--agent);
+        --cb: var(--agent-bg);
+      }
+      .client {
+        --c: var(--client);
+        --cb: var(--client-bg);
+      }
+      .wire {
+        --c: var(--wire);
+        --cb: var(--wire-bg);
+      }
+      .world {
+        --c: var(--world);
+        --cb: var(--world-bg);
+      }
 
-/* map */
-.hint { color: var(--ink2); font-size: 12.5px; margin: 0 0 12px; }
-.map { position: relative; display: grid; grid-template-columns: 170px 140px minmax(0, 1fr) 200px; gap: 0 32px; align-items: stretch; padding: 20px; background: var(--panel); border: 1px solid var(--rule); border-radius: 18px; }
-.zone { position: relative; z-index: 1; display: flex; flex-direction: column; padding: 10px; border-radius: 18px; background: color-mix(in srgb, var(--cb) 60%, var(--panel)); border: 1px solid color-mix(in srgb, var(--c) 16%, transparent); }
-.zone > h3 { margin: 2px 4px 10px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--c); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.zone > h3 small { font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink3); }
-.stack { display: flex; flex-direction: column; gap: 8px; flex: 1; justify-content: center; }
-.stack.spread { justify-content: space-around; }
-.col4 { display: flex; flex-direction: column; gap: 16px; }
-.col4 .zone { flex: none; }
-.srv { flex: 1; display: grid; grid-template-columns: 118px minmax(0, 1fr) 104px; column-gap: 22px; row-gap: 8px; }
-.srv .doors { grid-row: 1; justify-content: center; }
-.srv .svc { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.srv .base { grid-column: 2; grid-row: 2; display: grid; gap: 8px; }
+      /* map */
+      .hint {
+        color: var(--ink2);
+        font-size: 12.5px;
+        margin: 0 0 12px;
+      }
+      .map {
+        position: relative;
+        display: grid;
+        grid-template-columns: 170px 140px minmax(0, 1fr) 200px;
+        gap: 0 32px;
+        align-items: stretch;
+        padding: 20px;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 18px;
+      }
+      .zone {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        padding: 10px;
+        border-radius: 18px;
+        background: color-mix(in srgb, var(--cb) 60%, var(--panel));
+        border: 1px solid color-mix(in srgb, var(--c) 16%, transparent);
+      }
+      .zone > h3 {
+        margin: 2px 4px 10px;
+        font-size: 11px;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--c);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .zone > h3 small {
+        font-size: 11px;
+        font-weight: 400;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--ink3);
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+        justify-content: center;
+      }
+      .stack.spread {
+        justify-content: space-around;
+      }
+      .col4 {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .col4 .zone {
+        flex: none;
+      }
+      .srv {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 118px minmax(0, 1fr) 104px;
+        column-gap: 22px;
+        row-gap: 8px;
+      }
+      .srv .doors {
+        grid-row: 1;
+        justify-content: center;
+      }
+      .srv .svc {
+        grid-column: 2;
+        grid-row: 1;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .srv .base {
+        grid-column: 2;
+        grid-row: 2;
+        display: grid;
+        gap: 8px;
+      }
 
-.node { position: relative; display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid transparent; border-radius: 8px; padding: 8px 10px 9px; cursor: pointer; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), 0 1px 2px rgb(0 0 0 / .05); transition-property: opacity, box-shadow, background-color; transition-duration: .15s; transition-timing-function: ease-out; -webkit-tap-highlight-color: transparent; }
-.node b { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.3; }
-.node b em { font-style: normal; font-size: 10px; font-weight: 600; color: var(--hot); background: color-mix(in srgb, var(--hot) 12%, transparent); padding: 0 6px; border-radius: 999px; line-height: 16px; }
-.node span { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--ink2); }
-.node.door { background: color-mix(in srgb, var(--wire-bg) 70%, var(--panel)); }
-.node.store { background: color-mix(in srgb, var(--server) 10%, var(--panel)); }
-@media (hover: hover) { .node:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent), 0 2px 6px rgb(0 0 0 / .08); } }
-.node:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
-.node.sel { box-shadow: 0 0 0 2px var(--c), 0 2px 8px rgb(0 0 0 / .1); }
-.map.dim .node:not(.lit):not(.sel) { opacity: .3; }
-.map.dim .node.lit:not(.sel) { box-shadow: 0 0 0 1.5px var(--c), 0 1px 2px rgb(0 0 0 / .05); }
+      .node {
+        position: relative;
+        display: block;
+        width: 100%;
+        text-align: left;
+        font: inherit;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 8px 10px 9px;
+        cursor: pointer;
+        box-shadow:
+          0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
+          0 1px 2px rgb(0 0 0 / 0.05);
+        transition-property: opacity, box-shadow, background-color;
+        transition-duration: 0.15s;
+        transition-timing-function: ease-out;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .node b {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .node b em {
+        font-style: normal;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--hot);
+        background: color-mix(in srgb, var(--hot) 12%, transparent);
+        padding: 0 6px;
+        border-radius: 999px;
+        line-height: 16px;
+      }
+      .node span {
+        display: block;
+        margin-top: 2px;
+        font-size: 11.5px;
+        line-height: 1.35;
+        color: var(--ink2);
+      }
+      .node.door {
+        background: color-mix(in srgb, var(--wire-bg) 70%, var(--panel));
+      }
+      .node.store {
+        background: color-mix(in srgb, var(--server) 10%, var(--panel));
+      }
+      @media (hover: hover) {
+        .node:hover {
+          box-shadow:
+            0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent),
+            0 2px 6px rgb(0 0 0 / 0.08);
+        }
+      }
+      .node:focus-visible {
+        outline: 2px solid var(--c);
+        outline-offset: 2px;
+      }
+      .node.sel {
+        box-shadow:
+          0 0 0 2px var(--c),
+          0 2px 8px rgb(0 0 0 / 0.1);
+      }
+      .map.dim .node:not(.lit):not(.sel) {
+        opacity: 0.3;
+      }
+      .map.dim .node.lit:not(.sel) {
+        box-shadow:
+          0 0 0 1.5px var(--c),
+          0 1px 2px rgb(0 0 0 / 0.05);
+      }
 
-svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
-svg.wires path { fill: none; stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.25; transition-property: opacity, stroke; transition-duration: .15s; }
-.map.dim svg.wires path { opacity: .3; }
-svg.wires path.inner:not(.lit):not(.near), svg.wires path.implied { display: none; }
-svg.wires path.lit, .map.dim svg.wires path.lit { stroke: var(--hot); stroke-width: 2; opacity: 1; }
-svg.wires path.near, .map.dim svg.wires path.near { stroke: var(--near); stroke-width: 2; opacity: 1; }
+      svg.wires {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 2;
+        overflow: visible;
+      }
+      svg.wires path {
+        fill: none;
+        stroke: color-mix(in srgb, var(--ink) 24%, transparent);
+        stroke-width: 1.25;
+        transition-property: opacity, stroke;
+        transition-duration: 0.15s;
+      }
+      .map.dim svg.wires path {
+        opacity: 0.3;
+      }
+      svg.wires path.inner:not(.lit):not(.near),
+      svg.wires path.implied {
+        display: none;
+      }
+      svg.wires path.lit,
+      .map.dim svg.wires path.lit {
+        stroke: var(--hot);
+        stroke-width: 2;
+        opacity: 1;
+      }
+      svg.wires path.near,
+      .map.dim svg.wires path.near {
+        stroke: var(--near);
+        stroke-width: 2;
+        opacity: 1;
+      }
 
-.below { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
-.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; }
-.panel > .kind { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--c, var(--ink3)); }
-.side h2 { font-size: 15px; margin: 2px 0 0; }
-.side dl { margin: 8px 0 0; }
-.side dt { font-size: 11px; color: var(--ink3); text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
-.side dd { margin: 2px 0 0; }
-.side ul { margin: 2px 0; padding-left: 18px; }
-.links { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.links button { font: inherit; font-size: 12px; border: 1px solid transparent; border-radius: 999px; padding: 1px 9px; cursor: pointer; color: var(--c); background: var(--cb); }
-.side code, td code, .m code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 1px 4px; border-radius: 4px; }
-.scen .pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
-.chip { border: 1px solid var(--rule); background: var(--bg); color: var(--ink2); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.stepper { display: flex; align-items: center; gap: 8px; }
-.stepper button { border: 1px solid var(--rule); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 4px 10px; font: inherit; cursor: pointer; }
-.stepper button:disabled { opacity: .4; cursor: default; }
-.steptext { min-height: 44px; margin-top: 10px; text-wrap: pretty; }
-.steptext .n { color: var(--ink3); font-size: 12px; }
+      .below {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 16px;
+        margin-top: 16px;
+        align-items: start;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 14px;
+        padding: 14px 16px;
+      }
+      .panel > .kind {
+        font-size: 11px;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--c, var(--ink3));
+      }
+      .side h2 {
+        font-size: 15px;
+        margin: 2px 0 0;
+      }
+      .side dl {
+        margin: 8px 0 0;
+      }
+      .side dt {
+        font-size: 11px;
+        color: var(--ink3);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-top: 10px;
+      }
+      .side dd {
+        margin: 2px 0 0;
+      }
+      .side ul {
+        margin: 2px 0;
+        padding-left: 18px;
+      }
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+      }
+      .links button {
+        font: inherit;
+        font-size: 12px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        padding: 1px 9px;
+        cursor: pointer;
+        color: var(--c);
+        background: var(--cb);
+      }
+      .side code,
+      td code,
+      .m code {
+        font:
+          12px ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        background: color-mix(in srgb, var(--ink) 7%, transparent);
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+      .scen .pick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 8px 0 12px;
+      }
+      .chip {
+        border: 1px solid var(--rule);
+        background: var(--bg);
+        color: var(--ink2);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .chip[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--bg);
+        border-color: var(--ink);
+      }
+      .stepper {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .stepper button {
+        border: 1px solid var(--rule);
+        background: var(--bg);
+        color: var(--ink);
+        border-radius: 8px;
+        padding: 4px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      .stepper button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .steptext {
+        min-height: 44px;
+        margin-top: 10px;
+        text-wrap: pretty;
+      }
+      .steptext .n {
+        color: var(--ink3);
+        font-size: 12px;
+      }
 
-/* tables */
-.filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
-.filters input { font: inherit; padding: 5px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink); min-width: 240px; }
-.sep { width: 1px; height: 20px; background: var(--rule); margin: 0 4px; }
-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
-th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); font-size: 13px; }
-th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); font-weight: 600; background: color-mix(in srgb, var(--ink) 3%, transparent); }
-tr:last-child td { border-bottom: 0; }
-.tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--cb); color: var(--c); margin: 0 4px 2px 0; white-space: nowrap; }
-.yes { color: var(--client); font-weight: 600; } .no { color: var(--hot); font-weight: 600; } .part { color: var(--wire); font-weight: 600; }
-.ns { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; margin-bottom: 8px; }
-.ns summary { cursor: pointer; padding: 9px 12px; display: flex; gap: 10px; align-items: center; }
-.ns summary b { min-width: 110px; }
-.ns summary .bar { flex: 1; display: flex; gap: 3px; }
-.ns summary .bar i { height: 8px; border-radius: 2px; flex: 0 0 8px; }
-.ns .m { padding: 6px 12px 6px 24px; border-top: 1px solid var(--rule); display: grid; grid-template-columns: 240px 170px 1fr; gap: 10px; font-size: 12.5px; }
-.ns .m .d { color: var(--ink2); }
-.ns .m > code { justify-self: start; align-self: start; }
-.count { color: var(--ink3); font-size: 12px; }
-.callout { border: 1px solid color-mix(in srgb, var(--hot) 40%, transparent); background: color-mix(in srgb, var(--hot) 8%, transparent); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
-.callout b { color: var(--hot); }
-.sect { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--ink3); margin: 28px 0 10px; }
-.sect:first-child { margin-top: 4px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
-.card { background: var(--panel); border: 1px solid transparent; border-radius: 12px; padding: 14px 16px 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 1px 2px rgb(0 0 0 / .04); }
-.card .num { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink3); }
-.card h4 { margin: 4px 0 6px; font-size: 14px; line-height: 1.3; text-wrap: balance; display: flex; align-items: center; gap: 8px; }
-.card p, .card li { color: var(--ink2); margin: 0; text-wrap: pretty; }
-.card ul { margin: 0; padding-left: 18px; }
-.card li + li { margin-top: 5px; }
-.card li b { color: var(--ink); font-weight: 600; }
-.card .tag { margin: 0; }
-.moves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.move h4::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--k); }
-.move.goes { --k: var(--client); } .move.stays { --k: var(--wire); } .move.kept { --k: var(--hot); }
-@media (max-width: 1180px) {
-  .map { grid-template-columns: minmax(0, 1fr); gap: 40px 0; }
-  svg.wires path:not(.lit):not(.near) { display: none; }
-  .map .stack { flex-direction: row; flex-wrap: wrap; }
-  .map .stack > .node { flex: 1 1 150px; width: auto; }
-  .srv { grid-template-columns: minmax(0, 1fr); column-gap: 0; row-gap: 28px; }
-  .srv .doors, .srv .svc, .srv .base { grid-column: 1; grid-row: auto; }
-  .srv .base { order: 3; row-gap: 8px; margin-top: -20px; }
-  .srv .doors + .svc + .doors { order: 4; }
-  .col4 { gap: 40px; }
-  .below, .moves { grid-template-columns: minmax(0, 1fr); }
-  .ns .m { grid-template-columns: 1fr; }
-}
-@media (max-width: 640px) { .srv .svc { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-</style>
-</head>
-<body>
-<header>
-  <h1>Nyte architecture: who owns what</h1>
-  <p class="sub">One always-on Go server per machine owns everything shared and durable. A supervised TypeScript worker (the agent) does model work through the same API. Every device is a client that keeps only pixels, focus and drafts. Built from <code>server/schema.json</code> (174 methods) and the code on <code>big-refactor-2</code>.</p>
-</header>
-<nav role="tablist">
-  <button role="tab" aria-selected="true" data-tab="map">Map and journeys</button>
-  <button role="tab" aria-selected="false" data-tab="data">Where data lives</button>
-  <button role="tab" aria-selected="false" data-tab="api">Remote control (API)</button>
-  <button role="tab" aria-selected="false" data-tab="rules">Rules and open notes</button>
-</nav>
-<main>
+      /* tables */
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .filters input {
+        font: inherit;
+        padding: 5px 10px;
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        background: var(--panel);
+        color: var(--ink);
+        min-width: 240px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        background: var(--rule);
+        margin: 0 4px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--rule);
+        font-size: 13px;
+      }
+      th {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--ink3);
+        font-weight: 600;
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--cb);
+        color: var(--c);
+        margin: 0 4px 2px 0;
+        white-space: nowrap;
+      }
+      .yes {
+        color: var(--client);
+        font-weight: 600;
+      }
+      .no {
+        color: var(--hot);
+        font-weight: 600;
+      }
+      .part {
+        color: var(--wire);
+        font-weight: 600;
+      }
+      .ns {
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        margin-bottom: 8px;
+      }
+      .ns summary {
+        cursor: pointer;
+        padding: 9px 12px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .ns summary b {
+        min-width: 110px;
+      }
+      .ns summary .bar {
+        flex: 1;
+        display: flex;
+        gap: 3px;
+      }
+      .ns summary .bar i {
+        height: 8px;
+        border-radius: 2px;
+        flex: 0 0 8px;
+      }
+      .ns .m {
+        padding: 6px 12px 6px 24px;
+        border-top: 1px solid var(--rule);
+        display: grid;
+        grid-template-columns: 240px 170px 1fr;
+        gap: 10px;
+        font-size: 12.5px;
+      }
+      .ns .m .d {
+        color: var(--ink2);
+      }
+      .ns .m > code {
+        justify-self: start;
+        align-self: start;
+      }
+      .count {
+        color: var(--ink3);
+        font-size: 12px;
+      }
+      .callout {
+        border: 1px solid color-mix(in srgb, var(--hot) 40%, transparent);
+        background: color-mix(in srgb, var(--hot) 8%, transparent);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 16px;
+      }
+      .callout b {
+        color: var(--hot);
+      }
+      .sect {
+        font-size: 11px;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ink3);
+        margin: 28px 0 10px;
+      }
+      .sect:first-child {
+        margin-top: 4px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+        gap: 12px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid transparent;
+        border-radius: 12px;
+        padding: 14px 16px 16px;
+        box-shadow:
+          0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent),
+          0 1px 2px rgb(0 0 0 / 0.04);
+      }
+      .card .num {
+        font:
+          600 11px ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        color: var(--ink3);
+      }
+      .card h4 {
+        margin: 4px 0 6px;
+        font-size: 14px;
+        line-height: 1.3;
+        text-wrap: balance;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .card p,
+      .card li {
+        color: var(--ink2);
+        margin: 0;
+        text-wrap: pretty;
+      }
+      .card ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+      .card li + li {
+        margin-top: 5px;
+      }
+      .card li b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .card .tag {
+        margin: 0;
+      }
+      .moves {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .move h4::before {
+        content: "";
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: var(--k);
+      }
+      .move.goes {
+        --k: var(--client);
+      }
+      .move.stays {
+        --k: var(--wire);
+      }
+      .move.kept {
+        --k: var(--hot);
+      }
+      @media (max-width: 1180px) {
+        .map {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 40px 0;
+        }
+        svg.wires path:not(.lit):not(.near) {
+          display: none;
+        }
+        .map .stack {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+        .map .stack > .node {
+          flex: 1 1 150px;
+          width: auto;
+        }
+        .srv {
+          grid-template-columns: minmax(0, 1fr);
+          column-gap: 0;
+          row-gap: 28px;
+        }
+        .srv .doors,
+        .srv .svc,
+        .srv .base {
+          grid-column: 1;
+          grid-row: auto;
+        }
+        .srv .base {
+          order: 3;
+          row-gap: 8px;
+          margin-top: -20px;
+        }
+        .srv .doors + .svc + .doors {
+          order: 4;
+        }
+        .col4 {
+          gap: 40px;
+        }
+        .below,
+        .moves {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .ns .m {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 640px) {
+        .srv .svc {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Nyte architecture: who owns what</h1>
+      <p class="sub">
+        One always-on Go server per machine owns everything shared and durable. A supervised
+        TypeScript worker (the agent) does model work through the same API. Every device is a client
+        that keeps only pixels, focus and drafts. Built from <code>server/schema.json</code> (174
+        methods) and the code on <code>big-refactor-2</code>.
+      </p>
+    </header>
+    <nav role="tablist">
+      <button role="tab" aria-selected="true" data-tab="map">Map and journeys</button>
+      <button role="tab" aria-selected="false" data-tab="data">Where data lives</button>
+      <button role="tab" aria-selected="false" data-tab="api">Remote control (API)</button>
+      <button role="tab" aria-selected="false" data-tab="rules">Rules and open notes</button>
+    </nav>
+    <main>
+      <section id="map">
+        <p class="hint">
+          Click a box to see what it owns and what it connects to, or pick a journey below to watch
+          a request travel.
+        </p>
+        <div class="map" id="mapgrid">
+          <svg class="wires" id="wires" aria-hidden="true"></svg>
+          <div class="zone client" data-zone="devices">
+            <h3>Devices</h3>
+            <div class="stack" data-slot="devices"></div>
+          </div>
+          <div class="zone wire" data-zone="ways">
+            <h3>Ways in</h3>
+            <div class="stack spread" data-slot="ways"></div>
+          </div>
+          <div class="zone server" data-zone="server">
+            <h3>Go server <small>one per machine, always on</small></h3>
+            <div class="srv">
+              <div class="stack doors" data-slot="door"></div>
+              <div class="svc" data-slot="svc"></div>
+              <div class="stack doors" data-slot="edoor"></div>
+              <div class="base" data-slot="base"></div>
+            </div>
+          </div>
+          <div class="col4">
+            <div class="zone agent" data-zone="agent">
+              <h3>Agent worker <small>TypeScript</small></h3>
+              <div class="stack" data-slot="agentz"></div>
+            </div>
+            <div class="zone world" data-zone="world">
+              <h3>Outside the machine</h3>
+              <div class="stack" data-slot="world"></div>
+            </div>
+          </div>
+        </div>
+        <div class="below">
+          <div class="panel scen">
+            <div class="kind">Journeys</div>
+            <div class="pick" id="scenpick"></div>
+            <div class="stepper">
+              <button id="prev">Back</button>
+              <button id="next">Next</button>
+              <button id="reset">Clear</button>
+              <span class="count" id="stepcount"></span>
+            </div>
+            <div class="steptext" id="steptext"></div>
+          </div>
+          <aside class="panel side" id="side"></aside>
+        </div>
+      </section>
 
-<section id="map">
-  <p class="hint">Click a box to see what it owns and what it connects to, or pick a journey below to watch a request travel.</p>
-  <div class="map" id="mapgrid">
-    <svg class="wires" id="wires" aria-hidden="true"></svg>
-    <div class="zone client" data-zone="devices"><h3>Devices</h3><div class="stack" data-slot="devices"></div></div>
-    <div class="zone wire" data-zone="ways"><h3>Ways in</h3><div class="stack spread" data-slot="ways"></div></div>
-    <div class="zone server" data-zone="server"><h3>Go server <small>one per machine, always on</small></h3>
-      <div class="srv">
-        <div class="stack doors" data-slot="door"></div>
-        <div class="svc" data-slot="svc"></div>
-        <div class="stack doors" data-slot="edoor"></div>
-        <div class="base" data-slot="base"></div>
-      </div>
-    </div>
-    <div class="col4">
-      <div class="zone agent" data-zone="agent"><h3>Agent worker <small>TypeScript</small></h3><div class="stack" data-slot="agentz"></div></div>
-      <div class="zone world" data-zone="world"><h3>Outside the machine</h3><div class="stack" data-slot="world"></div></div>
-    </div>
-  </div>
-  <div class="below">
-    <div class="panel scen">
-      <div class="kind">Journeys</div>
-      <div class="pick" id="scenpick"></div>
-      <div class="stepper">
-        <button id="prev">Back</button>
-        <button id="next">Next</button>
-        <button id="reset">Clear</button>
-        <span class="count" id="stepcount"></span>
-      </div>
-      <div class="steptext" id="steptext"></div>
-    </div>
-    <aside class="panel side" id="side"></aside>
-  </div>
-</section>
+      <section id="data" hidden>
+        <div class="filters" id="datafilters">
+          <input id="dataq" placeholder="Filter: chats, focus, terminal, secret…" />
+          <span class="sep"></span>
+          <button class="chip" data-own="server" aria-pressed="false">Server</button>
+          <button class="chip" data-own="agent" aria-pressed="false">Agent</button>
+          <button class="chip" data-own="client" aria-pressed="false">Client</button>
+          <span class="sep"></span>
+          <button class="chip" data-flag="shared" aria-pressed="false">
+            Shared across devices
+          </button>
+          <button class="chip" data-flag="durable" aria-pressed="false">Survives a crash</button>
+          <button class="chip" data-flag="remote" aria-pressed="false">
+            Controllable from another device
+          </button>
+          <span class="count" id="datacount"></span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 21%">Data</th>
+              <th style="width: 10%">Owner</th>
+              <th style="width: 18%">Kept in</th>
+              <th style="width: 8%">Durable</th>
+              <th style="width: 12%">Seen by</th>
+              <th style="width: 31%">Changed through</th>
+            </tr>
+          </thead>
+          <tbody id="datarows"></tbody>
+        </table>
+      </section>
 
-<section id="data" hidden>
-  <div class="filters" id="datafilters">
-    <input id="dataq" placeholder="Filter: chats, focus, terminal, secret…">
-    <span class="sep"></span>
-    <button class="chip" data-own="server" aria-pressed="false">Server</button>
-    <button class="chip" data-own="agent" aria-pressed="false">Agent</button>
-    <button class="chip" data-own="client" aria-pressed="false">Client</button>
-    <span class="sep"></span>
-    <button class="chip" data-flag="shared" aria-pressed="false">Shared across devices</button>
-    <button class="chip" data-flag="durable" aria-pressed="false">Survives a crash</button>
-    <button class="chip" data-flag="remote" aria-pressed="false">Controllable from another device</button>
-    <span class="count" id="datacount"></span>
-  </div>
-  <table>
-    <thead><tr><th style="width:21%">Data</th><th style="width:10%">Owner</th><th style="width:18%">Kept in</th><th style="width:8%">Durable</th><th style="width:12%">Seen by</th><th style="width:31%">Changed through</th></tr></thead>
-    <tbody id="datarows"></tbody>
-  </table>
-</section>
+      <section id="api" hidden>
+        <div class="callout" style="border-color: var(--rule); background: var(--panel)">
+          <b style="color: var(--ink)">Remote control rule.</b> A device on your tailnet that you
+          paired is the <code>owner</code>, exactly like the local socket, so it can call every
+          owner method below from anywhere. An unpaired tailnet device is a
+          <code>stranger</code> and can only ask to pair. <code>engine</code> methods are reachable
+          only on the engine socket, so no device can pose as the agent.
+          <b style="color: var(--ink)">Services</b> are the reverse: the server calls into a
+          connected client to do work only that client can.
+        </div>
+        <div class="filters">
+          <input id="apiq" placeholder="Search methods: desks, stop, terminal, pairing…" />
+          <span class="sep"></span>
+          <button class="chip" data-caller="owner" aria-pressed="false">
+            owner (any paired device)
+          </button>
+          <button class="chip" data-caller="engine" aria-pressed="false">
+            engine (agent only)
+          </button>
+          <button class="chip" data-caller="stranger" aria-pressed="false">stranger</button>
+          <button class="chip" data-stream="1" aria-pressed="false">Streams (live feeds)</button>
+          <span class="count" id="apicount"></span>
+        </div>
+        <div id="apilist"></div>
+        <h3 style="margin-top: 22px">Services: the server calling into a client</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Service</th>
+              <th>Served by</th>
+              <th>Callbacks</th>
+              <th>What it lets the server do</th>
+            </tr>
+          </thead>
+          <tbody id="svcrows"></tbody>
+        </table>
+      </section>
 
-<section id="api" hidden>
-  <div class="callout" style="border-color:var(--rule);background:var(--panel)">
-    <b style="color:var(--ink)">Remote control rule.</b> A device on your tailnet that you paired is the <code>owner</code>, exactly like the local socket, so it can call every owner method below from anywhere. An unpaired tailnet device is a <code>stranger</code> and can only ask to pair. <code>engine</code> methods are reachable only on the engine socket, so no device can pose as the agent. <b style="color:var(--ink)">Services</b> are the reverse: the server calls into a connected client to do work only that client can.
-  </div>
-  <div class="filters">
-    <input id="apiq" placeholder="Search methods: desks, stop, terminal, pairing…">
-    <span class="sep"></span>
-    <button class="chip" data-caller="owner" aria-pressed="false">owner (any paired device)</button>
-    <button class="chip" data-caller="engine" aria-pressed="false">engine (agent only)</button>
-    <button class="chip" data-caller="stranger" aria-pressed="false">stranger</button>
-    <button class="chip" data-stream="1" aria-pressed="false">Streams (live feeds)</button>
-    <span class="count" id="apicount"></span>
-  </div>
-  <div id="apilist"></div>
-  <h3 style="margin-top:22px">Services: the server calling into a client</h3>
-  <table><thead><tr><th>Service</th><th>Served by</th><th>Callbacks</th><th>What it lets the server do</th></tr></thead><tbody id="svcrows"></tbody></table>
-</section>
+      <section id="rules" hidden>
+        <div id="rulecards"></div>
+      </section>
+    </main>
 
-<section id="rules" hidden>
-  <div id="rulecards"></div>
-</section>
-</main>
+    <script>
+      const API = {
+        methods: [
+          {
+            m: "accounts.answer",
+            c: ["owner"],
+            s: false,
+            d: "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen",
+          },
+          { m: "accounts.cancel", c: ["owner"], s: false, d: "End a sign-in that hasn't finished" },
+          {
+            m: "accounts.login",
+            c: ["owner"],
+            s: true,
+            d: "Sign in to a provider, with one of the methods its sign_in lists",
+          },
+          {
+            m: "accounts.remove",
+            c: ["owner"],
+            s: false,
+            d: "Sign out of one of a provider's accounts: what it signed in with is deleted.",
+          },
+          {
+            m: "accounts.rename",
+            c: ["owner"],
+            s: false,
+            d: "Give one of a provider's accounts another label.",
+          },
+          {
+            m: "accounts.select",
+            c: ["owner"],
+            s: false,
+            d: "Make one of a provider's accounts the one new runs use.",
+          },
+          {
+            m: "activity.act",
+            c: ["owner"],
+            s: false,
+            d: "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret",
+          },
+          {
+            m: "activity.leave",
+            c: ["engine"],
+            s: false,
+            d: "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer",
+          },
+          {
+            m: "activity.notify",
+            c: ["engine"],
+            s: true,
+            d: "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secre\u2026",
+          },
+          {
+            m: "activity.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions",
+          },
+          {
+            m: "blobs.read",
+            c: ["engine"],
+            s: false,
+            d: "Read a value the engine keeps in the server's store, by its name, with the version of it this is",
+          },
+          {
+            m: "blobs.write",
+            c: ["engine"],
+            s: false,
+            d: "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given",
+          },
+          {
+            m: "browser.act",
+            c: ["engine"],
+            s: false,
+            d: "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told",
+          },
+          {
+            m: "canvas.preview",
+            c: ["engine"],
+            s: false,
+            d: "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, it\u2026",
+          },
+          {
+            m: "canvas.read",
+            c: ["owner"],
+            s: false,
+            d: "Read a chat's canvas with its compiled code, to draw it.",
+          },
+          {
+            m: "canvas.render",
+            c: ["engine"],
+            s: false,
+            d: "Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors",
+          },
+          {
+            m: "canvas.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision",
+          },
+          {
+            m: "catalog.read",
+            c: ["owner"],
+            s: false,
+            d: "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result",
+          },
+          {
+            m: "catalog.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow what a folder brings to a chat: its context files and its skills",
+          },
+          {
+            m: "chats.archive",
+            c: ["owner"],
+            s: false,
+            d: "Archive a chat, or bring it back with archived false",
+          },
+          {
+            m: "chats.compact",
+            c: ["owner"],
+            s: false,
+            d: "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary \u2026",
+          },
+          { m: "chats.create", c: ["owner"], s: false, d: "Start a chat with the ID given" },
+          {
+            m: "chats.delete",
+            c: ["owner"],
+            s: false,
+            d: "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes",
+          },
+          {
+            m: "chats.edit",
+            c: ["owner"],
+            s: false,
+            d: "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts",
+          },
+          {
+            m: "chats.fork",
+            c: ["owner"],
+            s: false,
+            d: "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same\u2026",
+          },
+          {
+            m: "chats.list",
+            c: ["owner"],
+            s: false,
+            d: "Use query to match text in titles before paging",
+          },
+          {
+            m: "chats.mark_read",
+            c: ["owner"],
+            s: false,
+            d: "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread",
+          },
+          {
+            m: "chats.move",
+            c: ["owner"],
+            s: false,
+            d: "Continue the chat from any of its entries, which makes that branch the transcript",
+          },
+          { m: "chats.read", c: ["owner"], s: false, d: "Read the latest turns.watch snapshot" },
+          { m: "chats.send", c: ["owner"], s: false, d: "Send a message" },
+          {
+            m: "chats.title",
+            c: ["engine"],
+            s: false,
+            d: "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it",
+          },
+          { m: "chats.update", c: ["owner"], s: false, d: "Set pinned to pin or unpin the chat" },
+          {
+            m: "chats.watch",
+            c: ["owner"],
+            s: true,
+            d: "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page",
+          },
+          {
+            m: "commands.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source",
+          },
+          {
+            m: "commands.run",
+            c: ["owner"],
+            s: false,
+            d: "Run a command with what the owner typed after its name",
+          },
+          {
+            m: "desks.change",
+            c: ["owner"],
+            s: false,
+            d: "Apply ops to a desk in order, all of them or, when one fails, none: the call fails with that op's code",
+          },
+          {
+            m: "desks.create",
+            c: ["owner"],
+            s: false,
+            d: "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft",
+          },
+          {
+            m: "desks.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the desks once: the first event desks.watch would send, as a plain result.",
+          },
+          {
+            m: "desks.move",
+            c: ["owner"],
+            s: false,
+            d: "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.",
+          },
+          {
+            m: "desks.remove",
+            c: ["owner"],
+            s: false,
+            d: "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are",
+          },
+          { m: "desks.rename", c: ["owner"], s: false, d: "Give a desk another label" },
+          {
+            m: "desks.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the desks, in their order: each with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout",
+          },
+          { m: "documents.change", c: ["owner"], s: false, d: "Change a document's text" },
+          {
+            m: "documents.open",
+            c: ["owner"],
+            s: true,
+            d: "Follow a file's text as its editors share it, unsaved changes included",
+          },
+          {
+            m: "documents.read",
+            c: ["owner"],
+            s: false,
+            d: "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send",
+          },
+          {
+            m: "documents.reload",
+            c: ["owner"],
+            s: false,
+            d: "Replace a document's text with its file's, which drops the unsaved changes",
+          },
+          { m: "documents.save", c: ["owner"], s: false, d: "Write a document's text to its file" },
+          {
+            m: "engine.hello",
+            c: ["engine"],
+            s: false,
+            d: "Say that this engine is the server's own, once after connecting",
+          },
+          {
+            m: "engine.publish",
+            c: ["engine"],
+            s: false,
+            d: "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before",
+          },
+          {
+            m: "entries.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, a\u2026",
+          },
+          {
+            m: "entries.read",
+            c: ["owner"],
+            s: false,
+            d: "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures",
+          },
+          {
+            m: "extensions.register",
+            c: ["engine"],
+            s: true,
+            d: "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system pr\u2026",
+          },
+          {
+            m: "files.copy",
+            c: ["owner"],
+            s: false,
+            d: "Copy a file, or a folder with everything in it, making the folders above where the copy goes",
+          },
+          {
+            m: "files.follow",
+            c: ["owner"],
+            s: true,
+            d: "Follow one file's content: files.read that stays open",
+          },
+          {
+            m: "files.list",
+            c: ["owner"],
+            s: false,
+            d: "List a folder's files and ignored paths once",
+          },
+          {
+            m: "files.mkdir",
+            c: ["owner"],
+            s: false,
+            d: "Make a folder, and the folders above it",
+          },
+          {
+            m: "files.move",
+            c: ["owner"],
+            s: false,
+            d: "Move or rename a file or a folder, making the folders above where it goes",
+          },
+          { m: "files.read", c: ["owner"], s: false, d: "Read a file" },
+          {
+            m: "files.remove",
+            c: ["owner"],
+            s: false,
+            d: "Remove files and folders by moving them to the user's Trash, where they can be put back from",
+          },
+          {
+            m: "files.search",
+            c: ["owner"],
+            s: true,
+            d: "Search the text of a folder's files, in everything git doesn't ignore, hidden files included",
+          },
+          { m: "files.watch", c: ["owner"], s: true, d: "Follow the files in a folder" },
+          {
+            m: "files.write",
+            c: ["owner"],
+            s: false,
+            d: "Write a file, making it and the folders above it when they aren't there",
+          },
+          {
+            m: "git.blame",
+            c: ["owner"],
+            s: false,
+            d: "Say which commit last changed each line of a file as it is in the work tree",
+          },
+          {
+            m: "git.blob",
+            c: ["owner"],
+            s: false,
+            d: "Read a file's content by its blob id, such as the old or new of an edit a chat's step shows",
+          },
+          {
+            m: "git.branch",
+            c: ["owner"],
+            s: false,
+            d: "Create a branch at HEAD and switch to it",
+          },
+          {
+            m: "git.changes",
+            c: ["owner"],
+            s: false,
+            d: "List the files that differ between two states, with renames paired as git diff -M pairs them",
+          },
+          { m: "git.checkout", c: ["owner"], s: false, d: "Switch to a branch" },
+          {
+            m: "git.commit",
+            c: ["owner"],
+            s: false,
+            d: "Commit what is staged, with the user's git, so their hooks, signing and identity apply",
+          },
+          {
+            m: "git.discard",
+            c: ["owner"],
+            s: false,
+            d: "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed",
+          },
+          {
+            m: "git.file",
+            c: ["owner"],
+            s: false,
+            d: "Read both sides of one file between two states, to draw a full diff or to edit against",
+          },
+          {
+            m: "git.log",
+            c: ["owner"],
+            s: false,
+            d: "List commits from a revision back through history, newest first as git log does: HEAD unless rev is given, limit at a time, skipping the first skip",
+          },
+          {
+            m: "git.patches",
+            c: ["owner"],
+            s: false,
+            d: "Read the patches of some of the files that differ between two states",
+          },
+          {
+            m: "git.push",
+            c: ["owner"],
+            s: false,
+            d: "Push the current branch with the user's git",
+          },
+          {
+            m: "git.refs",
+            c: ["owner"],
+            s: false,
+            d: "List a repository's branches, each with its commit and its upstream, the commit and branch HEAD is on, and the remotes",
+          },
+          {
+            m: "git.stage",
+            c: ["owner"],
+            s: false,
+            d: "Stage files: record them in the index as they are in the work tree, deletions included",
+          },
+          {
+            m: "git.status",
+            c: ["owner"],
+            s: false,
+            d: "Read a folder's repository and every dirty file, sorted by path",
+          },
+          {
+            m: "git.unstage",
+            c: ["owner"],
+            s: false,
+            d: "Unstage files: make the index match HEAD for them",
+          },
+          { m: "git.watch", c: ["owner"], s: true, d: "Follow a folder's repository" },
+          {
+            m: "github.create_pull_request",
+            c: ["owner"],
+            s: false,
+            d: "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them",
+          },
+          {
+            m: "github.status",
+            c: ["owner"],
+            s: false,
+            d: "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to",
+          },
+          {
+            m: "inbox.deliver",
+            c: ["owner"],
+            s: false,
+            d: "Deliver a held inbox: start the next run from it, as the end of a run would",
+          },
+          {
+            m: "inbox.edit",
+            c: ["owner"],
+            s: false,
+            d: "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end",
+          },
+          {
+            m: "inbox.move",
+            c: ["owner"],
+            s: false,
+            d: "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one",
+          },
+          {
+            m: "inbox.remove",
+            c: ["owner"],
+            s: false,
+            d: "Take a waiting message out of the inbox",
+          },
+          {
+            m: "language.diagnostics",
+            c: ["owner"],
+            s: true,
+            d: "Follow the diagnostics for a file",
+          },
+          {
+            m: "language.request",
+            c: ["owner"],
+            s: false,
+            d: "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it",
+          },
+          {
+            m: "language.status",
+            c: ["owner"],
+            s: false,
+            d: "Say how the servers that serve a file are doing, starting them when they aren't running",
+          },
+          {
+            m: "language.tokens",
+            c: ["owner"],
+            s: false,
+            d: "Say what each name in a file is, as the server for it sees it, so an editor can color names by meaning: a package apart from a type, a parameter apart from a field",
+          },
+          {
+            m: "mcp.add",
+            c: ["owner"],
+            s: false,
+            d: "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP",
+          },
+          {
+            m: "mcp.answer",
+            c: ["owner"],
+            s: false,
+            d: "Answer the paste step of an MCP sign-in with the address the browser ended on.",
+          },
+          { m: "mcp.cancel", c: ["owner"], s: false, d: "End an MCP sign-in that hasn't finished" },
+          {
+            m: "mcp.list",
+            c: ["owner", "engine"],
+            s: false,
+            d: "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed wi\u2026",
+          },
+          {
+            m: "mcp.login",
+            c: ["owner"],
+            s: true,
+            d: "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in",
+          },
+          {
+            m: "mcp.reconnect",
+            c: ["owner"],
+            s: false,
+            d: "Stop an MCP server the owner added and start it again, as when it has stopped answering",
+          },
+          { m: "mcp.remove", c: ["owner"], s: false, d: "Remove an MCP server" },
+          {
+            m: "mcp.report",
+            c: ["engine"],
+            s: false,
+            d: "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off",
+          },
+          {
+            m: "mcp.watch",
+            c: ["owner", "engine"],
+            s: true,
+            d: "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you ho\u2026",
+          },
+          {
+            m: "models.add_provider",
+            c: ["owner"],
+            s: false,
+            d: "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models",
+          },
+          {
+            m: "models.list",
+            c: ["owner"],
+            s: false,
+            d: "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor\u2026",
+          },
+          {
+            m: "models.offered",
+            c: ["owner"],
+            s: false,
+            d: "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from",
+          },
+          {
+            m: "models.probe",
+            c: ["owner"],
+            s: false,
+            d: "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its addres\u2026",
+          },
+          {
+            m: "models.refresh",
+            c: ["owner"],
+            s: false,
+            d: "Have the engine download the model catalog again",
+          },
+          {
+            m: "models.set_default",
+            c: ["owner"],
+            s: false,
+            d: "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both",
+          },
+          {
+            m: "models.set_enabled",
+            c: ["owner"],
+            s: false,
+            d: "Switch a harness or an ACP agent on or off, by its provider ID",
+          },
+          {
+            m: "models.set_listing",
+            c: ["owner"],
+            s: false,
+            d: "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false",
+          },
+          {
+            m: "models.set_listings",
+            c: ["owner"],
+            s: false,
+            d: "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was",
+          },
+          {
+            m: "models.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and\u2026",
+          },
+          {
+            m: "ports.forward",
+            c: ["owner"],
+            s: false,
+            d: "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection",
+          },
+          {
+            m: "ports.list",
+            c: ["owner"],
+            s: false,
+            d: "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result",
+          },
+          {
+            m: "ports.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the TCP ports the owner's processes on the server's machine listen on",
+          },
+          {
+            m: "push.devices",
+            c: ["owner"],
+            s: false,
+            d: "Read the devices registered for pushes: each one's node key and name, the app and APNs environment it registered, which of its tokens the server holds, and whether it is in the foreground now",
+          },
+          {
+            m: "push.foreground",
+            c: ["owner"],
+            s: true,
+            d: "Hold this call while the app is in the foreground, and cancel it when the app goes to the background",
+          },
+          {
+            m: "push.register",
+            c: ["owner"],
+            s: false,
+            d: "Register this device for pushes, replacing what it registered before",
+          },
+          {
+            m: "push.test",
+            c: ["owner"],
+            s: false,
+            d: "Send every device registered with a device token an alert that says pushes work, and answer with how each went: sent, or APNs's reason, such as BadDeviceToken for a token of the other environment or I\u2026",
+          },
+          {
+            m: "push.unregister",
+            c: ["owner"],
+            s: false,
+            d: "Remove this device's push registration: the server sends it no more alerts and updates no Live Activity on it",
+          },
+          {
+            m: "runs.append",
+            c: ["engine"],
+            s: false,
+            d: "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them",
+          },
+          {
+            m: "runs.attachment",
+            c: ["engine"],
+            s: false,
+            d: "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now",
+          },
+          { m: "runs.claim", c: ["engine"], s: true, d: "Take the oldest queued run and hold it" },
+          {
+            m: "runs.compact",
+            c: ["engine"],
+            s: false,
+            d: "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context wind\u2026",
+          },
+          {
+            m: "runs.continue",
+            c: ["engine"],
+            s: true,
+            d: "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message",
+          },
+          {
+            m: "runs.finish",
+            c: ["engine"],
+            s: false,
+            d: "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message",
+          },
+          {
+            m: "runs.hold",
+            c: ["engine"],
+            s: true,
+            d: "Hold an external work lease on a claimed run before starting side-effecting external work",
+          },
+          {
+            m: "runs.progress",
+            c: ["engine"],
+            s: false,
+            d: "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, or the output of a tool the engine is running",
+          },
+          {
+            m: "runs.read",
+            c: ["engine"],
+            s: false,
+            d: "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files",
+          },
+          {
+            m: "runs.result",
+            c: ["engine"],
+            s: false,
+            d: "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given",
+          },
+          {
+            m: "runs.stop",
+            c: ["owner"],
+            s: false,
+            d: "Stop a run of the chat, queued or going, and answer once it has stopped",
+          },
+          {
+            m: "runs.take",
+            c: ["engine"],
+            s: false,
+            d: "Between steps, take the messages steered into the run: they land after the chat's latest entry",
+          },
+          {
+            m: "secrets.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the names of the secrets kept, with each one's file and when it was last set",
+          },
+          {
+            m: "secrets.put",
+            c: ["engine"],
+            s: false,
+            d: "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path",
+          },
+          { m: "secrets.remove", c: ["owner"], s: false, d: "Delete a secret's file" },
+          {
+            m: "server.pairing.close",
+            c: ["owner"],
+            s: false,
+            d: "Close the window: the link stops working and the devices waiting are told it closed",
+          },
+          {
+            m: "server.pairing.confirm",
+            c: ["owner"],
+            s: false,
+            d: "Pair the device that asked, by its node key",
+          },
+          {
+            m: "server.pairing.open",
+            c: ["owner"],
+            s: false,
+            d: "Let new devices ask to pair, and get the link to show them",
+          },
+          {
+            m: "server.pairing.reject",
+            c: ["owner"],
+            s: false,
+            d: "Turn away the device that asked, by its node key",
+          },
+          {
+            m: "server.pairing.remove",
+            c: ["owner"],
+            s: false,
+            d: "Unpair a device, by its node key",
+          },
+          {
+            m: "server.pairing.request",
+            c: ["stranger"],
+            s: true,
+            d: "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see",
+          },
+          {
+            m: "server.pairing.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many \u2026",
+          },
+          { m: "server.stop", c: ["owner"], s: false, d: "Stop the server" },
+          {
+            m: "server.tailscale.disable",
+            c: ["owner"],
+            s: false,
+            d: "Take the server off the tailnet while keeping its signed-in device identity.",
+          },
+          {
+            m: "server.tailscale.enable",
+            c: ["owner"],
+            s: false,
+            d: "Put the server on the owner's tailnet across restarts (hostname defaults to nyte)",
+          },
+          {
+            m: "server.tailscale.logout",
+            c: ["owner"],
+            s: false,
+            d: "Take the server off the tailnet and sign its device out.",
+          },
+          {
+            m: "server.tailscale.status",
+            c: ["owner"],
+            s: false,
+            d: "Read the server's Tailscale device status once.",
+          },
+          {
+            m: "server.tailscale.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the server's Tailscale device status, emitting whenever it changes.",
+          },
+          {
+            m: "server.version",
+            c: ["owner", "engine"],
+            s: false,
+            d: "Report the server's version, its build, its schema, its ID and its machine's name",
+          },
+          {
+            m: "settings.set",
+            c: ["owner"],
+            s: false,
+            d: "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max",
+          },
+          {
+            m: "settings.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source",
+          },
+          { m: "terminals.attach", c: ["owner"], s: true, d: "Follow a terminal's output" },
+          {
+            m: "terminals.connect",
+            c: ["owner"],
+            s: false,
+            d: "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be",
+          },
+          {
+            m: "terminals.input",
+            c: ["owner"],
+            s: false,
+            d: "Type into a terminal, one part after another in a single write",
+          },
+          {
+            m: "terminals.list",
+            c: ["owner"],
+            s: false,
+            d: "List the terminals once, as in the first terminals.watch event",
+          },
+          {
+            m: "terminals.read",
+            c: ["owner"],
+            s: false,
+            d: "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result",
+          },
+          {
+            m: "terminals.remove",
+            c: ["owner"],
+            s: false,
+            d: "Remove a terminal that has exited from the list, with its output",
+          },
+          {
+            m: "terminals.rename",
+            c: ["owner"],
+            s: false,
+            d: "Give a terminal a title, which clients show in place of the one its program sets",
+          },
+          {
+            m: "terminals.rerun",
+            c: ["owner"],
+            s: false,
+            d: "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen",
+          },
+          {
+            m: "terminals.resize",
+            c: ["owner"],
+            s: false,
+            d: "Set a terminal's size in columns and rows",
+          },
+          {
+            m: "terminals.start",
+            c: ["owner"],
+            s: false,
+            d: "Start a terminal of columns by rows in folder, an absolute path",
+          },
+          {
+            m: "terminals.stop",
+            c: ["owner"],
+            s: false,
+            d: "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running",
+          },
+          {
+            m: "terminals.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the list of terminals, or with chat only that chat's",
+          },
+          { m: "terminals.write", c: ["owner"], s: false, d: "Type into a terminal" },
+          {
+            m: "tools.call",
+            c: ["engine"],
+            s: false,
+            d: "Run one of the run's open tool calls and record its result",
+          },
+          {
+            m: "tools.list",
+            c: ["owner", "engine"],
+            s: false,
+            d: "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows\u2026",
+          },
+          {
+            m: "tools.nest",
+            c: ["engine"],
+            s: false,
+            d: "Run a tool inside an open tool call, for a tool that calls tools, such as a script",
+          },
+          {
+            m: "tools.run",
+            c: ["engine"],
+            s: false,
+            d: "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits",
+          },
+          {
+            m: "turns.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before",
+          },
+          { m: "turns.watch", c: ["owner"], s: true, d: "Follow one chat" },
+          {
+            m: "usage.list",
+            c: ["owner"],
+            s: false,
+            d: "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them",
+          },
+          {
+            m: "work.list",
+            c: ["owner"],
+            s: false,
+            d: "Read a turn's work once: the first event work.watch would send, as a plain result",
+          },
+          {
+            m: "work.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the work of one turn on the chat's path",
+          },
+          {
+            m: "workspace.trust",
+            c: ["owner"],
+            s: false,
+            d: "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the \u2026",
+          },
+          {
+            m: "workspaces.add",
+            c: ["owner"],
+            s: false,
+            d: "Add a folder to the workspaces under the ID given, by its absolute path",
+          },
+          {
+            m: "workspaces.list",
+            c: ["owner"],
+            s: false,
+            d: "Read the workspaces once: the first event workspaces.watch would send, as a plain result.",
+          },
+          { m: "workspaces.remove", c: ["owner"], s: false, d: "Forget a workspace" },
+          {
+            m: "workspaces.update",
+            c: ["owner"],
+            s: false,
+            d: "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given",
+          },
+          {
+            m: "workspaces.watch",
+            c: ["owner"],
+            s: true,
+            d: "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order",
+          },
+        ],
+        services: [
+          { service: "browser", methods: ["browser.act"] },
+          { service: "canvas", methods: ["canvas.render", "canvas.preview"] },
+          { service: "extension", methods: ["extension.tool", "extension.command"] },
+          { service: "mcp", methods: ["mcp.login", "mcp.answer", "mcp.reconnect"] },
+          {
+            service: "models",
+            methods: [
+              "models.refresh",
+              "accounts.select",
+              "accounts.rename",
+              "accounts.remove",
+              "accounts.login",
+              "accounts.answer",
+              "models.offered",
+              "models.probe",
+              "models.add_provider",
+            ],
+          },
+        ],
+        hash: "c0b9967000b7",
+      };
 
-<script>
-const API = {"methods": [{"m": "accounts.answer", "c": ["owner"], "s": false, "d": "Answer the latest paste or choose step of a sign-in: with the text, or the ID of the option chosen"}, {"m": "accounts.cancel", "c": ["owner"], "s": false, "d": "End a sign-in that hasn't finished"}, {"m": "accounts.login", "c": ["owner"], "s": true, "d": "Sign in to a provider, with one of the methods its sign_in lists"}, {"m": "accounts.remove", "c": ["owner"], "s": false, "d": "Sign out of one of a provider's accounts: what it signed in with is deleted."}, {"m": "accounts.rename", "c": ["owner"], "s": false, "d": "Give one of a provider's accounts another label."}, {"m": "accounts.select", "c": ["owner"], "s": false, "d": "Make one of a provider's accounts the one new runs use."}, {"m": "activity.act", "c": ["owner"], "s": false, "d": "Act on a record: with action, one of its actions, or with text when it has none or its kind is secret"}, {"m": "activity.leave", "c": ["engine"], "s": false, "d": "Stop waiting on a blocked question record tied to a chat and leave it to the server, as an agent does when it goes on without the answer"}, {"m": "activity.notify", "c": ["engine"], "s": true, "d": "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secre\u2026"}, {"m": "activity.watch", "c": ["owner"], "s": true, "d": "Follow every record that holders report with activity.notify, and those the server reports for its own work, such as the agent's questions"}, {"m": "blobs.read", "c": ["engine"], "s": false, "d": "Read a value the engine keeps in the server's store, by its name, with the version of it this is"}, {"m": "blobs.write", "c": ["engine"], "s": false, "d": "Keep a value in the server's store under a name, replacing what was there, or remove it when no value is given"}, {"m": "browser.act", "c": ["engine"], "s": false, "d": "Have a client serving browser do one action on a page of the chat's, and answer with what it says the model is told"}, {"m": "canvas.preview", "c": ["engine"], "s": false, "d": "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, it\u2026"}, {"m": "canvas.read", "c": ["owner"], "s": false, "d": "Read a chat's canvas with its compiled code, to draw it."}, {"m": "canvas.render", "c": ["engine"], "s": false, "d": "Compile canvas TSX on the server, keep it in the chat at the tool call that drew it, or over the canvas named by canvas, and answer with its ID and any compile or render errors"}, {"m": "canvas.watch", "c": ["owner"], "s": true, "d": "Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision"}, {"m": "catalog.read", "c": ["owner"], "s": false, "d": "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result"}, {"m": "catalog.watch", "c": ["owner"], "s": true, "d": "Follow what a folder brings to a chat: its context files and its skills"}, {"m": "chats.archive", "c": ["owner"], "s": false, "d": "Archive a chat, or bring it back with archived false"}, {"m": "chats.compact", "c": ["owner"], "s": false, "d": "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary \u2026"}, {"m": "chats.create", "c": ["owner"], "s": false, "d": "Start a chat with the ID given"}, {"m": "chats.delete", "c": ["owner"], "s": false, "d": "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes"}, {"m": "chats.edit", "c": ["owner"], "s": false, "d": "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts"}, {"m": "chats.fork", "c": ["owner"], "s": false, "d": "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same\u2026"}, {"m": "chats.list", "c": ["owner"], "s": false, "d": "Use query to match text in titles before paging"}, {"m": "chats.mark_read", "c": ["owner"], "s": false, "d": "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread"}, {"m": "chats.move", "c": ["owner"], "s": false, "d": "Continue the chat from any of its entries, which makes that branch the transcript"}, {"m": "chats.read", "c": ["owner"], "s": false, "d": "Read the latest turns.watch snapshot"}, {"m": "chats.send", "c": ["owner"], "s": false, "d": "Send a message"}, {"m": "chats.title", "c": ["engine"], "s": false, "d": "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it"}, {"m": "chats.update", "c": ["owner"], "s": false, "d": "Set pinned to pin or unpin the chat"}, {"m": "chats.watch", "c": ["owner"], "s": true, "d": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page"}, {"m": "commands.list", "c": ["owner"], "s": false, "d": "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source"}, {"m": "commands.run", "c": ["owner"], "s": false, "d": "Run a command with what the owner typed after its name"}, {"m": "desks.change", "c": ["owner"], "s": false, "d": "Apply ops to a desk in order, all of them or, when one fails, none: the call fails with that op's code"}, {"m": "desks.create", "c": ["owner"], "s": false, "d": "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft"}, {"m": "desks.list", "c": ["owner"], "s": false, "d": "Read the desks once: the first event desks.watch would send, as a plain result."}, {"m": "desks.move", "c": ["owner"], "s": false, "d": "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them."}, {"m": "desks.remove", "c": ["owner"], "s": false, "d": "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are"}, {"m": "desks.rename", "c": ["owner"], "s": false, "d": "Give a desk another label"}, {"m": "desks.watch", "c": ["owner"], "s": true, "d": "Follow the desks, in their order: each with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout"}, {"m": "documents.change", "c": ["owner"], "s": false, "d": "Change a document's text"}, {"m": "documents.open", "c": ["owner"], "s": true, "d": "Follow a file's text as its editors share it, unsaved changes included"}, {"m": "documents.read", "c": ["owner"], "s": false, "d": "Read a file's text as its editors share it, unsaved changes included: the first event documents.open would send"}, {"m": "documents.reload", "c": ["owner"], "s": false, "d": "Replace a document's text with its file's, which drops the unsaved changes"}, {"m": "documents.save", "c": ["owner"], "s": false, "d": "Write a document's text to its file"}, {"m": "engine.hello", "c": ["engine"], "s": false, "d": "Say that this engine is the server's own, once after connecting"}, {"m": "engine.publish", "c": ["engine"], "s": false, "d": "Say which providers there are, each with its kind, its sign-in methods, its accounts, its limits and its models, replacing what was published before"}, {"m": "entries.list", "c": ["owner"], "s": false, "d": "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, a\u2026"}, {"m": "entries.read", "c": ["owner"], "s": false, "d": "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures"}, {"m": "extensions.register", "c": ["engine"], "s": true, "d": "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system pr\u2026"}, {"m": "files.copy", "c": ["owner"], "s": false, "d": "Copy a file, or a folder with everything in it, making the folders above where the copy goes"}, {"m": "files.follow", "c": ["owner"], "s": true, "d": "Follow one file's content: files.read that stays open"}, {"m": "files.list", "c": ["owner"], "s": false, "d": "List a folder's files and ignored paths once"}, {"m": "files.mkdir", "c": ["owner"], "s": false, "d": "Make a folder, and the folders above it"}, {"m": "files.move", "c": ["owner"], "s": false, "d": "Move or rename a file or a folder, making the folders above where it goes"}, {"m": "files.read", "c": ["owner"], "s": false, "d": "Read a file"}, {"m": "files.remove", "c": ["owner"], "s": false, "d": "Remove files and folders by moving them to the user's Trash, where they can be put back from"}, {"m": "files.search", "c": ["owner"], "s": true, "d": "Search the text of a folder's files, in everything git doesn't ignore, hidden files included"}, {"m": "files.watch", "c": ["owner"], "s": true, "d": "Follow the files in a folder"}, {"m": "files.write", "c": ["owner"], "s": false, "d": "Write a file, making it and the folders above it when they aren't there"}, {"m": "git.blame", "c": ["owner"], "s": false, "d": "Say which commit last changed each line of a file as it is in the work tree"}, {"m": "git.blob", "c": ["owner"], "s": false, "d": "Read a file's content by its blob id, such as the old or new of an edit a chat's step shows"}, {"m": "git.branch", "c": ["owner"], "s": false, "d": "Create a branch at HEAD and switch to it"}, {"m": "git.changes", "c": ["owner"], "s": false, "d": "List the files that differ between two states, with renames paired as git diff -M pairs them"}, {"m": "git.checkout", "c": ["owner"], "s": false, "d": "Switch to a branch"}, {"m": "git.commit", "c": ["owner"], "s": false, "d": "Commit what is staged, with the user's git, so their hooks, signing and identity apply"}, {"m": "git.discard", "c": ["owner"], "s": false, "d": "Throw away the changes to files in the work tree: a tracked file goes back to what the index has, and an untracked file is removed"}, {"m": "git.file", "c": ["owner"], "s": false, "d": "Read both sides of one file between two states, to draw a full diff or to edit against"}, {"m": "git.log", "c": ["owner"], "s": false, "d": "List commits from a revision back through history, newest first as git log does: HEAD unless rev is given, limit at a time, skipping the first skip"}, {"m": "git.patches", "c": ["owner"], "s": false, "d": "Read the patches of some of the files that differ between two states"}, {"m": "git.push", "c": ["owner"], "s": false, "d": "Push the current branch with the user's git"}, {"m": "git.refs", "c": ["owner"], "s": false, "d": "List a repository's branches, each with its commit and its upstream, the commit and branch HEAD is on, and the remotes"}, {"m": "git.stage", "c": ["owner"], "s": false, "d": "Stage files: record them in the index as they are in the work tree, deletions included"}, {"m": "git.status", "c": ["owner"], "s": false, "d": "Read a folder's repository and every dirty file, sorted by path"}, {"m": "git.unstage", "c": ["owner"], "s": false, "d": "Unstage files: make the index match HEAD for them"}, {"m": "git.watch", "c": ["owner"], "s": true, "d": "Follow a folder's repository"}, {"m": "github.create_pull_request", "c": ["owner"], "s": false, "d": "Open a pull request for the branch HEAD is on with gh pr create, into the repository's default branch, as github.status names them"}, {"m": "github.status", "c": ["owner"], "s": false, "d": "Read what GitHub says about a folder's repository, through the GitHub CLI (gh) on the server's machine and the account it is signed in to"}, {"m": "inbox.deliver", "c": ["owner"], "s": false, "d": "Deliver a held inbox: start the next run from it, as the end of a run would"}, {"m": "inbox.edit", "c": ["owner"], "s": false, "d": "Change a message waiting in the inbox: text and files replace its own, as chats.send takes them, and delivery, when given, says whether it steers or waits for the run to end"}, {"m": "inbox.move", "c": ["owner"], "s": false, "d": "Move a waiting message to another place in the inbox: just before the waiting message before, or last without one"}, {"m": "inbox.remove", "c": ["owner"], "s": false, "d": "Take a waiting message out of the inbox"}, {"m": "language.diagnostics", "c": ["owner"], "s": true, "d": "Follow the diagnostics for a file"}, {"m": "language.request", "c": ["owner"], "s": false, "d": "Send one Language Server Protocol request to the server for a file and answer with its result, as the server sent it"}, {"m": "language.status", "c": ["owner"], "s": false, "d": "Say how the servers that serve a file are doing, starting them when they aren't running"}, {"m": "language.tokens", "c": ["owner"], "s": false, "d": "Say what each name in a file is, as the server for it sees it, so an editor can color names by meaning: a package apart from a type, a parameter apart from a field"}, {"m": "mcp.add", "c": ["owner"], "s": false, "d": "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP"}, {"m": "mcp.answer", "c": ["owner"], "s": false, "d": "Answer the paste step of an MCP sign-in with the address the browser ended on."}, {"m": "mcp.cancel", "c": ["owner"], "s": false, "d": "End an MCP sign-in that hasn't finished"}, {"m": "mcp.list", "c": ["owner", "engine"], "s": false, "d": "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed wi\u2026"}, {"m": "mcp.login", "c": ["owner"], "s": true, "d": "Sign in to an MCP server that has a url and asks for OAuth, as mcp.watch shows with the state needs_sign_in"}, {"m": "mcp.reconnect", "c": ["owner"], "s": false, "d": "Stop an MCP server the owner added and start it again, as when it has stopped answering"}, {"m": "mcp.remove", "c": ["owner"], "s": false, "d": "Remove an MCP server"}, {"m": "mcp.report", "c": ["engine"], "s": false, "d": "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off"}, {"m": "mcp.watch", "c": ["owner", "engine"], "s": true, "d": "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you ho\u2026"}, {"m": "models.add_provider", "c": ["owner"], "s": false, "d": "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models"}, {"m": "models.list", "c": ["owner"], "s": false, "d": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor\u2026"}, {"m": "models.offered", "c": ["owner"], "s": false, "d": "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from"}, {"m": "models.probe", "c": ["owner"], "s": false, "d": "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its addres\u2026"}, {"m": "models.refresh", "c": ["owner"], "s": false, "d": "Have the engine download the model catalog again"}, {"m": "models.set_default", "c": ["owner"], "s": false, "d": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both"}, {"m": "models.set_enabled", "c": ["owner"], "s": false, "d": "Switch a harness or an ACP agent on or off, by its provider ID"}, {"m": "models.set_listing", "c": ["owner"], "s": false, "d": "Hide a model from the picker, star it, or undo either: give hidden, starred or both as true or false"}, {"m": "models.set_listings", "c": ["owner"], "s": false, "d": "Change the listings of many models at once, each as models.set_listing changes one: hidden, starred or both as true or false, and what is left out stays as it was"}, {"m": "models.watch", "c": ["owner"], "s": true, "d": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and\u2026"}, {"m": "ports.forward", "c": ["owner"], "s": false, "d": "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection"}, {"m": "ports.list", "c": ["owner"], "s": false, "d": "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result"}, {"m": "ports.watch", "c": ["owner"], "s": true, "d": "Follow the TCP ports the owner's processes on the server's machine listen on"}, {"m": "push.devices", "c": ["owner"], "s": false, "d": "Read the devices registered for pushes: each one's node key and name, the app and APNs environment it registered, which of its tokens the server holds, and whether it is in the foreground now"}, {"m": "push.foreground", "c": ["owner"], "s": true, "d": "Hold this call while the app is in the foreground, and cancel it when the app goes to the background"}, {"m": "push.register", "c": ["owner"], "s": false, "d": "Register this device for pushes, replacing what it registered before"}, {"m": "push.test", "c": ["owner"], "s": false, "d": "Send every device registered with a device token an alert that says pushes work, and answer with how each went: sent, or APNs's reason, such as BadDeviceToken for a token of the other environment or I\u2026"}, {"m": "push.unregister", "c": ["owner"], "s": false, "d": "Remove this device's push registration: the server sends it no more alerts and updates no Live Activity on it"}, {"m": "runs.append", "c": ["engine"], "s": false, "d": "Add the assistant's message after the chat's latest entry: its text, thinking and tool_call parts, in the order the model produced them"}, {"m": "runs.attachment", "c": ["engine"], "s": false, "d": "Read a file sent to the run's chat, to give it to a model: its bytes as base64 and its media type as they are now"}, {"m": "runs.claim", "c": ["engine"], "s": true, "d": "Take the oldest queued run and hold it"}, {"m": "runs.compact", "c": ["engine"], "s": false, "d": "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context wind\u2026"}, {"m": "runs.continue", "c": ["engine"], "s": true, "d": "Start and hold a continuation run on an idle chat whose head is still after, so an external engine can record detached work without inventing a user message"}, {"m": "runs.finish", "c": ["engine"], "s": false, "d": "End a claimed run: completed, or failed when an error is given, then start the chat's next waiting message"}, {"m": "runs.hold", "c": ["engine"], "s": true, "d": "Hold an external work lease on a claimed run before starting side-effecting external work"}, {"m": "runs.progress", "c": ["engine"], "s": false, "d": "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, or the output of a tool the engine is running"}, {"m": "runs.read", "c": ["engine"], "s": false, "d": "Read a text file in the claimed run's folder as it is on disk, refusing paths outside the folder, binary files, or missing files"}, {"m": "runs.result", "c": ["engine"], "s": false, "d": "Record the result of a tool call the engine ran itself, after the chat's latest entry: its text and its outcome, ok unless given"}, {"m": "runs.stop", "c": ["owner"], "s": false, "d": "Stop a run of the chat, queued or going, and answer once it has stopped"}, {"m": "runs.take", "c": ["engine"], "s": false, "d": "Between steps, take the messages steered into the run: they land after the chat's latest entry"}, {"m": "secrets.list", "c": ["owner"], "s": false, "d": "Read the names of the secrets kept, with each one's file and when it was last set"}, {"m": "secrets.put", "c": ["engine"], "s": false, "d": "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path"}, {"m": "secrets.remove", "c": ["owner"], "s": false, "d": "Delete a secret's file"}, {"m": "server.pairing.close", "c": ["owner"], "s": false, "d": "Close the window: the link stops working and the devices waiting are told it closed"}, {"m": "server.pairing.confirm", "c": ["owner"], "s": false, "d": "Pair the device that asked, by its node key"}, {"m": "server.pairing.open", "c": ["owner"], "s": false, "d": "Let new devices ask to pair, and get the link to show them"}, {"m": "server.pairing.reject", "c": ["owner"], "s": false, "d": "Turn away the device that asked, by its node key"}, {"m": "server.pairing.remove", "c": ["owner"], "s": false, "d": "Unpair a device, by its node key"}, {"m": "server.pairing.request", "c": ["stranger"], "s": true, "d": "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see"}, {"m": "server.pairing.watch", "c": ["owner"], "s": true, "d": "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many \u2026"}, {"m": "server.stop", "c": ["owner"], "s": false, "d": "Stop the server"}, {"m": "server.tailscale.disable", "c": ["owner"], "s": false, "d": "Take the server off the tailnet while keeping its signed-in device identity."}, {"m": "server.tailscale.enable", "c": ["owner"], "s": false, "d": "Put the server on the owner's tailnet across restarts (hostname defaults to nyte)"}, {"m": "server.tailscale.logout", "c": ["owner"], "s": false, "d": "Take the server off the tailnet and sign its device out."}, {"m": "server.tailscale.status", "c": ["owner"], "s": false, "d": "Read the server's Tailscale device status once."}, {"m": "server.tailscale.watch", "c": ["owner"], "s": true, "d": "Follow the server's Tailscale device status, emitting whenever it changes."}, {"m": "server.version", "c": ["owner", "engine"], "s": false, "d": "Report the server's version, its build, its schema, its ID and its machine's name"}, {"m": "settings.set", "c": ["owner"], "s": false, "d": "Set a setting declared now to a value of its type: a boolean for switch, a string for text, choice and secret, a number for number, a whole number for integer, within its min and max"}, {"m": "settings.watch", "c": ["owner"], "s": true, "d": "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source"}, {"m": "terminals.attach", "c": ["owner"], "s": true, "d": "Follow a terminal's output"}, {"m": "terminals.connect", "c": ["owner"], "s": false, "d": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be"}, {"m": "terminals.input", "c": ["owner"], "s": false, "d": "Type into a terminal, one part after another in a single write"}, {"m": "terminals.list", "c": ["owner"], "s": false, "d": "List the terminals once, as in the first terminals.watch event"}, {"m": "terminals.read", "c": ["owner"], "s": false, "d": "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result"}, {"m": "terminals.remove", "c": ["owner"], "s": false, "d": "Remove a terminal that has exited from the list, with its output"}, {"m": "terminals.rename", "c": ["owner"], "s": false, "d": "Give a terminal a title, which clients show in place of the one its program sets"}, {"m": "terminals.rerun", "c": ["owner"], "s": false, "d": "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen"}, {"m": "terminals.resize", "c": ["owner"], "s": false, "d": "Set a terminal's size in columns and rows"}, {"m": "terminals.start", "c": ["owner"], "s": false, "d": "Start a terminal of columns by rows in folder, an absolute path"}, {"m": "terminals.stop", "c": ["owner"], "s": false, "d": "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running"}, {"m": "terminals.watch", "c": ["owner"], "s": true, "d": "Follow the list of terminals, or with chat only that chat's"}, {"m": "terminals.write", "c": ["owner"], "s": false, "d": "Type into a terminal"}, {"m": "tools.call", "c": ["engine"], "s": false, "d": "Run one of the run's open tool calls and record its result"}, {"m": "tools.list", "c": ["owner", "engine"], "s": false, "d": "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows\u2026"}, {"m": "tools.nest", "c": ["engine"], "s": false, "d": "Run a tool inside an open tool call, for a tool that calls tools, such as a script"}, {"m": "tools.run", "c": ["engine"], "s": false, "d": "Run a server broker tool directly for a claimed run without requiring a pre-saved runs.append tool call, returning output, outcome, and raw edits"}, {"m": "turns.list", "c": ["owner"], "s": false, "d": "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before"}, {"m": "turns.watch", "c": ["owner"], "s": true, "d": "Follow one chat"}, {"m": "usage.list", "c": ["owner"], "s": false, "d": "Read what the runs spent, by day, by the chat the owner started and by model: for each, the tokens and the cost their responses added up to, as runs.append was given them"}, {"m": "work.list", "c": ["owner"], "s": false, "d": "Read a turn's work once: the first event work.watch would send, as a plain result"}, {"m": "work.watch", "c": ["owner"], "s": true, "d": "Follow the work of one turn on the chat's path"}, {"m": "workspace.trust", "c": ["owner"], "s": false, "d": "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the \u2026"}, {"m": "workspaces.add", "c": ["owner"], "s": false, "d": "Add a folder to the workspaces under the ID given, by its absolute path"}, {"m": "workspaces.list", "c": ["owner"], "s": false, "d": "Read the workspaces once: the first event workspaces.watch would send, as a plain result."}, {"m": "workspaces.remove", "c": ["owner"], "s": false, "d": "Forget a workspace"}, {"m": "workspaces.update", "c": ["owner"], "s": false, "d": "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given"}, {"m": "workspaces.watch", "c": ["owner"], "s": true, "d": "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order"}], "services": [{"service": "browser", "methods": ["browser.act"]}, {"service": "canvas", "methods": ["canvas.render", "canvas.preview"]}, {"service": "extension", "methods": ["extension.tool", "extension.command"]}, {"service": "mcp", "methods": ["mcp.login", "mcp.answer", "mcp.reconnect"]}, {"service": "models", "methods": ["models.refresh", "accounts.select", "accounts.rename", "accounts.remove", "accounts.login", "accounts.answer", "models.offered", "models.probe", "models.add_provider"]}], "hash": "c0b9967000b7"};
+      const NODES = [
+        // devices
+        {
+          id: "desktop",
+          col: 0,
+          cls: "client",
+          t: "Mac app (Electron)",
+          s: "web UI + browser service + loopback proxy",
+          owns: [
+            "Windows, which desk each shows, focus, active tab",
+            "Composer draft text, widths, sidebar, bookmarks",
+            "Browser pages (webviews) the agent drives",
+            "Draws canvases out of sight for the agent",
+          ],
+          reach:
+            "Owner socket through a per-launch loopback proxy; serves the browser and canvas services.",
+          files: "apps/desktop",
+        },
+        {
+          id: "web",
+          col: 0,
+          cls: "client",
+          t: "Browser on the tailnet",
+          s: "the server's embedded web UI",
+          owns: ["Same UI as the Mac app, minus native capabilities"],
+          reach: "Loads GET / from the server it talks to; identity checked like the API.",
+          files: "server/webui",
+        },
+        {
+          id: "ios",
+          col: 0,
+          cls: "client",
+          t: "iPhone / iPad",
+          s: "React Native client",
+          owns: ["Which pane is presented, keyboard, scroll", "Its drafts and scroll position"],
+          reach: "Tailnet as a paired device.",
+          files: "apps/ios",
+        },
+        {
+          id: "tui",
+          col: 0,
+          cls: "client",
+          t: "Terminal UI",
+          s: "nyte-tui",
+          owns: ["Terminal-side presentation only"],
+          reach: "Owner socket locally, or the tailnet.",
+          files: "apps/tui",
+        },
+        {
+          id: "cli",
+          col: 0,
+          cls: "client",
+          t: "CLI and scripts",
+          s: "nyte api list | describe | call",
+          owns: ["Nothing; it calls methods"],
+          reach: "Owner socket. Anything the UI can do, a script can.",
+          files: "server/cli",
+        },
+        // wire
+        {
+          id: "sock",
+          col: 1,
+          cls: "wire",
+          t: "nyte.sock",
+          s: "local, 0600 + kernel peer creds",
+          owns: ["Caller = owner"],
+          reach: "Refuses any Origin header; the Mac app's proxy strips it.",
+          files: "server/api, server/connections",
+        },
+        {
+          id: "tailnet",
+          col: 1,
+          cls: "wire",
+          t: "Tailnet (tsnet)",
+          s: "WhoIs → paired device or stranger",
+          owns: ["Paired devices list (devices.json)", "The server's tailnet identity"],
+          reach: "No cloud relay, no Funnel. Pairing via server.pairing.*.",
+          files: "server/tailscale",
+        },
+        {
+          id: "control",
+          col: 1,
+          cls: "wire",
+          t: "/api/control",
+          s: "JSON RPC, events, services",
+          owns: ["Request ids, Ordered calls, callbacks"],
+          reach: "Every method and every watch feed rides here.",
+          files: "server/api/serve.go",
+        },
+        {
+          id: "data",
+          col: 1,
+          cls: "wire",
+          t: "/api/data + /api/files",
+          s: "binary lanes, HTTP downloads",
+          owns: ["Single-use tickets"],
+          reach:
+            "Forwarded ports today; terminal bytes planned. Files and attachments over plain HTTP.",
+          files: "server/api, server/ports",
+        },
+        {
+          id: "esock",
+          col: 1,
+          cls: "wire",
+          t: "engine.sock",
+          s: "caller = engine",
+          owns: ["Only the supervised worker connects"],
+          reach: "Engine-only methods (runs.*, tools.call, blobs.*) exist only here.",
+          files: "server/supervisor",
+        },
+        // server
+        {
+          id: "chats",
+          col: 2,
+          cls: "server",
+          t: "chats · runs · inbox",
+          s: "one writer, committed before reply",
+          owns: [
+            "Chats, entry trees, branches",
+            "Runs (queued, claimed, stopped)",
+            "Inbox of waiting messages, questions",
+          ],
+          reach: "chats.*, turns.*, work.*, entries.*, inbox.*, runs.stop",
+          files: "server/chats, server/store",
+        },
+        {
+          id: "broker",
+          col: 2,
+          cls: "server",
+          t: "broker",
+          s: "server-run tools, delegate, Stop",
+          owns: [
+            "Tool intents (outcome unknown after a crash, never retried)",
+            "Child chats from delegate",
+            "The one Stop path",
+          ],
+          reach: "tools.call/run/nest (engine), runs.stop (owner)",
+          files: "server/broker",
+        },
+        {
+          id: "desks",
+          col: 2,
+          cls: "server",
+          isNew: true,
+          t: "desks",
+          s: "tabs, pane trees, workbench layout",
+          owns: [
+            "Desks → tabs → pane trees (sizes, zoom)",
+            "Per-folder workbench tabs and groups",
+            "Revision per desk",
+          ],
+          reach: "desks.watch / change (atomic op batches), create, rename, move, remove",
+          files: "server/desks",
+        },
+        {
+          id: "workspace",
+          col: 2,
+          cls: "server",
+          t: "workspace",
+          s: "documents, files, git, LSP",
+          owns: [
+            "Open documents with unsaved text (memory)",
+            "File trees, search, git and diff hunks",
+            "Language server processes",
+          ],
+          reach: "documents.*, files.*, git.*, language.*, github.*",
+          files: "server/workspace",
+        },
+        {
+          id: "terminals",
+          col: 2,
+          cls: "server",
+          t: "terminals",
+          s: "PTYs + libghostty screen",
+          owns: [
+            "PTY processes and their output",
+            "Parsed screen for emulator-less clients",
+            "Resume commands",
+          ],
+          reach: "terminals.* (start, attach, input, resize, stop…)",
+          files: "server/terminals",
+        },
+        {
+          id: "activity",
+          col: 2,
+          cls: "server",
+          t: "activity",
+          s: "status records and acts",
+          owns: ["Status records: idle/working/done/blocked/error"],
+          reach: "activity.watch/act (owner), activity.notify (engine)",
+          files: "server/activity",
+        },
+        {
+          id: "store",
+          col: 2,
+          cls: "server",
+          t: "store (SQLite)",
+          s: "WAL, synchronous=FULL, flock",
+          owns: [
+            "Tables: chats, entries, runs, inbox, questions, canvases, desks, terminals, settings, blobs, server…",
+          ],
+          reach: "Never called directly; every service writes through it.",
+          files: "server/store",
+        },
+        {
+          id: "super",
+          col: 2,
+          cls: "server",
+          t: "supervisor · settings · secrets",
+          s: "processes, config, credentials",
+          owns: [
+            "Worker and tool process trees (NYTE_TREE)",
+            "Settings, workspaces list, MCP config",
+            "Secret files (values never sent)",
+          ],
+          reach: "settings.*, workspaces.*, secrets.*, mcp.*, server.stop",
+          files: "server/supervisor, server/settings",
+        },
+        // agent + world
+        {
+          id: "agent",
+          col: 3,
+          cls: "agent",
+          t: "Agent worker",
+          s: "packages/agent (Node)",
+          owns: [
+            "Agent loops in memory",
+            "Claims on runs (while its call is open)",
+            "Credentials and catalog as engine-only blobs",
+          ],
+          reach: "Calls engine methods; serves models, mcp, extension services.",
+          files: "packages/agent",
+        },
+        {
+          id: "engines",
+          col: 3,
+          cls: "agent",
+          t: "Three engines",
+          s: "api · harness · acp",
+          owns: [
+            "api: Nyte's loop, tools run by the Go broker",
+            "harness: Claude Code, Codex (own tools)",
+            "acp: Antigravity, OpenCode (own tools)",
+          ],
+          reach: "Picked by the provider's kind.",
+          files: "packages/agent/src/{api,harness,acp}",
+        },
+        {
+          id: "mcpx",
+          col: 3,
+          cls: "agent",
+          t: "MCP + extensions",
+          s: "tools, commands, settings",
+          owns: ["MCP client sessions", "Extension tools and commands"],
+          reach: "extensions.register (engine); mcp.add/remove (owner).",
+          files: "packages/agent/src/extensions",
+        },
+        {
+          id: "models",
+          col: 3,
+          cls: "world",
+          t: "Model providers",
+          s: "APIs, harness CLIs",
+          owns: ["Nothing of yours is stored here except what you send"],
+          reach: "Only the worker talks to them.",
+          files: "",
+        },
+      ];
 
-const NODES = [
-  // devices
-  {id:"desktop", col:0, cls:"client", t:"Mac app (Electron)", s:"web UI + browser service + loopback proxy",
-   owns:["Windows, which desk each shows, focus, active tab","Composer draft text, widths, sidebar, bookmarks","Browser pages (webviews) the agent drives","Draws canvases out of sight for the agent"],
-   reach:"Owner socket through a per-launch loopback proxy; serves the browser and canvas services.", files:"apps/desktop"},
-  {id:"web", col:0, cls:"client", t:"Browser on the tailnet", s:"the server's embedded web UI",
-   owns:["Same UI as the Mac app, minus native capabilities"], reach:"Loads GET / from the server it talks to; identity checked like the API.", files:"server/webui"},
-  {id:"ios", col:0, cls:"client", t:"iPhone / iPad", s:"React Native client",
-   owns:["Which pane is presented, keyboard, scroll","Its drafts and scroll position"], reach:"Tailnet as a paired device.", files:"apps/ios"},
-  {id:"tui", col:0, cls:"client", t:"Terminal UI", s:"nyte-tui",
-   owns:["Terminal-side presentation only"], reach:"Owner socket locally, or the tailnet.", files:"apps/tui"},
-  {id:"cli", col:0, cls:"client", t:"CLI and scripts", s:"nyte api list | describe | call",
-   owns:["Nothing; it calls methods"], reach:"Owner socket. Anything the UI can do, a script can.", files:"server/cli"},
-  // wire
-  {id:"sock", col:1, cls:"wire", t:"nyte.sock", s:"local, 0600 + kernel peer creds",
-   owns:["Caller = owner"], reach:"Refuses any Origin header; the Mac app's proxy strips it.", files:"server/api, server/connections"},
-  {id:"tailnet", col:1, cls:"wire", t:"Tailnet (tsnet)", s:"WhoIs → paired device or stranger",
-   owns:["Paired devices list (devices.json)","The server's tailnet identity"], reach:"No cloud relay, no Funnel. Pairing via server.pairing.*.", files:"server/tailscale"},
-  {id:"control", col:1, cls:"wire", t:"/api/control", s:"JSON RPC, events, services",
-   owns:["Request ids, Ordered calls, callbacks"], reach:"Every method and every watch feed rides here.", files:"server/api/serve.go"},
-  {id:"data", col:1, cls:"wire", t:"/api/data + /api/files", s:"binary lanes, HTTP downloads",
-   owns:["Single-use tickets"], reach:"Forwarded ports today; terminal bytes planned. Files and attachments over plain HTTP.", files:"server/api, server/ports"},
-  {id:"esock", col:1, cls:"wire", t:"engine.sock", s:"caller = engine",
-   owns:["Only the supervised worker connects"], reach:"Engine-only methods (runs.*, tools.call, blobs.*) exist only here.", files:"server/supervisor"},
-  // server
-  {id:"chats", col:2, cls:"server", t:"chats · runs · inbox", s:"one writer, committed before reply",
-   owns:["Chats, entry trees, branches","Runs (queued, claimed, stopped)","Inbox of waiting messages, questions"], reach:"chats.*, turns.*, work.*, entries.*, inbox.*, runs.stop", files:"server/chats, server/store"},
-  {id:"broker", col:2, cls:"server", t:"broker", s:"server-run tools, delegate, Stop",
-   owns:["Tool intents (outcome unknown after a crash, never retried)","Child chats from delegate","The one Stop path"], reach:"tools.call/run/nest (engine), runs.stop (owner)", files:"server/broker"},
-  {id:"desks", col:2, cls:"server", isNew:true, t:"desks", s:"tabs, pane trees, workbench layout",
-   owns:["Desks → tabs → pane trees (sizes, zoom)","Per-folder workbench tabs and groups","Revision per desk"], reach:"desks.watch / change (atomic op batches), create, rename, move, remove", files:"server/desks"},
-  {id:"workspace", col:2, cls:"server", t:"workspace", s:"documents, files, git, LSP",
-   owns:["Open documents with unsaved text (memory)","File trees, search, git and diff hunks","Language server processes"], reach:"documents.*, files.*, git.*, language.*, github.*", files:"server/workspace"},
-  {id:"terminals", col:2, cls:"server", t:"terminals", s:"PTYs + libghostty screen",
-   owns:["PTY processes and their output","Parsed screen for emulator-less clients","Resume commands"], reach:"terminals.* (start, attach, input, resize, stop…)", files:"server/terminals"},
-  {id:"activity", col:2, cls:"server", t:"activity", s:"status records and acts",
-   owns:["Status records: idle/working/done/blocked/error"], reach:"activity.watch/act (owner), activity.notify (engine)", files:"server/activity"},
-  {id:"store", col:2, cls:"server", t:"store (SQLite)", s:"WAL, synchronous=FULL, flock",
-   owns:["Tables: chats, entries, runs, inbox, questions, canvases, desks, terminals, settings, blobs, server…"], reach:"Never called directly; every service writes through it.", files:"server/store"},
-  {id:"super", col:2, cls:"server", t:"supervisor · settings · secrets", s:"processes, config, credentials",
-   owns:["Worker and tool process trees (NYTE_TREE)","Settings, workspaces list, MCP config","Secret files (values never sent)"], reach:"settings.*, workspaces.*, secrets.*, mcp.*, server.stop", files:"server/supervisor, server/settings"},
-  // agent + world
-  {id:"agent", col:3, cls:"agent", t:"Agent worker", s:"packages/agent (Node)",
-   owns:["Agent loops in memory","Claims on runs (while its call is open)","Credentials and catalog as engine-only blobs"], reach:"Calls engine methods; serves models, mcp, extension services.", files:"packages/agent"},
-  {id:"engines", col:3, cls:"agent", t:"Three engines", s:"api · harness · acp",
-   owns:["api: Nyte's loop, tools run by the Go broker","harness: Claude Code, Codex (own tools)","acp: Antigravity, OpenCode (own tools)"], reach:"Picked by the provider's kind.", files:"packages/agent/src/{api,harness,acp}"},
-  {id:"mcpx", col:3, cls:"agent", t:"MCP + extensions", s:"tools, commands, settings",
-   owns:["MCP client sessions","Extension tools and commands"], reach:"extensions.register (engine); mcp.add/remove (owner).", files:"packages/agent/src/extensions"},
-  {id:"models", col:3, cls:"world", t:"Model providers", s:"APIs, harness CLIs",
-   owns:["Nothing of yours is stored here except what you send"], reach:"Only the worker talks to them.", files:""},
-];
+      const EDGES = [
+        ["desktop", "sock"],
+        ["cli", "sock"],
+        ["tui", "sock"],
+        ["tui", "tailnet"],
+        ["ios", "tailnet"],
+        ["web", "tailnet"],
+        ["sock", "control"],
+        ["sock", "data"],
+        ["tailnet", "control"],
+        ["tailnet", "data"],
+        ["control", "data"],
+        ["data", "terminals"],
+        ["control", "chats"],
+        ["control", "desks"],
+        ["control", "workspace"],
+        ["control", "terminals"],
+        ["control", "activity"],
+        ["control", "super"],
+        ["control", "broker"],
+        ["chats", "store"],
+        ["desks", "store"],
+        ["broker", "store"],
+        ["terminals", "store"],
+        ["super", "store"],
+        ["chats", "broker"],
+        ["broker", "super"],
+        ["esock", "chats"],
+        ["esock", "broker"],
+        ["esock", "activity"],
+        ["esock", "agent"],
+        ["agent", "engines"],
+        ["agent", "mcpx"],
+        ["engines", "models"],
+      ];
 
-const EDGES = [
-  ["desktop","sock"],["cli","sock"],["tui","sock"],["tui","tailnet"],["ios","tailnet"],["web","tailnet"],
-  ["sock","control"],["sock","data"],["tailnet","control"],["tailnet","data"],
-  ["control","data"],["data","terminals"],
-  ["control","chats"],["control","desks"],["control","workspace"],["control","terminals"],["control","activity"],["control","super"],["control","broker"],
-  ["chats","store"],["desks","store"],["broker","store"],["terminals","store"],["super","store"],
-  ["chats","broker"],["broker","super"],
-  ["esock","chats"],["esock","broker"],["esock","activity"],
-  ["esock","agent"],["agent","engines"],["agent","mcpx"],["engines","models"],
-];
+      const SCENARIOS = [
+        {
+          name: "Send a message from the phone",
+          steps: [
+            [
+              ["ios", "tailnet"],
+              "The phone is a paired device, so the tailnet identifies it as the owner.",
+            ],
+            [
+              ["tailnet", "control", "chats"],
+              "chats.send arrives on /api/control. The chat is idle, so the message lands and a run is queued.",
+            ],
+            [
+              ["chats", "store"],
+              "The message commits to SQLite (synchronous=FULL) before the server answers. It is never lost after this point.",
+            ],
+            [
+              ["agent", "esock", "chats"],
+              "The worker's open runs.claim call takes the queued run over engine.sock. The claim lasts as long as that call stays open.",
+            ],
+            [
+              ["agent", "engines", "models"],
+              "The engine for the chat's provider kind does the turn with the model.",
+            ],
+            [
+              ["esock", "chats", "broker"],
+              "runs.progress streams draft text; runs.append saves the reply; tools.call runs server tools through the broker.",
+            ],
+            [
+              ["chats", "control", "sock", "tailnet", "desktop", "ios"],
+              "Every client watching the chat (turns.watch) gets a full new snapshot: the Mac and the phone show the same order.",
+            ],
+          ],
+        },
+        {
+          name: "Split a pane on Mac A, Mac B follows",
+          steps: [
+            [
+              ["desktop"],
+              "The planner turns the split into a focus-free op: pane.open beside the focused pane, with new IDs. It checks the batch with applyDeskOps and shows it at once.",
+            ],
+            [
+              ["desktop", "sock", "control", "desks"],
+              "The batch goes out with desks.change. Calls on one connection run in order.",
+            ],
+            [
+              ["desks", "store"],
+              "The server applies every op on a copy, all or nothing, normalizes, bumps the revision and commits.",
+            ],
+            [
+              ["desks", "control", "tailnet", "web"],
+              "desks.watch sends the new list to every device. Mac B (or the web UI) rebases its own unconfirmed edits on top and redraws. Each keeps its own focus.",
+            ],
+          ],
+        },
+        {
+          name: "The agent asks you a question",
+          steps: [
+            [
+              ["engines", "agent", "esock", "activity"],
+              "The worker reports a blocked status record with activity.notify. Its call stays open, holding the record.",
+            ],
+            [
+              ["activity", "control", "sock", "desktop"],
+              "activity.watch shows it in Needs You on every client that is open.",
+            ],
+            [
+              ["ios", "tailnet", "control", "activity"],
+              "You answer from the phone with activity.act. The act is routed only to the call that holds the record.",
+            ],
+            [
+              ["activity", "esock", "agent"],
+              "The worker's notify call gets the answer and the run continues.",
+            ],
+          ],
+        },
+        {
+          name: "The agent drives the Mac's browser",
+          steps: [
+            [
+              ["engines", "agent", "esock", "broker"],
+              "A browser tool call goes to the server as browser.act (engine-only).",
+            ],
+            [
+              ["broker", "control", "sock", "desktop"],
+              "The server calls the browser service on the latest Mac app that serves it: a callback on that app's own /api/control connection.",
+            ],
+            [
+              ["desktop"],
+              "The Mac's webview performs the action. The page lives only on that Mac.",
+            ],
+            [
+              ["desktop", "sock", "control", "broker", "chats"],
+              "The result comes back as the callback's response and is recorded as the tool result.",
+            ],
+          ],
+        },
+        {
+          name: "Stop a run from any device",
+          steps: [
+            [
+              ["ios", "tailnet", "control", "chats"],
+              "runs.stop from any paired device: the run's writes halt at once.",
+            ],
+            [
+              ["chats", "broker", "super"],
+              "The broker kills its own tools' process groups and everything carrying the run's NYTE_TREE tag; delegated child runs stop too.",
+            ],
+            [
+              ["agent", "esock"],
+              "A harness held with runs.hold gets one interrupt and confirms by releasing its hold.",
+            ],
+            [
+              ["chats", "control", "sock", "tailnet", "desktop", "ios"],
+              "Unrecorded tool calls become 'unknown'. The run reports stopped, or unresponsive after 10 s until you force it.",
+            ],
+          ],
+        },
+        {
+          name: "Open the Mac's localhost on the phone",
+          steps: [
+            [
+              ["ios", "tailnet", "control"],
+              "ports.watch lists ports your processes listen on; ports.forward asks for a stream.",
+            ],
+            [
+              ["ios", "tailnet", "data"],
+              "The bytes flow on the binary /api/data lane with a single-use ticket, kept off the JSON control socket.",
+            ],
+          ],
+        },
+      ];
 
-const SCENARIOS = [
-  {name:"Send a message from the phone", steps:[
-    [["ios","tailnet"],"The phone is a paired device, so the tailnet identifies it as the owner."],
-    [["tailnet","control","chats"],"chats.send arrives on /api/control. The chat is idle, so the message lands and a run is queued."],
-    [["chats","store"],"The message commits to SQLite (synchronous=FULL) before the server answers. It is never lost after this point."],
-    [["agent","esock","chats"],"The worker's open runs.claim call takes the queued run over engine.sock. The claim lasts as long as that call stays open."],
-    [["agent","engines","models"],"The engine for the chat's provider kind does the turn with the model."],
-    [["esock","chats","broker"],"runs.progress streams draft text; runs.append saves the reply; tools.call runs server tools through the broker."],
-    [["chats","control","sock","tailnet","desktop","ios"],"Every client watching the chat (turns.watch) gets a full new snapshot: the Mac and the phone show the same order."],
-  ]},
-  {name:"Split a pane on Mac A, Mac B follows", steps:[
-    [["desktop"],"The planner turns the split into a focus-free op: pane.open beside the focused pane, with new IDs. It checks the batch with applyDeskOps and shows it at once."],
-    [["desktop","sock","control","desks"],"The batch goes out with desks.change. Calls on one connection run in order."],
-    [["desks","store"],"The server applies every op on a copy, all or nothing, normalizes, bumps the revision and commits."],
-    [["desks","control","tailnet","web"],"desks.watch sends the new list to every device. Mac B (or the web UI) rebases its own unconfirmed edits on top and redraws. Each keeps its own focus."],
-  ]},
-  {name:"The agent asks you a question", steps:[
-    [["engines","agent","esock","activity"],"The worker reports a blocked status record with activity.notify. Its call stays open, holding the record."],
-    [["activity","control","sock","desktop"],"activity.watch shows it in Needs You on every client that is open."],
-    [["ios","tailnet","control","activity"],"You answer from the phone with activity.act. The act is routed only to the call that holds the record."],
-    [["activity","esock","agent"],"The worker's notify call gets the answer and the run continues."],
-  ]},
-  {name:"The agent drives the Mac's browser", steps:[
-    [["engines","agent","esock","broker"],"A browser tool call goes to the server as browser.act (engine-only)."],
-    [["broker","control","sock","desktop"],"The server calls the browser service on the latest Mac app that serves it: a callback on that app's own /api/control connection."],
-    [["desktop"],"The Mac's webview performs the action. The page lives only on that Mac."],
-    [["desktop","sock","control","broker","chats"],"The result comes back as the callback's response and is recorded as the tool result."],
-  ]},
-  {name:"Stop a run from any device", steps:[
-    [["ios","tailnet","control","chats"],"runs.stop from any paired device: the run's writes halt at once."],
-    [["chats","broker","super"],"The broker kills its own tools' process groups and everything carrying the run's NYTE_TREE tag; delegated child runs stop too."],
-    [["agent","esock"],"A harness held with runs.hold gets one interrupt and confirms by releasing its hold."],
-    [["chats","control","sock","tailnet","desktop","ios"],"Unrecorded tool calls become 'unknown'. The run reports stopped, or unresponsive after 10 s until you force it."],
-  ]},
-  {name:"Open the Mac's localhost on the phone", steps:[
-    [["ios","tailnet","control"],"ports.watch lists ports your processes listen on; ports.forward asks for a stream."],
-    [["ios","tailnet","data"],"The bytes flow on the binary /api/data lane with a single-use ticket, kept off the JSON control socket."],
-  ]},
-];
+      const DATA = [
+        // server durable
+        {
+          n: "Chats, entry trees, branches",
+          o: "server",
+          k: "SQLite: chats, entries",
+          d: "yes",
+          seen: "all",
+          via: "chats.create/send/edit/move/fork/archive/delete (owner)",
+          r: true,
+        },
+        {
+          n: "Runs and their state",
+          o: "server",
+          k: "SQLite: runs",
+          d: "yes",
+          seen: "all",
+          via: "runs.stop (owner); runs.claim/append/finish (engine)",
+          r: true,
+        },
+        {
+          n: "Inbox: queued and steered messages",
+          o: "server",
+          k: "SQLite: inbox",
+          d: "yes",
+          seen: "all",
+          via: "inbox.edit/move/remove/deliver (owner)",
+          r: true,
+        },
+        {
+          n: "Questions waiting on you",
+          o: "server",
+          k: "SQLite: questions + status records",
+          d: "yes",
+          seen: "all",
+          via: "activity.act (owner)",
+          r: true,
+        },
+        {
+          n: "Desks: tabs, pane trees, sizes, zoom",
+          o: "server",
+          k: "SQLite: desks",
+          d: "yes",
+          seen: "all",
+          via: "desks.change ops (owner) · new",
+          r: true,
+          isNew: true,
+        },
+        {
+          n: "Workbench tabs and groups, per folder",
+          o: "server",
+          k: "SQLite: desks (benches)",
+          d: "yes",
+          seen: "all",
+          via: "bench.add/close/set, pane.* ops (owner) · new",
+          r: true,
+          isNew: true,
+        },
+        {
+          n: "Workspaces (folders you added)",
+          o: "server",
+          k: "Store setting",
+          d: "yes",
+          seen: "all",
+          via: "workspaces.add/update/remove (owner)",
+          r: true,
+        },
+        {
+          n: "Folder trust",
+          o: "server",
+          k: "Store",
+          d: "yes",
+          seen: "all",
+          via: "workspace.trust (owner)",
+          r: true,
+        },
+        {
+          n: "Settings (server and extensions)",
+          o: "server",
+          k: "SQLite: settings",
+          d: "yes",
+          seen: "all",
+          via: "settings.set (owner)",
+          r: true,
+        },
+        {
+          n: "Canvases drawn by agents",
+          o: "server",
+          k: "SQLite: canvases",
+          d: "yes",
+          seen: "all",
+          via: "canvas.render (engine); canvas.read/watch (owner)",
+          r: false,
+        },
+        {
+          n: "Terminal records and resume commands",
+          o: "server",
+          k: "SQLite: terminals",
+          d: "yes",
+          seen: "all",
+          via: "terminals.start/rename/rerun/remove (owner)",
+          r: true,
+        },
+        {
+          n: "Run snapshots (before/after)",
+          o: "server",
+          k: "Git objects beside the store",
+          d: "yes",
+          seen: "all",
+          via: "Read with git.changes/patches; pruned after 30 days",
+          r: false,
+        },
+        {
+          n: "Uploads and long tool output",
+          o: "server",
+          k: "Files beside the store",
+          d: "yes",
+          seen: "all",
+          via: "/api/attachments (HTTP); runs.attachment (engine)",
+          r: false,
+        },
+        {
+          n: "Model choices: default, hidden, starred",
+          o: "server",
+          k: "Store",
+          d: "yes",
+          seen: "all",
+          via: "models.set_default/set_listing/set_enabled (owner)",
+          r: true,
+        },
+        {
+          n: "MCP servers you added",
+          o: "server",
+          k: "Store",
+          d: "yes",
+          seen: "all",
+          via: "mcp.add/remove/reconnect (owner)",
+          r: true,
+        },
+        {
+          n: "Secrets an agent asked for",
+          o: "server",
+          k: "Owner-only files",
+          d: "yes",
+          seen: "names only",
+          via: "secrets.put (engine); secrets.list/remove (owner). Values never sent.",
+          r: true,
+        },
+        {
+          n: "Paired devices, tailnet identity",
+          o: "server",
+          k: "tailscale/devices.json, setting.json",
+          d: "yes",
+          seen: "owner",
+          via: "server.pairing.* , server.tailscale.* (owner)",
+          r: true,
+        },
+        // server memory
+        {
+          n: "Open documents with unsaved edits",
+          o: "server",
+          k: "Memory (recovery log planned)",
+          d: "no",
+          seen: "all",
+          via: "documents.open/change/save/reload (owner)",
+          r: true,
+        },
+        {
+          n: "File trees, search, git status, diffs",
+          o: "server",
+          k: "Computed from disk",
+          d: "part",
+          seen: "all",
+          via: "files.*, git.* (owner)",
+          r: true,
+        },
+        {
+          n: "Language servers and diagnostics",
+          o: "server",
+          k: "Processes",
+          d: "no",
+          seen: "all",
+          via: "language.* (owner)",
+          r: true,
+        },
+        {
+          n: "Terminal processes, output, parsed screen",
+          o: "server",
+          k: "PTYs + libghostty",
+          d: "no",
+          seen: "all",
+          via: "terminals.attach/input/resize/stop (owner)",
+          r: true,
+        },
+        {
+          n: "Status records (working, blocked…)",
+          o: "server",
+          k: "Memory, held by open calls",
+          d: "no",
+          seen: "all",
+          via: "activity.notify (engine); activity.act (owner)",
+          r: true,
+        },
+        {
+          n: "Forwarded ports",
+          o: "server",
+          k: "Streams on /api/data",
+          d: "no",
+          seen: "the asking device",
+          via: "ports.forward (owner)",
+          r: true,
+        },
+        // agent
+        {
+          n: "Provider credentials and model catalog",
+          o: "agent",
+          k: "Engine-only blobs in SQLite (compare-and-swap)",
+          d: "yes",
+          seen: "engine only",
+          via: "blobs.read/write (engine); accounts.* (owner, through the models service)",
+          r: true,
+        },
+        {
+          n: "Agent loops and harness processes",
+          o: "agent",
+          k: "Worker memory and child processes",
+          d: "no",
+          seen: "engine only",
+          via: "Started by runs.claim; stopped by runs.stop",
+          r: true,
+        },
+        {
+          n: "MCP client sessions, extensions",
+          o: "agent",
+          k: "Worker memory",
+          d: "no",
+          seen: "engine only",
+          via: "extensions.register, mcp.report (engine)",
+          r: false,
+        },
+        {
+          n: "Providers and models available now",
+          o: "agent",
+          k: "Published to the server",
+          d: "no",
+          seen: "all",
+          via: "engine.publish (engine) → models.watch (owner)",
+          r: false,
+        },
+        // client
+        {
+          n: "Which desk a window shows",
+          o: "client",
+          k: "sessionStorage + localStorage lease",
+          d: "yes",
+          seen: "this device",
+          via: "Local: first Mac window takes desk_main",
+          r: false,
+        },
+        {
+          n: "Active tab, pane focus, Reopen list",
+          o: "client",
+          k: "Window memory",
+          d: "no",
+          seen: "this device",
+          via: "Local only, never sent",
+          r: false,
+        },
+        {
+          n: "Composer draft text",
+          o: "client",
+          k: "localStorage",
+          d: "yes",
+          seen: "this device",
+          via: "Local only; the pane is shared, its text is not",
+          r: false,
+        },
+        {
+          n: "Workbench width, maximized, sidebars",
+          o: "client",
+          k: "localStorage per folder",
+          d: "yes",
+          seen: "this device",
+          via: "Local only",
+          r: false,
+        },
+        {
+          n: "Changes tab scroll, viewed files",
+          o: "client",
+          k: "Memory / localStorage",
+          d: "part",
+          seen: "this device",
+          via: "Local only",
+          r: false,
+        },
+        {
+          n: "Sidebar width and preferences",
+          o: "client",
+          k: "localStorage",
+          d: "yes",
+          seen: "this device",
+          via: "Local only",
+          r: false,
+        },
+        {
+          n: "Browser pages and bookmarks",
+          o: "client",
+          k: "Mac webviews + localStorage",
+          d: "part",
+          seen: "this device",
+          via: "The agent drives them through the browser service",
+          r: true,
+        },
+        {
+          n: "Phone's presented pane, keyboard",
+          o: "client",
+          k: "App memory",
+          d: "no",
+          seen: "this device",
+          via: "Local only; swiping never changes the desk",
+          r: false,
+        },
+      ];
 
-const DATA = [
-  // server durable
-  {n:"Chats, entry trees, branches", o:"server", k:"SQLite: chats, entries", d:"yes", seen:"all", via:"chats.create/send/edit/move/fork/archive/delete (owner)", r:true},
-  {n:"Runs and their state", o:"server", k:"SQLite: runs", d:"yes", seen:"all", via:"runs.stop (owner); runs.claim/append/finish (engine)", r:true},
-  {n:"Inbox: queued and steered messages", o:"server", k:"SQLite: inbox", d:"yes", seen:"all", via:"inbox.edit/move/remove/deliver (owner)", r:true},
-  {n:"Questions waiting on you", o:"server", k:"SQLite: questions + status records", d:"yes", seen:"all", via:"activity.act (owner)", r:true},
-  {n:"Desks: tabs, pane trees, sizes, zoom", o:"server", k:"SQLite: desks", d:"yes", seen:"all", via:"desks.change ops (owner) · new", r:true, isNew:true},
-  {n:"Workbench tabs and groups, per folder", o:"server", k:"SQLite: desks (benches)", d:"yes", seen:"all", via:"bench.add/close/set, pane.* ops (owner) · new", r:true, isNew:true},
-  {n:"Workspaces (folders you added)", o:"server", k:"Store setting", d:"yes", seen:"all", via:"workspaces.add/update/remove (owner)", r:true},
-  {n:"Folder trust", o:"server", k:"Store", d:"yes", seen:"all", via:"workspace.trust (owner)", r:true},
-  {n:"Settings (server and extensions)", o:"server", k:"SQLite: settings", d:"yes", seen:"all", via:"settings.set (owner)", r:true},
-  {n:"Canvases drawn by agents", o:"server", k:"SQLite: canvases", d:"yes", seen:"all", via:"canvas.render (engine); canvas.read/watch (owner)", r:false},
-  {n:"Terminal records and resume commands", o:"server", k:"SQLite: terminals", d:"yes", seen:"all", via:"terminals.start/rename/rerun/remove (owner)", r:true},
-  {n:"Run snapshots (before/after)", o:"server", k:"Git objects beside the store", d:"yes", seen:"all", via:"Read with git.changes/patches; pruned after 30 days", r:false},
-  {n:"Uploads and long tool output", o:"server", k:"Files beside the store", d:"yes", seen:"all", via:"/api/attachments (HTTP); runs.attachment (engine)", r:false},
-  {n:"Model choices: default, hidden, starred", o:"server", k:"Store", d:"yes", seen:"all", via:"models.set_default/set_listing/set_enabled (owner)", r:true},
-  {n:"MCP servers you added", o:"server", k:"Store", d:"yes", seen:"all", via:"mcp.add/remove/reconnect (owner)", r:true},
-  {n:"Secrets an agent asked for", o:"server", k:"Owner-only files", d:"yes", seen:"names only", via:"secrets.put (engine); secrets.list/remove (owner). Values never sent.", r:true},
-  {n:"Paired devices, tailnet identity", o:"server", k:"tailscale/devices.json, setting.json", d:"yes", seen:"owner", via:"server.pairing.* , server.tailscale.* (owner)", r:true},
-  // server memory
-  {n:"Open documents with unsaved edits", o:"server", k:"Memory (recovery log planned)", d:"no", seen:"all", via:"documents.open/change/save/reload (owner)", r:true},
-  {n:"File trees, search, git status, diffs", o:"server", k:"Computed from disk", d:"part", seen:"all", via:"files.*, git.* (owner)", r:true},
-  {n:"Language servers and diagnostics", o:"server", k:"Processes", d:"no", seen:"all", via:"language.* (owner)", r:true},
-  {n:"Terminal processes, output, parsed screen", o:"server", k:"PTYs + libghostty", d:"no", seen:"all", via:"terminals.attach/input/resize/stop (owner)", r:true},
-  {n:"Status records (working, blocked…)", o:"server", k:"Memory, held by open calls", d:"no", seen:"all", via:"activity.notify (engine); activity.act (owner)", r:true},
-  {n:"Forwarded ports", o:"server", k:"Streams on /api/data", d:"no", seen:"the asking device", via:"ports.forward (owner)", r:true},
-  // agent
-  {n:"Provider credentials and model catalog", o:"agent", k:"Engine-only blobs in SQLite (compare-and-swap)", d:"yes", seen:"engine only", via:"blobs.read/write (engine); accounts.* (owner, through the models service)", r:true},
-  {n:"Agent loops and harness processes", o:"agent", k:"Worker memory and child processes", d:"no", seen:"engine only", via:"Started by runs.claim; stopped by runs.stop", r:true},
-  {n:"MCP client sessions, extensions", o:"agent", k:"Worker memory", d:"no", seen:"engine only", via:"extensions.register, mcp.report (engine)", r:false},
-  {n:"Providers and models available now", o:"agent", k:"Published to the server", d:"no", seen:"all", via:"engine.publish (engine) → models.watch (owner)", r:false},
-  // client
-  {n:"Which desk a window shows", o:"client", k:"sessionStorage + localStorage lease", d:"yes", seen:"this device", via:"Local: first Mac window takes desk_main", r:false},
-  {n:"Active tab, pane focus, Reopen list", o:"client", k:"Window memory", d:"no", seen:"this device", via:"Local only, never sent", r:false},
-  {n:"Composer draft text", o:"client", k:"localStorage", d:"yes", seen:"this device", via:"Local only; the pane is shared, its text is not", r:false},
-  {n:"Workbench width, maximized, sidebars", o:"client", k:"localStorage per folder", d:"yes", seen:"this device", via:"Local only", r:false},
-  {n:"Changes tab scroll, viewed files", o:"client", k:"Memory / localStorage", d:"part", seen:"this device", via:"Local only", r:false},
-  {n:"Sidebar width and preferences", o:"client", k:"localStorage", d:"yes", seen:"this device", via:"Local only", r:false},
-  {n:"Browser pages and bookmarks", o:"client", k:"Mac webviews + localStorage", d:"part", seen:"this device", via:"The agent drives them through the browser service", r:true},
-  {n:"Phone's presented pane, keyboard", o:"client", k:"App memory", d:"no", seen:"this device", via:"Local only; swiping never changes the desk", r:false},
-];
+      const RULES = [
+        {
+          t: "One writer, committed before reply",
+          p: "Every accepted message and tool intent commits through SQLite before the server answers. One process holds the database under an OS lock.",
+        },
+        {
+          t: "Never guess after a crash",
+          p: "A tool call left open when its run or the server dies gets outcome unknown. It is never retried and never marked failed.",
+        },
+        {
+          t: "Arrangement shared, presentation local (new)",
+          p: "Desks hold tabs and pane trees on the server so every device sees one arrangement. Focus, active tab, widths and draft text stay on each device, as in Rex.",
+        },
+        {
+          t: "Engines reach the world only through the API",
+          p: "The worker has no backdoor to SQLite or the filesystem. Secrets and credentials live in engine-only blobs no client socket can read.",
+        },
+        {
+          t: "Identity fails closed",
+          p: "Local sockets: 0600, peer credentials, no Origin. Tailnet: WhoIs, paired devices only. An unidentified connection never gets in.",
+        },
+        {
+          t: "Stop has one path",
+          p: "Writes halt, process trees die by tag, harnesses confirm by releasing their hold, and the run reports stopped or unresponsive.",
+        },
+        {
+          t: "The contract is generated",
+          p: "Go handler types emit schema.json; the SDK's TypeScript types come from it. No hand-written copies of the wire.",
+        },
+        {
+          t: "Workspace never touches the store",
+          p: "Typing in an open file never waits behind a chat commit. Unsaved text lives in memory until saved.",
+        },
+      ];
 
-const RULES = [
-  {t:"One writer, committed before reply", p:"Every accepted message and tool intent commits through SQLite before the server answers. One process holds the database under an OS lock."},
-  {t:"Never guess after a crash", p:"A tool call left open when its run or the server dies gets outcome unknown. It is never retried and never marked failed."},
-  {t:"Arrangement shared, presentation local (new)", p:"Desks hold tabs and pane trees on the server so every device sees one arrangement. Focus, active tab, widths and draft text stay on each device, as in Rex."},
-  {t:"Engines reach the world only through the API", p:"The worker has no backdoor to SQLite or the filesystem. Secrets and credentials live in engine-only blobs no client socket can read."},
-  {t:"Identity fails closed", p:"Local sockets: 0600, peer credentials, no Origin. Tailnet: WhoIs, paired devices only. An unidentified connection never gets in."},
-  {t:"Stop has one path", p:"Writes halt, process trees die by tag, harnesses confirm by releasing their hold, and the run reports stopped or unresponsive."},
-  {t:"The contract is generated", p:"Go handler types emit schema.json; the SDK's TypeScript types come from it. No hand-written copies of the wire."},
-  {t:"Workspace never touches the store", p:"Typing in an open file never waits behind a chat commit. Unsaved text lives in memory until saved."},
-];
+      // ---------- tabs
+      document.querySelectorAll("nav button").forEach(
+        (b) =>
+          (b.onclick = () => {
+            document
+              .querySelectorAll("nav button")
+              .forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+            document
+              .querySelectorAll("main section")
+              .forEach((s) => (s.hidden = s.id !== b.dataset.tab));
+            if (b.dataset.tab === "map") requestAnimationFrame(drawWires);
+          }),
+      );
 
-// ---------- tabs
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
-  document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== b.dataset.tab);
-  if (b.dataset.tab === 'map') requestAnimationFrame(drawWires);
-});
+      // ---------- map
+      const LAYOUT = {
+        devices: ["desktop", "cli", "tui", "ios", "web"],
+        ways: ["sock", "tailnet"],
+        door: ["control", "data"],
+        svc: ["desks", "chats", "workspace", "broker", "terminals", "activity"],
+        base: ["super", "store"],
+        edoor: ["esock"],
+        agentz: ["agent", "mcpx", "engines"],
+        world: ["models"],
+      };
+      const KIND = {
+        client: "Device",
+        wire: "Way in",
+        server: "Go server",
+        agent: "Agent worker",
+        world: "Outside the machine",
+      };
+      const grid = document.getElementById("mapgrid");
+      const svg = document.getElementById("wires");
+      const side = document.getElementById("side");
+      const byId = Object.fromEntries(NODES.map((n) => [n.id, { n }]));
+      const NEAR = Object.fromEntries(NODES.map((n) => [n.id, []]));
+      for (const [a, b] of EDGES) {
+        NEAR[a].push(b);
+        NEAR[b].push(a);
+      }
 
-// ---------- map
-const LAYOUT = {
-  devices: ["desktop","cli","tui","ios","web"],
-  ways: ["sock","tailnet"],
-  door: ["control","data"],
-  svc: ["desks","chats","workspace","broker","terminals","activity"],
-  base: ["super","store"],
-  edoor: ["esock"],
-  agentz: ["agent","mcpx","engines"],
-  world: ["models"],
-};
-const KIND = {client:"Device", wire:"Way in", server:"Go server", agent:"Agent worker", world:"Outside the machine"};
-const grid = document.getElementById('mapgrid');
-const svg = document.getElementById('wires');
-const side = document.getElementById('side');
-const byId = Object.fromEntries(NODES.map(n => [n.id, {n}]));
-const NEAR = Object.fromEntries(NODES.map(n => [n.id, []]));
-for (const [a, b] of EDGES) { NEAR[a].push(b); NEAR[b].push(a); }
+      for (const [slot, ids] of Object.entries(LAYOUT)) {
+        const box = grid.querySelector(`[data-slot="${slot}"]`);
+        for (const id of ids) {
+          const { n } = byId[id];
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = `node ${n.cls}${slot === "door" || slot === "edoor" ? " door" : ""}${id === "store" ? " store" : ""}`;
+          el.dataset.id = id;
+          el.innerHTML = `<b>${n.t}${n.isNew ? "<em>new</em>" : ""}</b><span>${n.s}</span>`;
+          el.onclick = (e) => {
+            e.stopPropagation();
+            select(sel === id ? null : id);
+          };
+          box.appendChild(el);
+          byId[id].el = el;
+          byId[id].zone = el.closest(".zone").dataset.zone;
+        }
+      }
 
-for (const [slot, ids] of Object.entries(LAYOUT)) {
-  const box = grid.querySelector(`[data-slot="${slot}"]`);
-  for (const id of ids) {
-    const {n} = byId[id];
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = `node ${n.cls}${slot === 'door' || slot === 'edoor' ? ' door' : ''}${id === 'store' ? ' store' : ''}`;
-    el.dataset.id = id;
-    el.innerHTML = `<b>${n.t}${n.isNew ? '<em>new</em>' : ''}</b><span>${n.s}</span>`;
-    el.onclick = e => { e.stopPropagation(); select(sel === id ? null : id); };
-    box.appendChild(el);
-    byId[id].el = el;
-    byId[id].zone = el.closest('.zone').dataset.zone;
-  }
-}
+      const SIDE = { l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1] };
+      const OPPOSITE = { l: "r", r: "l", t: "b", b: "t" };
+      let WIRES = [];
+      function drawWires() {
+        const box = grid.getBoundingClientRect();
+        const rect = (id) => {
+          const r = byId[id].el.getBoundingClientRect();
+          return {
+            l: r.left - box.left,
+            r: r.right - box.left,
+            t: r.top - box.top,
+            b: r.bottom - box.top,
+            cx: (r.left + r.right) / 2 - box.left,
+            cy: (r.top + r.bottom) / 2 - box.top,
+          };
+        };
+        const ends = new Map();
+        WIRES = EDGES.map(([a, b]) => {
+          const A = rect(a),
+            B = rect(b);
+          const across = Math.max(B.l - A.r, A.l - B.r) > 8;
+          const sa = across ? (A.cx < B.cx ? "r" : "l") : A.cy < B.cy ? "b" : "t";
+          const w = { a, b, sa, sb: OPPOSITE[sa], inner: byId[a].zone === byId[b].zone };
+          for (const [id, s, R, O, end] of [
+            [a, w.sa, A, B, "pa"],
+            [b, w.sb, B, A, "pb"],
+          ]) {
+            const key = `${id}|${s}|${w.inner}`;
+            if (!ends.has(key)) ends.set(key, []);
+            ends.get(key).push({ w, end, s, R, order: s === "l" || s === "r" ? O.cy : O.cx });
+          }
+          return w;
+        });
+        for (const list of ends.values()) {
+          list.sort((x, y) => x.order - y.order);
+          list.forEach((e, i) => {
+            const t =
+                list.length === 1
+                  ? e.s === "t" || e.s === "b"
+                    ? 0.85
+                    : 0.5
+                  : 0.25 + (0.5 * i) / (list.length - 1),
+              R = e.R;
+            e.w[e.end] =
+              e.s === "l" || e.s === "r"
+                ? [R[e.s], R.t + (R.b - R.t) * t]
+                : [R.l + (R.r - R.l) * t, R[e.s]];
+          });
+        }
+        svg.innerHTML =
+          '<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" style="fill:var(--hot)"/></marker></defs>';
+        const f = (n) => n.toFixed(1);
+        for (const w of WIRES) {
+          const [x1, y1] = w.pa,
+            [x2, y2] = w.pb,
+            [ax, ay] = SIDE[w.sa],
+            [bx, by] = SIDE[w.sb];
+          const k = Math.max(16, (ax ? Math.abs(x2 - x1) : Math.abs(y2 - y1)) / 2);
+          const c1 = `${f(x1 + ax * k)},${f(y1 + ay * k)}`,
+            c2 = `${f(x2 + bx * k)},${f(y2 + by * k)}`;
+          w.fwd = `M${f(x1)},${f(y1)} C${c1} ${c2} ${f(x2)},${f(y2)}`;
+          w.rev = `M${f(x2)},${f(y2)} C${c2} ${c1} ${f(x1)},${f(y1)}`;
+          w.el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          w.el.setAttribute("d", w.fwd);
+          if (w.inner) w.el.classList.add("inner");
+          if (w.a === "store" || w.b === "store") w.el.classList.add("implied");
+          svg.appendChild(w.el);
+        }
+        paint();
+      }
+      new ResizeObserver(() => drawWires()).observe(grid);
 
-const SIDE = {l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1]};
-const OPPOSITE = {l: 'r', r: 'l', t: 'b', b: 't'};
-let WIRES = [];
-function drawWires() {
-  const box = grid.getBoundingClientRect();
-  const rect = id => {
-    const r = byId[id].el.getBoundingClientRect();
-    return {l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top,
-            cx: (r.left + r.right) / 2 - box.left, cy: (r.top + r.bottom) / 2 - box.top};
-  };
-  const ends = new Map();
-  WIRES = EDGES.map(([a, b]) => {
-    const A = rect(a), B = rect(b);
-    const across = Math.max(B.l - A.r, A.l - B.r) > 8;
-    const sa = across ? (A.cx < B.cx ? 'r' : 'l') : (A.cy < B.cy ? 'b' : 't');
-    const w = {a, b, sa, sb: OPPOSITE[sa], inner: byId[a].zone === byId[b].zone};
-    for (const [id, s, R, O, end] of [[a, w.sa, A, B, 'pa'], [b, w.sb, B, A, 'pb']]) {
-      const key = `${id}|${s}|${w.inner}`;
-      if (!ends.has(key)) ends.set(key, []);
-      ends.get(key).push({w, end, s, R, order: s === 'l' || s === 'r' ? O.cy : O.cx});
-    }
-    return w;
-  });
-  for (const list of ends.values()) {
-    list.sort((x, y) => x.order - y.order);
-    list.forEach((e, i) => {
-      const t = list.length === 1 ? (e.s === 't' || e.s === 'b' ? .85 : .5) : .25 + .5 * i / (list.length - 1), R = e.R;
-      e.w[e.end] = e.s === 'l' || e.s === 'r'
-        ? [R[e.s], R.t + (R.b - R.t) * t]
-        : [R.l + (R.r - R.l) * t, R[e.s]];
-    });
-  }
-  svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" style="fill:var(--hot)"/></marker></defs>';
-  const f = n => n.toFixed(1);
-  for (const w of WIRES) {
-    const [x1, y1] = w.pa, [x2, y2] = w.pb, [ax, ay] = SIDE[w.sa], [bx, by] = SIDE[w.sb];
-    const k = Math.max(16, (ax ? Math.abs(x2 - x1) : Math.abs(y2 - y1)) / 2);
-    const c1 = `${f(x1 + ax * k)},${f(y1 + ay * k)}`, c2 = `${f(x2 + bx * k)},${f(y2 + by * k)}`;
-    w.fwd = `M${f(x1)},${f(y1)} C${c1} ${c2} ${f(x2)},${f(y2)}`;
-    w.rev = `M${f(x2)},${f(y2)} C${c2} ${c1} ${f(x1)},${f(y1)}`;
-    w.el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    w.el.setAttribute('d', w.fwd);
-    if (w.inner) w.el.classList.add('inner');
-    if (w.a === 'store' || w.b === 'store') w.el.classList.add('implied');
-    svg.appendChild(w.el);
-  }
-  paint();
-}
-new ResizeObserver(() => drawWires()).observe(grid);
-
-let sel = null;
-function select(id) {
-  sel = id;
-  document.querySelectorAll('.node').forEach(e => e.classList.toggle('sel', e.dataset.id === id));
-  if (id === null) {
-    side.className = 'panel side';
-    side.innerHTML = `<div class="kind">Start here</div><h2>Click a box</h2>
+      let sel = null;
+      function select(id) {
+        sel = id;
+        document
+          .querySelectorAll(".node")
+          .forEach((e) => e.classList.toggle("sel", e.dataset.id === id));
+        if (id === null) {
+          side.className = "panel side";
+          side.innerHTML = `<div class="kind">Start here</div><h2>Click a box</h2>
       <p style="color:var(--ink2);margin:6px 0 0">Read it left to right. A device comes in through the local socket or the tailnet and reaches the server through <code>/api/control</code>. The server owns the state and runs tools. The agent worker claims runs through <code>engine.sock</code> and talks to the model providers.</p>`;
-  } else {
-    const {n} = byId[id];
-    side.className = `panel side ${n.cls}`;
-    side.innerHTML = `<div class="kind">${KIND[n.cls]}${n.isNew ? ' · new' : ''}</div><h2>${n.t}</h2>
+        } else {
+          const { n } = byId[id];
+          side.className = `panel side ${n.cls}`;
+          side.innerHTML = `<div class="kind">${KIND[n.cls]}${n.isNew ? " · new" : ""}</div><h2>${n.t}</h2>
       <p style="color:var(--ink2);margin:2px 0 0">${n.s}</p>
-      <dl><dt>Owns</dt><dd><ul>${n.owns.map(o => `<li>${o}</li>`).join('')}</ul></dd>
+      <dl><dt>Owns</dt><dd><ul>${n.owns.map((o) => `<li>${o}</li>`).join("")}</ul></dd>
       <dt>Reached through</dt><dd>${n.reach}</dd>
-      <dt>Connects to</dt><dd class="links">${NEAR[id].map(o => `<button type="button" class="${byId[o].n.cls}" data-go="${o}">${byId[o].n.t}</button>`).join('')}</dd>
-      ${n.files ? `<dt>Code</dt><dd><code>${n.files}</code></dd>` : ''}</dl>`;
-    side.querySelectorAll('[data-go]').forEach(b => b.onclick = () => select(b.dataset.go));
-    svg.style.setProperty('--near', `var(--${n.cls})`);
-  }
-  paint();
-}
-grid.onclick = () => { if (sel) select(null); };
+      <dt>Connects to</dt><dd class="links">${NEAR[id].map((o) => `<button type="button" class="${byId[o].n.cls}" data-go="${o}">${byId[o].n.t}</button>`).join("")}</dd>
+      ${n.files ? `<dt>Code</dt><dd><code>${n.files}</code></dd>` : ""}</dl>`;
+          side
+            .querySelectorAll("[data-go]")
+            .forEach((b) => (b.onclick = () => select(b.dataset.go)));
+          svg.style.setProperty("--near", `var(--${n.cls})`);
+        }
+        paint();
+      }
+      grid.onclick = () => {
+        if (sel) select(null);
+      };
 
-// ---------- journeys
-let scen = -1, step = -1;
-const pick = document.getElementById('scenpick');
-SCENARIOS.forEach((s, i) => {
-  const b = document.createElement('button');
-  b.className = 'chip'; b.textContent = s.name; b.setAttribute('aria-pressed', 'false');
-  b.onclick = () => { scen = i; step = 0; pick.querySelectorAll('.chip').forEach((c, j) => c.setAttribute('aria-pressed', String(j === i))); paint(); };
-  pick.appendChild(b);
-});
-const clearJourney = () => { scen = -1; step = -1; pick.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', 'false')); paint(); };
-document.getElementById('prev').onclick = () => { if (step > 0) { step--; paint(); } };
-document.getElementById('next').onclick = () => { if (scen >= 0 && step < SCENARIOS[scen].steps.length - 1) { step++; paint(); } };
-document.getElementById('reset').onclick = clearJourney;
-document.addEventListener('keydown', e => {
-  if (document.getElementById('map').hidden || e.target.tagName === 'INPUT') return;
-  if (e.key === 'ArrowRight') document.getElementById('next').click();
-  if (e.key === 'ArrowLeft') document.getElementById('prev').click();
-  if (e.key === 'Escape') { if (scen >= 0) clearJourney(); else select(null); }
-});
+      // ---------- journeys
+      let scen = -1,
+        step = -1;
+      const pick = document.getElementById("scenpick");
+      SCENARIOS.forEach((s, i) => {
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.textContent = s.name;
+        b.setAttribute("aria-pressed", "false");
+        b.onclick = () => {
+          scen = i;
+          step = 0;
+          pick
+            .querySelectorAll(".chip")
+            .forEach((c, j) => c.setAttribute("aria-pressed", String(j === i)));
+          paint();
+        };
+        pick.appendChild(b);
+      });
+      const clearJourney = () => {
+        scen = -1;
+        step = -1;
+        pick.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+        paint();
+      };
+      document.getElementById("prev").onclick = () => {
+        if (step > 0) {
+          step--;
+          paint();
+        }
+      };
+      document.getElementById("next").onclick = () => {
+        if (scen >= 0 && step < SCENARIOS[scen].steps.length - 1) {
+          step++;
+          paint();
+        }
+      };
+      document.getElementById("reset").onclick = clearJourney;
+      document.addEventListener("keydown", (e) => {
+        if (document.getElementById("map").hidden || e.target.tagName === "INPUT") return;
+        if (e.key === "ArrowRight") document.getElementById("next").click();
+        if (e.key === "ArrowLeft") document.getElementById("prev").click();
+        if (e.key === "Escape") {
+          if (scen >= 0) clearJourney();
+          else select(null);
+        }
+      });
 
-function paint() {
-  const text = document.getElementById('steptext'), count = document.getElementById('stepcount');
-  const journey = scen >= 0;
-  const order = journey ? SCENARIOS[scen].steps[step][0] : null;
-  const lit = journey ? new Set(order) : sel ? new Set([sel, ...NEAR[sel]]) : null;
-  grid.classList.toggle('dim', lit !== null);
-  document.querySelectorAll('.node').forEach(e => e.classList.toggle('lit', lit?.has(e.dataset.id) ?? false));
-  for (const w of WIRES) {
-    const on = journey ? lit.has(w.a) && lit.has(w.b) : sel !== null && (w.a === sel || w.b === sel);
-    w.el.classList.toggle('lit', on && journey);
-    w.el.classList.toggle('near', on && !journey);
-    w.el.setAttribute('d', journey && order.indexOf(w.a) > order.indexOf(w.b) ? w.rev : w.fwd);
-    if (on && journey) { w.el.setAttribute('marker-end', 'url(#tip)'); svg.appendChild(w.el); }
-    else w.el.removeAttribute('marker-end');
-  }
-  if (!journey) {
-    text.innerHTML = '<span class="n">Pick a journey, then step through it with Next or the arrow keys.</span>';
-    count.textContent = '';
-    document.getElementById('prev').disabled = document.getElementById('next').disabled = true;
-    return;
-  }
-  const steps = SCENARIOS[scen].steps;
-  text.innerHTML = `<span class="n">Step ${step + 1} of ${steps.length}</span><br>${steps[step][1]}`;
-  count.textContent = SCENARIOS[scen].name;
-  document.getElementById('prev').disabled = step === 0;
-  document.getElementById('next').disabled = step === steps.length - 1;
-}
-select(null);
+      function paint() {
+        const text = document.getElementById("steptext"),
+          count = document.getElementById("stepcount");
+        const journey = scen >= 0;
+        const order = journey ? SCENARIOS[scen].steps[step][0] : null;
+        const lit = journey ? new Set(order) : sel ? new Set([sel, ...NEAR[sel]]) : null;
+        grid.classList.toggle("dim", lit !== null);
+        document
+          .querySelectorAll(".node")
+          .forEach((e) => e.classList.toggle("lit", lit?.has(e.dataset.id) ?? false));
+        for (const w of WIRES) {
+          const on = journey
+            ? lit.has(w.a) && lit.has(w.b)
+            : sel !== null && (w.a === sel || w.b === sel);
+          w.el.classList.toggle("lit", on && journey);
+          w.el.classList.toggle("near", on && !journey);
+          w.el.setAttribute(
+            "d",
+            journey && order.indexOf(w.a) > order.indexOf(w.b) ? w.rev : w.fwd,
+          );
+          if (on && journey) {
+            w.el.setAttribute("marker-end", "url(#tip)");
+            svg.appendChild(w.el);
+          } else w.el.removeAttribute("marker-end");
+        }
+        if (!journey) {
+          text.innerHTML =
+            '<span class="n">Pick a journey, then step through it with Next or the arrow keys.</span>';
+          count.textContent = "";
+          document.getElementById("prev").disabled = document.getElementById("next").disabled =
+            true;
+          return;
+        }
+        const steps = SCENARIOS[scen].steps;
+        text.innerHTML = `<span class="n">Step ${step + 1} of ${steps.length}</span><br>${steps[step][1]}`;
+        count.textContent = SCENARIOS[scen].name;
+        document.getElementById("prev").disabled = step === 0;
+        document.getElementById("next").disabled = step === steps.length - 1;
+      }
+      select(null);
 
-// ---------- data
-const own = new Set(), flags = new Set();
-function renderData() {
-  const q = document.getElementById('dataq').value.toLowerCase();
-  const rows = DATA.filter(r =>
-    (own.size === 0 || own.has(r.o)) &&
-    (!flags.has('shared') || r.seen === 'all') &&
-    (!flags.has('durable') || r.d === 'yes') &&
-    (!flags.has('remote') || r.r) &&
-    (q === '' || `${r.n} ${r.k} ${r.via}`.toLowerCase().includes(q)));
-  const label = {server:"Server", agent:"Agent", client:"Client"};
-  const dur = {yes:'<span class="yes">yes</span>', no:'<span class="no">no</span>', part:'<span class="part">partly</span>'};
-  document.getElementById('datarows').innerHTML = rows.map(r => `<tr>
-    <td>${r.n}${r.isNew ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ''}</td>
+      // ---------- data
+      const own = new Set(),
+        flags = new Set();
+      function renderData() {
+        const q = document.getElementById("dataq").value.toLowerCase();
+        const rows = DATA.filter(
+          (r) =>
+            (own.size === 0 || own.has(r.o)) &&
+            (!flags.has("shared") || r.seen === "all") &&
+            (!flags.has("durable") || r.d === "yes") &&
+            (!flags.has("remote") || r.r) &&
+            (q === "" || `${r.n} ${r.k} ${r.via}`.toLowerCase().includes(q)),
+        );
+        const label = { server: "Server", agent: "Agent", client: "Client" };
+        const dur = {
+          yes: '<span class="yes">yes</span>',
+          no: '<span class="no">no</span>',
+          part: '<span class="part">partly</span>',
+        };
+        document.getElementById("datarows").innerHTML = rows
+          .map(
+            (r) => `<tr>
+    <td>${r.n}${r.isNew ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ""}</td>
     <td><span class="tag ${r.o}">${label[r.o]}</span></td><td>${r.k}</td><td>${dur[r.d]}</td>
-    <td>${r.seen === 'all' ? 'every device' : r.seen}</td><td>${r.via}</td></tr>`).join('');
-  document.getElementById('datacount').textContent = `${rows.length} of ${DATA.length}`;
-}
-document.querySelectorAll('[data-own]').forEach(b => b.onclick = () => { const v = b.dataset.own; own.has(v) ? own.delete(v) : own.add(v); b.setAttribute('aria-pressed', String(own.has(v))); renderData(); });
-document.querySelectorAll('[data-flag]').forEach(b => b.onclick = () => { const v = b.dataset.flag; flags.has(v) ? flags.delete(v) : flags.add(v); b.setAttribute('aria-pressed', String(flags.has(v))); renderData(); });
-document.getElementById('dataq').oninput = renderData;
-renderData();
+    <td>${r.seen === "all" ? "every device" : r.seen}</td><td>${r.via}</td></tr>`,
+          )
+          .join("");
+        document.getElementById("datacount").textContent = `${rows.length} of ${DATA.length}`;
+      }
+      document.querySelectorAll("[data-own]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const v = b.dataset.own;
+            own.has(v) ? own.delete(v) : own.add(v);
+            b.setAttribute("aria-pressed", String(own.has(v)));
+            renderData();
+          }),
+      );
+      document.querySelectorAll("[data-flag]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const v = b.dataset.flag;
+            flags.has(v) ? flags.delete(v) : flags.add(v);
+            b.setAttribute("aria-pressed", String(flags.has(v)));
+            renderData();
+          }),
+      );
+      document.getElementById("dataq").oninput = renderData;
+      renderData();
 
-// ---------- api
-const callers = new Set(); let streamsOnly = false;
-const CALLER_CLS = {owner:"client", engine:"agent", stranger:"wire"};
-function renderApi() {
-  const q = document.getElementById('apiq').value.toLowerCase();
-  const ms = API.methods.filter(m =>
-    (callers.size === 0 || m.c.some(c => callers.has(c))) && (!streamsOnly || m.s) &&
-    (q === '' || `${m.m} ${m.d}`.toLowerCase().includes(q)));
-  const groups = {};
-  for (const m of ms) (groups[m.m.split('.')[0]] ??= []).push(m);
-  document.getElementById('apilist').innerHTML = Object.entries(groups).map(([ns, list]) => `
-    <details class="ns"${q || callers.size || streamsOnly ? ' open' : ''}>
-      <summary><b>${ns}${ns === 'desks' ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ''}</b>
-        <span class="bar">${list.map(m => `<i title="${m.m}" style="background:var(--${CALLER_CLS[m.c[0]]})"></i>`).join('')}</span>
+      // ---------- api
+      const callers = new Set();
+      let streamsOnly = false;
+      const CALLER_CLS = { owner: "client", engine: "agent", stranger: "wire" };
+      function renderApi() {
+        const q = document.getElementById("apiq").value.toLowerCase();
+        const ms = API.methods.filter(
+          (m) =>
+            (callers.size === 0 || m.c.some((c) => callers.has(c))) &&
+            (!streamsOnly || m.s) &&
+            (q === "" || `${m.m} ${m.d}`.toLowerCase().includes(q)),
+        );
+        const groups = {};
+        for (const m of ms) (groups[m.m.split(".")[0]] ??= []).push(m);
+        document.getElementById("apilist").innerHTML = Object.entries(groups)
+          .map(
+            ([ns, list]) => `
+    <details class="ns"${q || callers.size || streamsOnly ? " open" : ""}>
+      <summary><b>${ns}${ns === "desks" ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ""}</b>
+        <span class="bar">${list.map((m) => `<i title="${m.m}" style="background:var(--${CALLER_CLS[m.c[0]]})"></i>`).join("")}</span>
         <span class="count">${list.length}</span></summary>
-      ${list.map(m => `<div class="m"><code>${m.m}</code><div>${m.c.map(c => `<span class="tag ${CALLER_CLS[c]}">${c}</span>`).join('')}${m.s ? '<span class="tag world">stream</span>' : ''}</div><div class="d">${m.d}</div></div>`).join('')}
-    </details>`).join('');
-  document.getElementById('apicount').textContent = `${ms.length} of ${API.methods.length} methods`;
-}
-document.querySelectorAll('[data-caller]').forEach(b => b.onclick = () => { const v = b.dataset.caller; callers.has(v) ? callers.delete(v) : callers.add(v); b.setAttribute('aria-pressed', String(callers.has(v))); renderApi(); });
-document.querySelector('[data-stream]').onclick = e => { streamsOnly = !streamsOnly; e.currentTarget.setAttribute('aria-pressed', String(streamsOnly)); renderApi(); };
-document.getElementById('apiq').oninput = renderApi;
-renderApi();
+      ${list.map((m) => `<div class="m"><code>${m.m}</code><div>${m.c.map((c) => `<span class="tag ${CALLER_CLS[c]}">${c}</span>`).join("")}${m.s ? '<span class="tag world">stream</span>' : ""}</div><div class="d">${m.d}</div></div>`).join("")}
+    </details>`,
+          )
+          .join("");
+        document.getElementById("apicount").textContent =
+          `${ms.length} of ${API.methods.length} methods`;
+      }
+      document.querySelectorAll("[data-caller]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const v = b.dataset.caller;
+            callers.has(v) ? callers.delete(v) : callers.add(v);
+            b.setAttribute("aria-pressed", String(callers.has(v)));
+            renderApi();
+          }),
+      );
+      document.querySelector("[data-stream]").onclick = (e) => {
+        streamsOnly = !streamsOnly;
+        e.currentTarget.setAttribute("aria-pressed", String(streamsOnly));
+        renderApi();
+      };
+      document.getElementById("apiq").oninput = renderApi;
+      renderApi();
 
-const SERVED = {
-  browser: ["Mac app (Electron main)", "Act on a web page in the chat's own webview: the agent clicks, types and reads pages on your Mac."],
-  canvas: ["Mac app / web UI", "Draw an agent's canvas out of sight to render or preview it, and report layout problems back."],
-  models: ["Agent worker", "Sign in to providers, list and probe models, add a provider, refresh the catalog: all provider code stays in TypeScript."],
-  mcp: ["Agent worker", "Sign in to and reconnect MCP servers the owner added."],
-  extension: ["Agent worker", "Run an extension's tool or command when a run or the owner calls it."],
-};
-document.getElementById('svcrows').innerHTML = API.services.map(s => `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service]?.[0] ?? ''}</td><td>${s.methods.map(m => `<code>${m}</code>`).join(' ')}</td><td>${SERVED[s.service]?.[1] ?? ''}</td></tr>`).join('');
+      const SERVED = {
+        browser: [
+          "Mac app (Electron main)",
+          "Act on a web page in the chat's own webview: the agent clicks, types and reads pages on your Mac.",
+        ],
+        canvas: [
+          "Mac app / web UI",
+          "Draw an agent's canvas out of sight to render or preview it, and report layout problems back.",
+        ],
+        models: [
+          "Agent worker",
+          "Sign in to providers, list and probe models, add a provider, refresh the catalog: all provider code stays in TypeScript.",
+        ],
+        mcp: ["Agent worker", "Sign in to and reconnect MCP servers the owner added."],
+        extension: [
+          "Agent worker",
+          "Run an extension's tool or command when a run or the owner calls it.",
+        ],
+      };
+      document.getElementById("svcrows").innerHTML = API.services
+        .map(
+          (s) =>
+            `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service]?.[0] ?? ""}</td><td>${s.methods.map((m) => `<code>${m}</code>`).join(" ")}</td><td>${SERVED[s.service]?.[1] ?? ""}</td></tr>`,
+        )
+        .join("");
 
-// ---------- rules
-const newTag = '<span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>';
-document.getElementById('rulecards').innerHTML = `
+      // ---------- rules
+      const newTag =
+        '<span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>';
+      document.getElementById("rulecards").innerHTML = `
   <h3 class="sect">Rules the server keeps</h3>
-  <div class="cards">${RULES.map((r, i) => `<article class="card"><span class="num">${String(i + 1).padStart(2, '0')}</span>
-    <h4>${r.t.replace(' (new)', '')}${r.t.endsWith('(new)') ? newTag : ''}</h4><p>${r.p}</p></article>`).join('')}</div>
+  <div class="cards">${RULES.map(
+    (r, i) => `<article class="card"><span class="num">${String(i + 1).padStart(2, "0")}</span>
+    <h4>${r.t.replace(" (new)", "")}${r.t.endsWith("(new)") ? newTag : ""}</h4><p>${r.p}</p></article>`,
+  ).join("")}</div>
   <h3 class="sect">What moves between machines</h3>
   <div class="moves">
     <article class="card move goes"><h4>Moves</h4><ul>
@@ -641,6 +3031,6 @@ document.getElementById('rulecards').innerHTML = `
     <li>Terminal bytes on <code>/api/data</code> with byte-offset resume.</li>
     <li>Undo Close on the server (Rex keeps closed work for 600 s).</li>
     <li>A recovery log for unsaved documents.</li></ul></div>`;
-</script>
-</body>
+    </script>
+  </body>
 </html>

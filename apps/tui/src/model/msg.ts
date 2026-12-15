@@ -82,7 +82,12 @@ export type Fact =
   | { readonly kind: "join-failed"; readonly text: string }
   | { readonly kind: "folder-resolved"; readonly folder: string }
   | { readonly kind: "chat-created"; readonly chat: IdChat }
-  | { readonly kind: "send-refused"; readonly chat: IdChat; readonly text: string; readonly reason: string }
+  | {
+      readonly kind: "send-refused";
+      readonly chat: IdChat;
+      readonly text: string;
+      readonly reason: string;
+    }
   | { readonly kind: "pairing"; readonly pairing: TailscalePairing }
   | { readonly kind: "pair-failed"; readonly text: string }
   | { readonly kind: "models"; readonly view: ModelsView }

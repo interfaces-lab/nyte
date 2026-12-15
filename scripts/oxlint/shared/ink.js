@@ -38,6 +38,9 @@ const withoutNegations = (text) => {
   return withoutNegations(text.slice(0, open) + text.slice(close + 1));
 };
 
+const selectorText = (node) =>
+  node.type === "CallExpression" ? node.arguments.flatMap(styleText) : styleText(node);
+
 const constantText = (context, name) =>
   context.sourceCode.ast.body
     .flatMap((statement) =>
@@ -46,7 +49,7 @@ const constantText = (context, name) =>
     .filter((statement) => statement?.type === "VariableDeclaration")
     .flatMap((declaration) => declaration.declarations)
     .filter((declarator) => declarator.id.type === "Identifier" && declarator.id.name === name)
-    .flatMap((declarator) => (declarator.init ? styleText(declarator.init) : []))
+    .flatMap((declarator) => (declarator.init ? selectorText(declarator.init) : []))
     .join("");
 
 const keyText = (context, member) => {

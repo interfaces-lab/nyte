@@ -33,7 +33,10 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
   const { outbox } = connection;
   const life = new AbortController();
   const exit = Promise.withResolvers<number>();
-  const scopes = new Map<string, { readonly controller: AbortController; readonly unbind: () => void }>();
+  const scopes = new Map<
+    string,
+    { readonly controller: AbortController; readonly unbind: () => void }
+  >();
 
   const onlyStream = (name: string): AbortSignal => {
     const prior = scopes.get(name);
@@ -349,12 +352,20 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       signal.addEventListener("abort", abortGroup, { once: true });
 
       const watchPairings = async (): Promise<void> => {
-        for await (const pairing of connection.watch("server.pairing.watch", {}, { signal: group.signal })) {
+        for await (const pairing of connection.watch(
+          "server.pairing.watch",
+          {},
+          { signal: group.signal },
+        )) {
           dispatch({ kind: "pairing", pairing });
         }
       };
       const watchTailscale = async (): Promise<void> => {
-        for await (const status of connection.watch("server.tailscale.watch", {}, { signal: group.signal })) {
+        for await (const status of connection.watch(
+          "server.tailscale.watch",
+          {},
+          { signal: group.signal },
+        )) {
           dispatch({ kind: "remote", status });
         }
       };

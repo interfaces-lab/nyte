@@ -41,7 +41,10 @@ export function normalizeAddress(raw: string): string | null {
 }
 
 function errorCode(cause: unknown): string | undefined {
-  return typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string"
+  return typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    typeof cause.code === "string"
     ? cause.code
     : undefined;
 }

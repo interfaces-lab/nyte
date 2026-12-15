@@ -1,6 +1,5 @@
 import { Children, Fragment, isValidElement } from "react";
 import type { ReactNode } from "react";
-import { kit } from "./index.ts";
 
 export type FloorRule = "lead" | "gap" | "inset" | "overlap" | "clip" | "overflow";
 
@@ -81,9 +80,17 @@ export const KIT_ROLES = new Map<string, LayoutRole>([
 
 const kitNames = new Map<unknown, string>();
 
+let named: Readonly<Record<string, unknown>> = {};
+
+/** Tells the floor which components are the kit's, by the names a canvas imports them under. */
+export function nameKit(kit: Readonly<Record<string, unknown>>): void {
+  named = kit;
+  kitNames.clear();
+}
+
 export function findKitName(type: unknown): string | undefined {
   if (kitNames.size === 0) {
-    for (const [name, value] of Object.entries(kit)) {
+    for (const [name, value] of Object.entries(named)) {
       if (typeof value === "function") kitNames.set(value, name);
 
       if (typeof value === "object" && value !== null) {

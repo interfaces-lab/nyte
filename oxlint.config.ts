@@ -92,12 +92,7 @@ const fixedPageWait = {
 };
 
 export default defineConfig({
-  ignorePatterns: [
-    ".agents/**",
-    "scripts/oxlint/*/fixtures/**",
-    "**/*.gen.*",
-    "**/.local/**",
-  ],
+  ignorePatterns: [".agents/**", "scripts/oxlint/*/fixtures/**", "**/*.gen.*", "**/.local/**"],
   plugins: [
     "react",
     "eslint",

@@ -126,7 +126,10 @@ async function uploadRemoteFiles(
   } catch (cause) {
     if (options.signal.aborted) throw new CliError("canceled", "Canceled while uploading files.");
     if (cause instanceof ServerError) {
-      throw new CliError(cause.code === "bad_request" ? "invalid_arguments" : "failed", cause.message);
+      throw new CliError(
+        cause.code === "bad_request" ? "invalid_arguments" : "failed",
+        cause.message,
+      );
     }
 
     throw new CliError(
@@ -499,7 +502,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
     if (flags.json) {
       const steps = await readWork(server, chat, mine.id);
       const texts = await Promise.all(
-        steps.map((step) => (step.kind === "text" ? stepText(server, chat, step) : Promise.resolve(null))),
+        steps.map((step) =>
+          step.kind === "text" ? stepText(server, chat, step) : Promise.resolve(null),
+        ),
       );
 
       for (let i = 0; i < steps.length; i++) {

@@ -19,11 +19,7 @@ const rules = [
   "nyte-copy/title-case-control-label",
 ];
 
-const plugins = [
-  "./design/index.js",
-  "./primitives/index.js",
-  "./copy/index.js",
-];
+const plugins = ["./design/index.js", "./primitives/index.js", "./copy/index.js"];
 
 const code = (rule) => rule.replace(/^([\w-]+)\/(.+)$/, "$1($2)");
 

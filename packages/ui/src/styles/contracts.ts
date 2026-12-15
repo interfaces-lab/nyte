@@ -142,7 +142,7 @@ const dialogPopup = {
   file: dialog,
   options: ["tint"],
   allow: ["width", "height", "inset", "motion"],
-  also: ["gap", "alignItems", "textAlign"],
+  also: ["gap", "alignItems", "textAlign", "padding"],
 } as const;
 
 const menu = "packages/ui/src/menu.tsx";

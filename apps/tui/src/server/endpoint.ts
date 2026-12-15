@@ -146,12 +146,11 @@ export async function openReachableServer(
         };
       }
 
-      const message =
-        timeout.aborted
-          ? "timed out waiting for an answer"
-          : cause instanceof Error
-            ? cause.message
-            : String(cause);
+      const message = timeout.aborted
+        ? "timed out waiting for an answer"
+        : cause instanceof Error
+          ? cause.message
+          : String(cause);
 
       return {
         ok: false,

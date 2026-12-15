@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { BarChart, LineChart, PieChart, useChartTheme, useNivoTheme } from "./charts.tsx";
 import { Spark, StackedBars } from "./compact.tsx";
 import { BarList, Badge, Delta, DiffStat, KeyValue, Meter, Stat, Table } from "./data.tsx";
+import { nameKit } from "./floor.ts";
 import { FileLink, Steps, Tabs, Tracker } from "./flow.tsx";
 import { Divider, Grid, Pane, Panes, Stack } from "./layout.tsx";
 import { useColorScheme } from "./scheme.ts";
@@ -70,3 +71,5 @@ export const kit = {
   Spinner,
   useColorScheme,
 };
+
+nameKit(kit);
