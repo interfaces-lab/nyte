@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.4.0 — 2026-12-15
+
+Nyte 0.4.0 is a new app on a new server. It installs over 0.3.x, retires the old background host, and starts its server at login.
+
+### Chats
+
+- Chat tabs split into panes on a desk the server keeps, so every device shows the same tabs, layouts and workbenches.
+- Typing anywhere goes to the composer. A new chat picks its folder, branch, and Chat, Code or a harness.
+- The queued tray reorders and edits whole messages, and Enter steers the running turn.
+- Subagents open beside their parent, have short titles that say what they're doing, and are listed in an Agents tray.
+- Runs say what they wait on and when they retry. A failed run says why and offers a fix, and a quota failure says when it resets.
+- Chats get titles written by their model, new replies get an unread line, and the composer shows how full the context is.
+- Canvases draw in the chat, and agents can preview a canvas before they draw it.
+
+### Workbench and Nyte Code
+
+- Nyte Code opens in its own window (Ctrl+Shift+2) with split panes, search, problems, changes, outline and language features.
+- The Editor opens images, PDFs and Markdown, and edits can be marked up before sending.
+- Changes creates pull requests and shows their checks.
+- The Browser tab blocks ads and has find, history, bookmarks and downloads. You can take over a page the agent is driving.
+- Terminal tabs keep their scrollback and titles across reruns and restarts.
+
+### Providers and agents
+
+- Add Provider searches the providers, and adds a custom provider by its wire format.
+- The API engine is rewritten and reads your models.json. Claude Code and Codex run as harnesses, and Antigravity and OpenCode run through ACP.
+- MCP servers sign in with OAuth and reconnect from Customize.
+
+### Remote and iPhone
+
+- Pair an iPhone to see chats, answer questions and approvals, stop runs, open terminals and canvases, and get push alerts and Live Activities.
+- The server has a name you can change, and it keeps the Mac awake while a device is connected or a run is working.
+- The menu bar lists working chats.
+- Clients get stream events as patches against the last one, and large binary frames are compressed with DEFLATE.
+- Images you upload are scaled down to a size the model accepts.
+
 ## v0.3.3 — 2026-11-24
 
 - The Code window shares Nyte's window shell. Its explorer (Files, Search and Changes) sits in the glass sidebar, which resizes, collapses and slides in on hover like Nyte's, and keeps its own width and open state. The editor and chat sit in the card below the title bar.
