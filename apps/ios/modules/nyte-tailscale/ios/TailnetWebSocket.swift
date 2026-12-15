@@ -134,7 +134,7 @@ final class TailnetWebSocket: @unchecked Sendable {
   /// The message the host meant by `bytes`: inflated when this socket asked for deflated messages and
   /// `bytes` is one, else as it arrived. `nil` when it can't be inflated. Runs on `queue`.
   private func original(of bytes: Data) -> Data? {
-    guard let inflater, FrameInflater.isDeflated(bytes) else {
+    guard let inflater, bytes.first == FrameInflater.tag else {
       return bytes
     }
 

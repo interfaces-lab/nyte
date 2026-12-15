@@ -35,15 +35,11 @@ final class FrameInflater {
     buffer.deallocate()
   }
 
-  static func isDeflated(_ message: Data) -> Bool {
-    message.first == tag
-  }
-
-  /// The original message of a deflated `frame`, or `nil` when the stream is corrupt, the frame
-  /// is cut short or empty, or it inflates past `limit` bytes. Inflating stops at the limit, so a
+  /// The original message of a `frame` that starts with `tag`, or `nil` when the stream is corrupt,
+  /// the frame is cut short or empty, or it inflates past `limit` bytes. Inflating stops at the limit, so a
   /// small frame can't make it allocate more.
   func inflate(_ frame: Data, limit: Int) -> Data? {
-    guard usable, Self.isDeflated(frame) else {
+    guard usable else {
       return nil
     }
 

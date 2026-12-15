@@ -199,7 +199,7 @@ function useInboxClock(): number {
     };
     const resume = () => {
       tick();
-      timer ??= setInterval(tick, TICK_MS);
+      if (timer === undefined) timer = setInterval(tick, TICK_MS);
     };
 
     if (AppState.currentState === "active") resume();

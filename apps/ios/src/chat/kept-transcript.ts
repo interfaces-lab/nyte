@@ -1,17 +1,10 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { schemaHash } from "@nyte-ai/sdk/server";
 import type { ChatsChange, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sdk/server";
-import { ChatsChangeSchema, ChatsWorkChangeSchema } from "../store/feed-schemas.gen.ts";
 import { keptGroup, utf8Bytes } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
 
-/** How many chats keep their transcript: the ones kept most recently. */
-export const KEPT_TRANSCRIPTS = 20;
-
-/** The most one chat's kept transcript takes in the host store, as JSON. */
-export const KEPT_TRANSCRIPT_BYTES = 256 * 1024;
+const KEPT_TRANSCRIPT_BYTES = 256 * 1024;
 
 const FRAME_SLACK = 1024;
 
@@ -32,35 +25,23 @@ export interface KeptTranscript {
   readonly work: readonly KeptWork[];
 }
 
-const KeptTranscriptSchema = Type.Object({
-  snapshot: ChatsChangeSchema,
-  work: Type.Array(Type.Object({ turn: Type.String(), data: ChatsWorkChangeSchema })),
-});
-
 const transcripts = keptGroup<KeptTranscript>({
   name: "transcript",
   version: `${String(FORMAT)}:${schemaHash}`,
-  limit: KEPT_TRANSCRIPTS,
+  limit: 20,
   maxBytes: KEPT_TRANSCRIPT_BYTES,
-  decode: (value) => (Value.Check(KeptTranscriptSchema, value) ? value : undefined),
 });
 
 export function readKeptTranscript(storage: KeptStorage, chat: IdChat): KeptTranscript | undefined {
-  return transcripts.read(storage, chat)?.value;
+  return transcripts.read(storage, chat);
 }
 
 export function writeKeptTranscript(
   storage: KeptStorage,
   chat: IdChat,
   kept: KeptTranscript,
-  savedAt = Date.now(),
 ): boolean {
-  return transcripts.write(storage, chat, { savedAt, value: kept });
-}
-
-/** The chats whose transcripts are kept, most recently kept first. */
-export function keptTranscriptChats(storage: KeptStorage): readonly string[] {
-  return transcripts.ids(storage);
+  return transcripts.write(storage, chat, kept);
 }
 
 /**
@@ -88,9 +69,7 @@ export function keptTranscript({
 
     return { turn, work: kept, bytes: bytes + utf8Bytes(JSON.stringify(kept)) };
   });
-  const frame = utf8Bytes(
-    JSON.stringify({ v: "", savedAt: 0, value: { snapshot: { ...settled, turns: [] }, work: [] } }),
-  );
+  const frame = utf8Bytes(JSON.stringify({ snapshot: { ...settled, turns: [] }, work: [] }));
   let room = maxBytes - frame - FRAME_SLACK;
   let first = turns.length;
 

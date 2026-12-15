@@ -8,9 +8,7 @@ import { ADD } from "./composer-geometry.ts";
 export function AddCircle({ children }: { children: ReactNode }) {
   const theme = useTheme();
 
-  return (
-    <View style={[frame.circle, { backgroundColor: theme.buttonFill }]}>{children}</View>
-  );
+  return <View style={[frame.circle, { backgroundColor: theme.buttonFill }]}>{children}</View>;
 }
 
 export function PlusGlyph({ muted }: { muted: boolean }) {

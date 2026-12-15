@@ -1,8 +1,5 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { schemaHash } from "@nyte-ai/sdk/server";
 import type { ChatsListChange } from "@nyte-ai/sdk/server";
-import { ChatsListChangeSchema } from "../store/feed-schemas.gen.ts";
 import { keptGroup } from "../store/kept.ts";
 import type { KeptStorage } from "../store/kept.ts";
 
@@ -17,22 +14,16 @@ const FORMAT = 1;
 
 const LIST = "list";
 
-const WatchedChatsSchema = Type.Intersect([
-  ChatsListChangeSchema,
-  Type.Object({ limit: Type.Number() }),
-]);
-
 const lists = keptGroup<WatchedChats>({
   name: "chats",
   version: `${String(FORMAT)}:${schemaHash}`,
   limit: 1,
   maxBytes: KEPT_CHATS_BYTES,
-  decode: (value) => (Value.Check(WatchedChatsSchema, value) ? value : undefined),
 });
 
 /** The chats list kept from the last time the server sent it, cut to the `limit` the watch asks for now. */
 export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats | undefined {
-  const kept = lists.read(storage, LIST)?.value;
+  const kept = lists.read(storage, LIST);
 
   if (kept === undefined) return undefined;
 
@@ -45,15 +36,11 @@ export function readKeptChats(storage: KeptStorage, limit: number): WatchedChats
 }
 
 /** Keeps the chats list the server sent, up to its first hundred chats. */
-export function writeKeptChats(
-  storage: KeptStorage,
-  list: WatchedChats,
-  savedAt = Date.now(),
-): boolean {
+export function writeKeptChats(storage: KeptStorage, list: WatchedChats): boolean {
   const kept: WatchedChats =
     list.chats.length > KEPT_ROWS
       ? { ...list, chats: list.chats.slice(0, KEPT_ROWS), more: true, limit: KEPT_ROWS }
       : list;
 
-  return lists.write(storage, LIST, { savedAt, value: kept });
+  return lists.write(storage, LIST, kept);
 }

@@ -45,26 +45,6 @@ export function usesTailnet(route: TailnetRoute, url: string): boolean {
   );
 }
 
-/**
- * How a socket to `url` opens: through Nyte's own node, or React Native's `WebSocket` on the phone's
- * network. Through the node, the control socket asks the server to deflate its large binary
- * messages with `deflate=1`, and the native socket `inflates` them before JavaScript sees them.
- * React Native's `WebSocket` can't, so it never asks, and neither does a terminal's lane.
- */
-export type SocketPlan =
-  | { readonly via: "tailnet"; readonly url: string; readonly inflates: boolean }
-  | { readonly via: "network"; readonly url: string };
-
-/** A socket to the server: the `control` socket, or a terminal's `lane` on `/api/data`. */
-export type SocketKind = "control" | "lane";
-
-export function socketPlan(route: TailnetRoute, url: string, kind: SocketKind): SocketPlan {
-  if (!usesTailnet(route, url)) return { via: "network", url };
-  if (kind === "lane") return { via: "tailnet", url, inflates: false };
-
-  return { via: "tailnet", url: `${url}${url.includes("?") ? "&" : "?"}deflate=1`, inflates: true };
-}
-
 export function tailnetGate(route: TailnetRoute, status: TailnetStatus, url: string): TailnetGate {
   if (!usesTailnet(route, url)) return READY;
 

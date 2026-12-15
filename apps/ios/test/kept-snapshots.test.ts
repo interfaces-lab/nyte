@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import { schemaHash } from "@nyte-ai/sdk/server";
 import type {
   ChatsChange,
   ChatsRow,
@@ -11,9 +10,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { transcriptTurns } from "@nyte-ai/sdk/view";
 import {
-  KEPT_TRANSCRIPTS,
   keptTranscript,
-  keptTranscriptChats,
   readKeptTranscript,
   withKeptWork,
   writeKeptTranscript,
@@ -21,7 +18,6 @@ import {
 import type { KeptTranscript } from "../src/chat/kept-transcript.ts";
 import { createTranscriptItems } from "../src/chat/transcript-items.ts";
 import { readKeptChats, writeKeptChats } from "../src/inbox/kept-chats.ts";
-import { feedSchemaHash } from "../src/store/feed-schemas.gen.ts";
 import { debounced, keptGroup } from "../src/store/kept.ts";
 import type { KeptStorage } from "../src/store/kept.ts";
 
@@ -80,52 +76,44 @@ const LOADING: FeedState<ChatsWorkChange> = { status: "loading" };
 
 describe("a kept group", () => {
   const group = (version = "1") =>
-    keptGroup<string>({
-      name: "test",
-      version,
-      limit: 3,
-      maxBytes: 200,
-      decode: (value) => (typeof value === "string" ? value : undefined),
-    });
+    keptGroup<string>({ name: "test", version, limit: 3, maxBytes: 200 });
 
   it("keeps the most recently written entries and drops the oldest past its limit", () => {
     const kept = group();
     const store = storage();
 
-    for (const id of ["a", "b", "c", "d"]) kept.write(store, id, { savedAt: 1, value: id });
+    for (const id of ["a", "b", "c", "d"]) kept.write(store, id, id);
 
-    expect(kept.ids(store)).toEqual(["d", "c", "b"]);
     expect(kept.read(store, "a")).toBeUndefined();
     expect(store.entries.has("kept:test:a")).toBe(false);
 
-    kept.write(store, "b", { savedAt: 2, value: "b again" });
-    kept.write(store, "e", { savedAt: 2, value: "e" });
+    kept.write(store, "b", "b again");
+    kept.write(store, "e", "e");
 
-    expect(kept.ids(store)).toEqual(["e", "b", "d"]);
-    expect(kept.read(store, "b")?.value).toBe("b again");
+    expect(kept.read(store, "c")).toBeUndefined();
+    expect(["e", "b", "d"].map((id) => kept.read(store, id))).toEqual(["e", "b again", "d"]);
   });
 
   it("refuses an entry over its byte cap and forgets the one it replaces", () => {
     const kept = group();
     const store = storage();
 
-    expect(kept.write(store, "a", { savedAt: 1, value: "small" })).toBe(true);
-    expect(kept.write(store, "a", { savedAt: 2, value: "x".repeat(300) })).toBe(false);
+    expect(kept.write(store, "a", "small")).toBe(true);
+    expect(kept.write(store, "a", "x".repeat(300))).toBe(false);
     expect(kept.read(store, "a")).toBeUndefined();
-    expect(kept.ids(store)).toEqual([]);
   });
 
   it("counts bytes, not characters", () => {
     const kept = group();
     const store = storage();
 
-    expect(kept.write(store, "a", { savedAt: 1, value: "é".repeat(90) })).toBe(false);
-    expect(kept.write(store, "a", { savedAt: 1, value: "e".repeat(90) })).toBe(true);
+    expect(kept.write(store, "a", "é".repeat(110))).toBe(false);
+    expect(kept.write(store, "a", "e".repeat(110))).toBe(true);
   });
 
   it("drops every entry written under another version", () => {
     const store = storage();
-    group("1").write(store, "a", { savedAt: 1, value: "old" });
+    group("1").write(store, "a", "old");
     store.set("unrelated", "stays");
 
     const next = group("2");
@@ -134,28 +122,23 @@ describe("a kept group", () => {
     expect([...store.entries.keys()]).toEqual(["unrelated"]);
   });
 
-  it("deletes an entry that no longer parses or decodes", () => {
+  it("deletes an entry that no longer parses", () => {
     const kept = group();
     const store = storage();
-    kept.write(store, "a", { savedAt: 1, value: "a" });
-    kept.write(store, "b", { savedAt: 1, value: "b" });
+    kept.write(store, "a", "a");
     store.set("kept:test:a", "{not json");
-    store.set("kept:test:b", JSON.stringify({ v: "1", savedAt: 1, value: 42 }));
 
     expect(kept.read(store, "a")).toBeUndefined();
-    expect(kept.read(store, "b")).toBeUndefined();
     expect(store.entries.has("kept:test:a")).toBe(false);
-    expect(store.entries.has("kept:test:b")).toBe(false);
-    expect(kept.ids(store)).toEqual([]);
   });
 
   it("doesn't write an entry again when it is unchanged", () => {
     const kept = group();
     const store = storage();
-    kept.write(store, "a", { savedAt: 1, value: "a" });
+    kept.write(store, "a", "a");
     const before = store.writes.filter((key) => key === "kept:test:a").length;
 
-    kept.write(store, "a", { savedAt: 1, value: "a" });
+    kept.write(store, "a", "a");
 
     expect(store.writes.filter((key) => key === "kept:test:a").length).toBe(before);
   });
@@ -254,35 +237,6 @@ describe("a kept transcript", () => {
     const whole = keptTranscript({ snapshot, work: new Map() });
     expect(whole.snapshot.turns).toHaveLength(40);
     expect(whole.snapshot.earlier).toBe("entry_older");
-  });
-
-  it("keeps the transcripts of the twenty chats kept last", () => {
-    const store = storage();
-    const kept = keptTranscript({ snapshot: working, work });
-
-    for (let index = 0; index <= KEPT_TRANSCRIPTS; index += 1) {
-      writeKeptTranscript(store, `chat_${String(index)}`, kept);
-    }
-
-    expect(keptTranscriptChats(store)).toHaveLength(KEPT_TRANSCRIPTS);
-    expect(readKeptTranscript(store, "chat_0")).toBeUndefined();
-    expect(readKeptTranscript(store, `chat_${String(KEPT_TRANSCRIPTS)}`)).toEqual(kept);
-  });
-
-  it("is dropped when its snapshot no longer has the server's shape", () => {
-    const store = storage();
-    writeKeptTranscript(store, "chat_1", keptTranscript({ snapshot: working, work }));
-    const key = "kept:transcript:chat_1";
-    const stored: unknown = JSON.parse(store.entries.get(key) ?? "");
-    const broken = JSON.stringify(stored).replace('"read_through":"3"', '"read_through":3');
-    store.set(key, broken);
-
-    expect(readKeptTranscript(store, "chat_1")).toBeUndefined();
-    expect(store.entries.has(key)).toBe(false);
-  });
-
-  it("is written under the API schema it was parsed against", () => {
-    expect(feedSchemaHash).toBe(schemaHash);
   });
 });
 

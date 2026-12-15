@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import { createMMKV } from "react-native-mmkv";
 import { nyteTailscale } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
 import type { TailnetStatus } from "../../modules/nyte-tailscale/src/nyte-tailscale.ts";
-import { sameStatus, settledRoute, socketPlan, tailnetGate } from "./tailnet-gate.ts";
-import type { SocketPlan, TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
+import { sameStatus, settledRoute, tailnetGate, usesTailnet } from "./tailnet-gate.ts";
+import type { TailnetGate, TailnetRoute } from "./tailnet-gate.ts";
 import { tailnetSocket } from "./tailnet-socket.ts";
 import type { HostSocket } from "./tailnet-socket.ts";
 
@@ -78,25 +78,30 @@ export const tailnet = {
  * the phone's network.
  */
 export function hostSocket(url: string, protocol?: string): HostSocket {
-  return openSocket(socketPlan(state.route ?? "builtIn", url, "lane"), protocol);
+  return usesTailnet(state.route ?? "builtIn", url)
+    ? tailnetSocket(new nyteTailscale.TailnetSocket(url, protocol ?? null, false))
+    : new WebSocket(url, protocol);
 }
 
 /**
- * Opens the control socket at `url` like `hostSocket`, asking for deflated messages where the socket
- * can inflate them. It fits `webSocketDial`'s `create`.
+ * Opens the control socket at `url`, as `webSocketDial`'s `create` has it. Through Nyte's node it
+ * asks the server to deflate its messages with `deflate=1`, and the native socket inflates them
+ * before JavaScript sees them. React Native's `WebSocket` can't, so it never asks.
  */
 export function controlSocket(url: string): HostSocket {
-  return openSocket(socketPlan(state.route ?? "builtIn", url, "control"));
+  return usesTailnet(state.route ?? "builtIn", url)
+    ? tailnetSocket(
+        new nyteTailscale.TailnetSocket(
+          `${url}${url.includes("?") ? "&" : "?"}deflate=1`,
+          null,
+          true,
+        ),
+      )
+    : new WebSocket(url);
 }
 
 export function useTailnet(): TailnetState {
   return useSyncExternalStore(tailnet.subscribe, tailnet.snapshot);
-}
-
-function openSocket(plan: SocketPlan, protocol?: string): HostSocket {
-  return plan.via === "tailnet"
-    ? tailnetSocket(new nyteTailscale.TailnetSocket(plan.url, protocol ?? null, plan.inflates))
-    : new WebSocket(plan.url, protocol);
 }
 
 function choose(route: TailnetRoute): void {
