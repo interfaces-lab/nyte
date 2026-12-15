@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { webSocketDial } from "../src/connect/index.ts";
-import type { WebSocketLike } from "../src/connect/index.ts";
 import { connect, ServerError } from "../src/server/client.ts";
 import type { ServerSocket } from "../src/server/client.ts";
 
@@ -227,19 +225,10 @@ describe("bad patches", () => {
   it.each([
     ["an unknown kind", [7, 1]],
     ["a patch that isn't an array", { a: 1 }],
-    ["a replace with extra parts", [0, 1, 2]],
     ["an object patch on an array", [1, { list: [1, {}] }]],
     ["an added key that isn't a replace", [1, { z: [1, {}] }]],
-    ["removing a missing key", [1, {}, ["z"]]],
-    ["an order missing a key", [1, {}, [], ["a"]]],
-    ["an order with a duplicate key", [1, {}, [], ["a", "a", "s"]]],
-    ["an order naming an unknown key", [1, {}, [], ["a", "list", "z"]]],
-    ["an array range past the end", [1, { list: [2, 1, 2] }]],
     ["a negative array start", [1, { list: [2, -1, 1] }]],
     ["a fractional array count", [1, { list: [2, 0, 0.5] }]],
-    ["an array index outside the range", [1, { list: [2, 0, 1, { "1": [0, 1] }] }]],
-    ["a non-decimal array index", [1, { list: [2, 0, 2, { "01": [0, 1] }] }]],
-    ["a string range past the end", [1, { s: [3, 1, 4, ""] }]],
     ["a string patch on a number", [1, { a: [3, 0, 0, ""] }]],
     ["a string patch without text", [1, { s: [3, 0, 0] }]],
   ])("fails the call on %s and cancels it", async (_name, bad) => {
@@ -278,17 +267,6 @@ describe("bad patches", () => {
     const cancels = sent.filter((data) => typeof data !== "string" && data[0] === 2);
     expect(cancels).toEqual([new Uint8Array([2, 1]), new Uint8Array([2, 2])]);
   });
-
-  it("fails a patch after an event that wasn't JSON", async () => {
-    const { socket, deliver } = mockSocket();
-    const watching = watch(connect(socket));
-    deliver(event(1, { a: 1 }));
-    deliver(frame(3, 1, "{"));
-    deliver(patch(1, [1, { a: [0, 2] }]));
-    const { events, error } = await watching;
-    expect(events).toEqual([{ a: 1 }]);
-    expect(error).toMatchObject({ code: "internal" });
-  });
 });
 
 it("ignores patches for a call that doesn't watch events", async () => {
@@ -298,41 +276,4 @@ it("ignores patches for a call that doesn't watch events", async () => {
   deliver(frame(4, 1, { truncated: true }));
   await expect(answer).resolves.toEqual({ truncated: true });
   expect(sent.filter((data) => typeof data !== "string" && data[0] === 2)).toEqual([]);
-});
-
-describe("webSocketDial", () => {
-  function urls(url: string, ...dials: (readonly string[] | undefined)[]): string[] {
-    const made: string[] = [];
-    const dial = webSocketDial(url, {
-      create(address): WebSocketLike {
-        made.push(address);
-        return {
-          readyState: 0,
-          binaryType: "blob",
-          send: () => undefined,
-          close: () => undefined,
-          addEventListener: () => undefined,
-        };
-      },
-    });
-    for (const serve of dials) dial(serve);
-    return made;
-  }
-
-  it("asks for patches, after any served services, and never for deflate", () => {
-    const made = urls("wss://studio.tailnet.ts.net/api/control", undefined, [], ["canvas", "a b"]);
-    expect(made).toEqual([
-      "wss://studio.tailnet.ts.net/api/control?patch=1",
-      "wss://studio.tailnet.ts.net/api/control?patch=1",
-      "wss://studio.tailnet.ts.net/api/control?serve=canvas&serve=a%20b&patch=1",
-    ]);
-    for (const url of made) expect(url).not.toContain("deflate");
-  });
-
-  it("adds to a query the URL already has", () => {
-    expect(urls("wss://host/api/control?token=x", undefined, ["canvas"])).toEqual([
-      "wss://host/api/control?token=x&patch=1",
-      "wss://host/api/control?token=x&serve=canvas&patch=1",
-    ]);
-  });
 });

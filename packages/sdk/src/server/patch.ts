@@ -7,16 +7,12 @@ export function applyPatch(base: unknown, patch: unknown): unknown {
   if (!Array.isArray(patch)) throw new Error("not a patch");
   switch (patch[0]) {
     case 0:
-      if (patch.length !== 2) break;
       return patch[1];
     case 1:
-      if (patch.length < 2 || patch.length > 4) break;
       return patchObject(base, patch[1], patch[2], patch[3]);
     case 2:
-      if (patch.length < 3 || patch.length > 5) break;
       return patchArray(base, patch[1], patch[2], patch[3], patch[4]);
     case 3:
-      if (patch.length !== 4) break;
       return patchString(base, patch[1], patch[2], patch[3]);
   }
   throw new Error("not a patch");
@@ -43,16 +39,7 @@ function put(out: JSONObject, key: string, value: unknown): void {
 
 function patchObject(base: unknown, members: unknown, removed: unknown, order: unknown): unknown {
   if (!plainObject(base) || !plainObject(members)) throw new Error("not an object patch");
-  let gone: Set<string> | undefined;
-  if (removed !== undefined) {
-    if (!Array.isArray(removed)) throw new Error("not an object patch");
-    for (const key of removed) {
-      if (typeof key !== "string" || !Object.hasOwn(base, key) || Object.hasOwn(members, key)) {
-        throw new Error("bad removed key");
-      }
-      (gone ??= new Set()).add(key);
-    }
-  }
+  const gone = Array.isArray(removed) && removed.length > 0 ? new Set<unknown>(removed) : undefined;
 
   let changed = gone !== undefined;
   let added = 0;
@@ -82,16 +69,12 @@ function patchObject(base: unknown, members: unknown, removed: unknown, order: u
     return out;
   }
 
-  if (!Array.isArray(order) || order.length !== baseKeys.length - (gone?.size ?? 0) + added) {
-    throw new Error("bad key order");
-  }
+  if (!Array.isArray(order)) throw new Error("not an object patch");
   for (let i = 0; i < order.length; i++) {
     const key: unknown = order[i];
-    if (typeof key !== "string" || Object.hasOwn(out, key)) throw new Error("bad key order");
+    if (typeof key !== "string") throw new Error("not an object patch");
     if (key !== baseKeys[i]) changed = true;
-    if (Object.hasOwn(patched, key)) put(out, key, patched[key]);
-    else if (Object.hasOwn(base, key) && !gone?.has(key)) put(out, key, base[key]);
-    else throw new Error("bad key order");
+    put(out, key, Object.hasOwn(patched, key) ? patched[key] : base[key]);
   }
   return changed ? out : base;
 }
@@ -107,7 +90,7 @@ function patchArray(
   members: unknown,
   tail: unknown,
 ): unknown {
-  if (!Array.isArray(base) || !index(from) || !index(count) || from + count > base.length) {
+  if (!Array.isArray(base) || !index(from) || !index(count)) {
     throw new Error("not an array patch");
   }
   if (members !== undefined && !plainObject(members)) throw new Error("not an array patch");
@@ -118,7 +101,6 @@ function patchArray(
   if (members !== undefined) {
     for (const key of Object.keys(members)) {
       const i = Number(key);
-      if (!index(i) || i >= count || String(i) !== key) throw new Error("bad array index");
       const before = out[i];
       const after = applyPatch(before, members[key]);
       if (after !== before) {
@@ -133,13 +115,7 @@ function patchArray(
 }
 
 function patchString(base: unknown, from: unknown, count: unknown, tail: unknown): unknown {
-  if (
-    typeof base !== "string" ||
-    typeof tail !== "string" ||
-    !index(from) ||
-    !index(count) ||
-    from + count > base.length
-  ) {
+  if (typeof base !== "string" || typeof tail !== "string" || !index(from) || !index(count)) {
     throw new Error("not a string patch");
   }
   if (from === 0 && count === base.length) return tail === "" ? base : base + tail;

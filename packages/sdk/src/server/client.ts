@@ -173,11 +173,6 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     }
   };
 
-  const unpatchable = (id: number, call: Pending, message: string): void => {
-    cancel(id);
-    call.failed(new ServerError("internal", message));
-  };
-
   const handleBinary = (bytes: Uint8Array): void => {
     const len = bytes.length;
     if (len < 2) return;
@@ -200,22 +195,13 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       let event: unknown;
       try {
         event = JSON.parse(decoder.decode(bytes.subarray(pos)));
+        if (tag === TAG.patch) event = applyPatch(call.last, event);
       } catch {
-        if (tag === TAG.event) {
-          call.last = undefined;
-          return;
-        }
-        return unpatchable(id, call, "The server sent an event patch this client can't read.");
-      }
-      if (tag === TAG.patch) {
-        if (call.last === undefined) {
-          return unpatchable(id, call, "The server sent an event patch before any event.");
-        }
-        try {
-          event = applyPatch(call.last, event);
-        } catch {
-          return unpatchable(id, call, "The server sent an event patch this client can't apply.");
-        }
+        if (tag === TAG.event) return;
+        cancel(id);
+        return call.failed(
+          new ServerError("internal", "The server sent an event patch this client can't apply."),
+        );
       }
       call.last = event;
       return deliver(event);
