@@ -142,8 +142,8 @@ func TestWriteAfterCloseWriteDoesNotBlockWhenWindowIsFull(t *testing.T) {
 
 	wrote := make(chan error, 1)
 	go func() {
-		_, writeErr := stream.Write([]byte("late"))
-		wrote <- writeErr
+		_, err := stream.Write([]byte("late"))
+		wrote <- err
 	}()
 
 	select {

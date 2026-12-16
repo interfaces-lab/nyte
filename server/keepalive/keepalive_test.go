@@ -108,8 +108,8 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 
 	echoed := make(chan string, 1)
 	go func() {
-		_, msg, readErr := ws.Read(t.Context())
-		if readErr == nil {
+		_, msg, err := ws.Read(t.Context())
+		if err == nil {
 			echoed <- string(msg)
 		}
 		close(echoed)

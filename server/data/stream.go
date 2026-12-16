@@ -83,78 +83,66 @@ func (s *Stream) Read(p []byte) (int, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
 
-	s.mu.Lock()
-	if ok, err := s.waitReadableLocked(); !ok {
-		s.mu.Unlock()
+	chunk, err := s.next()
+	if err != nil {
 		return 0, err
 	}
-
-	n := min(len(p), s.buffered)
-	first := copy(p[:n], s.ring[s.head:min(len(s.ring), s.head+n)])
-	if first < n {
-		copy(p[first:n], s.ring[:n-first])
-	}
-	position, report := s.consumeLocked(n)
-	s.mu.Unlock()
-
-	if report {
-		s.sendAck(position)
-	}
+	n := copy(p, chunk)
+	s.consume(n)
 	return n, nil
 }
 
-// WriteTo writes all remaining stream bytes directly from the receive ring to w.
+// WriteTo writes what the other side writes to w, straight from the receive
+// ring, until the other side ends its writing.
 func (s *Stream) WriteTo(w io.Writer) (int64, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
 
 	var total int64
 	for {
-		s.mu.Lock()
-		ok, err := s.waitReadableLocked()
-		if !ok {
-			s.mu.Unlock()
-			if errors.Is(err, io.EOF) {
-				return total, nil
-			}
-			return total, err
-		}
-		chunk := s.ring[s.head : s.head+min(s.buffered, len(s.ring)-s.head)]
-		s.mu.Unlock()
-
-		nw, err := w.Write(chunk)
-		total += int64(nw)
-
-		s.mu.Lock()
-		position, report := s.consumeLocked(nw)
-		s.mu.Unlock()
-
-		if report {
-			s.sendAck(position)
+		chunk, err := s.next()
+		if errors.Is(err, io.EOF) {
+			return total, nil
 		}
 		if err != nil {
 			return total, err
 		}
-		if nw < len(chunk) {
-			return total, io.ErrShortWrite
+		n, err := w.Write(chunk)
+		total += int64(n)
+		s.consume(n)
+		if err == nil && n < len(chunk) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			return total, err
 		}
 	}
 }
 
-func (s *Stream) waitReadableLocked() (bool, error) {
+// next waits for bytes to read and answers with those that run on in the
+// ring, or with io.EOF once the other side has ended its writing and all of
+// it has been read. The receiver writes only past them, so they can be read
+// after s.mu is let go.
+func (s *Stream) next() ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for s.buffered == 0 && !s.ended && s.err == nil {
 		s.changed.Wait()
 	}
-	if s.err != nil {
-		return false, s.err
+	switch {
+	case s.err != nil:
+		return nil, s.err
+	case s.buffered == 0:
+		return nil, io.EOF
 	}
-	if s.buffered == 0 {
-		return false, io.EOF
-	}
-	return true, nil
+	return s.ring[s.head : s.head+min(s.buffered, len(s.ring)-s.head)], nil
 }
 
-func (s *Stream) consumeLocked(n int) (uint64, bool) {
+// consume counts n bytes as read, and tells the other side once it has read
+// a quarter of the window since it last did.
+func (s *Stream) consume(n int) {
+	s.mu.Lock()
 	if n > 0 {
 		s.head = (s.head + n) % len(s.ring)
 		s.buffered -= n
@@ -162,12 +150,25 @@ func (s *Stream) consumeLocked(n int) (uint64, bool) {
 			s.head = 0
 		}
 	}
-	s.read += uint64(n) //nolint:gosec // G115: copy/write counts are non-negative.
-	if s.ended || s.read-s.reported < Window/4 {
-		return 0, false
+	s.read += uint64(n) //nolint:gosec // G115: copy and write counts aren't negative.
+	report := !s.ended && s.read-s.reported >= Window/4
+	if report {
+		s.reported = s.read
 	}
-	s.reported = s.read
-	return s.read, true
+	read := s.read
+	s.mu.Unlock()
+
+	if !report {
+		return
+	}
+	s.sendMu.Lock()
+	s.ackBuf[0] = frameAck
+	binary.LittleEndian.PutUint64(s.ackBuf[1:], read)
+	err := s.sendLocked(s.ackBuf[:])
+	s.sendMu.Unlock()
+	if err != nil {
+		s.Reset("couldn't send: " + err.Error())
+	}
 }
 
 // Write sends p, waiting while the other side has a window's worth of bytes
@@ -308,17 +309,6 @@ func (s *Stream) send(frame []byte) error {
 		return s.err
 	}
 	return nil
-}
-
-func (s *Stream) sendAck(position uint64) {
-	s.sendMu.Lock()
-	s.ackBuf[0] = frameAck
-	binary.LittleEndian.PutUint64(s.ackBuf[1:], position)
-	err := s.sendLocked(s.ackBuf[:])
-	s.sendMu.Unlock()
-	if err != nil {
-		s.Reset("couldn't send: " + err.Error())
-	}
 }
 
 func (s *Stream) sendLocked(frame []byte) error {
