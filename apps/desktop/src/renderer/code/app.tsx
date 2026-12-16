@@ -71,6 +71,7 @@ import type {
   AcceptTabEvent,
   CommitDropResult,
   DragHoverEvent,
+  DragPointer,
   WindowDragBridge,
 } from "./tab-drag.ts";
 import { createWorkspaceFeed } from "./workspace-feed.ts";
@@ -791,21 +792,11 @@ export function App({
         />
 
         {tabDrag.activeDrag !== null && !tabDrag.activeDrag.outsideViewport && (
-          <div
-            aria-hidden="true"
-            {...props(
-              styles.dragGhost,
-              styles.dragGhostAt(tabDrag.activeDrag.clientX, tabDrag.activeDrag.clientY),
-              hairline.ringAfter,
-            )}
-          >
-            {tabDrag.activeDrag.tab.kind === "terminal" ? (
-              <Icon name="console" size="sm" />
-            ) : (
-              <FileTypeIcon path={tabDrag.activeDrag.tab.path} />
-            )}
-            <span {...props(styles.dragGhostLabel, truncate)}>{tabDrag.activeDrag.label}</span>
-          </div>
+          <DragGhost
+            tab={tabDrag.activeDrag.tab}
+            label={tabDrag.activeDrag.label}
+            pointer={tabDrag.pointer}
+          />
         )}
         <ToastStack />
         <WindowHead
@@ -815,6 +806,32 @@ export function App({
         />
       </div>
     </ToastProvider>
+  );
+}
+
+function DragGhost({
+  tab,
+  label,
+  pointer,
+}: {
+  readonly tab: Tab;
+  readonly label: string;
+  readonly pointer: DragPointer;
+}): ReactElement {
+  const at = useSyncExternalStore(pointer.subscribe, pointer.get);
+
+  return (
+    <div
+      aria-hidden="true"
+      {...props(styles.dragGhost, styles.dragGhostAt(at.x, at.y), hairline.ringAfter)}
+    >
+      {tab.kind === "terminal" ? (
+        <Icon name="console" size="sm" />
+      ) : (
+        <FileTypeIcon path={tab.path} />
+      )}
+      <span {...props(styles.dragGhostLabel, truncate)}>{label}</span>
+    </div>
   );
 }
 

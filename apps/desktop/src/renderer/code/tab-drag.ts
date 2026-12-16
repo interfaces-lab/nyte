@@ -1,6 +1,7 @@
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
+import { listenerSet } from "../lib/listener-set.ts";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import type { DocumentHandle } from "./document.tsx";
 import { dropAt } from "../layout/drop.ts";
@@ -78,9 +79,13 @@ interface TabDragPreview {
   readonly key: string;
   readonly tab: Tab;
   readonly label: string;
-  readonly clientX: number;
-  readonly clientY: number;
   readonly outsideViewport: boolean;
+}
+
+/** Where the pointer dragging a tab is, kept outside React state so a move redraws only the tab's ghost. */
+export interface DragPointer {
+  readonly get: () => { readonly x: number; readonly y: number };
+  readonly subscribe: (listener: () => void) => () => void;
 }
 
 export function pruneMapKey<Value>(
@@ -209,10 +214,24 @@ export function useWindowTabDrag(input: {
   readonly onCommit: () => void;
 }): {
   readonly activeDrag: TabDragPreview | null;
+  readonly pointer: DragPointer;
   readonly dropTarget: DropTarget | null;
   readonly beginTabDrag: (paneId: string, tab: Tab, event: ReactPointerEvent<HTMLElement>) => void;
 } {
   const [activeDrag, setActiveDrag] = useState<TabDragPreview | null>(null);
+  const [pointer] = useState(() => {
+    const listeners = listenerSet();
+    let at = { x: 0, y: 0 };
+
+    return {
+      get: () => at,
+      subscribe: listeners.subscribe,
+      move: (x: number, y: number): void => {
+        at = { x, y };
+        listeners.notify();
+      },
+    };
+  });
   const [localDropTarget, setLocalDropTarget] = useState<DropTarget | null>(null);
   const [remoteDropTarget, setRemoteDropTarget] = useState<DropTarget | null>(null);
   const cancelActiveRef = useRef<(() => void) | null>(null);
@@ -309,6 +328,7 @@ export function useWindowTabDrag(input: {
     const ac = new AbortController();
 
     let active = false;
+    let shown = false;
     let outside = false;
     let externalNotified = false;
     let externalRaf: number | null = null;
@@ -362,17 +382,13 @@ export function useWindowTabDrag(input: {
 
       const inside = inViewport(moveEvent.clientX, moveEvent.clientY);
 
-      outside = !inside;
-      setActiveDrag({
-        dragId,
-        sourcePaneId: paneId,
-        key,
-        tab,
-        label,
-        clientX: moveEvent.clientX,
-        clientY: moveEvent.clientY,
-        outsideViewport: outside,
-      });
+      pointer.move(moveEvent.clientX, moveEvent.clientY);
+
+      if (!shown || outside === inside) {
+        shown = true;
+        outside = !inside;
+        setActiveDrag({ dragId, sourcePaneId: paneId, key, tab, label, outsideViewport: outside });
+      }
 
       if (inside) {
         cancelExternalRaf();
@@ -460,6 +476,7 @@ export function useWindowTabDrag(input: {
 
   return {
     activeDrag,
+    pointer,
     dropTarget: localDropTarget ?? remoteDropTarget,
     beginTabDrag,
   };
