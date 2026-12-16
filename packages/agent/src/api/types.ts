@@ -28,7 +28,24 @@ export interface ModelPricing extends TokenRates {
 
 export type ThinkingLevelMap = Readonly<Partial<Record<StoreThinking, string | null>>>;
 
-type Compat = Readonly<Record<string, unknown>>;
+/** The compatibility flags the wires read. The model catalog's cache keeps only these. */
+export const COMPAT_KEYS = [
+  "forceAdaptiveThinking",
+  "maxTokensField",
+  "promptCacheKeyMode",
+  "requiresNonNullAssistantContent",
+  "requiresToolResultName",
+  "sessionAffinityFormat",
+  "supportsCacheControlOnTools",
+  "supportsDeveloperRole",
+  "supportsEagerToolInputStreaming",
+  "supportsFinishReason",
+  "supportsMaxOutputTokens",
+  "supportsReasoningEffort",
+  "supportsUsageInStreaming",
+] as const;
+
+type Compat = Readonly<Partial<Record<(typeof COMPAT_KEYS)[number], unknown>>>;
 
 export interface Model {
   readonly id: string;

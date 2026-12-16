@@ -5,7 +5,7 @@ import type { Link } from "../link.ts";
 import { list, nonEmpty, num, parseJson, record, str, strings } from "../read.ts";
 import type { Json } from "../read.ts";
 import { THINKING_LEVELS } from "../thinking.ts";
-import { APIS, MODES } from "./types.ts";
+import { APIS, COMPAT_KEYS, MODES } from "./types.ts";
 import type { Api, Mode, Model, ModelPricing, ThinkingLevelMap, TokenRates } from "./types.ts";
 
 type SignInMethod =
@@ -204,6 +204,45 @@ function readCatalog(value: unknown): ApiProvider[] | undefined {
   });
 }
 
+const MODEL_FIELDS = [
+  "id",
+  "api",
+  "baseUrl",
+  "name",
+  "reasoning",
+  "thinkingLevelMap",
+  "input",
+  "cost",
+  "contextWindow",
+  "maxTokens",
+  "headers",
+  "samplingParams",
+  "modes",
+  "serviceTiers",
+  "status",
+];
+
+function rowAsRead(entry: unknown): Json[] {
+  const row = record(record(entry)?.["row"]);
+
+  if (!supportsApi(row?.["api"])) return [];
+  const models = list(record(entry)?.["models"]).map((item) => {
+    const model = record(item) ?? {};
+    const compat = record(model["compat"]) ?? {};
+
+    return {
+      ...Object.fromEntries(
+        MODEL_FIELDS.flatMap((key) => (key in model ? [[key, model[key]]] : [])),
+      ),
+      compat: Object.fromEntries(
+        COMPAT_KEYS.flatMap((key) => (key in compat ? [[key, compat[key]]] : [])),
+      ),
+    };
+  });
+
+  return [{ row, models }];
+}
+
 export async function downloadCatalog(
   link: Link,
   options: { readonly url: string; readonly fetch: typeof fetch; readonly signal: AbortSignal },
@@ -215,9 +254,10 @@ export async function downloadCatalog(
     )
     .then((blob) => (blob.value === undefined ? undefined : parseJson(blob.value)))
     .catch(() => undefined);
-  const cachedBody = str(cachedBlob?.["body"]);
   const cachedEtag = str(cachedBlob?.["etag"]);
-  const cachedProviders = cachedBody === undefined ? undefined : readCatalog(parseJson(cachedBody));
+  const cachedProviders = readCatalog(
+    cachedBlob?.["catalog"] ?? parseJson(str(cachedBlob?.["body"]) ?? ""),
+  );
   try {
     const response = await options.fetch(options.url, {
       headers:
@@ -230,9 +270,11 @@ export async function downloadCatalog(
       return { providers: cachedProviders };
     }
     if (!response.ok) throw new Error(`The model catalog answered ${response.status}.`);
-    const body = await response.text();
-    const providers = readCatalog(parseJson(body));
-    if (providers === undefined) throw new Error("The model catalog isn't in a shape Nyte reads.");
+    const catalog = parseJson(await response.text());
+    const providers = readCatalog(catalog);
+    if (catalog === undefined || providers === undefined) {
+      throw new Error("The model catalog isn't in a shape Nyte reads.");
+    }
     await link
       .server(options.signal)
       .then((server) =>
@@ -240,7 +282,10 @@ export async function downloadCatalog(
           "blobs.write",
           {
             name: CATALOG_BLOB_NAME,
-            value: JSON.stringify({ etag: response.headers.get("etag") ?? undefined, body }),
+            value: JSON.stringify({
+              etag: response.headers.get("etag") ?? undefined,
+              catalog: { ...catalog, providers: list(catalog["providers"]).flatMap(rowAsRead) },
+            }),
           },
           { signal: options.signal },
         ),
