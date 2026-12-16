@@ -62,6 +62,7 @@ export interface ToolCall {
   readonly rawInput?: ApiJSONObject;
   readonly rawOutput?: unknown;
   readonly content?: readonly ToolContent[];
+  readonly locations?: readonly string[];
 }
 
 type SessionUpdate =
@@ -728,6 +729,9 @@ function parseSessionUpdate(value: unknown): SessionUpdate | undefined {
           rawOutput: update["rawOutput"] ?? undefined,
           content: Array.isArray(update["content"])
             ? list(update["content"]).flatMap(parseToolContent)
+            : undefined,
+          locations: Array.isArray(update["locations"])
+            ? records(update["locations"]).flatMap((location) => nonEmpty(location["path"]) ?? [])
             : undefined,
         },
       };

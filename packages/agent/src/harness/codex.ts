@@ -489,15 +489,38 @@ function handleNotification(turn: ActiveTurn, method: string, notification: Json
   }
 }
 
+function commandCall(item: Json): { readonly name: string; readonly input: Json } {
+  const cwd = nonEmpty(item["cwd"]);
+  const command = { command: item["command"], cwd };
+  const actions = records(item["commandActions"]);
+  const [action] = actions;
+  const file = nonEmpty(action?.["path"]);
+  const at = file === undefined || cwd === undefined ? file : path.resolve(cwd, file);
+
+  if (
+    file !== undefined &&
+    actions.every((each) => each["type"] === "read" && each["path"] === file)
+  ) {
+    return { name: "read", input: { path: at, ...command } };
+  }
+  if (actions.length !== 1) return { name: "shell", input: command };
+  if (action?.["type"] === "listFiles") return { name: "list", input: { path: at, ...command } };
+  if (action?.["type"] === "search" && nonEmpty(action["query"]) !== undefined) {
+    return { name: "search", input: { query: action["query"], path: at, ...command } };
+  }
+
+  return { name: "shell", input: command };
+}
+
 function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
   switch (item["type"]) {
     case "commandExecution":
-      return {
-        name: "shell",
-        input: { command: item["command"], cwd: item["cwd"], actions: item["commandActions"] },
-      };
+      return commandCall(item);
     case "fileChange":
-      return { name: "apply_patch", input: { changes: item["changes"] } };
+      return {
+        name: "edit",
+        input: { path: str(records(item["changes"])[0]?.["path"]), changes: item["changes"] },
+      };
     case "mcpToolCall":
       return {
         name: `mcp__${nonEmpty(item["server"]) ?? "mcp"}__${nonEmpty(item["tool"]) ?? "tool"}`,
@@ -510,7 +533,7 @@ function extractToolCall(item: Json): { readonly name: string; readonly input: J
     case "webSearch":
       return { name: "web_search", input: { query: item["query"] } };
     case "imageView":
-      return { name: "view_image", input: { path: item["path"] } };
+      return { name: "read", input: { path: item["path"] } };
     default:
       return undefined;
   }

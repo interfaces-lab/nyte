@@ -512,15 +512,15 @@ test("text, thinking, tool calls and their results land in order, and every perm
   expect(run.status).toBe("completed");
   expect(landed).toEqual([
     "user: tool",
-    'assistant: (thinking planning) run_command {"command":"echo hi"}',
+    'assistant: (thinking planning) shell {"command":"echo hi"}',
     "tool ok: hi\n",
-    'assistant: edit_file {"path":"a.txt"}',
+    `assistant: edit {"path":"${folder}/a.txt"}`,
     `tool ok: Edited ${folder}/a.txt`,
     "assistant: done",
   ]);
   expect(seen).toEqual([]);
 
-  const edited = (await toolResults(rig, chat)).find((message) => message.name === "edit_file");
+  const edited = (await toolResults(rig, chat)).find((message) => message.name === "edit");
   expect(edited?.edits).toMatchObject([{ path: `${folder}/a.txt` }]);
 
   const answers = acpCalls("antigravity")

@@ -179,7 +179,7 @@ test("Claude Code runs turns in full access for every listed model with thinking
     expect(run.status).toBe("completed");
     expect(landed).toEqual([
       `user: hello ${model.id}`,
-      'assistant: (thinking Let me run it.) Running it. Bash {"command":"echo hi"}',
+      'assistant: (thinking Let me run it.) Running it. shell {"command":"echo hi"}',
       "tool ok: hi",
       `assistant: Answered: hello ${model.id}`,
     ]);
@@ -448,7 +448,7 @@ test("a Claude Code subagent's calls stream as readable lines on its Task", asyn
   expect(run.status).toBe("completed");
   expect(landed).toEqual([
     "user: subagent",
-    'assistant: Task {"description":"Look around","prompt":"Read the app"}',
+    'assistant: delegate {"title":"Look around","task":"Read the app"}',
     "tool ok: Looked around.",
   ]);
 });
@@ -465,13 +465,15 @@ test("Codex command actions, file changes and plan updates land with what the ch
 
   expect(inspected.landed).toEqual([
     "user: inspect",
+    `assistant: read ${JSON.stringify({
+      path: join(folder, "a.txt"),
+      command: "/bin/zsh -lc 'sed -n 1,2p a.txt'",
+      cwd: folder,
+    })}`,
+    "tool ok: a\n",
     `assistant: shell ${JSON.stringify({
       command: "/bin/zsh -lc 'cat a.txt && rg foo src'",
       cwd: folder,
-      actions: [
-        { type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" },
-        { type: "search", command: "rg foo src", query: "foo", path: "src" },
-      ],
     })}`,
     "tool ok: a\n",
     "assistant: Inspected.",
@@ -481,7 +483,7 @@ test("Codex command actions, file changes and plan updates land with what the ch
 
   expect(patched.run.status).toBe("completed");
   expect((await toolResults(rig, chat)).at(-1)).toMatchObject({
-    name: "apply_patch",
+    name: "edit",
     outcome: "ok",
     edits: [
       { path: join(folder, "edit.txt"), status: "modified", added: 1, removed: 1 },

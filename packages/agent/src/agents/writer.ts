@@ -48,6 +48,7 @@ interface BufferedPart {
 interface InFlightTool {
   name: string;
   input: ApiJSONObject | undefined;
+  served: boolean;
   lastEmittedSignature: string;
 }
 
@@ -119,13 +120,12 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     const existingTool = inFlightTools.get(id);
 
     inFlightTools.delete(id);
-    const toolName = existingTool?.name ?? "tool";
-    const nyteEdits = tools?.names.has(toolName) === true ? tools.takeEdits() : [];
+    const nyteEdits = existingTool?.served === true ? (tools?.takeEdits() ?? []) : [];
     const edits = [...(result.edits ?? []), ...nyteEdits];
     const call: ChatsPart = {
       type: "tool_call",
       id,
-      name: toolName,
+      name: existingTool?.name ?? "tool",
       input: existingTool?.input ?? {},
     };
     const parts = [...drainBufferedParts(), call];
@@ -149,11 +149,11 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     tool(call) {
       if (textOnly) return;
       const existingTool = inFlightTools.get(call.id);
+      const served = nyteToolName(call.name, tools?.names);
       const nextTool: InFlightTool = {
-        name:
-          nyteToolName(call.name, tools?.names) ??
-          (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
+        name: served ?? (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
         input: call.input ?? existingTool?.input,
+        served: served !== undefined || existingTool?.served === true,
         lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
       };
       const nextSignature = JSON.stringify([nextTool.name, nextTool.input]);

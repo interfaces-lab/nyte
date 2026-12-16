@@ -505,7 +505,7 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
     const name = nonEmpty(block?.["name"]);
 
     if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
-      writer.tool({ id, name });
+      writer.tool({ id, ...nyteCall(name, undefined) });
     }
   } else if (event["type"] === "content_block_delta") {
     const delta = record(event["delta"]);
@@ -558,7 +558,7 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
       const name = nonEmpty(block["name"]);
 
       if (id !== undefined && name !== undefined) {
-        writer.tool({ id, name, input: record(block["input"]) ?? {} });
+        writer.tool({ id, ...nyteCall(name, record(block["input"]) ?? {}) });
       }
     } else if (
       block["type"] === "text" &&
@@ -618,6 +618,52 @@ function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
       : before.replace(oldString, () => newString);
 
   return after === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
+}
+
+const DELEGATE_KEYS = { prompt: "task", description: "title", run_in_background: "background" };
+
+const NYTE_TOOLS = new Map<
+  string,
+  readonly [name: string, keys?: Readonly<Record<string, string>>]
+>([
+  ["Bash", ["shell", { run_in_background: "background" }]],
+  ["Read", ["read", { file_path: "path" }]],
+  [
+    "Edit",
+    ["edit", { file_path: "path", old_string: "old", new_string: "new", replace_all: "all" }],
+  ],
+  ["MultiEdit", ["edit", { file_path: "path" }]],
+  ["Write", ["edit", { file_path: "path", content: "new" }]],
+  ["NotebookEdit", ["edit", { notebook_path: "path", new_source: "new" }]],
+  ["Grep", ["search"]],
+  ["Glob", ["find_files"]],
+  ["LS", ["list"]],
+  ["Task", ["delegate", DELEGATE_KEYS]],
+  ["Agent", ["delegate", DELEGATE_KEYS]],
+  ["WebFetch", ["web_fetch"]],
+  ["WebSearch", ["web_search"]],
+]);
+
+function nyteCall(name: string, input: Json | undefined): { name: string; input?: Json } {
+  if (name === "TodoWrite") {
+    return {
+      name: "update_plan",
+      input: input && {
+        plan: records(input["todos"]).map((todo) => ({
+          step: todo["content"],
+          status: todo["status"],
+        })),
+      },
+    };
+  }
+  const [nyte, keys = {}] = NYTE_TOOLS.get(name) ?? [name];
+
+  return {
+    name: nyte,
+    input:
+      input &&
+      Object.fromEntries(Object.entries(input).map(([key, value]) => [keys[key] ?? key, value])),
+  };
 }
 
 const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([

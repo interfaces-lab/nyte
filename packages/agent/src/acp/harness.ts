@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ChatsWrite } from "@nyte-ai/sdk/server";
+import type { ApiJSONObject, ChatsWrite } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { RpcError } from "../agents/rpc-process.ts";
@@ -9,6 +9,7 @@ import type { AgentCommand } from "../agents/rpc-process.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import type { AgentWriter } from "../agents/writer.ts";
 import type { Harness, HarnessSession, TurnSink } from "../harness/harness.ts";
+import { nonEmpty } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { AcpAgent, SteeringMode } from "./agents.ts";
 import { authenticateWithAgent, formatAgentError } from "./auth.ts";
@@ -337,17 +338,50 @@ async function askOwner(
   return options.some((option) => option.optionId === answer.action) ? answer.action : undefined;
 }
 
+interface TrackedCall {
+  readonly name: string;
+  kind: string | undefined;
+  input: ApiJSONObject;
+  locations: readonly string[];
+  content: readonly ToolContent[];
+  output?: unknown;
+  streamed: string;
+  done: boolean;
+}
+
+function nyteCall({ name, kind, input, locations, content }: TrackedCall): {
+  readonly name: string;
+  readonly input: ApiJSONObject;
+} {
+  const diff = content.find((item) => item.type === "diff");
+  const file = diff?.path ?? locations[0] ?? nonEmpty(input["path"]);
+
+  switch (kind) {
+    case "execute":
+      return typeof input["command"] === "string" ? { name: "shell", input } : { name, input };
+    case "read":
+      return file === undefined
+        ? { name, input }
+        : { name: "read", input: { ...input, path: file } };
+    case "edit":
+    case "delete":
+    case "move":
+      return file === undefined
+        ? { name, input }
+        : { name: "edit", input: { ...input, path: file } };
+    case "search":
+      return nonEmpty(input["pattern"] ?? input["query"]) === undefined
+        ? { name, input }
+        : { name: "search", input };
+    case "fetch":
+      return nonEmpty(input["url"]) === undefined ? { name, input } : { name: "web_fetch", input };
+    default:
+      return { name, input };
+  }
+}
+
 function toolTracker(agent: AcpAgent, writer: AgentWriter) {
-  const calls = new Map<
-    string,
-    {
-      readonly name: string;
-      content: readonly ToolContent[];
-      output?: unknown;
-      streamed: string;
-      done: boolean;
-    }
-  >();
+  const calls = new Map<string, TrackedCall>();
 
   return {
     busy: () => [...calls.values()].some((call) => !call.done),
@@ -358,19 +392,23 @@ function toolTracker(agent: AcpAgent, writer: AgentWriter) {
       if (active === undefined) {
         active = {
           name: call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool",
+          kind: call.kind,
+          input: {},
+          locations: [],
           content: [],
           streamed: "",
           done: false,
         };
         calls.set(call.id, active);
-        writer.tool({ id: call.id, name: active.name, input: call.rawInput ?? {} });
-      } else if (call.rawInput !== undefined) {
-        writer.tool({ id: call.id, name: active.name, input: call.rawInput });
       }
 
       if (active.done) return;
+      active.kind = call.kind ?? active.kind;
+      if (call.rawInput !== undefined) active.input = call.rawInput;
+      if (call.locations !== undefined) active.locations = call.locations;
       if (call.content !== undefined) active.content = call.content;
       if (call.rawOutput !== undefined) active.output = call.rawOutput;
+      writer.tool({ id: call.id, ...nyteCall(active) });
 
       const text = active.content
         .flatMap((item) => (item.type === "text" ? [item.text] : []))
