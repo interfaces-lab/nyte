@@ -132,6 +132,7 @@ interface Parked<Entry extends WarmEntry> {
 
 export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPool<Entry> {
   const parked = new Map<string, Parked<Entry>>();
+  let closed = false;
 
   const evict = async (key: string): Promise<void> => {
     const held = parked.get(key);
@@ -162,7 +163,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     },
 
     park(key, entry) {
-      if (idleMs <= 0) {
+      if (closed || idleMs <= 0) {
         void entry.close().catch(() => undefined);
 
         return;
@@ -189,6 +190,7 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
     },
 
     async closeAll() {
+      closed = true;
       const entries = [...parked.values()];
 
       parked.clear();

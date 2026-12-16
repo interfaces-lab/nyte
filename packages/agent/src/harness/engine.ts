@@ -306,6 +306,9 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           !signal.aborted &&
           (failure === undefined || !session.hasExited),
       };
+    }).catch(async (error: unknown) => {
+      await warm?.close();
+      throw error;
     });
 
     if (ran === undefined) return;
