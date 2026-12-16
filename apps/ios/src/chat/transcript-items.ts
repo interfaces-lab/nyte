@@ -201,8 +201,15 @@ function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | 
   return { kind: "user", id, entry: turn.id, text, files, delivery: { kind: "sent" } };
 }
 
+function replyPart(view: TurnView): TurnView["parts"][number] | undefined {
+  if (view.turn.answer !== undefined) return undefined;
+  const last = view.parts.at(-1);
+  return last?.kind === "response" ? last : undefined;
+}
+
 function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work?: WorkRow } {
   const rows: TranscriptRow[] = [];
+  const shown = replyPart(view);
   for (const part of view.parts) {
     const id = transcriptPartKey(part);
     switch (part.kind) {
@@ -212,6 +219,7 @@ function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work
         rows.push({ kind: "agents", id, messages: part.messages });
         break;
       case "response":
+        if (part !== shown) break;
         rows.push({
           kind: "answer",
           id,
@@ -261,7 +269,7 @@ function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work
     return { rows, work };
   }
 
-  const worked = view.parts.some((part) => part.kind !== "response");
+  const worked = view.parts.some((part) => part !== shown);
   const last = rows.findLastIndex((row) => row.kind === "answer");
   const reply = rows[last];
   if (worked && reply?.kind === "answer") rows[last] = { ...reply, activity: view.turn.id };

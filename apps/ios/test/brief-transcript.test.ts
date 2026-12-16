@@ -311,7 +311,6 @@ describe("the transcript drawn from brief steps", () => {
     expect(full.rows.map((row) => row.kind)).toEqual([
       "time",
       "user",
-      "answer",
       "agents",
       "canvas",
       "summary",
@@ -397,5 +396,51 @@ describe("the transcript drawn from brief steps", () => {
     const ran = both(working, going, steps, harness);
     expect(ran.full.rows.at(-1)).toMatchObject({ words: { lead: "Exploring cursor.go" } });
     expect(ran.brief).toEqual(ran.full);
+  });
+});
+
+describe("the transcript shows the reply, not what the agent wrote between its tools", () => {
+  const working = [turn("entry_turn_1", "run_1", 1)];
+  const going = [run("run_1", "running")];
+  const answers = (rows: readonly { kind: string; text?: string }[]) =>
+    rows.filter((row) => row.kind === "answer").map((row) => row.text);
+
+  it("hides narration once a tool follows it", () => {
+    const { full } = both(working, going, {
+      entry_turn_1: [
+        said("t1b", "text", 3, "Let me look at the store first."),
+        tool("read3", 4, {
+          name: "read",
+          label: "read /repo/store.go",
+          tool: { kind: "read", title: "Read" },
+          input: { path: "/repo/store.go" },
+        }),
+      ],
+    });
+
+    expect(answers(full.rows)).toEqual([]);
+  });
+
+  it("shows the reply while it streams after the tools", () => {
+    const { full } = both(
+      working,
+      going,
+      {
+        entry_turn_1: [
+          said("t1b", "text", 3, "Let me look at the store first."),
+          tool("read3", 4, {
+            name: "read",
+            label: "read /repo/store.go",
+            tool: { kind: "read", title: "Read" },
+            input: { path: "/repo/store.go" },
+            outcome: "ok",
+            ...settled(5),
+          }),
+        ],
+      },
+      { run: "run_1", items: [{ id: "said", kind: "text", text: "The store holds it." }] },
+    );
+
+    expect(answers(full.rows)).toEqual(["The store holds it."]);
   });
 });
