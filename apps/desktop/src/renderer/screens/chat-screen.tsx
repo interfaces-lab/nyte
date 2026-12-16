@@ -213,10 +213,9 @@ export function ChatScreen({
   );
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = { ...composerSource(mentions.data, mentions.isError), load: mentions.load };
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the transcript links the folder's files it cites, so a folder no chat has listed yet is listed once the chat has drawn
-  useEffect(() => {
-    if (mentions.data === undefined && !mentions.isError) mentions.load();
-  }, [mentions]);
+  const loadMentions = mentions.load;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the transcript links the folder's files it cites, so a chat shown lists its folder again once that listing is 10 s old or failed
+  useEffect(() => loadMentions(), [loadMentions]);
   const gitFeed = useGitFeed(connection, folder);
 
   const hasSnapshot = snapshot !== undefined;
