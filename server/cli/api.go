@@ -44,7 +44,7 @@ func apiCommand(e *env) *cobra.Command {
 		&cobra.Command{
 			Use:   "call <METHOD> [<JSON> | -]",
 			Short: "Call a method as the owner and print its result",
-			Long:  "A method that sends events, such as turns.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
+			Long:  "A method that sends events, such as turns.watch, prints each event as one\nJSON document and keeps going until you press Ctrl+C.",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 || len(args) == 2 {
 					return nil

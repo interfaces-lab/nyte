@@ -86,7 +86,7 @@ func newRoot(e *env) *cobra.Command {
 	root := &cobra.Command{
 		Use:                "nyte",
 		Short:              "Chat with agents on this machine's Nyte server",
-		Long:               "With no command, nyte opens the chat in the terminal app, nyte-tui, and passes its options along.",
+		Long:               "With no command, nyte opens the chat in the terminal app, nyte-tui, and\npasses its options along.",
 		Args:               cobra.ArbitraryArgs,
 		DisableFlagParsing: true,
 		SilenceErrors:      true,
@@ -104,7 +104,11 @@ func newRoot(e *env) *cobra.Command {
 
 	root.SuggestionsMinimumDistance = 2
 	root.PersistentFlags().StringVar(&e.home, "home", "", "the Nyte home directory (default $NYTE_HOME, then ~/.nyte)")
-	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { return usageFor(cmd, err.Error()) })
+	// pflag's errors say flag where nyte says option.
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return usageFor(cmd, strings.ReplaceAll(err.Error(), "flag", "option"))
+	})
+	cobra.AddTemplateFunc("options", func(useLine string) string { return strings.Replace(useLine, "[flags]", "[options]", 1) })
 	root.SetHelpTemplate(helpTemplate)
 	root.SetUsageTemplate(helpTemplate)
 	root.CompletionOptions.HiddenDefaultCmd = true
@@ -331,7 +335,7 @@ func formatRow(r row) string {
 	return fmt.Sprintf("  %-16s%s\n", r.label, r.value)
 }
 
-const helpTemplate = `Usage: {{if .HasAvailableSubCommands}}{{.CommandPath}} [<command>]{{else}}{{.UseLine}}{{end}}
+const helpTemplate = `Usage: {{if .HasAvailableSubCommands}}{{.CommandPath}} [<command>]{{else}}{{options .UseLine}}{{end}}
 
 {{.Short}}{{if .Long}}
 

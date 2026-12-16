@@ -29,7 +29,7 @@ func forwardCommand(e *env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "forward [<HOST>:]<PORT>",
-		Short: "Reach a TCP port on the server's machine through a port on this one",
+		Short: "Reach a TCP port on the server's machine through one here",
 		Long: "nyte forward listens on 127.0.0.1 here, prints the address it listens on, and\n" +
 			"carries each connection to that address to the port on the server's machine,\n" +
 			"until you press Ctrl+C. Without a host the server connects to its own\n" +
