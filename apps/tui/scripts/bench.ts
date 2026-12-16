@@ -99,6 +99,7 @@ function turn(t: number, run: typeof RUN_DONE | typeof RUN_LIVE): ChatsTurn {
     run,
     text: `Please fix @file:///work/src/file${String(t)}.ts and run [$test](/skills/test)`,
     work: { steps: 10 },
+    steps: [],
     ...(run === RUN_DONE ? { answer: { id: id(50_000 + t), created_at: AT, text: ANSWER } } : {}),
   };
 }

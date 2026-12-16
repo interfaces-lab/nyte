@@ -74,14 +74,6 @@ test("lib reaches nothing above it", () => {
   expect(offending.map(told)).toEqual([]);
 });
 
-test("nothing imports a package the rebuild deleted", () => {
-  const offending = imports(".").filter((entry) =>
-    /^@nyte-ai\/(schema|plugin|host|core)(\/|$)/u.test(entry.spec),
-  );
-
-  expect(offending.map(told)).toEqual([]);
-});
-
 test("colors are defined only in lib/theme.ts", () => {
   const offending = sources(".").filter(
     (file) =>

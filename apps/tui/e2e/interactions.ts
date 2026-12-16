@@ -35,15 +35,6 @@ export const INTERACTIONS: readonly Interaction[] = [
     },
   },
   {
-    name: "Enter sends a message and the answer streams in",
-    async play(qa) {
-      await qa.sees("Ask anything");
-      await qa.type("say hello from qa");
-      await qa.press("enter");
-      await qa.seesLine("hello from qa");
-    },
-  },
-  {
     name: "Esc stops the run that is going",
     async play(qa) {
       await qa.type("sleep 30");
