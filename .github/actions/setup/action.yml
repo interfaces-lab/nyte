@@ -36,23 +36,34 @@ runs:
       with:
         go-version-file: server/go.mod
         cache-dependency-path: server/go.sum
-    # The server links libghostty-vt, which server/scripts/vt.sh builds with Zig.
-    - id: zig
+    # The server links libghostty-vt, which server/scripts/vt.sh builds with Zig. The library is
+    # saved as soon as it is built, so a job that fails later still leaves it for the next run, and
+    # Zig is installed only when the library has to be built.
+    - id: vt-cache
       if: inputs.go == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/nyte/libghostty-vt
+        key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+    - id: zig
+      if: inputs.go == 'true' && steps.vt-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         version=$(sed -n 's/^zig = "\(.*\)"$/\1/p' mise.toml)
         [ -n "$version" ] || { echo "::error::mise.toml has no zig = \"<version>\" line."; exit 1; }
         echo "version=$version" >> "$GITHUB_OUTPUT"
-    - if: inputs.go == 'true'
+    - if: inputs.go == 'true' && steps.vt-cache.outputs.cache-hit != 'true'
       uses: mlugg/setup-zig@v2
       with:
         version: ${{ steps.zig.outputs.version }}
-    - if: inputs.go == 'true'
-      uses: actions/cache@v6
+    - if: inputs.go == 'true' && steps.vt-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: sh server/scripts/vt.sh
+    - if: inputs.go == 'true' && steps.vt-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
       with:
         path: ~/.cache/nyte/libghostty-vt
-        key: ${{ runner.os }}-${{ runner.arch }}-libghostty-vt-${{ hashFiles('ghostty-vt.json', 'server/scripts/vt.sh') }}
+        key: ${{ steps.vt-cache.outputs.cache-primary-key }}
     - id: golangci
       if: inputs.go == 'true'
       shell: bash

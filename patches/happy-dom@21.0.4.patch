@@ -1,0 +1,19 @@
+diff --git a/lib/animation/Animation.js b/lib/animation/Animation.js
+index bbfe3f4e32b215c356b3dbeceac0e726855c3163..69675e3b74b485ab97b43f7ddbb6a586570bd577 100644
+--- a/lib/animation/Animation.js
++++ b/lib/animation/Animation.js
+@@ -191,10 +191,13 @@ export default class Animation extends EventTarget {
+      * @returns Finished promise.
+      */
+     #createFinishedPromise() {
+-        return new Promise((resolve, reject) => {
++        const finished = new Promise((resolve, reject) => {
+             this.#resolveFinished = resolve;
+             this.#rejectFinished = reject;
+         });
++        // Browsers mark the finished promise as handled, so cancel() rejecting it is never reported as unhandled.
++        finished.catch(() => { });
++        return finished;
+     }
+     /**
+      * Schedules the finish of the animation.

@@ -10,22 +10,6 @@ const RELEASE_TARGETS = [
     cli: false,
     desktop: ["--mac", "--arm64"],
   },
-  {
-    name: "linux-x64",
-    platform: "linux",
-    arch: "x64",
-    runner: "blacksmith-4vcpu-ubuntu-2404",
-    cli: true,
-    desktop: ["--linux"],
-  },
-  {
-    name: "linux-arm64",
-    platform: "linux",
-    arch: "arm64",
-    runner: "blacksmith-4vcpu-ubuntu-2404-arm",
-    cli: true,
-    desktop: undefined,
-  },
 ];
 
 function hostTarget() {

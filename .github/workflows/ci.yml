@@ -28,13 +28,15 @@ jobs:
     outputs:
       filter: ${{ steps.plan.outputs.filter }}
       tests: ${{ steps.plan.outputs.tests }}
-      unit_matrix: ${{ steps.plan.outputs.unit_matrix }}
+      server: ${{ steps.plan.outputs.server }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter: blob:none
       - uses: ./.github/actions/setup
+        with:
+          go: "false"
       - name: Plan the test jobs
         id: plan
         env:
@@ -50,13 +52,11 @@ jobs:
             const names = new Set(packages.items.map((item) => item.name));
             console.error(`${packages.count} packages: ${[...names].join(" ")}`);
             const { EVENT, REF } = process.env;
-            const tests = !(EVENT === "push" && REF === "refs/heads/main");
+            // Nyte ships for the Mac only, so the tests run on macOS, and only nightly, on demand
+            // and on release branches. Pushes and pull requests get the checks and the build.
+            const tests = EVENT === "schedule" || EVENT === "workflow_dispatch" || (EVENT === "push" && REF.startsWith("refs/heads/release/"));
             console.log(`tests=${tests}`);
-            const include = [{ os: "linux", runner: "ubuntu-latest" }];
-            if (EVENT === "schedule" || EVENT === "workflow_dispatch" || (EVENT === "push" && REF.startsWith("refs/heads/release/"))) {
-              include.push({ os: "macos", runner: "macos-latest" });
-            }
-            console.log(`unit_matrix=${JSON.stringify({ include })}`);
+            console.log(`server=${names.has("server")}`);
           ' "$RUNNER_TEMP/packages.json" >> "$GITHUB_OUTPUT"
 
   check:
@@ -72,8 +72,6 @@ jobs:
       - run: pnpm typecheck
 
   binary:
-    needs: plan
-    if: needs.plan.outputs.tests == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -84,14 +82,10 @@ jobs:
       - run: pnpm build
 
   unit:
-    name: unit (${{ matrix.os }})
     needs: plan
     if: needs.plan.outputs.tests == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.unit_matrix) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    runs-on: macos-latest
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -105,11 +99,26 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium-headless-shell
+      # The server's Go tests run in the server job, beside these.
       - name: Run unit tests
-        timeout-minutes: 35
+        timeout-minutes: 30
         env:
           FILTER: ${{ needs.plan.outputs.filter }}
-        run: |
-          display=""
-          if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run --auto-servernum"; fi
-          $display pnpm exec turbo run test $FILTER --concurrency=3 --continue
+        run: pnpm exec turbo run test $FILTER --filter=!server --filter=!go-workspace --concurrency=3 --continue
+
+  server:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true' && needs.plan.outputs.server == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          test-dependencies: "true"
+      - name: Run the server's tests
+        timeout-minutes: 30
+        run: pnpm exec turbo run test --filter=server
