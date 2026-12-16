@@ -134,7 +134,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       warmSession?.processTreeTag ?? treeTag(`${harness.id}-${randomUUID()}`, env);
     const thinking = pickThinking(turn.thinking, model.thinking);
 
-    await underHold(turn, signal, processTreeTag, async (stopSignal) => {
+    await underHold(turn, processTreeTag, async () => {
       let tools = warmSession?.tools;
       let session = warmSession?.session;
       let isFreshSession = warmSession === undefined && resumeSessionId === undefined;
@@ -162,7 +162,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             model: model.id,
             thinking,
             tools: sessionTools,
-            signal: stopSignal,
+            signal,
             log,
           });
 
@@ -170,7 +170,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           try {
             return await openWith(undefined, tools);
           } catch (error) {
-            if (tools === undefined || stopSignal.aborted || error instanceof RunFailure) {
+            if (tools === undefined || signal.aborted || error instanceof RunFailure) {
               throw error;
             }
             log(
@@ -188,7 +188,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             session = await openFresh();
           } else {
             session = await openWith(resumeSessionId, tools).catch(async (error: unknown) => {
-              if (stopSignal.aborted || error instanceof RunFailure) throw error;
+              if (signal.aborted || error instanceof RunFailure) throw error;
               log(
                 `${harness.name} couldn't resume ${resumeSessionId}, so a fresh session starts: ${errorMessage(error)}`,
               );
@@ -199,7 +199,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           }
         } catch (error) {
           await tools?.close().catch(() => undefined);
-          if (stopSignal.aborted) {
+          if (signal.aborted) {
             await writeCheckpoint(turn, harness.id, undefined);
 
             return;
@@ -235,7 +235,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
 
           return runTurnWithSteering({
             turn,
-            stopSignal,
+            stopSignal: signal,
             graceMs,
             supportsImages,
             initialPrompt,
@@ -293,7 +293,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     const promptText = buildCompactionPrompt(turn);
     const processTreeTag = treeTag(`${harness.id}-${randomUUID()}`, env);
 
-    await underHold(turn, signal, processTreeTag, async (stopSignal) => {
+    await underHold(turn, processTreeTag, async () => {
       let session: HarnessSession;
 
       try {
@@ -303,11 +303,11 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           ephemeral: true,
           model: model.id,
           thinking: pickThinking(turn.thinking, model.thinking),
-          signal: stopSignal,
+          signal,
           log,
         });
       } catch (error) {
-        if (stopSignal.aborted) return;
+        if (signal.aborted) return;
 
         throw error;
       }
@@ -322,7 +322,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       try {
         const outcome = await awaitPromptOrStop({
           promptPromise: session.prompt({ text: promptText, images: [] }, sink),
-          stopSignal,
+          stopSignal: signal,
           graceMs,
           interrupt: () => session.interrupt(),
           close: () => session.close(),

@@ -74,17 +74,15 @@ export function canResumeCheckpoint(
 
 export async function underHold<Result>(
   turn: Turn,
-  claimSignal: AbortSignal,
   tree: string,
-  work: (stopSignal: AbortSignal) => Promise<Result>,
+  work: () => Promise<Result>,
 ): Promise<Result> {
-  const hold = await turn.hold(tree);
-  const stopSignal = AbortSignal.any([claimSignal, hold.stopping]);
+  const release = await turn.hold(tree);
 
   try {
-    return await work(stopSignal);
+    return await work();
   } finally {
-    await hold.release();
+    await release();
   }
 }
 

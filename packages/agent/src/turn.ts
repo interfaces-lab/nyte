@@ -39,11 +39,6 @@ interface RunningTool {
   readonly input?: ApiJSONObject;
 }
 
-interface ExternalHold {
-  readonly stopping: AbortSignal;
-  release(): Promise<void>;
-}
-
 interface TakeOptions {
   readonly wait?: boolean;
   readonly signal?: AbortSignal;
@@ -75,7 +70,11 @@ export interface Turn {
   readBlob(name: string, callSignal?: AbortSignal): Promise<string | undefined>;
   writeBlob(name: string, value: string, callSignal?: AbortSignal): Promise<void>;
   setTitle(title: string, callSignal?: AbortSignal): Promise<void>;
-  hold(tree?: string): Promise<ExternalHold>;
+  /**
+   * Tells the server that an agent's process tree, tagged with tree in NYTE_TREE, works for the
+   * run, so a Stop ends it. It answers with the function that lets go.
+   */
+  hold(tree?: string): Promise<() => Promise<void>>;
 }
 
 type ProgressParams = Params<"runs.progress">;
@@ -287,50 +286,24 @@ export function openTurn(
       },
 
       async hold(tree) {
-        const leaseController = new AbortController();
-        const stopController = new AbortController();
+        const lease = new AbortController();
         const ready = Promise.withResolvers<void>();
-        let readySettled = false;
-
-        const settleReady = (error?: unknown): void => {
-          if (readySettled) return;
-          readySettled = true;
-          if (error === undefined) ready.resolve();
-          else ready.reject(error);
-        };
-
-        const watchTask = (async () => {
-          try {
-            for await (const event of server.watch(
-              "runs.hold",
-              { run: runId, tree },
-              { signal: leaseController.signal },
-            )) {
-              if (event.state === "ready") settleReady();
-              else if (event.state === "stopping") {
-                stopController.abort(new Error("The run is stopping."));
-              }
-            }
-
-            if (!leaseController.signal.aborted) {
-              stopController.abort(new Error("The run was force stopped."));
-            }
-          } catch (error) {
-            if (!readySettled) settleReady(error);
-            else if (!leaseController.signal.aborted) stopController.abort(error);
-          } finally {
-            settleReady(new Error("runs.hold ended before ready."));
+        const holding = (async () => {
+          for await (const { state } of server.watch(
+            "runs.hold",
+            { run: runId, tree },
+            { signal: lease.signal },
+          )) {
+            if (state === "ready") ready.resolve();
           }
-        })();
+          ready.reject(new Error("runs.hold ended before ready."));
+        })().catch((error: unknown) => ready.reject(error));
 
         await ready.promise;
 
-        return {
-          stopping: stopController.signal,
-          async release() {
-            leaseController.abort();
-            await watchTask.catch(() => undefined);
-          },
+        return async () => {
+          lease.abort();
+          await holding;
         };
       },
     },

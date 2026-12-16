@@ -651,10 +651,10 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
 
       const tree = treeTag(`${agent.id}-${turn.chat.id}`, env);
 
-      await underHold(turn, claimSignal, tree, (stopSignal) =>
+      await underHold(turn, tree, () =>
         turn.compaction === undefined
-          ? runConversationTurn(agent, turn, tree, stopSignal)
-          : runCompactionTurn(agent, turn, tree, stopSignal),
+          ? runConversationTurn(agent, turn, tree, claimSignal)
+          : runCompactionTurn(agent, turn, tree, claimSignal),
       );
     },
 
