@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -57,20 +59,43 @@ var gits struct {
 
 type knownGit struct {
 	git   Git
-	marks []bool
+	marks []gitMark
+}
+
+// gitMark tells one state of a path git reads to find a repository from
+// another: absent, a folder by its inode, or a file by its inode and when it
+// last changed, as when a .git file is pointed at another repository.
+type gitMark struct {
+	ino     uint64
+	changed int64
+}
+
+func markOf(path string) gitMark {
+	var info unix.Stat_t
+	switch {
+	case unix.Lstat(path, &info) != nil:
+		return gitMark{}
+	case info.Mode&unix.S_IFMT == unix.S_IFDIR:
+		return gitMark{ino: info.Ino}
+	}
+	return gitMark{ino: info.Ino, changed: info.Ctim.Nano()}
 }
 
 // GitOf asks the user's git where the repository that folder is in is kept.
 // It is the zero Git when folder is in no repository. Git finds a repository
-// by the .git in the folder or one above it, so an answer is kept, and given
-// again without running git, while the folder and each .git stay where they
-// were.
+// by the .git in the folder or one above it, or by a folder that is a bare
+// repository and holds a HEAD, so an answer is kept, and given again without
+// running git, while the folder and each .git and HEAD from it up stay as
+// they were.
 func GitOf(ctx context.Context, folder string) (Git, error) {
-	_, err := os.Stat(folder)
-	marks := []bool{err == nil}
+	marks := []gitMark{markOf(folder)}
+	marked := false
 	for dir := folder; ; dir = filepath.Dir(dir) {
-		_, err = os.Lstat(filepath.Join(dir, ".git"))
-		marks = append(marks, err == nil)
+		for _, name := range []string{".git", "HEAD"} {
+			mark := markOf(filepath.Join(dir, name))
+			marks = append(marks, mark)
+			marked = marked || mark != gitMark{}
+		}
 		if dir == filepath.Dir(dir) {
 			break
 		}
@@ -99,6 +124,11 @@ func GitOf(ctx context.Context, folder string) (Git, error) {
 		}
 	}
 
+	// A .git or HEAD git doesn't take for a repository may be one that git
+	// init is still making, so git is asked again until it does.
+	if g.Dir == "" && marked {
+		return g, nil
+	}
 	gits.mu.Lock()
 	if gits.known == nil || len(gits.known) >= gitsLimit {
 		gits.known = map[string]knownGit{}

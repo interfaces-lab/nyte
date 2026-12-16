@@ -258,7 +258,6 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 	t.Parallel()
 
 	bareDir := folder(t)
-	gittest.At(t, bareDir).Git("init", "-q", "--bare")
 
 	outer := gittest.New(t)
 	nested := filepath.Join(outer.Dir, "nested")
@@ -273,7 +272,12 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 	owner.Call("workspaces.add", params{"id": nytetest.NewID("workspace"), "path": nested}).AssertOK()
 
 	listed := until(next, func(got workspaceList) bool { return len(got.Workspaces) == 2 })
-	if !listed.Workspaces[0].Git || listed.Workspaces[0].Main != "" {
+	if listed.Workspaces[0].Git {
+		t.Errorf("a folder before git init --bare answered %+v, want git=false", listed.Workspaces[0])
+	}
+	gittest.At(t, bareDir).Git("init", "-q", "--bare")
+	listed = until(next, func(got workspaceList) bool { return got.Workspaces[0].Git })
+	if listed.Workspaces[0].Main != "" {
 		t.Errorf("bare repo answered %+v, want git=true and empty main", listed.Workspaces[0])
 	}
 	if !listed.Workspaces[1].Git || listed.Workspaces[1].Main != outer.Dir {
