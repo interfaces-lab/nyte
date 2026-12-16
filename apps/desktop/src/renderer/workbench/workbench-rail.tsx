@@ -1,15 +1,8 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { useModelsFeed, useTurnsFeed } from "@nyte-ai/sdk/react";
 import type { IdChat } from "@nyte-ai/sdk/server";
-import {
-  basename,
-  chatContext,
-  CONTEXT_WARNING_PERCENT,
-  contextPercent,
-  formatTokens,
-} from "@nyte-ai/sdk/view";
+import { basename, CONTEXT_WARNING_PERCENT, contextPercent, formatTokens } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
@@ -17,6 +10,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { useChatStage } from "../screens/published-stage.ts";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { branchReadout, changesRepository, vcsRequestForScope } from "./change-scopes.ts";
 import type { BranchReadout, ChangesRepository } from "./change-scopes.ts";
@@ -113,11 +107,9 @@ function ChatStatusRows({
   readonly chat: IdChat;
   readonly actions: ReactNode;
 }): ReactElement {
-  const turns = useTurnsFeed(connection, chat);
-  const models = useModelsFeed(connection);
-  const snapshot = turns.status === "ready" ? turns.data : undefined;
-  const started = snapshot !== undefined && snapshot.chat.parent === undefined;
-  const latest = snapshot?.runs.at(-1);
+  const stage = useChatStage(chat);
+  const started = stage !== undefined && stage.parent === undefined;
+  const latest = stage?.runs.at(-1);
 
   const listed = useRead(
     started ? JSON.stringify([latest?.id, latest?.usage, latest?.ended_at]) : undefined,
@@ -129,14 +121,9 @@ function ChatStatusRows({
       chatSpend(
         listed.data.entries.filter((entry) => entry.chat === chat).map((entry) => entry.usage),
       )
-    : snapshot && chatSpend(snapshot.runs.map((run) => run.usage));
+    : stage && chatSpend(stage.runs.map((run) => run.usage));
 
-  const context = chatContext(
-    snapshot?.chat.context,
-    snapshot?.chat.model,
-    models.status === "ready" ? models.data : undefined,
-  );
-
+  const context = stage?.context;
   const percent = context === undefined ? undefined : contextPercent(context);
 
   return (

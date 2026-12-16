@@ -1,20 +1,22 @@
-import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat, StoreParent } from "@nyte-ai/sdk/server";
+import type { ChatContext } from "@nyte-ai/sdk/view";
 import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 
-/** What the workbench beside the chat panes needs of a chat: its folder, and its runs as turns. */
+/**
+ * What the workbench beside the chat panes needs of a chat: its folder, its runs as turns, the
+ * chat that started it, if one did, and how much of its model's context it took.
+ */
 export interface ChatStage {
   readonly folder: string | undefined;
   readonly runs: readonly ChatsRunView[];
+  readonly parent: StoreParent | undefined;
+  readonly context: ChatContext | undefined;
 }
 
 const published = new Map<IdChat, ChatStage>();
 
 const listeners = listenerSet();
-
-function notify(): void {
-  listeners.notify();
-}
 
 /**
  * Hands a chat's folder and runs to the workbench, which sits beside the chat panes rather than
@@ -22,12 +24,12 @@ function notify(): void {
  */
 export function publishChatStage(chat: IdChat, stage: ChatStage): () => void {
   published.set(chat, stage);
-  notify();
+  listeners.notify();
 
   return () => {
     if (published.get(chat) !== stage) return;
     published.delete(chat);
-    notify();
+    listeners.notify();
   };
 }
 

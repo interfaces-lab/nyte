@@ -204,11 +204,15 @@ export function ChatScreen({
       .map((row) => `${row.id}:${row.status ?? ""}`)
       .join(" "),
   );
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the workbench beside the chat panes opens this chat's folder and lists its runs
+  const parent = snapshot?.chat.parent;
+  const context = chatContext(snapshot?.chat.context, snapshot?.chat.model, modelsView);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the workbench beside the chat panes opens this chat's folder and shows its runs' cost and its context
   useEffect(
     () =>
-      sideOf === undefined ? publishChatStage(chatId, { folder, runs: shown.runs }) : undefined,
-    [chatId, folder, shown.runs, sideOf],
+      sideOf === undefined
+        ? publishChatStage(chatId, { folder, runs: shown.runs, parent, context })
+        : undefined,
+    [chatId, folder, shown.runs, parent, context, sideOf],
   );
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = { ...composerSource(mentions.data, mentions.isError), load: mentions.load };
@@ -768,11 +772,7 @@ export function ChatScreen({
                   tray: { open: true, close: () => void answering.dismiss() },
                 })}
           />
-          <ComposerFooterBar
-            connection={connection}
-            repository={repository}
-            context={chatContext(snapshot?.chat.context, chatModel, modelsView)}
-          />
+          <ComposerFooterBar connection={connection} repository={repository} context={context} />
         </div>
       </div>
       {sideOf === undefined &&

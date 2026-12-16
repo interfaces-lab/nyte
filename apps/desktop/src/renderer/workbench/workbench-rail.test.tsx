@@ -1,17 +1,13 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type {
-  ChatsChange,
-  ChatsUsageList,
-  IdChat,
-  ModelsView,
-  WorkspaceChange,
-} from "@nyte-ai/sdk/server";
+import type { ChatsUsageList, IdChat, WorkspaceChange } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { publishChatStage } from "../screens/published-stage.ts";
+import type { ChatStage } from "../screens/published-stage.ts";
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import type { SideChatHost } from "../side-chat/side-chats.ts";
 import { toggleWorkbench } from "./commands.ts";
@@ -23,23 +19,6 @@ declare global {
 }
 
 const CHAT: IdChat = "chat_00000001-0000-4000-8000-000000000000";
-
-const MODELS: ModelsView = {
-  connected: true,
-  disabled: [],
-  providers: [
-    {
-      id: "anthropic",
-      name: "Anthropic",
-      configured: true,
-      sign_in: [],
-      accounts: [],
-      models: [{ id: "opus", name: "Opus", context_window: 200_000, max_tokens: 32_000 }],
-    },
-  ],
-  default: { model: { provider: "anthropic", id: "opus" } },
-  listings: [],
-};
 
 const USAGE: ChatsUsageList = {
   chats: [],
@@ -98,25 +77,24 @@ function once<T>(value: T, signal: AbortSignal | undefined): AsyncIterable<T> {
   };
 }
 
-function fakeConnection(options: {
-  readonly chat?: Partial<ChatsChange["chat"]>;
-  readonly runs?: ChatsChange["runs"];
-  readonly git: WorkspaceChange;
-}): Connection {
-  const snapshot: ChatsChange = {
-    read_through: "0",
-    chat: { id: CHAT, title: "Chat", held: false, context: 84_000, ...options.chat },
-    turns: [],
-    runs: options.runs ?? [],
-    inbox: [],
-  };
+const STARTED: ChatStage = {
+  folder: undefined,
+  runs: [],
+  parent: undefined,
+  context: { tokens: 84_000, window: 200_000 },
+};
 
+let unpublish = (): void => undefined;
+
+function publish(stage: Partial<ChatStage>): void {
+  unpublish();
+  unpublish = publishChatStage(CHAT, { ...STARTED, ...stage });
+}
+
+function fakeConnection(git: WorkspaceChange): Connection {
   const stub = {
-    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
-      once(
-        method === "turns.watch" ? snapshot : method === "models.watch" ? MODELS : options.git,
-        call?.signal,
-      ),
+    watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
+      once(git, call?.signal),
     call: (method: string) =>
       Promise.resolve(
         method === "usage.list"
@@ -141,6 +119,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  unpublish();
   vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = undefined;
@@ -202,7 +181,8 @@ function press(label: string): void {
 }
 
 test("the rail stands in for the closed panel: what the chat cost, its context, the branch, the changes and what to open", async () => {
-  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), CHAT);
+  publish({});
+  const folder = await renderStage(fakeConnection(REPOSITORY), CHAT);
 
   expect(workbench.getView(folder)).toMatchObject({ expanded: false, tabs: [] });
   expect(rows()).toEqual([
@@ -217,38 +197,31 @@ test("the rail stands in for the closed panel: what the chat cost, its context, 
 });
 
 test("a folder that is no repository has no branch or changes rows, and offers Changes among what to open", async () => {
-  await renderStage(fakeConnection({ git: NO_REPOSITORY }), CHAT);
+  publish({});
+  await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
 
   expect(rows()).toEqual(["$0.42", "42% used | 84K / 200K", "Editor", "Changes", "Terminal"]);
 });
 
 test("a subagent's rail adds up its own runs, and a chat that spent nothing says so", async () => {
-  await renderStage(
-    fakeConnection({
-      git: NO_REPOSITORY,
-      chat: { parent: { chat: "chat_parent", run: "run_parent", call: "call" } },
-      runs: [
-        { id: "run_1", created_at: "2026-01-01T00:00:00Z", usage: { input: 900, output: 600 } },
-        { id: "run_2", created_at: "2026-01-01T00:01:00Z", usage: { input: 400, output: 100 } },
-      ],
-    }),
-    CHAT,
-  );
+  publish({
+    parent: { chat: "chat_parent", run: "run_parent", call: "call" },
+    runs: [
+      { id: "run_1", created_at: "2026-01-01T00:00:00Z", usage: { input: 900, output: 600 } },
+      { id: "run_2", created_at: "2026-01-01T00:01:00Z", usage: { input: 400, output: 100 } },
+    ],
+  });
+  await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
   expect(rows()[0]).toBe("2.0K tokens");
 
   act(() => root?.unmount());
-  await renderStage(
-    fakeConnection({
-      git: NO_REPOSITORY,
-      chat: { context: undefined, parent: { chat: "chat_parent", run: "run_parent", call: "c" } },
-    }),
-    CHAT,
-  );
+  publish({ context: undefined, parent: { chat: "chat_parent", run: "run_parent", call: "c" } });
+  await renderStage(fakeConnection(NO_REPOSITORY), CHAT);
   expect(rows()).toEqual(["No usage yet", "Editor", "Changes", "Terminal"]);
 });
 
 test("the rail collapses to the icon rail and back, and the toggle opens the panel in its place", async () => {
-  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), undefined);
+  const folder = await renderStage(fakeConnection(REPOSITORY), undefined);
 
   expect(rows()).toEqual(["main | ↑2 ↓1", "Changes | 12 added, 3 removed", "Editor", "Terminal"]);
 
@@ -274,7 +247,7 @@ test("the rail collapses to the icon rail and back, and the toggle opens the pan
 });
 
 test("the changes row opens Changes on Uncommitted, and the panel takes the rail's place", async () => {
-  const folder = await renderStage(fakeConnection({ git: REPOSITORY }), undefined);
+  const folder = await renderStage(fakeConnection(REPOSITORY), undefined);
 
   press("Changes");
   await settle();
@@ -292,7 +265,8 @@ test("in a stage of cards the closed rail sits inside the pane that has the focu
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The rail reads only the chat on screen from the host.
   const host = { parent: CHAT } as SideChatHost;
   const container = document.createElement("div");
-  const connection = fakeConnection({ git: REPOSITORY });
+  const connection = fakeConnection(REPOSITORY);
+  publish({});
   let draws = 0;
   let watching = 0;
   const Observer = globalThis.ResizeObserver;
