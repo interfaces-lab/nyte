@@ -66,7 +66,11 @@ type Options struct {
 	Stop func()
 }
 
+// App is a running server: its store, the services built on it, and the API
+// and HTTP routes they serve.
 type App struct {
+	services
+
 	API *api.Registry
 
 	Routes map[string]http.Handler
@@ -77,19 +81,34 @@ type App struct {
 	// engine's.
 	Trees *tree.Ledger
 
-	store     *store.Store
-	chats     *chats.Chats
-	settings  *settings.Settings
-	files     *workspace.Workspace
-	uploads   *attachments.Attachments
-	secrets   *secrets.Secrets
-	terminals *terminals.Terminals
-	language  *language.Language
-	data      *data.Server
+	store   *store.Store
+	uploads *attachments.Attachments
+	data    *data.Server
 
 	maintaining sync.Mutex
 	pausing     sync.Mutex
 	sleeps      int
+}
+
+// services are the parts of the server that serve the API. Manifest builds
+// them without a store to describe the API.
+type services struct {
+	activity   *activity.Activity
+	canvas     *canvas.Service
+	chats      *chats.Chats
+	desks      *desks.Desks
+	extensions *extensions.Extensions
+	files      *workspace.Workspace
+	language   *language.Language
+	models     *models.Models
+	name       *name
+	ports      *ports.Ports
+	resources  *resources.Resources
+	secrets    *secrets.Secrets
+	settings   *settings.Settings
+	tailscale  *tailscale.Node
+	terminals  *terminals.Terminals
+	workspaces *workspaces.Workspaces
 }
 
 const (
@@ -124,90 +143,86 @@ type versionResult struct {
 	Home    string `json:"home,omitzero"`
 }
 
+// New opens the store at opts.Database, recovers what a server before this
+// one left, and builds the services on it.
 func New(ctx context.Context, opts Options) (*App, error) {
-	records, err := store.Open(ctx, opts.Database)
+	st, err := store.Open(ctx, opts.Database)
 	if err != nil {
 		return nil, err
 	}
-	arranged := desks.New(records)
-	records.Forget = arranged.Forget
+	a := &App{store: st}
+	a.desks = desks.New(st)
+	st.Forget = a.desks.Forget
 
-	var trees *tree.Ledger
 	if opts.Trees != "" {
-		if trees, err = tree.OpenLedger(opts.Trees, reapAfter); trees == nil {
-			return nil, errors.Join(err, records.Close())
+		if a.Trees, err = tree.OpenLedger(opts.Trees, reapAfter); a.Trees == nil {
+			return nil, errors.Join(err, st.Close())
 		}
 		if err != nil && opts.Log != nil {
 			opts.Log.Error("couldn't end everything a server before this one left running", "error", err)
 		}
 	}
 
-	files := workspace.New(workspace.Options{Dir: opts.Workspace})
-	choices := models.New(records)
-	if err = choices.Restore(ctx); err != nil && opts.Log != nil {
+	a.files = workspace.New(workspace.Options{Dir: opts.Workspace})
+	a.models = models.New(st)
+	if err = a.models.Restore(ctx); err != nil && opts.Log != nil {
 		opts.Log.Error("couldn't bring back the providers the engine last published", "error", err)
 	}
-	folderResources := resources.New(records, opts.Home)
-	spaces := workspaces.New(records, opts.Home)
-	conversations := chats.New(records, files, opts.Version, choices, folderResources)
-	conversations.Outputs = opts.Attachments
-	conversations.Trees, conversations.After = trees, opts.After
-	owned := settings.New(records, builtIn, builtInSections)
-	added := extensions.New(records, owned, conversations)
-	called, err := loadName(ctx, records, opts.Name)
-	if err != nil {
-		return nil, errors.Join(err, records.Close())
+	a.resources = resources.New(st, opts.Home)
+	a.workspaces = workspaces.New(st, opts.Home)
+	a.chats = chats.New(st, a.files, opts.Version, a.models, a.resources)
+	a.chats.Outputs = opts.Attachments
+	a.chats.Trees, a.chats.After = a.Trees, opts.After
+	a.settings = settings.New(st, builtIn, builtInSections)
+	a.extensions = extensions.New(st, a.settings, a.chats)
+	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	a.resources.Add(a.extensions)
+
+	if err = a.chats.Recover(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
 	}
 
-	folderResources.Add(added)
-
-	if err = conversations.Recover(ctx); err != nil {
-		return nil, errors.Join(err, records.Close())
+	a.uploads = attachments.New(opts.Attachments, a.chats)
+	a.data = data.New(ctx, data.TicketTTL)
+	a.terminals = terminals.New(st, a.data, opts.Log)
+	a.language = language.New(a.files)
+	if err = a.terminals.Recover(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
 	}
 
-	serveFile := http.HandlerFunc(files.ServeFile)
-	uploads := attachments.New(opts.Attachments, conversations)
-	channel := data.New(ctx, data.TicketTTL)
-	shells, servers := terminals.New(records, channel, opts.Log), language.New(files)
-
-	if err = shells.Recover(ctx); err != nil {
-		return nil, errors.Join(err, records.Close())
+	a.secrets = secrets.New(opts.Secrets)
+	if err := a.secrets.Expire(); err != nil {
+		return nil, errors.Join(err, a.terminals.Close(), a.language.Close(), a.files.Close(), st.Close())
 	}
-
-	kept := secrets.New(opts.Secrets)
-	if err := kept.Expire(); err != nil {
-		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
-	}
-	doing := activity.New(conversations.Answer)
-	doing.Wake, conversations.Asking = records.Wake, doing.Asking
-	records.OnDelete(doing.Withdraw)
-	said := func() string {
-		now, _ := called.now()
-		return now
-	}
-	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Hostname: opts.Hostname, Name: said, Log: opts.Log})
-
-	return &App{
-		API:       registry(opts, records.ID(), called, canvas.New(records), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, arranged, ports.New(channel), owned, added, kept),
-		Tailscale: remote,
-		Trees:     trees,
-		Routes: map[string]http.Handler{
-			"GET /api/files":       download(serveFile),
-			"PUT /api/files":       serveFile,
-			"GET /api/attachments": download(uploads.Get),
-			"PUT /api/attachments": http.HandlerFunc(uploads.Put),
-			"GET " + data.Path:     channel,
+	a.activity = activity.New(a.chats.Answer)
+	a.activity.Wake, a.chats.Asking = st.Wake, a.activity.Asking
+	st.OnDelete(a.activity.Withdraw)
+	a.tailscale = tailscale.New(tailscale.Options{
+		Dir:      opts.Tailscale,
+		ServerID: st.ID(),
+		Hostname: opts.Hostname,
+		Name: func() string {
+			name, _ := a.name.now()
+			return name
 		},
-		store:     records,
-		chats:     conversations,
-		settings:  owned,
-		files:     files,
-		uploads:   uploads,
-		secrets:   kept,
-		terminals: shells,
-		language:  servers,
-		data:      channel,
-	}, nil
+		Log: opts.Log,
+	})
+	a.Tailscale = a.tailscale
+	a.canvas = canvas.New(st)
+	a.ports = ports.New(a.data)
+
+	a.API = a.registry(opts, st.ID())
+	serveFile := http.HandlerFunc(a.files.ServeFile)
+	a.Routes = map[string]http.Handler{
+		"GET /api/files":       download(serveFile),
+		"PUT /api/files":       serveFile,
+		"GET /api/attachments": download(a.uploads.Get),
+		"PUT /api/attachments": http.HandlerFunc(a.uploads.Put),
+		"GET " + data.Path:     a.data,
+	}
+	return a, nil
 }
 
 // Files share the web UI's origin. Never let a document run there as the owner.
@@ -270,10 +285,26 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 	}
 }
 
+// Manifest describes the API every server of this build serves.
 func Manifest() api.Manifest {
-	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn, builtInSections)
-
-	return registry(Options{}, "", nil, canvas.New(nil), activity.New(conversations.Answer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), desks.New(nil), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
+	s := services{
+		canvas:     canvas.New(nil),
+		chats:      chats.New(nil, nil, "", nil, nil),
+		desks:      desks.New(nil),
+		files:      workspace.New(workspace.Options{}),
+		language:   language.New(nil),
+		models:     models.New(nil),
+		ports:      ports.New(nil),
+		resources:  resources.New(nil, ""),
+		secrets:    secrets.New(""),
+		settings:   settings.New(nil, builtIn, builtInSections),
+		tailscale:  tailscale.New(tailscale.Options{}),
+		terminals:  terminals.New(nil, nil, nil),
+		workspaces: workspaces.New(nil, ""),
+	}
+	s.activity = activity.New(s.chats.Answer)
+	s.extensions = extensions.New(nil, s.settings, s.chats)
+	return s.registry(Options{}, "").Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {
@@ -321,13 +352,14 @@ func (a *App) Close() error {
 	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
 
-func registry(opts Options, serverID string, called *name, drawn *canvas.Service, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, spaces *workspaces.Workspaces, arranged *desks.Desks, forwarding *ports.Ports, owned *settings.Settings, added *extensions.Extensions, kept *secrets.Secrets) *api.Registry {
+// registry gathers the API of every service, after the server's own methods.
+func (s *services) registry(opts Options, serverID string) *api.Registry {
 	var schema string
 
 	about := func() versionResult {
-		said, _ := called.now()
-		address, _ := remote.Address()
-		return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: said, Address: address, Home: opts.Home}
+		name, _ := s.name.now()
+		address, _ := s.tailscale.Address()
+		return versionResult{Version: opts.Version, Build: opts.Build, Schema: schema, ID: serverID, Name: name, Address: address, Home: opts.Home}
 	}
 
 	r := api.NewRegistry(slices.Concat(
@@ -338,8 +370,8 @@ func registry(opts Options, serverID string, called *name, drawn *canvas.Service
 			api.Stream("server.watch", "Follow what server.version reports. The first event is that, and another comes whenever the server's name or its tailnet address changes. A device that saved the server keeps both as the last event has them, so a server renamed on its machine reads the same everywhere and one whose address changed is still reached. Cancel the request to stop.", func(ctx context.Context, _ api.Caller, _ api.None, emit func(versionResult) error) (api.None, error) {
 				var told versionResult
 				for {
-					_, renamed := called.now()
-					_, moved := remote.Address()
+					_, renamed := s.name.now()
+					_, moved := s.tailscale.Address()
 					if now := about(); now != told {
 						if err := emit(now); err != nil {
 							return api.None{}, err
@@ -355,7 +387,7 @@ func registry(opts Options, serverID string, called *name, drawn *canvas.Service
 				}
 			}, api.Repeatable),
 			api.Define("server.rename", "Name the server, from its machine or from any device paired with it, and get what server.version reports now. Every client following server.watch is told. An empty name puts back the one the server started with. A name longer than 64 bytes fails with bad_request.", func(ctx context.Context, _ api.Owner, p renameParams) (versionResult, error) {
-				if err := called.rename(ctx, p.Name); err != nil {
+				if err := s.name.rename(ctx, p.Name); err != nil {
 					return versionResult{}, err
 				}
 				return about(), nil
@@ -366,23 +398,23 @@ func registry(opts Options, serverID string, called *name, drawn *canvas.Service
 				return api.None{}, nil
 			}, api.Local),
 		},
-		doing.Methods(),
-		conversations.Methods(),
-		choices.Methods(),
-		broker.New(conversations, files, shells, doing, added, servers, opts.Home).Methods(),
-		owned.Methods(),
-		added.Methods(),
-		kept.Methods(),
+		s.activity.Methods(),
+		s.chats.Methods(),
+		s.models.Methods(),
+		broker.New(s.chats, s.files, s.terminals, s.activity, s.extensions, s.language, opts.Home).Methods(),
+		s.settings.Methods(),
+		s.extensions.Methods(),
+		s.secrets.Methods(),
 		capabilities.Methods(),
-		drawn.Methods(),
-		files.Methods(),
-		shells.Methods(),
-		servers.Methods(),
-		remote.Methods(),
-		folderResources.Methods(),
-		spaces.Methods(),
-		arranged.Methods(),
-		forwarding.Methods(),
+		s.canvas.Methods(),
+		s.files.Methods(),
+		s.terminals.Methods(),
+		s.language.Methods(),
+		s.tailscale.Methods(),
+		s.resources.Methods(),
+		s.workspaces.Methods(),
+		s.desks.Methods(),
+		s.ports.Methods(),
 	)...)
 	schema = r.Manifest().Hash()
 
