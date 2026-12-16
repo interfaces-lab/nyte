@@ -598,59 +598,52 @@ export function parseHoverResult(raw: unknown): HoverInfo | undefined {
   return range === undefined ? { contents } : { contents, range };
 }
 
-function parseDocumentSymbolNode(value: unknown): DocumentSymbol | undefined {
-  if (!objectRecord(value)) return undefined;
-  const name = value["name"];
-  if (typeof name !== "string" || name === "") return undefined;
-  const rawKind = value["kind"];
-  const kind: SymbolKindName =
-    typeof rawKind === "number" ? (SYMBOL_KINDS[rawKind - 1] ?? "variable") : "variable";
-  const selectionRange = parseRange(value["selectionRange"]);
-  const fullRange = parseRange(value["range"]);
-  const startRange = selectionRange ?? fullRange;
-  const spanRange = fullRange ?? selectionRange;
-  if (startRange !== undefined && spanRange !== undefined) {
-    const detail =
-      typeof value["detail"] === "string" && value["detail"] !== "" ? value["detail"] : undefined;
-    const children = Array.isArray(value["children"])
-      ? value["children"]
-          .map(parseDocumentSymbolNode)
-          .filter((child): child is DocumentSymbol => child !== undefined)
-      : [];
-    return {
-      name,
-      ...(detail === undefined ? {} : { detail }),
-      kind,
-      line: startRange.start.line + 1,
-      endLine: spanRange.end.line + 1,
-      column: startRange.start.character + 1,
-      children,
-    };
-  }
-  const location = value["location"];
-  const range = objectRecord(location) ? parseRange(location["range"]) : undefined;
-  if (range === undefined) return undefined;
-  const container =
-    typeof value["containerName"] === "string" && value["containerName"] !== ""
-      ? value["containerName"]
-      : undefined;
-  return {
-    name,
-    ...(container === undefined ? {} : { detail: container }),
-    kind,
-    line: range.start.line + 1,
-    endLine: range.end.line + 1,
-    column: range.start.character + 1,
-    children: [],
-  };
-}
-
 export function parseDocumentSymbols(raw: unknown): readonly DocumentSymbol[] {
-  return Array.isArray(raw)
-    ? raw
-        .map(parseDocumentSymbolNode)
-        .filter((symbol): symbol is DocumentSymbol => symbol !== undefined)
-    : [];
+  const rows: DocumentSymbol[] = [];
+
+  const visit = (entries: unknown, depth: number, container: string | undefined): void => {
+    if (!Array.isArray(entries)) return;
+
+    for (const value of entries) {
+      if (!objectRecord(value)) continue;
+      const name = value["name"];
+
+      if (typeof name !== "string" || name === "") continue;
+      const rawKind = value["kind"];
+      const kind: SymbolKindName =
+        typeof rawKind === "number" ? (SYMBOL_KINDS[rawKind - 1] ?? "variable") : "variable";
+      const location = value["location"];
+      const selection = parseRange(value["selectionRange"]);
+      const fullRange =
+        parseRange(value["range"]) ??
+        selection ??
+        (objectRecord(location) ? parseRange(location["range"]) : undefined);
+      const startRange = selection ?? fullRange;
+
+      if (startRange === undefined || fullRange === undefined) continue;
+      const detail =
+        typeof value["detail"] === "string" && value["detail"] !== ""
+          ? value["detail"]
+          : typeof value["containerName"] === "string" && value["containerName"] !== ""
+            ? value["containerName"]
+            : container;
+
+      rows.push({
+        name,
+        ...(detail === undefined ? {} : { detail }),
+        kind,
+        line: startRange.start.line + 1,
+        endLine: fullRange.end.line + 1,
+        column: startRange.start.character + 1,
+        depth,
+      });
+      visit(value["children"], depth + 1, name);
+    }
+  };
+
+  visit(raw, 0, undefined);
+
+  return rows;
 }
 
 export function parseWorkspaceEdit(raw: unknown, folder: string): WorkspaceEditPlan {

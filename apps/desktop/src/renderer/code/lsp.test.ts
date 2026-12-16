@@ -27,7 +27,7 @@ import {
   rankCompletionCandidates,
   toFileUri,
 } from "./lsp.ts";
-import { enclosingSymbolIndex, flattenDocumentSymbols } from "./symbols.ts";
+import { enclosingSymbolIndex } from "./symbols.ts";
 
 describe("lsp URI helpers", () => {
   test("converts workspace paths to file URIs and back", () => {
@@ -293,7 +293,7 @@ describe("parseHoverResult", () => {
 });
 
 describe("parseDocumentSymbols", () => {
-  test("parses hierarchical DocumentSymbol trees and flattens them", () => {
+  test("parses hierarchical DocumentSymbol trees into outline rows", () => {
     const raw = [
       {
         name: "Server",
@@ -323,29 +323,21 @@ describe("parseDocumentSymbols", () => {
         line: 5,
         endLine: 21,
         column: 6,
-        children: [
-          {
-            name: "Start",
-            detail: "() error",
-            kind: "method",
-            line: 9,
-            endLine: 16,
-            column: 16,
-            children: [],
-          },
-        ],
+        depth: 0,
+      },
+      {
+        name: "Start",
+        detail: "() error",
+        kind: "method",
+        line: 9,
+        endLine: 16,
+        column: 16,
+        depth: 1,
       },
     ]);
-
-    const flat = flattenDocumentSymbols(symbols);
-
-    expect(flat.map((symbol) => [symbol.name, symbol.depth])).toEqual([
-      ["Server", 0],
-      ["Start", 1],
-    ]);
-    expect(enclosingSymbolIndex(flat, 10)).toBe(1);
-    expect(enclosingSymbolIndex(flat, 6)).toBe(0);
-    expect(enclosingSymbolIndex(flat, 30)).toBeUndefined();
+    expect(enclosingSymbolIndex(symbols, 10)).toBe(1);
+    expect(enclosingSymbolIndex(symbols, 6)).toBe(0);
+    expect(enclosingSymbolIndex(symbols, 30)).toBeUndefined();
   });
 
   test("parses flat SymbolInformation arrays", () => {
@@ -369,7 +361,7 @@ describe("parseDocumentSymbols", () => {
         line: 12,
         endLine: 19,
         column: 3,
-        children: [],
+        depth: 0,
       },
     ]);
   });

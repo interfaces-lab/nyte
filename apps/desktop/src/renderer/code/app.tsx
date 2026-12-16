@@ -65,7 +65,6 @@ import {
 import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
 import { useTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
-import { flattenDocumentSymbols } from "./symbols.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { pruneMapKey, useWindowTabDrag } from "./tab-drag.ts";
 import type {
@@ -381,8 +380,8 @@ export function App({
 
   const activeSlot =
     currentTab?.kind === "file" ? documentSlotKey(activePane.id, currentTab.path) : undefined;
-  const activeFlatSymbols =
-    activeFilePath === null ? [] : flattenDocumentSymbols(symbolsByPath.get(activeFilePath) ?? []);
+  const activeSymbols =
+    (activeFilePath === null ? undefined : symbolsByPath.get(activeFilePath)) ?? [];
   const openFilePaths = new Set(
     panes.flatMap((pane) =>
       pane.content.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path),
@@ -488,9 +487,7 @@ export function App({
 
   return (
     <ToastProvider>
-      <div
-        {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}
-      >
+      <div {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
         <FileTypeIconSprite />
         <SettingsScopeContext value={{ connection, folder, home, active: activePath }}>
           <div {...props(styles.body)}>
@@ -609,7 +606,7 @@ export function App({
                       open={outlineOpen}
                       onToggle={() => setOutlineOpen((open) => !open)}
                       path={activeFilePath ?? undefined}
-                      symbols={activeFlatSymbols}
+                      symbols={activeSymbols}
                       cursorSlot={activeSlot}
                       onSelectLine={goToLine}
                     />
@@ -682,6 +679,7 @@ export function App({
                   findOpen={findOpen}
                   findReplace={findReplace}
                   dropTarget={tabDrag.dropTarget}
+                  symbols={symbolsByPath}
                   terminalOpen={terminals.open}
                   terminalHost={terminals.host}
                   dragging={
@@ -777,7 +775,7 @@ export function App({
           query={paletteQuery}
           files={workspace.files}
           commands={commands}
-          symbols={activeFlatSymbols}
+          symbols={activeSymbols}
           activeFileLineCount={paletteLineCount}
           activePath={activeFilePath ?? undefined}
           onQueryChange={(next) => {
