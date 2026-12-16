@@ -1,3 +1,6 @@
+// Package store keeps the server's state in one SQLite database: chats, their
+// entries and runs, the inbox, terminals, desks and settings. One goroutine
+// commits every write, and readers read snapshots beside it.
 package store
 
 import (
@@ -41,6 +44,7 @@ const (
 	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 )
 
+// Store is the server's database.
 type Store struct {
 	lock          *os.File
 	writer        *sql.DB
@@ -96,6 +100,7 @@ type writeReq struct {
 	done     chan struct{}
 }
 
+// Tx is a write, in the transaction it commits in.
 type Tx struct {
 	write        *db.Queries
 	now          string
@@ -114,10 +119,13 @@ type Tx struct {
 	afterCommit  []func(prevChat, prevGlobal Sequence)
 }
 
+// Snapshot is a read of one consistent state of the database.
 type Snapshot struct {
 	read *db.Queries
 }
 
+// Sequence orders the store's changes: each write that changes a chat takes
+// the next one.
 type Sequence int64
 
 type waiters[K comparable] struct {
@@ -125,10 +133,13 @@ type waiters[K comparable] struct {
 	byKey map[K]map[chan struct{}]struct{}
 }
 
+// Reader is what the store's reads read from: a Store, a Snapshot or a Tx.
 type Reader interface {
 	queries() *db.Queries
 }
 
+// Open opens the database at path, creating and migrating it as needed. It
+// refuses one another server holds.
 func Open(ctx context.Context, path string) (*Store, error) {
 	held, err := lock(path)
 	if err != nil {
@@ -212,8 +223,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) ID() string              { return s.id }
-func (s *Store) Seq() Sequence           { return Sequence(s.seq.Load()) }
+// ID names the server the database belongs to.
+func (s *Store) ID() string { return s.id }
+
+// Seq is the latest sequence a write committed.
+func (s *Store) Seq() Sequence { return Sequence(s.seq.Load()) }
+
+// LastDeleteSeq is the sequence of the latest write that deleted a chat.
 func (s *Store) LastDeleteSeq() Sequence { return Sequence(s.lastDeleteSeq.Load()) }
 
 // ChatSequence returns the chat's latest committed sequence in memory, or
@@ -225,6 +241,7 @@ func (s *Store) ChatSequence(chat id.Chat) (Sequence, bool) {
 	return seq, ok
 }
 
+// InUse reports whether a server holds the database at path.
 func InUse(path string) bool {
 	held, err := lock(path)
 	if err == nil {
@@ -258,6 +275,7 @@ func lock(path string) (*os.File, error) {
 	return file, nil
 }
 
+// Close waits for the writes queued, then closes the database.
 func (s *Store) Close() error {
 	s.writeMu.Lock()
 	if s.writeClosed {
@@ -551,6 +569,7 @@ func (s *Store) savepoint(req *writeReq, nowTime time.Time, now string) error {
 	return errors.Join(rolledBack, released)
 }
 
+// Read calls read with a snapshot of the database.
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	rc, err := s.getReadConn(ctx)
 	if err != nil {
@@ -600,14 +619,19 @@ func (s *Store) putReadConn(rc *readConn) {
 	s.readMu.Unlock()
 }
 
+// WatchChat returns a channel that a change to chat wakes, and the func that
+// stops it.
 func (s *Store) WatchChat(chat id.Chat) (<-chan struct{}, func()) {
 	return s.chatWatchers.add(chat)
 }
 
+// WatchList returns a channel that a change to the list of chats wakes, and
+// the func that stops it.
 func (s *Store) WatchList() (<-chan struct{}, func()) {
 	return s.listWatchers.add(struct{}{})
 }
 
+// Wake wakes chat's watchers for a change the store doesn't hold.
 func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
@@ -618,14 +642,19 @@ func (s *Store) WakeList() {
 	s.listWatchers.wake(struct{}{})
 }
 
+// WakeQueue wakes the queue's watchers.
 func (s *Store) WakeQueue() {
 	s.queueWatchers.wake(struct{}{})
 }
 
+// WatchQueue returns a channel that a queued run wakes, and the func that
+// stops it.
 func (s *Store) WatchQueue() (<-chan struct{}, func()) {
 	return s.queueWatchers.add(struct{}{})
 }
 
+// OnDelete calls fn with the chats each write deletes, once it commits, until
+// the func it returns is called.
 func (s *Store) OnDelete(fn func([]id.Chat)) func() {
 	s.deleteMu.Lock()
 	defer s.deleteMu.Unlock()
@@ -676,7 +705,10 @@ func ptrs[T any](values []T) []*T {
 	return out
 }
 
+// Sequence is the sequence t's changes take, 0 until it changes a chat.
 func (t *Tx) Sequence() Sequence { return t.sequence }
+
+// NowTime is the time t's changes take.
 func (t *Tx) NowTime() time.Time { return t.nowTime }
 
 // AfterCommit runs fn on the writer goroutine once the transaction has
@@ -686,6 +718,7 @@ func (t *Tx) AfterCommit(fn func(prevChat, prevGlobal Sequence)) {
 	t.afterCommit = append(t.afterCommit, fn)
 }
 
+// Position is the latest sequence, t's own when it has one.
 func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	if t.sequence != 0 {
 		return t.sequence, nil
@@ -694,15 +727,18 @@ func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	return Sequence(latest), err
 }
 
+// Position is the latest sequence s holds.
 func (s *Snapshot) Position(ctx context.Context) (Sequence, error) {
 	latest, err := s.read.LatestSequence(ctx)
 	return Sequence(latest), err
 }
 
+// MarshalText writes s in decimal.
 func (s Sequence) MarshalText() ([]byte, error) {
 	return strconv.AppendInt(nil, int64(s), 10), nil
 }
 
+// UnmarshalText reads s in decimal.
 func (s *Sequence) UnmarshalText(text []byte) error {
 	value, err := strconv.ParseUint(string(text), 10, 63)
 	if err != nil {
@@ -712,6 +748,7 @@ func (s *Sequence) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// JSONSchema returns the schema of a Sequence: a string of digits.
 func (Sequence) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: "^[0-9]+$"}
 }

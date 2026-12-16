@@ -16,6 +16,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
+// Node is an entry on a chat's tree, its body decoded as T.
 type Node[T any] struct {
 	ID       id.Entry
 	Chat     id.Chat
@@ -27,6 +28,7 @@ type Node[T any] struct {
 	Body     T
 }
 
+// Outlined is an entry's place on a chat's tree, without its body.
 type Outlined struct {
 	ID     id.Entry
 	Parent *id.Entry
@@ -58,6 +60,7 @@ func marshalIDArray[K id.Kind](ids []id.ID[K]) string {
 	return b.String()
 }
 
+// Append adds entry to chat under parent, written by run.
 func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, parent *id.Entry, run id.Run, body T) (Node[T], error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -82,6 +85,7 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 	return node, err
 }
 
+// Lookup reads entry, or reports there is none.
 func Lookup[T any](ctx context.Context, from Reader, entry id.Entry) (Node[T], bool, error) {
 	row, err := from.queries().LookupEntry(ctx, entry)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -94,10 +98,12 @@ func Lookup[T any](ctx context.Context, from Reader, entry id.Entry) (Node[T], b
 	return node, err == nil, err
 }
 
+// Path reads the entries of chat's path from the root to tip.
 func Path[T any](ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Node[T], error) {
 	return nodesFrom[T](from.queries().Path(ctx, db.PathParams{Chat: chat, Tip: tip}))
 }
 
+// Outline reads the outline of chat's path from the root to tip.
 func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Outlined, error) {
 	outlined, err := outlinedFrom(from.queries().Outline(ctx, db.OutlineParams{Chat: chat, Tip: tip}))
 	if err != nil {
@@ -240,10 +246,14 @@ func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, m
 	return outlined, truncated, nil
 }
 
+// ChatOutline reads the outline of every entry of chat, in the order they
+// were written.
 func ChatOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, error) {
 	return outlinedFrom(from.queries().ChatOutline(ctx, chat))
 }
 
+// UserOutline reads the outline of every message the owner wrote on chat, in
+// the order they were written.
 func UserOutline(ctx context.Context, from Reader, chat id.Chat) ([]Outlined, error) {
 	return outlinedFrom(from.queries().UserOutline(ctx, chat))
 }
@@ -308,6 +318,7 @@ func outlinedFrom(rows []db.EntryOutline, err error) ([]Outlined, error) {
 	return outlined, nil
 }
 
+// RunTips reads the number of the last entry each of runs wrote.
 func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, error) {
 	if len(runs) == 0 {
 		return map[id.Run]int{}, nil
@@ -323,6 +334,7 @@ func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, e
 	return tips, nil
 }
 
+// Outcomes reads the outcome of each of the tool results ids names.
 func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (map[id.Entry]string, error) {
 	if len(ids) == 0 {
 		return map[id.Entry]string{}, nil
@@ -338,6 +350,7 @@ func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (m
 	return outcomes, nil
 }
 
+// EntriesByID reads chat's entries that ids names.
 func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) ([]Node[T], error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -350,10 +363,13 @@ func EntriesByID[T any](ctx context.Context, from Reader, chat id.Chat, ids []id
 	return nodes, nil
 }
 
+// EntriesAfter reads chat's entries written past after, in the order they
+// were written.
 func EntriesAfter[T any](ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Node[T], error) {
 	return nodesFrom[T](from.queries().EntriesAfter(ctx, db.EntriesAfterParams{Chat: chat, After: int64(after)}))
 }
 
+// RunEntries reads the entries run wrote, in the order it wrote them.
 func RunEntries[T any](ctx context.Context, from Reader, run id.Run) ([]Node[T], error) {
 	return nodesFrom[T](from.queries().RunEntries(ctx, run))
 }
