@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/tree"
@@ -266,6 +267,20 @@ func (c *Clip) String() string {
 	if start := bytes.IndexByte(tail, '\n'); c.before != '\n' && start >= 0 && start < len(tail)-1 {
 		cut += start + 1
 		tail = tail[start+1:]
+	}
+	// A character the cut went through is left out whole.
+	for i := len(head) - 1; i >= 0 && i >= len(head)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(head[i]) {
+			if !utf8.FullRune(head[i:]) {
+				cut += len(head) - i
+				head = head[:i]
+			}
+			break
+		}
+	}
+	for i := 0; i < utf8.UTFMax-1 && len(tail) > 0 && !utf8.RuneStart(tail[0]); i++ {
+		cut++
+		tail = tail[1:]
 	}
 	return strings.ToValidUTF8(fmt.Sprintf("%s\n[… %d bytes cut …]\n%s", head, cut, tail), "\uFFFD")
 }
