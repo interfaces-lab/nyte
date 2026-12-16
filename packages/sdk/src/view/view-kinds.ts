@@ -1,10 +1,10 @@
 import type { StoreChangedFile } from "../server/client.ts";
-import type { ThinkingMessage } from "./tool-words.ts";
 import { thinkingHeading } from "./thinking-heading.ts";
 import { stepGroupFacts } from "./group-headline.ts";
 import type { StepGroupFacts } from "./group-headline.ts";
 import type { StepEntry } from "./group-entries.ts";
-import type { StepMessage } from "./turn-parts.ts";
+import type { StepPart } from "./turn-groups.ts";
+import type { ThinkingPart } from "./step-parts.ts";
 
 interface ChangesRow {
   readonly state: "pending" | "ready";
@@ -14,7 +14,7 @@ interface ChangesRow {
 }
 
 interface StepRow {
-  readonly messages: readonly StepMessage[];
+  readonly parts: readonly StepPart[];
   readonly running: boolean;
 }
 
@@ -25,7 +25,7 @@ export type StepRowView =
 
 /** Whether a run of steps shows as one line or as a group. */
 export function stepRowView(row: StepRow): StepRowView {
-  const facts = stepGroupFacts(row.messages, row.running);
+  const facts = stepGroupFacts(row.parts, row.running);
   const only = facts.entries[0];
 
   if (
@@ -52,11 +52,11 @@ export type ThoughtView =
 
 /** How a thought shows, or `null` when it has nothing to show. */
 export function thoughtView(
-  message: ThinkingMessage,
+  thought: ThinkingPart,
   markdown: string,
   unfolded: boolean,
 ): ThoughtView | null {
-  const streaming = message.live;
+  const streaming = thought.live;
 
   if (markdown.trim() === "" && !streaming) return null;
   const split = streaming || unfolded ? undefined : thinkingHeading(markdown);
@@ -76,11 +76,11 @@ export interface ThoughtProse {
 
 /** A thought's text, without its title when the group took it. */
 export function thoughtProse(
-  message: ThinkingMessage,
+  thought: ThinkingPart,
   markdown: string,
   titled: boolean,
 ): ThoughtProse {
-  const streaming = message.live;
+  const streaming = thought.live;
 
   return { markdown: titled && !streaming ? thinkingHeading(markdown).body : markdown, streaming };
 }

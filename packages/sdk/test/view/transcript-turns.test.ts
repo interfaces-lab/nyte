@@ -2,7 +2,7 @@ import type { ChatsRunView, ChatsStep, ChatsTurn } from "../../src/server/client
 import { expect, test } from "vitest";
 import {
   promptSpans,
-  transcriptPartKey,
+  turnGroupKey,
   transcriptTurns,
   waitingLabel,
 } from "../../src/view/transcript-turns.ts";
@@ -67,9 +67,9 @@ test("only the latest turn of a going run works and takes the live items", () =>
 
   expect(first?.working).toBe(false);
   expect(first?.live.state).toBe("idle");
-  expect(first?.messages.map((message) => message.id)).toEqual(["think:1"]);
+  expect(first?.parts.map((part) => part.id)).toEqual(["think:1"]);
   expect(second?.working).toBe(true);
-  expect(second?.parts).toMatchObject([{ kind: "response" }]);
+  expect(second?.groups).toMatchObject([{ kind: "response" }]);
   expect(second?.live).toMatchObject({ state: "planning", planning: false });
 });
 
@@ -148,8 +148,8 @@ test("a steer that landed mid-run joins its turn under its own span, and a repor
 });
 
 function rows(view: ReturnType<typeof transcriptTurns>[number] | undefined): readonly string[] {
-  return [...(view?.parts ?? []), ...(view?.reply === undefined ? [] : [view.reply])].map(
-    transcriptPartKey,
+  return [...(view?.groups ?? []), ...(view?.reply === undefined ? [] : [view.reply])].map(
+    turnGroupKey,
   );
 }
 
@@ -315,7 +315,7 @@ test("transcriptTurns reuses cached TurnView objects for unchanged historical tu
 
   expect(views2[0]).toBe(views1[0]);
   expect(views2[1]).not.toBe(views1[1]);
-  expect(views2[1]?.parts).toMatchObject([
-    { kind: "response", messages: [{ state: { markdown: "Hello world" } }] },
+  expect(views2[1]?.groups).toMatchObject([
+    { kind: "response", parts: [{ markdown: "Hello world" }] },
   ]);
 });

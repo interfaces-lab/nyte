@@ -244,7 +244,7 @@ function drawn(
             afterWork,
             kind: row.kind,
             id: row.id,
-            agents: row.messages.map((message) => callAgent(message, [], false)),
+            agents: row.calls.map((call) => callAgent(call, [], false)),
           }
         : { afterWork, ...row },
     ),

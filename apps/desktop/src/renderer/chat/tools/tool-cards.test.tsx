@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsEntry, ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
-import { showsTool, stepEntries, stepMessages } from "@nyte-ai/sdk/view";
+import { stepEntries, turnParts } from "@nyte-ai/sdk/view";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,21 +29,21 @@ function mount(
   extra: Partial<ChatsStep>,
   readEntry: (entry: string) => Promise<ChatsEntry> = () => new Promise(() => {}),
 ): HTMLElement {
-  const [message] = stepMessages({
+  const [message] = turnParts({
     steps: [step(extra)],
     live: [],
     answer: undefined,
     run: "completed",
   });
 
-  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.body.appendChild(document.createElement("div"));
 
   act(() =>
     createRoot(host).render(
       <TranscriptScopeContext value={{ chatId: "chat_1", readEntry }}>
-        <ToolCallView message={message} cwd="/repo" />
+        <ToolCallView call={message} cwd="/repo" />
       </TranscriptScopeContext>,
     ),
   );
@@ -244,7 +244,7 @@ function browsed(
   calls: readonly (readonly [action: string, input: ChatsStep["input"]])[],
   called: Called,
 ) {
-  const messages = stepMessages({
+  const messages = turnParts({
     steps: calls.map(([action, input], index) =>
       step({
         key: `call:b${String(index)}`,
@@ -257,7 +257,7 @@ function browsed(
     live: [],
     answer: undefined,
     run: "completed",
-  }).filter(showsTool);
+  }).filter((part) => part.kind === "tool");
   const [entry, ...rest] = stepEntries(messages, true);
 
   if (entry === undefined || rest.length > 0) throw new Error("The calls aren't one entry.");

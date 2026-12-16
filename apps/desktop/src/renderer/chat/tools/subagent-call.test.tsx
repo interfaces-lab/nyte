@@ -1,5 +1,5 @@
 import type { ChatsRow, ChatsStep, ModelsView } from "@nyte-ai/sdk/server";
-import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { turnParts } from "@nyte-ai/sdk/view";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
@@ -61,12 +61,12 @@ function render(
   rows: readonly ChatsRow[],
   view: "card" | "line" = "card",
 ): string {
-  const message = stepMessages({
+  const message = turnParts({
     steps: [step],
     live: [],
     answer: undefined,
     run: "running",
-  }).find(showsTool);
+  }).find((part) => part.kind === "tool");
 
   if (message === undefined) throw new Error("The step isn't a tool.");
 
@@ -81,9 +81,9 @@ function render(
         }}
       >
         {view === "card" ? (
-          <SubagentGroupView messages={[message]} parent={PARENT} />
+          <SubagentGroupView calls={[message]} parent={PARENT} />
         ) : (
-          <ToolCallView message={message} cwd="/repo" />
+          <ToolCallView call={message} cwd="/repo" />
         )}
       </SubagentsContext>
     </TranscriptScopeContext>,

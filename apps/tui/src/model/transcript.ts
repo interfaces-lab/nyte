@@ -7,7 +7,7 @@ import {
   transcriptTurns,
   waitingLabel,
 } from "@nyte-ai/sdk/view";
-import type { Message, ToolPartState, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
+import type { ToolPart, TurnPart, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
 import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { toolCard } from "../lib/tool-card.ts";
@@ -86,7 +86,7 @@ const stepBlocks = new WeakMap<
     readonly turn: string;
     readonly expanded: boolean;
     readonly cwd: string;
-    readonly tool: ToolPartState | undefined;
+    readonly tool: ToolPart | undefined;
     readonly whole: string | undefined;
     readonly block: Block | null;
   }
@@ -216,12 +216,12 @@ function turnBlocks(
       ? NO_STEPS
       : new Map(work.steps.map((step) => [step.key, step]));
 
-  for (const message of turnView.messages) {
-    const step = stepsByKey.get(message.id);
+  for (const part of turnView.parts) {
+    const step = stepsByKey.get(part.id);
     const block =
       step !== undefined
-        ? cachedStepBlock(turn, step, message, input)
-        : buildMessageBlock(turn, message, undefined, input);
+        ? cachedStepBlock(turn, step, part, input)
+        : buildPartBlock(turn, part, undefined, input);
 
     if (block !== null) blocks.push(block);
   }
@@ -244,14 +244,12 @@ function turnBlocks(
 function cachedStepBlock(
   turn: ChatsTurn,
   step: ChatsStep,
-  message: Message,
+  part: TurnPart,
   input: TranscriptInput,
 ): Block | null {
-  const tool = message.partKind === "tool" ? message.state : undefined;
+  const tool = part.kind === "tool" ? part : undefined;
   const whole =
-    message.partKind === "tool" && message.result !== undefined
-      ? input.whole.get(message.result)
-      : undefined;
+    part.kind === "tool" && part.result !== undefined ? input.whole.get(part.result) : undefined;
   const held = stepBlocks.get(step);
 
   if (
@@ -266,7 +264,7 @@ function cachedStepBlock(
     return held.block;
   }
 
-  const block = buildMessageBlock(turn, message, step, input);
+  const block = buildPartBlock(turn, part, step, input);
 
   stepBlocks.set(step, {
     turn: turn.id,
@@ -280,47 +278,47 @@ function cachedStepBlock(
   return block;
 }
 
-function buildMessageBlock(
+function buildPartBlock(
   turn: ChatsTurn,
-  message: Message,
+  part: TurnPart,
   step: ChatsStep | undefined,
   input: TranscriptInput,
 ): Block | null {
-  switch (message.partKind) {
+  switch (part.kind) {
     case "thinking": {
-      if (message.state.markdown === "") return null;
+      if (part.markdown === "") return null;
 
       return {
         kind: "thinking",
-        key: `${turn.id}:${partKey(message)}`,
-        text: message.state.markdown,
-        live: message.live,
+        key: `${turn.id}:${partKey(part)}`,
+        text: part.markdown,
+        live: part.live,
       };
     }
     case "text": {
-      if (message.state.markdown === "") return null;
+      if (part.markdown === "") return null;
 
       return {
         kind: "text",
-        key: `${turn.id}:${partKey(message)}`,
-        text: codeMentions(message.state.markdown, input.cwd),
-        live: message.live,
+        key: `${turn.id}:${partKey(part)}`,
+        text: codeMentions(part.markdown, input.cwd),
+        live: part.live,
         cut: step?.clipped !== undefined,
       };
     }
     case "compaction":
       return {
         kind: "note",
-        key: `${turn.id}:${message.id}`,
+        key: `${turn.id}:${part.id}`,
         text: "The chat was compacted here.",
       };
     case "tool": {
-      const whole = message.result === undefined ? undefined : input.whole.get(message.result);
+      const whole = part.result === undefined ? undefined : input.whole.get(part.result);
 
       return {
         kind: "tool",
-        key: `${turn.id}:${message.id}`,
-        card: toolCard(message, {
+        key: `${turn.id}:${part.id}`,
+        card: toolCard(part, {
           expanded: input.expanded,
           cwd: input.cwd,
           whole,
@@ -331,7 +329,7 @@ function buildMessageBlock(
     case "canvas":
       return null;
     default: {
-      const _exhaustive: never = message;
+      const _exhaustive: never = part;
 
       return _exhaustive;
     }
@@ -366,9 +364,9 @@ function turnStatus(
     if (live?.items.some((item) => item.kind === "retry") === true) {
       return { kind: "working", activity: "Retrying…", startedAt };
     }
-    const lastLive = turnView.messages.at(-1);
+    const lastLive = turnView.parts.at(-1);
 
-    if (lastLive?.partKind === "thinking" && lastLive.live) {
+    if (lastLive?.kind === "thinking" && lastLive.live) {
       return { kind: "thinking", startedAt };
     }
 

@@ -1,29 +1,5 @@
 import { formatResetsIn } from "./resets.ts";
-import type { Failure, Message, ToolClass, ToolPhase } from "./work-to-messages.ts";
-
-/** A {@linkcode Message} that is a tool call. */
-export type ToolMessage = Extract<Message, { readonly partKind: "tool" }>;
-
-/** A {@linkcode Message} that is reply text. */
-export type TextMessage = Message & { readonly partKind: "text" };
-
-/** A {@linkcode Message} that is a thought. */
-export type ThinkingMessage = Message & { readonly partKind: "thinking" };
-
-/** Whether the message is a tool call. */
-export function showsTool(message: Message): message is ToolMessage {
-  return message.partKind === "tool";
-}
-
-/** Whether the message is reply text. */
-export function showsText(message: Message): message is TextMessage {
-  return message.partKind === "text";
-}
-
-/** Whether the message is a thought. */
-export function showsThinking(message: Message): message is ThinkingMessage {
-  return message.partKind === "thinking";
-}
+import type { Failure, ToolClass, ToolPart, ToolPhase } from "./step-parts.ts";
 
 /**
  * The tense a tool line speaks in: running, done, or none when the call did
@@ -60,8 +36,8 @@ const TOOL_STATUS = {
  *
  * @category presentation
  */
-export function toolStatus(message: Pick<ToolMessage, "state">): ToolStatus {
-  return TOOL_STATUS[message.state.phase];
+export function toolStatus(call: Pick<ToolPart, "phase">): ToolStatus {
+  return TOOL_STATUS[call.phase];
 }
 
 /** A tool's verb while it runs and once it ran. */

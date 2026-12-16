@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { ChatsStep } from "../../src/server/client.ts";
 import { toolLineText, toolLineWords } from "../../src/view/tool-line-words.ts";
 import type { ToolTense } from "../../src/view/tool-words.ts";
-import { toolClass } from "../../src/view/work-to-messages.ts";
+import { toolClass } from "../../src/view/step-parts.ts";
 
 const CANVAS: Partial<ChatsStep> = {
   name: "canvas_render",

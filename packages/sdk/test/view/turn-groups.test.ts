@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import type { ChatsCallView, ChatsStep } from "../../src/server/client.ts";
 import { stepGroupFacts } from "../../src/view/group-headline.ts";
-import { displayTranscriptParts } from "../../src/view/turn-parts.ts";
-import { stepMessages } from "../../src/view/work-to-messages.ts";
+import { turnGroups } from "../../src/view/turn-groups.ts";
+import { turnParts } from "../../src/view/step-parts.ts";
 
 function tool(id: string, name: string, extra: Partial<ChatsStep>): ChatsStep {
   return {
@@ -18,8 +18,8 @@ function tool(id: string, name: string, extra: Partial<ChatsStep>): ChatsStep {
 }
 
 test("a question is its own part between the step groups around it, and no group counts it", () => {
-  const parts = displayTranscriptParts(
-    stepMessages({
+  const groups = turnGroups(
+    turnParts({
       steps: [
         tool("c1", "read", { tool: { kind: "read" }, input: { path: "src/a.ts" } }),
         tool("c2", "question", {
@@ -39,11 +39,11 @@ test("a question is its own part between the step groups around it, and no group
   );
 
   expect(
-    parts.map((part) => (part.kind === "part" ? part.message.id : part.messages.map((m) => m.id))),
+    groups.map((group) => (group.kind === "part" ? group.part.id : group.parts.map((m) => m.id))),
   ).toEqual([["call:c1"], "call:c2", ["call:c3"]]);
   expect(
-    parts.flatMap((part) =>
-      part.kind === "step" ? [stepGroupFacts(part.messages, false).line] : [],
+    groups.flatMap((group) =>
+      group.kind === "step" ? [stepGroupFacts(group.parts, false).line] : [],
     ),
   ).toEqual([
     { verb: "Explored", detail: "a.ts" },
@@ -62,8 +62,8 @@ test("the agents a script starts follow it out of its step group, and its other 
     child: `chat_${id}`,
     created_at: "2026-12-11T16:58:01.000Z",
   });
-  const parts = displayTranscriptParts(
-    stepMessages({
+  const groups = turnGroups(
+    turnParts({
       steps: [
         tool("c1", "codemode", {
           tool: { kind: "script" },
@@ -89,9 +89,9 @@ test("the agents a script starts follow it out of its step group, and its other 
   );
 
   expect(
-    parts.map((part) => [
-      part.kind,
-      ...(part.kind === "part" ? [] : part.messages.map((m) => m.id)),
+    groups.map((group) => [
+      group.kind,
+      ...(group.kind === "part" ? [] : group.parts.map((m) => m.id)),
     ]),
   ).toEqual([
     ["step", "call:c1"],

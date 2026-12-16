@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { askedQuestions, questionAnswers, toolFacts } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -58,18 +58,18 @@ const NEEDS_INPUT = { tense: "running", tone: "attention", word: "Needs input" }
  * asked and answered.
  */
 export function QuestionCallView({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: Extract<ToolClass, { readonly kind: "custom" }>;
   readonly cwd: string | undefined;
 }): ReactElement {
-  const asked = askedQuestions(useFullInput(message, true));
-  const { running, output } = toolFacts(message, { state: useFullResult(message, true) });
+  const asked = askedQuestions(useFullInput(call, true));
+  const { running, output } = toolFacts(useFullResult(call, true));
 
-  if (asked === null) return <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />;
+  if (asked === null) return <ToolLineView call={call} toolClass={toolClass} cwd={cwd} />;
 
   if (running) {
     return (

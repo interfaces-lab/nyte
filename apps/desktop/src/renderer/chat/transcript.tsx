@@ -34,9 +34,8 @@ import {
   parseTimestampMs,
   promptSpans,
   runFailure,
-  showsTool,
   stepRowView,
-  transcriptPartKey,
+  turnGroupKey,
   visitBoundary,
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
@@ -64,7 +63,7 @@ import type {
   Failure,
   MessageSource,
   PromptSpan,
-  TranscriptDisplayPart,
+  TurnGroup,
   TurnView,
   UserContent,
 } from "@nyte-ai/sdk/view";
@@ -120,15 +119,15 @@ export interface ChatTranscriptProps {
   readonly loadPatch?: (path: string) => Promise<string>;
 }
 
-function TurnPart({
-  part,
+function TurnGroupView({
+  group,
   running,
   answer,
   cwd,
   files,
   onOpenUrl,
 }: {
-  readonly part: TranscriptDisplayPart;
+  readonly group: TurnGroup;
   readonly running: boolean;
   readonly answer:
     | Pick<MarkdownAnswerProps, "latest" | "atMs" | "workedMs" | "readWhole" | "onFork">
@@ -140,9 +139,9 @@ function TurnPart({
   const openFile = useFileOpener();
   const parent = useTranscriptScope()?.chatId;
 
-  switch (part.kind) {
+  switch (group.kind) {
     case "step": {
-      const view = stepRowView({ messages: part.messages, running });
+      const view = stepRowView({ parts: group.parts, running });
       if (view.kind === "entry") {
         return (
           <StepEntryView
@@ -154,9 +153,7 @@ function TurnPart({
           />
         );
       }
-      const edits = part.messages.flatMap((message) =>
-        showsTool(message) ? message.state.edits : [],
-      );
+      const edits = group.parts.flatMap((part) => (part.kind === "tool" ? part.edits : []));
       return (
         <StepGroupFactsView
           facts={view.facts}
@@ -168,12 +165,12 @@ function TurnPart({
       );
     }
     case "agents":
-      return <SubagentGroupView messages={part.messages} parent={parent} />;
+      return <SubagentGroupView calls={group.parts} parent={parent} />;
     case "response":
       return (
         <MarkdownAnswer
-          markdown={part.messages.map((message) => message.state.markdown).join("\n\n")}
-          streaming={part.messages.some((message) => message.live)}
+          markdown={group.parts.map((text) => text.markdown).join("\n\n")}
+          streaming={group.parts.some((text) => text.live)}
           ended={answer !== undefined}
           latest={answer?.latest ?? false}
           atMs={answer?.atMs}
@@ -189,14 +186,10 @@ function TurnPart({
         />
       );
     case "part":
-      if (part.message.partKind === "tool") {
-        return <ToolCallView message={part.message} cwd={cwd} />;
-      }
-      if (part.message.partKind === "canvas") {
-        return <TranscriptCanvasView view={part.message.state} />;
-      }
-      return part.message.partKind === "compaction" ? (
-        <CompactionMarker summary={part.message.state.markdown} />
+      if (group.part.kind === "tool") return <ToolCallView call={group.part} cwd={cwd} />;
+      if (group.part.kind === "canvas") return <TranscriptCanvasView view={group.part.canvas} />;
+      return group.part.kind === "compaction" ? (
+        <CompactionMarker summary={group.part.markdown} />
       ) : null;
   }
 }
@@ -279,7 +272,7 @@ function TurnRows({
   readonly onFork: ((entryId: IdEntry) => void) | undefined;
   readonly onOpenUrl: ((url: string) => void) | undefined;
 }): ReactElement {
-  const { turn, working, parts, reply, retry } = shown;
+  const { turn, working, groups, reply, retry } = shown;
   const answer = turn.answer;
   const failure = !shown.lastOfRun
     ? undefined
@@ -301,24 +294,24 @@ function TurnRows({
         </div>
       )}
 
-      {(reply === undefined ? parts : [...parts, reply]).map((part, partIndex) => {
-        const key = transcriptPartKey(part);
+      {(reply === undefined ? groups : [...groups, reply]).map((group, index) => {
+        const key = turnGroupKey(group);
 
         return (
           <Fragment key={key}>
-            {unread === (part === reply && answer !== undefined ? `answer:${answer.id}` : key) && (
+            {unread === (group === reply && answer !== undefined ? `answer:${answer.id}` : key) && (
               <UnreadDivider />
             )}
             <div data-row-key={key} {...props(transcriptStyles.row)}>
-              <TurnPart
-                part={part}
+              <TurnGroupView
+                group={group}
                 running={
                   working &&
-                  partIndex === parts.length - 1 &&
+                  index === groups.length - 1 &&
                   (retry === undefined || shown.live.state === "grouped")
                 }
                 answer={
-                  part === reply && answer !== undefined && shown.state !== "running"
+                  group === reply && answer !== undefined && shown.state !== "running"
                     ? {
                         latest: shown.latest,
                         atMs: parseTimestampMs(answer.created_at) || undefined,

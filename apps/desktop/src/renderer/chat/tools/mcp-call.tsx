@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 import type { ReactElement } from "react";
 import { formatStepDuration, toolFacts } from "@nyte-ai/sdk/view";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -41,20 +41,19 @@ const styles = create({
 });
 
 export function McpCallView({
-  message,
+  call,
   server,
   title,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly server: string;
   readonly title: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const state = useFullResult(message, open);
-  const args = Object.entries(useFullInput(message, open) ?? {});
-  const { status, running, durationMs, ...facts } = toolFacts(message, { state });
+  const args = Object.entries(useFullInput(call, open) ?? {});
+  const { status, running, durationMs, ...facts } = toolFacts(useFullResult(call, open));
   const output = facts.output.trimEnd();
-  const images = message.state.images;
+  const images = call.images;
 
   return (
     <ToolCard

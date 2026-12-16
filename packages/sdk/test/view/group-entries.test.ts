@@ -2,12 +2,11 @@ import { expect, test } from "vitest";
 import type { ChatsStep } from "../../src/server/client.ts";
 import { stepEntries } from "../../src/view/group-entries.ts";
 import { stepGroupFacts } from "../../src/view/group-headline.ts";
-import { showsTool } from "../../src/view/tool-words.ts";
 import { stepRowView } from "../../src/view/view-kinds.ts";
-import { stepMessages } from "../../src/view/work-to-messages.ts";
+import { turnParts } from "../../src/view/step-parts.ts";
 
 function steps(names: readonly string[]) {
-  return stepMessages({
+  return turnParts({
     steps: names.map((name, index): ChatsStep => ({
       key: `call:c${String(index)}`,
       entry: "entry_1",
@@ -23,7 +22,7 @@ function steps(names: readonly string[]) {
     live: [],
     answer: undefined,
     run: "completed",
-  }).filter(showsTool);
+  }).filter((part) => part.kind === "tool");
 }
 
 test("browser calls in a row are one entry, and a call between them starts another", () => {
@@ -42,7 +41,7 @@ test("browser calls in a row are one entry, and a call between them starts anoth
 
 test("a settled run of only browser calls shows as its one card, with no group around it", () => {
   const view = stepRowView({
-    messages: steps(["browser_open", "browser_click", "browser_capture"]),
+    parts: steps(["browser_open", "browser_click", "browser_capture"]),
     running: false,
   });
 

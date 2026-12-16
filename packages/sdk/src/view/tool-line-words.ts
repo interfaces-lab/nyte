@@ -7,7 +7,7 @@ import {
   toolVerbs,
 } from "./tool-words.ts";
 import type { ToolTense } from "./tool-words.ts";
-import type { ToolClass } from "./work-to-messages.ts";
+import type { ToolClass } from "./step-parts.ts";
 
 /**
  * A tool call's line in words, "Read src/app.ts", "Ran npm test", "Searched useState in src" or

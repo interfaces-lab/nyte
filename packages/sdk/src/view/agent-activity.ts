@@ -1,7 +1,7 @@
 import type { ChatsActivity, ChatsRow } from "../server/client.ts";
 import { condensedCommand, placeName, toolVerbs } from "./tool-words.ts";
-import { toolClass } from "./work-to-messages.ts";
-import type { ToolClass } from "./work-to-messages.ts";
+import { toolClass } from "./step-parts.ts";
+import type { ToolClass } from "./step-parts.ts";
 
 function activityDetail(
   called: ToolClass,

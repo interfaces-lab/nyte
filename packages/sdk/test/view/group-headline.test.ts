@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { ToolClass, ToolPhase } from "../../src/view/work-to-messages.ts";
+import type { ThinkingPart, ToolClass, ToolPhase } from "../../src/view/step-parts.ts";
 import { stepGroupFacts, stepGroupLine } from "../../src/view/group-headline.ts";
-import type { ThinkingMessage } from "../../src/view/tool-words.ts";
-import type { StepMessage } from "../../src/view/turn-parts.ts";
+import type { StepPart } from "../../src/view/turn-groups.ts";
 
 const SUCCESS = "ok";
 
@@ -13,29 +12,27 @@ const STOPPED = "stopped";
 
 let calls = 0;
 
-function call(toolClass: ToolClass, phase: ToolPhase): StepMessage {
+function call(toolClass: ToolClass, phase: ToolPhase): StepPart {
   calls += 1;
 
   return {
     id: `call-${String(calls)}`,
     at: calls,
     endedAt: phase === "running" ? undefined : 1,
-    partKind: "tool",
-    state: {
-      name: toolClass.kind,
-      args: null,
-      class: toolClass,
-      phase,
-      output: "",
-      images: [],
-      edits: [],
-    },
+    kind: "tool",
+    name: toolClass.kind,
+    args: null,
+    class: toolClass,
+    phase,
+    output: "",
+    images: [],
+    edits: [],
   };
 }
 
 const shell = (command: string, phase: ToolPhase) => call({ kind: "shell", command }, phase);
 
-function thought(live: boolean): ThinkingMessage {
+function thought(live: boolean): ThinkingPart {
   calls += 1;
   const id = `thought-${String(calls)}`;
 
@@ -44,46 +41,46 @@ function thought(live: boolean): ThinkingMessage {
     at: calls,
     endedAt: live ? undefined : 1,
     live,
-    partKind: "thinking",
-    state: { markdown: "Weighing the next step" },
+    kind: "thinking",
+    markdown: "Weighing the next step",
   };
 }
 
-function line(messages: readonly StepMessage[], running: boolean) {
-  return stepGroupLine({ messages, durationMs: 0, running });
+function line(parts: readonly StepPart[], running: boolean) {
+  return stepGroupLine({ parts, durationMs: 0, running });
 }
 
-function liveLine(messages: readonly StepMessage[]) {
-  const live = line(messages, true);
+function liveLine(parts: readonly StepPart[]) {
+  const live = line(parts, true);
 
   return [live.verb, live.detail].filter(Boolean).join(" ");
 }
 
-function summary(messages: readonly StepMessage[]) {
-  return line(messages, false);
+function summary(parts: readonly StepPart[]) {
+  return line(parts, false);
 }
 
 test.each<{
   readonly name: string;
-  readonly messages: readonly StepMessage[];
+  readonly parts: readonly StepPart[];
   readonly verb: string;
   readonly detail: string | undefined;
 }>([
   {
     name: "a step whose calls all succeeded keeps its verb",
-    messages: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS)],
+    parts: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS)],
     verb: "Ran",
     detail: "2 commands",
   },
   {
     name: "a step that lost a call tallies each outcome instead of claiming a verb",
-    messages: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS), shell("rm -rf /", EXIT)],
+    parts: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS), shell("rm -rf /", EXIT)],
     verb: "2 commands succeeded, 1 failed",
     detail: undefined,
   },
   {
     name: "a step with mixed calls tallies every outcome",
-    messages: [
+    parts: [
       call({ kind: "read", path: "/w/a.ts" }, SUCCESS),
       shell("pnpm test", EXIT),
       shell("pnpm build", STOPPED),
@@ -94,19 +91,28 @@ test.each<{
   },
   {
     name: "a step whose every call failed or stopped never merges the two",
-    messages: [shell("a", EXIT), shell("b", STOPPED)],
+    parts: [shell("a", EXIT), shell("b", STOPPED)],
     verb: "1 call failed, 1 stopped",
     detail: undefined,
   },
   {
+    name: "a script and an MCP call count as tools",
+    parts: [
+      call({ kind: "script" }, SUCCESS),
+      call({ kind: "mcp", server: "linear", title: "List issues" }, SUCCESS),
+    ],
+    verb: "Ran",
+    detail: "2 tools",
+  },
+  {
     name: "a step whose every call stopped says so",
-    messages: [shell("a", STOPPED), shell("b", STOPPED)],
+    parts: [shell("a", STOPPED), shell("b", STOPPED)],
     verb: "2 calls stopped",
     detail: undefined,
   },
   {
     name: "a finished step counts each path once",
-    messages: [
+    parts: [
       call({ kind: "read", path: "/w/a.ts" }, SUCCESS),
       call({ kind: "read", path: "/w/a.ts" }, SUCCESS),
       call({ kind: "list", path: "/w" }, SUCCESS),
@@ -116,7 +122,7 @@ test.each<{
   },
   {
     name: "a finished step counts its searches with what it explored",
-    messages: [
+    parts: [
       call({ kind: "read", path: "/w/a.ts" }, SUCCESS),
       call({ kind: "read", path: "/w/b.ts" }, SUCCESS),
       call({ kind: "search", query: "foo", files: false }, SUCCESS),
@@ -126,7 +132,7 @@ test.each<{
     detail: "2 files, 2 searches",
   },
 ])("$name", (row) => {
-  assert.deepEqual(summary(row.messages), { verb: row.verb, detail: row.detail });
+  assert.deepEqual(summary(row.parts), { verb: row.verb, detail: row.detail });
 });
 
 test("a live step counts its calls under the group's verb, which only climbs", () => {
@@ -166,13 +172,13 @@ test("a live step without calls is thinking, and once it settles it reads as a t
   assert.deepEqual(summary([thought(false)]), { verb: "Thought", detail: undefined });
 });
 
-function thoughtAt(markdown: string, at: number, endedAt: number | undefined): StepMessage {
-  return { ...thought(endedAt === undefined), at, endedAt, state: { markdown } };
+function thoughtAt(markdown: string, at: number, endedAt: number | undefined): StepPart {
+  return { ...thought(endedAt === undefined), at, endedAt, markdown };
 }
 
 test.each<{
   readonly name: string;
-  readonly messages: readonly StepMessage[];
+  readonly parts: readonly StepPart[];
   readonly running: boolean;
   readonly facts: Omit<ReturnType<typeof stepGroupFacts>, "entries" | "openKey"> & {
     readonly entries: number;
@@ -180,7 +186,7 @@ test.each<{
 }>([
   {
     name: "a settled thought is titled by its heading and timed from its start to its end",
-    messages: [thoughtAt("**Checking the lease**\n\nThe lease is fine.", 1000, 3500)],
+    parts: [thoughtAt("**Checking the lease**\n\nThe lease is fine.", 1000, 3500)],
     running: false,
     facts: {
       entries: 1,
@@ -192,7 +198,7 @@ test.each<{
   },
   {
     name: "a settled thought under half a second shows no time",
-    messages: [thoughtAt("Weighing it", 1000, 1499)],
+    parts: [thoughtAt("Weighing it", 1000, 1499)],
     running: false,
     facts: {
       entries: 1,
@@ -204,7 +210,7 @@ test.each<{
   },
   {
     name: "a settled thought that is only a heading has nothing to open",
-    messages: [thoughtAt("**Only a heading**", 1000, 3500)],
+    parts: [thoughtAt("**Only a heading**", 1000, 3500)],
     running: false,
     facts: {
       entries: 1,
@@ -216,7 +222,7 @@ test.each<{
   },
   {
     name: "a running thought, however old, is thinking and untitled",
-    messages: [thoughtAt("**Checking the lease**", -1_000_000_000, undefined)],
+    parts: [thoughtAt("**Checking the lease**", -1_000_000_000, undefined)],
     running: true,
     facts: {
       entries: 1,
@@ -228,7 +234,7 @@ test.each<{
   },
   {
     name: "thoughts alone stay apart, and two settled thoughts are not titled",
-    messages: [thoughtAt("First", 1000, 2000), thoughtAt("Second", 2000, 4000)],
+    parts: [thoughtAt("First", 1000, 2000), thoughtAt("Second", 2000, 4000)],
     running: false,
     facts: {
       entries: 2,
@@ -240,7 +246,7 @@ test.each<{
   },
   {
     name: "thoughts beside a call merge, and a blank thought is dropped",
-    messages: [
+    parts: [
       thoughtAt("First", 1000, 2000),
       thoughtAt("Second", 2000, 3000),
       thoughtAt(" ", 3000, 3000),
@@ -257,7 +263,7 @@ test.each<{
   },
   {
     name: "a running group's line ignores its age",
-    messages: [call({ kind: "read", path: "/w/a.ts" }, "running")],
+    parts: [call({ kind: "read", path: "/w/a.ts" }, "running")],
     running: true,
     facts: {
       entries: 1,
@@ -269,7 +275,7 @@ test.each<{
   },
   {
     name: "an empty group has nothing to open",
-    messages: [],
+    parts: [],
     running: false,
     facts: {
       entries: 0,
@@ -280,7 +286,7 @@ test.each<{
     },
   },
 ])("$name", (row) => {
-  const facts = stepGroupFacts(row.messages, row.running);
+  const facts = stepGroupFacts(row.parts, row.running);
 
   assert.deepEqual(
     { ...facts, entries: facts.entries.length, openKey: undefined },
@@ -289,12 +295,12 @@ test.each<{
       openKey: undefined,
     },
   );
-  assert.equal(facts.openKey, row.messages[0]?.id);
+  assert.equal(facts.openKey, row.parts[0]?.id);
 });
 
 test("a settled thought the server couldn't time ends where it started, not where the group did", () => {
   const timed = thoughtAt("Weighing it", 1000, 2000);
-  const untimed: StepMessage = {
+  const untimed: StepPart = {
     ...thoughtAt("Still weighing", 5000, 6000),
     endedAt: undefined,
   };

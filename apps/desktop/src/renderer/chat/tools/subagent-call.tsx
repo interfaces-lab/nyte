@@ -27,7 +27,7 @@ import type { FamilyRows } from "@nyte-ai/sdk/react";
 import { modelDisplayName } from "../../models/picker-state.ts";
 import { TaskMark } from "../../shared/task-mark.tsx";
 import { TextRoll } from "../../shared/text-roll.tsx";
-import type { TaskState, ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { TaskState, ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { MorphText } from "../../shared/morph-text.tsx";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
@@ -328,13 +328,13 @@ function findChild(rows: readonly ChatsRow[], toolClass: DelegateToolClass): Cha
  * made after the call did, so this one's row is off its page and the call's own state stands.
  */
 export function callTaskState(
-  message: ToolMessage,
+  call: ToolPart,
   toolClass: DelegateToolClass,
   parent: IdChat | undefined,
   family: FamilyRows,
 ): TaskState {
-  const status = toolStatus(message);
-  const answered = message.endedAt;
+  const status = toolStatus(call);
+  const answered = call.endedAt;
 
   return toolClass.role === "create" &&
     status.tone === "success" &&
@@ -346,12 +346,12 @@ export function callTaskState(
 }
 
 export function SubagentCallView({
-  message,
+  call,
   toolClass,
   task,
   parent,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: DelegateToolClass;
   readonly task: ChatsRow | undefined;
   readonly parent: IdChat | undefined;
@@ -366,7 +366,7 @@ export function SubagentCallView({
         task={task}
         child={child}
         parent={parent}
-        callState={callTaskState(message, toolClass, parent, family)}
+        callState={callTaskState(call, toolClass, parent, family)}
         xstyle={styles.header}
       />
     </div>
@@ -374,27 +374,27 @@ export function SubagentCallView({
 }
 
 export function SubagentGroupView({
-  messages,
+  calls,
   parent,
 }: {
-  readonly messages: readonly ToolMessage[];
+  readonly calls: readonly ToolPart[];
   readonly parent: IdChat | undefined;
 }): ReactElement {
   const blocked = useBlocked();
   const family = useFamily();
   const tasks = family.rows;
 
-  const rows = messages.flatMap((message) => {
-    const toolClass = message.state.class;
+  const rows = calls.flatMap((call) => {
+    const toolClass = call.class;
 
-    return toolClass.kind === "delegate" ? [{ message, toolClass }] : [];
+    return toolClass.kind === "delegate" ? [{ call, toolClass }] : [];
   });
 
-  const states = rows.map(({ message, toolClass }) => {
+  const states = rows.map(({ call, toolClass }) => {
     const task = findChild(tasks, toolClass);
 
     return task === undefined
-      ? callTaskState(message, toolClass, parent, family)
+      ? callTaskState(call, toolClass, parent, family)
       : taskStateForChat(task, blocked);
   });
 
@@ -413,10 +413,10 @@ export function SubagentGroupView({
           )}
         </div>
       )}
-      {rows.map(({ message, toolClass }) => (
+      {rows.map(({ call, toolClass }) => (
         <SubagentCallView
-          key={message.id}
-          message={message}
+          key={call.id}
+          call={call}
           toolClass={toolClass}
           task={findChild(tasks, toolClass)}
           parent={parent}
@@ -428,17 +428,15 @@ export function SubagentGroupView({
 
 export function SubagentLineView({
   toolClass,
-  message,
+  call,
 }: {
   readonly toolClass: DelegateToolClass;
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const openChild = useOpenChild();
   const parent = useTranscriptScope()?.chatId;
-  const state = useFullResult(message, open);
-  const { status, running, verb, ...facts } = toolFacts(message, {
-    state,
+  const { status, running, verb, ...facts } = toolFacts(useFullResult(call, open), {
     verbs: toolVerbs(toolClass),
     output: "progress",
   });

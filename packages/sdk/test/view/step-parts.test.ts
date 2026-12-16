@@ -1,9 +1,9 @@
 import type { ChatsStep } from "../../src/server/client.ts";
 import { expect, test } from "vitest";
 import { stepGroupFacts } from "../../src/view/group-headline.ts";
-import { displayTranscriptParts } from "../../src/view/turn-parts.ts";
+import { turnGroups } from "../../src/view/turn-groups.ts";
 import { clippedTexts, entryText } from "../../src/view/whole-text.ts";
-import { runFailure, stepMessages, toolClass } from "../../src/view/work-to-messages.ts";
+import { runFailure, turnParts, toolClass } from "../../src/view/step-parts.ts";
 
 function tool(name: string, extra: Partial<ChatsStep> = {}): ChatsStep {
   return {
@@ -170,7 +170,7 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
 });
 
 test("the browser tool's call reads as its action, from its input or, when that was left out, its label", () => {
-  const messages = stepMessages({
+  const parts = turnParts({
     steps: [
       tool("browser", { key: "call:b1", input: { action: "type", ref: "e1", text: "hi" } }),
       tool("browser", { key: "call:b2", label: "browser evaluate" }),
@@ -180,18 +180,14 @@ test("the browser tool's call reads as its action, from its input or, when that 
     run: "completed",
   });
 
-  expect(
-    messages.map(
-      (message) => message.partKind === "tool" && [message.state.name, message.state.args],
-    ),
-  ).toEqual([
+  expect(parts.map((part) => part.kind === "tool" && [part.name, part.args])).toEqual([
     ["browser_type", { ref: "e1", text: "hi" }],
     ["browser_evaluate", null],
   ]);
 });
 
 test("a call left open by the owner's stop reads as stopped, and a clipped result is elided", () => {
-  const [cut, clipped] = stepMessages({
+  const [cut, clipped] = turnParts({
     steps: [
       tool("shell", {
         tool: { kind: "shell" },
@@ -205,16 +201,13 @@ test("a call left open by the owner's stop reads as stopped, and a clipped resul
     run: "stopped",
   });
 
-  expect(cut?.partKind === "tool" && cut.state.phase).toBe("stopped");
-  expect(clipped?.partKind === "tool" && [clipped.elided, clipped.result]).toEqual([
-    true,
-    "entry_2",
-  ]);
+  expect(cut?.kind === "tool" && cut.phase).toBe("stopped");
+  expect(clipped?.kind === "tool" && [clipped.elided, clipped.result]).toEqual([true, "entry_2"]);
 });
 
-test("a script's calls become its nested messages, settled, failed or still running", () => {
+test("a script's calls become its nested parts, settled, failed or still running", () => {
   const calls = (run: "running" | "stopped") =>
-    stepMessages({
+    turnParts({
       steps: [
         tool("codemode", {
           tool: { kind: "script", title: "Script", extension: "codemode" },
@@ -257,14 +250,14 @@ test("a script's calls become its nested messages, settled, failed or still runn
 
   const running = calls("running");
 
-  expect(running?.partKind === "tool" && running.moreCalls).toBe(4);
+  expect(running?.kind === "tool" && running.moreCalls).toBe(4);
   expect(
-    running?.partKind === "tool" &&
-      running.calls?.map(({ id, state }) => ({
-        id,
-        class: state.class,
-        phase: state.phase,
-        output: state.output,
+    running?.kind === "tool" &&
+      running.calls?.map((call) => ({
+        id: call.id,
+        class: call.class,
+        phase: call.phase,
+        output: call.output,
       })),
   ).toEqual([
     {
@@ -289,11 +282,11 @@ test("a script's calls become its nested messages, settled, failed or still runn
 
   const stopped = calls("stopped");
 
-  expect(stopped?.partKind === "tool" && stopped.calls?.[2]?.state.phase).toBe("stopped");
+  expect(stopped?.kind === "tool" && stopped.calls?.[2]?.phase).toBe("stopped");
 });
 
 test("a step's times carry over: a thought from its first streamed text, a call to its result", () => {
-  const messages = stepMessages({
+  const parts = turnParts({
     steps: [
       {
         key: "entry_1:0",
@@ -325,7 +318,7 @@ test("a step's times carry over: a thought from its first streamed text, a call 
     run: "completed",
   });
 
-  expect(messages.map((message) => [message.at, message.endedAt])).toEqual([
+  expect(parts.map((part) => [part.at, part.endedAt])).toEqual([
     [Date.parse("2026-12-11T16:58:01.000Z"), Date.parse("2026-12-11T16:58:08.000Z")],
     [Date.parse("2026-12-11T16:58:09.000Z"), Date.parse("2026-12-11T16:58:13.200Z")],
     [Date.parse("2026-12-11T16:58:14.000Z"), undefined],
@@ -347,26 +340,24 @@ test("a tool its engine runs before saving the call shows as running by name, un
     { id: "plain-1", kind: "tool" as const, text: "output of a saved call" },
   ];
 
-  const running = stepMessages({ steps: [], live, answer: undefined, run: "running" });
+  const running = turnParts({ steps: [], live, answer: undefined, run: "running" });
 
-  expect(running.map((message) => message.id)).toEqual(["t1", "call:exec-1"]);
+  expect(running.map((part) => part.id)).toEqual(["t1", "call:exec-1"]);
   expect(running[1]).toMatchObject({
-    partKind: "tool",
-    state: {
-      phase: "running",
-      class: { kind: "shell", command: "make test" },
-      output: "ok 3",
-    },
+    kind: "tool",
+    phase: "running",
+    class: { kind: "shell", command: "make test" },
+    output: "ok 3",
   });
 
-  const saved = stepMessages({
+  const saved = turnParts({
     steps: [tool("shell", { key: "call:exec-1", input: { command: "make test" } })],
     live,
     answer: undefined,
     run: "running",
   });
 
-  expect(saved.filter((message) => message.id === "call:exec-1")).toHaveLength(1);
+  expect(saved.filter((part) => part.id === "call:exec-1")).toHaveLength(1);
 });
 
 test("a thought the server cut short is read whole, and takes its title from the whole text", () => {
@@ -397,11 +388,11 @@ test("a thought the server cut short is read whole, and takes its title from the
     },
   ];
   const headline = (texts?: ReadonlyMap<string, string>) => {
-    const [group] = displayTranscriptParts(
-      stepMessages({ steps, live: [], answer: "entry_3", run: "completed", whole: texts }),
+    const [group] = turnGroups(
+      turnParts({ steps, live: [], answer: "entry_3", run: "completed", whole: texts }),
     );
 
-    return group?.kind === "step" ? stepGroupFacts(group.messages, false).line.verb : undefined;
+    return group?.kind === "step" ? stepGroupFacts(group.parts, false).line.verb : undefined;
   };
 
   const clipped = clippedTexts(

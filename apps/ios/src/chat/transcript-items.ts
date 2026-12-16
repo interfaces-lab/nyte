@@ -16,14 +16,14 @@ import {
   runFailure,
   stepGroupLine,
   toolStatus,
-  transcriptPartKey,
+  turnGroupKey,
 } from "@nyte-ai/sdk/view";
 import type {
   Recovery,
-  StepMessage,
+  StepPart,
   ToolClass,
-  ToolMessage,
-  TranscriptDisplayPart,
+  ToolPart,
+  TurnGroup,
   TurnView,
 } from "@nyte-ai/sdk/view";
 
@@ -93,7 +93,7 @@ export type TranscriptRow =
       /** When the run started, while the line keeps its time. */
       readonly startedAt: number | undefined;
     }
-  | { readonly kind: "agents"; readonly id: string; readonly messages: readonly ToolMessage[] }
+  | { readonly kind: "agents"; readonly id: string; readonly calls: readonly ToolPart[] }
   | { readonly kind: "canvas"; readonly id: string; readonly view: CanvasView }
   | { readonly kind: "summary"; readonly id: string; readonly text: string }
   | { readonly kind: "marker"; readonly id: string; readonly text: string }
@@ -134,17 +134,17 @@ function words(tone: WorkTone, lead: string, detail?: string, note?: string): Wo
   return { tone, lead, detail: detail === undefined ? undefined : `· ${detail}`, note };
 }
 
-function cutOff(message: ToolMessage): boolean {
-  const word = toolStatus(message).word;
+function cutOff(call: ToolPart): boolean {
+  const word = toolStatus(call).word;
   return word === "Stopped" || word === "Interrupted";
 }
 
 interface CachedStepGroupWords {
-  readonly messages: readonly StepMessage[];
+  readonly parts: readonly StepPart[];
   readonly words: WorkWords;
 }
 
-function sameRunningStepTools(prev: readonly StepMessage[], next: readonly StepMessage[]): boolean {
+function sameRunningStepTools(prev: readonly StepPart[], next: readonly StepPart[]): boolean {
   if (prev === next) return true;
   const prevLen = prev.length;
   const nextLen = next.length;
@@ -158,27 +158,27 @@ function sameRunningStepTools(prev: readonly StepMessage[], next: readonly StepM
     const b = next[prefixEnd];
     if (a === b) return true;
     if (a === undefined || b === undefined) return false;
-    if (a.partKind === "thinking" && b.partKind === "thinking") return true;
+    if (a.kind === "thinking" && b.kind === "thinking") return true;
     if (
-      a.partKind === "tool" &&
-      b.partKind === "tool" &&
-      a.state.phase === b.state.phase &&
-      a.state.phase !== "ok" &&
-      sameToolClass(a.state.class, b.state.class)
+      a.kind === "tool" &&
+      b.kind === "tool" &&
+      a.phase === b.phase &&
+      a.phase !== "ok" &&
+      sameToolClass(a.class, b.class)
     ) {
       return true;
     }
     return false;
   }
   if (nextLen === prevLen + 1) {
-    if (next[prevLen]?.partKind !== "thinking") return false;
+    if (next[prevLen]?.kind !== "thinking") return false;
     for (let i = 0; i < prevLen; i += 1) {
       if (prev[i] !== next[i]) return false;
     }
     return true;
   }
   if (prevLen === nextLen + 1) {
-    if (prev[nextLen]?.partKind !== "thinking") return false;
+    if (prev[nextLen]?.kind !== "thinking") return false;
     for (let i = 0; i < nextLen; i += 1) {
       if (prev[i] !== next[i]) return false;
     }
@@ -205,25 +205,22 @@ function workingWords(
     return { words: { ...words("retrying", "Retrying", view.retry.reason), retry: view.retry } };
   }
 
-  const last = view.parts.at(-1);
+  const last = view.groups.at(-1);
   if (last?.kind === "step" && view.live.state === "grouped") {
-    if (
-      prevStepGroup !== undefined &&
-      sameRunningStepTools(prevStepGroup.messages, last.messages)
-    ) {
+    if (prevStepGroup !== undefined && sameRunningStepTools(prevStepGroup.parts, last.parts)) {
       return {
         words: prevStepGroup.words,
-        stepGroup: { messages: last.messages, words: prevStepGroup.words },
+        stepGroup: { parts: last.parts, words: prevStepGroup.words },
       };
     }
-    const line = stepGroupLine({ messages: last.messages, durationMs: 0, running: true });
+    const line = stepGroupLine({ parts: last.parts, durationMs: 0, running: true });
     const built = words(
       "working",
       line.detail === undefined ? line.verb : `${line.verb} ${line.detail}`,
     );
-    return { words: built, stepGroup: { messages: last.messages, words: built } };
+    return { words: built, stepGroup: { parts: last.parts, words: built } };
   }
-  if (last?.kind === "response" && last.messages.some((m) => m.live)) {
+  if (last?.kind === "response" && last.parts.some((text) => text.live)) {
     return { words: words("working", "Writing") };
   }
   return { words: words("working", PLANNING_LABEL) };
@@ -244,9 +241,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
     };
   }
   if (view.lastOfRun && view.state === "stopped") {
-    const unfinished = view.messages.filter(
-      (message): message is ToolMessage => message.partKind === "tool" && cutOff(message),
-    ).length;
+    const unfinished = view.parts.filter((part) => part.kind === "tool" && cutOff(part)).length;
     return words(
       "stopped",
       "Stopped",
@@ -257,7 +252,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
     );
   }
   const worked =
-    view.parts.some((part) => part.kind === "step" || part.kind === "agents") ||
+    view.groups.some((group) => group.kind === "step" || group.kind === "agents") ||
     (view.turn.work.calls ?? 0) > 0;
   return !replied && worked && view.run !== undefined
     ? words("done", "Finished without a reply")
@@ -284,44 +279,41 @@ function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | 
   return { kind: "user", id, entry: turn.id, text, files, delivery: SENT_DELIVERY };
 }
 
-const partRowCache = new WeakMap<TranscriptDisplayPart, TranscriptRow | null>();
+const groupRowCache = new WeakMap<TurnGroup, TranscriptRow | null>();
 
-function partRow(part: TranscriptDisplayPart): TranscriptRow | null {
-  if (part.kind === "step") return null;
-  const cached = partRowCache.get(part);
+function groupRow(group: TurnGroup): TranscriptRow | null {
+  if (group.kind === "step") return null;
+  const cached = groupRowCache.get(group);
   if (cached !== undefined) return cached;
-  const id = transcriptPartKey(part);
+  const id = turnGroupKey(group);
   let row: TranscriptRow | null = null;
-  switch (part.kind) {
+  switch (group.kind) {
     case "agents":
-      row = { kind: "agents", id, messages: part.messages };
+      row = { kind: "agents", id, calls: group.parts };
       break;
     case "response": {
-      const messages = part.messages;
-      const only = messages.length === 1 ? messages[0] : undefined;
+      const texts = group.parts;
+      const only = texts.length === 1 ? texts[0] : undefined;
       row = {
         kind: "answer",
         id,
-        text:
-          only !== undefined
-            ? only.state.markdown
-            : messages.map((message) => message.state.markdown).join("\n\n"),
-        streaming: only !== undefined ? only.live : messages.some((message) => message.live),
+        text: only !== undefined ? only.markdown : texts.map((text) => text.markdown).join("\n\n"),
+        streaming: only !== undefined ? only.live : texts.some((text) => text.live),
       };
       break;
     }
     case "part": {
-      const { message } = part;
-      if (message.partKind === "canvas") row = { kind: "canvas", id, view: message.state };
-      else if (message.partKind === "compaction") {
-        row = /\S/u.test(message.state.markdown)
-          ? { kind: "summary", id, text: message.state.markdown }
+      const { part } = group;
+      if (part.kind === "canvas") row = { kind: "canvas", id, view: part.canvas };
+      else if (part.kind === "compaction") {
+        row = /\S/u.test(part.markdown)
+          ? { kind: "summary", id, text: part.markdown }
           : { kind: "marker", id, text: "Earlier context summarized" };
       }
       break;
     }
   }
-  partRowCache.set(part, row);
+  groupRowCache.set(group, row);
   return row;
 }
 
@@ -335,10 +327,10 @@ function turnRows(
   readonly stepGroup?: CachedStepGroupWords;
 } {
   const rows: TranscriptRow[] = [];
-  for (let i = 0; i < view.parts.length; i += 1) {
-    const part = view.parts[i];
-    if (part === undefined || part.kind === "step") continue;
-    const row = partRow(part);
+  for (let i = 0; i < view.groups.length; i += 1) {
+    const group = view.groups[i];
+    if (group === undefined || group.kind === "step") continue;
+    const row = groupRow(group);
     if (row !== null) rows.push(row);
   }
 
@@ -377,7 +369,7 @@ function turnRows(
     return { rows, work, stepGroup };
   }
 
-  const worked = view.parts.some((part) => part.kind !== "response");
+  const worked = view.groups.some((group) => group.kind !== "response");
   const last = rows.findLastIndex((row) => row.kind === "answer");
   const reply = rows[last];
   if (worked && reply?.kind === "answer") rows[last] = { ...reply, activity: view.turn.id };
@@ -536,7 +528,7 @@ function sameToolClass(a: ToolClass, b: ToolClass): boolean {
   }
 }
 
-function sameAgentMessages(a: readonly ToolMessage[], b: readonly ToolMessage[]): boolean {
+function sameAgentCalls(a: readonly ToolPart[], b: readonly ToolPart[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -547,8 +539,8 @@ function sameAgentMessages(a: readonly ToolMessage[], b: readonly ToolMessage[])
       ma === undefined ||
       mb === undefined ||
       ma.id !== mb.id ||
-      ma.state.phase !== mb.state.phase ||
-      !sameToolClass(ma.state.class, mb.state.class)
+      ma.phase !== mb.phase ||
+      !sameToolClass(ma.class, mb.class)
     ) {
       return false;
     }
@@ -596,7 +588,7 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
         sameWorkWords(a.words, b.words)
       );
     case "agents":
-      return b.kind === "agents" && sameAgentMessages(a.messages, b.messages);
+      return b.kind === "agents" && sameAgentCalls(a.calls, b.calls);
     case "canvas":
       return b.kind === "canvas" && sameCanvasView(a.view, b.view);
     case "summary":

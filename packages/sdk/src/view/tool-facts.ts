@@ -1,6 +1,6 @@
 import { toolStatus } from "./tool-words.ts";
-import type { ToolMessage, ToolStatus, ToolVerbs } from "./tool-words.ts";
-import type { ToolPartState } from "./work-to-messages.ts";
+import type { ToolStatus, ToolVerbs } from "./tool-words.ts";
+import type { ToolPart } from "./step-parts.ts";
 
 /** What a tool call's line shows, as {@linkcode toolFacts} reads it. */
 export interface ToolFacts {
@@ -16,25 +16,17 @@ export type OutputPolicy = "ended" | "progress";
 
 /** Reads a tool call's status, output, duration and verb. */
 export function toolFacts(
-  message: ToolMessage,
-  {
-    state = message.state,
-    verbs,
-    output = "ended",
-  }: {
-    readonly state?: ToolPartState;
-    readonly verbs?: ToolVerbs;
-    readonly output?: OutputPolicy;
-  } = {},
+  call: ToolPart,
+  { verbs, output = "ended" }: { readonly verbs?: ToolVerbs; readonly output?: OutputPolicy } = {},
 ): ToolFacts {
-  const status = toolStatus(message);
+  const status = toolStatus(call);
   const running = status.tense === "running";
 
   return {
     status,
     running,
-    output: running && output === "ended" ? "" : state.output,
-    durationMs: message.endedAt === undefined ? undefined : message.endedAt - message.at,
+    output: running && output === "ended" ? "" : call.output,
+    durationMs: call.endedAt === undefined ? undefined : call.endedAt - call.at,
     verb: status.tense === "none" ? undefined : verbs?.[status.tense],
   };
 }

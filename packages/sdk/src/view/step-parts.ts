@@ -60,22 +60,6 @@ export type ToolClass =
  */
 export type ToolPhase = "running" | "ok" | "failed" | "stopped" | "interrupted";
 
-interface ToolCall {
-  readonly name: string;
-  readonly args: Readonly<Record<string, unknown>> | null;
-  readonly class: ToolClass;
-}
-
-/** A tool call: the Nyte tool it reads as, how far it got, and what it gave back. */
-export interface ToolPartState extends ToolCall {
-  readonly phase: ToolPhase;
-  /** What it printed so far while it runs; once it ended, its result's text or why it failed. */
-  readonly output: string;
-  /** The images it returned, which `/api/attachments` serves by their paths. */
-  readonly images: readonly StoreFile[];
-  readonly edits: readonly ChatsEditView[];
-}
-
 /** Why a run failed, as the server classes it. */
 export type FailureClass =
   | "aborted"
@@ -108,10 +92,21 @@ interface PartBase {
   readonly endedAt?: number;
 }
 
-/** A tool call in a turn, with the calls it made inside its own. */
-export type ToolPart = PartBase & {
-  readonly partKind: "tool";
-  readonly state: ToolPartState;
+/**
+ * A tool call in a turn: the Nyte tool it reads as, how far it got, what it gave back, and the
+ * calls it made inside its own.
+ */
+export interface ToolPart extends PartBase {
+  readonly kind: "tool";
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>> | null;
+  readonly class: ToolClass;
+  readonly phase: ToolPhase;
+  /** What it printed so far while it runs; once it ended, its result's text or why it failed. */
+  readonly output: string;
+  /** The images it returned, which `/api/attachments` serves by their paths. */
+  readonly images: readonly StoreFile[];
+  readonly edits: readonly ChatsEditView[];
   readonly elided?: boolean;
   readonly result?: IdEntry;
   /** The entry holding the call, whose part carries its whole input. */
@@ -119,25 +114,32 @@ export type ToolPart = PartBase & {
   /** The calls the tool made inside its own, such as a script's, and how many more it made. */
   readonly calls?: readonly ToolPart[];
   readonly moreCalls?: number;
-};
+}
 
-/**
- * One piece of a turn: a tool call, text, a thought, a compaction or a canvas. See {@linkcode
- * stepMessages}.
- */
-export type Message =
-  | ToolPart
-  | (PartBase & {
-      readonly partKind: "text" | "thinking" | "compaction";
-      /** It is still being written. */
-      readonly live: boolean;
-      readonly state: { readonly markdown: string };
-    })
-  | (PartBase & { readonly partKind: "canvas"; readonly state: CanvasView });
+interface ProseBase extends PartBase {
+  /** It is still being written. */
+  readonly live: boolean;
+  readonly markdown: string;
+}
+
+/** Text the agent wrote in a turn. */
+export type TextPart = ProseBase & { readonly kind: "text" };
+
+/** A thought in a turn. */
+export type ThinkingPart = ProseBase & { readonly kind: "thinking" };
+
+/** Where the chat was compacted, with the summary that took the place of what came before. */
+export type CompactionPart = ProseBase & { readonly kind: "compaction" };
+
+/** A canvas, which shows right after the call that first drew it. */
+export type CanvasPart = PartBase & { readonly kind: "canvas"; readonly canvas: CanvasView };
+
+/** One piece of a turn. See {@linkcode turnParts}. */
+export type TurnPart = ToolPart | TextPart | ThinkingPart | CompactionPart | CanvasPart;
 
 /** What a part is keyed by on screen, the same while it streams and once it is saved. */
-export function partKey(message: Pick<Message, "id" | "key">): string {
-  return message.key ?? message.id;
+export function partKey(part: Pick<TurnPart, "id" | "key">): string {
+  return part.key ?? part.id;
 }
 
 const OLD_TOOL_KINDS = new Map<string, string>([
@@ -375,9 +377,16 @@ export function runFailure(
   return { class: failureClass, message };
 }
 
+type ToolCall = Pick<ToolPart, "name" | "args" | "class">;
+
+type CallState = Pick<
+  ToolPart,
+  "name" | "args" | "class" | "phase" | "output" | "images" | "edits"
+>;
+
 const NONE: readonly never[] = [];
 
-function openState(call: ToolCall, run: RunState): ToolPartState {
+function openState(call: ToolCall, run: RunState): CallState {
   const phase = run === "running" ? "running" : run === "stopped" ? "stopped" : "interrupted";
 
   return { ...call, phase, output: "", images: NONE, edits: NONE };
@@ -387,7 +396,7 @@ function endedState(
   call: ToolCall,
   ended: Pick<ChatsStep, "text" | "outcome" | "images" | "edits">,
   run: RunState,
-): ToolPartState {
+): CallState {
   const phase: ToolPhase =
     ended.outcome === "error"
       ? "failed"
@@ -408,7 +417,7 @@ function endedState(
   };
 }
 
-function nestedMessage(nested: ChatsCallView, run: RunState): ToolPart {
+function nestedPart(nested: ChatsCallView, run: RunState): ToolPart {
   const called = actionCall(nested.name, nested.input, nested.label);
   const call = {
     name: called.name,
@@ -419,12 +428,12 @@ function nestedMessage(nested: ChatsCallView, run: RunState): ToolPart {
   return {
     id: nested.id,
     at: parseTimestampMs(nested.created_at),
-    partKind: "tool",
-    state: nested.outcome === undefined ? openState(call, run) : endedState(call, nested, run),
+    kind: "tool",
+    ...(nested.outcome === undefined ? openState(call, run) : endedState(call, nested, run)),
   };
 }
 
-/** What {@linkcode stepMessages} reads: a turn's steps, its live items and its run. */
+/** What {@linkcode turnParts} reads: a turn's steps, its live items and its run. */
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
   /** The live items of the chat's live run; only the latest turn passes any. */
@@ -442,7 +451,7 @@ export interface TurnWork {
 
 interface OpenToolRef {
   readonly stepIndex: number;
-  readonly msgIndex: number;
+  readonly partIndex: number;
   readonly stepKey: string;
   readonly baseTool: ToolPart;
 }
@@ -454,7 +463,7 @@ interface CachedTextLikeStep {
   readonly endedAt: number | undefined;
   savedKey: string | undefined;
   wholeText: string | undefined;
-  message: Message;
+  part: TurnPart;
 }
 
 interface CachedToolStep {
@@ -466,9 +475,9 @@ interface CachedToolStep {
   readonly done: boolean;
   readonly runSensitive: boolean;
   run: RunState;
-  message: ToolPart;
+  part: ToolPart;
   canvasView: CanvasView | undefined;
-  canvasMessage: Message | undefined;
+  canvasPart: TurnPart | undefined;
 }
 
 type CachedStepEntry = CachedTextLikeStep | CachedToolStep;
@@ -481,18 +490,18 @@ interface SettledStepsCache {
   readonly turn: IdEntry | undefined;
   readonly whole: ReadonlyMap<string, string> | undefined;
   readonly wholeSize: number;
-  readonly messages: readonly Message[];
+  readonly parts: readonly TurnPart[];
   readonly lastAt: number;
   readonly openTools: readonly OpenToolRef[];
   savedKeys: ReadonlySet<string> | undefined;
 }
 
-const EMPTY_MESSAGES: readonly Message[] = [];
+const EMPTY_PARTS: readonly TurnPart[] = [];
 const EMPTY_OPEN_TOOLS: readonly OpenToolRef[] = [];
 const stepConversionCache = new WeakMap<ChatsStep, CachedStepEntry>();
 const settledStepsCache = new WeakMap<readonly ChatsStep[], SettledStepsCache>();
 
-function toolMessage(
+function toolPart(
   step: ChatsStep,
   entry: Pick<CachedToolStep, "at" | "endedAt" | "call" | "done">,
   run: RunState,
@@ -501,45 +510,45 @@ function toolMessage(
     id: step.key,
     at: entry.at,
     endedAt: entry.done ? entry.endedAt : undefined,
-    partKind: "tool",
+    kind: "tool",
     elided: (step.clipped ?? 0) > 0,
     entry: step.entry,
     ...(step.result === undefined ? {} : { result: step.result }),
     ...(step.calls === undefined
       ? {}
       : {
-          calls: step.calls.map((nested) => nestedMessage(nested, run)),
+          calls: step.calls.map((nested) => nestedPart(nested, run)),
           moreCalls: step.more_calls ?? 0,
         }),
-    state: entry.done ? endedState(entry.call, step, run) : openState(entry.call, run),
+    ...(entry.done ? endedState(entry.call, step, run) : openState(entry.call, run)),
   };
 }
 
-function resolveCanvasMessage(
+function resolveCanvasPart(
   step: ChatsStep,
   entry: CachedToolStep,
   canvases: ReadonlyMap<string, CanvasView> | undefined,
   canvasesSize: number,
-): Message | undefined {
+): TurnPart | undefined {
   if (canvases === undefined || canvasesSize === 0) return undefined;
   const callId = step.key.startsWith("call:") ? step.key.slice(5) : step.key;
   const drawn = canvases.get(callId);
   if (drawn === undefined) return undefined;
-  if (entry.canvasView === drawn && entry.canvasMessage !== undefined) return entry.canvasMessage;
-  const message: Message = {
+  if (entry.canvasView === drawn && entry.canvasPart !== undefined) return entry.canvasPart;
+  const part: TurnPart = {
     id: `canvas:${drawn.canvas}`,
     at: entry.at,
     endedAt: entry.endedAt,
-    partKind: "canvas",
-    state: drawn,
+    kind: "canvas",
+    canvas: drawn,
   };
   entry.canvasView = drawn;
-  entry.canvasMessage = message;
-  return message;
+  entry.canvasPart = part;
+  return part;
 }
 
-/** The turn's steps, then its unsaved live thinking and text, as messages in order. */
-export function stepMessages({
+/** The turn's steps, then its unsaved live thinking, text and calls, as parts in order. */
+export function turnParts({
   steps,
   live,
   answer,
@@ -547,7 +556,7 @@ export function stepMessages({
   canvases,
   turn,
   whole,
-}: TurnWork): readonly Message[] {
+}: TurnWork): readonly TurnPart[] {
   const keys = partKeys(turn ?? "", steps);
   let progress: Map<string, string> | undefined;
   let hasNamedLiveTool = false;
@@ -563,13 +572,13 @@ export function stepMessages({
   const canvasesSize = canvases?.size ?? 0;
   const wholeSize = whole?.size ?? 0;
   const cached = settledStepsCache.get(steps);
-  let baseMessages: readonly Message[];
+  let baseParts: readonly TurnPart[];
   let lastAt: number;
   let openTools: readonly OpenToolRef[];
   let cacheEntry: SettledStepsCache | undefined;
 
   if (steps.length === 0) {
-    baseMessages = EMPTY_MESSAGES;
+    baseParts = EMPTY_PARTS;
     lastAt = 0;
     openTools = EMPTY_OPEN_TOOLS;
   } else if (
@@ -582,12 +591,12 @@ export function stepMessages({
     cached.whole === whole &&
     cached.wholeSize === wholeSize
   ) {
-    baseMessages = cached.messages;
+    baseParts = cached.parts;
     lastAt = cached.lastAt;
     openTools = cached.openTools;
     cacheEntry = cached;
   } else {
-    const built: Message[] = [];
+    const built: TurnPart[] = [];
     const nextOpenTools: OpenToolRef[] = [];
     lastAt = 0;
 
@@ -613,31 +622,31 @@ export function stepMessages({
             if (existing.savedKey !== savedKey || existing.wholeText !== wholeText) {
               existing.savedKey = savedKey;
               existing.wholeText = wholeText;
-              existing.message = {
+              existing.part = {
                 id: step.key,
                 key: savedKey,
                 at: existing.at,
                 endedAt: existing.endedAt,
                 live: false,
-                partKind: step.kind,
-                state: { markdown: wholeText ?? step.text ?? "" },
+                kind: step.kind,
+                markdown: wholeText ?? step.text ?? "",
               };
             }
-            built.push(existing.message);
+            built.push(existing.part);
           } else {
             const at = parseTimestampMs(step.started_at ?? step.created_at);
             const createdAt = parseTimestampMs(step.created_at);
             const endedAt =
               step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at);
             lastAt = createdAt;
-            const message: Message = {
+            const part: TurnPart = {
               id: step.key,
               key: savedKey,
               at,
               endedAt,
               live: false,
-              partKind: step.kind,
-              state: { markdown: wholeText ?? step.text ?? "" },
+              kind: step.kind,
+              markdown: wholeText ?? step.text ?? "",
             };
             stepConversionCache.set(step, {
               kind: "text-like",
@@ -646,9 +655,9 @@ export function stepMessages({
               endedAt,
               savedKey,
               wholeText,
-              message,
+              part,
             });
-            built.push(message);
+            built.push(part);
           }
           break;
         }
@@ -673,33 +682,33 @@ export function stepMessages({
               createdAt: parseTimestampMs(step.created_at),
               runSensitive: !done || step.outcome === "unknown" || step.calls !== undefined,
               run,
-              message: toolMessage(step, facts, run),
+              part: toolPart(step, facts, run),
               canvasView: undefined,
-              canvasMessage: undefined,
+              canvasPart: undefined,
             };
             stepConversionCache.set(step, entry);
           } else if (entry.runSensitive && entry.run !== run) {
             entry.run = run;
-            entry.message = toolMessage(step, entry, run);
+            entry.part = toolPart(step, entry, run);
           }
           lastAt = entry.createdAt;
           if (!entry.done) {
             nextOpenTools.push({
               stepIndex: i,
-              msgIndex: built.length,
+              partIndex: built.length,
               stepKey: step.key,
-              baseTool: entry.message,
+              baseTool: entry.part,
             });
           }
-          built.push(entry.message);
-          const canvasMessage = resolveCanvasMessage(step, entry, canvases, canvasesSize);
-          if (canvasMessage !== undefined) built.push(canvasMessage);
+          built.push(entry.part);
+          const canvasPart = resolveCanvasPart(step, entry, canvases, canvasesSize);
+          if (canvasPart !== undefined) built.push(canvasPart);
           break;
         }
       }
     }
 
-    baseMessages = built;
+    baseParts = built;
     openTools = nextOpenTools.length === 0 ? EMPTY_OPEN_TOOLS : nextOpenTools;
     cacheEntry = {
       answer,
@@ -709,7 +718,7 @@ export function stepMessages({
       turn,
       whole,
       wholeSize,
-      messages: built,
+      parts: built,
       lastAt,
       openTools,
       savedKeys: undefined,
@@ -717,9 +726,9 @@ export function stepMessages({
     settledStepsCache.set(steps, cacheEntry);
   }
 
-  if (live.length === 0) return baseMessages;
+  if (live.length === 0) return baseParts;
 
-  const messages = baseMessages.slice();
+  const parts = baseParts.slice();
 
   if (progress !== undefined && openTools.length > 0) {
     for (let i = 0; i < openTools.length; i++) {
@@ -727,9 +736,9 @@ export function stepMessages({
       if (open === undefined) continue;
       const text = progress.get(open.stepKey);
       if (text !== undefined) {
-        messages[open.msgIndex] = {
+        parts[open.partIndex] = {
           ...open.baseTool,
-          state: { ...open.baseTool.state, output: text },
+          output: text,
         };
       }
     }
@@ -742,13 +751,13 @@ export function stepMessages({
     const item = live[i];
     if (item === undefined || (item.kind !== "thinking" && item.kind !== "text")) continue;
     const nth = item.kind === "text" ? streamedText++ : streamedThinking++;
-    messages.push({
+    parts.push({
       id: item.id,
       key: keys.live(item.kind, nth),
       at: lastAt,
       live: true,
-      partKind: item.kind,
-      state: { markdown: item.text },
+      kind: item.kind,
+      markdown: item.text,
     });
   }
 
@@ -770,22 +779,20 @@ export function stepMessages({
       const key = `call:${item.id}`;
       if (saved.has(key)) continue;
       const called = actionCall(item.name, item.input, item.label);
-      messages.push({
+      parts.push({
         id: key,
         at: lastAt,
-        partKind: "tool",
-        state: {
-          name: called.name,
-          args: called.input ?? null,
-          class: toolClassFor(item, called),
-          phase: "running",
-          output: item.text,
-          images: NONE,
-          edits: NONE,
-        },
+        kind: "tool",
+        name: called.name,
+        args: called.input ?? null,
+        class: toolClassFor(item, called),
+        phase: "running",
+        output: item.text,
+        images: NONE,
+        edits: NONE,
       });
     }
   }
 
-  return messages;
+  return parts;
 }

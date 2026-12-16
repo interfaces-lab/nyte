@@ -5,7 +5,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
@@ -36,25 +36,23 @@ const CLASS_ICONS = {
 } as const satisfies Readonly<Record<ToolClass["kind"], IconName>>;
 
 export function ScriptCallView({
-  message,
+  call,
   calls,
 }: {
-  readonly message: ToolMessage;
-  readonly calls: readonly ToolMessage[];
+  readonly call: ToolPart;
+  readonly calls: readonly ToolPart[];
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const code = useFullInput(message, open)?.["code"];
-  const { status, running } = toolFacts(message);
-  const more = message.moreCalls ?? 0;
+  const code = useFullInput(call, open)?.["code"];
+  const { status, running } = toolFacts(call);
+  const more = call.moreCalls ?? 0;
   const count = calls.length + more;
-  const images = message.state.images;
+  const images = call.images;
   const rows = calls.filter((call) => transcriptSlot(call).kind !== "agents");
 
   const places = [
     ...new Set(
-      calls.flatMap((call) =>
-        call.state.class.kind === "mcp" ? [brandName(call.state.class.server)] : [],
-      ),
+      calls.flatMap((call) => (call.class.kind === "mcp" ? [brandName(call.class.server)] : [])),
     ),
   ];
 
@@ -92,10 +90,10 @@ export function ScriptCallView({
   );
 }
 
-function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
+function ScriptCallRow({ call }: { readonly call: ToolPart }): ReactElement {
   const { status, running, output } = toolFacts(call);
-  const called = call.state.class;
-  const args = call.state.args;
+  const called = call.class;
+  const args = call.args;
 
   return (
     <div {...props(toolCardStyles.stack)}>
@@ -106,7 +104,7 @@ function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
           running={running}
         />
         <span {...props(toolCardStyles.subject)}>
-          {called.kind === "mcp" ? called.title : call.state.name}
+          {called.kind === "mcp" ? called.title : call.name}
         </span>
         {args !== null && (
           <span {...props(toolCardStyles.muted)}>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Link, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
 import { Disclosure } from "../ui/row.tsx";
@@ -26,7 +26,7 @@ import { useChatTasks } from "./chat-tasks.tsx";
  * waiting on the person or failed has its own row; finished ones fold into one line that opens to
  * them, once there are two.
  */
-export function AgentGroup({ calls }: { calls: readonly ToolMessage[] }) {
+export function AgentGroup({ calls }: { calls: readonly ToolPart[] }) {
   const tasks = useChatTasks();
   const [open, setOpen] = useState(false);
   const agents = calls.map((call) => callAgent(call, tasks.agents, tasks.frozen));

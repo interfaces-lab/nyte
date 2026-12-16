@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import { pathLeaf, fileUrl, tidyPath, toolFacts, toolNoun, toolVerbs } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { editDiff, readEditDiff } from "./edit-diff.ts";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
@@ -99,21 +99,21 @@ const styles = create({
 });
 
 export function EditCallView({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: EditToolClass;
   readonly cwd: string | undefined;
 }): ReactElement {
-  const tool = toolFacts(message, { verbs: toolVerbs(toolClass) });
+  const tool = toolFacts(call, { verbs: toolVerbs(toolClass) });
   const { status, running } = tool;
   const opener = useFileOpener();
   const readBlob = useTranscriptScope()?.readBlob;
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<ReadDiff>();
-  const facts = editDiff(message);
+  const facts = editDiff(call);
   const path = tidyPath(toolClass.path, cwd);
   const name = pathLeaf(path);
   const verb = status.tone === "success" && facts?.created === true ? "Created" : tool.verb;

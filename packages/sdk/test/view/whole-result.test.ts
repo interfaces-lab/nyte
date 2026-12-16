@@ -1,10 +1,13 @@
 import { expect, test } from "vitest";
 import type { ChatsEntry } from "../../src/server/client.ts";
 import { withWholeResult } from "../../src/view/whole-result.ts";
-import type { ToolPartState } from "../../src/view/work-to-messages.ts";
+import type { ToolPart } from "../../src/view/step-parts.ts";
 
 test("a clipped result takes the whole entry's text and keeps its images", () => {
-  const state: ToolPartState = {
+  const call: ToolPart = {
+    id: "call:a",
+    at: 1,
+    kind: "tool",
     name: "shell",
     args: null,
     class: { kind: "shell", command: "ls" },
@@ -27,6 +30,6 @@ test("a clipped result takes the whole entry's text and keeps its images", () =>
     },
   };
 
-  expect(withWholeResult(state, entry)).toEqual({ ...state, output: "whole\n\nrest" });
-  expect(withWholeResult({ ...state, phase: "running" }, entry).output).toBe("clipped");
+  expect(withWholeResult(call, entry)).toEqual({ ...call, output: "whole\n\nrest" });
+  expect(withWholeResult({ ...call, phase: "running" }, entry).output).toBe("clipped");
 });

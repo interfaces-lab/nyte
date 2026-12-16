@@ -15,7 +15,7 @@ import {
   toolNoun,
   toolVerbs,
 } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
 import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
@@ -209,11 +209,11 @@ export function ToolOutcome({ status }: { readonly status: ToolStatus }): ReactE
 
 /** A tool's line, and under it the images the call returned. */
 export function ToolLineView(input: {
-  message: ToolMessage;
+  call: ToolPart;
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
-  const images = input.message.state.images;
+  const images = input.call.images;
 
   if (images.length === 0) return <ToolLineRow {...input} />;
 
@@ -226,20 +226,18 @@ export function ToolLineView(input: {
 }
 
 function ToolLineRow({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  message: ToolMessage;
+  call: ToolPart;
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
   const opener = useFileOpener();
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const state = useFullResult(message, expanded);
-  const facts = toolFacts(message, {
-    state,
+  const facts = toolFacts(useFullResult(call, expanded), {
     verbs: toolVerbs(toolClass),
     output: "progress",
   });

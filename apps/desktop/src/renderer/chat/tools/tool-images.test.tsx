@@ -2,7 +2,7 @@ import type { ChatsStep, StoreFile } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
-import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { turnParts } from "@nyte-ai/sdk/view";
 import { ToolCallView } from "./tool-call.tsx";
 
 const shot: StoreFile = {
@@ -13,7 +13,7 @@ const shot: StoreFile = {
 };
 
 function row(step: Partial<ChatsStep>): string {
-  const [message] = stepMessages({
+  const [message] = turnParts({
     steps: [
       {
         key: "call:c1",
@@ -29,11 +29,11 @@ function row(step: Partial<ChatsStep>): string {
     run: "completed",
   });
 
-  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
 
   return renderToStaticMarkup(
     <TranscriptScopeContext value={{ chatId: "chat_1", readEntry: () => new Promise(() => {}) }}>
-      <ToolCallView message={message} cwd="/repo" />
+      <ToolCallView call={message} cwd="/repo" />
     </TranscriptScopeContext>,
   );
 }

@@ -1,6 +1,6 @@
 import { pathToFiletype } from "@opentui/core";
 import { toolLineText, toolLineWords, toolStatus } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage, ToolTone } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart, ToolTone } from "@nyte-ai/sdk/view";
 import { GLYPHS } from "./constants.ts";
 import { earlierLinesLabel, omittedLabel, previewLines, resultSummary } from "./format.ts";
 import type { PreviewCut } from "./format.ts";
@@ -41,7 +41,7 @@ const DIFF_PREVIEW_ROWS = 12;
 
 const INLINE_PREVIEW_MAX = 96;
 
-function text(args: ToolMessage["state"]["args"], key: string): string | undefined {
+function text(args: ToolPart["args"], key: string): string | undefined {
   const value = args?.[key];
 
   return typeof value === "string" ? value : undefined;
@@ -117,7 +117,7 @@ function diffBody(diff: OutputDiff, expanded: boolean): CardBody {
   };
 }
 
-function editedDiff(path: string, args: ToolMessage["state"]["args"]): OutputDiff | null {
+function editedDiff(path: string, args: ToolPart["args"]): OutputDiff | null {
   const after = text(args, "new") ?? text(args, "new_string") ?? text(args, "content");
 
   if (after === undefined) return null;
@@ -125,8 +125,8 @@ function editedDiff(path: string, args: ToolMessage["state"]["args"]): OutputDif
   return editDiff(path, text(args, "old") ?? text(args, "old_string") ?? "", after);
 }
 
-function editCounts(message: ToolMessage, diff: OutputDiff | null): string | undefined {
-  const { edits } = message.state;
+function editCounts(call: ToolPart, diff: OutputDiff | null): string | undefined {
+  const { edits } = call;
 
   if (edits.length > 0) {
     const added = edits.reduce((sum, edit) => sum + edit.added, 0);
@@ -161,24 +161,22 @@ function markFor(
   }
 }
 
-export function toolCard(message: ToolMessage, options: ToolCardOptions): ToolCardModel {
+export function toolCard(call: ToolPart, options: ToolCardOptions): ToolCardModel {
   const { expanded, cwd, whole } = options;
-  const status = toolStatus(message);
-  const cls = message.state.class;
-  const running = message.state.phase === "running";
-  const output = whole ?? message.state.output;
+  const status = toolStatus(call);
+  const cls = call.class;
+  const running = call.phase === "running";
+  const output = whole ?? call.output;
   const clipped = running || whole !== undefined ? null : (options.clipped ?? null);
 
   const title = toolLineText(toolLineWords(cls, status.tense, cwd));
   const mark = markFor(status.tone, running && output !== "");
   const diff =
-    cls.kind === "edit" && status.tone === "success"
-      ? editedDiff(cls.path, message.state.args)
-      : null;
+    cls.kind === "edit" && status.tone === "success" ? editedDiff(cls.path, call.args) : null;
   const inline = diff === null ? inlinePreview(output) : undefined;
 
   const parts = [
-    cls.kind === "edit" ? editCounts(message, diff) : (inline ?? resultSummary(output)),
+    cls.kind === "edit" ? editCounts(call, diff) : (inline ?? resultSummary(output)),
     status.word,
   ].filter((part): part is string => part !== undefined && part !== "");
 

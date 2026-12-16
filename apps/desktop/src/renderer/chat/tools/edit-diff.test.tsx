@@ -3,10 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
 import type { TranscriptScope } from "../transcript-context.ts";
-import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { turnParts } from "@nyte-ai/sdk/view";
 import { editDiff, readEditDiff } from "./edit-diff.ts";
 import { ToolCallView } from "./tool-call.tsx";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 
 const BLOBS: Readonly<Record<string, WorkspaceSide>> = {
   before: { text: "one\ntwo\nthree\n" },
@@ -20,8 +20,8 @@ const readBlob = (blob: string): Promise<WorkspaceSide> => {
   return side === undefined ? Promise.reject(new Error("not found")) : Promise.resolve(side);
 };
 
-function edited(edit: NonNullable<ChatsStep["edits"]>[number]): ToolMessage {
-  const [message] = stepMessages({
+function edited(edit: NonNullable<ChatsStep["edits"]>[number]): ToolPart {
+  const [message] = turnParts({
     steps: [
       {
         key: "call:c1",
@@ -41,17 +41,17 @@ function edited(edit: NonNullable<ChatsStep["edits"]>[number]): ToolMessage {
     run: "completed",
   });
 
-  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
 
   return message;
 }
 
-function row(message: ToolMessage, scope: Partial<TranscriptScope> = { readBlob }): string {
+function row(message: ToolPart, scope: Partial<TranscriptScope> = { readBlob }): string {
   return renderToStaticMarkup(
     <TranscriptScopeContext
       value={{ chatId: "chat_1", readEntry: () => new Promise(() => {}), ...scope }}
     >
-      <ToolCallView message={message} cwd="/repo" />
+      <ToolCallView call={message} cwd="/repo" />
     </TranscriptScopeContext>,
   );
 }

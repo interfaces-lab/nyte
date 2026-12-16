@@ -14,10 +14,10 @@ import type {
 import { parseTimestampMs } from "./format.ts";
 import { partKeys } from "./part-keys.ts";
 import type { Reply } from "./transcript-unread.ts";
-import { displayTranscriptParts } from "./turn-parts.ts";
-import type { TranscriptDisplayPart } from "./turn-parts.ts";
-import { partKey, runState, stepMessages } from "./work-to-messages.ts";
-import type { Message, RunState } from "./work-to-messages.ts";
+import { turnGroups } from "./turn-groups.ts";
+import type { TurnGroup } from "./turn-groups.ts";
+import { partKey, runState, turnParts } from "./step-parts.ts";
+import type { RunState, TurnPart } from "./step-parts.ts";
 
 /** A turn's steps as a work feed holds them: read, still loading, or failed to read. */
 export type TurnSteps =
@@ -32,7 +32,7 @@ export interface LiveRowFacts {
   readonly state: LiveRowState;
   /** The run thinks between steps: nothing it writes or calls is in flight. */
   readonly planning: boolean;
-  /** The newest message's id, so the planning clock starts again when one lands. */
+  /** The newest part's id, so the planning clock starts again when one lands. */
   readonly newest: string | undefined;
   readonly thought: string | undefined;
   /** What the run says it waits on, while it waits. */
@@ -74,13 +74,13 @@ export interface TurnView {
   readonly working: boolean;
   /** Whether its steps were read, or failed to read; until then `parts` is empty. */
   readonly loaded: boolean;
-  readonly messages: readonly Message[];
-  readonly parts: readonly TranscriptDisplayPart[];
+  readonly parts: readonly TurnPart[];
+  readonly groups: readonly TurnGroup[];
   /**
-   * The turn's answer as the response part that follows `parts`, under the key its text streamed
-   * with, so the row that showed the reply being written is the row that holds the answer.
+   * The turn's answer as the response group that follows `groups`, under the key its text
+   * streamed with, so the row that showed the reply being written is the row that holds the answer.
    */
-  readonly reply: ResponsePart | undefined;
+  readonly reply: ResponseGroup | undefined;
   /**
    * How long the turn worked before its reply began, from the message that opened its run. Only
    * the reply that ends a run that did work has it.
@@ -127,29 +127,29 @@ export function waitingLabel(
   }
 }
 
-type ResponsePart = Extract<TranscriptDisplayPart, { readonly kind: "response" }>;
+type ResponseGroup = Extract<TurnGroup, { readonly kind: "response" }>;
 
-/** A display part's key, stable while the part grows and when its streamed text is saved. */
-export function transcriptPartKey(part: TranscriptDisplayPart): string {
-  if (part.kind === "part") return part.message.id;
-  const [first] = part.messages;
+/** A group's key, stable while the group grows and when its streamed text is saved. */
+export function turnGroupKey(group: TurnGroup): string {
+  if (group.kind === "part") return group.part.id;
+  const [first] = group.parts;
 
-  return `${part.kind}:${first === undefined ? "" : partKey(first)}`;
+  return `${group.kind}:${first === undefined ? "" : partKey(first)}`;
 }
 
-function runningTasks(messages: readonly Message[]): ReadonlySet<string> {
+function runningTasks(parts: readonly TurnPart[]): ReadonlySet<string> {
   const tasks = new Set<string>();
-  for (let i = 0; i < messages.length; i++) {
-    const message = messages[i];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     if (
-      message !== undefined &&
-      message.partKind === "tool" &&
-      message.state.phase === "running" &&
-      message.state.class.kind === "delegate" &&
-      message.state.class.role === "task" &&
-      message.state.class.child !== null
+      part !== undefined &&
+      part.kind === "tool" &&
+      part.phase === "running" &&
+      part.class.kind === "delegate" &&
+      part.class.role === "task" &&
+      part.class.child !== null
     ) {
-      tasks.add(message.state.class.child);
+      tasks.add(part.class.child);
     }
   }
   return tasks;
@@ -157,7 +157,7 @@ function runningTasks(messages: readonly Message[]): ReadonlySet<string> {
 
 const EMPTY_STEPS: readonly ChatsStep[] = [];
 const EMPTY_LIVE: readonly ChatsLiveItem[] = [];
-const EMPTY_MESSAGES: readonly Message[] = [];
+const EMPTY_PARTS: readonly TurnPart[] = [];
 const EMPTY_TASKS: ReadonlySet<string> = new Set();
 
 const runsIndexCache = new WeakMap<readonly ChatsRunView[], ReadonlyMap<IdEntry, ChatsRunView>>();
@@ -264,9 +264,9 @@ function buildTurnView({
       }
     }
   }
-  const messages =
+  const parts =
     feed?.status === "ready"
-      ? stepMessages({
+      ? turnParts({
           steps: readySteps,
           live: !working
             ? EMPTY_LIVE
@@ -279,14 +279,14 @@ function buildTurnView({
           turn: turn.id,
           whole,
         })
-      : EMPTY_MESSAGES;
-  const parts = displayTranscriptParts(messages);
-  let reply: ResponsePart | undefined;
+      : EMPTY_PARTS;
+  const groups = turnGroups(parts);
+  let reply: ResponseGroup | undefined;
   if (answer !== undefined) {
     const keys = feed?.status === "ready" ? partKeys(turn.id, readySteps) : undefined;
     reply = {
       kind: "response",
-      messages: [
+      parts: [
         {
           id: answer.id,
           key:
@@ -297,24 +297,24 @@ function buildTurnView({
                 : keys.saved.get(said.key),
           at: parseTimestampMs(answer.created_at),
           live: false,
-          partKind: "text",
-          state: { markdown: whole?.get(answer.id) ?? answer.text },
+          kind: "text",
+          markdown: whole?.get(answer.id) ?? answer.text,
         },
       ],
     };
   }
 
-  const hasWork = messages.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
+  const hasWork = parts.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
   const outOpenedAt: number = inOpenedAt;
   const outOpenedWorked: boolean = inOpenedWorked || hasWork;
 
   let workedMs: number | undefined;
   if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
     let maxAt = parseTimestampMs(said?.started_at ?? answer.created_at);
-    for (let i = 0; i < messages.length; i++) {
-      const message = messages[i];
-      if (message === undefined) continue;
-      const endAt = message.endedAt ?? message.at;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part === undefined) continue;
+      const endAt = part.endedAt ?? part.at;
       if (endAt > maxAt) maxAt = endAt;
     }
     const diff = maxAt - outOpenedAt;
@@ -324,13 +324,11 @@ function buildTurnView({
   const retry = working ? run?.retry : undefined;
   let busy = false;
   if (working) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i];
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i];
       if (
-        message !== undefined &&
-        (message.partKind === "tool"
-          ? message.state.phase === "running"
-          : message.partKind !== "canvas" && message.live)
+        part !== undefined &&
+        (part.kind === "tool" ? part.phase === "running" : part.kind !== "canvas" && part.live)
       ) {
         busy = true;
         break;
@@ -340,22 +338,18 @@ function buildTurnView({
 
   const replies: Reply[] = [];
   let written: ReadonlyMap<string, number> | undefined;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (part === undefined || part.kind !== "response") continue;
-    const row = transcriptPartKey(part);
-    for (let j = 0; j < part.messages.length; j++) {
-      const message = part.messages[j];
-      if (message === undefined) continue;
-      if (message.live) {
-        replies.push({ id: message.id, at: Number.NaN, row });
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (group === undefined || group.kind !== "response") continue;
+    const row = turnGroupKey(group);
+    for (let j = 0; j < group.parts.length; j++) {
+      const text = group.parts[j];
+      if (text === undefined) continue;
+      if (text.live) {
+        replies.push({ id: text.id, at: Number.NaN, row });
       } else {
         written ??= indexWritten(readySteps);
-        replies.push({
-          id: message.id,
-          at: written.get(message.id) ?? Number.NaN,
-          row,
-        });
+        replies.push({ id: text.id, at: written.get(text.id) ?? Number.NaN, row });
       }
     }
   }
@@ -376,8 +370,8 @@ function buildTurnView({
     state,
     working,
     loaded: feedStatus === "ready" || feedStatus === "error",
-    messages,
     parts,
+    groups,
     reply,
     workedMs,
     replies,
@@ -386,17 +380,17 @@ function buildTurnView({
     live: {
       state: !working
         ? "idle"
-        : parts.at(-1)?.kind === "step" && (retry === undefined || busy)
+        : groups.at(-1)?.kind === "step" && (retry === undefined || busy)
           ? "grouped"
           : "planning",
       planning: working && retry === undefined && !busy,
-      newest: messages.at(-1)?.id,
+      newest: parts.at(-1)?.id,
       thought: undefined,
       waiting:
         working && run?.waiting !== undefined
           ? waitingLabel(
               run.waiting,
-              run.waiting.on === "subagent" ? runningTasks(messages) : EMPTY_TASKS,
+              run.waiting.on === "subagent" ? runningTasks(parts) : EMPTY_TASKS,
             )
           : undefined,
     },
@@ -425,7 +419,7 @@ function buildTurnView({
 }
 
 /**
- * Each turn's messages, display parts, replies and live row. Only the latest turn takes the live
+ * Each turn's parts, groups, replies and live row. Only the latest turn takes the live
  * items, and only while its run goes.
  */
 export function transcriptTurns({

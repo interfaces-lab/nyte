@@ -14,10 +14,10 @@ import {
   runSpan,
   runState,
   secondsUntil,
-  stepMessages,
+  turnParts,
   waitingLabel,
 } from "@nyte-ai/sdk/view";
-import type { Message } from "@nyte-ai/sdk/view";
+import type { TurnPart } from "@nyte-ai/sdk/view";
 import { useConnection, useHostUnavailable } from "../computers/host-context.tsx";
 import { Button } from "../ui/button.tsx";
 import { DEVICE } from "../ui/device.ts";
@@ -41,7 +41,7 @@ const NOTHING_WAITS: ReadonlySet<string> = new Set();
 const UNRESPONSIVE_NOTE = "Not responding. Stop again to force it.";
 
 type RunSheetLoad =
-  | { kind: "content"; messages: readonly Message[] }
+  | { kind: "content"; parts: readonly TurnPart[] }
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
@@ -105,7 +105,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
         </Stack.Toolbar>
         {load.kind === "content" ? (
           <LegendList
-            data={load.messages}
+            data={load.parts}
             ListHeaderComponent={
               run === undefined ? undefined : (
                 <Inset start="sheet" end="sheet">
@@ -122,8 +122,8 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
                 </html.div>
               </Inset>
             }
-            keyExtractor={(message) => message.id}
-            getItemType={(message) => message.partKind}
+            keyExtractor={(part) => part.id}
+            getItemType={(part) => part.kind}
             extraData={scope}
             estimatedItemSize={STEP_ESTIMATE}
             recycleItems={false}
@@ -133,7 +133,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
             contentContainerStyle={{ paddingBottom: space.turn }}
             renderItem={({ item }) => (
               <Inset start="sheet" end="sheet">
-                <RunSheetRow message={item} scope={scope} />
+                <RunSheetRow part={item} scope={scope} />
               </Inset>
             )}
           />
@@ -156,12 +156,12 @@ function runSheetLoad(
 
     return {
       kind: "content",
-      messages: stepMessages({
+      parts: turnParts({
         steps: work.data.steps,
         live: live !== undefined && (run === undefined || live.run === run.id) ? live.items : [],
         answer,
         run: runState(run),
-      }).filter((message) => message.partKind !== "canvas"),
+      }).filter((part) => part.kind !== "canvas"),
     };
   }
 

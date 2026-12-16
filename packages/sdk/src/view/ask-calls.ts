@@ -1,6 +1,5 @@
 import { toolStatus } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
-import type { ToolPartState } from "./work-to-messages.ts";
+import type { ToolPart } from "./step-parts.ts";
 
 /** The tool that asks the owner questions. Its call shows as a record of them, outside step groups. */
 export const QUESTION_TOOL = "question";
@@ -15,7 +14,7 @@ export interface AskedQuestion {
 }
 
 /** The questions a call's input holds, or `null` when the input isn't the question tool's. */
-export function askedQuestions(args: ToolPartState["args"]): readonly AskedQuestion[] | null {
+export function askedQuestions(args: ToolPart["args"]): readonly AskedQuestion[] | null {
   const questions = args?.["questions"];
 
   if (
@@ -91,11 +90,10 @@ export interface SecretRequest {
 }
 
 /** Reads a secret request: what it asked for, and whether the owner gave it or declined. */
-export function secretRequest(message: Pick<ToolMessage, "state">): SecretRequest {
-  const { state } = message;
-  const status = toolStatus(message);
-  const label = state.args?.["label"];
-  const name = state.args?.["name"];
+export function secretRequest(call: Pick<ToolPart, "args" | "phase" | "output">): SecretRequest {
+  const status = toolStatus(call);
+  const label = call.args?.["label"];
+  const name = call.args?.["name"];
   const saved = typeof name === "string" ? name : undefined;
 
   return {
@@ -103,6 +101,6 @@ export function secretRequest(message: Pick<ToolMessage, "state">): SecretReques
       status.tense === "running" ? "Waiting for" : status.tense === "past" ? "Got" : "Asked for",
     label: typeof label === "string" ? label : (saved ?? ""),
     name: status.tense === "past" ? saved : undefined,
-    dismissed: state.phase === "failed" && state.output.startsWith("The owner declined"),
+    dismissed: call.phase === "failed" && call.output.startsWith("The owner declined"),
   };
 }

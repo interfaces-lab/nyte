@@ -6,25 +6,25 @@ import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { stepGroupStyles } from "./group.stylex.ts";
 import { Prose } from "../../shared/prose.tsx";
-import type { ThinkingMessage } from "@nyte-ai/sdk/view";
+import type { ThinkingPart } from "@nyte-ai/sdk/view";
 import { thoughtView } from "@nyte-ai/sdk/view";
 import { useShownLive } from "./use-group-open.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
 export function ThinkingLine({
-  message,
+  thought: part,
   text: reasoning,
   live = false,
   thoughtKey,
 }: {
-  message: ThinkingMessage;
+  thought: ThinkingPart;
   text: string;
   live?: boolean;
   thoughtKey?: string;
 }): ReactElement | null {
   const [open, setOpen] = useState<boolean | undefined>();
   const unfolded = useShownLive(thoughtKey, live);
-  const thought = thoughtView(message, reasoning, unfolded);
+  const thought = thoughtView(part, reasoning, unfolded);
 
   if (thought === null) return null;
   const streaming = thought.streaming;

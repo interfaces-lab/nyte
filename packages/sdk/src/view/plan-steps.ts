@@ -1,4 +1,4 @@
-import type { ToolPartState } from "./work-to-messages.ts";
+import type { ToolPart } from "./step-parts.ts";
 
 /** The tool that sets the agent's plan, as Codex names it and the agent saves Claude Code's. */
 export const PLAN_TOOL = "update_plan";
@@ -23,7 +23,7 @@ const PLAN_STATUSES = new Map<unknown, PlanStatus>([
  * The steps a plan call set, read from its `plan` of `{step, status}`. Steps without words or with
  * a status neither Codex nor Claude Code sends are left out.
  */
-export function planSteps(args: ToolPartState["args"]): readonly PlanStep[] {
+export function planSteps(args: ToolPart["args"]): readonly PlanStep[] {
   const plan: unknown = args?.["plan"];
 
   return (Array.isArray(plan) ? plan : []).flatMap((item: unknown) => {
