@@ -1,4 +1,7 @@
-// Package attachments handles HTTP upload, download, and pruning of chat file attachments.
+// Package attachments keeps the files the owner attaches to chat messages. A
+// client uploads a file with PUT /api/attachments before it sends the message
+// that names it, and downloads a chat's file with GET. Maintenance removes the
+// uploads no sent message holds.
 package attachments
 
 import (
@@ -30,7 +33,8 @@ var statuses = map[api.Code]int{
 	api.CodeConflict:   http.StatusConflict,
 }
 
-// Attachments stores and serves uploaded chat files under a root directory.
+// Attachments is the service that keeps uploaded files in a folder and
+// serves them.
 type Attachments struct {
 	dir   string
 	chats *chats.Chats
@@ -40,12 +44,14 @@ type Attachments struct {
 	partial    error
 }
 
-// New constructs an Attachments handler storing uploads under dir.
+// New returns the service. It keeps uploads in dir and asks conversations
+// which files a chat holds.
 func New(dir string, conversations *chats.Chats) *Attachments {
 	return &Attachments{dir: dir, chats: conversations}
 }
 
-// Put handles HTTP PUT uploads for a chat attachment.
+// Put serves PUT /api/attachments. It keeps the request's body, up to 100 MB,
+// as the upload that the chat, id and name query parameters name.
 func (a *Attachments) Put(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {
@@ -151,7 +157,8 @@ func (a *Attachments) land(tmp, folder, name string) (store.File, error) {
 	return chats.Describe(path)
 }
 
-// Get serves a file that has been attached to the requested chat.
+// Get serves GET /api/attachments: the file at the path query parameter,
+// when the chat query parameter names a chat that holds it.
 func (a *Attachments) Get(rw http.ResponseWriter, r *http.Request) {
 	chat, err := parseChat(r)
 	if err != nil {

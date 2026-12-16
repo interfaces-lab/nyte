@@ -25,7 +25,8 @@ type Awake struct {
 	id C.IOPMAssertionID
 }
 
-// Set holds the Mac awake or lets it go; setting what it already is does nothing.
+// Set holds the Mac awake or lets it go. Setting what it already is does
+// nothing.
 func (a *Awake) Set(hold bool) error {
 	if hold == (a.id != C.kIOPMNullAssertionID) {
 		return nil
