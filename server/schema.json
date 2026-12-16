@@ -1285,7 +1285,7 @@
         "events": { "$ref": "#/$defs/workspace.FilesChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files in a folder. The first event lists no folders: read what you show with files.list. Every event after it names the folders whose entries changed since the one before, a file or folder added, removed, or ignored or no longer ignored, sorted, relative to the folder with a trailing slash, the folder itself as an empty path; read again the ones you show. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path. Git directories are never listed and symbolic links are listed as files.",
+      "description": "Follow the files in a folder. The first event lists them all, as files.list does: files, ignored and truncated. Each event after it has from, the cursor of the event before, and what changed since: files has the paths listed now that weren't and ignored the paths ignored now that weren't, each leaving the other list if it was there, and removed has the paths that are in neither any more. Paths are relative to the folder and end in a slash for a folder. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path. Git directories are never listed and symbolic links are listed as files.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5962,10 +5962,29 @@
       "type": "object",
       "properties": {
         "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "from": {
+          "$ref": "#/$defs/api.Cursor",
+          "description": "the cursor of the event before, whose listing this event changes; absent when the event lists the whole folder"
+        },
         "root": { "type": "string" },
-        "folders": { "type": "array", "items": { "type": "string" } }
+        "files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths listed now that weren't, or every path listed when from is absent"
+        },
+        "ignored": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths ignored now that weren't, or every path ignored when from is absent"
+        },
+        "removed": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths neither listed nor ignored any more"
+        },
+        "truncated": { "type": "boolean" }
       },
-      "required": ["cursor", "root", "folders"]
+      "required": ["cursor", "root"]
     },
     "workspace.Found": {
       "type": "object",
@@ -6409,7 +6428,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "d12a34e768de",
+  "hash": "fe37921b9240",
   "services": {
     "type": "object",
     "properties": {

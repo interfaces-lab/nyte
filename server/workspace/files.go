@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,13 +20,6 @@ const (
 	restFor      = 4
 	pendingLimit = 64
 )
-
-type FilesChange struct {
-	api.Object
-	Cursor  Cursor   `json:"cursor"`
-	Root    string   `json:"root"`
-	Folders []string `json:"folders"`
-}
 
 type Listed struct {
 	api.Object
@@ -118,60 +110,6 @@ func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (List
 		return Listed{}, err
 	}
 	return Listed{Cursor: cursor, Root: t.root, Files: now.files, Ignored: now.ignored, Truncated: now.truncated}, nil
-}
-
-func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
-	t, release, err := w.tree(string(p.Folder))
-	if err != nil {
-		return api.None{}, err
-	}
-	defer release()
-	var sent *listing
-	for {
-		now, cursor, wake, err := w.latest(ctx, t)
-		if err != nil {
-			return api.None{}, err
-		}
-		if sent != now {
-			event := FilesChange{Cursor: cursor, Root: t.root, Folders: []string{}}
-			if sent != nil {
-				event.Folders = changedFolders(sent, now)
-			}
-			if sent == nil || len(event.Folders) > 0 {
-				if err := emit(event); err != nil {
-					return api.None{}, err
-				}
-			}
-		}
-		sent = now
-		if err := waitSettled(ctx, wake); err != nil {
-			return api.None{}, err
-		}
-	}
-}
-
-// changedFolders names the folders whose entries differ between two
-// listings, sorted, each with a trailing slash and the root as "".
-func changedFolders(before, after *listing) []string {
-	folders := map[string]bool{}
-	for _, lists := range [][2][]string{{before.files, after.files}, {before.ignored, after.ignored}} {
-		old, now := lists[0], lists[1]
-		for len(old)+len(now) > 0 {
-			var path string
-			switch {
-			case len(now) == 0 || len(old) > 0 && old[0] < now[0]:
-				path, old = old[0], old[1:]
-			case len(old) == 0 || now[0] < old[0]:
-				path, now = now[0], now[1:]
-			default:
-				old, now = old[1:], now[1:]
-				continue
-			}
-			at := strings.LastIndexByte(strings.TrimSuffix(path, "/"), '/')
-			folders[path[:at+1]] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(folders))
 }
 
 func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-chan struct{}, error) {

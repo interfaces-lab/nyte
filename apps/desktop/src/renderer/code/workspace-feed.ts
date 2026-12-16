@@ -1,5 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import type { Events, WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import type { TreeFeed } from "./tree-feed.ts";
 import { preloadWorkspace } from "./app-commands.ts";
 import { errorMessage } from "./format.ts";
@@ -22,32 +22,26 @@ export interface WorkspaceFeed {
 export function createWorkspaceFeed(connection: Connection, folder: string): WorkspaceFeed {
   const listeners = new Set<() => void>();
   const trees = new Set<TreeFeed>();
-  const fileSet = new Set<string>();
-  const ignoredSet = new Set<string>();
+  const listedPaths = new Set<string>();
+  const ignoredPaths = new Set<string>();
   const changeMap = new Map<string, WorkspaceFile>();
   let listed = false;
   let watched = false;
   let repository: WorkspaceRepository | null = null;
   let failure: string | null = null;
-  let sortedFiles: readonly string[] = [];
+  let files: readonly string[] = [];
   let sortedChanges: readonly WorkspaceFile[] = [];
-  let filesDirty = false;
   let changesDirty = false;
   let warmed = false;
 
   let snapshot: WorkspaceSnapshot = {
-    files: sortedFiles,
+    files,
     repository: null,
     changes: sortedChanges,
     failure: null,
   };
 
   const emit = (): void => {
-    if (filesDirty) {
-      sortedFiles = [...fileSet].filter((path) => !path.endsWith("/"));
-      filesDirty = false;
-    }
-
     if (changesDirty) {
       sortedChanges = [...changeMap.values()].toSorted((left, right) =>
         left.path.localeCompare(right.path),
@@ -56,7 +50,7 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     }
 
     snapshot = {
-      files: sortedFiles,
+      files,
       repository,
       changes: sortedChanges,
       failure,
@@ -65,94 +59,71 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     for (const listener of listeners) listener();
   };
 
+  const take = (event: Events<"files.watch">): void => {
+    const first = !listed;
+    let added = event.files ?? [];
+    let hidden = event.ignored ?? [];
+    let removed = event.removed ?? [];
+
+    if (event.from === undefined && !first) {
+      const now = new Set([...added, ...hidden]);
+
+      removed = [...listedPaths, ...ignoredPaths].filter((path) => !now.has(path));
+      added = added.filter((path) => !listedPaths.has(path));
+      hidden = hidden.filter((path) => !ignoredPaths.has(path));
+    }
+
+    for (const path of added) {
+      listedPaths.add(path);
+      ignoredPaths.delete(path);
+    }
+
+    for (const path of hidden) {
+      ignoredPaths.add(path);
+      listedPaths.delete(path);
+    }
+
+    for (const path of removed) {
+      listedPaths.delete(path);
+      ignoredPaths.delete(path);
+    }
+
+    const addedFiles = added.filter((path) => !path.endsWith("/"));
+    const left = new Set([...hidden, ...removed]);
+
+    files = first
+      ? addedFiles
+      : mergeSorted(left.size === 0 ? files : files.filter((path) => !left.has(path)), addedFiles);
+    listed = true;
+
+    for (const tree of trees) {
+      tree.files({ snapshot: first, files: added, ignored: hidden, removed });
+    }
+  };
+
   const start = (): (() => void) => {
     const controller = new AbortController();
 
-    const reportFailure = (cause: unknown): void => {
-      if (controller.signal.aborted) return;
-      failure = errorMessage(cause);
-      emit();
-    };
-
-    let reading = false;
-    let again = false;
-
-    const take = (files: readonly string[], ignored: readonly string[]): boolean => {
-      const nextFiles = new Set(files);
-      const nextIgnored = new Set(ignored);
-
-      for (const path of nextIgnored) nextFiles.delete(path);
-
-      const removed = [...fileSet, ...ignoredSet].filter(
-        (path) => !nextFiles.has(path) && !nextIgnored.has(path),
-      );
-      const added = [...nextFiles].filter((path) => !fileSet.has(path));
-      const hidden = [...nextIgnored].filter((path) => !ignoredSet.has(path));
-      const first = !listed;
-
-      listed = true;
-      if (!first && removed.length === 0 && added.length === 0 && hidden.length === 0) return false;
-      fileSet.clear();
-      ignoredSet.clear();
-
-      for (const path of nextFiles) fileSet.add(path);
-
-      for (const path of nextIgnored) ignoredSet.add(path);
-      filesDirty = true;
-
-      for (const tree of trees) {
-        tree.files(
-          first
-            ? { snapshot: true, files: [...fileSet], ignored: [...ignoredSet], removed: [] }
-            : { snapshot: false, files: added, ignored: hidden, removed },
-        );
-      }
-
-      return true;
-    };
-
-    const read = (): void => {
-      if (reading) {
-        again = true;
-
-        return;
-      }
-      reading = true;
-      connection
-        .call("files.list", { folder }, { signal: controller.signal })
-        .then((listing) => {
-          if (controller.signal.aborted) return;
-          const failed = failure !== null;
-
-          failure = null;
-          if (take(listing.files, listing.ignored) || failed) emit();
-          if (!warmed && sortedFiles.length > 0) {
-            warmed = true;
-            requestIdleCallback(() =>
-              preloadWorkspace(connection, folder, sortedFiles, controller.signal),
-            );
-          }
-        }, reportFailure)
-        .finally(() => {
-          reading = false;
-          if (!again || controller.signal.aborted) return;
-          again = false;
-          read();
-        });
-    };
-
     void (async () => {
-      let first = true;
-
       for await (const event of connection.watch(
         "files.watch",
         { folder },
         { signal: controller.signal },
       )) {
-        if (first || event.folders.length > 0) read();
-        first = false;
+        take(event);
+        failure = null;
+        emit();
+
+        if (!warmed && files.length > 0) {
+          warmed = true;
+          requestIdleCallback(() => preloadWorkspace(connection, folder, files, controller.signal));
+        }
       }
-    })().catch(reportFailure);
+    })().catch((cause: unknown) => {
+      if (controller.signal.aborted) return;
+      failure = errorMessage(cause);
+      emit();
+    });
 
     void (async () => {
       for await (const event of connection.watch(
@@ -191,7 +162,12 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     attachTree(feed) {
       trees.add(feed);
       if (listed) {
-        feed.files({ snapshot: true, files: [...fileSet], ignored: [...ignoredSet], removed: [] });
+        feed.files({
+          snapshot: true,
+          files: [...listedPaths],
+          ignored: [...ignoredPaths],
+          removed: [],
+        });
       }
       if (watched) {
         feed.status({
@@ -209,4 +185,19 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
     },
     start,
   };
+}
+
+function mergeSorted(held: readonly string[], added: readonly string[]): readonly string[] {
+  if (added.length === 0) return held;
+  const merged: string[] = [];
+  let at = 0;
+
+  for (const path of added) {
+    for (let kept = held[at]; kept !== undefined && kept < path; kept = held[++at]) {
+      merged.push(kept);
+    }
+    if (held[at] !== path) merged.push(path);
+  }
+
+  return merged.concat(held.slice(at));
 }

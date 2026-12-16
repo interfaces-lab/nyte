@@ -842,7 +842,7 @@ func TestAWriteKeepsTheLinksToAFile(t *testing.T) {
 	}
 }
 
-func TestFilesWatchNamesTheFoldersThatChanged(t *testing.T) {
+func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
 	r.Write(".gitignore", "*.log\n")
@@ -852,20 +852,53 @@ func TestFilesWatchNamesTheFoldersThatChanged(t *testing.T) {
 	r.Write("z.txt", "last")
 	owner := nytetest.New(t).Owner()
 
+	files, ignored := map[string]bool{}, map[string]bool{}
+	held := func(event workspace.FilesChange) (listed, hidden []string) {
+		if event.From == 0 {
+			clear(files)
+			clear(ignored)
+		}
+		for _, path := range event.Files {
+			files[path] = true
+			delete(ignored, path)
+		}
+		for _, path := range event.Ignored {
+			ignored[path] = true
+			delete(files, path)
+		}
+		for _, path := range event.Removed {
+			delete(files, path)
+			delete(ignored, path)
+		}
+		return slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored))
+	}
+	matches := func(j *nytetest.JSON) bool {
+		listed, hidden := held(j.Decode[workspace.FilesChange](""))
+		want, wantIgnored := onDisk(t, r.Dir, r)
+		return slices.Equal(listed, want) && slices.Equal(hidden, wantIgnored)
+	}
+
 	tree := owner.Watch("files.watch", params{"folder": r.Dir})
-	tree.Next().Equals("folders", []string{}).Equals("root", r.Dir).Missing("entries").Missing("files")
+	first := tree.Next().Missing("from").Equals("root", r.Dir).Equals("ignored", []string{"src/debug.log"})
+	if !matches(first) {
+		t.Fatalf("the first event lists %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
 
 	r.Write(".gitignore", "")
-	tree.Next().Equals("folders", []string{"src/"})
+	unignored := tree.Next().Equals("from", first.Decode[workspace.Cursor]("cursor")).Equals("files", []string{"src/debug.log"}).Missing("ignored").Missing("removed")
+	if !matches(unignored) {
+		t.Errorf("after the ignore rule went, the events say %q, ignoring %q", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
+
 	if err := os.Remove(filepath.Join(r.Dir, "src", "view.ts")); err != nil {
 		t.Fatal(err)
 	}
-	tree.Next().Equals("folders", []string{"src/"})
+	held(tree.Next().Equals("removed", []string{"src/view.ts"}).Missing("files").Decode[workspace.FilesChange](""))
+
 	r.Write("src/ui/more.ts", "more")
 	r.Write("a.txt", "first")
-	tree.Until(func(j *nytetest.JSON) bool { return slices.Contains(j.Decode[[]string]("folders"), "") })
+	tree.Until(matches)
 
-	files, ignored := onDisk(t, r.Dir, r)
-	owner.Call("files.list", params{"folder": r.Dir}).JSON().Equals("files", files).Equals("ignored", ignored)
+	owner.Call("files.list", params{"folder": r.Dir}).JSON().Equals("files", slices.Sorted(maps.Keys(files))).Equals("ignored", slices.Sorted(maps.Keys(ignored)))
 	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
 }
