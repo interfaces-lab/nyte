@@ -68,8 +68,8 @@ func (c *Chats) background(ctx context.Context, call *ToolCall, child id.Chat) e
 			return err
 		}
 		chat.Parent.Background, chat.Parent.Reported = true, false
-		if setErr := store.SetParent(ctx, tx, child, *chat.Parent); setErr != nil {
-			return setErr
+		if err := store.SetParent(ctx, tx, child, *chat.Parent); err != nil {
+			return err
 		}
 		done, _, err := store.LatestRun(ctx, tx, child)
 		if err != nil || done.Status.Live() {
@@ -197,8 +197,8 @@ func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat)
 		}
 		p := *chat.Parent
 		p.Background = false
-		if setErr := store.SetParent(ctx, tx, child, p); setErr != nil {
-			return setErr
+		if err := store.SetParent(ctx, tx, child, p); err != nil {
+			return err
 		}
 		live, going, err = store.LiveRun(ctx, tx, child)
 		return err

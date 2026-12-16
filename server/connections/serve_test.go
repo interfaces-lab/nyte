@@ -77,8 +77,8 @@ func TestTheLatestConnectionServingAServiceAnswersItsCalls(t *testing.T) {
 		t.Fatalf("the call answered %q with the events %q and %v, want second hi after the event hi", answer.Text, events, err)
 	}
 
-	if closeErr := second.Close(); closeErr != nil {
-		t.Fatal(closeErr)
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
 	}
 	servedWithin(t, service, changed)
 

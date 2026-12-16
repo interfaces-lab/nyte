@@ -98,13 +98,13 @@ func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, ca
 		return nil, err
 	}
 	if !saved.External {
-		if writeErr := c.store.Write(ctx, func(tx *store.Tx) error {
+		if err := c.store.Write(ctx, func(tx *store.Tx) error {
 			if saved, work, err = c.requireClaimed(ctx, tx, run, engine); err != nil || saved.External {
 				return err
 			}
 			return store.SetRunExternal(ctx, tx, run)
-		}); writeErr != nil {
-			return nil, writeErr
+		}); err != nil {
+			return nil, err
 		}
 	}
 	started := &ToolCall{Folder: work.folder, chats: c, run: saved, work: work, direct: true}

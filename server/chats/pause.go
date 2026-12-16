@@ -68,9 +68,9 @@ func (c *Chats) Pause(ctx context.Context) error {
 	var errs []error
 
 	for run, chat := range going {
-		done, letErr := c.letGo(ctx, run)
-		if letErr != nil {
-			errs = append(errs, letErr)
+		done, err := c.letGo(ctx, run)
+		if err != nil {
+			errs = append(errs, err)
 		}
 
 		if !done {

@@ -18,9 +18,9 @@ import (
 func TestADeletedChatsTerminalsBelongToNoChat(t *testing.T) {
 	t.Parallel()
 
-	records, openErr := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
-	if openErr != nil {
-		t.Fatal(openErr)
+	records, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = records.Close() })
@@ -217,9 +217,9 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 	t.Cleanup(func() { _ = records.Close() })
 
 	for _, legacy := range []string{"project_chats", "projects"} {
-		leftover, settingErr := store.Setting[any](t.Context(), records, legacy)
-		if settingErr != nil {
-			t.Fatal(settingErr)
+		leftover, err := store.Setting[any](t.Context(), records, legacy)
+		if err != nil {
+			t.Fatal(err)
 		}
 
 		if leftover != nil {
@@ -227,8 +227,8 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 		}
 	}
 
-	if kept, settingErr := store.Setting[bool](t.Context(), records, "keep_me"); settingErr != nil || !kept {
-		t.Errorf("settings[keep_me] = (%v, %v), want true", kept, settingErr)
+	if kept, err := store.Setting[bool](t.Context(), records, "keep_me"); err != nil || !kept {
+		t.Errorf("settings[keep_me] = (%v, %v), want true", kept, err)
 	}
 
 	inspect, openErr := sql.Open("sqlite", database)
@@ -251,8 +251,8 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 		var notNull, pk int
 		var dflt sql.NullString
 
-		if scanErr := colRows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); scanErr != nil {
-			t.Fatal(scanErr)
+		if err := colRows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			t.Fatal(err)
 		}
 
 		if name == "project" {
@@ -260,8 +260,8 @@ func TestUpgradingToV8DropsLegacyProjectSettingsWithoutProjectColumn(t *testing.
 		}
 	}
 
-	if rowsErr := colRows.Err(); rowsErr != nil {
-		t.Fatal(rowsErr)
+	if err := colRows.Err(); err != nil {
+		t.Fatal(err)
 	}
 
 	rows, err := store.RootRows(t.Context(), records, store.Top, 10)
@@ -462,9 +462,9 @@ func TestUpgradingKeepsSideChatsAndTheirSubagentsToTheKindsThatRead(t *testing.T
 		chat  id.Chat
 		tools []string
 	}{{main, nil}, {side, reading}, {subagent, reading}} {
-		chat, found, readErr := store.GetChat(t.Context(), records, want.chat)
-		if readErr != nil || !found {
-			t.Fatalf("reading chat %s after the upgrade: found %v, %v", want.chat, found, readErr)
+		chat, found, err := store.GetChat(t.Context(), records, want.chat)
+		if err != nil || !found {
+			t.Fatalf("reading chat %s after the upgrade: found %v, %v", want.chat, found, err)
 		}
 
 		if (chat.Tools == nil) != (want.tools == nil) || !slices.Equal(chat.Tools, want.tools) {

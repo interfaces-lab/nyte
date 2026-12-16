@@ -613,9 +613,9 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 			}
 		}
 
-		read, readErr := readEntries(ctx, from, chat, msgIDs, r.detail)
-		if readErr != nil {
-			return pageResult{}, readErr
+		read, err := readEntries(ctx, from, chat, msgIDs, r.detail)
+		if err != nil {
+			return pageResult{}, err
 		}
 		for i := range read {
 			held[read[i].ID] = &read[i]

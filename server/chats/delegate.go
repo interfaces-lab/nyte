@@ -28,8 +28,8 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		if err != nil {
 			return err
 		}
-		if offeredErr := c.offered(task.Model); offeredErr != nil {
-			return offeredErr
+		if err := c.offered(task.Model); err != nil {
+			return err
 		}
 
 		now := time.Now().UTC()
@@ -44,11 +44,11 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if insertErr := store.InsertChat(ctx, tx, child); insertErr != nil {
-			return insertErr
+		if err := store.InsertChat(ctx, tx, child); err != nil {
+			return err
 		}
-		if sendErr := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); sendErr != nil {
-			return sendErr
+		if err := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); err != nil {
+			return err
 		}
 		delegated, _, err = store.LiveRun(ctx, tx, child.ID)
 		return err

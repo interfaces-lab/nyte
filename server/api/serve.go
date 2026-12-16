@@ -144,8 +144,8 @@ func (c Callback[P, E, R]) CallOn(ctx context.Context, answerer Answerer, params
 			return nil
 		}
 		var decoded E
-		if decodeErr := decodeAnswer(c.core.name+"'s event", &c.core.events, event, &decoded); decodeErr != nil {
-			return decodeErr
+		if err := decodeAnswer(c.core.name+"'s event", &c.core.events, event, &decoded); err != nil {
+			return err
 		}
 		return emit(decoded)
 	})

@@ -295,16 +295,16 @@ func runFrom(row db.Run, err error) (Run, bool, error) {
 		return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 	}
 	if row.EndedAt != "" {
-		ended, parseErr := time.Parse(time.RFC3339Nano, row.EndedAt)
-		if parseErr != nil {
-			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, parseErr)
+		ended, err := time.Parse(time.RFC3339Nano, row.EndedAt)
+		if err != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 		}
 		run.EndedAt = &ended
 	}
 	if row.ResetsAt != "" {
-		resets, parseErr := time.Parse(time.RFC3339Nano, row.ResetsAt)
-		if parseErr != nil {
-			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, parseErr)
+		resets, err := time.Parse(time.RFC3339Nano, row.ResetsAt)
+		if err != nil {
+			return Run{}, false, fmt.Errorf("run %s: %w", row.ID, err)
 		}
 		run.ResetsAt = &resets
 	}

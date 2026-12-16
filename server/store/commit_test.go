@@ -33,8 +33,8 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if closeErr := s.Close(); closeErr != nil {
-			t.Errorf("close store: %v", closeErr)
+		if err := s.Close(); err != nil {
+			t.Errorf("close store: %v", err)
 		}
 	})
 
@@ -48,15 +48,15 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		}()
 
 		_ = s.Write(ctx, func(tx *store.Tx) error {
-			if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: aborted, Title: "rolled back", CreatedAt: time.Now().UTC()}); insertErr != nil {
-				return insertErr
+			if err := store.InsertChat(ctx, tx, store.Chat{ID: aborted, Title: "rolled back", CreatedAt: time.Now().UTC()}); err != nil {
+				return err
 			}
 			panic("single-panic")
 		})
 	}()
 
-	if _, found, getErr := store.GetChat(ctx, s, aborted); getErr != nil || found {
-		t.Fatalf("panicked single write was not rolled back: found=%v err=%v", found, getErr)
+	if _, found, err := store.GetChat(ctx, s, aborted); err != nil || found {
+		t.Fatalf("panicked single write was not rolled back: found=%v err=%v", found, err)
 	}
 
 	// 2. Concurrent group-commit batch: failing and panicking writers roll back cleanly
@@ -108,13 +108,13 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		go func(chat id.Chat) {
 			launched.Done()
 			errCh <- s.Write(ctx, func(tx *store.Tx) error {
-				if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "fail", CreatedAt: time.Now().UTC()}); insertErr != nil {
-					return insertErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "fail", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				// Insert an entry with an unsatisfied deferred FK before failing to prove
 				// savepoint rollback also clears deferred FK state for sibling writers.
-				if _, appendErr := store.Append(ctx, tx, chat, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "orphan"}); appendErr != nil {
-					return appendErr
+				if _, err := store.Append(ctx, tx, chat, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "orphan"}); err != nil {
+					return err
 				}
 				return errIntentional
 			})
@@ -124,8 +124,8 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 			launched.Done()
 			defer func() { panicCh <- recover() }()
 			_ = s.Write(ctx, func(tx *store.Tx) error {
-				if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "panic", CreatedAt: time.Now().UTC()}); insertErr != nil {
-					return insertErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "panic", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				panic("batch-panic")
 			})
@@ -134,16 +134,16 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 		go func(chat id.Chat) {
 			launched.Done()
 			goodCh <- s.Write(ctx, func(tx *store.Tx) error {
-				if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "ok", CreatedAt: time.Now().UTC()}); insertErr != nil {
-					return insertErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "ok", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				entry := id.NewEntry()
 				run := id.NewRun()
-				if _, appendErr := store.Append(ctx, tx, chat, entry, nil, run, message{Role: "user", Text: "committed"}); appendErr != nil {
-					return appendErr
+				if _, err := store.Append(ctx, tx, chat, entry, nil, run, message{Role: "user", Text: "committed"}); err != nil {
+					return err
 				}
-				if moveErr := store.MoveHead(ctx, tx, chat, entry); moveErr != nil {
-					return moveErr
+				if err := store.MoveHead(ctx, tx, chat, entry); err != nil {
+					return err
 				}
 				return store.AdmitRun(ctx, tx, run, chat, entry)
 			})
@@ -153,8 +153,8 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 	launched.Wait()
 	close(releaseBlocker)
 
-	if bErr := <-blockerDone; bErr != nil {
-		t.Fatalf("blocker write failed: %v", bErr)
+	if err := <-blockerDone; err != nil {
+		t.Fatalf("blocker write failed: %v", err)
 	}
 	for range perKind {
 		if got := <-errCh; !errors.Is(got, errIntentional) {
@@ -169,24 +169,24 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 	}
 
 	for i := range perKind {
-		if _, found, getErr := store.GetChat(ctx, s, goodChats[i]); getErr != nil || !found {
-			t.Errorf("good chat %d missing: found=%v err=%v", i, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, goodChats[i]); err != nil || !found {
+			t.Errorf("good chat %d missing: found=%v err=%v", i, found, err)
 		}
 		select {
 		case <-goodWatch[i]:
 		default:
 			t.Errorf("good chat %d watcher did not wake", i)
 		}
-		if _, found, getErr := store.GetChat(ctx, s, errChats[i]); getErr != nil || found {
-			t.Errorf("failed chat %d leaked: found=%v err=%v", i, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, errChats[i]); err != nil || found {
+			t.Errorf("failed chat %d leaked: found=%v err=%v", i, found, err)
 		}
 		select {
 		case <-errWatch[i]:
 			t.Errorf("failed chat %d watcher woke despite rollback", i)
 		default:
 		}
-		if _, found, getErr := store.GetChat(ctx, s, panicChats[i]); getErr != nil || found {
-			t.Errorf("panicked chat %d leaked: found=%v err=%v", i, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, panicChats[i]); err != nil || found {
+			t.Errorf("panicked chat %d leaked: found=%v err=%v", i, found, err)
 		}
 	}
 
@@ -194,16 +194,16 @@ func TestWriteGroupCommitIsolationAndPanicRecovery(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	ran := false
-	if cErr := s.Write(canceledCtx, func(*store.Tx) error {
+	if err := s.Write(canceledCtx, func(*store.Tx) error {
 		ran = true
 		return nil
-	}); !errors.Is(cErr, context.Canceled) || ran {
-		t.Errorf("canceled Write got err=%v ran=%v, want context.Canceled and ran=false", cErr, ran)
+	}); !errors.Is(err, context.Canceled) || ran {
+		t.Errorf("canceled Write got err=%v ran=%v, want context.Canceled and ran=false", err, ran)
 	}
 
 	// 4. Checkpoint coordinates safely with persistent writer connection.
-	if ckptErr := s.Checkpoint(ctx); ckptErr != nil {
-		t.Fatalf("checkpoint failed: %v", ckptErr)
+	if err := s.Checkpoint(ctx); err != nil {
+		t.Fatalf("checkpoint failed: %v", err)
 	}
 }
 
@@ -216,8 +216,8 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if closeErr := s.Close(); closeErr != nil {
-			t.Errorf("close store: %v", closeErr)
+		if err := s.Close(); err != nil {
+			t.Errorf("close store: %v", err)
 		}
 	})
 
@@ -232,8 +232,8 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	leaderDone := make(chan error, 1)
 	go func() {
 		leaderDone <- s.Write(ctx, func(tx *store.Tx) error {
-			if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chatLeader, Title: "leader", CreatedAt: time.Now().UTC()}); insertErr != nil {
-				return insertErr
+			if err := store.InsertChat(ctx, tx, store.Chat{ID: chatLeader, Title: "leader", CreatedAt: time.Now().UTC()}); err != nil {
+				return err
 			}
 			close(inLeader)
 			<-releaseLeader
@@ -252,8 +252,8 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	go func() {
 		queued.Done()
 		ownErrCh <- s.Write(ctx, func(tx *store.Tx) error {
-			if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chatOwnErr, Title: "own-err", CreatedAt: time.Now().UTC()}); insertErr != nil {
-				return insertErr
+			if err := store.InsertChat(ctx, tx, store.Chat{ID: chatOwnErr, Title: "own-err", CreatedAt: time.Now().UTC()}); err != nil {
+				return err
 			}
 			return errOwn
 		})
@@ -261,8 +261,8 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	go func() {
 		queued.Done()
 		badFKCh <- s.Write(ctx, func(tx *store.Tx) error {
-			if insertErr := store.InsertChat(ctx, tx, store.Chat{ID: chatBadFK, Title: "bad-fk", CreatedAt: time.Now().UTC()}); insertErr != nil {
-				return insertErr
+			if err := store.InsertChat(ctx, tx, store.Chat{ID: chatBadFK, Title: "bad-fk", CreatedAt: time.Now().UTC()}); err != nil {
+				return err
 			}
 			// Leave an unsatisfied DEFERRABLE INITIALLY DEFERRED FK so outer COMMIT fails.
 			_, appendErr := store.Append(ctx, tx, chatBadFK, id.NewEntry(), nil, id.NewRun(), message{Role: "user", Text: "bad"})
@@ -304,8 +304,8 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 	}
 
 	for name, cid := range map[string]id.Chat{"leader": chatLeader, "ownErr": chatOwnErr, "badFK": chatBadFK, "sibling": chatSibling} {
-		if _, found, getErr := store.GetChat(ctx, s, cid); getErr != nil || found {
-			t.Errorf("%s chat leaked after failed batch COMMIT: found=%v err=%v", name, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, cid); err != nil || found {
+			t.Errorf("%s chat leaked after failed batch COMMIT: found=%v err=%v", name, found, err)
 		}
 	}
 	select {
@@ -321,13 +321,13 @@ func TestGroupCommitFailedCommitRollsBackWholeBatch(t *testing.T) {
 
 	// Store must stay healthy for subsequent writes after a failed COMMIT.
 	after := id.NewChat()
-	if afterErr := s.Write(ctx, func(tx *store.Tx) error {
+	if err := s.Write(ctx, func(tx *store.Tx) error {
 		return store.InsertChat(ctx, tx, store.Chat{ID: after, Title: "after", CreatedAt: time.Now().UTC()})
-	}); afterErr != nil {
-		t.Fatalf("write after failed batch COMMIT failed: %v", afterErr)
+	}); err != nil {
+		t.Fatalf("write after failed batch COMMIT failed: %v", err)
 	}
-	if _, found, getErr := store.GetChat(ctx, s, after); getErr != nil || !found {
-		t.Fatalf("chat written after failed batch missing: found=%v err=%v", found, getErr)
+	if _, found, err := store.GetChat(ctx, s, after); err != nil || !found {
+		t.Fatalf("chat written after failed batch missing: found=%v err=%v", found, err)
 	}
 }
 
@@ -340,8 +340,8 @@ func TestGroupCommitConcurrentCancellationStorm(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if closeErr := s.Close(); closeErr != nil {
-			t.Errorf("close store: %v", closeErr)
+		if err := s.Close(); err != nil {
+			t.Errorf("close store: %v", err)
 		}
 	})
 
@@ -361,12 +361,12 @@ func TestGroupCommitConcurrentCancellationStorm(t *testing.T) {
 			for r := range rounds {
 				chat := id.NewChat()
 				if w%2 == 0 {
-					wErr := s.Write(ctx, func(tx *store.Tx) error {
+					err := s.Write(ctx, func(tx *store.Tx) error {
 						return store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "live", CreatedAt: time.Now().UTC()})
 					})
 					mu.Lock()
-					if wErr != nil {
-						liveErrs = append(liveErrs, wErr)
+					if err != nil {
+						liveErrs = append(liveErrs, err)
 					} else {
 						mustExist = append(mustExist, chat)
 					}
@@ -405,13 +405,13 @@ func TestGroupCommitConcurrentCancellationStorm(t *testing.T) {
 		t.Fatalf("unexpected write errors during cancellation storm (first of %d): %v", len(liveErrs), liveErrs[0])
 	}
 	for _, cid := range mustExist {
-		if _, found, getErr := store.GetChat(ctx, s, cid); getErr != nil || !found {
-			t.Errorf("committed chat %s missing: found=%v err=%v", cid, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, cid); err != nil || !found {
+			t.Errorf("committed chat %s missing: found=%v err=%v", cid, found, err)
 		}
 	}
 	for _, cid := range mustNotExist {
-		if _, found, getErr := store.GetChat(ctx, s, cid); getErr != nil || found {
-			t.Errorf("canceled chat %s leaked to disk: found=%v err=%v", cid, found, getErr)
+		if _, found, err := store.GetChat(ctx, s, cid); err != nil || found {
+			t.Errorf("canceled chat %s leaked to disk: found=%v err=%v", cid, found, err)
 		}
 	}
 }
@@ -445,9 +445,9 @@ func TestGroupCommitCrashSafetyMidBatch(t *testing.T) {
 				"NYTE_STORE_CRASH_DB="+dbPath,
 				"NYTE_STORE_CRASH_REPORT="+reportPath,
 			)
-			stdout, pipeErr := cmd.StdoutPipe()
-			if pipeErr != nil {
-				t.Fatal(pipeErr)
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
 			}
 			var stderr strings.Builder
 			cmd.Stderr = &stderr
@@ -538,9 +538,9 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 	}
 
 	writeReport := func(rep crashReport) {
-		data, mErr := json.Marshal(rep)
-		if mErr != nil {
-			t.Fatal(mErr)
+		data, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if wErr := os.WriteFile(reportPath, data, 0o600); wErr != nil {
 			t.Fatal(wErr)
@@ -556,8 +556,8 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 		releaseLeader := make(chan struct{})
 		go func() {
 			_ = s.Write(ctx, func(tx *store.Tx) error {
-				if insErr := store.InsertChat(ctx, tx, store.Chat{ID: chat0, Title: "c0", CreatedAt: time.Now().UTC()}); insErr != nil {
-					return insErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat0, Title: "c0", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				close(inLeader)
 				<-releaseLeader
@@ -584,8 +584,8 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 		go func() {
 			queued.Done()
 			_ = s.Write(ctx, func(tx *store.Tx) error {
-				if insErr := store.InsertChat(ctx, tx, store.Chat{ID: chat3, Title: "c3-hold", CreatedAt: time.Now().UTC()}); insErr != nil {
-					return insErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: chat3, Title: "c3-hold", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				_, _ = fmt.Fprintln(os.Stdout, "READY_TO_KILL")
 				select {}
@@ -613,8 +613,8 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 		leaderDone := make(chan error, 1)
 		go func() {
 			leaderDone <- s.Write(ctx, func(tx *store.Tx) error {
-				if insErr := store.InsertChat(ctx, tx, store.Chat{ID: good[0], Title: "g0", CreatedAt: time.Now().UTC()}); insErr != nil {
-					return insErr
+				if err := store.InsertChat(ctx, tx, store.Chat{ID: good[0], Title: "g0", CreatedAt: time.Now().UTC()}); err != nil {
+					return err
 				}
 				close(inLeader)
 				<-releaseLeader
@@ -627,10 +627,10 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 		for i := 1; i < len(good); i++ {
 			cid := good[i]
 			wg.Go(func() {
-				if wErr := s.Write(ctx, func(tx *store.Tx) error {
+				if err := s.Write(ctx, func(tx *store.Tx) error {
 					return store.InsertChat(ctx, tx, store.Chat{ID: cid, Title: "good", CreatedAt: time.Now().UTC()})
-				}); wErr != nil {
-					t.Errorf("good write %s failed: %v", cid, wErr)
+				}); err != nil {
+					t.Errorf("good write %s failed: %v", cid, err)
 				}
 			})
 		}
@@ -653,8 +653,8 @@ func TestGroupCommitCrashHelper(t *testing.T) {
 
 		s.WaitQueued(7)
 		close(releaseLeader)
-		if lErr := <-leaderDone; lErr != nil {
-			t.Fatalf("leader write failed: %v", lErr)
+		if err := <-leaderDone; err != nil {
+			t.Fatalf("leader write failed: %v", err)
 		}
 		wg.Wait()
 

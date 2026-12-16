@@ -204,8 +204,8 @@ func TestCheckpointReturnsUnusedDatabasePages(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = records.Close() })
 	if err = records.Write(ctx, func(tx *store.Tx) error {
-		_, writeErr := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
-		return writeErr
+		_, err := store.PutBlob(ctx, tx, "temporary", strings.Repeat("a", 512<<10))
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +263,8 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	var standaloneCompaction id.Entry
 
 	if err = s.Write(ctx, func(tx *store.Tx) error {
-		if writeErr := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "test", CreatedAt: time.Now().UTC()}); writeErr != nil {
-			return writeErr
+		if err := store.InsertChat(ctx, tx, store.Chat{ID: chat, Title: "test", CreatedAt: time.Now().UTC()}); err != nil {
+			return err
 		}
 		var parent *id.Entry
 		for i := range 6 {
@@ -272,27 +272,27 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			r := id.NewRun()
 			runs = append(runs, r)
 			userEntries = append(userEntries, u)
-			if _, writeErr := store.Append(ctx, tx, chat, u, parent, r, body{Role: "user"}); writeErr != nil {
-				return writeErr
+			if _, err := store.Append(ctx, tx, chat, u, parent, r, body{Role: "user"}); err != nil {
+				return err
 			}
-			if writeErr := store.AdmitRun(ctx, tx, r, chat, u); writeErr != nil {
-				return writeErr
+			if err := store.AdmitRun(ctx, tx, r, chat, u); err != nil {
+				return err
 			}
-			if writeErr := store.SetRunStatus(ctx, tx, store.Run{ID: r, Chat: chat}, store.RunCompleted, "", ""); writeErr != nil {
-				return writeErr
+			if err := store.SetRunStatus(ctx, tx, store.Run{ID: r, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+				return err
 			}
 			p := u
 			// On turn 2, include a mid-run compaction (same run).
 			if i == 2 {
 				mc := id.NewEntry()
-				if _, writeErr := store.Append(ctx, tx, chat, mc, &p, r, body{Role: "compaction"}); writeErr != nil {
-					return writeErr
+				if _, err := store.Append(ctx, tx, chat, mc, &p, r, body{Role: "compaction"}); err != nil {
+					return err
 				}
 				p = mc
 			}
 			a := id.NewEntry()
-			if _, writeErr := store.Append(ctx, tx, chat, a, &p, r, body{Role: "assistant"}); writeErr != nil {
-				return writeErr
+			if _, err := store.Append(ctx, tx, chat, a, &p, r, body{Role: "assistant"}); err != nil {
+				return err
 			}
 			p = a
 			// After turn 3, add a standalone compaction turn (new run).
@@ -301,14 +301,14 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 				runs = append(runs, cr)
 				c := id.NewEntry()
 				standaloneCompaction = c
-				if _, writeErr := store.Append(ctx, tx, chat, c, &p, cr, body{Role: "compaction"}); writeErr != nil {
-					return writeErr
+				if _, err := store.Append(ctx, tx, chat, c, &p, cr, body{Role: "compaction"}); err != nil {
+					return err
 				}
-				if writeErr := store.AdmitCompaction(ctx, tx, cr, chat, p, store.Compaction{ID: c}); writeErr != nil {
-					return writeErr
+				if err := store.AdmitCompaction(ctx, tx, cr, chat, p, store.Compaction{ID: c}); err != nil {
+					return err
 				}
-				if writeErr := store.SetRunStatus(ctx, tx, store.Run{ID: cr, Chat: chat}, store.RunCompleted, "", ""); writeErr != nil {
-					return writeErr
+				if err := store.SetRunStatus(ctx, tx, store.Run{ID: cr, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+					return err
 				}
 				p = c
 			}
@@ -318,26 +318,26 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		// Add an edited sibling of root userEntries[0] and of userEntries[4].
 		editRoot := id.NewEntry()
 		editRootRun := id.NewRun()
-		if _, writeErr := store.Append(ctx, tx, chat, editRoot, nil, editRootRun, body{Role: "user"}); writeErr != nil {
-			return writeErr
+		if _, err := store.Append(ctx, tx, chat, editRoot, nil, editRootRun, body{Role: "user"}); err != nil {
+			return err
 		}
-		if writeErr := store.AdmitRun(ctx, tx, editRootRun, chat, editRoot); writeErr != nil {
-			return writeErr
+		if err := store.AdmitRun(ctx, tx, editRootRun, chat, editRoot); err != nil {
+			return err
 		}
-		if writeErr := store.SetRunStatus(ctx, tx, store.Run{ID: editRootRun, Chat: chat}, store.RunCompleted, "", ""); writeErr != nil {
-			return writeErr
+		if err := store.SetRunStatus(ctx, tx, store.Run{ID: editRootRun, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+			return err
 		}
 		edit4 := id.NewEntry()
 		edit4Run := id.NewRun()
 		// Parent of userEntries[4] is standaloneCompaction.
-		if _, writeErr := store.Append(ctx, tx, chat, edit4, &standaloneCompaction, edit4Run, body{Role: "user"}); writeErr != nil {
-			return writeErr
+		if _, err := store.Append(ctx, tx, chat, edit4, &standaloneCompaction, edit4Run, body{Role: "user"}); err != nil {
+			return err
 		}
-		if writeErr := store.AdmitRun(ctx, tx, edit4Run, chat, edit4); writeErr != nil {
-			return writeErr
+		if err := store.AdmitRun(ctx, tx, edit4Run, chat, edit4); err != nil {
+			return err
 		}
-		if writeErr := store.SetRunStatus(ctx, tx, store.Run{ID: edit4Run, Chat: chat}, store.RunCompleted, "", ""); writeErr != nil {
-			return writeErr
+		if err := store.SetRunStatus(ctx, tx, store.Run{ID: edit4Run, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+			return err
 		}
 		return store.MoveHead(ctx, tx, chat, head)
 	}); err != nil {
@@ -355,8 +355,8 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 
 	// Rolled-back write must not advance ChatSequence.
 	_ = s.Write(ctx, func(tx *store.Tx) error {
-		if renameErr := store.RenameChat(ctx, tx, chat, "rolled back"); renameErr != nil {
-			return renameErr
+		if err := store.RenameChat(ctx, tx, chat, "rolled back"); err != nil {
+			return err
 		}
 		return errors.New("abort")
 	})
@@ -382,9 +382,9 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		{7, false, userEntries[0]},
 		{20, false, userEntries[0]},
 	} {
-		tail, truncated, tailErr := store.OutlineTail(ctx, s, chat, head, tc.maxTurns)
-		if tailErr != nil {
-			t.Fatalf("OutlineTail(%d): %v", tc.maxTurns, tailErr)
+		tail, truncated, err := store.OutlineTail(ctx, s, chat, head, tc.maxTurns)
+		if err != nil {
+			t.Fatalf("OutlineTail(%d): %v", tc.maxTurns, err)
 		}
 		if truncated != tc.wantTruncated {
 			t.Errorf("OutlineTail(%d) truncated = %v, want %v", tc.maxTurns, truncated, tc.wantTruncated)
@@ -430,16 +430,16 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			Mime string `json:"mime,omitzero"`
 			Size int64  `json:"size,omitzero"`
 		}{Type: "file", Path: "/tmp/a.png", Name: "a.png", Mime: "image/png", Size: 123})
-		_, appendErr := store.Append(ctx, tx, chat, u, &head, r, msg)
-		return appendErr
+		_, err := store.Append(ctx, tx, chat, u, &head, r, msg)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if f, ok, attachErr := store.AttachedFile(ctx, s, chat, "/tmp/a.png"); attachErr != nil || !ok || f.Name != "a.png" || f.Size != 123 {
-		t.Fatalf("AttachedFile = (%+v, %v, %v), want a.png size 123", f, ok, attachErr)
+	if f, ok, err := store.AttachedFile(ctx, s, chat, "/tmp/a.png"); err != nil || !ok || f.Name != "a.png" || f.Size != 123 {
+		t.Fatalf("AttachedFile = (%+v, %v, %v), want a.png size 123", f, ok, err)
 	}
-	if _, ok, attachErr := store.AttachedFile(ctx, s, chat, "/tmp/missing.png"); attachErr != nil || ok {
-		t.Fatalf("AttachedFile(missing) = (%v, %v), want false, nil", ok, attachErr)
+	if _, ok, err := store.AttachedFile(ctx, s, chat, "/tmp/missing.png"); err != nil || ok {
+		t.Fatalf("AttachedFile(missing) = (%v, %v), want false, nil", ok, err)
 	}
 
 	// Verify query plans directly against the DB file.
@@ -546,21 +546,21 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		offRun := runs[len(runs)-1]
 		for range 140 {
 			off := id.NewEntry()
-			if _, writeErr := store.Append(ctx, tx, chat, off, &offParent, offRun, body{Role: "assistant"}); writeErr != nil {
-				return writeErr
+			if _, err := store.Append(ctx, tx, chat, off, &offParent, offRun, body{Role: "assistant"}); err != nil {
+				return err
 			}
 			offParent = off
 		}
 		branchRun := id.NewRun()
 		branchTip = id.NewEntry()
-		if _, writeErr := store.Append(ctx, tx, chat, branchTip, &head, branchRun, body{Role: "user"}); writeErr != nil {
-			return writeErr
+		if _, err := store.Append(ctx, tx, chat, branchTip, &head, branchRun, body{Role: "user"}); err != nil {
+			return err
 		}
-		if writeErr := store.AdmitRun(ctx, tx, branchRun, chat, branchTip); writeErr != nil {
-			return writeErr
+		if err := store.AdmitRun(ctx, tx, branchRun, chat, branchTip); err != nil {
+			return err
 		}
-		if writeErr := store.SetRunStatus(ctx, tx, store.Run{ID: branchRun, Chat: chat}, store.RunCompleted, "", ""); writeErr != nil {
-			return writeErr
+		if err := store.SetRunStatus(ctx, tx, store.Run{ID: branchRun, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+			return err
 		}
 		return store.MoveHead(ctx, tx, chat, branchTip)
 	}); err != nil {

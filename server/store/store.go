@@ -139,8 +139,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}
-	if closeErr := created.Close(); closeErr != nil {
-		return nil, errors.Join(closeErr, unlock(held))
+	if err := created.Close(); err != nil {
+		return nil, errors.Join(err, unlock(held))
 	}
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
@@ -151,8 +151,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	writer.SetMaxOpenConns(1)
 
-	if migrateErr := migrate(ctx, writer); migrateErr != nil {
-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, migrateErr), writer.Close(), unlock(held))
+	if err := migrate(ctx, writer); err != nil {
+		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), writer.Close(), unlock(held))
 	}
 	rebuilt := vacuumIncrementally(ctx, writer)
 
@@ -243,16 +243,16 @@ func lock(path string) (*os.File, error) {
 		return nil, err
 	}
 
-	if flockErr := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); flockErr != nil {
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		holder, _ := io.ReadAll(io.LimitReader(file, 256))
-		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, flockErr), file.Close())
+		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, err), file.Close())
 	}
 
 	host, _ := os.Hostname()
 	truncated := file.Truncate(0)
 	_, wrote := file.WriteAt(fmt.Appendf(nil, "%d\n%s\n", os.Getpid(), host), 0)
-	if writeErr := errors.Join(truncated, wrote); writeErr != nil {
-		return nil, errors.Join(writeErr, unlock(file))
+	if err := errors.Join(truncated, wrote); err != nil {
+		return nil, errors.Join(err, unlock(file))
 	}
 
 	return file, nil
@@ -274,16 +274,16 @@ func (s *Store) Close() error {
 	pooled := s.readConns
 	s.readConns = nil
 	s.readMu.Unlock()
-	var readCloseErr error
+	var err error
 	for _, rc := range pooled {
-		readCloseErr = errors.Join(readCloseErr, rc.close())
+		err = errors.Join(err, rc.close())
 	}
 	readerErr := s.reader.Close()
 
 	_, ckptErr := s.wconn.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)")
 
 	return errors.Join(
-		readCloseErr,
+		err,
 		readerErr,
 		ckptErr,
 		s.wdb.close(),
@@ -561,7 +561,7 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 		return err
 	}
 	defer func() {
-		if _, rbErr := rc.ExecContext(context.Background(), "ROLLBACK"); rbErr != nil {
+		if _, err := rc.ExecContext(context.Background(), "ROLLBACK"); err != nil {
 			_ = rc.close()
 			return
 		}
@@ -1029,9 +1029,9 @@ func migrate(ctx context.Context, writer *sql.DB) error {
 	defer func() { _ = tx.Rollback() }()
 
 	for _, step := range steps[version:] {
-		statements, readErr := fs.ReadFile(migrations, step)
-		if readErr != nil {
-			return readErr
+		statements, err := fs.ReadFile(migrations, step)
+		if err != nil {
+			return err
 		}
 		if _, execErr := tx.ExecContext(ctx, string(statements)); execErr != nil {
 			return fmt.Errorf("%s: %w", step, execErr)

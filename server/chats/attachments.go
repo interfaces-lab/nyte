@@ -205,9 +205,9 @@ func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachm
 	}
 	size := info.Size()
 	if size <= attachmentLimit {
-		file, openErr := os.Open(path) //nolint:gosec // G304: path is a file sent to the run's chat, where it is now.
-		if openErr != nil {
-			return attachmentResult{}, unreadable(path, openErr)
+		file, err := os.Open(path) //nolint:gosec // G304: path is a file sent to the run's chat, where it is now.
+		if err != nil {
+			return attachmentResult{}, unreadable(path, err)
 		}
 		defer file.Close()
 

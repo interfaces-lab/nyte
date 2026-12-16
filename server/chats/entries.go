@@ -154,8 +154,8 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 		if err != nil {
 			return err
 		}
-		if dup, dupErr := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); dupErr != nil || dup {
-			return dupErr
+		if dup, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); err != nil || dup {
+			return err
 		}
 		files, err := describeFiles(paths)
 		if err != nil {
@@ -166,8 +166,8 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 			if title == "" {
 				title = files[0].Name
 			}
-			if renameErr := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); renameErr != nil {
-				return renameErr
+			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); err != nil {
+				return err
 			}
 		}
 		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text, Files: files})
@@ -217,8 +217,8 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		if err != nil {
 			return err
 		}
-		if idleErr := requireIdle(ctx, tx, p.Chat, "edit a message"); idleErr != nil {
-			return idleErr
+		if err := requireIdle(ctx, tx, p.Chat, "edit a message"); err != nil {
+			return err
 		}
 		files, err := describeFiles(paths)
 		if err != nil {
@@ -245,8 +245,8 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p entryParams) (api.None,
 		if err != nil {
 			return err
 		}
-		if idleErr := requireIdle(ctx, tx, p.Chat, "move to another entry"); idleErr != nil {
-			return idleErr
+		if err := requireIdle(ctx, tx, p.Chat, "move to another entry"); err != nil {
+			return err
 		}
 		path, err := store.Path[Message](ctx, tx, p.Chat, target.ID)
 		if err != nil {

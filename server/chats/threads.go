@@ -27,8 +27,8 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 		if err != nil {
 			return err
 		}
-		if offeredErr := c.offered(opening.Model); offeredErr != nil {
-			return offeredErr
+		if err := c.offered(opening.Model); err != nil {
+			return err
 		}
 		thinking := own.Thinking
 		if opening.Model != nil {
@@ -45,8 +45,8 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if insertErr := store.InsertChat(ctx, tx, chat); insertErr != nil {
-			return insertErr
+		if err := store.InsertChat(ctx, tx, chat); err != nil {
+			return err
 		}
 		return enqueue(ctx, tx, chat, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: opening.Prompt})
 	})

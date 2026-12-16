@@ -962,8 +962,8 @@ func TestAnIdleHTTPConnectionIsClosed(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	if _, writeErr := conn.Write([]byte("GET /api/help HTTP/1.1\r\nHost: nyte\r\n\r\n")); writeErr != nil {
-		t.Fatal(writeErr)
+	if _, err := conn.Write([]byte("GET /api/help HTTP/1.1\r\nHost: nyte\r\n\r\n")); err != nil {
+		t.Fatal(err)
 	}
 	reader := bufio.NewReader(conn)
 	answer, err := http.ReadResponse(reader, nil)

@@ -366,18 +366,18 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	after.Query = p.Query
 	var listed []store.Row
 	if err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		var readErr error
+		var err error
 		switch {
 		case p.Side:
-			listed, readErr = store.SideRows(ctx, from, *p.Parent, after, listRows+1)
+			listed, err = store.SideRows(ctx, from, *p.Parent, after, listRows+1)
 		case p.Parent != nil:
-			listed, readErr = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
+			listed, err = store.ChildRows(ctx, from, *p.Parent, after, listRows+1)
 		case p.Archived:
-			listed, readErr = store.ArchivedRows(ctx, from, after, listRows+1)
+			listed, err = store.ArchivedRows(ctx, from, after, listRows+1)
 		default:
-			listed, readErr = store.RootRows(ctx, from, after, listRows+1)
+			listed, err = store.RootRows(ctx, from, after, listRows+1)
 		}
-		return readErr
+		return err
 	}); err != nil {
 		return ListPage{}, err
 	}

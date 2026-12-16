@@ -123,8 +123,8 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 		if err != nil {
 			return err
 		}
-		if _, stepErr := c.stepTurns(ctx, from, chat.ID, path, paged.turns, paged.held, nil, detail); stepErr != nil {
-			return stepErr
+		if _, err := c.stepTurns(ctx, from, chat.ID, path, paged.turns, paged.held, nil, detail); err != nil {
+			return err
 		}
 		runs, err := runsOn(ctx, from, path, paged.named)
 		answer = Turns{Head: chat.Head, Turns: paged.turns, Runs: runs, Earlier: paged.earlier}

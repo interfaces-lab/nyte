@@ -26,8 +26,8 @@ func (c *Chats) compactChat(ctx context.Context, _ api.Owner, p compactionParams
 			if err != nil {
 				return err
 			}
-			if entry, found, lookupErr := store.Lookup[Message](ctx, tx, p.ID); lookupErr != nil {
-				return lookupErr
+			if entry, found, err := store.Lookup[Message](ctx, tx, p.ID); err != nil {
+				return err
 			} else if found {
 				if entry.Chat != p.Chat || entry.Body.Role != RoleCompaction {
 					return idConflict(p.ID)
@@ -51,8 +51,8 @@ func (c *Chats) compactChat(ctx context.Context, _ api.Owner, p compactionParams
 			case chat.Head == nil:
 				return apiErrf(api.CodeBadRequest, "chat %s has nothing to compact yet", p.Chat)
 			}
-			if _, live, liveErr := store.LiveRun(ctx, tx, p.Chat); liveErr != nil {
-				return liveErr
+			if _, live, err := store.LiveRun(ctx, tx, p.Chat); err != nil {
+				return err
 			} else if live {
 				return apiErrf(api.CodeConflict, "chat %s has a run going; compact once it has finished, or stop it first", p.Chat)
 			}

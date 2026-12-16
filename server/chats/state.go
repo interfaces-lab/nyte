@@ -35,8 +35,8 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 		if _, found, err := store.GetChat(ctx, tx, p.Chat); err != nil {
 			return err
 		} else if !found {
-			if deleted, delErr := store.Deleted(ctx, tx, p.Chat); delErr != nil || deleted {
-				return delErr
+			if deleted, err := store.Deleted(ctx, tx, p.Chat); err != nil || deleted {
+				return err
 			}
 			return apiErrf(api.CodeNotFound, "chat %s doesn't exist", p.Chat)
 		}
@@ -44,8 +44,8 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p chatParams) (api.
 		if err != nil {
 			return err
 		}
-		if run, live, liveErr := store.LiveRunIn(ctx, tx, chats); liveErr != nil {
-			return liveErr
+		if run, live, err := store.LiveRunIn(ctx, tx, chats); err != nil {
+			return err
 		} else if live {
 			if run.Chat == p.Chat {
 				return apiErrf(api.CodeConflict, "chat %s has run %s going; stop it with runs.stop before deleting the chat", p.Chat, run.ID)

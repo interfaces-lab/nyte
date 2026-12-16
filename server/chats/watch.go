@@ -418,9 +418,9 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 				case RoleAssistant:
 					node, ok := held[entry.ID]
 					if !ok {
-						looked, found, lookupErr := store.Lookup[Message](ctx, from, entry.ID)
-						if lookupErr != nil {
-							return lookupErr
+						looked, found, err := store.Lookup[Message](ctx, from, entry.ID)
+						if err != nil {
+							return err
 						}
 						if !found {
 							left = 0
@@ -438,9 +438,9 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			}
 			if left > 0 && len(path) > 0 && path[0].Parent != nil {
 				for at := path[0].Parent; at != nil && left > 0; left-- {
-					node, found, lookupErr := store.Lookup[Message](ctx, from, *at)
-					if lookupErr != nil {
-						return lookupErr
+					node, found, err := store.Lookup[Message](ctx, from, *at)
+					if err != nil {
+						return err
 					}
 					if !found || node.Body.Role == RoleCompaction {
 						break
