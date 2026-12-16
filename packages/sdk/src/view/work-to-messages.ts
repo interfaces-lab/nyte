@@ -11,6 +11,7 @@ import type {
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
 import { FIND_FILES_TOOL, canonicalTool, harnessDetail } from "./harness-tools.ts";
+import type { CanonicalTool } from "./harness-tools.ts";
 import { partKeys } from "./part-keys.ts";
 import { namedTool } from "./tool-words.ts";
 
@@ -170,9 +171,14 @@ const DELEGATE_TOOLS = new Map<string, DelegateRole>([
 ]);
 
 function inputText(input: ChatsStep["input"], ...keys: readonly string[]): string | undefined {
-  return keys
-    .map((key) => input?.[key])
-    .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  if (input === undefined) return undefined;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (key === undefined) continue;
+    const value = input[key];
+    if (typeof value === "string" && value.trim() !== "") return value;
+  }
+  return undefined;
 }
 
 function labelSubject(
@@ -192,22 +198,11 @@ function agentTitle(text: string): string {
   return line.length > 60 ? `${line.slice(0, 60).join("").trim()}…` : line.join("");
 }
 
-/**
- * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
- * input. A harness's call reads as the Nyte tool it stands for (see {@linkcode canonicalTool}),
- * not by the server's view of the harness's name, and with the harness's own keys, such as
- * `file_path` for `path` and `description` for `title`. A `list` with no path lists
- * the chat's folder. A delegate is titled as the server titles its chat, by its `title` or its
- * task's first line cut to 60 characters, so a card and the chat's row agree. A tool with no
- * words of its own reads by the title its extension gave it, and a step the server can't classify
- * (an engine's own tool that no extension presents) falls back to its name, which reads as
- * "Ran <name>".
- */
-export function toolClass(
+function toolClassFor(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
+  called: CanonicalTool,
 ): ToolClass {
   const stored = step.name ?? "";
-  const called = canonicalTool(stored, step.input);
   const { name, input } = called;
   const tool = name === stored ? step.tool : undefined;
   const path = inputText(input, "path", "file_path", "notebook_path");
@@ -287,6 +282,23 @@ export function toolClass(
   const label = name === "" ? (step.label ?? "tool") : name;
   const detail = harnessDetail(called);
   return detail === undefined ? { kind: "custom", label } : { kind: "custom", label, detail };
+}
+
+/**
+ * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
+ * input. A harness's call reads as the Nyte tool it stands for (see {@linkcode canonicalTool}),
+ * not by the server's view of the harness's name, and with the harness's own keys, such as
+ * `file_path` for `path` and `description` for `title`. A `list` with no path lists
+ * the chat's folder. A delegate is titled as the server titles its chat, by its `title` or its
+ * task's first line cut to 60 characters, so a card and the chat's row agree. A tool with no
+ * words of its own reads by the title its extension gave it, and a step the server can't classify
+ * (an engine's own tool that no extension presents) falls back to its name, which reads as
+ * "Ran <name>".
+ */
+export function toolClass(
+  step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
+): ToolClass {
+  return toolClassFor(step, canonicalTool(step.name ?? "", step.input));
 }
 
 /** How the run that wrote a turn ended, or that it still runs. */
@@ -387,7 +399,7 @@ function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
     call: call.id,
     name: called.name,
     args: called.input ?? null,
-    class: toolClass(call),
+    class: toolClassFor(call, called),
   };
 
   return {
@@ -419,6 +431,175 @@ export interface TurnWork {
   readonly whole?: ReadonlyMap<string, string>;
 }
 
+type RunningToolPart = Omit<ToolPart, "state"> & {
+  readonly state: Extract<ToolPartState, { readonly phase: "running" }>;
+};
+
+interface OpenToolRef {
+  readonly stepIndex: number;
+  readonly msgIndex: number;
+  readonly stepKey: string;
+  readonly baseTool: RunningToolPart;
+}
+
+interface CachedTextLikeStep {
+  readonly kind: "text-like";
+  readonly at: number;
+  readonly createdAt: number;
+  readonly settled: PartStatus;
+  savedKey: string | undefined;
+  wholeText: string | undefined;
+  message: Message;
+}
+
+interface CachedSettledToolStep {
+  readonly kind: "tool-settled";
+  readonly at: number;
+  readonly createdAt: number;
+  readonly settled: PartStatus;
+  readonly call: ToolCall;
+  readonly runSensitive: boolean;
+  run: RunState;
+  message: ToolPart;
+  canvasView: CanvasView | undefined;
+  canvasMessage: Message | undefined;
+}
+
+interface CachedRunningToolStep {
+  readonly kind: "tool-running";
+  readonly at: number;
+  readonly createdAt: number;
+  readonly settled: PartStatus;
+  readonly call: ToolCall;
+  run: RunState;
+  message: RunningToolPart;
+  canvasView: CanvasView | undefined;
+  canvasMessage: Message | undefined;
+}
+
+type CachedStepEntry = CachedTextLikeStep | CachedSettledToolStep | CachedRunningToolStep;
+
+interface SettledStepsCache {
+  readonly steps: readonly ChatsStep[];
+  readonly answer: IdEntry | undefined;
+  readonly run: RunState;
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly turn: IdEntry | undefined;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+  readonly messages: readonly Message[];
+  readonly stepMessageStart: readonly number[];
+  readonly stepLastAt: readonly number[];
+  readonly lastAt: number;
+  readonly openTools: readonly OpenToolRef[];
+  savedKeys: ReadonlySet<string> | undefined;
+}
+
+const EMPTY_MESSAGES: readonly Message[] = [];
+const EMPTY_OPEN_TOOLS: readonly OpenToolRef[] = [];
+const stepConversionCache = new WeakMap<ChatsStep, CachedStepEntry>();
+const settledStepsCache = new WeakMap<readonly ChatsStep[], SettledStepsCache>();
+const settledPrefixCache = new WeakMap<ChatsStep, SettledStepsCache>();
+
+function buildSettledToolMessage(
+  step: ChatsStep,
+  at: number,
+  settled: PartStatus,
+  call: ToolCall,
+  run: RunState,
+): ToolPart {
+  const edits = step.edits ?? [];
+  let changes: { readonly added: number; readonly removed: number } | null = null;
+  if (edits.length > 0) {
+    let added = 0;
+    let removed = 0;
+    for (let j = 0; j < edits.length; j++) {
+      const edit = edits[j];
+      if (edit !== undefined) {
+        added += edit.added;
+        removed += edit.removed;
+      }
+    }
+    changes = { added, removed };
+  }
+  return {
+    kind: "part",
+    id: step.key,
+    at,
+    partKind: "tool",
+    elided: (step.clipped ?? 0) > 0,
+    entry: step.entry,
+    ...(step.result === undefined ? {} : { result: step.result }),
+    ...(step.calls === undefined
+      ? {}
+      : {
+          calls: step.calls.map((nested) => nestedMessage(nested, run)),
+          moreCalls: step.more_calls ?? 0,
+        }),
+    status: settled,
+    state: {
+      ...call,
+      phase: "settled",
+      outcome: toolOutcome(step, run),
+      changes,
+      edits,
+    },
+  };
+}
+
+function buildRunningToolMessage(
+  step: ChatsStep,
+  at: number,
+  call: ToolCall,
+  run: RunState,
+): RunningToolPart {
+  return {
+    kind: "part",
+    id: step.key,
+    at,
+    partKind: "tool",
+    elided: (step.clipped ?? 0) > 0,
+    entry: step.entry,
+    ...(step.calls === undefined
+      ? {}
+      : {
+          calls: step.calls.map((nested) => nestedMessage(nested, run)),
+          moreCalls: step.more_calls ?? 0,
+        }),
+    status: openStatus(run),
+    state: {
+      ...call,
+      phase: "running",
+      progress: null,
+    },
+  };
+}
+
+function resolveCanvasMessage(
+  step: ChatsStep,
+  entry: CachedSettledToolStep | CachedRunningToolStep,
+  canvases: ReadonlyMap<string, CanvasView> | undefined,
+  canvasesSize: number,
+): Message | undefined {
+  if (canvases === undefined || canvasesSize === 0) return undefined;
+  const callId = step.key.startsWith("call:") ? step.key.slice(5) : step.key;
+  const drawn = canvases.get(callId);
+  if (drawn === undefined) return undefined;
+  if (entry.canvasView === drawn && entry.canvasMessage !== undefined) return entry.canvasMessage;
+  const message: Message = {
+    kind: "part",
+    id: `canvas:${drawn.canvas}`,
+    at: entry.at,
+    status: entry.settled,
+    partKind: "canvas",
+    state: drawn,
+  };
+  entry.canvasView = drawn;
+  entry.canvasMessage = message;
+  return message;
+}
+
 /** The turn's steps, then its unsaved live thinking and text, as messages in order. */
 export function stepMessages({
   steps,
@@ -430,143 +611,377 @@ export function stepMessages({
   whole,
 }: TurnWork): readonly Message[] {
   const keys = partKeys(turn ?? "", steps);
-  const progress = new Map(
-    live.flatMap((item) => (item.kind === "tool" ? [[`call:${item.id}`, item.text]] : [])),
-  );
-  const messages: Message[] = [];
-  let lastAt = 0;
+  let progress: Map<string, string> | undefined;
+  let hasNamedLiveTool = false;
+  for (let i = 0; i < live.length; i++) {
+    const item = live[i];
+    if (item !== undefined && item.kind === "tool") {
+      if (item.name !== undefined) hasNamedLiveTool = true;
+      progress ??= new Map<string, string>();
+      progress.set(`call:${item.id}`, item.text);
+    }
+  }
 
-  for (const step of steps) {
-    const at = parseTimestampMs(step.started_at ?? step.created_at);
-    lastAt = parseTimestampMs(step.created_at);
-    const settled: PartStatus = {
-      kind: "settled",
-      endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
-    };
+  const canvasesSize = canvases?.size ?? 0;
+  const wholeSize = whole?.size ?? 0;
+  const cached = settledStepsCache.get(steps);
+  let baseMessages: readonly Message[];
+  let lastAt: number;
+  let openTools: readonly OpenToolRef[];
+  let cacheEntry: SettledStepsCache | undefined;
 
-    switch (step.kind) {
-      case "thinking":
-      case "compaction":
-        messages.push({
-          kind: "part",
-          id: step.key,
-          key: keys.saved.get(step.key),
-          at,
-          status: settled,
-          partKind: step.kind,
-          state: { markdown: whole?.get(step.key) ?? step.text ?? "" },
-        });
-        break;
-      case "text":
-        if (step.entry === answer) break;
-        messages.push({
-          kind: "part",
-          id: step.key,
-          key: keys.saved.get(step.key),
-          at,
-          status: settled,
-          partKind: "text",
-          state: { markdown: whole?.get(step.key) ?? step.text ?? "" },
-        });
-        break;
-      case "tool": {
-        const called = canonicalTool(step.name ?? "", step.input);
-        const call = {
-          call: step.key,
-          name: called.name,
-          args: called.input ?? null,
-          class: toolClass(step),
-        };
-        const done = step.result !== undefined || step.outcome !== undefined;
-        const edits = step.edits ?? [];
-        messages.push({
-          kind: "part",
-          id: step.key,
-          at,
-          partKind: "tool",
-          elided: (step.clipped ?? 0) > 0,
-          entry: step.entry,
-          ...(step.result === undefined ? {} : { result: step.result }),
-          ...(step.calls === undefined
-            ? {}
-            : {
-                calls: step.calls.map((nested) => nestedMessage(nested, run)),
-                moreCalls: step.more_calls ?? 0,
-              }),
-          status: done ? settled : openStatus(run),
-          state: done
-            ? {
-                ...call,
-                phase: "settled",
-                outcome: toolOutcome(step, run),
-                changes:
-                  edits.length === 0
-                    ? null
-                    : {
-                        added: edits.reduce((sum, edit) => sum + edit.added, 0),
-                        removed: edits.reduce((sum, edit) => sum + edit.removed, 0),
-                      },
-                edits,
-              }
-            : {
-                ...call,
-                phase: "running",
-                progress: progress.has(step.key) ? { text: progress.get(step.key) ?? "" } : null,
-              },
-        });
-        const drawn = canvases?.get(step.key.replace(/^call:/u, ""));
-        if (drawn !== undefined) {
-          messages.push({
-            kind: "part",
-            id: `canvas:${drawn.canvas}`,
-            at,
-            status: settled,
-            partKind: "canvas",
-            state: drawn,
-          });
+  if (steps.length === 0) {
+    baseMessages = EMPTY_MESSAGES;
+    lastAt = 0;
+    openTools = EMPTY_OPEN_TOOLS;
+  } else if (
+    cached !== undefined &&
+    cached.answer === answer &&
+    cached.run === run &&
+    cached.canvases === canvases &&
+    cached.canvasesSize === canvasesSize &&
+    cached.turn === turn &&
+    cached.whole === whole &&
+    cached.wholeSize === wholeSize
+  ) {
+    baseMessages = cached.messages;
+    lastAt = cached.lastAt;
+    openTools = cached.openTools;
+    cacheEntry = cached;
+  } else {
+    const first = steps[0];
+    const prefix = first === undefined ? undefined : settledPrefixCache.get(first);
+    let startIndex = 0;
+    let built: Message[];
+    let stepMessageStart: number[];
+    let stepLastAt: number[];
+    let nextOpenTools: OpenToolRef[];
+    let reusableSavedKeys: ReadonlySet<string> | undefined;
+
+    if (
+      prefix !== undefined &&
+      prefix.answer === answer &&
+      prefix.run === run &&
+      prefix.canvases === canvases &&
+      prefix.canvasesSize === canvasesSize &&
+      prefix.turn === turn &&
+      prefix.whole === whole &&
+      prefix.wholeSize === wholeSize
+    ) {
+      const limit = Math.min(steps.length, prefix.steps.length);
+      let matched = 0;
+      while (matched < limit && steps[matched] === prefix.steps[matched]) {
+        matched += 1;
+      }
+      if (matched > 0) {
+        const msgCut =
+          matched === prefix.steps.length
+            ? prefix.messages.length
+            : (prefix.stepMessageStart[matched] ?? 0);
+        built = prefix.messages.slice(0, msgCut);
+        stepMessageStart = prefix.stepMessageStart.slice(0, matched);
+        stepLastAt = prefix.stepLastAt.slice(0, matched);
+        lastAt = stepLastAt[matched - 1] ?? 0;
+        nextOpenTools =
+          prefix.openTools.length === 0
+            ? []
+            : prefix.openTools.filter((entry) => entry.stepIndex < matched);
+        startIndex = matched;
+        if (matched === prefix.steps.length && prefix.savedKeys !== undefined) {
+          reusableSavedKeys = prefix.savedKeys;
         }
-        break;
+      } else {
+        built = [];
+        stepMessageStart = [];
+        stepLastAt = [];
+        lastAt = 0;
+        nextOpenTools = [];
+      }
+    } else {
+      built = [];
+      stepMessageStart = [];
+      stepLastAt = [];
+      lastAt = 0;
+      nextOpenTools = [];
+    }
+
+    for (let i = startIndex; i < steps.length; i++) {
+      stepMessageStart.push(built.length);
+      const step = steps[i];
+      if (step === undefined) {
+        stepLastAt.push(lastAt);
+        continue;
+      }
+
+      if (step.kind === "text" && step.entry === answer) {
+        lastAt = parseTimestampMs(step.created_at);
+        stepLastAt.push(lastAt);
+        continue;
+      }
+
+      const existing = stepConversionCache.get(step);
+
+      switch (step.kind) {
+        case "thinking":
+        case "compaction":
+        case "text": {
+          const savedKey = step.kind === "compaction" ? undefined : keys.saved.get(step.key);
+          const wholeText = wholeSize > 0 ? whole?.get(step.key) : undefined;
+          if (existing !== undefined && existing.kind === "text-like") {
+            lastAt = existing.createdAt;
+            if (existing.savedKey !== savedKey || existing.wholeText !== wholeText) {
+              existing.savedKey = savedKey;
+              existing.wholeText = wholeText;
+              existing.message = {
+                kind: "part",
+                id: step.key,
+                key: savedKey,
+                at: existing.at,
+                status: existing.settled,
+                partKind: step.kind,
+                state: { markdown: wholeText ?? step.text ?? "" },
+              };
+            }
+            built.push(existing.message);
+          } else {
+            const at = parseTimestampMs(step.started_at ?? step.created_at);
+            const createdAt = parseTimestampMs(step.created_at);
+            lastAt = createdAt;
+            const settled: PartStatus = {
+              kind: "settled",
+              endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+            };
+            const message: Message = {
+              kind: "part",
+              id: step.key,
+              key: savedKey,
+              at,
+              status: settled,
+              partKind: step.kind,
+              state: { markdown: wholeText ?? step.text ?? "" },
+            };
+            stepConversionCache.set(step, {
+              kind: "text-like",
+              at,
+              createdAt,
+              settled,
+              savedKey,
+              wholeText,
+              message,
+            });
+            built.push(message);
+          }
+          break;
+        }
+        case "tool": {
+          const done = step.result !== undefined || step.outcome !== undefined;
+          let toolEntry: CachedSettledToolStep | CachedRunningToolStep;
+          if (done) {
+            let entry: CachedSettledToolStep;
+            if (existing !== undefined && existing.kind === "tool-settled") {
+              entry = existing;
+              if (entry.runSensitive && entry.run !== run) {
+                entry.run = run;
+                entry.message = buildSettledToolMessage(
+                  step,
+                  entry.at,
+                  entry.settled,
+                  entry.call,
+                  run,
+                );
+              }
+            } else {
+              const at = parseTimestampMs(step.started_at ?? step.created_at);
+              const createdAt = parseTimestampMs(step.created_at);
+              const settled: PartStatus = {
+                kind: "settled",
+                endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+              };
+              const called = canonicalTool(step.name ?? "", step.input);
+              const call: ToolCall = {
+                call: step.key,
+                name: called.name,
+                args: called.input ?? null,
+                class: toolClassFor(step, called),
+              };
+              const runSensitive = step.outcome === "unknown" || step.calls !== undefined;
+              entry = {
+                kind: "tool-settled",
+                at,
+                createdAt,
+                settled,
+                call,
+                runSensitive,
+                run,
+                message: buildSettledToolMessage(step, at, settled, call, run),
+                canvasView: undefined,
+                canvasMessage: undefined,
+              };
+              stepConversionCache.set(step, entry);
+            }
+            toolEntry = entry;
+            lastAt = entry.createdAt;
+            built.push(entry.message);
+          } else {
+            let entry: CachedRunningToolStep;
+            if (existing !== undefined && existing.kind === "tool-running") {
+              entry = existing;
+              if (entry.run !== run) {
+                entry.run = run;
+                entry.message = buildRunningToolMessage(step, entry.at, entry.call, run);
+              }
+            } else {
+              const at = parseTimestampMs(step.started_at ?? step.created_at);
+              const createdAt = parseTimestampMs(step.created_at);
+              const settled: PartStatus = {
+                kind: "settled",
+                endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+              };
+              const called = canonicalTool(step.name ?? "", step.input);
+              const call: ToolCall = {
+                call: step.key,
+                name: called.name,
+                args: called.input ?? null,
+                class: toolClassFor(step, called),
+              };
+              entry = {
+                kind: "tool-running",
+                at,
+                createdAt,
+                settled,
+                call,
+                run,
+                message: buildRunningToolMessage(step, at, call, run),
+                canvasView: undefined,
+                canvasMessage: undefined,
+              };
+              stepConversionCache.set(step, entry);
+            }
+            toolEntry = entry;
+            lastAt = entry.createdAt;
+            const msgIndex = built.length;
+            built.push(entry.message);
+            nextOpenTools.push({
+              stepIndex: i,
+              msgIndex,
+              stepKey: step.key,
+              baseTool: entry.message,
+            });
+          }
+          const canvasMessage = resolveCanvasMessage(step, toolEntry, canvases, canvasesSize);
+          if (canvasMessage !== undefined) built.push(canvasMessage);
+          break;
+        }
+      }
+      stepLastAt.push(lastAt);
+    }
+
+    let nextSavedKeys: ReadonlySet<string> | undefined;
+    if (reusableSavedKeys !== undefined) {
+      if (startIndex === steps.length) {
+        nextSavedKeys = reusableSavedKeys;
+      } else {
+        const grown = new Set(reusableSavedKeys);
+        for (let i = startIndex; i < steps.length; i++) {
+          const step = steps[i];
+          if (step !== undefined) grown.add(step.key);
+        }
+        nextSavedKeys = grown;
+      }
+    }
+
+    baseMessages = built;
+    openTools = nextOpenTools.length === 0 ? EMPTY_OPEN_TOOLS : nextOpenTools;
+    cacheEntry = {
+      steps,
+      answer,
+      run,
+      canvases,
+      canvasesSize,
+      turn,
+      whole,
+      wholeSize,
+      messages: built,
+      stepMessageStart,
+      stepLastAt,
+      lastAt,
+      openTools,
+      savedKeys: nextSavedKeys,
+    };
+    settledStepsCache.set(steps, cacheEntry);
+    if (first !== undefined) settledPrefixCache.set(first, cacheEntry);
+  }
+
+  if (live.length === 0) return baseMessages;
+
+  const messages = baseMessages.slice();
+
+  if (progress !== undefined && openTools.length > 0) {
+    for (let i = 0; i < openTools.length; i++) {
+      const open = openTools[i];
+      if (open === undefined) continue;
+      const text = progress.get(open.stepKey);
+      if (text !== undefined) {
+        messages[open.msgIndex] = {
+          ...open.baseTool,
+          state: { ...open.baseTool.state, progress: { text } },
+        };
       }
     }
   }
 
-  const streamed = { text: 0, thinking: 0 };
+  let streamedText = 0;
+  let streamedThinking = 0;
 
-  for (const item of live) {
-    if (item.kind !== "thinking" && item.kind !== "text") continue;
+  for (let i = 0; i < live.length; i++) {
+    const item = live[i];
+    if (item === undefined || (item.kind !== "thinking" && item.kind !== "text")) continue;
+    const nth = item.kind === "text" ? streamedText++ : streamedThinking++;
     messages.push({
       kind: "part",
       id: item.id,
-      key: keys.live(item.kind, streamed[item.kind]),
+      key: keys.live(item.kind, nth),
       at: lastAt,
       status: { kind: "live" },
       partKind: item.kind,
       state: { markdown: item.text },
     });
-    streamed[item.kind] += 1;
   }
 
-  const saved = new Set(steps.map((step) => step.key));
+  if (hasNamedLiveTool) {
+    let saved = cacheEntry?.savedKeys;
+    if (saved === undefined) {
+      const set = new Set<string>();
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        if (step !== undefined) set.add(step.key);
+      }
+      saved = set;
+      if (cacheEntry !== undefined) cacheEntry.savedKeys = set;
+    }
 
-  for (const item of live) {
-    const key = `call:${item.id}`;
-    if (item.kind !== "tool" || item.name === undefined || saved.has(key)) continue;
-    const called = canonicalTool(item.name, item.input);
-    messages.push({
-      kind: "part",
-      id: key,
-      at: lastAt,
-      partKind: "tool",
-      status: { kind: "live" },
-      state: {
-        call: key,
-        name: called.name,
-        args: called.input ?? null,
-        class: toolClass(item),
-        phase: "running",
-        progress: item.text === "" ? null : { text: item.text },
-      },
-    });
+    for (let i = 0; i < live.length; i++) {
+      const item = live[i];
+      if (item === undefined || item.kind !== "tool" || item.name === undefined) continue;
+      const key = `call:${item.id}`;
+      if (saved.has(key)) continue;
+      const called = canonicalTool(item.name, item.input);
+      messages.push({
+        kind: "part",
+        id: key,
+        at: lastAt,
+        partKind: "tool",
+        status: { kind: "live" },
+        state: {
+          call: key,
+          name: called.name,
+          args: called.input ?? null,
+          class: toolClassFor(item, called),
+          phase: "running",
+          progress: item.text === "" ? null : { text: item.text },
+        },
+      });
+    }
   }
 
   return messages;

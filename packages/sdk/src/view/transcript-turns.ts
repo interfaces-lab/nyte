@@ -1,6 +1,7 @@
 import type {
   CanvasView,
   ChatsLive,
+  ChatsLiveItem,
   ChatsRetry,
   ChatsRunView,
   ChatsStep,
@@ -136,24 +137,361 @@ export function transcriptPartKey(part: TranscriptDisplayPart): string {
   return `${part.kind}:${first === undefined ? "" : partKey(first)}`;
 }
 
-function inFlight(message: Message): boolean {
-  return message.partKind === "tool"
-    ? message.state.phase === "running" && message.status.kind === "live"
-    : message.status.kind === "live";
-}
-
 function runningTasks(messages: readonly Message[]): ReadonlySet<string> {
-  return new Set(
-    messages.flatMap((message) =>
+  const tasks = new Set<string>();
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (
+      message !== undefined &&
       message.partKind === "tool" &&
       message.state.phase === "running" &&
       message.state.class.kind === "delegate" &&
       message.state.class.role === "task" &&
       message.state.class.child !== null
-        ? [message.state.class.child]
-        : [],
-    ),
-  );
+    ) {
+      tasks.add(message.state.class.child);
+    }
+  }
+  return tasks;
+}
+
+const EMPTY_STEPS: readonly ChatsStep[] = [];
+const EMPTY_LIVE: readonly ChatsLiveItem[] = [];
+const EMPTY_MESSAGES: readonly Message[] = [];
+const EMPTY_WRITTEN: ReadonlyMap<string, number> = new Map();
+const EMPTY_TASKS: ReadonlySet<string> = new Set();
+
+interface CachedWrittenPrefix {
+  readonly steps: readonly ChatsStep[];
+  readonly map: ReadonlyMap<string, number>;
+}
+
+const runsIndexCache = new WeakMap<readonly ChatsRunView[], ReadonlyMap<IdEntry, ChatsRunView>>();
+const writtenSequenceCache = new WeakMap<readonly ChatsStep[], ReadonlyMap<string, number>>();
+const writtenPrefixCache = new WeakMap<ChatsStep, CachedWrittenPrefix>();
+
+function indexRuns(runs: readonly ChatsRunView[]): ReadonlyMap<IdEntry, ChatsRunView> {
+  const cached = runsIndexCache.get(runs);
+  if (cached !== undefined) return cached;
+  const map = new Map<IdEntry, ChatsRunView>();
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    if (run !== undefined) map.set(run.id, run);
+  }
+  runsIndexCache.set(runs, map);
+  return map;
+}
+
+function sameWrittenStep(a: ChatsStep | undefined, b: ChatsStep | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  if (a.kind !== "text" && b.kind !== "text") return true;
+  return a.kind === "text" && b.kind === "text" && a.key === b.key && a.sequence === b.sequence;
+}
+
+function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> {
+  const length = steps.length;
+  if (length === 0) return EMPTY_WRITTEN;
+  const cached = writtenSequenceCache.get(steps);
+  if (cached !== undefined) return cached;
+
+  const first = steps[0];
+  const prev = first === undefined ? undefined : writtenPrefixCache.get(first);
+  if (prev !== undefined && length >= prev.steps.length) {
+    const prevSteps = prev.steps;
+    const prevLength = prevSteps.length;
+    let allMatch = true;
+    for (let i = 0; i < prevLength; i++) {
+      if (!sameWrittenStep(steps[i], prevSteps[i])) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) {
+      let extended: Map<string, number> | undefined;
+      for (let i = prevLength; i < length; i++) {
+        const step = steps[i];
+        if (step !== undefined && step.kind === "text") {
+          extended ??= new Map(prev.map);
+          extended.set(step.key, Number(step.sequence));
+        }
+      }
+      const result = extended ?? prev.map;
+      writtenSequenceCache.set(steps, result);
+      if (first !== undefined) writtenPrefixCache.set(first, { steps, map: result });
+      return result;
+    }
+  }
+
+  let map: Map<string, number> | undefined;
+  for (let i = 0; i < length; i++) {
+    const step = steps[i];
+    if (step !== undefined && step.kind === "text") {
+      map ??= new Map();
+      map.set(step.key, Number(step.sequence));
+    }
+  }
+  const result = map ?? EMPTY_WRITTEN;
+  writtenSequenceCache.set(steps, result);
+  if (first !== undefined) writtenPrefixCache.set(first, { steps, map: result });
+  return result;
+}
+
+interface CachedTurn {
+  readonly run: ChatsRunView | undefined;
+  readonly feedStatus: TurnSteps["status"] | undefined;
+  readonly steps: readonly ChatsStep[] | undefined;
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+  readonly latest: boolean;
+  readonly joins: boolean;
+  readonly lastOfRun: boolean;
+  readonly inOpenedAt: number;
+  readonly inOpenedWorked: boolean;
+  readonly live: ChatsLive | undefined;
+  readonly outOpenedAt: number;
+  readonly outOpenedWorked: boolean;
+  readonly view: TurnView;
+}
+
+interface CachedTranscriptResult {
+  readonly runs: readonly ChatsRunView[];
+  readonly work: ReadonlyMap<IdEntry, TurnSteps>;
+  readonly workSize: number;
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+  readonly live: ChatsLive | undefined;
+  readonly lastWorking: boolean;
+  readonly lastFeed: TurnSteps | undefined;
+  readonly lastInOpenedAt: number;
+  readonly lastInOpenedWorked: boolean;
+  readonly views: readonly TurnView[];
+}
+
+const turnViewCache = new WeakMap<ChatsTurn, CachedTurn>();
+const transcriptResultCache = new WeakMap<readonly ChatsTurn[], CachedTranscriptResult>();
+
+interface BuildTurnParams {
+  readonly turn: ChatsTurn;
+  readonly run: ChatsRunView | undefined;
+  readonly state: RunState;
+  readonly working: boolean;
+  readonly feed: TurnSteps | undefined;
+  readonly feedStatus: TurnSteps["status"] | undefined;
+  readonly steps: readonly ChatsStep[] | undefined;
+  readonly latest: boolean;
+  readonly joins: boolean;
+  readonly lastOfRun: boolean;
+  readonly inOpenedAt: number;
+  readonly inOpenedWorked: boolean;
+  readonly live: ChatsLive | undefined;
+  readonly liveItems: readonly ChatsLiveItem[];
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+}
+
+function buildTurnView({
+  turn,
+  run,
+  state,
+  working,
+  feed,
+  feedStatus,
+  steps,
+  latest,
+  joins,
+  lastOfRun,
+  inOpenedAt,
+  inOpenedWorked,
+  live,
+  liveItems,
+  canvases,
+  canvasesSize,
+  whole,
+  wholeSize,
+}: BuildTurnParams): {
+  readonly view: TurnView;
+  readonly outOpenedAt: number;
+  readonly outOpenedWorked: boolean;
+} {
+  const readySteps = steps ?? EMPTY_STEPS;
+  const answer = turn.answer;
+  let said: ChatsStep | undefined;
+  if (answer !== undefined) {
+    for (let i = 0; i < readySteps.length; i++) {
+      const step = readySteps[i];
+      if (step !== undefined && step.kind === "text" && step.entry === answer.id) {
+        said = step;
+        break;
+      }
+    }
+  }
+  const messages =
+    feed?.status === "ready"
+      ? stepMessages({
+          steps: readySteps,
+          live: !working
+            ? EMPTY_LIVE
+            : answer !== undefined && said === undefined
+              ? liveItems.filter((item) => item.kind !== "text")
+              : liveItems,
+          answer: answer?.id,
+          run: state,
+          canvases,
+          turn: turn.id,
+          whole,
+        })
+      : EMPTY_MESSAGES;
+  const parts = displayTranscriptParts(messages);
+  let reply: ResponsePart | undefined;
+  if (answer !== undefined) {
+    const keys = feed?.status === "ready" ? partKeys(turn.id, readySteps) : undefined;
+    reply = {
+      kind: "response",
+      messages: [
+        {
+          kind: "part",
+          id: answer.id,
+          key:
+            keys === undefined
+              ? undefined
+              : said === undefined
+                ? keys.live("text", 0)
+                : keys.saved.get(said.key),
+          at: parseTimestampMs(answer.created_at),
+          status: { kind: "settled", endedAt: undefined },
+          partKind: "text",
+          state: { markdown: whole?.get(answer.id) ?? answer.text },
+        },
+      ],
+    };
+  }
+
+  const hasWork = messages.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
+  const outOpenedAt: number = inOpenedAt;
+  const outOpenedWorked: boolean = inOpenedWorked || hasWork;
+
+  let workedMs: number | undefined;
+  if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
+    let maxAt = parseTimestampMs(said?.started_at ?? answer.created_at);
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+      if (message === undefined) continue;
+      const endAt =
+        message.status.kind === "settled" ? (message.status.endedAt ?? message.at) : message.at;
+      if (endAt > maxAt) maxAt = endAt;
+    }
+    const diff = maxAt - outOpenedAt;
+    if (diff > 0) workedMs = diff;
+  }
+
+  const retry = working ? run?.retry : undefined;
+  let busy = false;
+  if (working) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (
+        message !== undefined &&
+        (message.partKind === "tool"
+          ? message.state.phase === "running" && message.status.kind === "live"
+          : message.status.kind === "live")
+      ) {
+        busy = true;
+        break;
+      }
+    }
+  }
+
+  const replies: Reply[] = [];
+  let written: ReadonlyMap<string, number> | undefined;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part === undefined || part.kind !== "response") continue;
+    const row = transcriptPartKey(part);
+    for (let j = 0; j < part.messages.length; j++) {
+      const message = part.messages[j];
+      if (message === undefined) continue;
+      if (message.status.kind === "live") {
+        replies.push({ id: message.id, at: Number.NaN, row });
+      } else {
+        written ??= indexWritten(readySteps);
+        replies.push({
+          id: message.id,
+          at: written.get(message.id) ?? Number.NaN,
+          row,
+        });
+      }
+    }
+  }
+  if (answer !== undefined) {
+    replies.push({
+      id: answer.id,
+      at: Number(answer.sequence),
+      row: `answer:${answer.id}`,
+    });
+  }
+
+  const view: TurnView = {
+    turn,
+    source: messageSource(turn),
+    joins,
+    latest,
+    run,
+    state,
+    working,
+    loaded: feedStatus === "ready" || feedStatus === "error",
+    messages,
+    parts,
+    reply,
+    workedMs,
+    replies,
+    retry,
+    lastOfRun,
+    live: {
+      state: !working
+        ? "idle"
+        : parts.at(-1)?.kind === "step" && (retry === undefined || busy)
+          ? "grouped"
+          : "planning",
+      planning: working && retry === undefined && !busy,
+      newest: messages.at(-1)?.id,
+      thought: undefined,
+      waiting:
+        working && run?.waiting !== undefined
+          ? waitingLabel(
+              run.waiting,
+              run.waiting.on === "subagent" ? runningTasks(messages) : EMPTY_TASKS,
+            )
+          : undefined,
+    },
+  };
+
+  turnViewCache.set(turn, {
+    run,
+    feedStatus,
+    steps,
+    canvases,
+    canvasesSize,
+    whole,
+    wholeSize,
+    latest,
+    joins,
+    lastOfRun,
+    inOpenedAt,
+    inOpenedWorked,
+    live: working ? live : undefined,
+    outOpenedAt,
+    outOpenedWorked,
+    view,
+  });
+
+  return { view, outOpenedAt, outOpenedWorked };
 }
 
 /**
@@ -168,129 +506,177 @@ export function transcriptTurns({
   canvases,
   whole,
 }: TranscriptInput): readonly TurnView[] {
-  const runsById = new Map(runs.map((run) => [run.id, run]));
-  const liveItems = live?.items ?? [];
-  let opened = { at: 0, worked: false };
+  const canvasesSize = canvases?.size ?? 0;
+  const wholeSize = whole?.size ?? 0;
+  const workSize = work.size;
+  const count = turns.length;
+  const liveItems = live?.items ?? EMPTY_LIVE;
 
-  return turns.map((turn, index): TurnView => {
-    const latest = index === turns.length - 1;
+  const cachedResult = transcriptResultCache.get(turns);
+  if (
+    cachedResult !== undefined &&
+    cachedResult.runs === runs &&
+    cachedResult.work === work &&
+    cachedResult.workSize === workSize &&
+    cachedResult.canvases === canvases &&
+    cachedResult.canvasesSize === canvasesSize &&
+    cachedResult.whole === whole &&
+    cachedResult.wholeSize === wholeSize
+  ) {
+    if (count === 0) return cachedResult.views;
+    const lastTurn = turns[count - 1];
+    if (lastTurn !== undefined && work.get(lastTurn.id) === cachedResult.lastFeed) {
+      if (cachedResult.live === live || !cachedResult.lastWorking) return cachedResult.views;
+
+      const runsById = indexRuns(runs);
+      const run = runsById.get(lastTurn.run);
+      const state = runState(run);
+      const feed = cachedResult.lastFeed;
+      const feedStatus = feed?.status;
+      const steps = feed?.status === "ready" ? feed.data.steps : undefined;
+      const joins = count > 1 && turns[count - 2]?.run === lastTurn.run;
+      const built = buildTurnView({
+        turn: lastTurn,
+        run,
+        state,
+        working: state === "running",
+        feed,
+        feedStatus,
+        steps,
+        latest: true,
+        joins,
+        lastOfRun: true,
+        inOpenedAt: cachedResult.lastInOpenedAt,
+        inOpenedWorked: cachedResult.lastInOpenedWorked,
+        live,
+        liveItems,
+        canvases,
+        canvasesSize,
+        whole,
+        wholeSize,
+      });
+      const views = cachedResult.views.slice();
+      views[count - 1] = built.view;
+      transcriptResultCache.set(turns, {
+        runs,
+        work,
+        workSize,
+        canvases,
+        canvasesSize,
+        whole,
+        wholeSize,
+        live,
+        lastWorking: built.view.working,
+        lastFeed: feed,
+        lastInOpenedAt: cachedResult.lastInOpenedAt,
+        lastInOpenedWorked: cachedResult.lastInOpenedWorked,
+        views,
+      });
+      return views;
+    }
+  }
+
+  const runsById = indexRuns(runs);
+  const views: TurnView[] = [];
+  let openedAt = 0;
+  let openedWorked = false;
+  let lastWorking = false;
+  let lastFeed: TurnSteps | undefined;
+  let lastInOpenedAt = 0;
+  let lastInOpenedWorked = false;
+
+  for (let index = 0; index < count; index++) {
+    const turn = turns[index];
+    if (turn === undefined) continue;
+    const latest = index === count - 1;
     const run = runsById.get(turn.run);
     const state = runState(run);
     const working = latest && state === "running";
     const feed = work.get(turn.id);
-    const steps = feed?.status === "ready" ? feed.data.steps : [];
-    const answer = turn.answer;
-    const said = steps.find((step) => step.kind === "text" && step.entry === answer?.id);
-    const messages =
-      feed?.status === "ready"
-        ? stepMessages({
-            steps,
-            live: !working
-              ? []
-              : answer !== undefined && said === undefined
-                ? liveItems.filter((item) => item.kind !== "text")
-                : liveItems,
-            answer: answer?.id,
-            run: state,
-            canvases,
-            turn: turn.id,
-            whole,
-          })
-        : [];
-    const parts = displayTranscriptParts(messages);
-    const keys = partKeys(turn.id, steps);
-    const reply: ResponsePart | undefined =
-      answer === undefined
-        ? undefined
-        : {
-            kind: "response",
-            messages: [
-              {
-                kind: "part",
-                id: answer.id,
-                key:
-                  feed?.status !== "ready"
-                    ? undefined
-                    : said === undefined
-                      ? keys.live("text", 0)
-                      : keys.saved.get(said.key),
-                at: parseTimestampMs(answer.created_at),
-                status: { kind: "settled", endedAt: undefined },
-                partKind: "text",
-                state: { markdown: whole?.get(answer.id) ?? answer.text },
-              },
-            ],
-          };
+    const feedStatus = feed?.status;
+    const steps = feed?.status === "ready" ? feed.data.steps : undefined;
+    const joins = index > 0 && turns[index - 1]?.run === turn.run;
+    const lastOfRun = index === count - 1 || turns[index + 1]?.run !== turn.run;
 
-    const joins = turns[index - 1]?.run === turn.run;
-    const hasWork = messages.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
-    opened = joins
-      ? { at: opened.at, worked: opened.worked || hasWork }
-      : { at: parseTimestampMs(turn.created_at), worked: hasWork };
-    const lastOfRun = turns[index + 1]?.run !== turn.run;
-    const replyAt =
-      answer === undefined ? 0 : parseTimestampMs(said?.started_at ?? answer.created_at);
-    const workedMs =
-      answer !== undefined && lastOfRun && state !== "running" && opened.worked
-        ? Math.max(
-            replyAt,
-            ...messages.map((message) =>
-              message.status.kind === "settled"
-                ? (message.status.endedAt ?? message.at)
-                : message.at,
-            ),
-          ) - opened.at
-        : undefined;
-    const retry = working ? run?.retry : undefined;
-    const busy = messages.some(inFlight);
-
-    const written = new Map(steps.map((step) => [step.key, Number(step.sequence)]));
-    const replies: Reply[] = parts.flatMap((part) =>
-      part.kind === "response"
-        ? part.messages.map((message) => ({
-            id: message.id,
-            at: written.get(message.id) ?? Number.NaN,
-            row: transcriptPartKey(part),
-          }))
-        : [],
-    );
-    if (turn.answer !== undefined) {
-      replies.push({
-        id: turn.answer.id,
-        at: Number(turn.answer.sequence),
-        row: `answer:${turn.answer.id}`,
-      });
+    const cached = turnViewCache.get(turn);
+    if (
+      cached !== undefined &&
+      cached.run === run &&
+      cached.feedStatus === feedStatus &&
+      cached.steps === steps &&
+      cached.canvases === canvases &&
+      cached.canvasesSize === canvasesSize &&
+      cached.whole === whole &&
+      cached.wholeSize === wholeSize &&
+      cached.latest === latest &&
+      cached.joins === joins &&
+      cached.lastOfRun === lastOfRun &&
+      (!joins || (cached.inOpenedAt === openedAt && cached.inOpenedWorked === openedWorked)) &&
+      (!working || cached.live === live)
+    ) {
+      if (latest) {
+        lastWorking = working;
+        lastFeed = feed;
+        lastInOpenedAt = cached.inOpenedAt;
+        lastInOpenedWorked = cached.inOpenedWorked;
+      }
+      openedAt = cached.outOpenedAt;
+      openedWorked = cached.outOpenedWorked;
+      views.push(cached.view);
+      continue;
     }
 
-    return {
+    const inOpenedAt: number = joins ? openedAt : parseTimestampMs(turn.created_at);
+    const inOpenedWorked: boolean = joins ? openedWorked : false;
+
+    const built = buildTurnView({
       turn,
-      source: messageSource(turn),
-      joins,
-      latest,
       run,
       state,
       working,
-      loaded: feed?.status === "ready" || feed?.status === "error",
-      messages,
-      parts,
-      reply,
-      workedMs: workedMs !== undefined && workedMs > 0 ? workedMs : undefined,
-      replies,
-      retry,
+      feed,
+      feedStatus,
+      steps,
+      latest,
+      joins,
       lastOfRun,
-      live: {
-        state: !working
-          ? "idle"
-          : parts.at(-1)?.kind === "step" && (retry === undefined || busy)
-            ? "grouped"
-            : "planning",
-        planning: working && retry === undefined && !busy,
-        newest: messages.at(-1)?.id,
-        thought: undefined,
-        waiting: working ? waitingLabel(run?.waiting, runningTasks(messages)) : undefined,
-      },
-    };
+      inOpenedAt,
+      inOpenedWorked,
+      live,
+      liveItems,
+      canvases,
+      canvasesSize,
+      whole,
+      wholeSize,
+    });
+    if (latest) {
+      lastWorking = working;
+      lastFeed = feed;
+      lastInOpenedAt = inOpenedAt;
+      lastInOpenedWorked = inOpenedWorked;
+    }
+    openedAt = built.outOpenedAt;
+    openedWorked = built.outOpenedWorked;
+    views.push(built.view);
+  }
+
+  transcriptResultCache.set(turns, {
+    runs,
+    work,
+    workSize,
+    canvases,
+    canvasesSize,
+    whole,
+    wholeSize,
+    live,
+    lastWorking,
+    lastFeed,
+    lastInOpenedAt,
+    lastInOpenedWorked,
+    views,
   });
+
+  return views;
 }
 
 /**

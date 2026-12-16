@@ -94,10 +94,19 @@ export function taskStateForChat(
   }
 }
 
+const TIMESTAMP_CACHE_LIMIT = 4096;
+const timestampCache = new Map<string, number>();
+
 /** Milliseconds since the epoch for an ISO timestamp, `0` when it is missing or unreadable. */
 export function parseTimestampMs(iso: string | undefined): number {
-  const parsed = Date.parse(iso ?? "");
-  return Number.isFinite(parsed) ? parsed : 0;
+  if (iso === undefined || iso === "") return 0;
+  const cached = timestampCache.get(iso);
+  if (cached !== undefined) return cached;
+  const parsed = Date.parse(iso);
+  const ms = Number.isFinite(parsed) ? parsed : 0;
+  if (timestampCache.size >= TIMESTAMP_CACHE_LIMIT) timestampCache.clear();
+  timestampCache.set(iso, ms);
+  return ms;
 }
 
 /** A token count, short: "950", "12K", "1.25M". */
