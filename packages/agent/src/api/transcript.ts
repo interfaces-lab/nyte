@@ -147,23 +147,27 @@ export function formatTranscriptForSummary(
   const lines = transcript.flatMap((message): string[] => {
     if (message.role === "user") return [`User: ${renderContentAsText(message.content)}`];
     if (message.role === "tool") {
-      const output = renderContentAsText(message.content);
-      const suffix = output.length > MAX_TOOL_RESULT_CHARS ? "… [cut]" : "";
       return [
-        `Result of ${message.name}${message.failed ? " (failed)" : ""}: ${output.slice(0, MAX_TOOL_RESULT_CHARS)}${suffix}`,
+        `Result of ${message.name}${message.failed ? " (failed)" : ""}: ${cut(renderContentAsText(message.content))}`,
       ];
     }
     return message.content.flatMap((part): string[] =>
       part.type === "text"
         ? [`Assistant: ${part.text}`]
         : part.type === "tool_call"
-          ? [`Assistant called ${part.name}: ${JSON.stringify(part.input)}`]
+          ? [`Assistant called ${part.name}: ${cut(JSON.stringify(part.input))}`]
           : [],
     );
   });
   const text = lines.join("\n\n");
   return text.length > maxCharacters
     ? `[The start of the conversation is left out.]\n\n${text.slice(-maxCharacters)}`
+    : text;
+}
+
+function cut(text: string): string {
+  return text.length > MAX_TOOL_RESULT_CHARS
+    ? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}… [cut]`
     : text;
 }
 

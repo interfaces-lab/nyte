@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   const extensions = extensionHost([
     codemodeExtension(namespaces),
     browserExtension(),
-    canvasExtension(),
+    canvasExtension(path.join(nyteHomeDir, "agent", "skills", "canvas")),
     secretsExtension(),
     questionExtension(),
     webExtension(),

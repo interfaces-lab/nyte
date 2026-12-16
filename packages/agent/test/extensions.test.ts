@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -129,7 +130,7 @@ beforeAll(async () => {
   const { site, closeSite } = await startSite();
   const host = extensionHost([
     browserExtension(),
-    canvasExtension(),
+    canvasExtension(join(mkdtempSync(join(tmpdir(), "nyte-canvas-")), "canvas")),
     secretsExtension(),
     questionExtension(questionTiming),
     observedWeb(),

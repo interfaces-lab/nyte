@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ApiJSONObject, Extension, Server } from "@nyte-ai/sdk/server";
 import { CANVAS_PREVIEW_WIDTHS, describeCanvasPreview } from "./canvas-preview.ts";
 import { toolInput } from "../read.ts";
@@ -37,31 +39,34 @@ const PREVIEW_INPUT = {
   },
 } as const;
 
-const KIT_GUIDE = [
-  'Layout: Stack {direction, gap 0-6, align, justify, wrap}, Grid {columns | "auto", minWidth, gap}, Card {title, description, padding}, Section {title, description}, Panes {areas: string[], rows} with Pane {area, title, height}, Divider',
-  'Text: Heading {level}, Text {size, tone: "primary" | "secondary" | "tertiary", weight, mono}, Code {block}, FileLink {path, line}, Badge {tone}, Callout {tone, title}, Kbd {keys}, Icon {name, size}',
-  "Facts: Stat {label, value, detail, delta, trend: number[]}, KeyValue {items: {label, value}[]}, Table {columns: {key, label, align}[], rows: {[key]: node}[]}, Meter {value, max, label}, Delta {value}, DiffStat {added, removed}, Steps {items: {title, body, status}[]}, Tracker {label, data: {tone, label}[]}",
-  'Charts; yFormat, valueFormat and format are functions (n) => string that carry units: LineChart {series: {id, data: {x, y}[]}[], yFormat, area}, BarChart {data: object[], keys: string[], indexBy, layout: "vertical" | "horizontal", mode: "grouped" | "stacked", valueFormat}, PieChart {data: {id, value}[], donut} for up to 5 parts, BarList {data: {label, value}[], format}, StackedBars {label, series: {key, label, tint}[], buckets: {key, label, values}[], format}, Sparkline {values}',
-  "Controls: Button, Tabs, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ToggleGroup, Toggle, Switch, Checkbox, Slider, Tooltip, TooltipTrigger, TooltipContent, Collapsible, Spinner. useNivoTheme() gives a @nivo chart its {theme, colors}; useColorScheme()",
-  'Other tone props: "neutral" | "info" | "success" | "warning" | "danger". tint: a colour name such as "blue" or "green".',
-  'Icon names are the app\'s icon set in kebab-case, such as "git-branch", "warning" or "circle-check"; a name it lacks logs the closest ones to the console.',
+const SKILL = [
+  "---",
+  "name: canvas",
+  "description: The nyte/canvas kit and the rules for canvas_render and canvas_preview. Read it before you show the user a chart, table, dashboard or diagram.",
+  "---",
+  "",
+  "# Canvas",
+  "",
+  "A canvas shows the user a chart, table, dashboard or diagram inline in the chat.",
+  "",
+  "- `source` is a TSX module whose default export is a React component; split a large one into `files`. Imports: `react`, `react-dom` (createPortal, flushSync), `nyte/canvas`, your own files and `three`, `d3-*`, `recharts`, `@nivo/*`. No network.",
+  `- It is ${CANVAS_PREVIEW_WIDTHS.chat} px wide, ${CANVAS_PREVIEW_WIDTHS.phone} on a phone, and grows to 2000 px tall; give an SVG or a @nivo chart's box a fixed pixel height. Take every colour, font and space from the kit, never a literal value.`,
+  "- Before rendering, call `canvas_preview` with the same `source` and `files`: it shows you the canvas and its errors, layout findings, console and height without the user seeing it. Fix what it shows, then render once.",
+  "- canvas_render answers with the canvas's id; pass it as `canvas` to replace that canvas in place. What fails to compile or render comes back as the call's error, for you to fix.",
+  "",
+  "## nyte/canvas",
+  "",
+  '- Layout: Stack {direction, gap 0-6, align, justify, wrap}, Grid {columns | "auto", minWidth, gap}, Card {title, description, padding}, Section {title, description}, Panes {areas: string[], rows} with Pane {area, title, height}, Divider',
+  '- Text: Heading {level}, Text {size, tone: "primary" | "secondary" | "tertiary", weight, mono}, Code {block}, FileLink {path, line}, Badge {tone}, Callout {tone, title}, Kbd {keys}, Icon {name, size}',
+  "- Facts: Stat {label, value, detail, delta, trend: number[]}, KeyValue {items: {label, value}[]}, Table {columns: {key, label, align}[], rows: {[key]: node}[]}, Meter {value, max, label}, Delta {value}, DiffStat {added, removed}, Steps {items: {title, body, status}[]}, Tracker {label, data: {tone, label}[]}",
+  '- Charts; yFormat, valueFormat and format are functions (n) => string that carry units: LineChart {series: {id, data: {x, y}[]}[], yFormat, area}, BarChart {data: object[], keys: string[], indexBy, layout: "vertical" | "horizontal", mode: "grouped" | "stacked", valueFormat}, PieChart {data: {id, value}[], donut} for up to 5 parts, BarList {data: {label, value}[], format}, StackedBars {label, series: {key, label, tint}[], buckets: {key, label, values}[], format}, Sparkline {values}',
+  "- Controls: Button, Tabs, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, ToggleGroup, Toggle, Switch, Checkbox, Slider, Tooltip, TooltipTrigger, TooltipContent, Collapsible, Spinner. useNivoTheme() gives a @nivo chart its {theme, colors}; useColorScheme()",
+  '- Other tone props: "neutral" | "info" | "success" | "warning" | "danger". tint: a colour name such as "blue" or "green".',
+  '- Icon names are the app\'s icon set in kebab-case, such as "git-branch", "warning" or "circle-check"; a name it lacks logs the closest ones to the console.',
+  "",
 ].join("\n");
-
-const PREVIEW_FIRST =
-  "Before rendering, call `canvas_preview` with the same `source` and `files`: it shows you the canvas and its errors, layout findings, console and height without the user seeing it. Fix what it shows, then render once.";
 
 const PREVIEW_DESCRIPTION = `Render a canvas off-screen in the real canvas runtime and see it before the user does: a PNG at the chat column's width (${CANVAS_PREVIEW_WIDTHS.chat} px), its height there and at a phone's width (${CANVAS_PREVIEW_WIDTHS.phone} px), every load or render error with its file and line, layout findings with their fix, and the canvas's console output. Takes the same \`source\` and \`files\` as canvas_render and compiles them the same way; nothing is added to the chat.`;
-
-const CANVAS_DESCRIPTION = [
-  PREVIEW_FIRST,
-  "",
-  "Show the user a chart, table, dashboard or diagram inline in the chat.",
-  "`source` is a TSX module whose default export is a React component; split a large one into `files`. Imports: `react`, `react-dom` (createPortal, flushSync), `nyte/canvas`, your own files and `three`, `d3-*`, `recharts`, `@nivo/*`. No network.",
-  "It is 808 px wide, 358 on a phone, and grows to 2000 px tall; give an SVG or a @nivo chart's box a fixed pixel height. Take every colour, font and space from the kit, never a literal value.",
-  "`nyte/canvas`:",
-  KIT_GUIDE,
-  "Answers with the canvas's id; pass it as `canvas` to replace that canvas in place. What fails to compile or render comes back as the call's error, for you to fix.",
-].join("\n");
 
 async function previewCanvas(
   server: Server,
@@ -91,42 +96,54 @@ async function previewCanvas(
   return { output: [describeCanvasPreview(answer.preview), ...notes].join("\n"), images };
 }
 
-export const canvasExtension = (): Extension => ({
-  manifest: {
-    name: "canvas",
-    title: "Canvas",
-    description: "Lets agents draw charts, tables and diagrams in the owner's window.",
-    tools: [
-      {
-        name: "canvas_render",
-        title: "Canvas",
-        kind: "render",
-        subject: "title",
-        description: CANVAS_DESCRIPTION,
-        input: RENDER_INPUT,
-      },
-      {
-        name: "canvas_preview",
-        title: "Preview canvas",
-        kind: "render",
-        description: PREVIEW_DESCRIPTION,
-        input: PREVIEW_INPUT,
-      },
-    ],
-  },
-  async tool({ tool, chat, run, call, input }, { server, signal }) {
-    if (tool === "canvas_preview") return previewCanvas(server, { chat, run, input }, signal);
-    const args = { chat, run, call, ...toolInput(input, RENDER_INPUT) };
-    const { canvas, errors = [] } = await server.call("canvas.render", args, { signal });
-    if (errors.length > 0) {
-      const text =
-        canvas === undefined
-          ? `The canvas was not drawn:\n${errors.join("\n")}`
-          : `Canvas ${canvas} failed:\n${errors.join("\n")}\nFix it by calling canvas_render with canvas "${canvas}".`;
-      return { output: text, outcome: "error" };
-    }
-    return {
-      output: `${args.canvas === undefined ? "Rendered" : "Replaced"} canvas ${canvas ?? ""}: ${args.title}.`,
-    };
-  },
-});
+/**
+ * The canvas extension: canvas_render, canvas_preview and the canvas skill, which holds the kit's
+ * guide. It writes the skill into skillDir before the server reads it at registration.
+ */
+export const canvasExtension = (skillDir: string): Extension => {
+  const skill = join(skillDir, "SKILL.md");
+
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(skill, SKILL);
+
+  return {
+    manifest: {
+      name: "canvas",
+      title: "Canvas",
+      description: "Lets agents draw charts, tables and diagrams in the owner's window.",
+      skills: [skillDir],
+      tools: [
+        {
+          name: "canvas_render",
+          title: "Canvas",
+          kind: "render",
+          subject: "title",
+          description: `Show the user a chart, table, dashboard or diagram inline in the chat. \`source\` is a TSX module whose default export is a React component built with the \`nyte/canvas\` kit. Before your first canvas, read the canvas skill (${skill}) for the kit and its rules.`,
+          input: RENDER_INPUT,
+        },
+        {
+          name: "canvas_preview",
+          title: "Preview canvas",
+          kind: "render",
+          description: PREVIEW_DESCRIPTION,
+          input: PREVIEW_INPUT,
+        },
+      ],
+    },
+    async tool({ tool, chat, run, call, input }, { server, signal }) {
+      if (tool === "canvas_preview") return previewCanvas(server, { chat, run, input }, signal);
+      const args = { chat, run, call, ...toolInput(input, RENDER_INPUT) };
+      const { canvas, errors = [] } = await server.call("canvas.render", args, { signal });
+      if (errors.length > 0) {
+        const text =
+          canvas === undefined
+            ? `The canvas was not drawn:\n${errors.join("\n")}`
+            : `Canvas ${canvas} failed:\n${errors.join("\n")}\nFix it by calling canvas_render with canvas "${canvas}".`;
+        return { output: text, outcome: "error" };
+      }
+      return {
+        output: `${args.canvas === undefined ? "Rendered" : "Replaced"} canvas ${canvas ?? ""}: ${args.title}.`,
+      };
+    },
+  };
+};

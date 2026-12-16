@@ -471,12 +471,14 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     return wire(model, request, refreshedAuth, signal, onDelta);
   };
 
+  // WARNING: Titles and summaries think as little as the model allows, or reasoning can use up a title's 64 tokens before it writes any.
   const completeText = async (
     model: Model,
-    request: Omit<ModelRequest, "tools">,
+    request: Omit<ModelRequest, "tools" | "thinking">,
     signal: AbortSignal,
   ): Promise<{ readonly text: string; readonly failure?: Failure }> => {
-    const response = await callModel(model, { ...request, tools: [] }, signal);
+    const thinking = supportedThinkingLevels(model)[0];
+    const response = await callModel(model, { ...request, tools: [], thinking }, signal);
     return { text: extractText(response.content).trim(), failure: response.failure };
   };
 

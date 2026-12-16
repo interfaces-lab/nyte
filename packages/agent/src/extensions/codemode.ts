@@ -23,12 +23,12 @@ const TOOL = "codemode";
 const TIMEOUT_MS = 5 * 60_000;
 const MAX_TIMEOUT_MS = 30 * 60_000;
 const HEAP_BYTES = 256 << 20;
-const OUTPUT_BYTES = 64 << 10;
+const OUTPUT_BYTES = 32 << 10;
 
 const DESCRIPTION = `Run JavaScript in a sandbox: code is the raw body of an async function. Scripts reach the tools of codemode MCP servers, named mcp__<server>__<tool>, and the tools you are offered, to chain calls or cut down large output; a single call to a tool you are offered needs no script. There is no Node, filesystem, network or timers.
 - \`await tools.<name>(args)\` runs a tool with an object of arguments. It resolves to the tool's text, parsed when it is a JSON object or array, and rejects with an Error carrying the text when the tool fails.
 - Before a tool's first use, \`return await api(...)\` shows it: a server by name (its tools' signatures, or their names when it has many), tools by name (their whole documentation), or \`{ query: "what you want to do", namespace? }\` to search. Ask for everything you need in one call.
-- Only what you \`return\`, \`text()\` or \`console.log()\` comes back, its last 64 KB, so filter inside the script. Images the tools return, and those passed to \`image()\`, come back as images.
+- Only what you \`return\`, \`text()\` or \`console.log()\` comes back, its last 32 KB, so filter inside the script. Images the tools return, and those passed to \`image()\`, come back as images.
 - An optional first line \`// @options: {"timeout_ms": 60000}\` sets the deadline: 5 minutes by default, 30 at most.
 Calls a failed script made are not undone; its error names them.`;
 
@@ -94,9 +94,7 @@ function spoken(result: CodemodeResult): string {
 
   if (result.ok) {
     if (result.value !== undefined) {
-      lines.push(
-        typeof result.value === "string" ? result.value : JSON.stringify(result.value, null, 2),
-      );
+      lines.push(typeof result.value === "string" ? result.value : JSON.stringify(result.value));
     }
   } else {
     lines.push(result.error.stack ?? `${result.error.name ?? "Error"}: ${result.error.message}`);

@@ -125,8 +125,7 @@ export function mcpControl(): McpControl {
 }
 
 interface Listed {
-  readonly exposure: "direct" | "codemode";
-  readonly line: string;
+  readonly summary: string;
   readonly instructions?: string;
 }
 
@@ -138,37 +137,54 @@ export async function followMcp(
   namespaces: Namespaces = new Map(),
   control: McpControl = mcpControl(),
 ): Promise<void> {
-  const listed = new Map<string, Listed>();
+  const summaries = new Map<string, string>();
+  let wanted = new Map<string, Kept>();
+  let listing = "";
   let unlist: (() => void) | undefined;
-  const list = (name: string, entry?: Listed): void => {
-    if (entry !== undefined) {
-      listed.set(name, entry);
-      const { instructions } = entry;
-      namespaces.set(mcpNamespace(name), { title: name, ...(instructions && { instructions }) });
-    } else if (listed.delete(name)) namespaces.delete(mcpNamespace(name));
-    else return;
-    if (listed.size === 0) {
-      unlist?.();
-      return;
-    }
-    const reached = new Set([...listed.values()].map((s) => s.exposure));
+  // WARNING: List the servers set up, not those connected now: a line that comes and goes with a connection changes every prompt's cached start.
+  const relist = (): void => {
+    const servers = [...wanted.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+    const exposures = new Set(servers.map((kept) => kept.exposure ?? "codemode"));
     const intro = [
       "MCP servers.",
-      ...(reached.has("direct") ? ["The tools of `direct` servers are offered to you."] : []),
-      ...(reached.has("codemode")
+      ...(exposures.has("direct") ? ["The tools of `direct` servers are offered to you."] : []),
+      ...(exposures.has("codemode")
         ? ["Call the tools of `codemode` servers from codemode scripts."]
         : []),
     ].join(" ");
-    const lines = [...listed].toSorted(([a], [b]) => a.localeCompare(b)).map(([, s]) => s.line);
+    const lines = servers.map((kept) => {
+      const summary = summaries.get(kept.name);
+
+      return `- ${kept.name} (${kept.exposure ?? "codemode"})${summary === undefined ? "" : `: ${summary}`}`;
+    });
+    const text = servers.length === 0 ? "" : [intro, ...lines].join("\n");
+
+    if (text === listing) return;
+    listing = text;
+    if (text === "") {
+      unlist?.();
+      unlist = undefined;
+
+      return;
+    }
     unlist = host.add({
-      manifest: {
-        name: "mcp",
-        prompts: [{ id: "servers", order: 95, text: [intro, ...lines].join("\n") }],
-      },
+      manifest: { name: "mcp", prompts: [{ id: "servers", order: 95, text }] },
     });
   };
+  const list = (name: string, entry?: Listed): void => {
+    if (entry === undefined) {
+      namespaces.delete(mcpNamespace(name));
+
+      return;
+    }
+    const { summary, instructions } = entry;
+
+    namespaces.set(mcpNamespace(name), { title: name, ...(instructions && { instructions }) });
+    if (summary === "") summaries.delete(name);
+    else summaries.set(name, summary);
+    relist();
+  };
   const running = new Map<string, { config: string; stop: AbortController; done: Promise<void> }>();
-  let wanted = new Map<string, Kept>();
   let turn = Promise.resolve();
   const inTurn = (change: () => Promise<void>): Promise<void> => (turn = turn.then(change, change));
   const stopRunning = async (name: string): Promise<void> => {
@@ -209,6 +225,8 @@ export async function followMcp(
       control.kept = new Map(servers.map((s) => [s.name, s]));
       await inTurn(async () => {
         wanted = new Map(servers.filter((s) => s.disabled !== true).map((s) => [s.name, s]));
+        for (const name of summaries.keys()) if (!wanted.has(name)) summaries.delete(name);
+        relist();
         for (const [name, started] of running) {
           const next = wanted.get(name);
           if (next === undefined || launchConfig(next) !== started.config) await stopRunning(name);
@@ -306,12 +324,9 @@ async function serveMcp(
       });
     }
     const instructions = client.instructions?.trim() || undefined;
-    const exposure = kept.exposure ?? "codemode";
-    const first = mcpServerSummary(undefined, instructions).slice(0, 200);
-    const about = `${String(tools.length)} ${tools.length === 1 ? "tool" : "tools"}${first ? `: ${first}` : ""}`;
+
     list(kept.name, {
-      exposure,
-      line: `- ${kept.name} (${exposure}), ${about}`,
+      summary: mcpServerSummary(undefined, instructions).slice(0, 200),
       ...(instructions && { instructions }),
     });
     remove = host.add({

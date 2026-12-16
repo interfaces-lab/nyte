@@ -182,7 +182,7 @@ test("a codemode MCP server's tools are for scripts only, which find them by its
     refused: expect.stringMatching(/codemode/u),
   });
   expect(prompt.filter((section) => /mcp|codemode/u.test(section))).toEqual([
-    "mcp/servers: MCP servers. Call the tools of `codemode` servers from codemode scripts.\n- fake (codemode), 1 tool: Fake tools that echo for tests.",
+    "mcp/servers: MCP servers. Call the tools of `codemode` servers from codemode scripts.\n- fake (codemode): Fake tools that echo for tests.",
   ]);
 });
 

@@ -134,13 +134,17 @@ export async function spawnRpcProcess(
       hasExited || child.stdin.destroyed
         ? new Error("The agent's process has gone.")
         : await new Promise<Error | undefined>((resolve) => {
-            child.stdin.write(`${JSON.stringify(message)}\n`, (error) => resolve(error ?? undefined));
+            child.stdin.write(`${JSON.stringify(message)}\n`, (error) =>
+              resolve(error ?? undefined),
+            );
           });
 
     if (writeError === undefined) return;
     const exit = await waitForExitOrTimeout(exited, WRITE_FAILED_WAIT_MS);
 
-    throw exit === undefined ? writeError : new Error(exitReason(name, exit), { cause: writeError });
+    throw exit === undefined
+      ? writeError
+      : new Error(exitReason(name, exit), { cause: writeError });
   };
 
   const answer = async (id: unknown, method: string, params: unknown): Promise<void> => {

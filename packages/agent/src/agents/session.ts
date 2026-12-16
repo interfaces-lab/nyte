@@ -115,13 +115,7 @@ function formatEntryForReplay(entry: ChatsEntry): string[] {
   const text = joinText(message).trim();
 
   if (message.role === "tool") {
-    const truncationSuffix = text.length > MAX_REPLAY_TOOL_RESULT_CHARS ? "… [cut]" : "";
-
-    return text === ""
-      ? []
-      : [
-          `Result of ${message.name ?? "a tool"}: ${text.slice(0, MAX_REPLAY_TOOL_RESULT_CHARS)}${truncationSuffix}`,
-        ];
+    return text === "" ? [] : [`Result of ${message.name ?? "a tool"}: ${cut(text)}`];
   }
 
   if (message.role === "compaction") {
@@ -130,11 +124,17 @@ function formatEntryForReplay(entry: ChatsEntry): string[] {
 
   const calls = message.parts.flatMap((part) =>
     part.type === "tool_call"
-      ? [`Assistant called ${part.name ?? "a tool"}: ${JSON.stringify(part.input ?? {})}`]
+      ? [`Assistant called ${part.name ?? "a tool"}: ${cut(JSON.stringify(part.input ?? {}))}`]
       : [],
   );
   const textLines =
     text === "" ? [] : [`${message.role === "user" ? "User" : "Assistant"}: ${text}`];
 
   return [...textLines, ...calls];
+}
+
+function cut(text: string): string {
+  return text.length > MAX_REPLAY_TOOL_RESULT_CHARS
+    ? `${text.slice(0, MAX_REPLAY_TOOL_RESULT_CHARS)}… [cut]`
+    : text;
 }
