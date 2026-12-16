@@ -7,7 +7,6 @@ import {
   taskStateForChat,
   trayTasks,
 } from "@nyte-ai/sdk/view";
-import { terminalText } from "./job-output.tsx";
 
 const terminal = (id: string, code?: number): TerminalsTerminal => ({
   id,
@@ -75,14 +74,6 @@ test("a chat whose run ended while a job still runs reads as working in the back
   expect(taskStateForChat({ ...row, status: "running" }, undefined, jobs)).toBe("working");
   expect(taskStateForChat({ ...row, status: "failed" }, undefined, jobs)).toBe("failed");
   expect(taskStateForChat({ ...row, id: "chat_b" }, undefined, jobs)).toBe("done");
-});
-
-test("terminal output reads as plain text", () => {
-  expect(
-    terminalText(
-      "\u001B]0;title\u0007\u001B[1;32mok\u001B[0m 12 tests\r\nprogress 10%\rprogress 100%\n\u001B[?25hdone\u0008",
-    ),
-  ).toBe("ok 12 tests\nprogress 100%\ndone");
 });
 
 test("a chat's agents list without its side chats, retrying and waiting as their rows say", () => {

@@ -1,14 +1,20 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { Params, TerminalsOutput, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import type { TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
+import type { LanePosition } from "@nyte-ai/sdk/server/terminal";
+import { terminalText } from "@nyte-ai/sdk/view";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { terminalHost } from "../../terminal/terminal-host.ts";
 import { tray } from "../../theme/schema.stylex.ts";
 
 const KEPT_BYTES = 256 * 1024;
+const RETRY_MS = 1000;
+const TERMINAL_GONE = 4012;
 
 const styles = create({
   scroll: {
@@ -28,51 +34,6 @@ const styles = create({
   note: { color: role.contentTertiary },
 });
 
-const ESCAPES =
-  // oxlint-disable-next-line no-control-regex -- terminal escape sequences start with ESC
-  /\u001B\][\s\S]*?(?:\u0007|\u001B\\)|\u001B\[[0-?]*[ -/]*[@-~]|\u001B[()][0-9A-Za-z]|\u001B[@-Z\\-_]/gu;
-
-// oxlint-disable-next-line no-control-regex -- the control characters a plain view drops
-const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F]/gu;
-
-/**
- * A terminal's output as plain text: escape sequences and control characters dropped, and a line
- * rewritten with carriage returns, as a progress bar does, kept as it was last written.
- */
-export function terminalText(raw: string): string {
-  return raw
-    .replaceAll(ESCAPES, "")
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .map((line) => line.split("\r").findLast((part) => part.length > 0) ?? "")
-    .join("\n")
-    .replaceAll(CONTROLS, "");
-}
-
-function followOutput(
-  connection: Connection,
-  params: Params<"terminals.attach">,
-  onOutput: (event: TerminalsOutput) => void,
-  onError: (message: string) => void,
-): () => void {
-  const controller = new AbortController();
-
-  void (async () => {
-    try {
-      for await (const event of connection.watch("terminals.attach", params, {
-        signal: controller.signal,
-      })) {
-        onOutput(event);
-      }
-    } catch (cause: unknown) {
-      if (controller.signal.aborted) return;
-      onError(cause instanceof Error ? cause.message : String(cause));
-    }
-  })();
-
-  return () => controller.abort();
-}
-
 interface Output {
   readonly raw: string;
   readonly cut: boolean;
@@ -80,8 +41,8 @@ interface Output {
 }
 
 /**
- * Follows a job's terminal with `terminals.attach` from its first byte the server still keeps, and
- * shows it as plain text, following the end while the view is scrolled to it.
+ * Follows a job's terminal over `/api/data` from its first byte the server still keeps, and shows
+ * it as plain text, following the end while the view is scrolled to it.
  */
 export function JobOutput({
   connection,
@@ -96,22 +57,72 @@ export function JobOutput({
   const id = terminal?.id;
   const epoch = terminal?.epoch;
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output stream for as long as the view shows it.
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output for as long as the view shows it.
   useEffect(() => {
     if (id === undefined) return undefined;
 
-    return followOutput(
-      connection,
-      epoch === undefined ? { id } : { id, after: 0, epoch },
-      (event) =>
-        setOutput((current) => {
-          const raw = event.reset === true ? event.data : current.raw + event.data;
-          const cut = (event.reset === true && event.offset > 0) || raw.length > KEPT_BYTES;
+    const host = terminalHost(connection);
+    const fail = (error: string) => setOutput((current) => ({ ...current, error }));
+    let stopped = false;
+    let lane: TerminalLane | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let decoder = new TextDecoder();
+    let position: LanePosition | undefined = epoch === undefined ? undefined : { epoch, after: 0 };
 
-          return { raw: raw.slice(-KEPT_BYTES), cut: current.cut || cut };
-        }),
-      (error) => setOutput((current) => ({ ...current, error })),
-    );
+    const connect = async (): Promise<void> => {
+      let ticket: string;
+      try {
+        ({ ticket } = await connection.call("terminals.connect", {}));
+      } catch (cause: unknown) {
+        if (!stopped) fail(cause instanceof Error ? cause.message : String(cause));
+        return;
+      }
+      if (stopped) return;
+
+      const socket = host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
+      let closedWith: number | undefined;
+      socket.addEventListener("close", (event) => {
+        closedWith = event.code;
+      });
+      const opened: TerminalLane = new TerminalLane(
+        socket,
+        {
+          ticket,
+          terminal: id,
+          client: `job:${id}`,
+          name: host.name,
+          ...(position === undefined ? {} : { resume: position }),
+        },
+        (frame) => {
+          if (frame.type === "snapshot") {
+            decoder = new TextDecoder();
+            setOutput((current) => ({ raw: "", cut: current.cut || frame.offset > 0 }));
+          } else if (frame.type === "data") {
+            const printed = decoder.decode(frame.bytes, { stream: true });
+            setOutput((current) => {
+              const raw = current.raw + printed;
+
+              return { raw: raw.slice(-KEPT_BYTES), cut: current.cut || raw.length > KEPT_BYTES };
+            });
+          }
+        },
+        (end) => {
+          position = opened.position ?? position;
+          if (stopped || end === "exited") return;
+          if (closedWith === TERMINAL_GONE) fail("The server no longer has this job.");
+          else if (end instanceof Error) fail(end.message);
+          else retry = setTimeout(() => void connect(), RETRY_MS);
+        },
+      );
+      lane = opened;
+    };
+    void connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      lane?.close();
+    };
   }, [connection, id, epoch]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the view at the end as output arrives, before paint
