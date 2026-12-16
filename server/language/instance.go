@@ -12,11 +12,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
+	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/tree"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
@@ -53,6 +58,8 @@ type instance struct {
 	server *server
 	root   string
 	cmd    *exec.Cmd
+	tree   tree.Tree
+	trees  *tree.Ledger
 
 	ready, done chan struct{}
 	// pulling and legend are written once by initialize before ready closes.
@@ -73,6 +80,11 @@ type instance struct {
 	next    int64
 	waiting map[int64]chan message
 	pushed  map[string]*pushed
+	broke   error
+	// holds counts the users of each file, relative to root, and idle
+	// shuts the instance down once there are none.
+	holds map[string]int
+	idle  *time.Timer
 }
 
 type (
@@ -83,7 +95,6 @@ type (
 	shown struct {
 		version string
 		number  int
-		unsaved bool
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
@@ -120,20 +131,29 @@ type (
 	}
 )
 
-func launch(ctx context.Context, s *server, argv []string, root string) *instance {
+// launch starts argv as the server s for root, in a session of its own whose
+// processes carry a tag recorded in trees until they have all ended.
+func launch(ctx context.Context, s *server, argv []string, root string, trees *tree.Ledger) *instance {
 	in := &instance{
 		server:  s,
 		root:    root,
+		tree:    tree.Tree{Tag: uuid.NewV7().String()},
+		trees:   trees,
 		ready:   make(chan struct{}),
 		done:    make(chan struct{}),
 		shown:   map[string]shown{},
 		state:   StateStarting,
 		waiting: map[int64]chan message{},
 		pushed:  map[string]*pushed{},
+		holds:   map[string]int{},
 	}
 	in.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the command is one from the table, found on the owner's machine.
 	in.cmd.Dir = root
+	in.cmd.Env = append(os.Environ(), in.tree.Env())
+	in.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in.cmd.Stderr = &in.said
+	// A child left running holds stderr open. Don't wait on it for long.
+	in.cmd.WaitDelay = stopWithin
 
 	stdin, err := in.cmd.StdinPipe()
 	var stdout io.ReadCloser
@@ -141,8 +161,13 @@ func launch(ctx context.Context, s *server, argv []string, root string) *instanc
 		stdout, err = in.cmd.StdoutPipe()
 	}
 	if err == nil {
+		err = trees.Add(in.tree.Tag)
+	}
+	if err == nil {
 		in.stdin = stdin
-		err = in.cmd.Start()
+		if err = in.cmd.Start(); err != nil {
+			trees.Remove(in.tree.Tag)
+		}
 	}
 	if err != nil {
 		in.fail(err.Error())
@@ -150,8 +175,10 @@ func launch(ctx context.Context, s *server, argv []string, root string) *instanc
 		close(in.done)
 		return in
 	}
+	in.tree.Session = in.cmd.Process.Pid
 
 	go in.read(stdout)
+	go in.wait()
 	go in.initialize(ctx)
 	return in
 }
@@ -219,6 +246,9 @@ func (in *instance) shutdown(ctx context.Context) {
 	select {
 	case <-in.done:
 	case <-ctx.Done():
+		if in.cmd.Process != nil {
+			_ = in.cmd.Process.Kill()
+		}
 	}
 }
 
@@ -230,27 +260,42 @@ func (in *instance) closeStdin() {
 	}
 }
 
+// read takes the server's messages until its stdout ends. A server whose
+// stdout breaks framing is killed.
 func (in *instance) read(stdout io.Reader) {
 	err := in.receive(bufio.NewReader(stdout))
 	in.closeStdin()
-	protocolErr := !errors.Is(err, io.EOF)
-	if protocolErr {
-		// Kill a live server whose stdout broke framing so cmd.Wait cannot deadlock.
+	if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
+		in.mu.Lock()
+		in.broke = err
+		in.mu.Unlock()
 		_ = in.cmd.Process.Kill()
 	}
+}
+
+// wait waits for the server to exit, then ends what it left running, such as
+// a tsserver it started. Wait closes stdout once the server has exited, so a
+// child that holds it open doesn't keep read going.
+func (in *instance) wait() {
 	exited := in.cmd.Wait()
+	in.mu.Lock()
+	broke := in.broke
+	in.mu.Unlock()
 
 	reason := fmt.Sprintf("%s exited: %v", in.server.name, exited)
 	switch {
-	case protocolErr:
-		reason = fmt.Sprintf("%s: %v", in.server.name, err)
+	case broke != nil:
+		reason = fmt.Sprintf("%s: %v", in.server.name, broke)
 	case exited == nil:
-		reason = fmt.Sprintf("%s stopped: %v", in.server.name, err)
+		reason = in.server.name + " stopped"
 	}
 	if said := strings.TrimSpace(in.said.String()); said != "" {
 		reason += "; it said: " + said
 	}
 	in.fail(reason)
+	if in.tree.End(stopWithin) == nil {
+		in.trees.Remove(in.tree.Tag)
+	}
 	close(in.done)
 }
 
@@ -350,9 +395,12 @@ func (in *instance) publish(params jsontext.Value) {
 	defer in.mu.Unlock()
 	pushed := in.pushedFor(p.URI)
 	pushed.diagnostics = p.Diagnostics
-	if pushed.woken != nil {
+	switch {
+	case pushed.woken != nil:
 		close(pushed.woken)
 		pushed.woken = nil
+	case len(p.Diagnostics) == 0:
+		delete(in.pushed, p.URI)
 	}
 }
 
@@ -375,6 +423,9 @@ func (in *instance) pushedFor(uri string) *pushed {
 	return p
 }
 
+// sync shows the server the file t names and every document open under its
+// root as their editors share them, and closes the files it was shown before
+// that are no longer open in an editor or held by a user of the instance.
 func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{}, error) {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
@@ -385,26 +436,35 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 		return nil, err
 	}
 
-	synced := map[string]bool{asked: true}
-	syncOther := func(path string) error {
-		if synced[path] || in.server.language(path) == "" {
-			return nil
+	open := files.Open(in.root)
+	for _, path := range open {
+		if path == asked || in.server.language(path) == "" {
+			continue
 		}
-		synced[path] = true
-		_, err := in.show(files, path)
-		return err
-	}
-	for _, path := range files.Open(in.root) {
-		if err := syncOther(path); err != nil {
+		if _, err := in.show(files, path); err != nil {
 			return nil, err
 		}
 	}
-	for path, was := range in.shown {
-		if was.unsaved {
-			if err := syncOther(path); err != nil {
-				return nil, err
-			}
+
+	in.mu.Lock()
+	var closing []string
+	for path := range in.shown {
+		if path != asked && in.holds[path] == 0 && !slices.Contains(open, path) {
+			closing = append(closing, path)
 		}
+	}
+	in.mu.Unlock()
+	for _, path := range closing {
+		uri := fileURI(filepath.Join(in.root, path))
+		var params textDocParams
+		params.TextDocument.URI = uri
+		if err := in.notify("textDocument/didClose", params); err != nil {
+			return nil, err
+		}
+		delete(in.shown, path)
+		in.mu.Lock()
+		delete(in.pushed, uri)
+		in.mu.Unlock()
 	}
 	return changed, nil
 }
@@ -416,7 +476,7 @@ func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct
 	}
 	uri := fileURI(filepath.Join(in.root, path))
 	was, opened := in.shown[path]
-	now := shown{version: version, number: was.number + 1, unsaved: strings.HasPrefix(version, "document ")}
+	now := shown{version: version, number: was.number + 1}
 
 	switch {
 	case !opened:

@@ -21,12 +21,14 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
+	"github.com/interfaces-lab/nyte/server/tree"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const (
 	settleFor  = 40 * time.Millisecond
 	stopWithin = 2 * time.Second
+	idleFor    = 5 * time.Minute
 )
 
 type server struct {
@@ -84,7 +86,14 @@ var servers = []server{
 }
 
 // Language owns running LSP server instances shared across workspace folders.
+// An instance runs while a call or a diagnostics stream uses it, and shuts
+// down once nothing has used it for five minutes.
 type Language struct {
+	// Trees records the process tree of each server it starts, so the next
+	// server to start ends what a crash left running. A nil ledger records
+	// nothing.
+	Trees *tree.Ledger
+
 	files *workspace.Workspace
 	ctx   context.Context
 	stop  context.CancelFunc
@@ -203,19 +212,20 @@ func (l *Language) Methods() []api.Method {
 	}
 }
 
-func (l *Language) open(ctx context.Context, folder, path string) (target, *instance, error) {
-	t, err := locate(folder, path)
-	if err != nil {
-		return target{}, nil, err
+// open syncs the file at path in folder with its server, and holds the
+// server until release is called.
+func (l *Language) open(ctx context.Context, folder, path string) (t target, in *instance, release func(), err error) {
+	if t, err = locate(folder, path); err != nil {
+		return target{}, nil, nil, err
 	}
-	in, err := l.serving(ctx, t)
-	if err != nil {
-		return target{}, nil, err
+	if in, release, err = l.serving(ctx, t); err != nil {
+		return target{}, nil, nil, err
 	}
 	if _, err := in.sync(l.files, t); err != nil {
-		return target{}, nil, err
+		release()
+		return target{}, nil, nil, err
 	}
-	return t, in, nil
+	return t, in, release, nil
 }
 
 func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
@@ -229,10 +239,11 @@ func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (a
 // Request sends one LSP request to the server for path in folder and answers
 // with its result, as language.request does, for the tools the server runs.
 func (l *Language) Request(ctx context.Context, folder, path, method string, params any) (jsontext.Value, error) {
-	_, in, err := l.open(ctx, folder, path)
+	_, in, release, err := l.open(ctx, folder, path)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	return in.call(ctx, method, params)
 }
 
@@ -244,10 +255,11 @@ func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit fu
 }
 
 func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (tokened, error) {
-	t, in, err := l.open(ctx, p.Folder, p.Path)
+	t, in, release, err := l.open(ctx, p.Folder, p.Path)
 	if err != nil {
 		return tokened{}, err
 	}
+	defer release()
 	if len(in.legend.Types) == 0 {
 		return tokened{Types: in.legend.Types, Modifiers: in.legend.Modifiers}, nil
 	}
@@ -273,14 +285,23 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 	}
 	uri := t.uri()
 	var (
-		sent   []api.JSONObject
-		params textDocParams
+		sent    []api.JSONObject
+		params  textDocParams
+		release func()
 	)
 	params.TextDocument.URI = uri
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 
 	for first := true; ; first = false {
-		in, err := l.serving(ctx, t)
-		if err != nil {
+		in, held, err := l.serving(ctx, t)
+		if release != nil {
+			release()
+		}
+		if release = held; err != nil {
 			return api.None{}, err
 		}
 		changed, err := in.sync(l.files, t)
@@ -324,23 +345,69 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 	}
 }
 
-func (l *Language) instanceFor(s *server, argv []string, root string, policy launchPolicy) (*instance, error) {
+// hold returns the instance of s for root, launching it when none runs, and
+// keeps it running for t until release is called.
+func (l *Language) hold(s *server, argv []string, root string, t target, policy launchPolicy) (in *instance, release func(), err error) {
+	path, _ := filepath.Rel(root, t.file())
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
-		return nil, context.Canceled
+		return nil, nil, context.Canceled
 	}
-	in := l.running[key{s.name, root}]
+	k := key{s.name, root}
+	in = l.running[k]
 	if in != nil && policy == restartFailed {
 		if state, _ := in.status(); state == StateFailed {
 			in = nil
 		}
 	}
 	if in == nil {
-		in = launch(l.ctx, s, argv, root)
-		l.running[key{s.name, root}] = in
+		in = launch(l.ctx, s, argv, root, l.Trees)
+		l.running[k] = in
 	}
-	return in, nil
+
+	in.mu.Lock()
+	in.holds[path]++
+	if in.idle != nil {
+		in.idle.Stop()
+		in.idle = nil
+	}
+	in.mu.Unlock()
+	return in, sync.OnceFunc(func() { l.release(k, in, path) }), nil
+}
+
+// release lets go of path on in. Once nothing holds in for idleFor, it is
+// shut down and forgotten.
+func (l *Language) release(k key, in *instance, path string) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.holds[path]--; in.holds[path] > 0 {
+		return
+	}
+	delete(in.holds, path)
+	if len(in.holds) > 0 {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(idleFor, func() {
+		l.mu.Lock()
+		in.mu.Lock()
+		idle := in.idle == timer && !l.closed
+		if idle {
+			in.idle = nil
+			if l.running[k] == in {
+				delete(l.running, k)
+			}
+		}
+		in.mu.Unlock()
+		l.mu.Unlock()
+		if idle {
+			ctx, cancel := context.WithTimeout(l.ctx, stopWithin)
+			defer cancel()
+			in.shutdown(ctx)
+		}
+	})
+	in.idle = timer
 }
 
 func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuses, error) {
@@ -356,34 +423,37 @@ func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuse
 			answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: StateMissing, Message: "install " + s.wanted() + "; none is on the PATH or in node_modules/.bin"})
 			continue
 		}
-		in, err := l.instanceFor(s, argv, root, keepFailed)
+		in, release, err := l.hold(s, argv, root, t, keepFailed)
 		if err != nil {
 			return statuses{}, err
 		}
+		release()
 		state, message := in.status()
 		answer.Servers = append(answer.Servers, Status{Name: s.name, Root: root, State: state, Message: message})
 	}
 	return answer, nil
 }
 
-func (l *Language) serving(ctx context.Context, t target) (*instance, error) {
+// serving holds the ready instance that serves t until release is called.
+func (l *Language) serving(ctx context.Context, t target) (in *instance, release func(), err error) {
 	s, argv, err := t.pick()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	in, err := l.instanceFor(s, argv, t.root(s), restartFailed)
-	if err != nil {
-		return nil, err
+	if in, release, err = l.hold(s, argv, t.root(s), t, restartFailed); err != nil {
+		return nil, nil, err
 	}
 	select {
 	case <-in.ready:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		release()
+		return nil, nil, ctx.Err()
 	}
 	if state, message := in.status(); state == StateFailed {
-		return nil, fmt.Errorf("%s failed: %s", s.name, message)
+		release()
+		return nil, nil, fmt.Errorf("%s failed: %s", s.name, message)
 	}
-	return in, nil
+	return in, release, nil
 }
 
 func locate(folder, path string) (target, error) {

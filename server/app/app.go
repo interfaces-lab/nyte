@@ -188,6 +188,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.data = data.New(ctx, data.TicketTTL)
 	a.terminals = terminals.New(st, a.data, opts.Log)
 	a.language = language.New(a.files)
+	a.language.Trees = a.Trees
 	if err = a.terminals.Recover(ctx); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
