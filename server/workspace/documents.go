@@ -79,28 +79,30 @@ func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	w.mu.Lock()
-	var doc *document
 	file := filepath.Join(t.root, path)
-	if filepath.IsLocal(path) {
-		doc = w.documents[file]
-	}
-	if doc == nil {
-		text, ver, seen, diskErr := onDisk(root, path)
-		if diskErr != nil {
-			w.mu.Unlock()
+	w.mu.Lock()
+	doc := w.documents[file]
+	if doc == nil || !filepath.IsLocal(path) {
+		// Read the file outside the lock, which every folder shares. onDisk
+		// refuses a path that leads out of the folder.
+		w.mu.Unlock()
+		text, ver, seen, err := onDisk(root, path)
+		if err != nil {
 			closeOpened()
-			return nil, nil, nil, diskErr
+			return nil, nil, nil, err
 		}
-		doc = &document{
+		read := &document{
 			key: file, path: path, tree: t, text: text, base: text, disk: ver,
 			version: 1, seen: seen, woken: make(chan struct{}),
 		}
-		w.documents[file] = doc
-		t.hold()
-		for root, other := range w.trees {
-			if rel, relErr := filepath.Rel(root, file); relErr == nil && filepath.IsLocal(rel) {
-				other.stir()
+		w.mu.Lock()
+		if doc = w.documents[file]; doc == nil {
+			doc, w.documents[file] = read, read
+			t.hold()
+			for root, other := range w.trees {
+				if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
+					other.stir()
+				}
 			}
 		}
 	}

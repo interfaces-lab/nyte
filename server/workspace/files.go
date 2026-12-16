@@ -67,17 +67,29 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 		return nil, nil, err
 	}
 	w.mu.Lock()
+	if t, ok := w.trees[folder]; ok {
+		t.hold()
+		w.mu.Unlock()
+		return t, t.release, nil
+	}
+	w.mu.Unlock()
+
+	if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
+		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
+	}
+	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
+	made.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, made.changed)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	w.mu.Lock()
 	defer w.mu.Unlock()
 	t, ok := w.trees[folder]
-	if !ok {
-		if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
-			return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
-		}
-		t = &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
-		t.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, t.changed)
-		if err != nil {
-			return nil, nil, err
-		}
+	if ok {
+		made.stream.Close() // Another call watched it first.
+	} else {
+		t = made
 		t.release = w.letGo(&t.lease, func() { w.unwatch(t) })
 		w.trees[folder] = t
 	}

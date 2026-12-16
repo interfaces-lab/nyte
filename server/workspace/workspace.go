@@ -2,9 +2,12 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +18,7 @@ import (
 const (
 	snapshotWithin = 5 * time.Second
 	idleFor        = 5 * time.Minute
+	outsideLimit   = 1024
 )
 
 type Options struct {
@@ -22,16 +26,24 @@ type Options struct {
 }
 
 type Workspace struct {
-	dir            string
-	idle           time.Duration
+	dir  string
+	idle time.Duration
+
+	// mu guards the maps below. It is never held while git runs or a file
+	// is read.
 	mu             sync.Mutex
 	repos, folders map[string]*repository
-	trees          map[string]*tree
-	documents      map[string]*document
-	copies         map[*Copy]struct{}
-	writing        sync.Mutex
-	pushes         *journal
-	pruning        sync.RWMutex
+	// outside maps a folder git found in no repository to whether the
+	// folder was there and whether each folder from it up held a .git. Git
+	// is asked again once one of them changes, as when git init runs.
+	outside   map[string][]bool
+	trees     map[string]*tree
+	documents map[string]*document
+	copies    map[*Copy]struct{}
+
+	writing sync.Mutex
+	pushes  *journal
+	pruning sync.RWMutex
 }
 
 type lease struct {
@@ -49,7 +61,7 @@ type written struct {
 }
 
 func New(opts Options) *Workspace {
-	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
+	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, outside: map[string][]bool{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
 }
 
 func (w *Workspace) Close() error {
@@ -122,23 +134,68 @@ func (w *Workspace) repository(ctx context.Context, folder string) (*repository,
 		return nil, nil, err
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	repo, ok := w.folders[folder]
-	if !ok {
-		found, locErr := locate(ctx, folder)
-		if locErr != nil {
-			return nil, nil, locErr
+	if repo, ok := w.folders[folder]; ok {
+		repo.hold()
+		w.mu.Unlock()
+		return repo, repo.release, nil
+	}
+	was, outside := w.outside[folder]
+	w.mu.Unlock()
+
+	// Git finds a repository by a .git in the folder or one above it, so the
+	// answer stands while the folder and each .git stay where they were.
+	_, err = os.Stat(folder)
+	marks := []bool{err == nil}
+	for dir := folder; ; dir = filepath.Dir(dir) {
+		_, err = os.Lstat(filepath.Join(dir, ".git"))
+		marks = append(marks, err == nil)
+		if dir == filepath.Dir(dir) {
+			break
 		}
-		if repo, ok = w.repos[found.root]; !ok {
+	}
+	if outside && slices.Equal(was, marks) {
+		return nil, nil, noRepository(folder)
+	}
+	found, err := locate(ctx, folder)
+	if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeNotFound {
+		w.mu.Lock()
+		if len(w.outside) >= outsideLimit {
+			clear(w.outside)
+		}
+		w.outside[folder] = marks
+		w.mu.Unlock()
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	w.mu.Lock()
+	_, known := w.repos[found.root]
+	w.mu.Unlock()
+	if !known {
+		if err := found.follow(w.dir); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.outside, folder)
+	repo, ok := w.repos[found.root]
+	if ok && found.stream != nil {
+		found.stream.Close() // Another call followed it first.
+	}
+	if !ok {
+		if found.stream == nil {
+			// The repository was let go while git was asked.
 			if err := found.follow(w.dir); err != nil {
 				return nil, nil, err
 			}
-			found.pruning = &w.pruning
-			found.release = w.letGo(&found.lease, func() { w.unfollow(found) })
-			repo, w.repos[found.root] = found, found
 		}
-		w.folders[folder] = repo
+		found.pruning = &w.pruning
+		found.release = w.letGo(&found.lease, func() { w.unfollow(found) })
+		repo, w.repos[found.root] = found, found
 	}
+	w.folders[folder] = repo
 	repo.hold()
 	return repo, repo.release, nil
 }

@@ -40,9 +40,13 @@ func locate(ctx context.Context, folder string) (*repository, error) {
 	}
 	found := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if err != nil || len(found) != 4 {
-		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
+		return nil, noRepository(folder)
 	}
 	return &repository{root: found[0], gitDir: found[1], commonDir: found[2], objects: found[3]}, nil
+}
+
+func noRepository(folder string) error {
+	return &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
 }
 
 func (r *repository) follow(dir string) error {
