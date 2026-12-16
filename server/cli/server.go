@@ -146,11 +146,13 @@ func (e *env) run(opts *runOptions) error {
 	if err != nil {
 		return err
 	}
-	if mkdirErr := os.MkdirAll(p.server, 0o700); mkdirErr != nil {
-		return mkdirErr
+	if err := os.MkdirAll(p.server, 0o700); err != nil {
+		return err
 	}
 
-	logged := writesLog(p.log)
+	// Started in the background, the server writes its own log as stderr.
+	held, err := os.Stat(p.log)
+	logged := err == nil && stderrIs(held)
 	signals := stopSignals
 	var hangups chan os.Signal
 	if logged {
@@ -217,20 +219,20 @@ func (e *env) run(opts *runOptions) error {
 		upkeep.Go(func() { keepLog(ctx, log, p.log, hangups) })
 	}
 	upkeep.Go(func() {
-		if watchErr := power.Watch(ctx, func() {
+		if err := power.Watch(ctx, func() {
 			log.Info("the machine is going to sleep; pausing the agents")
-			if pauseErr := server.Pause(ctx); pauseErr != nil {
-				log.Error("couldn't pause the agents", "error", pauseErr)
+			if err := server.Pause(ctx); err != nil {
+				log.Error("couldn't pause the agents", "error", err)
 			}
 		}, func() {
 			log.Info("the machine woke; resuming the agents once the network is back")
 			upkeep.Go(func() {
-				if resumeErr := server.Wake(ctx, power.Online); resumeErr != nil {
-					log.Error("couldn't resume the agents", "error", resumeErr)
+				if err := server.Wake(ctx, power.Online); err != nil {
+					log.Error("couldn't resume the agents", "error", err)
 				}
 			})
-		}); watchErr != nil {
-			log.Warn("the server can't tell when the machine sleeps; agents keep their runs through sleep", "error", watchErr)
+		}); err != nil {
+			log.Warn("the server can't tell when the machine sleeps; agents keep their runs through sleep", "error", err)
 		}
 	})
 
@@ -270,11 +272,10 @@ const (
 
 func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string, trees *tree.Ledger) {
 	pause := time.Second
-	self, selfErr := selfExecutable()
-
 	resolve := func() (string, string, error) {
-		if selfErr != nil {
-			return "", "", selfErr
+		self, err := selfExecutable()
+		if err != nil {
+			return "", "", err
 		}
 		dir := filepath.Dir(self)
 		shipped, source := filepath.Join(dir, workerFile), filepath.Join(dir, workerSource)
@@ -285,12 +286,12 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 				return "", "", fmt.Errorf("the engine is missing: it ships as %s, and a checkout has it at %s", shipped, source)
 			}
 		}
-		runs := node
-		if runs == "" {
-			var err error
-			if runs, err = exec.LookPath("node"); err != nil {
-				return "", "", fmt.Errorf("the engine needs Node 24.23 or later, and no node is on the PATH (%s); name one with --node", os.Getenv("PATH"))
-			}
+		if node != "" {
+			return node, worker, nil
+		}
+		runs, err := exec.LookPath("node")
+		if err != nil {
+			return "", "", fmt.Errorf("the engine needs Node 24.23 or later, and no node is on the PATH (%s); name one with --node", os.Getenv("PATH"))
 		}
 		return runs, worker, nil
 	}
@@ -301,7 +302,7 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 			log.Error("the engine can't be started; trying again", "error", err, "after", pause)
 		} else {
 			lines := &logLines{log: log}
-			exit, runErr := supervisor.Run(ctx, supervisor.Command{
+			exit, err := supervisor.Run(ctx, supervisor.Command{
 				Path:   runs,
 				Args:   []string{worker, p.engine},
 				Dir:    p.home,
@@ -313,7 +314,7 @@ func superviseEngine(ctx context.Context, log *slog.Logger, p paths, node string
 			if ctx.Err() != nil {
 				return
 			}
-			log.Warn("the engine exited; starting it again", "code", exit.Code, "error", runErr, "after", pause)
+			log.Warn("the engine exited; starting it again", "code", exit.Code, "error", err, "after", pause)
 		}
 		if time.Since(started) > time.Minute {
 			pause = time.Second
@@ -591,7 +592,7 @@ func startServer(p paths, opts *runOptions) error {
 				next:     []step{{label: "Check it", argv: []string{"nyte", "server", "status"}}},
 			}
 		case <-poll.C:
-			if _, statErr := os.Stat(p.owner); statErr == nil {
+			if _, err := os.Stat(p.owner); err == nil {
 				if _, err := probe(p); err == nil {
 					return nil
 				}

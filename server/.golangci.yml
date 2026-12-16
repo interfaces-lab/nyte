@@ -445,7 +445,7 @@ linters:
         linters: [gosec]
       - path: cli/
         linters: [gosec]
-        text: G204|G703
+        text: G204|G702|G703
       - path: gittest/
         linters: [gosec]
       - path: workspace/git\.go

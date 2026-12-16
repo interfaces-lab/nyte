@@ -38,11 +38,11 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(installed, path)
 		}
-		if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
-			t.Fatal(mkdirErr)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		if writeErr := os.WriteFile(path, f.text, f.mode); writeErr != nil {
-			t.Fatal(writeErr)
+		if err := os.WriteFile(path, f.text, f.mode); err != nil {
+			t.Fatal(err)
 		}
 	}
 
@@ -50,13 +50,13 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), binary, append([]string{"server", "run", "--home", home}, args...)...)
 	server.Env = env
 	server.Stdout, server.Stderr = &log, &log
-	if startErr := server.Start(); startErr != nil {
-		t.Fatal(startErr)
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = server.Process.Signal(syscall.SIGTERM)
-		if waitErr := server.Wait(); waitErr != nil {
-			t.Errorf("server exited with %v:\n%s", waitErr, log.String())
+		if err := server.Wait(); err != nil {
+			t.Errorf("server exited with %v:\n%s", err, log.String())
 		}
 	})
 
