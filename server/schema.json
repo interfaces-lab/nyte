@@ -317,22 +317,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "catalog.read": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "folder": { "type": "string" } },
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/resources.Catalog" }
-      },
-      "description": "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result. folder is the chat's absolute path; without one, only the home's are found.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "catalog.watch": {
       "type": "object",
       "properties": {
@@ -6105,7 +6089,6 @@
     "canvas.read",
     "canvas.render",
     "canvas.watch",
-    "catalog.read",
     "catalog.watch",
     "chats.archive",
     "chats.compact",
@@ -6315,7 +6298,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "53cf2a8d8eb9",
+  "hash": "21502c15c7d0",
   "services": {
     "type": "object",
     "properties": {

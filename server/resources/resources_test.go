@@ -80,19 +80,19 @@ func TestTheCatalogHoldsEverySkillAndTheFoldersContextFilesOnlyOnceTrusted(t *te
 	untrusted := resources.Catalog{Home: w.home, ContextFiles: contexts[:1], Skills: skills}
 	trusted := resources.Catalog{Home: w.home, Trusted: true, ContextFiles: contexts, Skills: skills}
 
-	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, untrusted) {
 		t.Errorf("an untrusted folder's catalog is\n%+v\nwant\n%+v", got, untrusted)
 	}
 
 	owner.Call("workspace.trust", params{"folder": w.work, "trusted": true}).AssertOK()
-	got = owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, trusted) {
 		t.Errorf("once the folder above it is trusted the catalog is\n%+v\nwant\n%+v", got, trusted)
 	}
 
 	owner.Call("workspace.trust", params{"folder": w.project}).AssertOK()
-	got = owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, untrusted) {
 		t.Errorf("a folder distrusted under a trusted one has the catalog\n%+v\nwant\n%+v", got, untrusted)
 	}
@@ -202,7 +202,7 @@ func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 	put(t, w.home+"/.agents/skills/tools/format/SKILL.md", "Formats.\n")
 	put(t, w.home+"/.agents/skills/.trash/1796/old-review/SKILL.md", "Deleted.\n")
 
-	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 
 	want := []resources.Skill{
 		{Name: "lint", Scope: resources.ScopeProject, Path: w.project + "/.nyte/skills/lint/SKILL.md"},
@@ -227,13 +227,13 @@ func TestAWorktreeInsideItsCheckoutLoadsOnlyItsOwnCopyOfTheContextFile(t *testin
 	worktree := main.Dir + "/.worktrees/side"
 	owner.Call("workspace.trust", params{"folder": main.Dir, "trusted": true}).AssertOK()
 
-	got := owner.Call("catalog.read", params{"folder": worktree}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": worktree}).Decode[resources.Catalog]("")
 	want := []resources.ContextFile{{ID: "context:project:AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeProject, Path: worktree + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("the worktree's context files are %+v, want only its own %+v", got.ContextFiles, want)
 	}
 
-	got = owner.Call("catalog.read", params{"folder": main.Dir + "/.worktrees"}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": main.Dir + "/.worktrees"}).Decode[resources.Catalog]("")
 	want = []resources.ContextFile{{ID: "context:ancestor:" + main.Dir + "/AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeAncestor, Path: main.Dir + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("a folder of the checkout outside the worktree has the context files %+v, want the checkout's %+v", got.ContextFiles, want)
@@ -267,7 +267,7 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	}
 	skill := func(name string) (resources.Skill, bool) {
 		t.Helper()
-		got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+		got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 		for _, s := range got.Skills {
 			if s.Name == name {
 				return s, true
@@ -338,7 +338,7 @@ func TestALinkedSkillReturnsWhenItsTargetReappears(t *testing.T) {
 	folder := t.TempDir()
 	read := func() *nytetest.JSON {
 		t.Helper()
-		return app.Owner().Call("catalog.read", params{"folder": folder}).JSON()
+		return app.Owner().First("catalog.watch", params{"folder": folder}).JSON()
 	}
 	read().Count("skills", 1).Equals("skills.0.name", "external")
 	if err := os.Rename(target, target+".away"); err != nil {

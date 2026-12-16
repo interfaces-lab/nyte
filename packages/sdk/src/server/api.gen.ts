@@ -1360,12 +1360,6 @@ export interface Methods {
     events: CanvasCanvases;
     result: {};
   };
-  "catalog.read": {
-    params: {
-      folder?: string;
-    };
-    result: ResourcesCatalog;
-  };
   "catalog.watch": {
     params: {
       folder?: string;
@@ -2804,9 +2798,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "catalog.read": {
-    "repeatable": true
-  },
   "catalog.watch": {
     "repeatable": true,
     "stream": true
@@ -3162,4 +3153,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "53cf2a8d8eb9";
+export const schemaHash = "21502c15c7d0";

@@ -10,6 +10,8 @@ import type {
   ModelsView,
   Result,
   SettingsSetting,
+  Stream,
+  Events,
   TailscalePairing,
   TailscaleStatus,
   WorkspaceChange,
@@ -46,7 +48,7 @@ type ReplyFactOf<C extends RepliedCall> = C extends {
       readonly method: M;
       readonly params: P;
       readonly reply: R;
-      readonly result: Result<M>;
+      readonly result: M extends Stream ? Events<M> : Result<M>;
     }
   : never;
 

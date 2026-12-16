@@ -27,7 +27,7 @@ test("accepting a file mention inside parentheses highlights, expands, and rende
   }).state;
   const ready = reduce(withFiles, {
     kind: "replied",
-    method: "catalog.read",
+    method: "catalog.watch",
     params: { folder: CWD },
     reply: null,
     result: { trusted: true, context_files: [], skills: [] },

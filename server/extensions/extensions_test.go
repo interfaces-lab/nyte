@@ -378,7 +378,7 @@ func TestAnExtensionsPromptsAndSkillsReachEveryRun(t *testing.T) {
 		t.Errorf("the run's skills are %q, want the extension's deploying skill, though the folder isn't trusted", skills)
 	}
 
-	app.Owner().Call("catalog.read", params{"folder": folder}).JSON().
+	app.Owner().First("catalog.watch", params{"folder": folder}).JSON().
 		Count("skills", 1).
 		Equals("skills.0.name", "deploying").
 		Equals("skills.0.scope", "extension")

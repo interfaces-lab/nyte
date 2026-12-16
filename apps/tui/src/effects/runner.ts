@@ -1,6 +1,6 @@
 import type { Connection, NewFile } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
-import { ServerError } from "@nyte-ai/sdk/server";
+import { first, ServerError } from "@nyte-ai/sdk/server";
 import { entryText } from "@nyte-ai/sdk/view";
 import type { Effect, RepliedCall } from "../model/effect.ts";
 import { CHAT_PAGE } from "../model/state.ts";
@@ -46,8 +46,12 @@ async function callReply(connection: Connection, effect: RepliedCall): Promise<F
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     case "entries.list":
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
-    case "catalog.read":
-      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "catalog.watch":
+      return {
+        ...effect,
+        kind: "replied",
+        result: await first(connection, effect.method, effect.params),
+      };
     case "files.list":
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     case "git.changes":
