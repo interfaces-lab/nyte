@@ -705,7 +705,22 @@ func TestACallPastTheLimitInFlightIsRefused(t *testing.T) {
 	}
 }
 
-func TestMethodSlotsAndNamesAreBounded(t *testing.T) {
+// slotted encodes a request as the iPhone app builds before December 17, 2026
+// send one: TagRequestDef, which defines slot as method, or TagRequestRef,
+// which names the method by its slot when method is empty.
+func slotted(id, slot uint64, method string, params []byte) []byte {
+	frame := []byte{connections.TagRequestRef}
+	if method != "" {
+		frame[0] = connections.TagRequestDef
+	}
+	frame = binary.AppendUvarint(binary.AppendUvarint(frame, id), slot)
+	if method != "" {
+		frame = append(binary.AppendUvarint(frame, uint64(len(method))), method...)
+	}
+	return append(frame, params...)
+}
+
+func TestAnOldPhonesMethodSlotsWorkAndNamesAreBounded(t *testing.T) {
 	t.Parallel()
 
 	socket, _ := serve(t, api.Define("test.echo", "Say it back.", echo))
@@ -713,7 +728,7 @@ func TestMethodSlotsAndNamesAreBounded(t *testing.T) {
 	params := []byte(`{"text":"hi"}`)
 
 	for slot := range uint64(256) {
-		send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(slot+1, slot+1, "test.echo", params, true)))
+		send(t, conn, websocket.MessageBinary, string(slotted(slot+1, slot+1, "test.echo", params)))
 		if got := next(t, conn); got != "response "+strconv.FormatUint(slot+1, 10)+` {"text":"hi"}` {
 			t.Fatalf("defining slot %d answered %q", slot+1, got)
 		}
@@ -726,12 +741,12 @@ func TestMethodSlotsAndNamesAreBounded(t *testing.T) {
 		frame string
 		want  string
 	}{
-		{"a slot past the last", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1000, 257, "test.echo", params, true)), "error 1000 bad_request"},
-		{"a slot already defined", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1001, 7, "", params, false)), `response 1001 {"text":"hi"}`},
-		{"a long name in a slot", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1002, 8, long, params, true)), "error 1002 bad_request"},
-		{"a long name without one", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1003, 0, long, params, false)), "error 1003 bad_request"},
+		{"a slot past the last", websocket.MessageBinary, string(slotted(1000, 257, "test.echo", params)), "error 1000 bad_request"},
+		{"a slot already defined", websocket.MessageBinary, string(slotted(1001, 7, "", params)), `response 1001 {"text":"hi"}`},
+		{"a long name in a slot", websocket.MessageBinary, string(slotted(1002, 8, long, params)), "error 1002 bad_request"},
+		{"a long name without one", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1003, long, params)), "error 1003 bad_request"},
 		{"a long name in text", websocket.MessageText, `{"type":"request","id":"x","method":"` + long + `"}`, "error x bad_request"},
-		{"the slot the long name was refused", websocket.MessageBinary, string(connections.EncodeBinaryRequest(1004, 8, "", params, false)), `response 1004 {"text":"hi"}`},
+		{"the slot the long name was refused", websocket.MessageBinary, string(slotted(1004, 8, "", params)), `response 1004 {"text":"hi"}`},
 	} {
 		send(t, conn, c.kind, c.frame)
 		if got := next(t, conn); got != c.want {
@@ -797,12 +812,12 @@ func TestAMalformedFrameNeverAnswersARunningCall(t *testing.T) {
 	}{
 		{
 			name: "binary, under a running id",
-			send: [][]byte{connections.EncodeBinaryRequest(5, 1, "test.wait", []byte(`{"text":"hi"}`), true), nil, unknownSlot(5)},
+			send: [][]byte{connections.EncodeBinaryRequest(5, "test.wait", []byte(`{"text":"hi"}`)), nil, unknownSlot(5)},
 			want: []string{`event 5 {"text":"hi"}`, "closed 1008: a malformed frame named a request still running"},
 		},
 		{
 			name: "binary, under a free id",
-			send: [][]byte{connections.EncodeBinaryRequest(5, 1, "test.wait", []byte(`{"text":"hi"}`), true), nil, unknownSlot(6)},
+			send: [][]byte{connections.EncodeBinaryRequest(5, "test.wait", []byte(`{"text":"hi"}`)), nil, unknownSlot(6)},
 			want: []string{`event 5 {"text":"hi"}`, "error 6 bad_request"},
 		},
 		{
@@ -862,7 +877,7 @@ func TestTextAndBinaryIDsAreTheirOwn(t *testing.T) {
 		t.Fatalf("the text call answered %q, want its event", got)
 	}
 
-	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(5, 0, "test.echo", []byte(`{"text":"binary"}`), false)))
+	send(t, conn, websocket.MessageBinary, string(connections.EncodeBinaryRequest(5, "test.echo", []byte(`{"text":"binary"}`))))
 	if got := next(t, conn); got != `response 5 {"text":"binary"}` {
 		t.Errorf("a binary call numbered 5 beside the text call b:5 got %q, want its echo", got)
 	}

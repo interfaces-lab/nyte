@@ -99,7 +99,6 @@ type End =
 const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 3;
-const MAX_METHOD_SLOTS = 256;
 const COMPACT_HEAD = 64;
 const PATCH_ERROR_MESSAGE = "The server sent an event patch this client can't apply.";
 const TAG = {
@@ -109,8 +108,6 @@ const TAG = {
   response: 4,
   error: 5,
   empty: 6,
-  def: 7,
-  ref: 8,
   patch: 9,
   ack: 12,
 } as const;
@@ -151,7 +148,6 @@ function jsonObject(value: unknown): value is Record<string, unknown> {
 export function connect(socket: ServerSocket, serving?: Serving): Server {
   const pending = new Map<number, Pending>();
   const answering = new Map<string, AbortController>();
-  const methodSlots = new Map<string, number>();
   const opened = Promise.withResolvers<void>();
   const done = Promise.withResolvers<void>();
   const queued: (() => void)[] = [];
@@ -315,25 +311,16 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
 
   const sendRequest = (id: number, method: string, params: object): void => {
     if (!useBinary) return sendJSON({ type: "request", id: String(id), method, params });
-    const existing = methodSlots.get(method);
-    const define = existing === undefined && methodSlots.size < MAX_METHOD_SLOTS;
-    const slot = existing ?? (define ? methodSlots.size + 1 : 0);
-    if (define) methodSlots.set(method, slot);
     const json = JSON.stringify(params);
     const hasParams = json !== "{}";
-    const includeMethod = existing === undefined;
-    const maxBytes =
-      21 + (includeMethod ? 10 + method.length * 3 : 0) + (hasParams ? json.length * 3 : 0);
+    const maxBytes = 21 + method.length * 3 + (hasParams ? json.length * 3 : 0);
     const buf = maxBytes <= scratch.length ? scratch : new Uint8Array(maxBytes);
-    buf[0] = existing !== undefined ? TAG.ref : define ? TAG.def : TAG.request;
+    buf[0] = TAG.request;
     let off = writeVarint(buf, 1, id);
-    if (slot !== 0) off = writeVarint(buf, off, slot);
-    if (includeMethod) {
-      const mBytes = encoder.encode(method);
-      off = writeVarint(buf, off, mBytes.length);
-      buf.set(mBytes, off);
-      off += mBytes.length;
-    }
+    const mBytes = encoder.encode(method);
+    off = writeVarint(buf, off, mBytes.length);
+    buf.set(mBytes, off);
+    off += mBytes.length;
     if (hasParams) off += encoder.encodeInto(json, buf.subarray(off)).written;
     send(buf === scratch ? buf.slice(0, off) : buf.subarray(0, off));
   };

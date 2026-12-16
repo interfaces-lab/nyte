@@ -133,7 +133,7 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 
 	// The write outlives ctx: websocket closes the whole connection when a
 	// write's context ends partway.
-	if err := c.conn.Write(context.Background(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, 0, method, encoded, false)); err != nil {
+	if err := c.conn.Write(context.Background(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, method, encoded)); err != nil {
 		return c.lost(ctx, method, err)
 	}
 

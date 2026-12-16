@@ -5,14 +5,16 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"math/bits"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// A binary frame starts with its tag. A client's are TagRequest, TagRequestDef,
-// TagRequestRef, TagCancel and TagAck; the server answers a binary request with
-// binary frames: tag | uvarint id | payload.
+// A binary frame starts with its tag. A client's are TagRequest: 1 | uvarint id
+// | uvarint length | method | params, TagCancel and TagAck; the server answers
+// a binary request with binary frames: tag | uvarint id | payload. The server
+// also reads TagRequestDef and TagRequestRef, which name the method by a slot
+// the connection defined, as the iPhone app builds made before December 17,
+// 2026 send every request.
 //
 // An event of a stream the manifest marks repeatable may come as TagPatch: 9 |
 // uvarint id | patch, where the patch is JSON that turns the call's previous
@@ -82,42 +84,14 @@ type BinaryFrame struct {
 	Error   *api.Error
 }
 
-func uvarintLen(x uint64) int {
-	if x < 0x80 {
-		return 1
-	}
-	return (bits.Len64(x) + 6) / 7
-}
-
-// EncodeBinaryRequest encodes a binary request for method with params. slot 0
-// names the method in full; another slot names it by number, as defined by
-// the first request that passes define.
-func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, define bool) []byte {
+// EncodeBinaryRequest encodes a binary request for method with params.
+func EncodeBinaryRequest(id uint64, method string, params jsontext.Value) []byte {
 	if isEmptyParams(params) {
 		params = nil
 	}
-	tag := TagRequestRef
-	switch {
-	case slot == 0:
-		tag = TagRequest
-	case define:
-		tag = TagRequestDef
-	}
-	need := 1 + uvarintLen(id) + len(params)
-	if slot != 0 {
-		need += uvarintLen(slot)
-	}
-	if slot == 0 || define {
-		need += uvarintLen(uint64(len(method))) + len(method)
-	}
-	buf := make([]byte, 0, need)
-	buf = binary.AppendUvarint(append(buf, tag), id)
-	if slot != 0 {
-		buf = binary.AppendUvarint(buf, slot)
-	}
-	if slot == 0 || define {
-		buf = append(binary.AppendUvarint(buf, uint64(len(method))), method...)
-	}
+	buf := make([]byte, 0, 1+2*binary.MaxVarintLen64+len(method)+len(params))
+	buf = binary.AppendUvarint(append(buf, TagRequest), id)
+	buf = append(binary.AppendUvarint(buf, uint64(len(method))), method...)
 	return append(buf, params...)
 }
 
@@ -194,6 +168,8 @@ func decodeBinaryClientFrame(raw []byte, slots map[uint64]string) (callID, inbou
 	case TagRequest:
 		method, rest, err = readMethod(rest)
 	case TagRequestDef, TagRequestRef:
+		// Only iPhone app builds made before December 17, 2026 send these:
+		// delete this case, the slots and maxSlots once none is installed.
 		slot, sn := binary.Uvarint(rest)
 		if sn <= 0 {
 			return key, inbound{}, errShortFrame

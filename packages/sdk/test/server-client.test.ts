@@ -383,3 +383,27 @@ it("sends binary TagAck (12) as watch consumes binary event and patch frames, an
   const acksAfterEnd = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
   expect(acksAfterEnd).toHaveLength(2);
 });
+
+it("names the method in every binary request, as TagRequest (1)", async () => {
+  const sent: (string | Uint8Array)[] = [];
+  const socket: ServerSocket = {
+    readyState: 1,
+    binaryType: "blob",
+    send: (data) => void sent.push(data),
+    close: () => undefined,
+    addEventListener: () => undefined,
+  };
+  const server = connect(socket);
+
+  void server.call("server.version", {}).catch(() => undefined);
+  void server.call("server.version", {}).catch(() => undefined);
+  void server.call("chats.read", { chat: "chat_1" }).catch(() => undefined);
+  await Promise.resolve();
+
+  const method = (name: string): number[] => [name.length, ...encode.encode(name)];
+  expect(sent).toEqual([
+    new Uint8Array([1, 1, ...method("server.version")]),
+    new Uint8Array([1, 2, ...method("server.version")]),
+    new Uint8Array([1, 3, ...method("chats.read"), ...encode.encode('{"chat":"chat_1"}')]),
+  ]);
+});

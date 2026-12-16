@@ -77,7 +77,7 @@ func watch(t *testing.T, socket, name, query string, chat string) *watcher {
 	w.conn, w.reader = conn, newReader(t, conn)
 
 	call := jsontext.Value(`{"chat":"` + chat + `","brief":true}`)
-	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(watchTurns, 0, "turns.watch", call, false)); err != nil {
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(watchTurns, "turns.watch", call)); err != nil {
 		t.Fatal(err)
 	}
 	go w.follow()

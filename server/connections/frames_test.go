@@ -190,7 +190,7 @@ func (r *reader) next(t *testing.T) frame {
 func playScript(t *testing.T, conn *websocket.Conn, id uint64, events []string) {
 	t.Helper()
 	params := `{"events":[` + strings.Join(events, ",") + `]}`
-	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, 0, "test.play", jsontext.Value(params), false)); err != nil {
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, "test.play", jsontext.Value(params))); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -285,6 +285,46 @@ func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testin
 	for i := range events {
 		if got, want := next(t, conn), "event a "+event(events[i]); got != want {
 			t.Errorf("a text request's event %d is\n%.120s\nwant it whole\n%.120s", i, got, want)
+		}
+	}
+}
+
+// TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking speaks as the iPhone
+// app builds before December 17, 2026 do: it asks for patch=1 and deflate=1
+// and names its methods by slots.
+func TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking(t *testing.T) {
+	t.Parallel()
+
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
+	long := strings.Repeat("text that compresses well ", 60)
+	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
+	params := []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
+
+	conn := dialQuery(t, socket, "?patch=1&deflate=1")
+	r := newReader(t, conn)
+	for id, request := range [][]byte{slotted(1, 1, "test.play", params), slotted(2, 1, "", params)} {
+		if err := conn.Write(t.Context(), websocket.MessageBinary, request); err != nil {
+			t.Fatal(err)
+		}
+		var built []byte
+		for i, want := range []byte{connections.TagEvent, connections.TagPatch, connections.TagResponse} {
+			f := r.next(t)
+			// A patch is shorter than what goes through the DEFLATE stream.
+			if f.tag != want || f.id != uint64(id+1) || f.deflated == (want == connections.TagPatch) {
+				t.Fatalf("call %d frame %d came tagged %d for call %d, deflated %v; want tag %d", id+1, i, f.tag, f.id, f.deflated, want)
+			}
+			switch f.tag {
+			case connections.TagEvent:
+				built = f.payload
+			case connections.TagPatch:
+				var err error
+				if built, err = api.ApplyPatch(built, f.payload); err != nil {
+					t.Fatal(err)
+				}
+				if string(built) != event(events[1]) {
+					t.Errorf("call %d rebuilt %.80s, want %.80s", id+1, built, event(events[1]))
+				}
+			}
 		}
 	}
 }
@@ -443,7 +483,7 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 	// A binary client gets [TagEvent, TagPatch, TagPatch, TagEvent, TagPatch, TagResponseEmpty].
 	conn := dialQuery(t, socket, "?deflate=1")
 	r := newReader(t, conn)
-	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.direct", nil, false)); err != nil {
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.direct", nil)); err != nil {
 		t.Fatal(err)
 	}
 	wantTags := []byte{connections.TagEvent, connections.TagPatch, connections.TagPatch, connections.TagEvent, connections.TagPatch}
@@ -511,7 +551,7 @@ func TestTagAckFlowControl(t *testing.T) {
 	// Part 1: A client that never sends TagAck is never paused between events.
 	noAck := dialQuery(t, socket, "?patch=1")
 	nr := newReader(t, noAck)
-	if err := noAck.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.feed", nil, false)); err != nil {
+	if err := noAck.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 3; i++ {
@@ -531,7 +571,7 @@ func TestTagAckFlowControl(t *testing.T) {
 	// Part 2: Once a client sends TagAck, subsequent events pause until acknowledged, and cancel unblocks cleanly.
 	acked := dialQuery(t, socket, "?patch=1&deflate=1")
 	ar := newReader(t, acked)
-	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.feed", nil, false)); err != nil {
+	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, "test.feed", nil)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -548,7 +588,7 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Round-trip a ping so we know the server read Loop processed TagAck before triggering event 2.
-	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(2, 0, "test.ping", nil, false)); err != nil {
+	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(2, "test.ping", nil)); err != nil {
 		t.Fatal(err)
 	}
 	if p := ar.next(t); p.id != 2 || p.tag != connections.TagResponseEmpty {
@@ -562,7 +602,7 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatalf("event 2 tag = %d, want TagPatch", f2.tag)
 	}
 	// Another ping round-trip proves the server read loop stays responsive while call 1 waits for ACK.
-	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(3, 0, "test.ping", nil, false)); err != nil {
+	if err := acked.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(3, "test.ping", nil)); err != nil {
 		t.Fatal(err)
 	}
 	if p := ar.next(t); p.id != 3 || p.tag != connections.TagResponseEmpty {

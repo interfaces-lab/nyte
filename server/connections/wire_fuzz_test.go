@@ -7,9 +7,9 @@ import (
 )
 
 func FuzzBinaryClientFrame(f *testing.F) {
-	f.Add(EncodeBinaryRequest(1, 0, "test.echo", jsontext.Value(`{"text":"hi"}`), false))
-	f.Add(EncodeBinaryRequest(2, 1, "test.echo", nil, true))
-	f.Add(EncodeBinaryRequest(3, 1, "test.echo", jsontext.Value(`{}`), false))
+	f.Add(EncodeBinaryRequest(1, "test.echo", jsontext.Value(`{"text":"hi"}`)))
+	f.Add(append([]byte{TagRequestDef, 2, 1, 9}, "test.echo"...))
+	f.Add([]byte{TagRequestRef, 3, 1, '{', '}'})
 	f.Add(EncodeBinaryCancel(1))
 	f.Add(EncodeBinaryAck(1))
 	f.Add([]byte{TagRequest, 1, 129})
