@@ -186,15 +186,14 @@ test("the browser tool's call reads as its action, from its input or, when that 
   ]);
 });
 
-test("a call left open by the owner's stop reads as stopped, and a clipped result is elided", () => {
-  const [cut, clipped] = turnParts({
+test("a call left open by the owner's stop reads as stopped", () => {
+  const [cut] = turnParts({
     steps: [
       tool("shell", {
         tool: { kind: "shell" },
         input: { command: "sleep 60" },
         outcome: "unknown",
       }),
-      tool("bash", { input: { command: "ls" }, result: "entry_2", outcome: "ok", clipped: 9000 }),
     ],
     live: [],
     answer: undefined,
@@ -202,7 +201,6 @@ test("a call left open by the owner's stop reads as stopped, and a clipped resul
   });
 
   expect(cut?.kind === "tool" && cut.phase).toBe("stopped");
-  expect(clipped?.kind === "tool" && [clipped.elided, clipped.result]).toEqual([true, "entry_2"]);
 });
 
 test("a script's calls become its nested parts, settled, failed or still running", () => {
@@ -250,7 +248,6 @@ test("a script's calls become its nested parts, settled, failed or still running
 
   const running = calls("running");
 
-  expect(running?.kind === "tool" && running.moreCalls).toBe(4);
   expect(
     running?.kind === "tool" &&
       running.calls?.map((call) => ({

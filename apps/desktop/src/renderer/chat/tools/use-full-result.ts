@@ -6,8 +6,8 @@ import { useTranscriptScope } from "../transcript-context.ts";
 export function useFullResult(call: ToolPart, open: boolean): ToolPart {
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<ToolPart>();
-  const reads = open && call.elided === true;
-  const result = call.result;
+  const reads = open && (call.step?.clipped ?? 0) > 0;
+  const result = call.step?.result;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole result once the row opens
   useEffect(() => {

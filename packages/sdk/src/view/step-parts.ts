@@ -90,6 +90,11 @@ interface PartBase {
   readonly at: number;
   /** When its step ended, once it did and said so. */
   readonly endedAt?: number;
+  /**
+   * The saved step it was read from, with the entry, result and clipped length its cards read.
+   * A part still streaming, a call a script made and a canvas have none.
+   */
+  readonly step?: ChatsStep;
 }
 
 /**
@@ -107,13 +112,8 @@ export interface ToolPart extends PartBase {
   /** The images it returned, which `/api/attachments` serves by their paths. */
   readonly images: readonly StoreFile[];
   readonly edits: readonly ChatsEditView[];
-  readonly elided?: boolean;
-  readonly result?: IdEntry;
-  /** The entry holding the call, whose part carries its whole input. */
-  readonly entry?: IdEntry;
-  /** The calls the tool made inside its own, such as a script's, and how many more it made. */
+  /** The calls the tool made inside its own, such as a script's; its step counts the rest. */
   readonly calls?: readonly ToolPart[];
-  readonly moreCalls?: number;
 }
 
 interface ProseBase extends PartBase {
@@ -511,15 +511,10 @@ function toolPart(
     at: entry.at,
     endedAt: entry.done ? entry.endedAt : undefined,
     kind: "tool",
-    elided: (step.clipped ?? 0) > 0,
-    entry: step.entry,
-    ...(step.result === undefined ? {} : { result: step.result }),
+    step,
     ...(step.calls === undefined
       ? {}
-      : {
-          calls: step.calls.map((nested) => nestedPart(nested, run)),
-          moreCalls: step.more_calls ?? 0,
-        }),
+      : { calls: step.calls.map((nested) => nestedPart(nested, run)) }),
     ...(entry.done ? endedState(entry.call, step, run) : openState(entry.call, run)),
   };
 }
@@ -627,6 +622,7 @@ export function turnParts({
                 key: savedKey,
                 at: existing.at,
                 endedAt: existing.endedAt,
+                step,
                 live: false,
                 kind: step.kind,
                 markdown: wholeText ?? step.text ?? "",
@@ -644,6 +640,7 @@ export function turnParts({
               key: savedKey,
               at,
               endedAt,
+              step,
               live: false,
               kind: step.kind,
               markdown: wholeText ?? step.text ?? "",

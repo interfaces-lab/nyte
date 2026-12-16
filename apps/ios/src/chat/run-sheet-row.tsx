@@ -197,8 +197,8 @@ function ToolWords({ words, detail }: { words: ToolLineWords; detail: string | u
 function useWholeResult(chat: IdChat, call: ToolPart, shown: boolean): ToolPart {
   const connection = useConnection();
   const host = useHost().host.id;
-  const result = call.result;
-  const reads = shown && call.elided === true && result !== undefined;
+  const result = call.step?.result;
+  const reads = shown && (call.step?.clipped ?? 0) > 0 && result !== undefined;
   const query = useQuery({
     queryKey: ["entries.read", host, chat, result],
     queryFn: async () =>

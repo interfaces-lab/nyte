@@ -78,8 +78,6 @@ const NO_CHATS: ReadonlySet<string> = new Set();
 
 const MIN_REPORTED_DURATION_MS = 60_000;
 
-const NO_STEPS: ReadonlyMap<string, ChatsStep> = new Map();
-
 const stepBlocks = new WeakMap<
   ChatsStep,
   {
@@ -211,17 +209,11 @@ function turnBlocks(
     });
   }
 
-  const stepsByKey =
-    work === null || work.steps.length === 0
-      ? NO_STEPS
-      : new Map(work.steps.map((step) => [step.key, step]));
-
   for (const part of turnView.parts) {
-    const step = stepsByKey.get(part.id);
     const block =
-      step !== undefined
-        ? cachedStepBlock(turn, step, part, input)
-        : buildPartBlock(turn, part, undefined, input);
+      part.step === undefined
+        ? buildPartBlock(turn, part, input)
+        : cachedStepBlock(turn, part.step, part, input);
 
     if (block !== null) blocks.push(block);
   }
@@ -248,8 +240,7 @@ function cachedStepBlock(
   input: TranscriptInput,
 ): Block | null {
   const tool = part.kind === "tool" ? part : undefined;
-  const whole =
-    part.kind === "tool" && part.result !== undefined ? input.whole.get(part.result) : undefined;
+  const whole = step.result === undefined ? undefined : input.whole.get(step.result);
   const held = stepBlocks.get(step);
 
   if (
@@ -264,7 +255,7 @@ function cachedStepBlock(
     return held.block;
   }
 
-  const block = buildPartBlock(turn, part, step, input);
+  const block = buildPartBlock(turn, part, input);
 
   stepBlocks.set(step, {
     turn: turn.id,
@@ -278,12 +269,7 @@ function cachedStepBlock(
   return block;
 }
 
-function buildPartBlock(
-  turn: ChatsTurn,
-  part: TurnPart,
-  step: ChatsStep | undefined,
-  input: TranscriptInput,
-): Block | null {
+function buildPartBlock(turn: ChatsTurn, part: TurnPart, input: TranscriptInput): Block | null {
   switch (part.kind) {
     case "thinking": {
       if (part.markdown === "") return null;
@@ -303,7 +289,7 @@ function buildPartBlock(
         key: `${turn.id}:${partKey(part)}`,
         text: codeMentions(part.markdown, input.cwd),
         live: part.live,
-        cut: step?.clipped !== undefined,
+        cut: part.step?.clipped !== undefined,
       };
     }
     case "compaction":
@@ -313,7 +299,8 @@ function buildPartBlock(
         text: "The chat was compacted here.",
       };
     case "tool": {
-      const whole = part.result === undefined ? undefined : input.whole.get(part.result);
+      const result = part.step?.result;
+      const whole = result === undefined ? undefined : input.whole.get(result);
 
       return {
         kind: "tool",
@@ -322,7 +309,7 @@ function buildPartBlock(
           expanded: input.expanded,
           cwd: input.cwd,
           whole,
-          clipped: step?.clipped ?? null,
+          clipped: part.step?.clipped ?? null,
         }),
       };
     }

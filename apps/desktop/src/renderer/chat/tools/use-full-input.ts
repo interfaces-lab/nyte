@@ -7,7 +7,7 @@ export function useFullInput(call: ToolPart, reads: boolean): ToolPart["args"] {
   const scope = useTranscriptScope();
   const [whole, setWhole] = useState<ToolPart["args"]>(null);
   const args = call.args;
-  const entry = call.entry;
+  const entry = call.step?.entry;
   const missing = reads && args === null;
   const callId = call.id.replace(/^call:/u, "");
 

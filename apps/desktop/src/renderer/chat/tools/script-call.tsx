@@ -45,7 +45,7 @@ export function ScriptCallView({
   const [open, setOpen] = useState(false);
   const code = useFullInput(call, open)?.["code"];
   const { status, running } = toolFacts(call);
-  const more = call.moreCalls ?? 0;
+  const more = call.step?.more_calls ?? 0;
   const count = calls.length + more;
   const images = call.images;
   const rows = calls.filter((call) => transcriptSlot(call).kind !== "agents");
