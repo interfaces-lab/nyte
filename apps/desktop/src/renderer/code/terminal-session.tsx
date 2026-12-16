@@ -45,7 +45,9 @@ function dataSocket(): LaneSocket {
   socket.binaryType = "arraybuffer";
 
   return {
-    send: (data) => socket.send(data.slice()),
+    send: (data) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data.slice());
+    },
     close: () => socket.close(),
     addEventListener: (
       type: "open" | "close" | "message",
