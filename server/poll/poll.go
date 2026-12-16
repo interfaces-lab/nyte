@@ -26,6 +26,10 @@ type feed[V any] struct {
 	done     chan struct{}
 	kick     chan struct{}
 
+	// began and looks count the looks started and finished. A watcher
+	// waits for a look that began after it joined, so it never gets a value
+	// read before a write that finished before it called Watch.
+	began    uint64
 	looks    uint64
 	needLook uint64
 	// version counts the times value or err changed.
@@ -109,7 +113,7 @@ func (g *Group[K, V]) join(key K) (*feed[V], uint64) {
 	}
 
 	f.watchers++
-	want := f.looks + 1
+	want := f.began + 1
 	f.needLook = max(f.needLook, want)
 
 	return f, want
@@ -156,6 +160,9 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 	defer timer.Stop()
 
 	for ctx.Err() == nil {
+		g.mu.Lock()
+		f.began++
+		g.mu.Unlock()
 		value, err := g.look(ctx, key)
 		if ctx.Err() != nil {
 			return
