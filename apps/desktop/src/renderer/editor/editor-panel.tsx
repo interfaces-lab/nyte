@@ -16,7 +16,6 @@ import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { DiscardChanges } from "./discard-changes.tsx";
 import { EditorEmptyState } from "./editor-empty-state.tsx";
-import { EditorPalette } from "./editor-palette.tsx";
 import { EditorSidebar, SidebarToggles, useSidebarTab } from "./editor-sidebar.tsx";
 import { EditorTabs } from "./editor-tabs.tsx";
 import { useEditorText } from "./editor-texts.ts";
@@ -24,6 +23,7 @@ import { useExplorerVisibility } from "./explorer-visibility.ts";
 import { useFileClosing } from "./file-closing.tsx";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import { FileOptionsMenu } from "./file-options-menu.tsx";
+import { FilePalette } from "./file-palette.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
 import { FileBreadcrumbs } from "./file-breadcrumbs.tsx";
 import { FileTabPanel } from "./file-tab-panel.tsx";
@@ -352,7 +352,7 @@ export function EditorPanel({
           />
         )}
       </div>
-      <EditorPalette
+      <FilePalette
         viewKey={viewKey}
         query={palette}
         files={files}
@@ -360,8 +360,6 @@ export function EditorPanel({
         activeFile={activeFile}
         activeContents={activeContents}
         symbols={symbols}
-        commands={undefined}
-        shortcut={undefined}
         onQueryChange={(query) => {
           setPalette(query);
 
