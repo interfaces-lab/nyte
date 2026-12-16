@@ -162,7 +162,7 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			if next.going != nil {
 				running = c.workOf(next.going.ID)
 			}
-			if err = c.stepTurns(ctx, from, chat.ID, path, change.Turns, running, p.Brief); err != nil {
+			if err := c.stepTurns(ctx, from, chat.ID, path, change.Turns, running, p.Brief); err != nil {
 				return err
 			}
 			if len(path) > 0 {

@@ -137,7 +137,9 @@ export function PlanCallView({
         <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>
           {verb === undefined ? "Plan" : <MorphText text={verb} />}
         </span>
-        <span {...props(toolLineStyles.details)}>{`${String(done)} of ${String(steps.length)} done`}</span>
+        <span
+          {...props(toolLineStyles.details)}
+        >{`${String(done)} of ${String(steps.length)} done`}</span>
         <ToolOutcome status={status} />
         <Collapsible.Chevron size="xs" xstyle={toolLineStyles.chevron} />
       </Collapsible.Trigger>
