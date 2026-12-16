@@ -146,7 +146,9 @@ func (s *Stream) next() ([]byte, error) {
 // a quarter of the window since it last did.
 func (s *Stream) consume(n int) {
 	s.mu.Lock()
-	if n > 0 {
+	// Close lets the ring go once the stream has ended, which can be while
+	// a read is between next and consume.
+	if n > 0 && s.ring != nil {
 		s.head = (s.head + n) % len(s.ring)
 		s.buffered -= n
 		if s.buffered == 0 {

@@ -270,6 +270,48 @@ func TestAStreamEndsWithItsListener(t *testing.T) {
 	expectReset(t, ended, "stopped listener")
 }
 
+// held blocks each write until release is closed, telling started when the
+// first one comes.
+type held struct {
+	started, release chan struct{}
+	once             sync.Once
+}
+
+func (h *held) Write(p []byte) (int, error) {
+	h.once.Do(func() { close(h.started) })
+	<-h.release
+	return len(p), nil
+}
+
+func TestClosingAStreamWhileItIsReadEndsTheRead(t *testing.T) {
+	t.Parallel()
+
+	server, client, _ := serve(t, data.TicketTTL)
+	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
+		_, _ = stream.Write([]byte("hello"))
+		<-ctx.Done()
+	})
+	stream, err := data.Dial(t.Context(), client, address, ticket.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := &held{started: make(chan struct{}), release: make(chan struct{})}
+	read := make(chan error, 1)
+	go func() {
+		_, err := stream.WriteTo(w)
+		read <- err
+	}()
+	<-w.started
+	if err := stream.Close(); err == nil {
+		t.Error("closing a stream before it finished answered nil, want a reset")
+	}
+	close(w.release)
+	if err := <-read; err == nil {
+		t.Error("the read the stream was closed under answered nil, want a reset")
+	}
+}
+
 // TestStreamRingWrapsUnderRandomChunks sends two streams' worth of bytes each
 // way at once, in writes of 1 to 3 chunks, read back in reads of 1 to 3
 // chunks and WriteTo calls cut short at random, with each side ending its
