@@ -81,9 +81,11 @@ type draft struct {
 }
 
 type draftItem struct {
-	id           string
-	kind         LiveKind
-	text         []byte
+	id   string
+	kind LiveKind
+	text []byte
+	// jsonLen is text's length written out in JSON, or -1 once text isn't
+	// valid UTF-8.
 	jsonLen      int
 	dropped      int
 	start, until time.Time
@@ -190,12 +192,10 @@ func (d *draft) append(head id.Entry, p progressParams) bool {
 	}
 	shown := (*items)[at]
 	shown.text = append(shown.text, p.Text...)
-	if shown.jsonLen >= 0 {
-		if n, ok := jsonSizeValid(p.Text); ok {
-			shown.jsonLen += n
-		} else {
-			shown.jsonLen = -1
-		}
+	if shown.jsonLen >= 0 && utf8.ValidString(p.Text) {
+		shown.jsonLen += jsonSize(p.Text)
+	} else {
+		shown.jsonLen = -1
 	}
 	if kind == LiveTool && len(shown.text) > liveLimit {
 		cut := len(shown.text) - liveLimit
@@ -204,7 +204,7 @@ func (d *draft) append(head id.Entry, p progressParams) bool {
 		}
 		if cut > 0 {
 			if shown.jsonLen >= 0 {
-				shown.jsonLen -= jsonSizeBytes(shown.text[:cut])
+				shown.jsonLen -= jsonSize(string(shown.text[:cut]))
 			}
 			shown.dropped += cut
 			remain := len(shown.text) - cut

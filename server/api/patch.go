@@ -35,7 +35,12 @@ const (
 // Both inputs are JSON the server marshaled. It descends only into members,
 // elements, and strings whose bytes differ.
 func DiffJSON(base, next jsontext.Value) jsontext.Value {
-	d := differ{out: make([]byte, 0, 256)}
+	return AppendDiff(make([]byte, 0, 256), base, next)
+}
+
+// AppendDiff appends the patch DiffJSON returns to dst.
+func AppendDiff(dst []byte, base, next jsontext.Value) []byte {
+	d := differ{out: dst}
 	d.diff(base, next, 0)
 	return d.out
 }
@@ -270,8 +275,8 @@ func (d *differ) text(base, next []byte) bool {
 	if n == 0 {
 		return false
 	}
-	d.out = strconv.AppendInt(append(d.out, "[3,"...), int64(utf16Len(was[:from])), 10)
-	d.out = strconv.AppendInt(append(d.out, ','), int64(utf16Len(now[:n])), 10)
+	d.out = strconv.AppendInt(append(d.out, "[3,"...), int64(UTF16Len(was[:from])), 10)
+	d.out = strconv.AppendInt(append(d.out, ','), int64(UTF16Len(now[:n])), 10)
 	d.out = append(d.out, ',')
 	quoted, err := jsontext.AppendQuote(d.out, now[n:])
 	if err != nil {
@@ -474,9 +479,9 @@ func commonPrefix(a, b []byte) int {
 	return i
 }
 
-// utf16Len counts text, which is valid UTF-8, in UTF-16 code units, as a
+// UTF16Len counts text, which is valid UTF-8, in UTF-16 code units, as a
 // JavaScript string's length does.
-func utf16Len(text []byte) int {
+func UTF16Len(text []byte) int {
 	i := 0
 	for i+8 <= len(text) {
 		if binary.LittleEndian.Uint64(text[i:])&0x8080808080808080 != 0 {

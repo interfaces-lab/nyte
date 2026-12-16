@@ -284,46 +284,31 @@ func (s *Snapshotter[E]) TakesPatch() bool {
 	return s.emitPatch != nil && s.sent
 }
 
-// Send marshals event once, skips identical consecutive snapshots, and emits
-// the encoded snapshot.
+// Send sends event whole, unless it marshals as the event sent last did.
 func (s *Snapshotter[E]) Send(event E) error {
 	encoded, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}
-	return s.SendRaw(encoded)
-}
-
-// SendRaw emits a pre-encoded snapshot without re-marshaling, skipping
-// identical consecutive snapshots. Callers must not mutate raw after sending.
-func (s *Snapshotter[E]) SendRaw(raw jsontext.Value) error {
-	if s.sent && s.last != nil && bytes.Equal(raw, s.last) {
+	if s.sent && bytes.Equal(encoded, s.last) {
 		return nil
 	}
-	if err := s.emit(raw); err != nil {
+	if err := s.emit(encoded); err != nil {
 		return err
 	}
-	s.last = raw
+	s.last = encoded
 	s.sent = true
 	return nil
 }
 
-// SendPatch sends patch directly as a TagPatch when the client accepts patches
-// and already received a baseline on this call. Otherwise it calls fallback
-// and emits the full snapshot.
-func (s *Snapshotter[E]) SendPatch(patch jsontext.Value, fallback func() (jsontext.Value, error)) error {
-	if s.emitPatch != nil && s.sent && len(patch) > 0 {
-		if err := s.emitPatch(patch); err != nil {
-			return err
-		}
-		s.last = nil
-		return nil
-	}
-	raw, err := fallback()
-	if err != nil {
+// SendPatch sends patch, a TagPatch on what the client holds, which it may
+// only when TakesPatch says so.
+func (s *Snapshotter[E]) SendPatch(patch jsontext.Value) error {
+	if err := s.emitPatch(patch); err != nil {
 		return err
 	}
-	return s.SendRaw(raw)
+	s.last = nil
+	return nil
 }
 
 // SnapshotStream defines a streaming method whose events are whole-state

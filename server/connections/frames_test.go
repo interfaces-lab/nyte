@@ -412,29 +412,28 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 	t.Parallel()
 
 	base := strings.Repeat("streaming output line ", 12)
-	s0 := jsontext.Value(fmt.Sprintf(`{"data":{"text":%q}}`, base))
-	s1 := jsontext.Value(fmt.Sprintf(`{"data":{"text":%q}}`, base+"delta1 "))
-	s2 := jsontext.Value(fmt.Sprintf(`{"data":{"text":%q}}`, base+"delta1 delta2"))
-	s4 := jsontext.Value(fmt.Sprintf(`{"data":{"text":%q}}`, base+"after-reset"))
-
-	p1 := api.DiffJSON(s0, s1)
-	p2 := api.DiffJSON(s1, s2)
+	var data []api.JSONObject
+	var wantSeq []jsontext.Value
+	for _, text := range []string{base, base + "delta1 ", base + "delta1 delta2", base, base + "after-reset"} {
+		data = append(data, api.JSONObject(fmt.Sprintf(`{"text":%q}`, text)))
+		wantSeq = append(wantSeq, jsontext.Value(fmt.Sprintf(`{"data":%s}`, data[len(data)-1])))
+	}
 
 	socket, _ := serve(t, api.SnapshotStream("test.direct", "Emit snapshots with direct patches.", func(_ context.Context, _ api.Owner, _ api.None, snap *api.Snapshotter[scripted]) (api.None, error) {
-		if err := snap.SendRaw(s0); err != nil {
-			return api.None{}, err
+		for i := range data {
+			// The second and third go as patches, and the whole snapshot
+			// after them must not be diffed against what they replaced.
+			var err error
+			if (i == 1 || i == 2) && snap.TakesPatch() {
+				err = snap.SendPatch(api.DiffJSON(wantSeq[i-1], wantSeq[i]))
+			} else {
+				err = snap.Send(scripted{Data: data[i]})
+			}
+			if err != nil {
+				return api.None{}, err
+			}
 		}
-		if err := snap.SendPatch(p1, func() (jsontext.Value, error) { return s1, nil }); err != nil {
-			return api.None{}, err
-		}
-		if err := snap.SendPatch(p2, func() (jsontext.Value, error) { return s2, nil }); err != nil {
-			return api.None{}, err
-		}
-		// Sending full snapshot after SendPatch must reset baseline rather than diffing stale state.
-		if err := snap.SendRaw(s0); err != nil {
-			return api.None{}, err
-		}
-		return api.None{}, snap.SendRaw(s4)
+		return api.None{}, nil
 	}))
 
 	// Patch-capable client receives [TagEvent, TagPatch, TagPatch, TagEvent, TagPatch, TagResponseEmpty].
@@ -443,7 +442,6 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.direct", nil, false)); err != nil {
 		t.Fatal(err)
 	}
-	wantSeq := []jsontext.Value{s0, s1, s2, s0, s4}
 	wantTags := []byte{connections.TagEvent, connections.TagPatch, connections.TagPatch, connections.TagEvent, connections.TagPatch}
 	var built jsontext.Value
 	for i, want := range wantSeq {

@@ -459,14 +459,17 @@ func TestSnapshotterDirectPatchAndFallback(t *testing.T) {
 			if err := s.Send(said{Text: "base"}); err != nil {
 				return api.None{}, err
 			}
-			// Duplicate SendRaw must be skipped.
-			if err := s.SendRaw(jsontext.Value(`{"text":"base"}`)); err != nil {
+			// A duplicate must be skipped.
+			if err := s.Send(said{Text: "base"}); err != nil {
 				return api.None{}, err
 			}
-			// Direct patch when client takes patches, fallback otherwise.
-			if err := s.SendPatch(jsontext.Value(`[1,{"text":[0,"patched"]}]`), func() (jsontext.Value, error) {
-				return jsontext.Value(`{"text":"patched"}`), nil
-			}); err != nil {
+			var err error
+			if s.TakesPatch() {
+				err = s.SendPatch(jsontext.Value(`[1,{"text":[0,"patched"]}]`))
+			} else {
+				err = s.Send(said{Text: "patched"})
+			}
+			if err != nil {
 				return api.None{}, err
 			}
 			// Returning to the original baseline must not be dropped after SendPatch.

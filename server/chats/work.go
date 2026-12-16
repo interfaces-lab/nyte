@@ -426,8 +426,9 @@ func (c *Chats) callViews(calls []NestedCall, more int, detail stepDetail) ([]Ca
 }
 
 type workDelta struct {
-	liveOnly     bool
-	incremental  bool
+	incremental bool
+	// stepsChanged is set when steps took the entries that followed, as
+	// steps says.
 	stepsChanged bool
 	steps        stepDelta
 }
@@ -455,76 +456,46 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
-	lDetail := liveFull
+	detail := liveFull
 	if p.Brief {
-		lDetail = liveInputs
+		detail = liveInputs
 	}
 	var states [2]builtWork
-	slot := 0
 	var last *builtWork
 	var live liveWire
-	for {
+	for slot := 0; ; slot ^= 1 {
 		next := &states[slot]
 		if err := c.workSnapshot(ctx, p, last, next); err != nil {
 			return api.None{}, err
 		}
-
-		switch {
-		case last == nil:
-			if err := snap.Send(next.change); err != nil {
-				return api.None{}, err
-			}
-			live.reset(next.change.Live, nil)
-		case next.delta.liveOnly:
-			if snap.TakesPatch() {
-				patch := newObjPatch()
-				if err := c.patchLiveDirect(&patch, &live, next.going, next.change.Head, lDetail); err != nil {
-					return api.None{}, err
-				}
-				if raw := patch.finish(nil); raw != nil {
-					if err := snap.SendPatch(raw, nil); err != nil {
-						return api.None{}, err
-					}
-				}
-			} else {
-				if next.going != nil {
-					next.change.Live = c.snapshotLive(*next.going, next.change.Head, lDetail)
-				}
-				if !sameLive(last.change.Live, next.change.Live) {
-					if err := snap.Send(next.change); err != nil {
-						return api.None{}, err
-					}
-				}
-			}
-		case next.delta.incremental && snap.TakesPatch():
+		if next.delta.incremental && snap.TakesPatch() {
 			patch := newObjPatch()
-			if !sameEntryPtr(last.change.Head, next.change.Head) {
-				patch.replaceString("head", next.change.Head.String())
+			if *last.change.Head != *next.change.Head {
+				patch.replace("head", patch.marshal(next.change.Head))
 			}
 			if next.delta.stepsChanged {
-				if err := patch.setSteps("steps", last.change.Steps, next.change.Steps, next.delta.steps); err != nil {
-					return api.None{}, err
+				mark, count := len(patch.buf), patch.count
+				patch.key("steps")
+				if !patch.steps(last.change.Steps, next.change.Steps, next.delta.steps) {
+					patch.buf, patch.count = patch.buf[:mark], count
 				}
 			}
-			if err := c.patchLiveDirect(&patch, &live, next.going, next.change.Head, lDetail); err != nil {
+			if err := c.patchLive(&patch, &live, next.going, next.change.Head, detail); err != nil {
 				return api.None{}, err
 			}
-			if raw := patch.finish(nil); raw != nil {
-				if err := snap.SendPatch(raw, nil); err != nil {
+			raw, err := patch.finish(nil)
+			if err != nil {
+				return api.None{}, err
+			}
+			if raw != nil {
+				if err := snap.SendPatch(raw); err != nil {
 					return api.None{}, err
 				}
 			}
-		case next.delta.incremental:
-			if next.going != nil {
-				next.change.Live = c.snapshotLive(*next.going, next.change.Head, lDetail)
+		} else {
+			if next.delta.incremental && next.going != nil {
+				next.change.Live = c.snapshotLive(*next.going, next.change.Head, detail)
 			}
-			if !sameEntryPtr(last.change.Head, next.change.Head) || next.delta.stepsChanged || !sameLive(last.change.Live, next.change.Live) {
-				if err := snap.Send(next.change); err != nil {
-					return api.None{}, err
-				}
-				live.reset(next.change.Live, nil)
-			}
-		default:
 			if err := snap.Send(next.change); err != nil {
 				return api.None{}, err
 			}
@@ -532,7 +503,6 @@ func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *
 		}
 
 		last = next
-		slot ^= 1
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -550,84 +520,32 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 	}
 
 	if last != nil {
-		if seq, ok := c.store.ChatSequence(key.Chat); ok {
-			if seq == last.sequence {
-				if !last.isLatest {
+		var work *working
+		if last.going != nil {
+			work = c.workOf(last.going.ID)
+		}
+		moved := last.isLatest && nestedMoved(last.work, last.nestedGen, work)
+		seq, _ := c.store.ChatSequence(key.Chat)
+		if seq == last.sequence && !moved {
+			*dst = *last
+			dst.work = work
+			dst.change.Live = nil
+			dst.delta = workDelta{incremental: true}
+			return nil
+		}
+		// Entries the going run appended are in memory while nothing else
+		// moved the chat.
+		if seq > last.sequence && work != nil && work == last.work && !moved && key.Before == "" {
+			var buf [committedCap]*store.Node[Message]
+			if chain, _, hit := c.committedSince(work, last.sequence, seq, buf[:0]); hit {
+				if head, ok := continues(*last.change.Head, chain); ok && within(last.turn[len(last.turn)-1], chain) == len(chain) {
 					*dst = *last
-					dst.delta = workDelta{liveOnly: true}
-					return nil
-				}
-				var work *working
-				var curGen uint64
-				if last.going != nil {
-					work = c.workOf(last.going.ID)
-					if work != nil {
-						curGen = work.nestedGen.Load()
-					}
-				}
-				nestedChanged := curGen != last.nestedGen || (last.going != nil && work != last.work && (last.nestedGen > 0 || curGen > 0))
-				if !nestedChanged {
-					*dst = *last
-					dst.work = work
+					dst.sequence = seq
+					dst.change.Head = &head
 					dst.change.Live = nil
-					dst.delta = workDelta{liveOnly: true}
-					return nil
-				}
-				cache := &bodyCache{held: last.turnNodes, load: storeBodies(ctx, c.store, key.Chat, detail)}
-				steps, earlier, used, err := c.turnSteps(cache, last.turn, work, key.Before, detail)
-				if err != nil {
-					return err
-				}
-				*dst = *last
-				dst.turnNodes = cache.held
-				dst.work = work
-				dst.nestedGen = curGen
-				dst.stepsBytes = used
-				dst.delta = workDelta{}
-				dst.change.Steps, dst.change.Earlier = steps, earlier
-				if dst.going != nil {
-					dst.change.Live = c.snapshotLive(*dst.going, dst.change.Head, lDetail)
-				}
-				return nil
-			}
-			if seq > last.sequence && last.isLatest && last.going != nil && last.work != nil &&
-				last.change.Head != nil && key.Before == "" && len(last.turn) > 0 {
-				var chainBuf [committedCap]*store.Node[Message]
-				if chain, _, hit := c.committedSince(last.work, last.sequence, seq, chainBuf[:0]); hit && len(chain) > 0 {
-					if work := c.workOf(last.going.ID); work == last.work && work != nil && work.nestedGen.Load() == last.nestedGen {
-						curHead := *last.change.Head
-						prevRun := last.turn[len(last.turn)-1].Run
-						sameTurn := true
-						for _, node := range chain {
-							if node.Parent == nil || *node.Parent != curHead || node.Run != last.going.ID ||
-								node.Body.Role == RoleUser || (node.Body.Role == RoleCompaction && node.Run != prevRun) {
-								sameTurn = false
-								break
-							}
-							curHead = node.ID
-							prevRun = node.Run
-						}
-						if sameTurn {
-							if steps, used, delta, ok := c.appendSteps(last.change.Steps, last.change.Earlier, last.stepsBytes, chain, work, detail); ok {
-								*dst = *last
-								dst.sequence = seq
-								newHead := curHead
-								dst.change.Head = &newHead
-								dst.change.Steps = steps
-								dst.change.Live = nil
-								dst.stepsBytes = used
-								dst.delta = workDelta{incremental: true, stepsChanged: true, steps: delta}
-								if dst.turnNodes == nil {
-									dst.turnNodes = make(map[id.Entry]*store.Node[Message], len(chain))
-								}
-								dst.turn = last.turn
-								for _, node := range chain {
-									dst.turn = append(dst.turn, store.Outlined{ID: node.ID, Parent: node.Parent, Run: node.Run, Number: node.Number, Role: string(node.Body.Role)})
-									dst.turnNodes[node.ID] = node
-								}
-								return nil
-							}
-						}
+					dst.delta = workDelta{incremental: true}
+					if c.followWork(dst, chain, false, detail) {
+						return nil
 					}
 				}
 			}
@@ -639,90 +557,46 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 		if err != nil {
 			return err
 		}
-		ver := chat.Version()
-
 		if last != nil && last.change.Head != nil && chat.Head != nil {
-			added, addErr := readEntriesAfter(ctx, from, chat.ID, last.sequence, detail)
-			if addErr != nil {
-				return addErr
+			added, err := readEntriesAfter(ctx, from, chat.ID, last.sequence, detail)
+			if err != nil {
+				return err
 			}
 			if chain, ok := chainAfter(*last.change.Head, *chat.Head, added); ok {
+				*dst = *last
+				dst.sequence = chat.Version()
+				dst.change.Head = chat.Head
+				dst.change.Live = nil
+				dst.delta = workDelta{incremental: true}
+				dst.going, dst.work, dst.nestedGen = nil, nil, 0
 				if !last.isLatest {
-					*dst = *last
-					dst.sequence = ver
-					dst.going, dst.work, dst.nestedGen = nil, nil, 0
-					dst.delta = workDelta{incremental: true}
-					dst.change.Head = chat.Head
-					dst.change.Live = nil
 					return nil
 				}
-
-				*dst = *last
-				dst.sequence = ver
-				dst.delta = workDelta{incremental: true}
-				dst.change.Head = chat.Head
-
-				// Split chain into entries still in this turn vs any new turn.
-				prevRun := last.turn[len(last.turn)-1].Run
-				var forTurn []*store.Node[Message]
-				openedNew := false
-				for _, node := range chain {
-					if node.Body.Role == RoleUser || (node.Body.Role == RoleCompaction && node.Run != prevRun) {
-						openedNew = true
-						break
-					}
-					forTurn = append(forTurn, node)
-					prevRun = node.Run
-				}
-
-				if len(forTurn) > 0 {
-					dst.turn = last.turn
-					if dst.turnNodes == nil {
-						dst.turnNodes = make(map[id.Entry]*store.Node[Message], len(forTurn))
-					}
-					for _, node := range forTurn {
-						dst.turn = append(dst.turn, store.Outlined{ID: node.ID, Parent: node.Parent, Run: node.Run, Number: node.Number, Role: string(node.Body.Role)})
-						dst.turnNodes[node.ID] = node
-					}
-				}
-
-				dst.isLatest = !openedNew
-				dst.going, dst.work, dst.nestedGen = nil, nil, 0
+				in := within(last.turn[len(last.turn)-1], chain)
+				dst.isLatest = in == len(chain)
+				chain = chain[:in]
 				if dst.isLatest {
 					run, live, err := store.LiveRun(ctx, from, chat.ID)
 					if err != nil {
 						return err
 					}
 					if live {
-						dst.going = &run
-						dst.work = c.workOf(run.ID)
+						dst.going, dst.work = &run, c.workOf(run.ID)
 						if dst.work != nil {
 							dst.nestedGen = dst.work.nestedGen.Load()
 						}
 					}
 				}
-
-				nestedChanged := dst.nestedGen != last.nestedGen || (dst.work != last.work && (last.nestedGen > 0 || dst.nestedGen > 0))
-				if len(forTurn) > 0 || nestedChanged {
-					if key.Before == "" && len(forTurn) > 0 && !nestedChanged {
-						if steps, used, delta, ok := c.appendSteps(last.change.Steps, last.change.Earlier, last.stepsBytes, forTurn, dst.work, detail); ok {
-							dst.change.Steps = steps
-							dst.stepsBytes = used
-							dst.delta.stepsChanged = true
-							dst.delta.steps = delta
-							return nil
-						}
-					}
-					cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
-					steps, earlier, used, err := c.turnSteps(cache, dst.turn, dst.work, key.Before, detail)
-					if err != nil {
-						return err
-					}
-					dst.turnNodes = cache.held
-					dst.stepsBytes = used
-					dst.change.Steps, dst.change.Earlier = steps, earlier
-					dst.delta = workDelta{}
+				moved := nestedMoved(last.work, last.nestedGen, dst.work) || key.Before != ""
+				if c.followWork(dst, chain, moved, detail) {
+					return nil
 				}
+				cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
+				if dst.change.Steps, dst.change.Earlier, dst.stepsBytes, err = c.turnSteps(cache, dst.turn, dst.work, key.Before, detail); err != nil {
+					return err
+				}
+				dst.turnNodes = cache.held
+				dst.delta = workDelta{}
 				return nil
 			}
 		}
@@ -732,28 +606,24 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 			return err
 		}
 		end := turnEnd(path, at)
-		isLatest := end == len(path)
-
 		*dst = builtWork{
-			sequence:  ver,
-			isLatest:  isLatest,
+			sequence:  chat.Version(),
+			isLatest:  end == len(path),
 			turn:      path[at:end],
 			turnNodes: make(map[id.Entry]*store.Node[Message]),
 		}
-		if isLatest {
-			run, live, runErr := store.LiveRun(ctx, from, chat.ID)
-			if runErr != nil {
-				return runErr
+		if dst.isLatest {
+			run, live, err := store.LiveRun(ctx, from, chat.ID)
+			if err != nil {
+				return err
 			}
 			if live {
-				dst.going = &run
-				dst.work = c.workOf(run.ID)
+				dst.going, dst.work = &run, c.workOf(run.ID)
 				if dst.work != nil {
 					dst.nestedGen = dst.work.nestedGen.Load()
 				}
 			}
 		}
-
 		cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
 		steps, earlier, used, err := c.turnSteps(cache, dst.turn, dst.work, key.Before, detail)
 		if err != nil {
@@ -769,10 +639,43 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 	}
 	if dst.going != nil && !dst.delta.incremental {
 		dst.change.Live = c.snapshotLive(*dst.going, dst.change.Head, lDetail)
-	} else {
-		dst.change.Live = nil
 	}
 	return nil
+}
+
+// followWork moves dst, a copy of the state it was built from, past chain,
+// entries that followed its head on its turn, and reports whether its steps
+// took them: not when they have to be read again, as when they moved inside,
+// which nested says.
+func (c *Chats) followWork(dst *builtWork, chain []*store.Node[Message], nested bool, detail stepDetail) bool {
+	for _, node := range chain {
+		dst.turn = append(dst.turn, store.Outlined{ID: node.ID, Parent: node.Parent, Run: node.Run, Number: node.Number, Role: string(node.Body.Role)})
+		dst.turnNodes[node.ID] = node
+	}
+	if len(chain) == 0 && !nested {
+		return true
+	}
+	if !nested {
+		if steps, used, delta, ok := c.appendSteps(dst.change.Steps, dst.change.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
+			dst.change.Steps, dst.stepsBytes = steps, used
+			dst.delta.stepsChanged, dst.delta.steps = true, delta
+			return true
+		}
+	}
+	return false
+}
+
+// within is how many of chain's entries go on the turn whose last entry is
+// last, before one opens the next turn.
+func within(last store.Outlined, chain []*store.Node[Message]) int {
+	run := last.Run
+	for i, node := range chain {
+		if node.Body.Role == RoleUser || node.Body.Role == RoleCompaction && node.Run != run {
+			return i
+		}
+		run = node.Run
+	}
+	return len(chain)
 }
 
 func turnEnd(path []store.Outlined, at int) int {

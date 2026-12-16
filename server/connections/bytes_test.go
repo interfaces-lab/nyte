@@ -413,3 +413,56 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		}
 	}
 }
+
+// TestALongReplyPatchesAsItSnapshots streams a reply past what live shows of
+// it, so its tail slides on, and checks a phone that takes patches rebuilds
+// every snapshot a phone without them reads.
+func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	engine := enginetest.New(app)
+	chat := nytetest.NewID("chat")
+	owner.Call("chats.create", nytetest.Params{"id": chat}).AssertOK()
+	owner.Call("chats.send", nytetest.Params{"chat": chat, "id": nytetest.NewID("entry"), "text": "Write a long reply."}).AssertOK()
+	run := engine.Claim()
+
+	whole, patched := watch(t, owner.Socket(), "whole", "", chat), watch(t, owner.Socket(), "patched", "?patch=1", chat)
+	whole.opened(t)
+	opened := patched.opened(t)
+
+	var sent strings.Builder
+	chunk := strings.Repeat(`Ünïcödé 🚀 "quotes", \slashes and tabs	`, 20)
+	for i := range 30 {
+		run.Progress("reply", "text", chunk)
+		sent.WriteString(chunk)
+		deadline := time.Now().Add(nytetest.Patience)
+		for {
+			got, want := patched.latest(watchTurns), whole.latest(watchTurns)
+			var shown struct {
+				Live struct {
+					Items []struct {
+						Offset int    `json:"offset"`
+						Text   string `json:"text"`
+					} `json:"items"`
+				} `json:"live"`
+			}
+			if err := json.Unmarshal(want, &shown); err != nil {
+				t.Fatal(err)
+			}
+			items := shown.Live.Items
+			if bytes.Equal(got, want) && len(items) == 1 && items[0].Offset+len(items[0].Text) == sent.Len() {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("chunk %d: the patched phone rebuilt\n%.300s\nwant\n%.300s", i, got, want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	// Each patch carries the chunk it added, not the 16 KB shown.
+	if read := patched.read.Load() - opened; read > 3*int64(sent.Len()) {
+		t.Errorf("the patched phone read %d bytes for %d streamed", read, sent.Len())
+	}
+}

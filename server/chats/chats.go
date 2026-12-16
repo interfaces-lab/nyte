@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -465,126 +464,53 @@ func listLiveChanged(last *builtList, skip id.Chat, retrying map[id.Chat]bool, n
 	return false
 }
 
-func (c *Chats) otherListLiveChangedLocked(last *builtList, skip id.Chat) bool {
-	if len(last.busy) > len(last.busyDoing) {
-		return true
-	}
-	retryingFor := func(chat id.Chat) bool {
-		for _, w := range c.working {
-			if w.chat == chat && w.retry() != nil {
-				return true
-			}
-		}
-		return false
-	}
-	for i := range last.change.Chats {
-		row := &last.change.Chats[i]
-		if row.ID == skip || !row.Status.Live() {
-			continue
-		}
-		if row.Retrying != retryingFor(row.ID) {
-			return true
-		}
-	}
-	for i := range last.change.Pinned {
-		row := &last.change.Pinned[i]
-		if row.ID == skip || !row.Status.Live() {
-			continue
-		}
-		if row.Retrying != retryingFor(row.ID) {
-			return true
-		}
-	}
-	for i, row := range last.change.Chats[last.shownRoots:] {
-		if row.ID == skip {
-			continue
-		}
-		var cur doing
-		for _, w := range c.working {
-			if w.chat == row.ID {
-				cur = w.doing()
-				break
-			}
-		}
-		if !last.busyDoing[i].same(cur) {
-			return true
-		}
-	}
-	return false
-}
-
 func (c *Chats) listSnapshot(ctx context.Context, rows int, last *builtList) (builtList, error) {
 	if last != nil {
-		curSeq := c.store.Seq()
-		if curSeq == last.seq {
-			c.mu.Lock()
-			changed := c.otherListLiveChangedLocked(last, id.Chat{})
-			c.mu.Unlock()
+		seq := c.store.Seq()
+		if seq == last.seq {
+			retrying, now := c.snapshotListLive()
 			next := *last
 			next.hasPrevRow0 = false
-			if !changed {
-				next.unchanged = true
-				return next, nil
+			next.unchanged = !listLiveChanged(last, id.Chat{}, retrying, now)
+			if !next.unchanged {
+				c.buildListChange(&next, rows, retrying, now)
 			}
-			retrying, now := c.snapshotListLive()
-			c.buildListChange(&next, rows, retrying, now)
 			return next, nil
 		}
-		if curSeq > last.seq && len(last.roots) > 0 && last.shownRoots > 0 && !last.change.More &&
-			c.store.LastDeleteSeq() <= last.seq {
-			root0 := &last.roots[0]
-			if root0.Parent == nil && !root0.Archived && !root0.Pinned && root0.Status.Live() &&
-				!slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == root0.ID }) {
-				var updatedAt time.Time
-				var retrying0 bool
-				hit := false
-				c.mu.Lock()
-				for _, w := range c.working {
-					if w.chat == root0.ID {
-						if at, ok := w.committedGlobal(last.seq, curSeq); ok {
-							if !c.otherListLiveChangedLocked(last, root0.ID) {
-								updatedAt = at
-								retrying0 = w.retry() != nil
-								hit = true
-							}
-						}
-						break
-					}
+		// The newest chat's going run wrote all that moved, which it holds.
+		if last.shownRoots > 0 && !last.change.More && c.store.LastDeleteSeq() <= last.seq &&
+			last.roots[0].Parent == nil && !last.roots[0].Archived && !last.roots[0].Pinned && last.roots[0].Status.Live() {
+			root := &last.roots[0]
+			retrying, now := c.snapshotListLive()
+			var at time.Time
+			hit := false
+			c.mu.Lock()
+			for _, w := range c.working {
+				if w.chat == root.ID {
+					at, hit = w.committedGlobal(last.seq, seq)
+					break
 				}
-				c.mu.Unlock()
-				if hit {
-					newStoreRow := *root0
-					newStoreRow.Sequence = curSeq
-					newStoreRow.UpdatedAt = updatedAt
-					newStoreRow.Unread = true
-					newRow := last.change.Chats[0]
-					newRow.Sequence = curSeq
-					newRow.UpdatedAt = updatedAt
-					newRow.Unread = true
-					newRow.Retrying = retrying0
-					budget := listBytes * ((rows + listRows - 1) / listRows)
-					used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&newRow)
-					if used <= budget {
-						next := *last
-						next.seq = curSeq
-						next.rootsUsed = used
-						next.prevRow0 = last.change.Chats[0]
-						next.hasPrevRow0 = true
-						next.roots = last.roots
-						next.roots[0] = newStoreRow
-						next.change.Chats = last.change.Chats
-						next.change.Chats[0] = newRow
-						next.unchanged = false
-						return next, nil
-					}
+			}
+			c.mu.Unlock()
+			if hit && !listLiveChanged(last, root.ID, retrying, now) {
+				row := last.change.Chats[0]
+				row.Sequence, row.UpdatedAt, row.Unread, row.Retrying = seq, at, true, retrying[root.ID]
+				budget := listBytes * ((rows + listRows - 1) / listRows)
+				if used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&row); used <= budget {
+					next := *last
+					next.seq, next.rootsUsed = seq, used
+					next.prevRow0, next.hasPrevRow0 = last.change.Chats[0], true
+					next.roots[0].Sequence, next.roots[0].UpdatedAt, next.roots[0].Unread = seq, at, true
+					next.change.Chats[0] = row
+					next.unchanged = false
+					return next, nil
 				}
 			}
 		}
 	}
 
 	var next builtList
-	var fastSingle *store.Row
-	noRowChange := false
+	unchanged := false
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		pos, err := from.Position(ctx)
 		if err != nil {
@@ -593,55 +519,35 @@ func (c *Chats) listSnapshot(ctx context.Context, rows int, last *builtList) (bu
 		if last != nil {
 			var deleted []id.Chat
 			if pos > c.store.Seq() || c.store.LastDeleteSeq() > last.seq {
-				var delErr error
-				deleted, delErr = store.DeletedAfter(ctx, from, last.seq)
-				if delErr != nil {
-					return delErr
+				if deleted, err = store.DeletedAfter(ctx, from, last.seq); err != nil {
+					return err
 				}
 			}
-			changed, chgErr := store.ChangedRows(ctx, from, last.seq)
-			if chgErr != nil {
-				return chgErr
+			changed, err := store.ChangedRows(ctx, from, last.seq)
+			if err != nil {
+				return err
 			}
-			if len(deleted) == 0 {
-				if len(changed) == 0 {
-					next = *last
-					next.seq = pos
-					next.hasPrevRow0 = false
-					noRowChange = true
-					return nil
+			listed := func(row store.Row) bool {
+				return row.Parent == nil && !row.Archived && !row.Pinned &&
+					!slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == row.ID }) &&
+					slices.ContainsFunc(last.roots, func(r store.Row) bool { return r.ID == row.ID })
+			}
+			switch {
+			case len(deleted) > 0:
+			case len(changed) == 0:
+				next = *last
+				next.seq, next.hasPrevRow0, unchanged = pos, false, true
+				return nil
+			case !slices.ContainsFunc(changed, func(row store.Row) bool { return !listed(row) }):
+				roots := slices.Clone(last.roots)
+				for _, row := range changed {
+					roots[slices.IndexFunc(roots, func(r store.Row) bool { return r.ID == row.ID })] = row
 				}
-				canPatch := true
-				for i := range changed {
-					row := &changed[i]
-					if row.Parent != nil || row.Archived || row.Pinned ||
-						slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == row.ID }) ||
-						!slices.ContainsFunc(last.roots, func(r store.Row) bool { return r.ID == row.ID }) {
-						canPatch = false
-						break
-					}
-				}
-				if canPatch {
-					if len(changed) == 1 && len(last.roots) > 0 && changed[0].ID == last.roots[0].ID &&
-						changed[0].Sequence >= last.roots[0].Sequence && !last.change.More && last.shownRoots > 0 {
-						row := changed[0]
-						fastSingle = &row
-						next = *last
-						next.seq = pos
-						next.hasPrevRow0 = false
-						return nil
-					}
-					updatedRoots := slices.Clone(last.roots)
-					for _, row := range changed {
-						idx := slices.IndexFunc(updatedRoots, func(r store.Row) bool { return r.ID == row.ID })
-						updatedRoots[idx] = row
-					}
-					slices.SortFunc(updatedRoots, func(a, b store.Row) int {
-						return cmp.Or(cmp.Compare(b.Sequence, a.Sequence), b.ID.Compare(a.ID))
-					})
-					next = builtList{seq: pos, roots: updatedRoots, pinned: last.pinned, busy: last.busy}
-					return nil
-				}
+				slices.SortFunc(roots, func(a, b store.Row) int {
+					return cmp.Or(cmp.Compare(b.Sequence, a.Sequence), b.ID.Compare(a.ID))
+				})
+				next = builtList{seq: pos, roots: roots, pinned: last.pinned, busy: last.busy}
+				return nil
 			}
 		}
 
@@ -665,40 +571,12 @@ func (c *Chats) listSnapshot(ctx context.Context, rows int, last *builtList) (bu
 	}
 
 	retrying, now := c.snapshotListLive()
-	if noRowChange && !listLiveChanged(last, id.Chat{}, retrying, now) {
+	if unchanged && !listLiveChanged(last, id.Chat{}, retrying, now) {
 		next.unchanged = true
 		return next, nil
 	}
-	if fastSingle != nil && !listLiveChanged(last, fastSingle.ID, retrying, now) {
-		newRow := c.rowsWith([]store.Row{*fastSingle}, retrying, now)[0]
-		budget := listBytes * ((rows + listRows - 1) / listRows)
-		used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&newRow)
-		if used <= budget {
-			next.prevRow0 = last.change.Chats[0]
-			next.hasPrevRow0 = true
-			next.roots = last.roots
-			next.roots[0] = *fastSingle
-			next.rootsUsed = used
-			next.change.Chats = last.change.Chats
-			next.change.Chats[0] = newRow
-			next.unchanged = false
-			return next, nil
-		}
-		updatedRoots := slices.Clone(last.roots)
-		updatedRoots[0] = *fastSingle
-		next.roots = updatedRoots
-	} else if fastSingle != nil {
-		updatedRoots := slices.Clone(last.roots)
-		updatedRoots[0] = *fastSingle
-		next.roots = updatedRoots
-	}
 	c.buildListChange(&next, rows, retrying, now)
 	return next, nil
-}
-
-type listWire struct {
-	row0ID  id.Chat
-	row0Raw jsontext.Value
 }
 
 func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, snap *api.Snapshotter[ListChange]) (api.None, error) {
@@ -710,42 +588,26 @@ func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, s
 	defer forget()
 
 	var last *builtList
-	var wire listWire
 	for {
 		next, err := c.listSnapshot(ctx, rows, last)
 		if err != nil {
 			return api.None{}, err
 		}
-
+		var patch jsontext.Value
+		sent := next.unchanged
+		if !sent && last != nil && snap.TakesPatch() {
+			if patch, sent, err = patchList(last, &next); err != nil {
+				return api.None{}, err
+			}
+		}
 		switch {
-		case last == nil:
-			if err := snap.Send(next.change); err != nil {
-				return api.None{}, err
-			}
-			wire = listWire{}
-		case next.unchanged:
-		case snap.TakesPatch():
-			patch, ok, err := patchListChange(&wire, last, &next)
-			if err != nil {
-				return api.None{}, err
-			}
-			if ok {
-				if patch != nil {
-					if err := snap.SendPatch(patch, func() (jsontext.Value, error) { return json.Marshal(next.change) }); err != nil {
-						return api.None{}, err
-					}
-				}
-			} else {
-				if err := snap.Send(next.change); err != nil {
-					return api.None{}, err
-				}
-				wire = listWire{}
-			}
-		default:
-			if err := snap.Send(next.change); err != nil {
-				return api.None{}, err
-			}
-			wire = listWire{}
+		case patch != nil:
+			err = snap.SendPatch(patch)
+		case !sent:
+			err = snap.Send(next.change)
+		}
+		if err != nil {
+			return api.None{}, err
 		}
 
 		last = &next
@@ -757,137 +619,41 @@ func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, s
 	}
 }
 
-func patchListChange(wire *listWire, last, next *builtList) (jsontext.Value, bool, error) {
-	if next.hasPrevRow0 {
-		oldRow, newRow := &next.prevRow0, &next.change.Chats[0]
-		if sameRow(oldRow, newRow) {
-			return nil, true, nil
-		}
-		var rowPatch jsontext.Value
-		if sameRowExceptSeqTime(oldRow, newRow) {
-			rp := newObjPatch()
-			if !oldRow.UpdatedAt.Equal(newRow.UpdatedAt) {
-				rp.replaceTime("updated_at", newRow.UpdatedAt)
-			}
-			if oldRow.Sequence != newRow.Sequence {
-				rp.replaceSeq("sequence", newRow.Sequence)
-			}
-			rowPatch = rp.finish(nil)
-			wire.row0Raw = nil
-		} else {
-			var oldRaw jsontext.Value
-			if wire.row0Raw != nil && oldRow.ID == wire.row0ID {
-				oldRaw = wire.row0Raw
-			} else {
-				var err error
-				if oldRaw, err = json.Marshal(oldRow); err != nil {
-					return nil, false, err
-				}
-			}
-			newRaw, err := json.Marshal(newRow)
-			if err != nil {
-				return nil, false, err
-			}
-			wire.row0ID = newRow.ID
-			wire.row0Raw = newRaw
-			if !bytes.Equal(oldRaw, newRaw) {
-				rowPatch = api.DiffJSON(oldRaw, newRaw)
-			}
-		}
-		if rowPatch == nil {
-			return nil, true, nil
-		}
-		p := newObjPatch()
-		mods := [1]indexedPatch{{idx: 0, patch: rowPatch}}
-		p.set("chats", arrayPatch(len(next.change.Chats), mods[:], nil))
-		return p.finish(nil), true, nil
-	}
-
-	if last.change.More != next.change.More || len(last.change.Chats) != len(next.change.Chats) || !sameRows(last.change.Pinned, next.change.Pinned) {
+// patchList is the patch from last to next and whether it could make one:
+// only when rows changed in place.
+func patchList(last, next *builtList) (jsontext.Value, bool, error) {
+	was, now := last.change.Chats, next.change.Chats
+	if !next.hasPrevRow0 && (last.change.More != next.change.More || len(was) != len(now) || !slices.EqualFunc(last.change.Pinned, next.change.Pinned, sameRow)) {
 		return nil, false, nil
 	}
-	var diffIdx [4]int
-	nDiff := 0
-	for i := range next.change.Chats {
-		if sameRow(&last.change.Chats[i], &next.change.Chats[i]) {
+	p := newObjPatch()
+	var mods []indexedPatch
+	for i := range now {
+		before := &was[i]
+		if i == 0 && next.hasPrevRow0 {
+			before = &next.prevRow0
+		} else if next.hasPrevRow0 {
+			break
+		}
+		if sameRow(*before, now[i]) {
 			continue
 		}
-		if last.change.Chats[i].ID != next.change.Chats[i].ID || nDiff == len(diffIdx) {
+		if before.ID != now[i].ID || len(mods) == 4 {
 			return nil, false, nil
 		}
-		diffIdx[nDiff] = i
-		nDiff++
-	}
-	if nDiff == 0 {
-		return nil, true, nil
-	}
-	var modsBuf [4]indexedPatch
-	mods := modsBuf[:0]
-	for _, idx := range diffIdx[:nDiff] {
-		oldRow, newRow := &last.change.Chats[idx], &next.change.Chats[idx]
-		if sameRowExceptSeqTime(oldRow, newRow) {
-			rp := newObjPatch()
-			if !oldRow.UpdatedAt.Equal(newRow.UpdatedAt) {
-				rp.replaceTime("updated_at", newRow.UpdatedAt)
-			}
-			if oldRow.Sequence != newRow.Sequence {
-				rp.replaceSeq("sequence", newRow.Sequence)
-			}
-			if rowPatch := rp.finish(nil); rowPatch != nil {
-				mods = append(mods, indexedPatch{idx: idx, patch: rowPatch})
-			}
-			if idx == 0 {
-				wire.row0Raw = nil
-			}
-			continue
-		}
-		var oldRaw jsontext.Value
-		if idx == 0 && wire.row0Raw != nil && oldRow.ID == wire.row0ID {
-			oldRaw = wire.row0Raw
-		} else {
-			var err error
-			if oldRaw, err = json.Marshal(oldRow); err != nil {
-				return nil, false, err
-			}
-		}
-		newRaw, err := json.Marshal(newRow)
-		if err != nil {
-			return nil, false, err
-		}
-		if idx == 0 {
-			wire.row0ID = newRow.ID
-			wire.row0Raw = newRaw
-		}
-		if !bytes.Equal(oldRaw, newRaw) {
-			mods = append(mods, indexedPatch{idx: idx, patch: api.DiffJSON(oldRaw, newRaw)})
+		if b, a := p.marshal(before), p.marshal(&now[i]); !bytes.Equal(b, a) {
+			mods = append(mods, indexedPatch{i, api.DiffJSON(b, a)})
 		}
 	}
-	if len(mods) == 0 {
-		return nil, true, nil
+	if len(mods) > 0 {
+		p.array("chats", len(now), mods, nil)
 	}
-	p := newObjPatch()
-	p.set("chats", arrayPatch(len(next.change.Chats), mods, nil))
-	return p.finish(nil), true, nil
+	patch, err := p.finish(nil)
+	return patch, true, err
 }
 
-func sameRows(a, b []Row) bool {
-	if (a == nil) != (b == nil) || len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if !sameRow(&a[i], &b[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func sameRow(a, b *Row) bool {
-	return a.Sequence == b.Sequence && a.UpdatedAt.Equal(b.UpdatedAt) && sameRowExceptSeqTime(a, b)
-}
-
-func sameRowExceptSeqTime(a, b *Row) bool {
-	if a.ID != b.ID || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder ||
+func sameRow(a, b Row) bool {
+	if a.ID != b.ID || a.Sequence != b.Sequence || !a.UpdatedAt.Equal(b.UpdatedAt) || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder ||
 		a.Status != b.Status || a.Waiting != b.Waiting ||
 		a.Archived != b.Archived || a.Unread != b.Unread || a.Side != b.Side ||
 		a.Retrying != b.Retrying || a.Error != b.Error || a.Failure != b.Failure || a.New != b.New {
