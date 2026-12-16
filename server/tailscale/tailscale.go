@@ -329,8 +329,8 @@ func writeJSONFile(path string, v any) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
-		return mkdirErr
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
@@ -564,8 +564,8 @@ func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Cli
 				t.show(status)
 			}
 			t.mu.Unlock()
-			if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				fail(fmt.Errorf("the tailnet HTTPS server stopped: %w", serveErr))
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fail(fmt.Errorf("the tailnet HTTPS server stopped: %w", err))
 			}
 			return
 		}

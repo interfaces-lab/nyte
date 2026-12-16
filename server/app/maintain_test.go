@@ -149,8 +149,8 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 	loose := func(content string) string {
 		path := filepath.Join(t.TempDir(), "loose.txt")
 
-		if writeErr := os.WriteFile(path, []byte(content), 0o600); writeErr != nil {
-			t.Fatal(writeErr)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
 		}
 
 		return strings.TrimSpace(string(snapshots.Git("hash-object", "-w", path)))
@@ -158,8 +158,8 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 
 	stray := loose("an object a snapshot wrote and nothing names\n")
 
-	if writeErr := os.WriteFile(filepath.Join(workspace, "indexes", "0123456789abcdef"), []byte("an index of a removed worktree"), 0o600); writeErr != nil {
-		t.Fatal(writeErr)
+	if err := os.WriteFile(filepath.Join(workspace, "indexes", "0123456789abcdef"), []byte("an index of a removed worktree"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	age(t, workspace, 2*time.Hour)

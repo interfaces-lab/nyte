@@ -564,8 +564,8 @@ func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //noli
 	if renamed.State != tailscale.StateRunning || renamed.Hostname != "studio-nyte" {
 		t.Fatalf("renaming the device answered %+v, want it still running, asking for studio-nyte", renamed)
 	}
-	if _, apiErr := session.call("test.who", `{}`); apiErr != nil {
-		t.Errorf("the connection open before the rename answered %v, want it kept", apiErr)
+	if _, err := session.call("test.who", `{}`); err != nil {
+		t.Errorf("the connection open before the rename answered %v, want it kept", err)
 	}
 
 	kept := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")

@@ -184,8 +184,8 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 
 	var unused, used ports.Forward
 	for _, forward := range []*ports.Forward{&unused, &used} {
-		if callErr := asker.Call(t.Context(), "ports.forward", params{"port": port}, forward); callErr != nil {
-			t.Fatal(callErr)
+		if err := asker.Call(t.Context(), "ports.forward", params{"port": port}, forward); err != nil {
+			t.Fatal(err)
 		}
 	}
 
@@ -207,8 +207,8 @@ func TestAForwardBelongsToTheConnectionThatAskedForIt(t *testing.T) {
 
 	ended := make(chan error, 1)
 	go func() {
-		_, readErr := stream.Read(make([]byte, 1))
-		ended <- readErr
+		_, err := stream.Read(make([]byte, 1))
+		ended <- err
 	}()
 
 	select {

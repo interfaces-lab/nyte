@@ -221,15 +221,15 @@ func (m *Models) list(ctx context.Context, _ api.Owner, _ api.None) (View, error
 
 	view := View{Connected: connected, Providers: providers, Problems: problems}
 	err := m.store.Read(ctx, func(from *store.Snapshot) error {
-		var readErr error
-		if view.Default, readErr = store.GetDefault(ctx, from); readErr != nil {
-			return readErr
+		var err error
+		if view.Default, err = store.GetDefault(ctx, from); err != nil {
+			return err
 		}
-		if view.Listings, readErr = store.GetListings(ctx, from); readErr != nil {
-			return readErr
+		if view.Listings, err = store.GetListings(ctx, from); err != nil {
+			return err
 		}
-		view.Disabled, readErr = store.GetDisabled(ctx, from)
-		return readErr
+		view.Disabled, err = store.GetDisabled(ctx, from)
+		return err
 	})
 	view.Default = m.Starting(view.Default, view.Listings, view.Disabled)
 	return view, err

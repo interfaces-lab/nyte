@@ -157,8 +157,8 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 			return nil, &api.Error{Code: api.CodeNotFound, Message: "unexpected callback " + method}
 		}
 
-		if unmarshalErr := json.Unmarshal(raw, &gotClient); unmarshalErr != nil {
-			return nil, unmarshalErr
+		if err := json.Unmarshal(raw, &gotClient); err != nil {
+			return nil, err
 		}
 
 		return canvas.ClientRenderResult{}, nil
