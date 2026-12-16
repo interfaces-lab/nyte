@@ -39,7 +39,10 @@ export interface FileDocumentSnapshot {
   readonly savedContents: string;
   readonly version: FileVersion;
   readonly dirty: boolean;
+  /** Counts the changes to the text. */
   readonly revision: number;
+  /** The edits that made this revision's text from the one before, when an editor or an edit named them. */
+  readonly changes?: readonly EditorChange[];
   readonly status: FileSaveState;
   readonly formatFailure: string | null;
 }
@@ -62,9 +65,9 @@ export interface DocumentEditor {
  * owns the draft and its history, and the document follows their changes without copying the text per keystroke.
  * `edit` is one undo step; given the changes that make its text, the editors apply exactly those, so carets keep their place.
  */
-export function createFileDocument(document: TextFile, draft?: string) {
+export function createFileDocument(document: TextFile) {
   let path = document.path;
-  let held = draft ?? document.contents;
+  let held = document.contents;
   let heldLength = flatLength(held);
   let savedLength = flatLength(document.contents);
   const editors: DocumentEditor[] = [];
@@ -82,7 +85,7 @@ export function createFileDocument(document: TextFile, draft?: string) {
   let snapshot: FileDocumentSnapshot = {
     savedContents: document.contents,
     version: document.version,
-    dirty: held !== document.contents,
+    dirty: false,
     revision: 0,
     status: { kind: "idle" },
     formatFailure: null,
@@ -98,11 +101,12 @@ export function createFileDocument(document: TextFile, draft?: string) {
   const differs = (saved: string, savedFlat: number): boolean =>
     length() !== savedFlat || text() !== saved;
 
-  const typed = (): void =>
+  const typed = (changes: readonly EditorChange[] | undefined): void =>
     publish({
       ...snapshot,
       dirty: differs(snapshot.savedContents, savedLength),
       revision: snapshot.revision + 1,
+      changes,
       status:
         snapshot.status.kind === "saved" || snapshot.status.kind === "error"
           ? { kind: "idle" }
@@ -260,7 +264,7 @@ export function createFileDocument(document: TextFile, draft?: string) {
     },
     edit(contents: string, changes?: readonly EditorChange[]): void {
       if (!setText(contents, changes)) return;
-      typed();
+      typed(changes);
     },
     attach(editor: DocumentEditor): void {
       const current = text();
@@ -288,7 +292,7 @@ export function createFileDocument(document: TextFile, draft?: string) {
         if (other !== editor && other.alive()) write(other, false, () => other.apply(changes));
       }
 
-      typed();
+      typed(changes);
 
       return true;
     },
@@ -309,7 +313,7 @@ export function flatLength(text: string): number {
 }
 
 /** What an editor shows of its buffer besides the text: whether it differs from disk, and how saving is going. */
-export type BufferState = Omit<FileDocumentSnapshot, "revision">;
+export type BufferState = Omit<FileDocumentSnapshot, "revision" | "changes">;
 
 export function bufferState(snapshot: FileDocumentSnapshot): BufferState {
   return {

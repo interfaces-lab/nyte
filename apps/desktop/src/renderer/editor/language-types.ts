@@ -15,17 +15,6 @@ export interface TextChange {
   readonly text: string;
 }
 
-/** The text after one change; a position past its line's end or the text's end is clamped there. */
-export function applyTextChange(text: string, change: TextChange): string {
-  if (change.range === null) return change.text;
-
-  return (
-    text.slice(0, textOffset(text, change.range.start)) +
-    change.text +
-    text.slice(textOffset(text, change.range.end))
-  );
-}
-
 /** The string index of a position, its column clamped to its line and its line to the text. */
 export function textOffset(text: string, position: TextPosition): number {
   let start = 0;

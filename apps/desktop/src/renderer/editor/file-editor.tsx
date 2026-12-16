@@ -37,7 +37,6 @@ import type { LanguageApi } from "./language-api.ts";
 import { LanguageBar } from "./language-bar.tsx";
 import { languageDocuments } from "./language-documents.ts";
 import { caretPosition, editorRange, selectionRange, textChanges } from "./pierre-language.ts";
-import type { TextChange } from "./language-types.ts";
 import { createEditorCommands } from "./editor-commands.ts";
 import { useCompletion } from "./use-completion.ts";
 import { useDeclarations } from "./use-declarations.ts";
@@ -235,7 +234,7 @@ export function TextFileEditor({
       ? undefined
       : { api: languageApi(connection, viewKey), path: viewKey, connection };
 
-  const noteChanges = useLanguageDocument({ connection, viewKey, file, buffer, project });
+  useLanguageDocument({ connection, viewKey, file, buffer, project });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the buffer to the outline and the palette while this editor holds the file
   useLayoutEffect(
@@ -353,7 +352,6 @@ export function TextFileEditor({
             const held = session.attached.current;
 
             if (held === undefined || held.editor !== editor) return;
-            noteChanges(textChanges(changes));
 
             if (!buffer.edited(held.source, changes) || project === undefined) {
               completion.close();
@@ -537,37 +535,46 @@ function useLanguageDocument(input: {
   readonly file: FileTab;
   readonly buffer: FileBuffer;
   readonly project: { readonly path: string } | undefined;
-}): (changes: readonly TextChange[]) => void {
+}): void {
   const { connection, viewKey, buffer } = input;
   const path = input.file.path;
   const served = input.project !== undefined;
-  const pending = useRef<readonly TextChange[] | undefined>(undefined);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows the buffer's text into the server's document for its language server
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- follows the buffer's edits into the server's document for its language server
   useLayoutEffect(() => {
     if (!served) return undefined;
+    let revision = buffer.getSnapshot().revision;
+    const text = (): string => buffer.text();
 
-    const sync = (): void => {
-      const changes = pending.current;
+    if (buffer.getSnapshot().dirty) {
+      languageDocuments.edited(connection, viewKey, path, text, undefined);
+    } else {
+      languageDocuments.opened(connection, viewKey, path);
+    }
 
-      pending.current = undefined;
+    return buffer.subscribe(() => {
+      const now = buffer.getSnapshot();
 
-      if (buffer.getSnapshot().dirty) {
-        languageDocuments.edited(connection, viewKey, path, buffer.text(), changes);
-      } else {
+      if (!now.dirty) {
+        revision = now.revision;
         languageDocuments.settled(viewKey, path);
+
+        return;
       }
-    };
 
-    if (!buffer.getSnapshot().dirty) languageDocuments.opened(connection, viewKey, path);
-    sync();
+      if (now.revision === revision) return;
+      const changes = now.revision === revision + 1 ? now.changes : undefined;
 
-    return buffer.subscribe(sync);
+      revision = now.revision;
+      languageDocuments.edited(
+        connection,
+        viewKey,
+        path,
+        text,
+        changes === undefined ? undefined : textChanges(changes),
+      );
+    });
   }, [buffer, connection, viewKey, path, served]);
-
-  return (changes) => {
-    pending.current = changes;
-  };
 }
 
 function useLanguageFeatures(input: {

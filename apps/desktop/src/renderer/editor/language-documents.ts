@@ -1,14 +1,18 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { fileAddress } from "../workbench/paths.ts";
-import { applyTextChange, findLanguage } from "./language-types.ts";
+import { findLanguage } from "./language-types.ts";
 import type { TextChange } from "./language-types.ts";
 
 interface Held {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
-  sent: string | undefined;
-  version: number;
+  sent: boolean;
+  version: number | undefined;
+  edits: readonly TextChange[];
+  whole: boolean;
+  text: () => string;
+  flushing: boolean;
   queue: Promise<void>;
 }
 
@@ -33,8 +37,12 @@ function entryFor(connection: Connection, folder: string, path: string): Held {
     connection,
     folder,
     path,
-    sent: undefined,
-    version: 0,
+    sent: false,
+    version: undefined,
+    edits: [],
+    whole: false,
+    text: () => "",
+    flushing: false,
     queue: Promise.resolve(),
   };
   held.set(key, made);
@@ -42,77 +50,89 @@ function entryFor(connection: Connection, folder: string, path: string): Held {
   return made;
 }
 
-async function send(entry: Held, text: string, changes: readonly TextChange[] | undefined) {
-  if (entry.sent === text) return;
+function wire(change: TextChange) {
+  return {
+    text: change.text,
+    ...(change.range === null
+      ? {}
+      : {
+          range: {
+            start: { line: change.range.start.line, character: change.range.start.utf16Column },
+            end: { line: change.range.end.line, character: change.range.end.utf16Column },
+          },
+        }),
+  };
+}
+
+async function flush(entry: Held): Promise<void> {
   const address = fileAddress(entry.path, entry.folder);
-  const previous = entry.sent;
+  let retried = false;
 
-  const ranged =
-    changes !== undefined &&
-    previous !== undefined &&
-    changes.reduce(applyTextChange, previous) === text;
+  while (entry.whole || entry.edits.length > 0) {
+    const changes = entry.whole || !entry.sent ? [{ text: entry.text() }] : entry.edits.map(wire);
 
-  const change = async (version: number, whole: boolean) =>
-    entry.connection.call("documents.change", {
-      ...address,
-      version,
-      origin: ORIGIN,
-      changes:
-        whole || !ranged
-          ? [{ text }]
-          : changes.map((each) => ({
-              text: each.text,
-              ...(each.range === null
-                ? {}
-                : {
-                    range: {
-                      start: {
-                        line: each.range.start.line,
-                        character: each.range.start.utf16Column,
-                      },
-                      end: { line: each.range.end.line, character: each.range.end.utf16Column },
-                    },
-                  }),
-            })),
-    });
+    entry.whole = false;
+    entry.edits = [];
 
-  try {
-    const version =
-      previous === undefined
-        ? (await entry.connection.call("documents.read", address)).version
-        : entry.version;
-
-    entry.version = (await change(version, previous === undefined)).version;
-    entry.sent = text;
-  } catch {
-    const read = await entry.connection.call("documents.read", address);
-
-    entry.version = (await change(read.version, true)).version;
-    entry.sent = text;
+    try {
+      entry.version = (
+        await entry.connection.call("documents.change", {
+          ...address,
+          version: entry.version ?? 1,
+          origin: ORIGIN,
+          changes,
+        })
+      ).version;
+      entry.sent = true;
+      retried = false;
+    } catch {
+      if (retried) return;
+      retried = true;
+      entry.sent = false;
+      entry.whole = true;
+      entry.version = (await entry.connection.call("documents.read", address)).version;
+    }
   }
 }
 
 /**
  * Shows the server's language servers the editors' unsaved text, which the old host took with
  * `language.open` and `language.change`. The new server serves language features from a file's
- * text "as its editors share it", its documents: while a buffer has unsaved changes its text goes
- * into the file's document with `documents.change`, an edit at a time, and once the buffer is
- * saved or discarded `documents.reload` hands the document back to the file. Each file's sends go
- * in order; `ready` waits for a folder's, so a request sees the text the editor shows.
+ * text "as its editors share it", its documents: while a buffer has unsaved changes its edits go
+ * into the file's document with `documents.change`, and once the buffer is saved or discarded
+ * `documents.reload` hands the document back to the file. Each file's changes go in order, one
+ * call at a time: the edits made while one is out go together in the next, and the first after
+ * the document held the file's own text is the whole text, as is one the server refused. `ready`
+ * waits for a folder's, so a request sees the text the editor shows.
  */
 export const languageDocuments = {
-  /** Records the text of a buffer with unsaved changes; `changes` made it from the text sent last, as LSP orders them. */
+  /**
+   * Records an edit to a buffer with unsaved changes: `changes` made its text from the one before,
+   * as LSP orders them, and undefined means the whole text changed. `text` reads the buffer's text.
+   */
   edited(
     connection: Connection,
     folder: string,
     path: string,
-    text: string,
-    changes?: readonly TextChange[],
+    text: () => string,
+    changes: readonly TextChange[] | undefined,
   ): void {
     if (findLanguage(path) === null) return;
     const entry = entryFor(connection, folder, path);
 
-    entry.queue = entry.queue.then(() => send(entry, text, changes)).catch(() => undefined);
+    entry.text = text;
+
+    if (changes === undefined) entry.whole = true;
+    else entry.edits = [...entry.edits, ...changes];
+
+    if (entry.flushing) return;
+    entry.flushing = true;
+    entry.queue = entry.queue
+      .then(() => flush(entry))
+      .catch(() => undefined)
+      .finally(() => {
+        entry.flushing = false;
+      });
   },
 
   /** Hands the file's document back to the disk once its buffer holds what the file does. */
@@ -120,10 +140,13 @@ export const languageDocuments = {
     const entry = held.get(documentKey(folder, path));
 
     if (entry === undefined) return;
+    entry.whole = false;
+    entry.edits = [];
     entry.queue = entry.queue
       .then(async () => {
-        if (entry.sent === undefined) return;
-        entry.sent = undefined;
+        if (!entry.sent) return;
+        entry.sent = false;
+        entry.version = undefined;
         await entry.connection.call("documents.reload", fileAddress(path, folder));
       })
       .catch(() => undefined);
@@ -140,21 +163,23 @@ export const languageDocuments = {
 
     entry.queue = entry.queue
       .then(async () => {
-        if (entry.sent !== undefined) return;
+        if (entry.sent) return;
         const shared = await connection.call("documents.read", address);
+
+        entry.version = shared.version;
 
         if (
           shared.dirty === true &&
           shared.origin?.startsWith(ORIGINS) === true &&
           shared.origin !== ORIGIN
         ) {
-          await connection.call("documents.reload", address);
+          entry.version = (await connection.call("documents.reload", address)).version;
         }
       })
       .catch(() => undefined);
   },
 
-  /** Waits until every text sent for the folder's files has arrived. */
+  /** Waits until every change made to the folder's files has arrived. */
   async ready(folder: string): Promise<void> {
     await Promise.all(
       [...held.values()].flatMap((entry) => (entry.folder === folder ? [entry.queue] : [])),
