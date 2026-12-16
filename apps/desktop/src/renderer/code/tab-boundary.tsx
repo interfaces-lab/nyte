@@ -7,7 +7,7 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { Component, Fragment } from "react";
 import type { ReactNode } from "react";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 interface TabBoundaryProps {
   readonly label: string;

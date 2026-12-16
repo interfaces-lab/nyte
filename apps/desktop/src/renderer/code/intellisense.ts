@@ -9,7 +9,7 @@ import { continuesWord, WORD_CHARACTER, wordStart } from "../editor/completion.t
 import { indentUnit, TAB_COLUMNS } from "../editor/indentation.ts";
 import { lineText } from "../editor/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import {
   caretFromSelection,
   codeActionContextFor,

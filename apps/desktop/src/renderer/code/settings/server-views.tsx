@@ -9,7 +9,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { SettingsRow } from "../../settings/rows.tsx";
-import { errorMessage, LANGUAGE_STATE_LABELS } from "../format.ts";
+import { LANGUAGE_STATE_LABELS } from "../format.ts";
+import { errorMessage } from "../../../shared/error-message.ts";
 import type { SettingsEntry } from "./model.ts";
 
 const styles = create({

@@ -1,4 +1,5 @@
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** The version `files.read` names a file's content by, which `files.write` takes as `expect`. */
 export type FileVersion = string;
@@ -25,10 +26,6 @@ interface FileSaveInput {
 interface FileSaveOperations {
   readonly write: (input: FileSaveInput) => Promise<WriteOutcome>;
   readonly format?: () => Promise<string | null>;
-}
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 type FileSaveState =

@@ -12,6 +12,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import type { ExplorerLatest } from "./explorer-tree.ts";
 import { fileActions } from "./file-store.ts";
 import { saveDrop } from "./tree-drop.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** The tree, view and latest values the explorer's file operations act on. */
 export interface Explorer {
@@ -19,10 +20,6 @@ export interface Explorer {
   readonly viewKey: WorkbenchViewKey;
   readonly latest: RefObject<ExplorerLatest>;
   readonly connection: Connection;
-}
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 /** The absolute path of a workspace-relative path, once the explorer has a workspace. */

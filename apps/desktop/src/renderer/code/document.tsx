@@ -34,7 +34,7 @@ import { lineText } from "../editor/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { replaceContents } from "../editor/outside-edits.ts";
 import { useDisplayMode } from "./appearance.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useIntellisense } from "./intellisense.ts";
 import type { IntellisenseController } from "./intellisense.ts";
 import { parseLspDiagnostics } from "./lsp.ts";

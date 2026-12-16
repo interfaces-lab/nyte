@@ -15,7 +15,8 @@ import type { Tint } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
-import { baseName, errorMessage } from "./format.ts";
+import { baseName } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { branchLabel, formatSyncSummary, pushBranch, toRepoPath } from "./git.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 

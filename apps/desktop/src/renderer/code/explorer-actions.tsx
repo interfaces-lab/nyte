@@ -15,7 +15,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { baseName, errorMessage } from "./format.ts";
+import { baseName } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 export type ExplorerPrompt =
   | {

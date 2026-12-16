@@ -9,7 +9,7 @@ import {
 } from "@nyte-ai/ui/menu";
 import { create } from "@stylexjs/stylex";
 import type { ReactElement, RefObject } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { editorSettings, useEditorSetting } from "./editor-settings.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
@@ -20,12 +20,6 @@ const styles = create({
     maxWidth: "min(420px, var(--available-width))",
   },
 });
-
-function revealLabel(platform: string): string {
-  if (platform === "darwin") return "Reveal in Finder";
-
-  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
-}
 
 /** The active file's options menu: save, copy and reveal its path, Git blame, and discard. */
 export function FileOptionsMenu({

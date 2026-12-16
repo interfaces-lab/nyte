@@ -2,7 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { Events, WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import type { TreeFeed } from "./tree-feed.ts";
 import { preloadWorkspace } from "./app-commands.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { toLocalPath, toRepoPath } from "./git.ts";
 
 interface WorkspaceSnapshot {

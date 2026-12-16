@@ -1,7 +1,7 @@
 import type { ContextMenuItem } from "@nyte-ai/ui/trees";
 import { Menu, MenuContent, MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import type { ReactElement } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { absolute } from "./explorer-operations.ts";
 import type { Explorer } from "./explorer-operations.ts";
 import { fileActions } from "./file-store.ts";
@@ -15,12 +15,6 @@ export interface RowMenuTarget {
 type RowMenuEntry =
   | { readonly kind: "separator" }
   | { readonly kind: "item"; readonly label: string; readonly run: () => void };
-
-function revealLabel(platform: string): string {
-  if (platform === "darwin") return "Reveal in Finder";
-
-  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
-}
 
 /** The menu of an explorer row, under the row: open, make, reveal, copy the path, rename, duplicate and delete. */
 export function ExplorerRowMenu({

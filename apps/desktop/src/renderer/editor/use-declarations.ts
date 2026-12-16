@@ -20,10 +20,7 @@ import type {
   WorkspaceEdit,
 } from "./language-types.ts";
 import { applyWorkspaceEdit } from "./workspace-edit.ts";
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
+import { errorMessage } from "../../shared/error-message.ts";
 
 const RESOLVING_MS = 300;
 

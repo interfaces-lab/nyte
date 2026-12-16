@@ -7,10 +7,6 @@ export const LANGUAGE_STATE_LABELS: Readonly<Record<LanguageState, string>> = {
   missing: "Not installed",
 };
 
-export function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 export function baseName(path: string): string {
   const clean = path.replace(/\/+$/u, "");
   const slash = clean.lastIndexOf("/");

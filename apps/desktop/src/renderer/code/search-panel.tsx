@@ -15,7 +15,8 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { SEARCH_OPTIONS } from "./find-bar.tsx";
 import type { MatchOptions } from "./find-bar.tsx";
-import { baseName, errorMessage, plural } from "./format.ts";
+import { baseName, plural } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const SEARCH_LIMIT = 400;
 const PREVIEW_LEAD = 40;

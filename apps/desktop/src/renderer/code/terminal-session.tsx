@@ -20,7 +20,7 @@ import { attachPointer } from "../terminal/terminal-pointer.ts";
 import { openTerminalSurface } from "../terminal/terminal-surface.ts";
 import { terminalStyles } from "../terminal/terminal.stylex.ts";
 import type { KeyInput, Terminal } from "../terminal/vt/index.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 const RESIZE_DEBOUNCE_MS = 60;
 const RETRY_FIRST_MS = 250;
 const RETRY_MOST_MS = 5000;
