@@ -1,30 +1,24 @@
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage, Server } from "node:http";
 import { connect as connectNet } from "node:net";
 import type { Duplex } from "node:stream";
-import { extname, normalize, resolve, sep } from "node:path";
 import { writeAtomically } from "./write-atomically.ts";
 
 const CREDENTIAL_HEADER = "x-nyte-shell-token";
 
-const MIME_TYPES = new Map<string, string>([
-  [".html", "text/html; charset=utf-8"],
-  [".js", "text/javascript; charset=utf-8"],
-  [".mjs", "text/javascript; charset=utf-8"],
-  [".css", "text/css; charset=utf-8"],
-  [".json", "application/json; charset=utf-8"],
-  [".svg", "image/svg+xml"],
-  [".png", "image/png"],
-  [".woff2", "font/woff2"],
-  [".woff", "font/woff"],
-  [".wasm", "application/wasm"],
-]);
+const STARTING_PAGE = `<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="1">
+<meta name="color-scheme" content="light dark">
+<title>Nyte</title>
+<p style="font: 13px system-ui; color: GrayText; text-align: center; margin-top: 40vh">Starting Nyte…</p>
+`;
 
 export interface LocalProxyOptions {
   readonly socketPath: string;
-  readonly rendererDist?: string;
+  /** A dev server that serves the renderer in place of the Nyte server, such as Vite's. */
   readonly rendererPort?: number;
   /**
    * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
@@ -93,37 +87,6 @@ function strippedHeaders(headers: IncomingHttpHeaders): Record<string, string | 
   return out;
 }
 
-function serveStaticFile(distDir: string, pathname: string, res: ServerResponse): boolean {
-  const clean = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/u, "");
-  const candidate = resolve(distDir, clean === "/" ? "index.html" : `.${clean}`);
-  const rootPrefix = distDir.endsWith(sep) ? distDir : `${distDir}${sep}`;
-
-  if (candidate !== distDir && !candidate.startsWith(rootPrefix)) return false;
-
-  const target =
-    existsSync(candidate) && statSync(candidate).isFile()
-      ? candidate
-      : extname(clean) === ""
-        ? resolve(distDir, "index.html")
-        : undefined;
-
-  if (target === undefined || !existsSync(target) || !statSync(target).isFile()) return false;
-
-  const assetsPrefix = `${resolve(distDir, "assets")}${sep}`;
-  const isImmutableAsset = target.startsWith(assetsPrefix) && !target.endsWith(`${sep}index.html`);
-  const type = MIME_TYPES.get(extname(target)) ?? "application/octet-stream";
-
-  res.statusCode = 200;
-  res.setHeader("Content-Type", type);
-  res.setHeader(
-    "Cache-Control",
-    isImmutableAsset ? "public, max-age=31536000, immutable" : "no-cache",
-  );
-  createReadStream(target).pipe(res);
-
-  return true;
-}
-
 function writeRawHeaders(req: IncomingMessage): string {
   const lines = [`${req.method ?? "GET"} ${req.url ?? "/"} HTTP/1.1`];
 
@@ -184,14 +147,13 @@ function rejectSocket(socket: Duplex): void {
 /**
  * Starts a fail-closed loopback HTTP + WebSocket bridge to the Go server's Unix socket so
  * Chromium windows talk to `/api/control` over one native WebSocket with zero data on Electron IPC.
+ * The windows' pages come from the server too, the same web UI it serves a browser on the
+ * tailnet. A page asked for while no server answers says Nyte is starting and asks again each
+ * second.
  */
 export async function startLocalProxy(options: LocalProxyOptions): Promise<LocalProxyHandle> {
   const token = randomBytes(32).toString("hex");
   const tokenBuf = Buffer.from(token, "utf8");
-  const distDir =
-    options.rendererDist !== undefined && existsSync(options.rendererDist)
-      ? resolve(options.rendererDist)
-      : undefined;
 
   let expectedHost = "";
   let expectedOrigin = "";
@@ -215,17 +177,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       return;
     }
 
-    const parsed = new URL(req.url ?? "/", expectedOrigin);
-    const isApi = apiPath(parsed.pathname);
-
-    if (!isApi && distDir !== undefined && (req.method === "GET" || req.method === "HEAD")) {
-      if (serveStaticFile(distDir, parsed.pathname, res)) return;
-      res.statusCode = 404;
-      res.end("Not Found");
-
-      return;
-    }
-
+    const isApi = apiPath(new URL(req.url ?? "/", expectedOrigin).pathname);
     const upstream = httpRequest(
       {
         ...(isApi || options.rendererPort === undefined
@@ -242,11 +194,17 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     );
 
     upstream.on("error", () => {
-      if (!res.headersSent) {
+      if (res.headersSent) {
+        res.end();
+      } else if (req.headers["sec-fetch-dest"] === "document") {
+        res.writeHead(503, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(STARTING_PAGE);
+      } else {
         res.statusCode = 502;
         res.end("Nyte server unavailable");
-      } else {
-        res.end();
       }
     });
 

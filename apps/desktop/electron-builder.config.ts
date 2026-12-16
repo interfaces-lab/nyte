@@ -199,7 +199,13 @@ export default {
           channel: nightly ? "nightly" : "latest",
         },
   directories: { output: "dist", buildResources: "build" },
-  files: ["out/**/*", "!out/renderer-dev{,/**/*}", "package.json", "!node_modules{,/**/*}"],
+  files: [
+    "out/**/*",
+    "!out/renderer{,/**/*}",
+    "!out/renderer-dev{,/**/*}",
+    "package.json",
+    "!node_modules{,/**/*}",
+  ],
   mac: build === PACKAGED_BUILDS.production ? mac : { ...mac, notarize: false },
   dmg: {
     contents: [

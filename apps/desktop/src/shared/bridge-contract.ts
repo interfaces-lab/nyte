@@ -43,7 +43,9 @@ export interface ShellFontCatalog {
 
 /**
  * What the desktop app's main process does for a window, exposed as `window.nyteShell`. Main
- * checks every argument; the window trusts what main answers.
+ * checks every argument; the window trusts what main answers. A window's page comes from the
+ * server, which keeps running an older build while it finishes a run after the app updates, so a
+ * method stays here until no released renderer calls it.
  */
 export interface ShellBridge {
   readonly platform: string;

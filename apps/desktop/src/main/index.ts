@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
 import { homedir, release, userInfo } from "node:os";
-import { basename, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { findPackagedBuild, PACKAGED_BUILDS } from "../shared/desktop-builds.ts";
@@ -59,12 +57,6 @@ const socketPath = join(nyteHome, "server", "nyte.sock");
 const bundledNyte =
   app.isPackaged && process.platform !== "win32" ? join(process.resourcesPath, "nyte") : undefined;
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
-const rawRendererDist = process.env["NYTE_RENDERER_DIST"];
-const explicitRendererDist =
-  rawRendererDist !== undefined && rawRendererDist.trim() !== "" ? rawRendererDist : undefined;
-const rendererDistPath = explicitRendererDist ?? resolve(import.meta.dirname, "../renderer");
-const rendererHtmlPath = join(rendererDistPath, "index.html");
-const rendererHtmlUrl = pathToFileURL(rendererHtmlPath);
 
 const MIN_WIDTH = 500;
 const MIN_HEIGHT = 520;
@@ -103,7 +95,6 @@ const earlyProxy: Promise<LocalProxyHandle | undefined> =
   process.env["NYTE_RENDERER_URL"] === undefined
     ? startLocalProxy({
         socketPath,
-        rendererDist: explicitRendererDist ?? (app.isPackaged ? rendererDistPath : undefined),
         rendererPort: Number(process.env["NYTE_RENDERER_PORT"]) || undefined,
         portFile: join(app.getPath("userData"), "window-port"),
       })
@@ -128,61 +119,29 @@ function openExternalLink(url: string): void {
   void Promise.try(() => shell.openExternal(safeExternalUrl(url))).catch(() => undefined);
 }
 
+function rendererUrl(): string | undefined {
+  return process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin;
+}
+
 function navigationAllowed(url: string): boolean {
-  const configuredUrl = process.env["NYTE_RENDERER_URL"];
+  const origin = URL.parse(rendererUrl() ?? "")?.origin;
 
-  try {
-    const parsed = new URL(url);
-
-    if (configuredUrl !== undefined) {
-      return parsed.origin === new URL(configuredUrl).origin;
-    }
-
-    if (localProxy !== undefined) {
-      return parsed.origin === localProxy.origin;
-    }
-
-    return parsed.protocol === "file:" && parsed.pathname === rendererHtmlUrl.pathname;
-  } catch {
-    return false;
-  }
+  return origin !== undefined && URL.parse(url)?.origin === origin;
 }
 
 function loadCode(window: BrowserWindow, query: Readonly<Record<string, string>>): void {
-  const url = new URL("code.html", process.env["NYTE_RENDERER_URL"] ?? localProxy?.origin);
+  const url = new URL("code.html", rendererUrl());
 
   url.search = new URLSearchParams(query).toString();
   void window.loadURL(url.toString());
 }
 
 function loadRenderer(window: BrowserWindow, targetUrl?: string): void {
-  if (targetUrl !== undefined && navigationAllowed(targetUrl)) {
-    void window.loadURL(targetUrl);
-
-    return;
-  }
-
-  const configuredUrl = process.env["NYTE_RENDERER_URL"];
-
-  if (configuredUrl !== undefined) {
-    void window.loadURL(configuredUrl);
-
-    return;
-  }
-
-  if (localProxy !== undefined) {
-    void window.loadURL(localProxy.origin);
-
-    return;
-  }
-
-  if (existsSync(rendererHtmlPath)) {
-    void window.loadFile(rendererHtmlPath);
-
-    return;
-  }
-
-  void window.loadURL("about:blank");
+  void window.loadURL(
+    targetUrl !== undefined && navigationAllowed(targetUrl)
+      ? targetUrl
+      : (rendererUrl() ?? "about:blank"),
+  );
 }
 
 function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowStart): BrowserWindow {
@@ -372,6 +331,10 @@ function keepServer(link: ServerLink): void {
 
     if (started.kind === "failed") {
       console.error(`Couldn't start the Nyte server: ${started.message}`);
+    }
+    // WARNING: a window's page comes from the server, so one loaded before this build's server ran is another build's renderer.
+    if (started.kind === "started" || started.kind === "replaced") {
+      for (const window of shownWindows()) window.webContents.reload();
     }
     serverProcess = {
       starting: false,
