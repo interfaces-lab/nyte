@@ -3,6 +3,7 @@ package canvas
 import (
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type externalModule struct {
@@ -42,9 +43,10 @@ const (
 
 const allowedPackagesList = `"react", "react-dom", "nyte/canvas", "three", "d3-array", "d3-scale", "d3-shape", "d3-hierarchy", "d3-force", "recharts", and "@nivo/*"`
 
-var externalModules = buildExternalModules()
-
-func buildExternalModules() map[string]externalModule {
+// externalModules are the modules a canvas imports from the window, each by
+// the name it is imported by. They are made the first time a canvas is
+// compiled, not each time the server's binary starts.
+var externalModules = sync.OnceValue(func() map[string]externalModule {
 	specs := map[string]externalSpec{
 		"react": {
 			init:    "globalThis.__nyteCanvas.react",
@@ -121,4 +123,4 @@ func buildExternalModules() map[string]externalModule {
 		modules[name] = externalModule{code: code.String(), runtime2: spec.runtime2}
 	}
 	return modules
-}
+})

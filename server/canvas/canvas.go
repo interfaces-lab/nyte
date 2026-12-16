@@ -1,13 +1,12 @@
 package canvas
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -224,26 +223,15 @@ func New(records *store.Store) *Service {
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
-	var chatFound, canvasFound bool
-	if err := s.records.Read(ctx, func(from *store.Snapshot) error {
-		_, ok, err := store.GetChat(ctx, from, p.Chat)
-		if err != nil || !ok {
-			return err
-		}
-		chatFound = true
-		if p.Canvas == "" {
-			return nil
-		}
-		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas)
+	var found bool
+	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
+		_, found, err = store.GetChat(ctx, from, p.Chat)
 		return err
 	}); err != nil {
 		return RenderResult{}, err
 	}
-	if !chatFound {
+	if !found {
 		return RenderResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.render: there is no chat %s", p.Chat)}
-	}
-	if p.Canvas != "" && !canvasFound {
-		return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
 	}
 
 	code, runtime, errs := compile(p.Source, p.Files)
@@ -278,12 +266,10 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	}
 	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: p.Call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
 	var replaced bool
-	err = s.records.Write(ctx, func(tx *store.Tx) error {
-		var putErr error
-		replaced, putErr = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
-		return putErr
-	})
-	if err != nil {
+	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
+		replaced, err = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
+		return err
+	}); err != nil {
 		return RenderResult{}, err
 	}
 	if !replaced {
@@ -315,8 +301,8 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 	changed, forget := s.records.WatchChat(p.Chat)
 	defer forget()
 
-	var last []byte
-	for {
+	var sent []View
+	for first := true; ; first = false {
 		var event Canvases
 		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
 			kept, err := store.ChatCanvases(ctx, from, p.Chat)
@@ -328,15 +314,11 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 		}); err != nil {
 			return api.None{}, err
 		}
-		raw, err := json.Marshal(event)
-		if err != nil {
-			return api.None{}, err
-		}
-		if !bytes.Equal(raw, last) {
-			last = raw
+		if first || !slices.Equal(event.Canvases, sent) {
 			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
+			sent = event.Canvases
 		}
 		select {
 		case <-changed:
