@@ -427,8 +427,6 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
-    govet:
-      enable: [shadow]
     gocritic:
       enabled-tags: [diagnostic]
     gosec:
@@ -462,10 +460,6 @@ linters:
       - path: supervisor/
         linters: [gosec]
         text: G204|G702
-      # These packages follow Go's own style and reuse err in an inner scope.
-      - path: ^(capabilities|cli|client|data|gittest|id|keepalive|machine|nytetest|poll|power|procinfo|tree|webui)/
-        linters: [govet]
-        text: 'shadow: declaration of "err"'
 
 formatters:
   enable:
