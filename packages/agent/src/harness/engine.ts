@@ -1,75 +1,88 @@
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import type { ModelsModel, ModelsProblem } from "@nyte-ai/sdk/server";
-import {
-  awaitPromptOrStop,
-  buildCompactionPrompt,
-  createProbeCache,
-  createWarmPool,
-  runTurnWithSteering,
-} from "../agents/external.ts";
-import type { TurnOutcome, WarmEntry } from "../agents/external.ts";
 import { agentEnv } from "../agents/find.ts";
 import { buildAgentPrompt } from "../agents/prompt.ts";
-import {
-  canResumeCheckpoint,
-  formatReplayPreamble,
-  readCheckpoint,
-  treeTag,
-  underHold,
-  writeCheckpoint,
-} from "../agents/session.ts";
-import { pickThinking } from "../thinking.ts";
 import { serveTools } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
-import type { Listed, ProviderEngine } from "../providers/provider.ts";
-import { errorMessage } from "../read.ts";
+import type { Kind, Listed, Listing, ProviderEngine } from "../providers/provider.ts";
+import { renderHistory, summaryInstructions } from "../history.ts";
+import { errorMessage, untilAborted } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
+import { pickThinking } from "../thinking.ts";
 import { userEntriesForTurn } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 import { claudeCode } from "./claude-code.ts";
 import { codex } from "./codex.ts";
 import type { Harness, HarnessDetectionResult, HarnessSession, TurnSink } from "./harness.ts";
+import {
+  awaitPromptOrStop,
+  createWarmPool,
+  followsEntry,
+  formatReplayPreamble,
+  HISTORY_CHARS,
+  readCheckpoint,
+  runTurnWithSteering,
+  treeTag,
+  underHold,
+  writeCheckpoint,
+} from "./session.ts";
+import type { TurnOutcome, WarmEntry } from "./session.ts";
 
 export interface HarnessEngineOptions {
+  /** The kind the engine publishes its agents as: Claude Code and Codex are harnesses, ACP agents acp. */
+  readonly kind?: Extract<Kind, "harness" | "acp">;
+  readonly harnesses?: readonly Harness[];
   readonly env?: NodeJS.ProcessEnv;
   readonly log?: (line: string) => void;
-  readonly harnesses?: readonly Harness[];
+  /** How long a session waits for the chat's next turn before it is closed. */
   readonly idleMs?: number;
+  /** How long a stopped agent has to end its turn before it is closed. */
   readonly stopGraceMs?: number;
 }
 
 const IDLE_MS = 10 * 60 * 1000;
-
 const STOP_GRACE_MS = 5000;
+const SUMMARY_PART_CHARS = 2000;
 
-interface WarmSession extends WarmEntry {
+interface Opened {
   readonly session: HarnessSession;
   readonly tools: AgentTools | undefined;
-  readonly processTreeTag: string;
+  readonly tree: string;
+  readonly cwd: string;
+  readonly fresh: boolean;
+  readonly hasExited: () => boolean;
+  readonly close: () => Promise<void>;
 }
 
+type Warm = Opened & WarmEntry;
+
+/**
+ * Runs chats on agents that bring their own loop and tools. A session stays warm between a chat's
+ * turns, is resumed from its checkpoint when its process has gone, and is started fresh, with the
+ * chat replayed to it, when neither can go on from the chat as it stands.
+ */
 export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngine {
+  const kind = options.kind ?? "harness";
   const env = options.env ?? process.env;
   const log = options.log ?? ((line: string) => console.error(line));
   const harnesses = options.harnesses ?? [claudeCode(), codex()];
-  const idleMs = options.idleMs ?? IDLE_MS;
   const graceMs = options.stopGraceMs ?? STOP_GRACE_MS;
   const home = env["HOME"] ?? os.homedir();
-  const warmPool = createWarmPool<WarmSession>(idleMs);
+  const warmPool = createWarmPool<Warm>(options.idleMs ?? IDLE_MS);
 
   const probeCache = createProbeCache<Harness, HarnessDetectionResult>({
     async probeItem(harness, signal) {
       const result = await harness
-        .detect({ env, signal })
+        .detect({ env, signal, log })
         .catch((error: unknown): HarnessDetectionResult => ({
           unavailableReason: `${harness.name} couldn't be started: ${errorMessage(error)}`,
         }));
 
       if (!signal.aborted && "unavailableReason" in result) {
-        log(`${harness.name} isn't listed: ${result.unavailableReason}`);
+        log(`${harness.name} has no models: ${result.unavailableReason}`);
       }
 
       return result;
@@ -80,26 +93,48 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       const problems: ModelsProblem[] = [];
 
       for (const harness of harnesses) {
-        const result = results.get(harness.id);
+        const { id, name } = harness;
+        const result = results.get(id);
 
         if (result === undefined) continue;
         if ("models" in result) {
           providers.push({
-            id: harness.id,
-            name: harness.name,
+            id,
+            name,
             configured: true,
             sign_in: [],
-            accounts: [],
-            models: result.models.map((model) => ({ ...model, steer: true })),
+            accounts: result.accounts ?? [],
+            models: [...result.models],
+          });
+        } else if (result.signedOut === true && harness.signIn !== undefined) {
+          providers.push({
+            id,
+            name,
+            configured: false,
+            sign_in: [{ method: "agent", name: `Sign in with ${name}` }],
+            accounts: result.accounts ?? [],
+            models: [],
           });
         } else if (result.reportAsProblem === true) {
-          problems.push({ provider: harness.id, message: result.unavailableReason });
+          problems.push({ provider: id, message: result.unavailableReason });
         }
       }
 
       return { providers, problems };
     },
   });
+
+  const requireHarness = (provider: string): Harness => {
+    const harness = harnesses.find((offered) => offered.id === provider);
+
+    if (harness === undefined) {
+      throw new Error(
+        `The agent ${provider} isn't available on this computer. Choose another model.`,
+      );
+    }
+
+    return harness;
+  };
 
   const findModels = async (
     harness: Harness,
@@ -116,6 +151,86 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     throw new Error(found.unavailableReason);
   };
 
+  const openSession = async (
+    turn: Turn,
+    harness: Harness,
+    model: ModelsModel,
+    cwd: string,
+    tree: string,
+    signal: AbortSignal,
+  ): Promise<Opened | undefined> => {
+    const checkpoint = await readCheckpoint(turn, harness.id, signal);
+    const resume =
+      checkpoint?.cwd === cwd && followsEntry(turn, checkpoint.lastEntry)
+        ? checkpoint.session
+        : undefined;
+    let tools = await turn
+      .tools()
+      .then(serveTools)
+      .catch((error: unknown) => {
+        log(
+          `Nyte's tools couldn't be served to the agent, which goes on without them: ${errorMessage(error)}`,
+        );
+
+        return undefined;
+      });
+    const open = async (resumeId: string | undefined): Promise<Opened> => {
+      const session = await harness.open({
+        cwd,
+        env: agentEnv(env, { NYTE_TREE: tree }),
+        resume: resumeId,
+        model: model.id,
+        thinking: pickThinking(turn.thinking, model.thinking),
+        tools,
+        signal,
+        log,
+      });
+      const sessionTools = tools;
+
+      return {
+        session,
+        tools: sessionTools,
+        tree,
+        cwd,
+        fresh: resumeId === undefined,
+        hasExited: () => session.hasExited,
+        close: () => closeSession(session, sessionTools),
+      };
+    };
+
+    try {
+      if (resume !== undefined) {
+        try {
+          return await open(resume);
+        } catch (error) {
+          if (signal.aborted || error instanceof RunFailure) throw error;
+          log(
+            `${harness.name} couldn't resume ${resume}, so a fresh session starts: ${errorMessage(error)}`,
+          );
+        }
+      }
+
+      try {
+        return await open(undefined);
+      } catch (error) {
+        if (tools === undefined || signal.aborted || error instanceof RunFailure) throw error;
+        log(
+          `${harness.name} didn't start with Nyte's tools, so it goes on without them: ${errorMessage(error)}`,
+        );
+        await tools.close().catch(() => undefined);
+        tools = undefined;
+
+        return await open(undefined);
+      }
+    } catch (error) {
+      await tools?.close().catch(() => undefined);
+      if (!signal.aborted) throw error;
+      await writeCheckpoint(turn, harness.id, undefined);
+
+      return undefined;
+    }
+  };
+
   const runConversationTurn = async (
     turn: Turn,
     harness: Harness,
@@ -123,130 +238,49 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     cwd: string,
     signal: AbortSignal,
   ): Promise<void> => {
-    const sessionKey = `${harness.id}/${turn.chat.id}`;
-    const warmSession = await warmPool.takeIfValid(sessionKey, turn, cwd);
-    const checkpoint =
-      warmSession === undefined ? await readCheckpoint(turn, harness.id, signal) : undefined;
-    const resumeSessionId = canResumeCheckpoint(checkpoint, turn, cwd)
-      ? checkpoint.session
-      : undefined;
-    const processTreeTag =
-      warmSession?.processTreeTag ?? treeTag(`${harness.id}-${randomUUID()}`, env);
-    const thinking = pickThinking(turn.thinking, model.thinking);
+    const key = `${harness.id}/${turn.chat.id}`;
+    const warm = await warmPool.takeIfValid(key, turn, cwd);
+    const tree = warm?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, env);
+    const ran = await underHold(turn, tree, async () => {
+      const opened = warm ?? (await openSession(turn, harness, model, cwd, tree, signal));
 
-    await underHold(turn, processTreeTag, async () => {
-      let tools = warmSession?.tools;
-      let session = warmSession?.session;
-      let isFreshSession = warmSession === undefined && resumeSessionId === undefined;
-
-      if (session === undefined) {
-        tools = await turn
-          .tools()
-          .then(serveTools)
-          .catch((error: unknown) => {
-            log(
-              `Nyte's tools couldn't be served to the agent, which goes on without them: ${errorMessage(error)}`,
-            );
-
-            return undefined;
-          });
-
-        const openWith = (
-          resumeId: string | undefined,
-          sessionTools: AgentTools | undefined,
-        ): Promise<HarnessSession> =>
-          harness.open({
-            cwd,
-            env: agentEnv(env, { NYTE_TREE: processTreeTag }),
-            resume: resumeId,
-            model: model.id,
-            thinking,
-            tools: sessionTools,
-            signal,
-            log,
-          });
-
-        const openFresh = async (): Promise<HarnessSession> => {
-          try {
-            return await openWith(undefined, tools);
-          } catch (error) {
-            if (tools === undefined || signal.aborted || error instanceof RunFailure) {
-              throw error;
-            }
-            log(
-              `${harness.name} didn't start with Nyte's tools, so it goes on without them: ${errorMessage(error)}`,
-            );
-            await tools.close().catch(() => undefined);
-            tools = undefined;
-
-            return openWith(undefined, undefined);
-          }
-        };
-
-        try {
-          if (resumeSessionId === undefined) {
-            session = await openFresh();
-          } else {
-            session = await openWith(resumeSessionId, tools).catch(async (error: unknown) => {
-              if (signal.aborted || error instanceof RunFailure) throw error;
-              log(
-                `${harness.name} couldn't resume ${resumeSessionId}, so a fresh session starts: ${errorMessage(error)}`,
-              );
-              isFreshSession = true;
-
-              return openFresh();
-            });
-          }
-        } catch (error) {
-          await tools?.close().catch(() => undefined);
-          if (signal.aborted) {
-            await writeCheckpoint(turn, harness.id, undefined);
-
-            return;
-          }
-
-          throw error;
-        }
-      }
-
+      if (opened === undefined) return undefined;
+      const { session, tools } = opened;
       const writer = agentWriter(turn, { tools });
       const sink: TurnSink = {
         writer,
         ask: (text, actions) => turn.ask(text, actions),
         retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
       };
-      const supportsImages = model.images !== false;
-      const runWithTools = <Result>(work: () => Promise<Result>): Promise<Result> =>
-        tools === undefined ? work() : tools.withTurn(turn, work);
+      const images = model.images === true;
+      const work = async (): Promise<TurnOutcome> => {
+        if (warm !== undefined) {
+          await session.configure(model.id, pickThinking(turn.thinking, model.thinking));
+        }
+        const prompt = await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
+        const replay = opened.fresh ? formatReplayPreamble(turn) : undefined;
+
+        return runTurnWithSteering({
+          turn,
+          stopSignal: signal,
+          graceMs,
+          supportsImages: images,
+          initialPrompt:
+            replay === undefined ? prompt : { ...prompt, text: `${replay}\n\n${prompt.text}` },
+          session: {
+            prompt: (input) => session.prompt(input, sink),
+            steer: (input) => session.steer(input),
+            interrupt: () => session.interrupt(),
+            close: () => session.close(),
+          },
+        });
+      };
+
       let outcome: TurnOutcome | undefined;
       let failure: Error | undefined;
 
       try {
-        outcome = await runWithTools(async () => {
-          if (warmSession !== undefined) await session.configure(model.id, thinking);
-          const firstPrompt = await buildAgentPrompt(userEntriesForTurn(turn), turn, {
-            images: supportsImages,
-          });
-          const replayPreamble = isFreshSession ? formatReplayPreamble(turn) : undefined;
-          const initialPrompt =
-            replayPreamble === undefined
-              ? firstPrompt
-              : { ...firstPrompt, text: `${replayPreamble}\n\n${firstPrompt.text}` };
-
-          return runTurnWithSteering({
-            turn,
-            stopSignal: signal,
-            graceMs,
-            supportsImages,
-            initialPrompt,
-            session: {
-              prompt: (input) => session.prompt(input, sink),
-              steer: (input) => session.steer(input),
-              interrupt: () => session.interrupt(),
-              close: () => session.close(),
-            },
-          });
-        });
+        outcome = await (tools === undefined ? work() : tools.withTurn(turn, work));
       } catch (error) {
         failure = toError(error);
       }
@@ -254,33 +288,31 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       try {
         await writer.finish();
       } catch (error) {
-        failure ??= toError(error);
+        return { opened, failure: failure ?? toError(error), kept: false };
       }
 
-      if (outcome === "completed" && failure === undefined && !session.hasExited) {
-        const lastEntry = turn.lastEntry();
-        const sessionId = session.id;
-
-        warmPool.park(sessionKey, {
-          session,
-          tools,
-          processTreeTag,
-          cwd,
-          lastEntry,
-          hasExited: () => session.hasExited,
-          close: () => closeSession(session, tools),
-        });
-        if (sessionId !== undefined) {
-          await writeCheckpoint(turn, harness.id, { session: sessionId, cwd, lastEntry });
-        }
-
-        return;
-      }
-
-      await closeSession(session, tools);
-      await writeCheckpoint(turn, harness.id, undefined);
-      if (failure !== undefined) throw failure;
+      return {
+        opened,
+        failure,
+        kept:
+          outcome !== "stopped" && !signal.aborted && (failure === undefined || !session.hasExited),
+      };
     });
+
+    if (ran === undefined) return;
+    const { opened, failure, kept } = ran;
+    const { session } = opened;
+    const lastEntry = turn.lastEntry();
+
+    // WARNING: Park the session after the hold is released: the server ends the agent's processes if the run finishes while it holds them.
+    if (kept && !session.hasExited) warmPool.park(key, { ...opened, fresh: false, lastEntry });
+    else await opened.close();
+    await writeCheckpoint(
+      turn,
+      harness.id,
+      kept && session.id !== undefined ? { session: session.id, cwd, lastEntry } : undefined,
+    );
+    if (failure !== undefined) throw failure;
   };
 
   const runCompactionTurn = async (
@@ -290,16 +322,20 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
     cwd: string,
     signal: AbortSignal,
   ): Promise<void> => {
-    const promptText = buildCompactionPrompt(turn);
-    const processTreeTag = treeTag(`${harness.id}-${randomUUID()}`, env);
+    const transcript = renderHistory(
+      turn.history.map((entry) => entry.message),
+      { partChars: SUMMARY_PART_CHARS, totalChars: HISTORY_CHARS },
+    );
 
-    await underHold(turn, processTreeTag, async () => {
+    if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
+    const tree = treeTag(`${harness.id}-${randomUUID()}`, env);
+    const summary = await underHold(turn, tree, async () => {
       let session: HarnessSession;
 
       try {
         session = await harness.open({
           cwd,
-          env: agentEnv(env, { NYTE_TREE: processTreeTag }),
+          env: agentEnv(env, { NYTE_TREE: tree }),
           ephemeral: true,
           model: model.id,
           thinking: pickThinking(turn.thinking, model.thinking),
@@ -307,7 +343,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           log,
         });
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted) return undefined;
 
         throw error;
       }
@@ -321,73 +357,108 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
 
       try {
         const outcome = await awaitPromptOrStop({
-          promptPromise: session.prompt({ text: promptText, images: [] }, sink),
+          promptPromise: session.prompt(
+            { text: `${summaryInstructions(turn)}\n\n${transcript}`, images: [] },
+            sink,
+          ),
           stopSignal: signal,
           graceMs,
           interrupt: () => session.interrupt(),
           close: () => session.close(),
         });
-        const summary = writer.takeText().trim();
+        const text = writer.takeText().trim();
 
         await writer.finish();
-        if (outcome === "stopped") return;
-        if (summary === "") {
-          throw new Error(
-            `${harness.name} answered with an empty summary, so the chat wasn't compacted. Try again, or compact with another model.`,
-          );
-        }
 
-        await turn.compact(summary);
+        return outcome === "stopped" ? undefined : text;
       } finally {
         await session.close().catch(() => undefined);
       }
-
-      await warmPool.evict(`${harness.id}/${turn.chat.id}`);
-      await writeCheckpoint(turn, harness.id, undefined);
     });
+
+    if (summary === undefined) return;
+    if (summary === "") {
+      throw new Error(
+        `${harness.name} answered with an empty summary, so the chat wasn't compacted. Try again, or compact with another model.`,
+      );
+    }
+    await turn.compact(summary);
+    await warmPool.evict(`${harness.id}/${turn.chat.id}`);
+    await writeCheckpoint(turn, harness.id, undefined);
+  };
+
+  const lookAgain = async (
+    harness: Harness,
+    signal: AbortSignal,
+  ): Promise<HarnessDetectionResult> => {
+    await warmPool.evictByPrefix(`${harness.id}/`);
+
+    return probeCache.probe(harness, signal, { forceReprobe: true });
   };
 
   return {
-    kind: "harness",
-    name: "harness",
+    kind,
+    name: kind,
     owns: (id) => harnesses.some((harness) => harness.id === id),
     list: () => probeCache.list(),
     watch: (changed) => probeCache.watch(changed),
 
     async refresh(signal) {
-      await Promise.all(
-        harnesses.map((harness) => probeCache.probe(harness, signal, { forceReprobe: true })),
-      );
+      await Promise.all(harnesses.map((harness) => probeCache.probe(harness, signal)));
+    },
+
+    signIn(request) {
+      const harness = requireHarness(request.provider);
+
+      return harness.signIn?.(request, env).then(async () => {
+        if ("models" in (await lookAgain(harness, request.signal))) return;
+        throw new Error(
+          `${harness.name} took the sign-in, but a new ${harness.name} process still asks for one: that way of signing in lasts only as long as one process. Choose another way to sign in.`,
+        );
+      });
+    },
+
+    removeAccount(account, signal) {
+      const harness = requireHarness(account.provider);
+
+      return harness.signOut?.(env, signal).then(async () => {
+        await lookAgain(harness, signal);
+      });
     },
 
     async run(turn, signal) {
-      const requestedModel = turn.model;
-      const harness = harnesses.find((offered) => offered.id === requestedModel.provider);
-
-      if (harness === undefined) {
-        throw new Error(
-          `The agent ${requestedModel.provider} isn't available on this computer. Choose another model.`,
-        );
-      }
+      const harness = requireHarness(turn.model.provider);
 
       assertAllToolKinds(turn, harness.name);
-
       const model = (await findModels(harness, signal)).find(
-        (offered) => offered.id === requestedModel.id,
+        (offered) => offered.id === turn.model.id,
       );
 
       if (model === undefined) {
         throw new Error(
-          `${harness.name} doesn't offer the model ${requestedModel.id} any more. Choose another model, then send again.`,
+          `${harness.name} doesn't offer the model ${turn.model.id} any more. Choose another model, then send again.`,
         );
       }
 
       const cwd = turn.chat.folder ?? home;
 
-      if (turn.compaction !== undefined) {
-        await runCompactionTurn(turn, harness, model, cwd, signal);
-      } else {
-        await runConversationTurn(turn, harness, model, cwd, signal);
+      try {
+        await (turn.compaction === undefined
+          ? runConversationTurn(turn, harness, model, cwd, signal)
+          : runCompactionTurn(turn, harness, model, cwd, signal));
+      } catch (error) {
+        if (
+          error instanceof RunFailure &&
+          error.failure === "auth" &&
+          harness.signIn !== undefined
+        ) {
+          probeCache.set(harness.id, {
+            unavailableReason: error.message,
+            signedOut: true,
+            accounts: probeCache.get(harness.id)?.accounts,
+          });
+        }
+        throw error;
       }
     },
 
@@ -405,4 +476,107 @@ async function closeSession(session: HarnessSession, tools: AgentTools | undefin
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error), { cause: error });
+}
+
+interface ProbeCache<Item extends { readonly id: string }, Result> {
+  get(id: string): Result | undefined;
+  set(id: string, result: Result): void;
+  probe(
+    item: Item,
+    signal: AbortSignal,
+    options?: { readonly forceReprobe?: boolean },
+  ): Promise<Result>;
+  list(): Listing;
+  watch(listener: () => void): () => void;
+  close(): void;
+}
+
+function createProbeCache<Item extends { readonly id: string }, Result>(options: {
+  readonly probeItem: (item: Item, signal: AbortSignal) => Promise<Result>;
+  readonly buildListing: (results: ReadonlyMap<string, Result>) => Listing;
+}): ProbeCache<Item, Result> {
+  const { probeItem, buildListing } = options;
+  const results = new Map<string, Result>();
+  const inFlightProbes = new Map<string, Promise<Result>>();
+  const queuedReprobes = new Map<string, Promise<Result>>();
+  const watchers = new Set<() => void>();
+  const shutdownController = new AbortController();
+
+  const notifyIfChanged = (previousListingJson: string): void => {
+    if (JSON.stringify(buildListing(results)) === previousListingJson) return;
+    for (const listener of watchers) listener();
+  };
+
+  const set = (id: string, result: Result): void => {
+    const previousListingJson = JSON.stringify(buildListing(results));
+
+    results.set(id, result);
+    notifyIfChanged(previousListingJson);
+  };
+
+  const startProbe = (item: Item): Promise<Result> => {
+    const promise = probeItem(item, shutdownController.signal)
+      .then((result) => {
+        if (!shutdownController.signal.aborted) set(item.id, result);
+
+        return result;
+      })
+      .finally(() => {
+        if (inFlightProbes.get(item.id) === promise) inFlightProbes.delete(item.id);
+      });
+
+    inFlightProbes.set(item.id, promise);
+
+    return promise;
+  };
+
+  const probe = (
+    item: Item,
+    signal: AbortSignal,
+    probeOptions: { readonly forceReprobe?: boolean } = {},
+  ): Promise<Result> => {
+    signal.throwIfAborted();
+    if (shutdownController.signal.aborted) {
+      return Promise.reject(new Error("The engine is closing."));
+    }
+
+    const inFlight = inFlightProbes.get(item.id);
+
+    if (inFlight !== undefined) {
+      if (probeOptions.forceReprobe !== true) return untilAborted(inFlight, signal);
+
+      let queued = queuedReprobes.get(item.id);
+
+      if (queued === undefined) {
+        queued = inFlight
+          .catch(() => undefined)
+          .then(() => {
+            queuedReprobes.delete(item.id);
+            if (shutdownController.signal.aborted) throw new Error("The engine is closing.");
+
+            return startProbe(item);
+          });
+        queuedReprobes.set(item.id, queued);
+      }
+
+      return untilAborted(queued, signal);
+    }
+
+    return untilAborted(startProbe(item), signal);
+  };
+
+  return {
+    get: (id) => results.get(id),
+    set,
+    probe,
+    list: () => buildListing(results),
+    watch(listener) {
+      watchers.add(listener);
+
+      return () => watchers.delete(listener);
+    },
+    close() {
+      shutdownController.abort();
+    },
+  };
 }

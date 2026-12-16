@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { ActivityRecord, ModelsProvider, ModelsStep } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
-import { acpEngine } from "../../src/acp/engine.ts";
+import { ACP_AGENTS } from "../../src/acp/agents.ts";
+import { acpHarness } from "../../src/acp/harness.ts";
+import { harnessEngine } from "../../src/harness/engine.ts";
 import { SERVER_START_MS, startRig } from "../rig.ts";
 import type { Rig } from "../rig.ts";
 
@@ -18,7 +20,9 @@ let providers: ModelsProvider[] = [];
 
 beforeAll(async () => {
   if (!live) return;
-  rig = await startRig(() => [acpEngine()]);
+  rig = await startRig(() => [
+    harnessEngine({ kind: "acp", harnesses: ACP_AGENTS.map((agent) => acpHarness(agent)) }),
+  ]);
   providers = await rig.published((listed) =>
     ["antigravity", "opencode-acp"].every((id) => listed.some((provider) => provider.id === id)),
   );

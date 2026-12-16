@@ -192,9 +192,8 @@ function toModel(model: ModelInfo): ModelsModel {
   return {
     id: model.value,
     name: model.displayName,
-    context_window: 0,
-    max_tokens: 0,
     images: true,
+    steer: true,
     ...(thinking.length === 0 ? {} : { thinking, default_thinking }),
   };
 }
@@ -598,7 +597,7 @@ function handleToolResults(turn: ActiveTurn, sent: Json): void {
   }
 }
 
-export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
+function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
   const file = nonEmpty(output["filePath"]);
   const before = str(output["originalFile"]);
   const content = str(output["content"]);
@@ -634,7 +633,7 @@ const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([
   ["WebSearch", ["Searched the web for", "query"]],
 ]);
 
-export function describeInnerCall(name: string, input: Json, cwd: string): string {
+function describeInnerCall(name: string, input: Json, cwd: string): string {
   const [verb, key] = INNER_CALLS.get(name) ?? [nyteToolName(name) ?? name, undefined];
   const subject = nonEmpty(key === undefined ? Object.values(input).find(nonEmpty) : input[key]);
   const line = subject?.split("\n")[0]?.replaceAll(`${cwd}/`, "").slice(0, 160);

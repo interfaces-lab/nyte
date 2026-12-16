@@ -191,9 +191,8 @@ function toModel(model: Json): ModelsModel | undefined {
   return {
     id,
     name: nonEmpty(model["displayName"]) ?? id,
-    context_window: 0,
-    max_tokens: 0,
     images: list(model["inputModalities"]).includes("image"),
+    steer: true,
     ...(thinking.length === 0 ? {} : { thinking }),
     ...(preferred !== undefined && thinking.includes(preferred)
       ? { default_thinking: preferred }

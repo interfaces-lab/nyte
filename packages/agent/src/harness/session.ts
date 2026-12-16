@@ -1,14 +1,105 @@
 import type { ChatsEntry, IdEntry } from "@nyte-ai/sdk/server";
-import { renderHistory, summaryInstructions } from "../history.ts";
-import type { Listing } from "../providers/provider.ts";
-import { untilAborted } from "../read.ts";
+import { buildAgentPrompt } from "../agents/prompt.ts";
+import type { AgentPrompt } from "../agents/prompt.ts";
+import { renderHistory } from "../history.ts";
+import { nonEmpty, parseJson, str } from "../read.ts";
 import type { Turn } from "../turn.ts";
-import { buildAgentPrompt } from "./prompt.ts";
-import type { AgentPrompt } from "./prompt.ts";
-import { followsEntry, HISTORY_CHARS } from "./session.ts";
 
+export interface Checkpoint {
+  readonly session: string;
+  readonly cwd: string;
+  readonly lastEntry?: IdEntry;
+}
+
+const CHECKPOINT_WRITE_TIMEOUT_MS = 5000;
+const REPLAY_PART_CHARS = 1000;
 const STOPPED_STEER_SETTLE_MS = 250;
-const SUMMARY_PART_CHARS = 2000;
+
+/** How much of a chat an external agent is given as text, to go on from or to summarize. */
+export const HISTORY_CHARS = 400_000;
+
+const checkpointBlobName = (provider: string, chatId: string): string =>
+  `sessions/${provider}/${chatId}`;
+
+export async function readCheckpoint(
+  turn: Pick<Turn, "chat" | "readBlob">,
+  provider: string,
+  signal?: AbortSignal,
+): Promise<Checkpoint | undefined> {
+  try {
+    const raw = await turn.readBlob(checkpointBlobName(provider, turn.chat.id), signal);
+
+    if (raw === undefined) return undefined;
+    const parsed = parseJson(raw);
+
+    if (parsed === undefined) return undefined;
+    const session = nonEmpty(parsed["session"]);
+    const cwd = str(parsed["cwd"]);
+
+    if (session === undefined || cwd === undefined) return undefined;
+
+    return { session, cwd, lastEntry: nonEmpty(parsed["lastEntry"]) };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function writeCheckpoint(
+  turn: Pick<Turn, "chat" | "writeBlob">,
+  provider: string,
+  checkpoint: Checkpoint | undefined,
+): Promise<void> {
+  try {
+    await turn.writeBlob(
+      checkpointBlobName(provider, turn.chat.id),
+      checkpoint === undefined ? "{}" : JSON.stringify(checkpoint),
+      AbortSignal.timeout(CHECKPOINT_WRITE_TIMEOUT_MS),
+    );
+  } catch {}
+}
+
+export function followsEntry(turn: Turn, lastEntry: IdEntry | undefined): boolean {
+  if (lastEntry === undefined) return false;
+  const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
+
+  return inputIndex > 0 && turn.history[inputIndex - 1]?.id === lastEntry;
+}
+
+export async function underHold<Result>(
+  turn: Turn,
+  tree: string,
+  work: () => Promise<Result>,
+): Promise<Result> {
+  const release = await turn.hold(tree);
+
+  try {
+    return await work();
+  } finally {
+    await release();
+  }
+}
+
+export function treeTag(session: string, env: NodeJS.ProcessEnv = process.env): string {
+  const parent = env["NYTE_TREE"]?.trim();
+
+  return parent === undefined || parent === "" ? `nyte-agent/${session}` : `${parent}/${session}`;
+}
+
+export function formatReplayPreamble(turn: Turn): string | undefined {
+  const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
+  const replay = renderHistory(
+    (inputIndex > 0 ? turn.history.slice(0, inputIndex) : []).map((entry) => entry.message),
+    { partChars: REPLAY_PART_CHARS, totalChars: HISTORY_CHARS },
+  );
+
+  if (replay === "") return undefined;
+
+  return [
+    "This conversation started in another session. What was said so far, for you to go on from:",
+    replay,
+    "End of the earlier conversation. The user's next message follows.",
+  ].join("\n\n");
+}
 
 export type TurnOutcome = "completed" | "stopped";
 
@@ -17,109 +108,6 @@ export interface SteeringSession {
   steer(input: AgentPrompt): Promise<boolean>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
-}
-
-export interface ProbeCache<Item extends { readonly id: string }, Result> {
-  get(id: string): Result | undefined;
-  set(id: string, result: Result): void;
-  probe(
-    item: Item,
-    signal: AbortSignal,
-    options?: { readonly forceReprobe?: boolean },
-  ): Promise<Result>;
-  list(): Listing;
-  watch(listener: () => void): () => void;
-  close(): void;
-}
-
-export function createProbeCache<Item extends { readonly id: string }, Result>(options: {
-  readonly probeItem: (item: Item, signal: AbortSignal) => Promise<Result>;
-  readonly buildListing: (results: ReadonlyMap<string, Result>) => Listing;
-}): ProbeCache<Item, Result> {
-  const { probeItem, buildListing } = options;
-  const results = new Map<string, Result>();
-  const inFlightProbes = new Map<string, Promise<Result>>();
-  const queuedReprobes = new Map<string, Promise<Result>>();
-  const watchers = new Set<() => void>();
-  const shutdownController = new AbortController();
-
-  const notifyIfChanged = (previousListingJson: string): void => {
-    if (JSON.stringify(buildListing(results)) === previousListingJson) return;
-    for (const listener of watchers) listener();
-  };
-
-  const set = (id: string, result: Result): void => {
-    const previousListingJson = JSON.stringify(buildListing(results));
-
-    results.set(id, result);
-    notifyIfChanged(previousListingJson);
-  };
-
-  const startProbe = (item: Item): Promise<Result> => {
-    const promise = probeItem(item, shutdownController.signal)
-      .then((result) => {
-        if (!shutdownController.signal.aborted) set(item.id, result);
-
-        return result;
-      })
-      .finally(() => {
-        if (inFlightProbes.get(item.id) === promise) inFlightProbes.delete(item.id);
-      });
-
-    inFlightProbes.set(item.id, promise);
-
-    return promise;
-  };
-
-  const probe = (
-    item: Item,
-    signal: AbortSignal,
-    probeOptions: { readonly forceReprobe?: boolean } = {},
-  ): Promise<Result> => {
-    signal.throwIfAborted();
-    if (shutdownController.signal.aborted) {
-      return Promise.reject(new Error("The engine is closing."));
-    }
-
-    const inFlight = inFlightProbes.get(item.id);
-
-    if (inFlight !== undefined) {
-      if (probeOptions.forceReprobe !== true) return untilAborted(inFlight, signal);
-
-      let queued = queuedReprobes.get(item.id);
-
-      if (queued === undefined) {
-        queued = inFlight
-          .catch(() => undefined)
-          .then(() => {
-            queuedReprobes.delete(item.id);
-            if (shutdownController.signal.aborted) throw new Error("The engine is closing.");
-
-            return startProbe(item);
-          });
-        queuedReprobes.set(item.id, queued);
-      }
-
-      return untilAborted(queued, signal);
-    }
-
-    return untilAborted(startProbe(item), signal);
-  };
-
-  return {
-    get: (id) => results.get(id),
-    set,
-    probe,
-    list: () => buildListing(results),
-    watch(listener) {
-      watchers.add(listener);
-
-      return () => watchers.delete(listener);
-    },
-    close() {
-      shutdownController.abort();
-    },
-  };
 }
 
 export interface WarmEntry {
@@ -208,17 +196,6 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
       await Promise.allSettled(entries.map((held) => held.entry.close()));
     },
   };
-}
-
-export function buildCompactionPrompt(turn: Turn): string {
-  const transcript = renderHistory(
-    turn.history.map((entry) => entry.message),
-    { partChars: SUMMARY_PART_CHARS, totalChars: HISTORY_CHARS },
-  );
-
-  if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
-
-  return `${summaryInstructions(turn)}\n\n${transcript}`;
 }
 
 export async function awaitPromptOrStop(options: {

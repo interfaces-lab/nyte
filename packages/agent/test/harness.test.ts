@@ -1,34 +1,28 @@
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type {
-  ActivityRecord,
-  ChatsMessage,
-  IdChat,
-  IdEntry,
-  IdRun,
-  ModelsProvider,
-  Params,
-} from "@nyte-ai/sdk/server";
-import {
-  claudeCode,
-  describeInnerCall,
-  readToolEdits,
-  ROOT_REFUSAL,
-} from "../src/harness/claude-code.ts";
+import type { ModelsProvider, Params, StoreModel } from "@nyte-ai/sdk/server";
+import { claudeCode, ROOT_REFUSAL } from "../src/harness/claude-code.ts";
 import { codex, FULL_ACCESS_APPROVALS } from "../src/harness/codex.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
+import {
+  claudeModel,
+  codexModel,
+  FAKE_CLAUDE,
+  FAKE_CODEX,
+  readLog,
+  tempFolder,
+  toolResults,
+  watchBlocked,
+} from "./agents.ts";
 import { sendTo, settle } from "./chats.ts";
 import type { Events } from "./chats.ts";
 import { FAKE_CLAUDE_MODELS, fakeClaude } from "./fixtures/fake-claude-query.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
-const FAKE_CLAUDE = fileURLToPath(new URL("fixtures/fake-claude.mjs", import.meta.url));
-const FAKE_CODEX = fileURLToPath(new URL("fixtures/fake-codex-app-server.mjs", import.meta.url));
-const LOG = join(mkdtempSync(join(tmpdir(), "nyte-fake-codex-")), "codex.jsonl");
+const CODEX_LOG = join(mkdtempSync(join(tmpdir(), "nyte-fake-codex-")), "codex.jsonl");
 
 const fake = fakeClaude();
 let uid = 501;
@@ -37,93 +31,14 @@ let blocked: ReturnType<typeof watchBlocked>;
 let claudeListed: ModelsProvider;
 let codexListed: ModelsProvider;
 
-interface Sent {
-  readonly id?: number;
-  readonly method?: string;
-  readonly params?: Record<string, unknown>;
-  readonly result?: Record<string, unknown>;
-}
-
-const tempFolder = (): string => realpathSync(mkdtempSync(join(tmpdir(), "nyte-harness-")));
-const claudeModel = (id = "haiku") => ({ provider: "claude-code", id });
-const codexModel = (id = "fake-mini") => ({ provider: "codex-cli", id });
 const openChat = (
-  model: { provider: string; id: string },
+  model: StoreModel,
   extra: Omit<Params<"chats.create">, "id" | "model" | "folder"> = {},
   active = rig,
 ) => active.newChat({ model, folder: tempFolder(), ...extra });
 
-const sent = (): Sent[] =>
-  readFileSync(LOG, "utf8")
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line): Sent => JSON.parse(line));
-
-const calls = (method: string): Sent[] => sent().filter((message) => message.method === method);
-
-function watchBlocked(active: Rig) {
-  const records: ActivityRecord[] = [];
-  const watching = new AbortController();
-  const seen = new Set<string>();
-  let waiting: ((record: ActivityRecord) => void)[] = [];
-
-  void (async () => {
-    try {
-      for await (const { records: listed } of active.server.watch(
-        "activity.watch",
-        {},
-        { signal: AbortSignal.any([watching.signal, active.signal]) },
-      )) {
-        for (const record of listed) {
-          if (record.state !== "blocked" || seen.has(record.id)) continue;
-          seen.add(record.id);
-          records.push(record);
-          for (const wake of waiting) wake(record);
-          waiting = [];
-        }
-      }
-    } catch {}
-  })();
-
-  return {
-    records,
-    next: () => new Promise<ActivityRecord>((resolve) => waiting.push(resolve)),
-    stop: () => watching.abort(),
-  };
-}
-
-async function waitRun(events: Events, withTool = false): Promise<IdRun> {
-  for (;;) {
-    const event = await events.next();
-    const run = event.runs?.at(-1);
-
-    if (
-      run?.status === "running" &&
-      (!withTool || event.live?.items.some((item) => item.kind === "tool") === true)
-    ) {
-      return run.id;
-    }
-  }
-}
-
-async function toolResults(chat: IdChat): Promise<ChatsMessage[]> {
-  const { turns } = await rig.server.call("chats.read", { chat });
-  const ids: IdEntry[] = [];
-
-  for (const turn of turns ?? []) {
-    const { steps } = await rig.server.call("work.list", { chat, turn: turn.id });
-
-    for (const step of steps ?? []) if (step.result !== undefined) ids.push(step.result);
-  }
-
-  const messages = await Promise.all(
-    ids.map(
-      async (entry) => (await rig.server.call("entries.read", { chat, entry })).entry.message,
-    ),
-  );
-
-  return messages.filter((message) => message.role === "tool");
-}
+const codexCalls = (method: string) =>
+  readLog(CODEX_LOG).filter((message) => message.method === method);
 
 async function liveToolText(events: Events, includes: string): Promise<string> {
   const texts = new Map<string, string>();
@@ -141,25 +56,11 @@ async function liveToolText(events: Events, includes: string): Promise<string> {
   }
 }
 
-async function editLast(chat: IdChat, events: Events, text: string) {
-  const turn = (await rig.server.call("chats.read", { chat })).turns?.at(-1);
-
-  if (turn === undefined) throw new Error(`${chat} has no turns.`);
-  await rig.server.call("chats.edit", {
-    chat,
-    id: `entry_${crypto.randomUUID()}`,
-    entry: turn.id,
-    text,
-  });
-
-  return settle(rig.server, chat, events);
-}
-
 beforeAll(async () => {
-  writeFileSync(LOG, "");
+  writeFileSync(CODEX_LOG, "");
   rig = await startRig(() => [
     harnessEngine({
-      env: { ...process.env, FAKE_CODEX_LOG: LOG },
+      env: { ...process.env, FAKE_CODEX_LOG: CODEX_LOG },
       harnesses: [
         claudeCode({ executable: FAKE_CLAUDE, query: fake.query, uid: () => uid }),
         codex({ executable: FAKE_CODEX }),
@@ -325,7 +226,7 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
       ...(offered.id === "fake-mini" ? { thinking: "high" as const } : {}),
     });
 
-    writeFileSync(LOG, "");
+    writeFileSync(CODEX_LOG, "");
     const { landed, run } = await rig.ask(chat, events, `hello ${offered.id}`);
 
     expect(run.status).toBe("completed");
@@ -338,10 +239,10 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
     expect(run.usage).toMatchObject({ input: 15, output: 10, cache_read: 5, cache_write: 1 });
 
     if (offered.id === "fake-mini") {
-      expect(calls("initialize")[0]?.params).toMatchObject({
+      expect(codexCalls("initialize")[0]?.params).toMatchObject({
         capabilities: { experimentalApi: true },
       });
-      expect(calls("thread/start").at(-1)?.params).toMatchObject({
+      expect(codexCalls("thread/start").at(-1)?.params).toMatchObject({
         cwd: folder,
         model: "fake-mini",
         sandbox: "danger-full-access",
@@ -356,7 +257,7 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
           },
         },
       });
-      expect(calls("turn/start").at(-1)?.params).toMatchObject({
+      expect(codexCalls("turn/start").at(-1)?.params).toMatchObject({
         model: "fake-mini",
         effort: "high",
         summary: "auto",
@@ -366,7 +267,7 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
         sandboxPolicy: { type: "dangerFullAccess" },
       });
       expect(
-        sent()
+        readLog(CODEX_LOG)
           .filter((message) => message.method === undefined)
           .map((message) => message.result),
       ).toEqual([{ decision: "accept" }, { action: "accept", content: {}, _meta: null }]);
@@ -386,160 +287,6 @@ test("a chat that may use only some tools is refused", async () => {
     error: expect.stringContaining("Claude Code runs its own tools, which Nyte can't hold back"),
   });
   expect(fake.sessions.length).toBe(before);
-});
-
-test("warm sessions are reused across turns, and an edited history starts a fresh session with replay", async () => {
-  const claudeChat = await openChat(claudeModel());
-
-  await rig.ask(claudeChat.chat, claudeChat.events, "first");
-  const session = fake.sessions.at(-1);
-
-  await rig.ask(claudeChat.chat, claudeChat.events, "second");
-  expect(fake.sessions.at(-1)).toBe(session);
-  expect(session?.prompts).toEqual(["first", "second"]);
-
-  const { landed } = await editLast(claudeChat.chat, claudeChat.events, "second again");
-  const fresh = fake.sessions.at(-1);
-
-  expect(fresh).not.toBe(session);
-  expect(session?.closed).toBe(true);
-  expect(fresh?.options.resume).toBeUndefined();
-  expect(fresh?.prompts).toHaveLength(1);
-  expect(fresh?.prompts[0]).toMatch(
-    /^This conversation started in another session[\s\S]*User: first[\s\S]*Assistant: Answered: first[\s\S]*second again$/u,
-  );
-  expect(landed.at(-1)).toBe("assistant: Answered: second again");
-
-  const codexChat = await openChat(codexModel());
-
-  writeFileSync(LOG, "");
-  await rig.ask(codexChat.chat, codexChat.events, "first");
-  await rig.ask(codexChat.chat, codexChat.events, "second");
-  const [one, two] = calls("turn/start").map((call) => call.params);
-
-  expect(calls("thread/start")).toHaveLength(1);
-  expect(two?.["threadId"]).toBe(one?.["threadId"]);
-  expect(two?.["input"]).toEqual([{ type: "text", text: "second", text_elements: [] }]);
-});
-
-test("mid-turn messages are steered into Claude Code and Codex", async () => {
-  const claudeChat = await openChat(claudeModel());
-  const waiting = fake.waiting();
-
-  await sendTo(rig.server, claudeChat.chat, "hold on");
-  const session = await waiting;
-
-  await sendTo(rig.server, claudeChat.chat, "and also this");
-  await session.took(2);
-  expect(session.prompts).toEqual(["hold on", "and also this"]);
-  fake.release();
-
-  const claudeResult = await settle(rig.server, claudeChat.chat, claudeChat.events);
-
-  expect(claudeResult.run.status).toBe("completed");
-  expect(claudeResult.landed).toEqual([
-    "user: hold on",
-    "user: and also this",
-    'assistant: Bash {"command":"hold"}',
-    "tool ok: held",
-    'assistant: Held. (thinking Let me run it.) Running it. Bash {"command":"echo hi"}',
-    "tool ok: hi",
-    "assistant: Answered: and also this",
-  ]);
-
-  const codexChat = await openChat(codexModel());
-
-  writeFileSync(LOG, "");
-  await sendTo(rig.server, codexChat.chat, "hold on");
-  await waitRun(codexChat.events, true);
-  await sendTo(rig.server, codexChat.chat, "and also this");
-
-  const codexResult = await settle(rig.server, codexChat.chat, codexChat.events);
-
-  expect(codexResult.run.status).toBe("completed");
-  expect(calls("turn/steer").map((call) => call.params?.["input"])).toEqual([
-    [{ type: "text", text: "and also this", text_elements: [] }],
-  ]);
-  expect(codexResult.landed.at(-1)).toBe("assistant: Answered: and also this");
-  expect(calls("turn/start")).toHaveLength(1);
-});
-
-test("Stop interrupts Claude Code and Codex, and the next turn starts a fresh session", async () => {
-  const claudeChat = await openChat(claudeModel());
-  const waiting = fake.waiting();
-
-  await sendTo(rig.server, claudeChat.chat, "sleep a while");
-  const claudeRun = await waitRun(claudeChat.events);
-  const session = await waiting;
-
-  await rig.server.call("runs.stop", { chat: claudeChat.chat, run: claudeRun });
-  expect(
-    (await rig.server.call("chats.read", { chat: claudeChat.chat })).runs?.at(-1)?.status,
-  ).toBe("stopped");
-  expect(session.interrupts).toBe(1);
-  await session.closing;
-  await settle(rig.server, claudeChat.chat, claudeChat.events);
-
-  const claudeAfter = await rig.ask(claudeChat.chat, claudeChat.events, "again");
-  const fresh = fake.sessions.at(-1);
-
-  expect(claudeAfter.run.status).toBe("completed");
-  expect(fresh).not.toBe(session);
-  expect(fresh?.options.resume).toBeUndefined();
-  expect(fresh?.prompts[0]).toMatch(/User: sleep a while[\s\S]*again$/u);
-
-  const codexChat = await openChat(codexModel());
-
-  writeFileSync(LOG, "");
-  await sendTo(rig.server, codexChat.chat, "sleep a while");
-  const codexRun = await waitRun(codexChat.events, true);
-
-  await rig.server.call("runs.stop", { chat: codexChat.chat, run: codexRun });
-  expect((await rig.server.call("chats.read", { chat: codexChat.chat })).runs?.at(-1)?.status).toBe(
-    "stopped",
-  );
-  expect(calls("turn/interrupt")).toHaveLength(1);
-  await settle(rig.server, codexChat.chat, codexChat.events);
-
-  const codexAfter = await rig.ask(codexChat.chat, codexChat.events, "again");
-
-  expect(codexAfter.run.status).toBe("completed");
-  expect(calls("thread/start")).toHaveLength(2);
-  expect(calls("thread/resume")).toEqual([]);
-});
-
-test("compaction runs an ephemeral summary session and starts the next turn from it", async () => {
-  const { chat, events } = await openChat(claudeModel());
-
-  await rig.ask(chat, events, "first");
-  const session = fake.sessions.at(-1);
-  const id = `entry_${crypto.randomUUID()}` as const;
-  const { entry } = await rig.server.call("chats.compact", {
-    chat,
-    id,
-    instructions: "Keep the numbers.",
-  });
-  const summarizer = fake.sessions.at(-1);
-
-  expect(summarizer).not.toBe(session);
-  expect(summarizer?.options.persistSession).toBe(false);
-  expect(summarizer?.closed).toBe(true);
-  expect(summarizer?.prompts[0]).toMatch(
-    /^You are summarizing a conversation[\s\S]*The user asked the summary to: Keep the numbers\.[\s\S]*User: first/u,
-  );
-  expect(entry).toMatchObject({ id, message: { role: "compaction" } });
-  expect(JSON.stringify(entry.message)).toContain("Answered: Assistant: Answered: first");
-  expect(JSON.stringify(entry.message)).not.toContain("echo hi");
-  await session?.closing;
-
-  await settle(rig.server, chat, events);
-  const after = await rig.ask(chat, events, "after");
-  const fresh = fake.sessions.at(-1);
-
-  expect(after.run.status).toBe("completed");
-  expect(fresh).not.toBe(summarizer);
-  expect(fresh?.options.resume).toBeUndefined();
-  expect(fresh?.prompts[0]).toMatch(/Summary of what came before: [\s\S]*after$/u);
 });
 
 test("provider errors map to failure classes for Claude Code and Codex", async () => {
@@ -587,54 +334,12 @@ test("run as root, Claude Code isn't started and reports a problem", async () =>
   }
 });
 
-test("a question Codex asks reaches the owner and the answer goes back", async () => {
-  const { chat, events } = await openChat(codexModel());
-  const shown = blocked.next();
-
-  await sendTo(rig.server, chat, "ask me");
-  const question = await shown;
-
-  expect(question).toMatchObject({ kind: "question", msg: "Red or blue?", chat });
-  await rig.server.call("activity.act", { id: question.id, action: "option_1" });
-
-  const { landed, run } = await settle(rig.server, chat, events);
-
-  expect(run.status).toBe("completed");
-  expect(landed.at(-1)).toBe("assistant: You chose Blue");
-});
-
-test("a chat that changes its agent never resumes another agent's session", async () => {
-  const { chat, events } = await openChat(claudeModel());
-
-  await rig.ask(chat, events, "first");
-  const claudeSession = fake.sessions.at(-1);
-
-  writeFileSync(LOG, "");
-  await rig.server.call("chats.update", { chat, model: codexModel() });
-  await rig.ask(chat, events, "second");
-
-  expect(calls("thread/resume")).toEqual([]);
-  expect(JSON.stringify(calls("turn/start").at(-1)?.params?.["input"])).toMatch(
-    /This conversation started in another session.*User: first.*second/u,
-  );
-
-  await rig.server.call("chats.update", { chat, model: claudeModel() });
-  await rig.ask(chat, events, "third");
-  const back = fake.sessions.at(-1);
-
-  expect(back).not.toBe(claudeSession);
-  expect(back?.options.resume).toBeUndefined();
-  expect(back?.prompts[0]).toMatch(
-    /User: first[\s\S]*User: second[\s\S]*Assistant: Answered: second[\s\S]*third$/u,
-  );
-});
-
 test(
   "sessions closed while idle are resumed from their checkpoints for both harnesses",
   async () => {
     const idle = await startRig(() => [
       harnessEngine({
-        env: { ...process.env, FAKE_CODEX_LOG: LOG },
+        env: { ...process.env, FAKE_CODEX_LOG: CODEX_LOG },
         harnesses: [
           claudeCode({ executable: FAKE_CLAUDE, query: fake.query, uid: () => 501 }),
           codex({ executable: FAKE_CODEX }),
@@ -666,19 +371,19 @@ test(
 
       const codexChat = await openChat(codexModel(), {}, idle);
 
-      writeFileSync(LOG, "");
+      writeFileSync(CODEX_LOG, "");
       await idle.ask(codexChat.chat, codexChat.events, "first");
-      const thread = calls("turn/start")[0]?.params?.["threadId"];
+      const thread = codexCalls("turn/start")[0]?.params?.["threadId"];
 
       await idle.ask(codexChat.chat, codexChat.events, "second");
-      expect(calls("thread/resume").map((call) => call.params)).toEqual([
+      expect(codexCalls("thread/resume").map((call) => call.params)).toEqual([
         expect.objectContaining({
           threadId: thread,
           sandbox: "danger-full-access",
           approvalPolicy: FULL_ACCESS_APPROVALS,
         }),
       ]);
-      expect(calls("turn/start").at(-1)?.params?.["input"]).toEqual([
+      expect(codexCalls("turn/start").at(-1)?.params?.["input"]).toEqual([
         { type: "text", text: "second", text_elements: [] },
       ]);
     } finally {
@@ -712,7 +417,7 @@ test("Claude Code's Edit and Write results record the files they changed", async
   expect(run.status).toBe("completed");
   expect(readFileSync(notes, "utf8")).toBe("alpha\nBETA $1 $&\n");
   expect(landed.at(-1)).toBe("assistant: Edited.");
-  expect((await toolResults(chat)).map((message) => message.edits)).toEqual([
+  expect((await toolResults(rig, chat)).map((message) => message.edits)).toEqual([
     [expect.objectContaining({ path: notes, status: "modified", added: 1, removed: 1 })],
     [
       expect.objectContaining({
@@ -775,7 +480,7 @@ test("Codex command actions, file changes and plan updates land with what the ch
   const patched = await rig.ask(chat, events, "patch");
 
   expect(patched.run.status).toBe("completed");
-  expect((await toolResults(chat)).at(-1)).toMatchObject({
+  expect((await toolResults(rig, chat)).at(-1)).toMatchObject({
     name: "apply_patch",
     outcome: "ok",
     edits: [
@@ -809,52 +514,4 @@ test("Codex command actions, file changes and plan updates land with what the ch
     "tool ok: Plan updated",
     "assistant: Planned.",
   ]);
-});
-
-test("a subagent's inner calls read as short lines", () => {
-  const cwd = "/work/app";
-
-  expect(describeInnerCall("Read", { file_path: "/work/app/src/app.ts" }, cwd)).toBe(
-    "Read src/app.ts",
-  );
-  expect(describeInnerCall("Bash", { command: "cd x\npnpm test" }, cwd)).toBe("Ran cd x");
-  expect(describeInnerCall("Grep", { pattern: "useState", path: "/work/app/src" }, cwd)).toBe(
-    "Searched useState",
-  );
-  expect(describeInnerCall("mcp__nyte__delegate", { prompt: "Fix it" }, cwd)).toBe(
-    "delegate Fix it",
-  );
-  expect(describeInnerCall("mcp__other__tool", { limit: 3 }, cwd)).toBe("mcp__other__tool");
-});
-
-test("Claude Code edit records hold the whole file before and after", () => {
-  const folder = tempFolder();
-  const file = join(folder, "a.txt");
-  const edit = (output: Record<string, unknown>) => readToolEdits(output, folder);
-  const original = "a b $& b $&\n";
-
-  expect(
-    edit({ filePath: file, oldString: "b $&", newString: "$1 $'", originalFile: original }),
-  ).toEqual([{ path: file, old_text: original, new_text: "a $1 $' b $&\n" }]);
-  expect(
-    edit({
-      filePath: file,
-      oldString: "b $&",
-      newString: "$$",
-      originalFile: original,
-      replaceAll: true,
-    }),
-  ).toEqual([{ path: file, old_text: original, new_text: "a $$ $$\n" }]);
-
-  writeFileSync(file, "from disk\n");
-  expect(
-    edit({ filePath: "a.txt", oldString: "gone", newString: "x", originalFile: "before\n" }),
-  ).toEqual([{ path: file, old_text: "before\n", new_text: "from disk\n" }]);
-  expect(
-    edit({ filePath: file, oldString: "a", newString: "b", originalFile: "a", staged: true }),
-  ).toEqual([]);
-  expect(edit({ type: "create", filePath: file, content: "new\n", originalFile: null })).toEqual([
-    { path: file, new_text: "new\n" },
-  ]);
-  expect(edit({ type: "text", file: { filePath: file, content: "read" } })).toEqual([]);
 });

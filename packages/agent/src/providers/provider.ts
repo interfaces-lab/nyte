@@ -26,7 +26,7 @@ export interface SignIn {
   ask(step: ModelsStep): Promise<string>;
 }
 
-export interface AccountRef {
+interface AccountRef {
   readonly provider: string;
   readonly account: string;
 }
@@ -53,10 +53,10 @@ export interface ProviderEngine {
   list(): Listing;
   watch(changed: () => void): () => void;
   refresh(signal: AbortSignal): Promise<void>;
-  signIn?(request: SignIn): Promise<void>;
+  signIn?(request: SignIn): Promise<void> | undefined;
   selectAccount?(account: AccountRef, signal: AbortSignal): Promise<void>;
   renameAccount?(account: AccountRef, label: string, signal: AbortSignal): Promise<void>;
-  removeAccount?(account: AccountRef, signal: AbortSignal): Promise<void>;
+  removeAccount?(account: AccountRef, signal: AbortSignal): Promise<void> | undefined;
   offered?(provider: string): readonly ModelsModel[];
   probe?(request: ProbeRequest, signal: AbortSignal): Promise<readonly string[]>;
   addProvider?(
@@ -66,8 +66,6 @@ export interface ProviderEngine {
   run(turn: Turn, signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
-
-export const HARNESS_IDS = ["claude-code", "codex-cli"] as const;
 
 export const AGENT_NAMES: ReadonlyMap<string, string> = new Map([
   ["claude-code", "the Claude Code harness"],

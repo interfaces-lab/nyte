@@ -524,8 +524,6 @@ async function discoverSessionModels(
     models.push({
       id: choice.value,
       name: choice.name,
-      context_window: 0,
-      max_tokens: 0,
       ...traits,
       ...thinkingInfo,
     });

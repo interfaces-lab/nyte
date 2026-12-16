@@ -51,11 +51,16 @@ interface InFlightTool {
   lastEmittedSignature: string;
 }
 
+const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u");
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
-const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
+/**
+ * Reads the bare name of a Nyte tool from the name an agent gave its call, such as
+ * `mcp__nyte__delegate`, `nyte.delegate` or `nyte/delegate`. With offered, only those names count.
+ */
+export function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
+  const tool = NYTE_TOOL.exec(name)?.[1];
 
-export function nyteToolName(name: string): string | undefined {
-  return name.startsWith(NYTE_TOOL_PREFIX) ? name.slice(NYTE_TOOL_PREFIX.length) : undefined;
+  return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
 }
 
 export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
@@ -146,7 +151,7 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
       const existingTool = inFlightTools.get(call.id);
       const nextTool: InFlightTool = {
         name:
-          nyteToolName(call.name) ??
+          nyteToolName(call.name, tools?.names) ??
           (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
         input: call.input ?? existingTool?.input,
         lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",

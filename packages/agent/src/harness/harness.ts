@@ -9,21 +9,29 @@ import type {
 import type { AgentPrompt } from "../agents/prompt.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import type { AgentWriter } from "../agents/writer.ts";
-import type { HARNESS_IDS } from "../providers/provider.ts";
+import type { Listed, SignIn } from "../providers/provider.ts";
 import { records } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 
+/**
+ * What an agent found when it looked at this computer: its models, or why it has none. An agent
+ * that signs in through Nyte is listed signed out, with the accounts it knows, so the owner can
+ * sign in to it. Any other agent without models is left out, and named as a problem when the
+ * owner has something to fix.
+ */
 export type HarnessDetectionResult =
-  | { readonly models: readonly ModelsModel[] }
+  | { readonly models: readonly ModelsModel[]; readonly accounts?: Listed["accounts"] }
   | {
       readonly unavailableReason: string;
       readonly signedOut?: boolean;
       readonly reportAsProblem?: boolean;
+      readonly accounts?: Listed["accounts"];
     };
 
 export interface DetectOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly signal: AbortSignal;
+  readonly log: (line: string) => void;
 }
 
 export interface SessionOptions {
@@ -54,11 +62,22 @@ export interface HarnessSession {
   close(): Promise<void>;
 }
 
+/**
+ * An agent that runs its own loop and tools, such as Claude Code, Codex or an ACP agent, which the
+ * harness engine starts, keeps warm between turns and resumes from a checkpoint.
+ */
 export interface Harness {
-  readonly id: (typeof HARNESS_IDS)[number];
+  readonly id: string;
   readonly name: string;
   detect(options: DetectOptions): Promise<HarnessDetectionResult>;
+  /**
+   * Starts a session, or resumes the one named by `resume`. It rejects when it can't resume, and
+   * the engine then starts a fresh session and replays the chat to it.
+   */
   open(options: SessionOptions): Promise<HarnessSession>;
+  /** Signs in through the agent. An agent without it keeps its own sign-in. */
+  signIn?(request: SignIn, env: NodeJS.ProcessEnv): Promise<void>;
+  signOut?(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void>;
 }
 
 export function classifyRunError(
