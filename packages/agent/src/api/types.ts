@@ -28,7 +28,7 @@ export interface ModelPricing extends TokenRates {
 
 export type ThinkingLevelMap = Readonly<Partial<Record<StoreThinking, string | null>>>;
 
-export type Compat = Readonly<Record<string, unknown>>;
+type Compat = Readonly<Record<string, unknown>>;
 
 export interface Model {
   readonly id: string;

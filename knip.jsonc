@@ -9,7 +9,7 @@
       "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
-      "ignoreBinaries": ["wrangler"],
+      "entry": ["worker/index.ts"],
     },
     "packages/canvas": {
       "ignoreDependencies": [

@@ -27,24 +27,24 @@ import type {
 
 const PROGRESS_BATCH_MS = 40;
 
-export interface ToolResult {
+interface ToolResult {
   readonly call: string;
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
 }
 
-export interface RunningTool {
+interface RunningTool {
   readonly name: string;
   readonly input?: ApiJSONObject;
 }
 
-export interface ExternalHold {
+interface ExternalHold {
   readonly stopping: AbortSignal;
   release(): Promise<void>;
 }
 
-export interface TakeOptions {
+interface TakeOptions {
   readonly wait?: boolean;
   readonly signal?: AbortSignal;
 }

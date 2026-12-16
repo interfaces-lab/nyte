@@ -8,7 +8,7 @@ import { THINKING_LEVELS } from "../thinking.ts";
 import { APIS, MODES } from "./types.ts";
 import type { Api, Mode, Model, ModelPricing, ThinkingLevelMap, TokenRates } from "./types.ts";
 
-export type SignInMethod =
+type SignInMethod =
   | { readonly method: "api_key"; readonly env: readonly string[] }
   | { readonly method: "oauth"; readonly flow: string };
 
@@ -172,7 +172,7 @@ function dedupModels(models: readonly Model[]): Model[] {
   return [...new Map(models.map((model) => [model.id, model])).values()];
 }
 
-export function readCatalog(value: unknown): ApiProvider[] | undefined {
+function readCatalog(value: unknown): ApiProvider[] | undefined {
   const file = record(value);
   if (file?.["version"] !== 1 || !Array.isArray(file["providers"])) return undefined;
   return file["providers"].flatMap((entry): ApiProvider[] => {

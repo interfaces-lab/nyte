@@ -24,7 +24,7 @@ export const DEFAULT_PROVIDER: ShippedProvider = "parallel";
 
 export const DEFAULT_FETCH_SECONDS = 30;
 
-export const MAX_FETCH_SECONDS = 120;
+const MAX_FETCH_SECONDS = 120;
 
 const SECTION = "Web Search";
 

@@ -8,7 +8,7 @@ import type { Json } from "../read.ts";
 import type { Credential } from "./accounts.ts";
 import { OPENAI_ORIGINATOR } from "./types.ts";
 
-export type OAuthCredential = Extract<Credential, { type: "oauth" }>;
+type OAuthCredential = Extract<Credential, { type: "oauth" }>;
 
 export interface OAuthFlow {
   readonly id: string;

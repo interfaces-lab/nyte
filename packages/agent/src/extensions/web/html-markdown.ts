@@ -58,7 +58,7 @@ interface Frame {
 
 type Chunk = string | { raw: string };
 
-export const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
+const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
 
 const CONTENT_BYTES = MAX_MARKDOWN_BYTES - 64 * 1024;
 

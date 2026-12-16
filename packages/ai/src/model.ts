@@ -8,28 +8,28 @@ export const MODEL_THINKING_LEVELS = [
   "max",
 ] as const;
 
-export type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
+type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
 
 /** What a model sends for each Nyte thinking level. `null` means the level is not offered. */
 export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 
 export const MODEL_MODES = ["fast", "daybreak"] as const;
 
-export type ModelMode = (typeof MODEL_MODES)[number];
+type ModelMode = (typeof MODEL_MODES)[number];
 
 /** The wire formats this package speaks. A plugin can add more. */
-export type KnownApi = "anthropic-messages" | "openai-responses";
+type KnownApi = "anthropic-messages" | "openai-responses";
 
 export type Api = KnownApi | (string & {});
 
-export type ProviderId = string;
+type ProviderId = string;
 
-export type CacheRetention = "none" | "short" | "long";
+type CacheRetention = "none" | "short" | "long";
 
 /** Prompt-cache lifetimes in seconds. */
-export type ModelPromptCache = Partial<Record<Exclude<CacheRetention, "none">, number>>;
+type ModelPromptCache = Partial<Record<Exclude<CacheRetention, "none">, number>>;
 
-export interface ModelCostRates {
+interface ModelCostRates {
   input: number;
   output: number;
   cacheRead: number;
@@ -51,7 +51,7 @@ export interface AnthropicAllowedFallbackModel {
   cost: ModelCost;
 }
 
-export type SessionAffinityFormat = "openai" | "openai-nosession" | "openrouter";
+type SessionAffinityFormat = "openai" | "openai-nosession" | "openrouter";
 
 export interface OpenAIResponsesCompat {
   supportsDeveloperRole?: boolean;

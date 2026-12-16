@@ -4,7 +4,7 @@ import type { ActivityAct, ActivityQuestion, Extension } from "@nyte-ai/sdk/serv
 import type { XStatic } from "typebox/schema";
 import { toolInput } from "../read.ts";
 
-export const QUESTION_TOOL = "question";
+const QUESTION_TOOL = "question";
 
 const MAX_ITEMS = 32;
 
@@ -12,7 +12,7 @@ const WAIT_MS = 120_000;
 
 const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` } as const;
 
-export const questionParameters = {
+const questionParameters = {
   type: "object",
   additionalProperties: false,
   required: ["questions"],

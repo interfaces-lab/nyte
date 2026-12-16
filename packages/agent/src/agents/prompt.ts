@@ -3,12 +3,10 @@ import { readMessage } from "../history.ts";
 import type { InputPart } from "../history.ts";
 import type { Turn } from "../turn.ts";
 
-export type PromptImage = Extract<InputPart, { readonly type: "image" }>;
-
 /** What an external agent is sent for some of the chat's messages: their text and their images. */
 export interface AgentPrompt {
   readonly text: string;
-  readonly images: readonly PromptImage[];
+  readonly images: readonly Extract<InputPart, { readonly type: "image" }>[];
 }
 
 export async function buildAgentPrompt(

@@ -7,7 +7,7 @@ const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as co
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const UNREADABLE_ATTACHMENT_CODES: ReadonlySet<string> = new Set(["not_found", "bad_request"]);
 
-export type ImageMime = (typeof IMAGE_MIMES)[number];
+type ImageMime = (typeof IMAGE_MIMES)[number];
 
 /** A piece of a message as a model reads it: text, or an image it can see. */
 export type InputPart =

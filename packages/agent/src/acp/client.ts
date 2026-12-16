@@ -36,7 +36,7 @@ export interface AcpAgentCapabilities {
   readonly meta: Readonly<Record<string, unknown>>;
 }
 
-export interface ConfigOption {
+interface ConfigOption {
   readonly id: string;
   readonly category?: string;
   readonly current?: string;
@@ -64,7 +64,7 @@ export interface ToolCall {
   readonly content?: readonly ToolContent[];
 }
 
-export type SessionUpdate =
+type SessionUpdate =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "thinking"; readonly text: string }
   | { readonly type: "tool"; readonly call: ToolCall }
@@ -95,7 +95,7 @@ export type PromptBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
-export interface SessionHandler {
+interface SessionHandler {
   update(update: SessionUpdate): void;
   permission(request: PermissionRequest): Promise<string | undefined>;
 }

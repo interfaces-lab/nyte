@@ -11,7 +11,7 @@ import type { Turn } from "../turn.ts";
 import { TOOLS_SERVER_NAME } from "./tools.ts";
 import type { AgentTools } from "./tools.ts";
 
-export interface AgentTool {
+interface AgentTool {
   readonly id: string;
   readonly name: string;
   readonly input?: ApiJSONObject;

@@ -1,12 +1,8 @@
 import type { ModelConfig } from "./catalog/config.ts";
 import type { AgentLaunch } from "./catalog/schemas.ts";
 
-export type { AgentLaunch } from "./catalog/schemas.ts";
-
-export type { ModelConfig } from "./catalog/config.ts";
-
 /** One way to sign in to a provider: an API key, or a registered sign-in flow. */
-export type SignIn =
+type SignIn =
   | {
       readonly method: "api_key";
       /** Variables read, in order, when no key is stored. */
