@@ -14,11 +14,12 @@ import (
 
 const writeLimit = 10 * time.Second
 
-// ResetError reports that a stream terminated abnormally with Reason.
+// ResetError reports that a stream was reset, and why.
 type ResetError struct {
 	Reason string
 }
 
+// Error returns the reason the stream was reset.
 func (e *ResetError) Error() string {
 	return "the data stream was reset: " + e.Reason
 }
@@ -33,7 +34,9 @@ var (
 // one byte more, so that a frame too long fills it.
 type frameBuffer [2 + MaxChunk]byte
 
-// Stream is a bidirectional flow-controlled byte stream over a /api/data WebSocket.
+// Stream is a Bytes stream: bytes both ways, with flow control. It is an
+// io.ReadWriter, with WriteTo and ReadFrom that copy without a buffer of
+// their own. One goroutine may read while another writes.
 type Stream struct {
 	ws       *websocket.Conn
 	ctx      context.Context
@@ -242,7 +245,8 @@ func (s *Stream) write(buf *frameBuffer, p []byte) (int, error) {
 	return written, nil
 }
 
-// CloseWrite half-closes the outgoing side of the stream by sending an END frame.
+// CloseWrite sends END, which tells the other side it has read everything.
+// Reading goes on.
 func (s *Stream) CloseWrite() error {
 	s.writing.Lock()
 	defer s.writing.Unlock()
@@ -258,7 +262,8 @@ func (s *Stream) CloseWrite() error {
 	return s.send(endFrame[:])
 }
 
-// Reset aborts the stream and closes the WebSocket with CloseReset.
+// Reset ends the stream at once, closing the WebSocket with CloseReset and
+// reason. Calls blocked on the stream return a ResetError.
 func (s *Stream) Reset(reason string) {
 	s.mu.Lock()
 	if s.err != nil || s.closed {
@@ -273,7 +278,9 @@ func (s *Stream) Reset(reason string) {
 	closeReset(s.ws, reason)
 }
 
-// Close closes the stream cleanly if both sides finished, or resets it otherwise.
+// Close closes the stream. It is a normal close when both sides have sent END
+// and everything was read, and a reset otherwise. It returns the ResetError
+// of a stream that was reset.
 func (s *Stream) Close() error {
 	s.mu.Lock()
 	finished := s.endedSent && s.ended && s.buffered == 0 && s.err == nil

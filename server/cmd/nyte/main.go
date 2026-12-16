@@ -1,3 +1,5 @@
+// Nyte runs and manages this machine's Nyte server, calls its API, and opens
+// the chat in the terminal. Run nyte --help to see its commands.
 package main
 
 import (

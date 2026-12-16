@@ -12,7 +12,9 @@ import (
 
 var errNoWelcome = errors.New("the server answered the data handshake with neither WELCOME nor REJECT")
 
-// Dial upgrades address to a /api/data WebSocket and redeems ticket.
+// Dial opens a Bytes stream: it upgrades address, the URL of Path, to a
+// WebSocket through client and redeems ticket. A rejected stream fails with a
+// RejectError.
 func Dial(ctx context.Context, client *http.Client, address, ticket string) (*Stream, error) {
 	ws, err := dial(ctx, client, address, Bytes, ticket, nil)
 	if err != nil {
@@ -21,9 +23,9 @@ func Dial(ctx context.Context, client *http.Client, address, ticket string) (*St
 	return newStream(context.WithoutCancel(ctx), ws), nil
 }
 
-// DialMessages upgrades address to a /api/data WebSocket of subprotocol and
-// redeems ticket with a HELLO that carries hello after it. A frame the server
-// sends can be as long as limit.
+// DialMessages opens a stream of subprotocol, redeeming ticket with a HELLO
+// that carries hello after it. A message from the server can be as long as
+// limit.
 func DialMessages(ctx context.Context, client *http.Client, address, subprotocol, ticket string, hello []byte, limit int64) (*Messages, error) {
 	ws, err := dial(ctx, client, address, subprotocol, ticket, hello)
 	if err != nil {

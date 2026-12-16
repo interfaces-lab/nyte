@@ -12,6 +12,7 @@ import (
 // Action is what browser.act does on a page.
 type Action string
 
+// The actions browser.act does on a page.
 const (
 	ActionOpen     Action = "open"
 	ActionSnapshot Action = "snapshot"
@@ -25,6 +26,8 @@ const (
 	ActionEvaluate Action = "evaluate"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Action against: one of
+// the actions above.
 func (Action) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate}}
 }

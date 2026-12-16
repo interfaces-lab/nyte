@@ -1,3 +1,7 @@
+// Package cli implements the nyte command. It runs, starts, stops and
+// inspects the server, calls its API, pairs devices with it and forwards
+// ports from it. With no command, nyte opens the chat in the terminal app,
+// nyte-tui.
 package cli
 
 import (

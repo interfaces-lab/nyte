@@ -11,13 +11,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/keepalive"
 )
 
-// MessageHandler serves one redeemed stream of a message subprotocol. hello is
-// what the client's HELLO carried after the ticket.
+// MessageHandler serves the Messages a ticket opened. hello is what the
+// client's HELLO carried after the ticket. The stream closes when it returns.
 type MessageHandler func(ctx context.Context, hello []byte, conn *Messages)
 
-// Messages is a /api/data stream whose frames are whole binary messages, each
-// starting with its type, for a subprotocol such as [Terminal] that defines
-// its own frames and its own flow control.
+// Messages is a stream of whole binary messages, each starting with its type,
+// for a subprotocol such as Terminal that defines its own frames and its own
+// flow control.
 type Messages struct {
 	ws     *websocket.Conn
 	ctx    context.Context
@@ -63,7 +63,8 @@ func (m *Messages) Read() ([]byte, error) {
 	return frame, nil
 }
 
-// Reset aborts the stream and closes the WebSocket with CloseReset and reason.
+// Reset ends the stream at once, closing the WebSocket with CloseReset and
+// reason.
 func (m *Messages) Reset(reason string) {
 	m.mu.Lock()
 	if m.err != nil {
@@ -77,7 +78,8 @@ func (m *Messages) Reset(reason string) {
 	closeReset(m.ws, reason)
 }
 
-// Close ends the stream normally, after every frame sent so far.
+// Close ends the stream normally, after every message sent so far. It returns
+// the ResetError of a stream that was reset.
 func (m *Messages) Close() error {
 	m.mu.Lock()
 	err := m.err

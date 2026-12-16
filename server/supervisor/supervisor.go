@@ -1,3 +1,9 @@
+// Package supervisor runs a command so that nothing it starts outlives it. A
+// watcher process, the server's own executable started again, runs the
+// command in a session of its own and ends the command's whole process tree
+// when the command exits, when the caller cancels, or when the server dies.
+// The broker runs shell commands through it, the workspace runs git, and the
+// CLI runs the engine.
 package supervisor
 
 import (
@@ -19,9 +25,12 @@ import (
 )
 
 const (
-	// OutputHead and OutputTail are how many bytes Run keeps from the start
-	// and the end of a command's output.
+	// OutputHead is how many bytes Run keeps from the start of a command's
+	// output.
 	OutputHead = 8 << 10
+
+	// OutputTail is how many bytes Run keeps from the end of a command's
+	// output.
 	OutputTail = 24 << 10
 
 	killAfter      = 2 * time.Second
@@ -31,12 +40,16 @@ const (
 	aliveFD        = 3
 )
 
-// Command describes a process to run under a dedicated watcher session.
+// Command is a command for Run to run.
 type Command struct {
-	Path   string
-	Args   []string
-	Dir    string
-	Env    []string
+	// Path, Args, Dir and Env are the program, its arguments, the folder it
+	// runs in, and the variables it gets beside the server's own.
+	Path string
+	Args []string
+	Dir  string
+	Env  []string
+
+	// Output, when set, also gets what the command prints, as it prints it.
 	Output io.Writer
 
 	// Ledger, when set, records the command's tree before it starts, so a
@@ -44,18 +57,24 @@ type Command struct {
 	Ledger *tree.Ledger
 }
 
-// Exit reports how a supervised command ended and what it printed.
+// Exit reports how a command ended and what it printed.
 type Exit struct {
+	// Code is the command's exit code, or 128 plus the number of the signal
+	// that ended it.
 	Code int
 
 	// Output is what the command printed, stdout and stderr together, kept
 	// by a Clip of OutputHead and OutputTail bytes.
 	Output string
+
+	// Killed reports whether the command was ended because ctx ended.
 	Killed bool
 }
 
-// Run executes command in a supervised child session and tears down its entire
-// process tree before returning, including when ctx is canceled or the parent dies.
+// Run runs command and waits for it to exit, then ends every process the
+// command started. When ctx ends first, it ends them all at once. Run fails
+// only when the watcher can't be started or is killed. A command that fails,
+// or can't be found, ends with a nonzero Code.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
@@ -209,6 +228,7 @@ type Clip struct {
 	before byte
 }
 
+// Write keeps what Head and Tail allow of p, and never fails.
 func (c *Clip) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
