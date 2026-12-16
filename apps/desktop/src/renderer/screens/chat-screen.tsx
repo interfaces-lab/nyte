@@ -164,7 +164,6 @@ export function ChatScreen({
   const recall = useRef(NO_RECALL);
   const [reader] = useState(() => promptReader(connection, chatId));
 
-  useMountEffect(() => () => patchDraft({ kind: "closed" }));
   const notify = (error: string | undefined): void =>
     setIntake((current) =>
       nextIntake(current, error === undefined ? { kind: "cleared" } : { kind: "read", error }),
@@ -813,6 +812,22 @@ export function ChatScreen({
   );
 }
 
+/**
+ * Gives a chat's queued-message edit back to the composer's own draft once it unmounts, as when the
+ * chat leaves its pane: the edit can't be saved from a screen that is gone. It sits beside the
+ * chat's screen, outside the Activity that hides it, so a hidden screen keeps its edit.
+ */
+export function QueuedEditRelease({ chat }: { readonly chat: IdChat }): null {
+  useMountEffect(
+    () => () =>
+      void composerDrafts.update(`chat:${chat}`, (current) =>
+        nextDraft(current, { kind: "closed" }),
+      ),
+  );
+
+  return null;
+}
+
 /** A side chat in the Side Chat tab of the workbench, inside the host the window gives it. */
 export function SideConversation({
   chat,
@@ -827,14 +842,17 @@ export function SideConversation({
   const { connection, parent } = host;
 
   return (
-    <ChatScreen
-      {...host.screen}
-      connection={connection}
-      chatId={chat}
-      sideOf={parent}
-      inputRef={inputRef}
-      onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
-    />
+    <>
+      <QueuedEditRelease key={chat} chat={chat} />
+      <ChatScreen
+        {...host.screen}
+        connection={connection}
+        chatId={chat}
+        sideOf={parent}
+        inputRef={inputRef}
+        onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
+      />
+    </>
   );
 }
 

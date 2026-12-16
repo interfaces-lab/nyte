@@ -41,7 +41,7 @@ import {
 import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import { listGroups, listPanes, reduceLayout } from "../layout/tree.ts";
 import type { PaneNode } from "../layout/tree.ts";
-import { ChatScreen } from "../screens/chat-screen.tsx";
+import { ChatScreen, QueuedEditRelease } from "../screens/chat-screen.tsx";
 import { NewChatScreen } from "../screens/new-chat-screen.tsx";
 import { useChatStage } from "../screens/published-stage.ts";
 import { WorkbenchRailSeat } from "../workbench/workbench-stage.tsx";
@@ -281,22 +281,25 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
       <WorkbenchRailSeat taken={focused}>
         <PaneBody dims>
           {content.kind === "chat" ? (
-            <Activity mode={shown ? "visible" : "hidden"}>
-              <ChatScreen
-                key={content.chat}
-                connection={services.connection}
-                chatId={content.chat}
-                fallbackFolder={services.rowFor(content.chat)?.folder ?? services.draftFolder}
-                modelsView={services.modelsView}
-                activityRecords={services.activityRecords}
-                chats={services.chats}
-                onOpenChat={services.onOpenChat}
-                disabled={services.disabled}
-                inputRef={composer}
-                onMarkRead={services.onMarkRead}
-                visible={shown}
-              />
-            </Activity>
+            <>
+              <QueuedEditRelease key={content.chat} chat={content.chat} />
+              <Activity mode={shown ? "visible" : "hidden"}>
+                <ChatScreen
+                  key={content.chat}
+                  connection={services.connection}
+                  chatId={content.chat}
+                  fallbackFolder={services.rowFor(content.chat)?.folder ?? services.draftFolder}
+                  modelsView={services.modelsView}
+                  activityRecords={services.activityRecords}
+                  chats={services.chats}
+                  onOpenChat={services.onOpenChat}
+                  disabled={services.disabled}
+                  inputRef={composer}
+                  onMarkRead={services.onMarkRead}
+                  visible={shown}
+                />
+              </Activity>
+            </>
           ) : (
             <NewChatScreen
               key={content.draft}

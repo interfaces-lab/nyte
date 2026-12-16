@@ -4,7 +4,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsChange, StoreItem } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ChatScreen } from "./chat-screen.tsx";
@@ -428,6 +428,45 @@ test("editing a queued message the watch clipped opens all of it, and saving sen
   await pressEnter(host);
 
   expect(called(fake, "inbox.edit")).toMatchObject([{ item: first.id, text: long }]);
+});
+
+test("a queued message open for editing stays open while its tab is hidden, and saving still edits it", async () => {
+  const fake = fakeConnection({ snapshot: working([first]) });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const show = async (mode: "visible" | "hidden"): Promise<void> => {
+    act(() =>
+      root.render(
+        <Activity mode={mode}>
+          <ChatScreen
+            connection={fake.connection}
+            chatId={CHAT}
+            modelsView={undefined}
+            activityRecords={[]}
+            visible={mode === "visible"}
+          />
+        </Activity>,
+      ),
+    );
+    await settle();
+  };
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  await show("visible");
+  await press(queueRow(host, first.id), "Edit Queued Message");
+  await typeInComposer(host, "Test on both platforms.");
+
+  await show("hidden");
+  await show("visible");
+  await pressEnter(host);
+
+  expect(called(fake, "inbox.edit")).toMatchObject([
+    { item: first.id, text: "Test on both platforms." },
+  ]);
+  expect(called(fake, "chats.send")).toEqual([]);
 });
 
 test("saving an edited queued message follows the transcript to its end", async () => {
