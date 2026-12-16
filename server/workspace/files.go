@@ -397,14 +397,11 @@ func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	out, err := ask(ctx, resolved, nil, nil, "rev-parse", "--show-toplevel")
-	if _, ok := errors.AsType[*gitError](err); ok {
-		return nil, false, nil
-	}
-	if err != nil {
+	g, err := GitOf(ctx, resolved)
+	if err != nil || g.Top == "" {
 		return nil, false, err
 	}
-	top := strings.TrimSuffix(string(out), "\n")
+	top := g.Top
 	rel, err := filepath.Rel(top, resolved)
 	if err != nil {
 		return nil, false, err
