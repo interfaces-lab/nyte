@@ -4,7 +4,7 @@ import type { IpcMainEvent, IpcMainInvokeEvent, MenuItem } from "electron";
 import { BROWSER_CHANNELS } from "../../shared/browser-contract.ts";
 import type { BrowserEvent } from "../../shared/browser-contract.ts";
 import type { HostWindow } from "../../shared/browser-agent.ts";
-import { BROWSER_CALL_INPUTS, browserFocus, browserShown } from "../../shared/browser-inputs.ts";
+import { BROWSER_CALL_INPUTS, browserShown } from "../../shared/browser-inputs.ts";
 import { resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { BrowserSurfaces, readOwner } from "./browser.ts";
 import { BrowserHistoryStore } from "./browser-history.ts";
@@ -139,9 +139,11 @@ export function startBrowserHost(): BrowserHost {
       surfaces.setShown(message, event.sender.id);
     }
   });
-  ipcMain.on(BROWSER_CHANNELS.setFocus, (event, message: unknown) => {
-    if (windows.has(event.sender.id) && browserFocus.Check(message)) {
-      surfaces.setFocus(message, event.sender.id);
+  ipcMain.on(BROWSER_CHANNELS.focusWindow, (event) => {
+    const window = windows.get(event.sender.id);
+
+    if (window !== undefined && !window.isDestroyed() && !window.webContents.isFocused()) {
+      window.webContents.focus();
     }
   });
 
@@ -165,7 +167,7 @@ export function startBrowserHost(): BrowserHost {
     stop() {
       for (const channel of handled) ipcMain.removeHandler(channel);
       ipcMain.removeAllListeners(BROWSER_CHANNELS.setShown);
-      ipcMain.removeAllListeners(BROWSER_CHANNELS.setFocus);
+      ipcMain.removeAllListeners(BROWSER_CHANNELS.focusWindow);
 
       for (const contents of webContents.getAllWebContents()) {
         if (contents.getType() === "webview" && !contents.isDestroyed()) contents.close();

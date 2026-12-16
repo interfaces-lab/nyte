@@ -79,11 +79,6 @@ export interface BrowserKey {
   readonly repeat: boolean;
 }
 
-export interface BrowserFocusMessage {
-  readonly surface: string;
-  readonly focused: boolean;
-}
-
 /** The channel a page's preload tells its embedding window on that a person pressed inside the page. */
 export const BROWSER_PAGE_PRESS_CHANNEL = "nyte:browser-page-press";
 
@@ -203,7 +198,8 @@ export interface BrowserBridge {
   history(input: { owner: string | null }): Promise<readonly BrowserHistoryEntry[]>;
   forgetHistory(input: { owner: string | null; url: string }): Promise<void>;
   shield(input: { surface: string; change: BrowserShieldChange }): Promise<void>;
-  setFocus(message: BrowserFocusMessage): void;
+  /** Gives the window's own page the keyboard, as when the person clicks a Browser tab's toolbar after its page had it. */
+  focusWindow(): void;
   guests(): Promise<readonly BrowserGuest[]>;
   attach(input: { surface: string; webContentsId: number; generation: number }): Promise<void>;
   setShown(message: BrowserShownMessage): void;
@@ -223,7 +219,7 @@ export const BROWSER_CHANNELS = {
   history: "nyte-browser:history",
   forgetHistory: "nyte-browser:forget-history",
   shield: "nyte-browser:shield",
-  setFocus: "nyte-browser:set-focus",
+  focusWindow: "nyte-browser:focus-window",
   guests: "nyte-browser:guests",
   attach: "nyte-browser:attach",
   setShown: "nyte-browser:set-shown",

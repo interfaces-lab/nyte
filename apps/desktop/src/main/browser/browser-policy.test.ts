@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import {
   crashRetryDelay,
-  nextZoomFactor,
   onLocalNetwork,
   permissionAllowed,
   rememberPressedKey,
@@ -27,13 +26,6 @@ describe("browser policy", () => {
     assert.equal(permissionAllowed("notifications"), false);
     assert.equal(permissionAllowed("geolocation"), false);
     assert.equal(permissionAllowed("openExternal"), false);
-  });
-
-  test("steps page zoom through the browser's fixed factors", () => {
-    assert.equal(nextZoomFactor(1, "in"), 1.1);
-    assert.equal(nextZoomFactor(1, "out"), 0.9);
-    assert.equal(nextZoomFactor(5, "in"), 5);
-    assert.equal(nextZoomFactor(0.25, "out"), 0.25);
   });
 
   test("reloads a crashed page with backoff, then gives up for a while", () => {

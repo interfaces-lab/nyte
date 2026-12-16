@@ -382,13 +382,6 @@ export function BrowserPanel({
     };
   }, [surface, url, stateUrl, owner]);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- clears native page focus when the panel hides or the surface changes
-  useEffect(() => {
-    if (!visible) return;
-
-    return () => browserBridge()?.setFocus({ surface, focused: false });
-  }, [surface, visible]);
-
   // oxlint-disable-next-line nyte-code/no-direct-effect -- key events forwarded from the native surface, resubscribed per surface
   useEffect(
     () =>
@@ -417,7 +410,7 @@ export function BrowserPanel({
 
   const focusControls = (): void => {
     page.cancelFocus();
-    browserBridge()?.setFocus({ surface, focused: true });
+    browserBridge()?.focusWindow();
   };
 
   const changeDesign = (change: BrowserDesignChange): void => {
@@ -533,12 +526,6 @@ export function BrowserPanel({
       aria-label="Browser"
       {...props(styles.panel)}
       onFocus={focusControls}
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-
-        if (next instanceof Node && event.currentTarget.contains(next)) return;
-        browserBridge()?.setFocus({ surface, focused: false });
-      }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
 

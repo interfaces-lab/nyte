@@ -6,7 +6,6 @@ import type {
   BrowserBridge,
   BrowserDesignChange,
   BrowserEvent,
-  BrowserFocusMessage,
   BrowserGuest,
   BrowserKey,
   BrowserNavigationAction,
@@ -52,7 +51,6 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   private readonly byWebContents = new Map<number, Surface>();
   private readonly downloads: BrowserDownloads;
   private readonly guestSessions: GuestSessions;
-  private readonly chromeFocus = new Map<HostWindow, string>();
   private readonly announced = new Map<HostWindow, readonly BrowserGuest[]>();
   private useClock = 0;
 
@@ -541,44 +539,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     }
   }
 
-  setFocus(message: BrowserFocusMessage, window: HostWindow): void {
-    if (!message.focused) {
-      if (this.chromeFocus.get(window) === message.surface) this.chromeFocus.delete(window);
-
-      return;
-    }
-
-    this.chromeFocus.set(window, message.surface);
-    const host = this.dependencies.window(window);
-
-    if (host !== undefined && !host.isDestroyed() && !host.webContents.isFocused()) {
-      host.webContents.focus();
-    }
-  }
-
-  focused(window: HostWindow | undefined): string | undefined {
-    const focusedContents = webContents.getFocusedWebContents();
-
-    for (const surface of this.surfaces.values()) {
-      const contents = liveGuest(surface);
-      const host = surface.host;
-
-      if (contents === undefined || host === undefined) continue;
-
-      if (focusedContents !== null && contents.devToolsWebContents === focusedContents) {
-        return surface.id;
-      }
-
-      const hosted = window === undefined ? host.window.isFocused() : host.id === window;
-
-      if (hosted && contents.focusedFrame !== null) return surface.id;
-    }
-
-    return window === undefined ? undefined : this.chromeFocus.get(window);
-  }
-
   releaseWindow(window: HostWindow): void {
-    this.chromeFocus.delete(window);
     this.announced.delete(window);
 
     for (const surface of this.surfaces.values()) {
@@ -742,10 +703,6 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     if (surface.destroyed) return;
     surface.destroyed = true;
     this.surfaces.delete(surface.id);
-
-    for (const [window, id] of this.chromeFocus) {
-      if (id === surface.id) this.chromeFocus.delete(window);
-    }
 
     for (const settle of surface.waiting) settle(undefined);
     this.unbind(surface);
