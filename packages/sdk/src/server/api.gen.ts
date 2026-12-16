@@ -701,8 +701,8 @@ export type ModelsMode = "fast" | "daybreak";
 export interface ModelsModel {
   id: string;
   name: string;
-  context_window: number;
-  max_tokens: number;
+  context_window?: number;
+  max_tokens?: number;
   images?: boolean;
   thinking?: StoreThinking[];
   default_thinking?: StoreThinking;
@@ -3260,4 +3260,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "42fc05651a8b";
+export const schemaHash = "4e89a87bcdb2";

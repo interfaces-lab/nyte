@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -96,8 +97,8 @@ type (
 	Model struct {
 		ID              string           `json:"id"`
 		Name            string           `json:"name"`
-		ContextWindow   int              `json:"context_window"`
-		MaxTokens       int              `json:"max_tokens"`
+		ContextWindow   int              `json:"context_window,omitzero"`
+		MaxTokens       int              `json:"max_tokens,omitzero"`
 		Images          bool             `json:"images,omitzero"`
 		Thinking        []store.Thinking `json:"thinking,omitzero"`
 		DefaultThinking store.Thinking   `json:"default_thinking,omitzero"`
@@ -158,7 +159,10 @@ type (
 	}
 )
 
-const idLimit = 256
+const (
+	idLimit    = 256
+	namedLimit = 20
+)
 
 const publishedSetting = "published"
 
@@ -322,7 +326,31 @@ func (m *Models) Check(model store.Model) error {
 	if !m.published || m.offers(model) {
 		return nil
 	}
-	return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the engine offers no model %s of the provider %s; models.list names the ones it does", model.ID, model.Provider)}
+	var ids []string
+	at := slices.IndexFunc(m.providers, func(provider Provider) bool { return provider.ID == model.Provider })
+	if at < 0 {
+		for _, provider := range m.providers {
+			if len(provider.Models) > 0 {
+				ids = append(ids, provider.ID)
+			}
+		}
+		return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the engine has no provider %s; these offer models: %s", model.Provider, named(ids))}
+	}
+	for _, offered := range m.providers[at].Models {
+		ids = append(ids, offered.ID)
+	}
+	return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("the engine offers no model %s of the provider %s; it offers %s", model.ID, model.Provider, named(ids))}
+}
+
+// named lists the first namedLimit of ids for an error message.
+func named(ids []string) string {
+	switch {
+	case len(ids) == 0:
+		return "none"
+	case len(ids) > namedLimit:
+		return fmt.Sprintf("%s and %d more", strings.Join(ids[:namedLimit], ", "), len(ids)-namedLimit)
+	}
+	return strings.Join(ids, ", ")
 }
 
 func (m *Models) setDefault(ctx context.Context, _ api.Owner, p setDefaultParams) (defaultResult, error) {

@@ -5281,7 +5281,7 @@
         "cost": { "$ref": "#/$defs/models.Cost" },
         "status": { "type": "string" }
       },
-      "required": ["id", "name", "context_window", "max_tokens"]
+      "required": ["id", "name"]
     },
     "models.Problem": {
       "type": "object",
@@ -6491,7 +6491,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "42fc05651a8b",
+  "hash": "4e89a87bcdb2",
   "services": {
     "type": "object",
     "properties": {

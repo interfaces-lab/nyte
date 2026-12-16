@@ -104,7 +104,7 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
           kind: provider.kind,
           id: model.id,
           name: model.name,
-          contextWindow: model.context_window,
+          contextWindow: model.context_window ?? 0,
           thinkingLevels: model.thinking ?? ["off"],
           defaultThinking: model.default_thinking ?? "off",
           info: {
