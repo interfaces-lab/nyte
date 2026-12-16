@@ -9,7 +9,6 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
-import { intent } from "@nyte-ai/ui/surface-theme";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -26,32 +25,6 @@ export type ProfileAccount =
     }
   | { readonly kind: "signed_out" }
   | { readonly kind: "cli_missing" };
-
-export type ProfileUpdateState =
-  | { readonly kind: "idle" }
-  | { readonly kind: "downloading" }
-  | { readonly kind: "ready" }
-  | { readonly kind: "installing" }
-  | { readonly kind: "failed" };
-
-function profileUpdateLabel(state: ProfileUpdateState): string {
-  switch (state.kind) {
-    case "idle":
-      return "Check for Updates…";
-    case "downloading":
-      return "Downloading Update…";
-    case "ready":
-      return "Restart to Update…";
-    case "installing":
-      return "Restarting…";
-    case "failed":
-      return "Update Available…";
-    default: {
-      const _exhaustive: never = state;
-      return _exhaustive;
-    }
-  }
-}
 
 function GitHubGroup({
   account,
@@ -83,7 +56,6 @@ export interface ProfileFooterProps {
   readonly account?: ProfileAccount;
   /** The server's machine, which names the footer when no account is signed in. */
   readonly machineName?: string;
-  readonly updateState?: ProfileUpdateState;
   readonly settingsOpen?: boolean;
   readonly mac: boolean;
   readonly onOpenSettings?: () => void;
@@ -94,7 +66,6 @@ export interface ProfileFooterProps {
 export function ProfileFooter({
   account,
   machineName,
-  updateState,
   settingsOpen = false,
   mac,
   onOpenSettings,
@@ -103,9 +74,6 @@ export function ProfileFooter({
 }: ProfileFooterProps): ReactElement {
   const anchorRef = useRef<HTMLDivElement>(null);
   const [brokenAvatar, setBrokenAvatar] = useState<string>();
-  const update = updateState ?? { kind: "idle" };
-  const updateBusy = update.kind === "downloading" || update.kind === "installing";
-  const updateAttention = update.kind === "ready" || update.kind === "failed";
   const signedIn = account?.kind === "signed_in" ? account : undefined;
   const displayLabel = signedIn?.login ?? machineName ?? (mac ? "This Mac" : "This Computer");
 
@@ -131,25 +99,14 @@ export function ProfileFooter({
                   </Row.Leading>
                   <Row.Label xstyle={styles.accountLabel}>
                     <span {...props(styles.accountName)}>{displayLabel}</span>
-                    {updateAttention && (
-                      <span
-                        {...props(styles.updateDot, update.kind === "failed" && intent.danger)}
-                        aria-hidden="true"
-                      />
-                    )}
                   </Row.Label>
                 </Row.Primary>
               }
             />
           </Row>
           <MenuContent side="top" align="start" anchor={anchorRef} sideOffset={4} matchAnchorWidth>
-            <MenuItem
-              layout="plain"
-              disabled={updateBusy}
-              variant={update.kind === "failed" ? "danger" : "quiet"}
-              onClick={onCheckForUpdates}
-            >
-              {profileUpdateLabel(update)}
+            <MenuItem layout="plain" variant="quiet" onClick={onCheckForUpdates}>
+              Check for Updates…
             </MenuItem>
             <MenuSeparator inset />
             {account !== undefined && (
