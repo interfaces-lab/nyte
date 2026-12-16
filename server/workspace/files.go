@@ -199,7 +199,7 @@ func (t *tree) changed(events []fsevents.Event) {
 		switch {
 		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", isIgnore:
 			t.full, wakeListing, wakeDisk = true, true, true
-		case inGitDir(changed):
+		case strings.Contains("/"+changed+"/", "/.git/"):
 		case t.listing != nil && ancestorMatches(changed, func(dir string) bool { return hasSorted(t.listing.ignored, dir) }):
 			wakeDisk = true
 		case len(t.pending) >= pendingLimit:
@@ -471,14 +471,6 @@ func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]bool)
 	} else {
 		l.files = append(l.files, listed)
 	}
-}
-
-func inGitDir(p string) bool {
-	if strings.HasPrefix(p, ".git") {
-		return len(p) == 4 || p[4] == '/'
-	}
-	i := strings.Index(p, "/.git")
-	return i >= 0 && (i+5 == len(p) || p[i+5] == '/')
 }
 
 func hasSorted(s []string, x string) bool {

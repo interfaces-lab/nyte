@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -93,7 +94,11 @@ nextEvent:
 	for _, event := range events {
 		for _, dir := range r.inside {
 			if inner, ok := relPath(dir, event.Path); ok {
-				moved = moved || event.Rescan || !ignoredGitInner(inner)
+				// Git writes these without changing what it reports.
+				top, _, _ := strings.Cut(inner, "/")
+				quiet := strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") ||
+					slices.Contains([]string{"ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs"}, top)
+				moved = moved || event.Rescan || !quiet
 				continue nextEvent
 			}
 		}
@@ -108,18 +113,6 @@ nextEvent:
 	}
 }
 
-func ignoredGitInner(inner string) bool {
-	if strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") {
-		return true
-	}
-	top, _, _ := strings.Cut(inner, "/")
-	switch top {
-	case "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs":
-		return true
-	}
-	return false
-}
-
 func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	r.reading.Lock()
 	defer r.reading.Unlock()
@@ -130,14 +123,24 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	if !stale {
 		return held, cursor, nil
 	}
-	read, err := r.readAll(ctx)
+	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
+	read := &status{repository: Repository{Root: r.root}}
+	if err == nil {
+		for _, m := range operationMarkers {
+			if _, statErr := os.Lstat(joinRoot(r.gitDir, m.file)); statErr == nil {
+				read.repository.Operation = m.op
+				break
+			}
+		}
+		read.files = r.parseStatus(string(out), &read.repository)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {
 		r.stale = true
 		return nil, 0, err
 	}
-	if held == nil || !held.equal(read) {
+	if held == nil || !reflect.DeepEqual(held.repository, read.repository) || !slices.Equal(held.files, read.files) {
 		r.status = read
 		r.cursor++
 	}

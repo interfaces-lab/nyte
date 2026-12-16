@@ -202,6 +202,7 @@ type Extensions struct {
 
 func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *Extensions {
 	served := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
+	mcp := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.")
 	return &Extensions{
 		store: s, settings: owned, chats: conversations, service: served,
 		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](served, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
@@ -212,8 +213,13 @@ func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *
 		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
 		reports:   map[MCPName]mcpReportParams{},
 		changed:   make(chan struct{}),
-		mcpEngine: newMCPEngine(),
-		signIns:   models.NewSignIns("mcp.login"),
+		mcpEngine: mcpEngine{
+			service:   mcp,
+			login:     api.StreamCallback[mcpLoginParams, models.Step, api.None](mcp, "mcp.login", "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event: open, the sign-in page's URL; paste, when the owner may send back the address the browser ended on with mcp.answer; waiting, nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer; or fail with why not. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
+			answer:    api.DefineCallback[mcpAnswerParams, api.None](mcp, "mcp.answer", "Take the owner's answer to the paste step of the MCP sign-in with this ID. Refuse it when that sign-in isn't waiting for one."),
+			reconnect: api.DefineCallback[mcpNameParams, api.None](mcp, "mcp.reconnect", "Stop the MCP server with this name and start it again."),
+		},
+		signIns: models.NewSignIns("mcp.login"),
 	}
 }
 

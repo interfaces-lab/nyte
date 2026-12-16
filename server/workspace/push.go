@@ -68,11 +68,19 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 		if err != nil {
 			return Push{}, err
 		}
-		record, sent, done, err := pushes.begin(p.ID)
-		if err != nil {
-			return Push{}, err
+		pushes.mu.Lock()
+		if _, running := pushes.running[p.ID]; running {
+			pushes.mu.Unlock()
+			return Push{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("push %s is still running; wait for it to answer", p.ID)}
 		}
-		defer done()
+		pushes.running[p.ID] = struct{}{}
+		record, sent := pushes.records[p.ID]
+		pushes.mu.Unlock()
+		defer func() {
+			pushes.mu.Lock()
+			delete(pushes.running, p.ID)
+			pushes.mu.Unlock()
+		}()
 		if sent {
 			if record.Root != repo.root {
 				return Push{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the ID %s is already used for a push from %s; make a new ID for each push", p.ID, record.Root)}
@@ -195,21 +203,6 @@ func (w *Workspace) journal() (*journal, error) {
 	}
 	w.pushes = opened
 	return opened, nil
-}
-
-func (j *journal) begin(push id.Push) (Push, bool, func(), error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if _, running := j.running[push]; running {
-		return Push{}, false, nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("push %s is still running; wait for it to answer", push)}
-	}
-	j.running[push] = struct{}{}
-	record, sent := j.records[push]
-	return record, sent, func() {
-		j.mu.Lock()
-		delete(j.running, push)
-		j.mu.Unlock()
-	}, nil
 }
 
 func (j *journal) append(record Push) error {

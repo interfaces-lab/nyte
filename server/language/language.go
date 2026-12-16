@@ -435,11 +435,25 @@ func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuse
 	return answer, nil
 }
 
-// serving holds the ready instance that serves t until release is called.
+// serving holds the ready instance that serves t until release is called. It
+// runs the first server installed among those that serve the file.
 func (l *Language) serving(ctx context.Context, t target) (in *instance, release func(), err error) {
-	s, argv, err := t.pick()
-	if err != nil {
-		return nil, nil, err
+	var (
+		s            *server
+		argv, wanted []string
+	)
+	for each := range t.servers() {
+		if found, ok := each.find(t); ok {
+			s, argv = each, found
+			break
+		}
+		wanted = append(wanted, each.wanted())
+	}
+	switch {
+	case s == nil && wanted == nil:
+		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}
+	case s == nil:
+		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}
 	}
 	if in, release, err = l.hold(s, argv, t.root(s), t, restartFailed); err != nil {
 		return nil, nil, err
@@ -486,20 +500,6 @@ func (t target) servers() iter.Seq[*server] {
 			}
 		}
 	}
-}
-
-func (t target) pick() (*server, []string, error) {
-	var wanted []string
-	for s := range t.servers() {
-		if argv, ok := s.find(t); ok {
-			return s, argv, nil
-		}
-		wanted = append(wanted, s.wanted())
-	}
-	if wanted == nil {
-		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: "no language server serves " + t.path}
-	}
-	return nil, nil, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s needs a language server that isn't installed: install %s", t.path, strings.Join(wanted, ", or "))}
 }
 
 func (t target) root(s *server) string {

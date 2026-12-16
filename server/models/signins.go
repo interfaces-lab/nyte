@@ -62,9 +62,23 @@ func (s *SignIns) Follow(ctx context.Context, id string, run func(ctx context.Co
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		followed.followers--
-		if followed.followers == 0 {
-			s.forgetLater(id, followed)
+		if followed.followers > 0 {
+			return
 		}
+		// A sign-in nobody follows is kept a while for its caller to
+		// come back to, then canceled.
+		if followed.forget != nil {
+			followed.forget.Stop()
+		}
+		followed.forget = time.AfterFunc(keepUnfollowed, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.byID[id] != followed || followed.followers > 0 {
+				return
+			}
+			delete(s.byID, id)
+			followed.stop()
+		})
 	}()
 
 	for sent := 0; ; {
@@ -142,19 +156,4 @@ func (s *SignIns) require(id string) (*signIn, error) {
 		return nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("no sign-in %s is going; start one with %s", id, s.start)}
 	}
 	return found, nil
-}
-
-func (s *SignIns) forgetLater(id string, unfollowed *signIn) {
-	if unfollowed.forget != nil {
-		unfollowed.forget.Stop()
-	}
-	unfollowed.forget = time.AfterFunc(keepUnfollowed, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.byID[id] != unfollowed || unfollowed.followers > 0 {
-			return
-		}
-		delete(s.byID, id)
-		unfollowed.stop()
-	})
 }

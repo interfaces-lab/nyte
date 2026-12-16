@@ -1,8 +1,6 @@
 package workspace
 
 import (
-	"context"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,31 +33,6 @@ func (s *status) file(path string) (File, bool) {
 		return s.files[at], true
 	}
 	return File{}, false
-}
-
-func (s *status) equal(other *status) bool {
-	a, b := s.repository, other.repository
-	if (a.Upstream == nil) != (b.Upstream == nil) || a.Upstream != nil && *a.Upstream != *b.Upstream {
-		return false
-	}
-	a.Upstream, b.Upstream = nil, nil
-	return a == b && slices.Equal(s.files, other.files)
-}
-
-func (r *repository) readAll(ctx context.Context) (*status, error) {
-	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
-	if err != nil {
-		return nil, err
-	}
-	read := &status{repository: Repository{Root: r.root}}
-	for _, m := range operationMarkers {
-		if _, statErr := os.Lstat(joinRoot(r.gitDir, m.file)); statErr == nil {
-			read.repository.Operation = m.op
-			break
-		}
-	}
-	read.files = r.parseStatus(string(out), &read.repository)
-	return read, nil
 }
 
 func under(p string, paths map[string]struct{}) bool {

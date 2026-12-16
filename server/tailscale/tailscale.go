@@ -145,13 +145,20 @@ func New(opts Options) *Node {
 
 // Methods returns the tailscale and pairing RPC methods.
 func (t *Node) Methods() []api.Method {
-	return append([]api.Method{
+	return []api.Method{
 		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read, api.Repeatable),
 		api.Stream("server.tailscale.watch", "Follow the server's Tailscale device status, emitting whenever it changes.", t.watch, api.Repeatable),
 		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this server from another on the machine. The tailnet may number a name another device has. With the server on the tailnet already, a new hostname renames its device in place: the connections open stay open, and server.watch tells them the new address. HTTPS requires MagicDNS and HTTPS certificates.", t.enable, api.Local),
 		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable, api.Local),
 		api.Define("server.tailscale.logout", "Take the server off the tailnet and sign its device out.", t.logout, api.Local),
-	}, t.pairingMethods()...)
+		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and its name as server.version reports it, which is what the device saves the server under until it connects and follows server.watch. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
+		api.Stream("server.pairing.watch", "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.", t.watchPairing, api.Local, api.Repeatable),
+		api.Define("server.pairing.confirm", "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.", t.confirmPairing, api.Local),
+		api.Define("server.pairing.reject", "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.", t.rejectPairing, api.Local),
+		api.Define("server.pairing.close", "Close the window: the link stops working and the devices waiting are told it closed. Paired devices stay paired. Calling it with no window open changes nothing.", t.closePairing, api.Local),
+		api.Define("server.pairing.remove", "Unpair a device, by its node key. Its connections end, and it can't reach the server again unless it pairs again. If no device with that key is paired, the call fails with not_found.", t.removePairing, api.Local),
+		api.Stream("server.pairing.request", "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see. The first event says waiting, with the code to show: the owner confirms only when theirs matches. The last says how it ended: paired, then connect again, rejected, or closed when the window closed or another device was paired. A token that isn't the open link's, or a device rejected through it, is denied. Cancel the request to give up.", t.requestPairing),
+	}
 }
 
 // Serve loads persisted pairing/settings state and starts the node if enabled.
@@ -160,9 +167,16 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	defer t.mu.Unlock()
 
 	t.ctx, t.handler = ctx, handler
-	if err := t.pairs.load(); err != nil {
+	var devices []PairedDevice
+	if err := readJSONFile(t.pairs.path, &devices); err != nil {
 		return err
 	}
+	t.pairs.mu.Lock()
+	for _, device := range devices {
+		device.Connected = 0
+		t.pairs.devices[device.Key] = device
+	}
+	t.pairs.mu.Unlock()
 	if err := readJSONFile(filepath.Join(t.opts.Dir, "setting.json"), &t.saved); err != nil {
 		return err
 	}
@@ -599,15 +613,6 @@ func Admit(r *http.Request, _ uint64) (api.Caller, error) {
 	return caller, nil
 }
 
-func allowedOrigin(origin, host string) bool {
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Scheme == "https" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
-		strings.EqualFold(u.Hostname(), host) && (u.Port() == "" || u.Port() == "443")
-}
-
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.open.Add(1)
 	defer g.open.Done()
@@ -634,9 +639,13 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "The server isn't called "+host+" on its tailnet.")
 		return
 	}
-	if origin := r.Header.Get("Origin"); !allowedOrigin(origin, *expected) {
-		refuse(w, "The server refuses cross-origin requests from "+origin+".")
-		return
+	if origin := r.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+			!strings.EqualFold(u.Hostname(), *expected) || u.Port() != "" && u.Port() != "443" {
+			refuse(w, "The server refuses cross-origin requests from "+origin+".")
+			return
+		}
 	}
 
 	device := &api.Device{

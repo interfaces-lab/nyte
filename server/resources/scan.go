@@ -160,7 +160,15 @@ func (r *Resources) scan(folder string, trust trustMode, mode scanMode, extended
 	if r.home != "" {
 		skills = append(skills, r.skillsFor(r.home, ScopeUser)...)
 	}
-	skills = byName(append(skills, extended...))
+	// The first skill of a name wins: the folder's, then the owner's, then
+	// an extension's.
+	seen := map[string]bool{}
+	skills = slices.DeleteFunc(append(skills, extended...), func(s Skill) bool {
+		taken := seen[s.Name]
+		seen[s.Name] = true
+		return taken
+	})
+	slices.SortFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
 
 	if mode == scanCatalog {
 		found.skills = skills
@@ -328,22 +336,6 @@ func appendSubSkills(skills []Skill, dir, prefix string, scope Scope, entries []
 		skills = appendSubSkills(skills, at, named, scope, sub, depth-1, rec)
 	}
 	return skills
-}
-
-func byName(skills []Skill) []Skill {
-	if len(skills) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(skills))
-	kept := skills[:0]
-	for _, s := range skills {
-		if _, dup := seen[s.Name]; !dup {
-			seen[s.Name] = struct{}{}
-			kept = append(kept, s)
-		}
-	}
-	slices.SortFunc(kept, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
-	return kept
 }
 
 func contextFiles(folder, home string, mode scanMode) []loaded {

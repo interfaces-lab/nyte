@@ -198,16 +198,6 @@ type mcpEngine struct {
 	reconnect api.Callback[mcpNameParams, api.None, api.None]
 }
 
-func newMCPEngine() mcpEngine {
-	service := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.")
-	return mcpEngine{
-		service:   service,
-		login:     api.StreamCallback[mcpLoginParams, models.Step, api.None](service, "mcp.login", "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event: open, the sign-in page's URL; paste, when the owner may send back the address the browser ended on with mcp.answer; waiting, nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer; or fail with why not. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
-		answer:    api.DefineCallback[mcpAnswerParams, api.None](service, "mcp.answer", "Take the owner's answer to the paste step of the MCP sign-in with this ID. Refuse it when that sign-in isn't waiting for one."),
-		reconnect: api.DefineCallback[mcpNameParams, api.None](service, "mcp.reconnect", "Stop the MCP server with this name and start it again."),
-	}
-}
-
 func (e *Extensions) keptMCP(ctx context.Context, name MCPName) (MCPServer, error) {
 	kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 	if err != nil {

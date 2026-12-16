@@ -239,26 +239,17 @@ func (t *Terminals) follow(term *terminal) {
 		select {
 		case <-ticker.C:
 			t.readBusy(term, false)
-			term.compressIfIdle()
+			// A screen that has printed nothing for a while is compressed,
+			// until it has nothing left to compress.
+			term.mu.Lock()
+			if term.screen != nil && !term.compressed && !term.lastOutput.IsZero() && time.Since(term.lastOutput) >= idleCompressAfter {
+				res, err := term.screen.Compress(libghostty.TerminalCompressionIncremental)
+				term.compressed = err != nil || res == libghostty.TerminalCompressionComplete || res == libghostty.TerminalCompressionUnsupported
+			}
+			term.mu.Unlock()
 		case <-term.exited:
 			return
 		}
-	}
-}
-
-func (term *terminal) compressIfIdle() {
-	term.mu.Lock()
-	defer term.mu.Unlock()
-
-	if term.screen == nil || term.compressed || term.lastOutput.IsZero() {
-		return
-	}
-	if time.Since(term.lastOutput) < idleCompressAfter {
-		return
-	}
-	res, err := term.screen.Compress(libghostty.TerminalCompressionIncremental)
-	if err != nil || res == libghostty.TerminalCompressionComplete || res == libghostty.TerminalCompressionUnsupported {
-		term.compressed = true
 	}
 }
 
