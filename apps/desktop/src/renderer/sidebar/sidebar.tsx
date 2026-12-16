@@ -45,7 +45,8 @@ import { beginChatDrag, takeDragClick } from "../shell/chat-drag.ts";
 
 const DEFAULT_DRAFT_TITLE = "New Chat";
 
-export type OpenChatIntent = "preview" | "permanent" | "background" | "beside";
+/** Where a chat opens: in the focused pane, or in a new pane beside it. */
+export type OpenChatIntent = "here" | "beside";
 
 export interface SidebarDraft {
   readonly id: string;
@@ -91,7 +92,8 @@ export interface SidebarProps {
   readonly onSelectDraft: (draftId: string) => void;
   readonly onDeleteDraft: (draftId: string) => void;
   readonly onPinChat: (chatId: IdChat, pinned: boolean) => void;
-  readonly onArchiveChat: (chatId: IdChat, archived: boolean) => void;
+  /** `next` is the chat the list shows after the archived one, or before it when that was last. */
+  readonly onArchiveChat: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onDeleteChat: (chatId: IdChat) => void;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
   readonly onCheckForUpdates: () => void;
@@ -104,8 +106,8 @@ export function normalizeChatTitle(draft: string): string {
 
 function openIntentForClick(event: MouseEvent): OpenChatIntent {
   return event.button === 1 || ((event.metaKey || event.ctrlKey) && !event.shiftKey)
-    ? "background"
-    : "preview";
+    ? "beside"
+    : "here";
 }
 
 function PrimaryActions({
@@ -276,7 +278,7 @@ function ChatRow({
   readonly showUpdated?: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
-  readonly onArchive: (chatId: IdChat, archived: boolean) => void;
+  readonly onArchive: (chatId: IdChat, archived: boolean, next?: IdChat) => void;
   readonly onDelete: (chatId: IdChat) => void;
   readonly onRename: (chatId: IdChat, title: string) => void;
 }): ReactElement {
@@ -325,7 +327,20 @@ function ChatRow({
     );
   }
 
-  const handleArchive = (): void => onArchive(chat.id, !archived);
+  const handleArchive = (): void => {
+    const rows = returnFocusRef.current
+      ?.closest("[data-nyte-scrollport]")
+      ?.querySelectorAll<HTMLElement>("[data-chat-id]");
+    const listed = [...(rows ?? [])].map((row) => row.dataset.chatId);
+    const at = listed.indexOf(chat.id);
+    const other = (id: string | undefined): id is IdChat => id !== undefined && id !== chat.id;
+
+    onArchive(
+      chat.id,
+      !archived,
+      listed.slice(at + 1).find(other) ?? listed.slice(0, at).findLast(other),
+    );
+  };
 
   const titleLine = (
     <>
@@ -357,7 +372,7 @@ function ChatRow({
         }}
         onDoubleClick={() => setDraftName(title)}
         onAuxClick={(event) => {
-          if (event.button === 1) onSelect(chat.id, "background");
+          if (event.button === 1) onSelect(chat.id, "beside");
         }}
       >
         <Row.Leading xstyle={[styles.rowIcon, ask !== undefined && styles.rowIconAsk]}>

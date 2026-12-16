@@ -11,6 +11,7 @@ import { toast } from "@nyte-ai/ui/toast";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import type { ExplorerLatest } from "./explorer-tree.ts";
 import { fileActions } from "./file-store.ts";
+import { saveDrop } from "./tree-drop.ts";
 
 /** The tree, view and latest values the explorer's file operations act on. */
 export interface Explorer {
@@ -70,43 +71,19 @@ export async function rename(explorer: Explorer, event: FileTreeRenameEvent): Pr
 
 /** Moves the entries dropped on the tree, and puts them back if the server refuses. */
 export async function drop(explorer: Explorer, event: FileTreeDropResult): Promise<void> {
-  const folder = event.target.kind === "directory" ? (event.target.directoryPath ?? "") : "";
+  const root = explorer.latest.current.workspace?.path;
 
-  const moves = event.draggedPaths
-    .map((path) => ({ path, to: `${folder}${path.slice(bare(path).lastIndexOf("/") + 1)}` }))
-    .filter((move) => move.to !== move.path);
-
-  if (moves.length === 0) return;
-
-  const done: typeof moves = [];
-
-  const failure = await applyChange(explorer, async (connection, root) => {
-    for (const move of moves) {
-      await connection.call("files.move", {
-        folder: root,
-        from: bare(move.path),
-        to: bare(move.to),
-      });
-      done.push(move);
-    }
-  });
-
-  if (failure !== undefined) {
-    for (const move of moves) if (!done.includes(move)) explorer.model.move(move.to, move.path);
-    const names = moves.filter((move) => !done.includes(move)).map((move) => bare(move.path));
-
-    toast.add({
-      type: "error",
-      title: `Couldn't move ${names.length === 1 ? names.join("") : `${String(names.length)} items`}`,
-      description: failure,
-    });
-  }
+  const moves = await saveDrop(explorer.model, event, (move) =>
+    root === undefined
+      ? Promise.reject(new Error("No folder is open."))
+      : explorer.connection.call("files.move", { folder: root, from: move.from, to: move.to }),
+  );
 
   fileActions.moved(
     explorer.viewKey,
-    done.flatMap((move) => {
-      const from = absolute(explorer, bare(move.path));
-      const to = absolute(explorer, bare(move.to));
+    moves.flatMap((move) => {
+      const from = absolute(explorer, move.from);
+      const to = absolute(explorer, move.to);
 
       return from === undefined || to === undefined ? [] : [{ from, to }];
     }),

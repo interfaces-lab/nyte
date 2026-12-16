@@ -1,10 +1,9 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { SplitPreviewIcon } from "@nyte-ai/ui/icon";
-import { control, layer, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { Icon, PanelToggleIcon, SplitPreviewIcon } from "@nyte-ai/ui/icon";
+import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tabs } from "@nyte-ai/ui/tabs";
@@ -16,7 +15,8 @@ import { create, props } from "@stylexjs/stylex";
 import { useEffectEvent, useId, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
 import { editorTabStyles } from "../editor/editor-tabs.stylex.ts";
-import { shell } from "../theme/schema.stylex.ts";
+import { usePane, usePaneActions } from "../layout/pane-layout.tsx";
+import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../shell/pane-chrome.tsx";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import { DiffDocumentView } from "./diff-document.tsx";
@@ -26,13 +26,13 @@ import { FindBar } from "./find-bar.tsx";
 import { baseName } from "./format.ts";
 import type { DefinitionTarget } from "./lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
-import { MAX_PANES, activeTab, tabKey } from "./split-layout.ts";
-import type { DiffStyle, Pane, SplitDirection, Tab } from "./split-layout.ts";
+import { activeTab, tabKey, tabTitle } from "./split-layout.ts";
+import type { DiffStyle, Pane, Tab } from "./split-layout.ts";
 import { flattenDocumentSymbols } from "./symbols.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { TabBoundary } from "./tab-boundary.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
-import type { DropTarget, PaneDropZone } from "./tab-drag.ts";
+import type { DropTarget } from "./tab-drag.ts";
 
 const CLEAN: DocumentState = {
   dirty: false,
@@ -40,6 +40,19 @@ const CLEAN: DocumentState = {
   conflict: false,
   diagnostics: { errors: 0, warnings: 0, items: [] },
 };
+
+function TerminalSlot({ host }: { readonly host: HTMLElement }): ReactElement {
+  const [adopt] = useState(() => (slot: HTMLDivElement | null) => {
+    if (slot === null) return undefined;
+    slot.append(host);
+
+    return () => {
+      if (host.parentElement === slot) host.remove();
+    };
+  });
+
+  return <div ref={adopt} {...props(styles.panel)} />;
+}
 
 function EditorTabPanel({
   id,
@@ -87,19 +100,12 @@ export function EditorPane({
   folder,
   settings,
   pane,
-  paneCount,
-  focused,
-  zoomed,
-  topEdge,
   files,
   changedPaths,
-  leadingInset,
   findOpen,
   findReplace,
   dropTarget,
   draggingKey,
-  onShowSidebar,
-  onFocus,
   onActivateTab,
   onPinTab,
   onCloseTab,
@@ -108,9 +114,6 @@ export function EditorPane({
   onOpenDiff,
   onNavigate,
   onSetDiffStyle,
-  onSplit,
-  onToggleZoom,
-  onClosePane,
   onQuickOpen,
   onCloseFind,
   onToggleFindReplace,
@@ -118,24 +121,20 @@ export function EditorPane({
   onSymbolsChange,
   onDocumentOpened,
   onDocumentClosed,
+  terminalOpen,
+  terminalHost,
+  onToggleTerminal,
 }: {
   readonly connection: Connection;
   readonly folder: string;
   readonly settings: DeviceSettings;
   readonly pane: Pane;
-  readonly paneCount: number;
-  readonly focused: boolean;
-  readonly zoomed: boolean;
-  readonly topEdge: boolean;
   readonly files: readonly string[];
   readonly changedPaths: ReadonlySet<string>;
-  readonly leadingInset: boolean;
   readonly findOpen: boolean;
   readonly findReplace: boolean;
   readonly dropTarget: DropTarget | null;
   readonly draggingKey: string | null;
-  readonly onShowSidebar: () => void;
-  readonly onFocus: () => void;
   readonly onActivateTab: (key: string) => void;
   readonly onPinTab: (key: string) => void;
   readonly onCloseTab: (key: string) => void;
@@ -144,9 +143,6 @@ export function EditorPane({
   readonly onOpenDiff: (path: string) => void;
   readonly onNavigate: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onSetDiffStyle: (key: string, style: DiffStyle) => void;
-  readonly onSplit: (direction: SplitDirection) => void;
-  readonly onToggleZoom: () => void;
-  readonly onClosePane: () => void;
   readonly onQuickOpen: () => void;
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
@@ -154,6 +150,9 @@ export function EditorPane({
   readonly onSymbolsChange: (path: string, symbols: readonly DocumentSymbol[]) => void;
   readonly onDocumentOpened?: (path: string, document: DocumentHandle) => void;
   readonly onDocumentClosed?: (path: string) => void;
+  readonly terminalOpen: boolean;
+  readonly terminalHost: (id: string) => HTMLElement;
+  readonly onToggleTerminal: () => void;
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
   const [symbolsByPath, setSymbolsByPath] = useState<
@@ -164,16 +163,16 @@ export function EditorPane({
 
   const tabId = (key: string): string => `${ids}-tab-${encodeURIComponent(key)}`;
   const panelId = (key: string): string => `${ids}-panel-${encodeURIComponent(key)}`;
+  const { focused, zoomed, topEdge, topStart } = usePane();
+  const actions = usePaneActions();
+  const { tabs, activeKey } = pane.content;
   const active = activeTab(pane);
-  const activeKey = pane.activeKey;
   const shown =
     active !== undefined && active.kind === "file" ? (states.get(active.path) ?? CLEAN) : CLEAN;
   const flatSymbols =
     active !== undefined && active.kind === "file"
       ? flattenDocumentSymbols(symbolsByPath.get(active.path) ?? [])
       : [];
-  const singlePane = paneCount <= 1;
-  const canSplit = paneCount < MAX_PANES;
 
   const save = (overwrite: boolean): void => {
     if (active !== undefined && active.kind === "file") {
@@ -189,15 +188,9 @@ export function EditorPane({
   };
 
   const tabDrop = dropTarget?.kind === "tabs" && dropTarget.paneId === pane.id ? dropTarget : null;
-  const paneDropZone: PaneDropZone | null =
-    dropTarget?.kind === "pane" && dropTarget.paneId === pane.id ? dropTarget.zone : null;
 
   return (
-    <section
-      aria-label={active === undefined ? "Editor pane" : active.path}
-      data-editor-pane={pane.id}
-      data-focused={focused ? "true" : undefined}
-      onPointerDown={onFocus}
+    <div
       onKeyDown={(event) => {
         if (event.key !== "s" || !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
@@ -205,43 +198,28 @@ export function EditorPane({
       }}
       {...props(styles.pane)}
     >
-      <div
-        data-editor-tabs=""
-        {...props(
-          styles.header,
-          topEdge && styles.headerTitlebar,
-          leadingInset && styles.headerLeadingInset,
-        )}
-      >
-        {leadingInset && (
-          <div {...props(styles.leadingAction)}>
-            <Button
-              size="md"
-              variant="ghost"
-              iconOnly
-              icon="panel-left"
-              aria-label="Show sidebar"
-              onClick={onShowSidebar}
-            />
-          </div>
-        )}
-        <div {...props(styles.tabsSlot)}>
-          {pane.tabs.length > 0 ? (
+      <PaneHeader edge={topStart ? "lead" : topEdge ? "top" : "inner"}>
+        <div data-editor-tabs="" {...props(styles.tabsSlot)}>
+          {tabs.length > 0 ? (
             <Tabs.Root
               value={activeKey}
               xstyle={editorTabStyles.root}
               onValueChange={(value) => onActivateTab(String(value))}
             >
               <Tabs.List aria-label="Open files" xstyle={editorTabStyles.tabs}>
-                {pane.tabs.map((tab) => {
+                {tabs.map((tab) => {
                   const key = tabKey(tab);
                   const state = tab.kind === "file" ? (states.get(tab.path) ?? CLEAN) : CLEAN;
                   const selected = key === activeKey;
-                  const base = baseName(tab.path);
+                  const base = tabTitle(tab);
+                  const name = tab.kind === "terminal" ? tab.title : tab.path;
+                  const preview = tab.kind !== "terminal" && tab.preview === true;
                   const label =
-                    tab.kind === "diff"
-                      ? `${tab.path}, diff`
-                      : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}`;
+                    tab.kind === "terminal"
+                      ? `${tab.title}, terminal`
+                      : tab.kind === "diff"
+                        ? `${tab.path}, diff`
+                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}`;
 
                   return (
                     <span
@@ -266,11 +244,11 @@ export function EditorPane({
                         value={key}
                         id={tabId(key)}
                         aria-controls={panelId(key)}
-                        title={tab.path}
+                        title={name}
                         aria-label={label}
                         xstyle={editorTabStyles.tab}
                         onDoubleClick={() => {
-                          if (tab.preview === true) onPinTab(key);
+                          if (preview) onPinTab(key);
                         }}
                         onAuxClick={(event) => {
                           if (event.button !== 1) return;
@@ -278,11 +256,15 @@ export function EditorPane({
                           onCloseTab(key);
                         }}
                       >
-                        <FileTypeIcon path={tab.path} />
+                        {tab.kind === "terminal" ? (
+                          <Icon name="console" size="sm" />
+                        ) : (
+                          <FileTypeIcon path={tab.path} />
+                        )}
                         <span
                           {...props(
                             editorTabStyles.label,
-                            tab.preview === true && editorTabStyles.preview,
+                            preview && editorTabStyles.preview,
                             state.deleted && styles.deleted,
                           )}
                         >
@@ -310,7 +292,7 @@ export function EditorPane({
                           iconOnly
                           icon="x"
                           tabIndex={selected ? 0 : -1}
-                          aria-label={`Close ${tab.path}`}
+                          aria-label={`Close ${name}`}
                           onClick={() => onCloseTab(key)}
                         />
                       </span>
@@ -323,14 +305,11 @@ export function EditorPane({
               </Tabs.List>
             </Tabs.Root>
           ) : (
-            <>
-              {tabDrop !== null && <span aria-hidden="true" {...props(styles.insertEnd)} />}
-              <span {...props(styles.emptyTitle)}>{baseName(folder)}</span>
-            </>
+            tabDrop !== null && <span aria-hidden="true" {...props(styles.insertEnd)} />
           )}
         </div>
 
-        <div {...props(styles.navActions)}>
+        <PaneActions>
           {active !== undefined && active.kind === "diff" && activeKey !== null && (
             <div {...props(styles.diffModeGroup)}>
               <ToggleGroup
@@ -349,65 +328,70 @@ export function EditorPane({
                   Split
                 </Toggle>
               </ToggleGroup>
-              <Button
-                size="sm"
-                variant="ghost"
-                iconOnly
+              <PaneAction
+                label="Open Editable File"
                 icon="file-text"
-                aria-label="Open editable file"
                 onClick={() => onOpenFile(active.path)}
               />
             </div>
           )}
           {active !== undefined && active.kind === "file" && changedPaths.has(active.path) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
+            <PaneAction
+              label={`View Diff for ${baseName(active.path)}`}
               icon="diff"
-              aria-label={`View diff for ${active.path}`}
               onClick={() => onOpenDiff(active.path)}
             />
           )}
-          <div role="toolbar" aria-label="Pane actions" {...props(styles.paneControls)}>
-            {(["right", "down"] as const).map((side) => (
-              <SplitPaneButton
-                key={side}
-                side={side}
-                disabled={!canSplit}
-                onSplit={() => onSplit(side)}
-              />
+          {!zoomed &&
+            SPLITS.map((split) => (
+              <PaneAction
+                key={split.side}
+                label={split.label}
+                shortcut={split.shortcut}
+                keys={split.keys}
+                disabled={!actions.can(split.action)}
+                onClick={() => actions.dispatch(split.action)}
+              >
+                <SplitPreviewIcon side={split.side} />
+              </PaneAction>
             ))}
-            {!singlePane && (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      iconOnly
-                      icon="more-horizontal"
-                      aria-label="More pane actions"
-                    />
-                  }
-                />
-                <MenuContent align="end">
-                  <MenuItem icon={zoomed ? "minimize" : "expand"} onClick={onToggleZoom}>
-                    {zoomed ? "Restore Pane" : "Zoom Pane"}
-                  </MenuItem>
-                  <MenuItem icon="x" onClick={onClosePane}>
-                    Close Pane
-                  </MenuItem>
-                </MenuContent>
-              </Menu>
-            )}
-          </div>
-        </div>
-      </div>
+          {actions.can("pane.zoom") && (
+            <PaneAction
+              label={zoomed ? "Restore Pane" : "Maximize Pane"}
+              icon={zoomed ? "minimize" : "expand"}
+              onClick={() => actions.dispatch("pane.zoom")}
+            />
+          )}
+          {actions.can("pane.close") && (
+            <PaneAction
+              label="Close Pane"
+              icon="x"
+              onClick={() => actions.dispatch("pane.close")}
+            />
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Toggle
+                  iconOnly
+                  indicator="glyph"
+                  aria-label={terminalOpen ? "Hide terminal" : "Show terminal"}
+                  aria-keyshortcuts="Control+`"
+                  pressed={terminalOpen}
+                  onPressedChange={onToggleTerminal}
+                >
+                  <PanelToggleIcon side="bottom" visible={terminalOpen} />
+                </Toggle>
+              }
+            />
+            <TooltipContent shortcut={["⌃", "`"]}>
+              {terminalOpen ? "Hide Terminal" : "Show Terminal"}
+            </TooltipContent>
+          </Tooltip>
+        </PaneActions>
+      </PaneHeader>
 
-      <div
-        data-editor-card=""
-        {...props(styles.card, !singlePane && focused && styles.cardFocused)}
-      >
+      <PaneBody>
         {active?.kind === "file" && (
           <Breadcrumbs
             path={active.path}
@@ -462,7 +446,7 @@ export function EditorPane({
             />
           )}
 
-          {pane.tabs.length === 0 ? (
+          {tabs.length === 0 ? (
             <div {...props(styles.empty)}>
               <p {...props(styles.emptyCopy)}>Open a file from the explorer.</p>
               <Button size="md" variant="outline" icon="file" onClick={onQuickOpen}>
@@ -470,7 +454,7 @@ export function EditorPane({
               </Button>
             </div>
           ) : (
-            pane.tabs.map((tab) => {
+            tabs.map((tab) => {
               const key = tabKey(tab);
               const shownPanel = key === activeKey;
 
@@ -480,9 +464,9 @@ export function EditorPane({
                   id={panelId(key)}
                   labelledBy={tabId(key)}
                   hidden={!shownPanel}
-                  label={baseName(tab.path)}
+                  label={tabTitle(tab)}
                   onDoubleClick={() => {
-                    if (tab.preview === true) onPinTab(key);
+                    if (tab.kind !== "terminal" && tab.preview === true) onPinTab(key);
                   }}
                   onClose={() => onCloseTab(key)}
                   onUnmount={() => {
@@ -514,6 +498,8 @@ export function EditorPane({
                       }}
                       onNavigate={onNavigate}
                     />
+                  ) : tab.kind === "terminal" ? (
+                    <TerminalSlot host={terminalHost(tab.id)} />
                   ) : (
                     <DiffDocumentView
                       connection={connection}
@@ -529,58 +515,27 @@ export function EditorPane({
             })
           )}
         </div>
-      </div>
-
-      {paneDropZone !== null && (
-        <div
-          aria-hidden="true"
-          {...props(
-            styles.dropOverlay,
-            paneDropZone === "left" && styles.dropLeft,
-            paneDropZone === "right" && styles.dropRight,
-            paneDropZone === "top" && styles.dropTop,
-            paneDropZone === "bottom" && styles.dropBottom,
-            paneDropZone === "center" && styles.dropCenter,
-          )}
-        />
-      )}
-    </section>
+      </PaneBody>
+    </div>
   );
 }
 
-const SPLIT_LABELS = { right: "Split Right", down: "Split Down" } as const;
-
-function SplitPaneButton({
-  side,
-  disabled,
-  onSplit,
-}: {
-  readonly side: SplitDirection;
-  readonly disabled: boolean;
-  readonly onSplit: () => void;
-}): ReactElement {
-  const label = SPLIT_LABELS[side];
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            iconOnly
-            aria-label={label}
-            aria-keyshortcuts={side === "right" ? "Meta+\\" : undefined}
-            disabled={disabled}
-            onClick={onSplit}
-            title={undefined}
-          >
-            <SplitPreviewIcon side={side} />
-          </Button>
-        }
-      />
-      <TooltipContent shortcut={side === "right" ? ["⌘", "\\"] : undefined}>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
+const SPLITS: readonly {
+  readonly side: "right" | "down";
+  readonly label: string;
+  readonly action: "pane.split.right" | "pane.split.down";
+  readonly shortcut?: string[];
+  readonly keys?: string;
+}[] = [
+  {
+    side: "right",
+    label: "Split Right",
+    action: "pane.split.right",
+    shortcut: ["⌘", "\\"],
+    keys: "Meta+\\",
+  },
+  { side: "down", label: "Split Down", action: "pane.split.down" },
+];
 
 const styles = create({
   suffix: {
@@ -618,42 +573,6 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
   },
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    borderRadius: shell.cardRadius,
-    backgroundColor: role.surfaceMaterial,
-    boxShadow: `0 0 0 1px ${role.strokeQuaternary}`,
-    overflow: "clip",
-  },
-  cardFocused: {
-    boxShadow: `0 0 0 1px ${role.strokeTertiary}`,
-  },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    height: control.heightLg,
-    flexShrink: 0,
-  },
-  headerTitlebar: {
-    boxSizing: "border-box",
-    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
-    paddingBlockStart: shell.cardInset,
-    WebkitAppRegion: "drag",
-  },
-  headerLeadingInset: {
-    paddingInlineStart: `max(${shell.trafficLightInset}, 10px)`,
-  },
-  leadingAction: {
-    display: "flex",
-    alignItems: "center",
-    flexShrink: 0,
-    WebkitAppRegion: "no-drag",
-  },
   tabsSlot: {
     display: "flex",
     alignItems: "center",
@@ -665,27 +584,10 @@ const styles = create({
   tabItem: {
     WebkitAppRegion: "no-drag",
   },
-  emptyTitle: {
-    paddingInlineStart: space.s1_5,
-    color: role.contentTertiary,
-    fontSize: type.fontSm,
-  },
-  navActions: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    flexShrink: 0,
-    WebkitAppRegion: "no-drag",
-  },
   diffModeGroup: {
     display: "flex",
     alignItems: "center",
     gap: space.s0_5,
-  },
-  paneControls: {
-    display: "flex",
-    alignItems: "center",
-    gap: target.gap,
   },
   body: {
     position: "relative",
@@ -716,22 +618,6 @@ const styles = create({
   },
   deleted: { textDecorationLine: "line-through" },
   draggingTab: { opacity: 0.45 },
-  dropOverlay: {
-    position: "absolute",
-    zIndex: layer.floatingContent,
-    pointerEvents: "none",
-    backgroundColor: role.bgMutedTranslucent,
-    outlineWidth: 2,
-    outlineStyle: "solid",
-    outlineOffset: -2,
-    outlineColor: appearance.focusColor,
-    borderRadius: shell.cardRadius,
-  },
-  dropLeft: { insetBlock: 0, insetInlineStart: 0, width: "50%" },
-  dropRight: { insetBlock: 0, insetInlineEnd: 0, width: "50%" },
-  dropTop: { insetInline: 0, insetBlockStart: 0, height: "50%" },
-  dropBottom: { insetInline: 0, insetBlockEnd: 0, height: "50%" },
-  dropCenter: { inset: 0 },
   conflict: {
     display: "flex",
     alignItems: "center",

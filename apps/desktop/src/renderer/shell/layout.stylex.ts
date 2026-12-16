@@ -19,28 +19,37 @@ export const shellLayoutStyles = create({
     height: shell.cardInset,
     WebkitAppRegion: "drag",
   },
+  /**
+   * The seat's width is the card's leading edge. Opening and closing moves that edge on the
+   * sidebar's spring, while what the seat holds keeps the open width and stays where it is.
+   */
   sidebarSeat: {
     display: "flex",
     flexDirection: "column",
     minWidth: 0,
     minHeight: 0,
     flexShrink: 0,
+    transitionProperty: "width",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
   },
+  /** A drag sets the width itself, frame by frame. */
+  sidebarSeatDragging: { transitionDuration: "0s" },
   sidebarSeatWidth: (width: number) => ({ width }),
   sidebarSeatHidden: {
     width: 0,
     pointerEvents: "none",
   },
-  /** Level with the cards' first row; the traffic lights and the window's head sit over it. */
-  sidebarHead: {
-    flexShrink: 0,
-    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
-    WebkitAppRegion: "drag",
-  },
   railSeat: {
     position: "relative",
     flex: 1,
     minHeight: 0,
+  },
+  /** The card covers the docked rail as the seat narrows; a floating rail reaches out over the content. */
+  railClip: {
+    position: "absolute",
+    inset: 0,
+    overflow: { default: "clip", ":has([data-state='floating'])": "visible" },
   },
   resizeHandle: {
     insetBlock: `0 ${shell.cardInset}`,
@@ -65,8 +74,10 @@ export const shellLayoutStyles = create({
     marginBlockStart: shell.cardInset,
     marginBlockEnd: shell.cardInset,
     marginInlineEnd: shell.cardInset,
+    transitionProperty: "margin-inline-start",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
   },
-  mainBelowTabRow: { marginBlockStart: 0 },
   mainSidebarHidden: { marginInlineStart: shell.cardInset },
   mainClip: { overflow: "clip" },
 });

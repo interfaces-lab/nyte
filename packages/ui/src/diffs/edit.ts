@@ -1,14 +1,16 @@
-export { EditStateManager, Editor, resolveSearchShortcut } from "@pierre/diffs/edit";
+export { EditStateManager, Editor, resolveSearchShortcut, TextDocument } from "@pierre/diffs/edit";
 
 export type {
   EditorChange,
   EditorKeymap,
   EditorOptions,
   EditorSelection,
+  EditorShortcut,
   EditorType,
   EditorViewState,
   Marker,
   MarkerSeverity,
+  Position,
   Range,
   TextEdit,
 } from "@pierre/diffs/edit";

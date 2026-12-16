@@ -21,15 +21,20 @@ const BADGE_CAP = 9;
  * `waiting` are the chats that wait on the person now, listed with the held toasts until they are
  * answered or dismissed; `urgent` marks the count when one of them asks a question, for a secret or
  * for permission.
+ *
+ * `covered` says the bell is out of sight, with the sidebar hidden: toasts then stack from the
+ * window's corner.
  */
 export function NeedsYou({
   waiting,
   urgent: asking,
   onDismissWaiting,
+  covered = false,
 }: {
   readonly waiting: readonly HeldToast[];
   readonly urgent: boolean;
   readonly onDismissWaiting: (id: string) => void;
+  readonly covered?: boolean;
 }): ReactElement {
   const toasts = useToasts();
   const heldToasts = useHeldToasts();
@@ -87,7 +92,11 @@ export function NeedsYou({
           </span>
         )}
       </span>
-      <ToastStack anchor={NEEDS_YOU_ANCHOR} hidden={open} />
+      <ToastStack
+        anchor={NEEDS_YOU_ANCHOR}
+        placement={covered ? "corner" : "anchor"}
+        hidden={open}
+      />
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={4}>
           <NeedsYouList

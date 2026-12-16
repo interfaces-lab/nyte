@@ -40,20 +40,22 @@ const INSTALL = "--install-built";
 
 const options = process.argv.slice(2).filter((argument) => argument !== "--");
 
+const SERVER = "--server";
+
 if (options[0] === INSTALL) {
   try {
-    await install(options[1] === "--desktop");
+    await install(options[1] !== SERVER);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
   process.exit(0);
 }
 
-const desktopOnly = options.length === 1 && options[0] === "--desktop";
+const desktopOnly = options.length === 0;
 
-if (options.length > 0 && !desktopOnly) {
+if (!desktopOnly && options.join(" ") !== SERVER) {
   fail(
-    "Usage: pnpm install:desktop [--desktop]\n  --desktop  update only the app; the server, its engine and their runs keep going",
+    "Usage:\n  pnpm install:desktop  update the app; the server, its engine and their runs keep going\n  pnpm install:server   update the server, engine, TUI and app, and restart the server; running tasks stop",
     2,
   );
 }
@@ -63,7 +65,9 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 }
 
 if (desktopOnly && !existsSync(nyte)) {
-  fail(`--desktop keeps the installed server, but there is none in ${application}.`);
+  fail(
+    `install:desktop keeps the installed server, but there is none in ${application}. Run pnpm install:server first.`,
+  );
 }
 
 const kept = desktopOnly ? mkdtempSync(join(tmpdir(), "nyte-cli-")) : undefined;
@@ -143,7 +147,7 @@ async function installDetached(desktopOnly) {
   const { NYTE_TREE: _tree, ...env } = process.env;
   const child = spawn(
     process.execPath,
-    [import.meta.filename, INSTALL, ...(desktopOnly ? ["--desktop"] : [])],
+    [import.meta.filename, INSTALL, ...(desktopOnly ? [] : [SERVER])],
     { cwd: desktop, env, detached: true, stdio: ["ignore", written, written] },
   );
   closeSync(written);

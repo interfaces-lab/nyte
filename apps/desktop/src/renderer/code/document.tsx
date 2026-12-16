@@ -21,9 +21,17 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
+import { createEditorCommands } from "../editor/editor-commands.ts";
 import { EDITOR_KEYMAP } from "../editor/editor-keymap.ts";
-import { editorViewOptions, editorWidgetSheet } from "../editor/editor-view-options.ts";
+import {
+  editorViewOptions,
+  editorWidgetSheet,
+  paintEditorTheme,
+} from "../editor/editor-view-options.ts";
+import type { ThemedFile } from "../editor/editor-view-options.ts";
 import { indentUnit, TAB_COLUMNS, visualColumn } from "../editor/indentation.ts";
+import { lineText } from "../editor/line-text.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { replaceContents } from "../editor/outside-edits.ts";
 import { useDisplayMode } from "./appearance.ts";
 import { errorMessage } from "./format.ts";
@@ -141,17 +149,15 @@ function adoptSheet(host: HTMLElement, sheet: CSSStyleSheet): void {
 
 function cursorFromSelections(
   selections: readonly EditorSelection[] | undefined,
-  editor: Pick<Editor, "getLineText"> | undefined,
+  editor: Pick<Editor, "getEditState"> | undefined,
 ): CursorLocation | null {
   const primary = selections?.at(-1);
 
   if (primary === undefined) return null;
   const head = primary.direction === -1 ? primary.start : primary.end;
-  const lineText = editor?.getLineText(head.line);
+  const text = lineText(editor, head.line);
   const column =
-    lineText === undefined
-      ? head.character + 1
-      : visualColumn(lineText, head.character, TAB_COLUMNS) + 1;
+    text === undefined ? head.character + 1 : visualColumn(text, head.character, TAB_COLUMNS) + 1;
 
   return { line: head.line + 1, column };
 }
@@ -679,7 +685,7 @@ function DocumentCodeView({
         fetch: semanticTokens,
         flush: () => opened.flush(),
         version: () => opened.editor()?.getEditState()?.document.version,
-        lineText: (index) => opened.editor()?.getLineText(index),
+        lineText: (index) => lineText(opened.editor(), index),
         colors: () => {
           const current = latestView.get();
 
@@ -739,12 +745,15 @@ function DocumentCodeView({
     },
   }));
 
+  const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
+
   const [postRenderHandler] = useState(() => ({
-    onPostRender: (...[node, , phase]: [HTMLElement, unknown, PostRenderPhase]): void => {
+    onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
       if (phase === "unmount") return;
       applyDiffScopes(node);
       semantic.attach(node);
       adoptSheet(node, editorWidgetSheet());
+      paintEditorTheme(node, file);
       adoptSheet(node, markerPopoverSuppressionSheet());
       const targetLine = pendingLine.current;
 
@@ -780,7 +789,18 @@ function DocumentCodeView({
   };
 
   return (
-    <div ref={container} onKeyDownCapture={intellisense.onKeyDown} {...props(styles.document)}>
+    <div
+      ref={container}
+      onKeyDownCapture={(event) => {
+        intellisense.onKeyDown(event);
+
+        if (!event.isPropagationStopped() && runCommand(event.nativeEvent, opened.editor())) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      {...props(styles.document)}
+    >
       <CodeView
         ref={viewer}
         disableWorkerPool

@@ -1,6 +1,5 @@
 import { resolveSearchShortcut } from "@nyte-ai/ui/diffs/edit";
 import type { EditorSelection, Marker } from "@nyte-ai/ui/diffs/edit";
-import type { CodeViewSearch } from "@nyte-ai/ui/diffs";
 import type { CodeViewHandle } from "@nyte-ai/ui/diffs/react";
 import { create, props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -39,11 +38,13 @@ import { LanguageBar } from "./language-bar.tsx";
 import { languageDocuments } from "./language-documents.ts";
 import { caretPosition, editorRange, selectionRange, textChanges } from "./pierre-language.ts";
 import type { TextChange } from "./language-types.ts";
+import { createEditorCommands } from "./editor-commands.ts";
 import { useCompletion } from "./use-completion.ts";
 import { useDeclarations } from "./use-declarations.ts";
 import { useDiagnostics } from "./use-diagnostics.ts";
 import { editorTexts } from "./editor-texts.ts";
 import { TAB_COLUMNS, visualColumn } from "./indentation.ts";
+import { lineText } from "./line-text.ts";
 import {
   FileImage,
   FileMessage,
@@ -56,6 +57,7 @@ import {
 import { FilePdf } from "./file-pdf.tsx";
 import { fileUrl, readTextFile, useFollowedFile, writeTextFile } from "./file-reads.ts";
 import type { FileDocument } from "./file-reads.ts";
+import { useCodeViewFind } from "./code-view-find.ts";
 import { EditorFind } from "./editor-find.tsx";
 import { MarkdownDocument } from "./markdown-document.tsx";
 import { opensAsMarkdown } from "./markdown-parse.ts";
@@ -201,7 +203,7 @@ export function TextFileEditor({
       },
   );
   const root = useRef<HTMLDivElement>(null);
-  const [search, setSearch] = useState<CodeViewSearch>();
+  const { find: search, renderSearchPanel } = useCodeViewFind();
   const mac = getShellBridge().platform === "darwin";
 
   const { caret, showCaret } = useCaret({ path: file.path, viewer });
@@ -209,6 +211,7 @@ export function TextFileEditor({
   const editKey = `${viewKey}\n${file.id}`;
 
   const currentEditor = () => viewer.current?.getEditor(file.path);
+  const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
 
   const { buffer, snapshot, commands } = useFileBuffer({
     ref,
@@ -255,7 +258,11 @@ export function TextFileEditor({
 
   const { theme, options } = useCodeLook({ root, viewer, contents: document.contents });
 
-  const viewOptions = { ...options, ...handlers };
+  const viewOptions = {
+    ...options,
+    ...handlers,
+    searchOptions: { ...options.searchOptions, renderSearchPanel },
+  };
 
   const session = useEditorSession({
     viewKey,
@@ -288,7 +295,18 @@ export function TextFileEditor({
       ref={root}
       {...viewerRoot(active)}
       onAuxClick={documentView ? undefined : declarations.onAuxClick}
-      onKeyDownCapture={documentView ? undefined : completion.keyDown}
+      onKeyDownCapture={
+        documentView
+          ? undefined
+          : (event) => {
+              completion.keyDown(event);
+
+              if (!event.isPropagationStopped() && runCommand(event.nativeEvent, currentEditor())) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }
+      }
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) completion.close();
       }}
@@ -297,13 +315,11 @@ export function TextFileEditor({
         const shortcut = resolveSearchShortcut(event.nativeEvent, mac);
 
         if (!documentView && (shortcut === "find" || shortcut === "replace")) {
-          const next = viewer.current
-            ?.getInstance()
-            ?.openHeadlessSearch({ scope: { itemId: file.path }, mode: shortcut });
+          const instance = viewer.current?.getInstance();
 
-          if (next === undefined) return;
+          if (instance === undefined) return;
           event.preventDefault();
-          setSearch(next);
+          instance.openSearch({ scope: { itemId: file.path }, mode: shortcut });
         }
       }}
     >
@@ -388,7 +404,6 @@ export function TextFileEditor({
         search={search}
         onClose={() => {
           search?.close();
-          setSearch(undefined);
           currentEditor()?.focus();
         }}
       />
@@ -469,15 +484,15 @@ function useCaret(input: {
   const showCaret = (selection: EditorSelection | undefined, revision: number): void => {
     if (selection === undefined) return;
     const focus = selection.direction === -1 ? selection.start : selection.end;
-    const lineText = viewer.current?.getEditor(path)?.getLineText(focus.line);
+    const text = lineText(viewer.current?.getEditor(path), focus.line);
 
     caret.set({
       revision,
       line: focus.line + 1,
       column:
-        lineText === undefined
+        text === undefined
           ? focus.character + 1
-          : visualColumn(lineText, focus.character, TAB_COLUMNS) + 1,
+          : visualColumn(text, focus.character, TAB_COLUMNS) + 1,
       lines: selectedLines(selection),
     });
   };

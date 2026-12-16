@@ -2,18 +2,16 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type { IdTerminal } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
-import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { Tabs } from "@nyte-ai/ui/tabs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { editorTabStyles } from "../editor/editor-tabs.stylex.ts";
+import { createPortal } from "react-dom";
 import { loadGhostty } from "../terminal/ghostty.ts";
 import { findLink } from "../terminal/terminal-links.ts";
 import { attachPointer } from "../terminal/terminal-pointer.ts";
@@ -21,12 +19,6 @@ import { openTerminalSurface } from "../terminal/terminal-surface.ts";
 import { terminalStyles } from "../terminal/terminal.stylex.ts";
 import type { KeyInput, Terminal } from "../terminal/vt/index.ts";
 import { errorMessage } from "./format.ts";
-import { ResizeSash } from "./resize-sash.tsx";
-import { shell } from "../theme/schema.stylex.ts";
-
-const DEFAULT_DRAWER_HEIGHT = 240;
-const MIN_DRAWER_HEIGHT = 140;
-const MAX_DRAWER_HEIGHT = 600;
 const RESIZE_DEBOUNCE_MS = 60;
 const SKIPPED_NOTICE = "\r\n\u001B[2m[output skipped]\u001B[0m\r\n";
 
@@ -47,19 +39,10 @@ type TerminalStatus =
   | { readonly kind: "exited"; readonly code: number | null }
   | { readonly kind: "failed"; readonly message: string };
 
-interface TerminalTab {
-  readonly key: string;
+interface TerminalRun {
   readonly terminalId: IdTerminal;
-  readonly index: number;
-  readonly title: string;
   readonly status: TerminalStatus;
   readonly generation: number;
-}
-
-interface DrawerState {
-  readonly tabs: readonly TerminalTab[];
-  readonly activeKey: string | null;
-  readonly nextIndex: number;
 }
 
 interface SessionController {
@@ -69,28 +52,8 @@ interface SessionController {
   dispose(): void;
 }
 
-export interface TerminalDrawerProps {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly open: boolean;
-  readonly onClose: () => void;
-  readonly maximized?: boolean;
-  readonly onToggleMaximize?: () => void;
-}
-
 function createTerminalId(): IdTerminal {
   return `term_${crypto.randomUUID().toLowerCase()}`;
-}
-
-function makeTab(index: number): TerminalTab {
-  return {
-    key: `term-${crypto.randomUUID()}`,
-    terminalId: createTerminalId(),
-    index,
-    title: `Terminal ${String(index)}`,
-    status: { kind: "starting" },
-    generation: 0,
-  };
 }
 
 function macPlatform(): boolean {
@@ -635,7 +598,7 @@ function MountHook({
 function TerminalTabSession(propsInput: {
   readonly connection: Connection;
   readonly folder: string;
-  readonly tab: TerminalTab;
+  readonly tab: TerminalRun;
   readonly visible: boolean;
   readonly onTitle: (title: string) => void;
   readonly onStatus: (status: TerminalStatus) => void;
@@ -708,271 +671,53 @@ function TerminalTabSession(propsInput: {
   );
 }
 
-export function TerminalDrawer({
+/**
+ * One terminal's shell, drawn into its host for as long as the terminal has a tab, shown or put
+ * away. Its last unmount stops the shell.
+ */
+export function TerminalSession({
   connection,
   folder,
-  open,
-  onClose,
-  maximized,
-  onToggleMaximize,
-}: TerminalDrawerProps): ReactElement | null {
-  const [state, setState] = useState<DrawerState>(() => {
-    if (!open) return { tabs: [], activeKey: null, nextIndex: 1 };
-    const first = makeTab(1);
+  host,
+  visible,
+  onTitle,
+}: {
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly host: HTMLElement;
+  readonly visible: boolean;
+  readonly onTitle: (title: string) => void;
+}): ReactElement {
+  const [run, setRun] = useState<TerminalRun>(() => ({
+    terminalId: createTerminalId(),
+    status: { kind: "starting" },
+    generation: 0,
+  }));
 
-    return { tabs: [first], activeKey: first.key, nextIndex: 2 };
-  });
-  const [internalMaximized, setInternalMaximized] = useState(false);
-  const [height, setHeight] = useState(DEFAULT_DRAWER_HEIGHT);
-  const ids = useId();
-  const expanded = maximized ?? internalMaximized;
-
-  const addTab = (onlyIfEmpty = false): void =>
-    setState((current) => {
-      if (onlyIfEmpty && current.tabs.length > 0) return current;
-      const created = makeTab(current.nextIndex);
-
-      return {
-        tabs: [...current.tabs, created],
-        activeKey: created.key,
-        nextIndex: current.nextIndex + 1,
-      };
-    });
-
-  const updateTab = (key: string, change: (tab: TerminalTab) => TerminalTab): void =>
-    setState((current) => ({
-      ...current,
-      tabs: current.tabs.map((tab) => (tab.key === key ? change(tab) : tab)),
-    }));
-
-  const closeTab = (key: string): void => {
-    const target = state.tabs.find((tab) => tab.key === key);
-    const closedLast = state.tabs.length <= 1 && target !== undefined;
-
-    setState((current) => {
-      const index = current.tabs.findIndex((tab) => tab.key === key);
-
-      if (index === -1) return current;
-      const nextTabs = current.tabs.filter((tab) => tab.key !== key);
-      const nextActive =
-        current.activeKey === key
-          ? (nextTabs[Math.min(index, nextTabs.length - 1)]?.key ?? null)
-          : current.activeKey;
-
-      return { ...current, tabs: nextTabs, activeKey: nextActive };
-    });
-
-    if (closedLast) onClose();
-  };
-
-  const restartTab = (key: string): void => {
-    updateTab(key, (tab) => ({
-      ...tab,
-      terminalId: createTerminalId(),
-      title: `Terminal ${String(tab.index)}`,
-      status: { kind: "starting" },
-      generation: tab.generation + 1,
-    }));
-  };
-
-  if (!open && state.tabs.length === 0) return null;
-
-  return (
-    <section
-      aria-label="Terminal"
-      hidden={!open}
-      {...props(
-        styles.drawer,
-        hairline.blockStart,
-        expanded ? styles.drawerMaximized : styles.drawerSized(height),
-      )}
-    >
-      {open && state.tabs.length === 0 && <MountHook onMount={() => addTab(true)} />}
-
-      {!expanded && (
-        <ResizeSash
-          orientation="horizontal"
-          label="Resize terminal"
-          xstyle={styles.sash}
-          onStart={() => height}
-          onDrag={(delta, startHeight) =>
-            setHeight(Math.max(MIN_DRAWER_HEIGHT, Math.min(MAX_DRAWER_HEIGHT, startHeight - delta)))
-          }
-        />
-      )}
-
-      <div {...props(styles.header, hairline.blockEnd)}>
-        <div {...props(styles.tabsSlot)}>
-          <Tabs.Root
-            value={state.activeKey}
-            xstyle={editorTabStyles.root}
-            onValueChange={(value) => {
-              const key = String(value);
-
-              setState((current) =>
-                current.activeKey === key ? current : { ...current, activeKey: key },
-              );
-            }}
-          >
-            <Tabs.List aria-label="Terminal sessions" xstyle={editorTabStyles.tabs}>
-              {state.tabs.map((tab) => {
-                const selected = tab.key === state.activeKey;
-
-                return (
-                  <span
-                    key={tab.key}
-                    role="presentation"
-                    {...props(
-                      editorTabStyles.item,
-                      selected && [
-                        editorTabStyles.selected,
-                        editorTabStyles.kept,
-                        editorTabStyles.closeShown,
-                      ],
-                    )}
-                  >
-                    <Tabs.Tab
-                      variant="bare"
-                      value={tab.key}
-                      id={`${ids}-tab-${tab.key}`}
-                      aria-controls={`${ids}-panel-${tab.key}`}
-                      title={tab.title}
-                      xstyle={editorTabStyles.tab}
-                      onAuxClick={(event) => {
-                        if (event.button !== 1) return;
-                        event.preventDefault();
-                        closeTab(tab.key);
-                      }}
-                    >
-                      <Icon name="console" size="sm" />
-                      <span {...props(editorTabStyles.label, truncate)}>{tab.title}</span>
-                    </Tabs.Tab>
-                    <span {...props(editorTabStyles.close)}>
-                      <Button
-                        size="2xs"
-                        variant="ghost"
-                        iconOnly
-                        icon="x"
-                        tabIndex={selected ? 0 : -1}
-                        aria-label={`Close ${tab.title}`}
-                        onClick={() => closeTab(tab.key)}
-                      />
-                    </span>
-                  </span>
-                );
-              })}
-            </Tabs.List>
-          </Tabs.Root>
-
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="plus"
-            aria-label="New terminal"
-            onClick={() => addTab()}
-          />
-        </div>
-
-        <div role="toolbar" aria-label="Terminal controls" {...props(styles.actions)}>
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon={expanded ? "minimize" : "expand"}
-            aria-label={expanded ? "Restore terminal height" : "Maximize terminal"}
-            onClick={() => {
-              if (onToggleMaximize !== undefined) onToggleMaximize();
-              else setInternalMaximized((current) => !current);
-            }}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="chevron-down"
-            aria-label="Hide terminal"
-            onClick={onClose}
-          />
-        </div>
-      </div>
-
-      <div {...props(styles.body)}>
-        {state.tabs.map((tab) => {
-          const active = tab.key === state.activeKey;
-
-          return (
-            <div
-              key={tab.key}
-              id={`${ids}-panel-${tab.key}`}
-              role="tabpanel"
-              aria-labelledby={`${ids}-tab-${tab.key}`}
-              hidden={!active}
-              {...props(styles.panel)}
-            >
-              <TerminalTabSession
-                key={`${tab.key}:${String(tab.generation)}`}
-                connection={connection}
-                folder={folder}
-                tab={tab}
-                visible={open && active}
-                onTitle={(title) =>
-                  updateTab(tab.key, (current) =>
-                    current.title === title ? current : { ...current, title },
-                  )
-                }
-                onStatus={(status) => updateTab(tab.key, (current) => ({ ...current, status }))}
-                onRestart={() => restartTab(tab.key)}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </section>
+  return createPortal(
+    <TerminalTabSession
+      key={run.generation}
+      connection={connection}
+      folder={folder}
+      tab={run}
+      visible={visible}
+      onTitle={onTitle}
+      onStatus={(status) => setRun((current) => ({ ...current, status }))}
+      onRestart={() =>
+        setRun((current) => ({
+          terminalId: createTerminalId(),
+          status: { kind: "starting" },
+          generation: current.generation + 1,
+        }))
+      }
+    />,
+    host,
   );
 }
 
 const styles = create({
-  drawer: {
-    position: "relative",
-    display: { default: "flex", ":is([hidden])": "none" },
-    flexDirection: "column",
-    flexShrink: 0,
-    minWidth: 0,
-    minHeight: 0,
-    borderRadius: shell.cardRadius,
-    backgroundColor: role.surfaceMaterial,
-    overflow: "clip",
-  },
-  drawerSized: (height: number) => ({ height }),
-  drawerMaximized: { flex: 1, minHeight: "60%" },
-  sash: {
-    position: "absolute",
-    insetBlockStart: -2,
-    insetInline: 0,
-  },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.s1_5,
-    height: control.heightXl,
-    flexShrink: 0,
-    paddingInline: space.s1_5,
-  },
-  tabsSlot: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1,
-    flex: 1,
-    minWidth: 0,
-    height: "100%",
-    overflow: "clip",
-  },
-  actions: { display: "flex", alignItems: "center", gap: space.px, flexShrink: 0 },
-  body: { position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
   panel: {
-    display: { default: "flex", ":is([hidden])": "none" },
+    display: "flex",
     flexDirection: "column",
     flex: 1,
     minWidth: 0,

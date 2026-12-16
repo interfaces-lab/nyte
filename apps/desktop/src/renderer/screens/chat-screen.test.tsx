@@ -227,7 +227,7 @@ test("a delegate step shows its child as an agent row that opens the child next 
 
   await act(async () => row?.click());
 
-  expect(opened).toEqual([["chat_child", CHAT, child, "next-to-parent"]]);
+  expect(opened).toEqual([["chat_child", CHAT, child]]);
 
   await act(async () => host.querySelector<HTMLElement>('[aria-description^="Agents"]')?.click());
   await settle();
@@ -641,7 +641,7 @@ test("a subagent's question shows in its parent with who asked, and answering it
   expect(card?.textContent).not.toContain("Asked by this chat");
 
   await press(agentLink(card));
-  expect(opened).toEqual([[agent.id, CHAT, agent, "next-to-parent"]]);
+  expect(opened).toEqual([[agent.id, CHAT, agent]]);
 
   await choose(host, "SQLite");
   await press(submitButton(host));

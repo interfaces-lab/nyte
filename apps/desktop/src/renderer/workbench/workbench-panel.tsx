@@ -397,6 +397,7 @@ export function WorkbenchPanel({
             value={separator}
             valueText={`${String(separator.now)}%`}
             title="Drag to resize. Double-click to reset."
+            rule={card ? "none" : "hover"}
             style={card ? workbenchStyles.panelSashCard : workbenchStyles.panelSash}
             onDragStart={() => {
               drag.current = { from: panelWidth, next: panelWidth };

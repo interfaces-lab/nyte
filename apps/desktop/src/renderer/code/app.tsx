@@ -14,10 +14,14 @@ import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { lazy, Suspense, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
-import { shell } from "../theme/schema.stylex.ts";
+import { Sash } from "../layout/sash.tsx";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { titlebarStyles } from "../shell/titlebar.stylex.ts";
+import { SidebarHead, WindowHead } from "../shell/titlebar.tsx";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
 import {
   buildCommandSpecs,
   closeDeletedTabs,
@@ -36,7 +40,6 @@ import type { DefinitionTarget, DiagnosticItem } from "./lsp.ts";
 import { OutlineSection } from "./outline.tsx";
 import { PaneStage } from "./pane-stage.tsx";
 import { ProblemsPanel } from "./problems-panel.tsx";
-import { ResizeSash } from "./resize-sash.tsx";
 import { SearchPanel } from "./search-panel.tsx";
 import { settingsCatalog } from "./settings/catalog.ts";
 import type { DeviceSettings } from "./settings/device.ts";
@@ -46,21 +49,21 @@ import type { SettingsPlace } from "./settings/settings-panel.tsx";
 import {
   activateTab,
   activeTab,
+  applyLayoutAction,
   closePane,
-  closeTab,
   createLayout,
-  focusPane,
+  dismissTab,
   focusedPane,
   listPanes,
   openTab,
   pinTab,
-  resizeSplit,
   setTabDiffStyle,
   splitPane,
   toggleZoomPane,
   updateRenamedTabs,
 } from "./split-layout.ts";
-import type { DiffStyle, SplitDirection, Tab } from "./split-layout.ts";
+import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
+import { useTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
 import { flattenDocumentSymbols } from "./symbols.ts";
 import type { DocumentSymbol } from "./symbols.ts";
@@ -74,10 +77,6 @@ import type {
 import { createWorkspaceFeed } from "./workspace-feed.ts";
 
 export type { AcceptTabEvent, CommitDropResult, DragHoverEvent, WindowDragBridge };
-
-const TerminalDrawer = lazy(async () => ({
-  default: (await import("./terminal-drawer.tsx")).TerminalDrawer,
-}));
 
 type SidebarSection = "files" | "search" | "changes";
 
@@ -102,6 +101,11 @@ export interface HostBridge {
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
 const SIDEBAR_DEFAULT = 248;
+const SIDEBAR_STEP = 16;
+
+function clampSidebar(width: number): number {
+  return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(width)));
+}
 
 function nextNodeId(): string {
   return `node-${crypto.randomUUID()}`;
@@ -121,7 +125,7 @@ export function App({
   readonly home: string;
   readonly settings: DeviceSettings;
   readonly host?: HostBridge;
-  readonly initialTab?: Tab;
+  readonly initialTab?: DocumentTab;
   readonly initialSidebarOpen?: boolean;
 }): ReactElement {
   const state = useSyncExternalStore(connection.state.subscribe, connection.state.get);
@@ -134,6 +138,9 @@ export function App({
     return initialTab === undefined ? base : openTab(base, initialTab);
   });
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT);
+  const [sidebarDrag, setSidebarDrag] = useState<number | undefined>();
+  const shownSidebarWidth = sidebarDrag ?? sidebarWidth;
+  const mac = getShellBridge().platform === "darwin";
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen ?? true);
   const [section, setSection] = useState<SidebarSection>("files");
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -142,11 +149,6 @@ export function App({
   const [explorerCreate, setExplorerCreate] = useState<ExplorerCreateSignal | undefined>(undefined);
   const [findOpen, setFindOpen] = useState(false);
   const [findReplace, setFindReplace] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalLoaded, setTerminalLoaded] = useState(false);
-  const [terminalMaximized, setTerminalMaximized] = useState(false);
-
-  if (terminalOpen && !terminalLoaded) setTerminalLoaded(true);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [diagnosticsByPath, setDiagnosticsByPath] = useState<
     ReadonlyMap<string, readonly DiagnosticItem[]>
@@ -159,12 +161,22 @@ export function App({
   const [place, setPlace] = useState<SettingsPlace | null>(null);
   const lastPlace = useRef<SettingsPlace>({ category: "editor", query: "" });
   const openedDocs = useRef(new Map<string, DocumentHandle>());
+  const terminals = useTerminals({
+    connection,
+    folder,
+    layout,
+    hidden: place !== null,
+    updateLayout: setLayout,
+    newId: nextNodeId,
+    onShow: () => setPlace(null),
+  });
 
   const panes = listPanes(layout.root);
   const paneCount = panes.length;
   const activePane = focusedPane(layout);
   const currentTab = activeTab(activePane);
-  const activePath = currentTab?.path ?? null;
+  const activePath =
+    currentTab === undefined || currentTab.kind === "terminal" ? null : currentTab.path;
   const activeFilePath = currentTab?.kind === "file" ? currentTab.path : null;
 
   useMountEffect(() => feed.start());
@@ -224,6 +236,14 @@ export function App({
     activeDocument()?.scrollToLine(line, column);
   };
 
+  const split = (paneId: string, direction: SplitDirection): void => {
+    const pane = panes.find((candidate) => candidate.id === paneId);
+    const seed =
+      pane !== undefined && activeTab(pane)?.kind === "terminal" ? terminals.fresh() : undefined;
+
+    setLayout((current) => splitPane(current, paneId, direction, nextNodeId, seed));
+  };
+
   const menuActions: Record<string, () => void> = {
     settings: () => {
       setPlace((open) => (open === null ? lastPlace.current : null));
@@ -278,7 +298,9 @@ export function App({
       setLayout((current) => {
         const pane = focusedPane(current);
 
-        return pane.activeKey === null ? current : closeTab(current, pane.id, pane.activeKey);
+        const key = pane.content.activeKey;
+
+        return key === null ? current : dismissTab(current, pane.id, key);
       }),
     "toggle-sidebar": () => setSidebarOpen((open) => !open),
     "view-files": () => showSection("files"),
@@ -292,20 +314,18 @@ export function App({
       setPlace(null);
       setProblemsOpen((open) => !open);
     },
-    "toggle-terminal": () => {
-      setPlace(null);
-      setTerminalOpen((open) => !open);
-    },
+    "toggle-terminal": terminals.toggle,
+    "new-terminal": terminals.create,
     "split-right": () => {
       setPlace(null);
-      setLayout((current) => splitPane(current, current.focusedId, "right", nextNodeId));
+      split(layout.focus[0], "right");
     },
     "split-down": () => {
       setPlace(null);
-      setLayout((current) => splitPane(current, current.focusedId, "down", nextNodeId));
+      split(layout.focus[0], "down");
     },
-    "toggle-zoom": () => setLayout((current) => toggleZoomPane(current, current.focusedId)),
-    "close-pane": () => setLayout((current) => closePane(current, current.focusedId)),
+    "toggle-zoom": () => setLayout((current) => toggleZoomPane(current, current.focus[0])),
+    "close-pane": () => setLayout((current) => closePane(current, current.focus[0])),
   };
 
   const runMenuCommand = (command: string): void => {
@@ -326,10 +346,12 @@ export function App({
         setLayout((current) => {
           const pane = focusedPane(current);
 
-          if (pane.activeKey === null) return current;
+          const key = pane.content.activeKey;
+
+          if (key === null) return current;
           event.preventDefault();
 
-          return closeTab(current, pane.id, pane.activeKey);
+          return dismissTab(current, pane.id, key);
         });
 
         return;
@@ -362,7 +384,9 @@ export function App({
   const activeFlatSymbols =
     activeFilePath === null ? [] : flattenDocumentSymbols(symbolsByPath.get(activeFilePath) ?? []);
   const openFilePaths = new Set(
-    panes.flatMap((pane) => pane.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path)),
+    panes.flatMap((pane) =>
+      pane.content.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path),
+    ),
   );
   const allDiagnostics = [...diagnosticsByPath.entries()]
     .filter(([path]) => openFilePaths.has(path))
@@ -378,7 +402,7 @@ export function App({
     setPlace(null);
     setLayout((current) =>
       options.inSplit === true
-        ? splitPane(current, options.paneId ?? current.focusedId, "right", nextNodeId, tab)
+        ? splitPane(current, options.paneId ?? current.focus[0], "right", nextNodeId, tab)
         : openTab(current, tab, options.paneId),
     );
   };
@@ -447,7 +471,7 @@ export function App({
     currentTab,
     changedPaths,
     paneCount,
-    zoomed: layout.zoomedId !== null,
+    zoomed: layout.zoom !== null,
     sidebarOpen,
   }).map((spec) => ({
     key: spec.key,
@@ -464,59 +488,40 @@ export function App({
 
   return (
     <ToastProvider>
-      <div {...props(styles.shell)}>
+      <div {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
         <FileTypeIconSprite />
         <SettingsScopeContext value={{ connection, folder, home, active: activePath }}>
           <div {...props(styles.body)}>
             {sidebarOpen && (
               <aside
                 aria-label={place === null ? "Explorer" : "Settings"}
-                {...props(styles.sidebar, styles.sidebarSized(sidebarWidth))}
+                {...props(styles.sidebar, styles.sidebarSized(shownSidebarWidth))}
               >
-                <header {...props(styles.sidebarTopBar)}>
-                  <div {...props(styles.topBarControls)}>
-                    <Button
-                      size="md"
-                      variant="ghost"
-                      iconOnly
-                      icon="panel-left"
-                      aria-label="Hide sidebar"
-                      onClick={() => setSidebarOpen(false)}
-                    />
-                    {host?.openNyte !== undefined && (
-                      <Button
-                        size="md"
-                        variant="ghost"
-                        iconOnly
-                        icon="moon"
-                        aria-label="Nyte"
-                        onClick={host.openNyte}
-                      />
-                    )}
-                  </div>
-                  <div {...props(styles.topBarControls)}>
-                    <ToggleGroup
-                      aria-label="Sidebar views"
-                      value={place === null ? [section] : []}
-                      onValueChange={(value) => {
-                        const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
+                <SidebarHead open width={shownSidebarWidth}>
+                  {host?.openNyte !== undefined && (
+                    <Button iconOnly icon="moon" aria-label="Nyte" onClick={host.openNyte} />
+                  )}
+                  <ToggleGroup
+                    aria-label="Sidebar views"
+                    value={place === null ? [section] : []}
+                    onValueChange={(value) => {
+                      const next = SIDEBAR_VIEWS.find((view) => view.value === value[0]);
 
-                        if (next !== undefined) showSection(next.value);
-                      }}
-                    >
-                      {SIDEBAR_VIEWS.map((view) => (
-                        <Toggle
-                          key={view.value}
-                          value={view.value}
-                          size="xs"
-                          iconOnly
-                          icon={view.icon}
-                          aria-label={view.value === "changes" ? changesLabel : view.label}
-                        />
-                      ))}
-                    </ToggleGroup>
-                  </div>
-                </header>
+                      if (next !== undefined) showSection(next.value);
+                    }}
+                  >
+                    {SIDEBAR_VIEWS.map((view) => (
+                      <Toggle
+                        key={view.value}
+                        value={view.value}
+                        size="xs"
+                        iconOnly
+                        icon={view.icon}
+                        aria-label={view.value === "changes" ? changesLabel : view.label}
+                      />
+                    ))}
+                  </ToggleGroup>
+                </SidebarHead>
 
                 <div hidden={place !== null} {...props(styles.fill)}>
                   <div {...props(styles.workspaceRow)}>
@@ -635,16 +640,30 @@ export function App({
                   />
                 )}
 
-                <ResizeSash
+                <Sash
                   orientation="vertical"
                   label="Resize sidebar"
-                  xstyle={styles.sidebarSash}
-                  onStart={() => sidebarWidth}
-                  onDrag={(delta, startWidth) => {
-                    setSidebarWidth(
-                      Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, startWidth + delta)),
-                    );
+                  rule="none"
+                  value={{ now: shownSidebarWidth, min: SIDEBAR_MIN, max: SIDEBAR_MAX }}
+                  style={styles.sidebarSash}
+                  onDrag={(delta) => setSidebarDrag(clampSidebar(sidebarWidth + delta))}
+                  onDragEnd={(commit, delta) => {
+                    setSidebarDrag(undefined);
+
+                    if (commit) setSidebarWidth(clampSidebar(sidebarWidth + delta));
                   }}
+                  onStep={(step) =>
+                    setSidebarWidth(
+                      step.kind === "start"
+                        ? SIDEBAR_MIN
+                        : step.kind === "end"
+                          ? SIDEBAR_MAX
+                          : clampSidebar(
+                              sidebarWidth + step.direction * SIDEBAR_STEP * (step.large ? 4 : 1),
+                            ),
+                    )
+                  }
+                  onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
                 />
               </aside>
             )}
@@ -658,10 +677,11 @@ export function App({
                   layout={layout}
                   files={workspace.files}
                   changedPaths={changedPaths}
-                  sidebarCollapsed={!sidebarOpen}
                   findOpen={findOpen}
                   findReplace={findReplace}
                   dropTarget={tabDrag.dropTarget}
+                  terminalOpen={terminals.open}
+                  terminalHost={terminals.host}
                   dragging={
                     tabDrag.activeDrag === null
                       ? null
@@ -669,13 +689,13 @@ export function App({
                   }
                   hidden={place !== null}
                   callbacks={{
-                    onShowSidebar: () => setSidebarOpen(true),
-                    onFocusPane: (paneId) => setLayout((current) => focusPane(current, paneId)),
+                    onLayoutAction: (action) =>
+                      setLayout((current) => applyLayoutAction(current, action, nextNodeId)),
                     onActivateTab: (paneId, key) =>
                       setLayout((current) => activateTab(current, paneId, key)),
                     onPinTab: (paneId, key) => setLayout((current) => pinTab(current, paneId, key)),
                     onCloseTab: (paneId, key) =>
-                      setLayout((current) => closeTab(current, paneId, key)),
+                      setLayout((current) => dismissTab(current, paneId, key)),
                     onTabPointerDown: tabDrag.beginTabDrag,
                     onOpenFile: (paneId, path) => openFile(path, { paneId }),
                     onOpenDiff: (paneId, path) => openDiff(path, { paneId }),
@@ -683,17 +703,13 @@ export function App({
                       openFile(target.path, { line: target.line, inSplit, paneId }),
                     onSetDiffStyle: (paneId, key, style: DiffStyle) =>
                       setLayout((current) => setTabDiffStyle(current, paneId, key, style)),
-                    onSplit: (paneId, direction: SplitDirection) =>
-                      setLayout((current) => splitPane(current, paneId, direction, nextNodeId)),
-                    onToggleZoom: (paneId) =>
-                      setLayout((current) => toggleZoomPane(current, paneId)),
+                    onSplit: (paneId, edge) => split(paneId, edge === "bottom" ? "down" : "right"),
                     onClosePane: (paneId) => setLayout((current) => closePane(current, paneId)),
-                    onResizeSplit: (splitId, weights) =>
-                      setLayout((current) => resizeSplit(current, splitId, weights)),
                     onQuickOpen: () => {
                       setPlace(null);
                       setPaletteQuery("");
                     },
+                    onToggleTerminal: terminals.toggle,
                     onCloseFind: () => setFindOpen(false),
                     onToggleFindReplace: () => setFindReplace((shown) => !shown),
                     onDiagnosticsChange: (_paneId, path, diagnostics: DocumentDiagnostics) => {
@@ -727,20 +743,9 @@ export function App({
                   />
                 </div>
               )}
-              {terminalLoaded && (
-                <Suspense fallback={null}>
-                  <TerminalDrawer
-                    connection={connection}
-                    folder={folder}
-                    open={place === null && terminalOpen}
-                    maximized={terminalMaximized}
-                    onToggleMaximize={() => setTerminalMaximized((maximized) => !maximized)}
-                    onClose={() => setTerminalOpen(false)}
-                  />
-                </Suspense>
-              )}
+              {terminals.sessions}
               {place !== null && (
-                <div {...props(styles.settingsCard)}>
+                <div {...props(styles.settingsCard, !sidebarOpen && styles.settingsCardBelowHead)}>
                   <SettingsContent catalog={catalog} settings={settings} place={place} />
                 </div>
               )}
@@ -758,7 +763,7 @@ export function App({
             errors={totalErrors}
             warnings={totalWarnings}
             problemsOpen={problemsOpen}
-            terminalOpen={terminalOpen}
+            terminalOpen={terminals.open}
             onToggleProblems={() => runMenuCommand("toggle-problems")}
             onToggleTerminal={() => runMenuCommand("toggle-terminal")}
             onGoToLine={() => openPalette(":")}
@@ -794,11 +799,20 @@ export function App({
               hairline.ringAfter,
             )}
           >
-            <FileTypeIcon path={tabDrag.activeDrag.tab.path} />
+            {tabDrag.activeDrag.tab.kind === "terminal" ? (
+              <Icon name="console" size="sm" />
+            ) : (
+              <FileTypeIcon path={tabDrag.activeDrag.tab.path} />
+            )}
             <span {...props(styles.dragGhostLabel, truncate)}>{tabDrag.activeDrag.label}</span>
           </div>
         )}
         <ToastStack />
+        <WindowHead
+          sidebarOpen={sidebarOpen}
+          mac={mac}
+          onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        />
       </div>
     </ToastProvider>
   );
@@ -806,6 +820,7 @@ export function App({
 
 const styles = create({
   shell: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     height: "100%",
@@ -829,24 +844,6 @@ const styles = create({
     minHeight: 0,
   },
   sidebarSized: (width: number) => ({ width }),
-  sidebarTopBar: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    boxSizing: "border-box",
-    height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
-    paddingBlockStart: shell.cardInset,
-    flexShrink: 0,
-    paddingInlineStart: `max(${shell.trafficLightInset}, 10px)`,
-    paddingInlineEnd: space.s1_5,
-    WebkitAppRegion: "drag",
-  },
-  topBarControls: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.s1,
-    WebkitAppRegion: "no-drag",
-  },
   workspaceRow: {
     display: "flex",
     alignItems: "center",
@@ -903,9 +900,9 @@ const styles = create({
     minHeight: 0,
   },
   sidebarSash: {
-    position: "absolute",
     insetBlock: 0,
-    insetInlineEnd: -2,
+    insetInlineEnd: `calc(${sidebar.handleWidth} / -2)`,
+    width: sidebar.handleWidth,
   },
   dragGhost: {
     "--nyte-hairline-elevation": shadow.shadowMdOutline,
@@ -942,6 +939,7 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     minHeight: 0,
+    paddingBlockStart: shell.cardInset,
     paddingInlineEnd: shell.cardInset,
   },
   mainFull: {
@@ -964,12 +962,12 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-    marginBlockStart: `calc(${shell.cardInset} + ${shell.headerHeight})`,
     borderRadius: shell.cardRadius,
     backgroundColor: role.surfaceMaterial,
     boxShadow: `0 0 0 1px ${role.strokeQuaternary}`,
     overflow: "clip",
   },
+  settingsCardBelowHead: { marginBlockStart: shell.headerHeight },
   srStatus: {
     position: "absolute",
     width: 1,

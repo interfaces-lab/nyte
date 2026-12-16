@@ -1,18 +1,18 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
-import type { Desk, DeskTab } from "../layout/desk.ts";
+import type { Desk, DeskOp, DeskTab } from "../layout/desk.ts";
 import type { LayoutNode, PaneSize, SplitChild } from "../layout/tree.ts";
 import type { DeskStore } from "./desk-store.ts";
 import { importStrip } from "./stored-tabs.ts";
 import type { StoredStrip } from "./stored-tabs.ts";
-import { CUSTOMIZE_TAB_ID, EMPTY_PRESENTATION, windowTabs } from "./tab-state.ts";
-import { reduceTabs, showNext } from "./tab-ops.ts";
+import { EMPTY_PRESENTATION, windowLayout } from "./chat-layout.ts";
+import { reduceChatLayout } from "./chat-layout-ops.ts";
 import type {
+  ChatLayoutAction,
   ChatPane,
-  DraftedTab,
-  TabAction,
-  TabsPresentation,
-  WindowTabsState,
-} from "./tab-state.ts";
+  DraftedPane,
+  LayoutPresentation,
+  WindowLayout,
+} from "./chat-layout.ts";
 
 /** The desk a native window shows. */
 export interface WindowDesk {
@@ -20,7 +20,7 @@ export interface WindowDesk {
   readonly label: string;
 }
 
-/** The desk every Mac's main window opens, so they all show the same tabs. */
+/** The desk every Mac's main window opens, so they all show the same chat layout. */
 export const MAIN_DESK: WindowDesk = { id: "desk_main", label: "Main" };
 
 const WINDOW_DESK_KEY = "nyte.desktop.window:desk";
@@ -168,32 +168,36 @@ export function takeOpeningChat(
   return chat === "" ? undefined : chat;
 }
 
-export type WindowTabsSnapshot =
+export type WindowLayoutSnapshot =
   | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly tabs: WindowTabsState };
+  | { readonly status: "ready"; readonly shown: WindowLayout };
 
-export interface WindowTabsStore {
+export interface WindowLayoutStore {
   readonly subscribe: (listener: () => void) => () => void;
-  readonly getSnapshot: () => WindowTabsSnapshot;
-  /** Runs an action once the desk is ready; before that there are no tabs to act on. */
-  readonly dispatch: (action: TabAction | ((state: WindowTabsState) => TabAction)) => void;
+  readonly getSnapshot: () => WindowLayoutSnapshot;
+  /** Runs an action once the desk is ready; before that there are no panes to act on. */
+  readonly dispatch: (
+    action: ChatLayoutAction | ((shown: WindowLayout) => ChatLayoutAction | undefined),
+  ) => void;
+  /** Resolves once the server has answered every layout change dispatched so far. */
+  readonly flushed: () => Promise<void>;
 }
 
-export interface WindowTabsOptions {
+export interface WindowLayoutOptions {
   /** Opens the window's desk when the first listener comes; it closes with the last. */
   readonly openDesk: () => DeskStore;
   /** Runs beside the open desk, as the workbench keeps its benches there; returns its cleanup. */
   readonly connect?: (desk: DeskStore) => () => void;
   readonly createId: () => string;
-  readonly drafted?: DraftedTab;
+  readonly drafted?: DraftedPane;
   /** The strip the window kept before desks, brought to the desk once and then let go. */
   readonly imported?: { readonly strip: StoredStrip; readonly forget: () => void };
   /** A chat to show once the desk is ready, as a window opened for one does. */
   readonly opening?: IdChat;
-  readonly onChange?: (state: WindowTabsState) => void;
+  readonly onChange?: (shown: WindowLayout) => void;
 }
 
-const LOADING: WindowTabsSnapshot = { status: "loading" };
+const LOADING: WindowLayoutSnapshot = { status: "loading" };
 
 function sameSize(left: PaneSize, right: PaneSize): boolean {
   if (typeof left === "number" || typeof right === "number") return left === right;
@@ -285,40 +289,52 @@ function shareDesk(previous: Desk | undefined, next: Desk): Desk {
   return { ...next, tabs: same ? previous.tabs : shared };
 }
 
-function keepActive(
-  local: TabsPresentation,
-  previous: WindowTabsState | undefined,
-  desk: Desk,
-): TabsPresentation {
-  const open = new Set([
-    ...desk.tabs.map((tab) => tab.id),
-    ...(local.customize === undefined ? [] : [CUSTOMIZE_TAB_ID]),
-  ]);
+function oneTab(desk: Desk): readonly DeskOp[] {
+  const key = `${desk.id}-${String(desk.revision)}`;
 
-  return previous === undefined || open.has(local.activeTabId)
-    ? local
-    : showNext(local, previous.tabs, open);
+  if (desk.tabs.length === 0) {
+    return [
+      {
+        kind: "tab.open",
+        new_tab: {
+          id: `tab-${key}`,
+          preview: false,
+          layout: {
+            root: {
+              kind: "pane",
+              id: `pane-${key}`,
+              content: { kind: "draft", draft: `draft-${key}` },
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  return desk.tabs.slice(1).map((tab): DeskOp => ({ kind: "tab.close", tab: tab.id }));
 }
 
 /**
- * A window's tabs, Rex-style: the arrangement lives on the server desk, shared by every device, and
- * this device keeps which tab shows, the focus in each, Reopen and Customize. Until the desk's
- * first snapshot the window shows no tabs at all.
+ * A window's one chat layout, Rex-style: the arrangement lives on the server desk, shared by every
+ * device, and this device keeps the focus. The desk models a list of tabs; when it holds none the
+ * window opens a New Chat, and when an older version left several, every tab but the first
+ * closes, their chats staying in the sidebar and a New Chat's typed text in this device's drafts.
+ * Until the desk's first snapshot the window shows no panes at all.
  */
-export function createWindowTabs(options: WindowTabsOptions): WindowTabsStore {
+export function createWindowLayout(options: WindowLayoutOptions): WindowLayoutStore {
   const listeners = new Set<() => void>();
   let desk: DeskStore | undefined;
   let stop: (() => void) | undefined;
-  let local = EMPTY_PRESENTATION;
+  let local: LayoutPresentation = EMPTY_PRESENTATION;
   let imported = options.imported;
   let snapshot = LOADING;
   let derivedFrom: Desk | undefined;
   let derivedLocal = local;
   let shared: Desk | undefined;
-  let refilled: string | undefined;
+  let settled: string | undefined;
   let opening = options.opening;
 
-  const derive = (): WindowTabsSnapshot => {
+  const derive = (): WindowLayoutSnapshot => {
     const current = desk?.getSnapshot();
 
     if (current?.status !== "ready") return LOADING;
@@ -328,16 +344,13 @@ export function createWindowTabs(options: WindowTabsOptions): WindowTabsStore {
     }
 
     const next = shareDesk(shared, current.desk);
-    const kept = keepActive(local, snapshot.status === "ready" ? snapshot.tabs : undefined, next);
-    const tabs = windowTabs({ desk: next, local: kept });
+    const shown = windowLayout({ desk: next, local });
 
-    local =
-      tabs.activeTabId === kept.activeTabId ? kept : { ...kept, activeTabId: tabs.activeTabId };
     derivedFrom = current.desk;
     derivedLocal = local;
     shared = next;
 
-    return { status: "ready", tabs };
+    return shown === undefined ? LOADING : { status: "ready", shown };
   };
 
   const publish = (): void => {
@@ -346,18 +359,23 @@ export function createWindowTabs(options: WindowTabsOptions): WindowTabsStore {
     if (next === snapshot) return;
     snapshot = next;
 
-    if (next.status === "ready") options.onChange?.(next.tabs);
+    if (next.status === "ready") options.onChange?.(next.shown);
 
     for (const listener of listeners) listener();
   };
 
-  const run = (action: TabAction | ((state: WindowTabsState) => TabAction)): void => {
+  const run = (
+    action: ChatLayoutAction | ((shown: WindowLayout) => ChatLayoutAction | undefined),
+  ): void => {
     publish();
 
     if (desk === undefined || snapshot.status !== "ready" || shared === undefined) return;
-    const change = reduceTabs(
+    const chosen = typeof action === "function" ? action(snapshot.shown) : action;
+
+    if (chosen === undefined) return;
+    const change = reduceChatLayout(
       { desk: shared, local },
-      typeof action === "function" ? action(snapshot.tabs) : action,
+      chosen,
       options.createId,
       options.drafted,
     );
@@ -376,49 +394,33 @@ export function createWindowTabs(options: WindowTabsOptions): WindowTabsStore {
 
       if (strip !== undefined) {
         imported = undefined;
-        const change = importStrip(
-          strip.strip,
-          current.desk,
-          options.createId,
-          options.drafted ?? (() => false),
-        );
+        const change = importStrip(strip.strip, current.desk, options.createId);
 
         local = change.local;
 
         if (change.ops.length > 0) desk.change(change.ops);
         strip.forget();
-      } else if (current.desk.tabs.length === 0 && current.pending === 0) {
-        const key = `${current.desk.id}-${String(current.desk.revision)}`;
+      }
 
-        if (refilled !== key) {
-          refilled = key;
-          desk.change([
-            {
-              kind: "tab.open",
-              new_tab: {
-                id: `tab-${key}`,
-                preview: false,
-                layout: {
-                  root: {
-                    kind: "pane",
-                    id: `pane-${key}`,
-                    content: { kind: "draft", draft: `draft-${key}` },
-                  },
-                },
-              },
-            },
-          ]);
+      const now = desk.getSnapshot();
+
+      if (now.status === "ready" && now.pending === 0 && now.desk.tabs.length !== 1) {
+        const key = `${now.desk.id}-${String(now.desk.revision)}`;
+
+        if (settled !== key) {
+          settled = key;
+          desk.change(oneTab(now.desk));
         }
       }
     }
 
     publish();
 
-    if (opening !== undefined && snapshot.status === "ready" && snapshot.tabs.tabs.length > 0) {
+    if (opening !== undefined && snapshot.status === "ready") {
       const chatId = opening;
 
       opening = undefined;
-      run({ kind: "open", place: { kind: "chat", chatId }, intent: "permanent" });
+      run({ kind: "open", place: { kind: "chat", chatId } });
     }
   };
 
@@ -455,5 +457,6 @@ export function createWindowTabs(options: WindowTabsOptions): WindowTabsStore {
     },
     getSnapshot: () => snapshot,
     dispatch: run,
+    flushed: () => desk?.flushed() ?? Promise.resolve(),
   };
 }

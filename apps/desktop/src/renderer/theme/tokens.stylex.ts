@@ -9,9 +9,18 @@ export const sidebarMotion = defineVars({
     "@media (prefers-reduced-motion: reduce)": "0s",
   },
   "--nyte-sidebar-slide-offset": "-100%",
-  "--nyte-sidebar-resize-duration": "0s",
-  "--nyte-sidebar-resize-delay": "var(--nyte-sidebar-slide-duration)",
-  "--nyte-sidebar-resize-easing": "linear",
+  /**
+   * The sidebar opening and closing: the card's edge and its first row's inset travel together on
+   * a critically damped spring (stiffness 1000, damping 2√1000, mass 1), sampled into `linear()`.
+   * It is 99.8% of the way at 275ms and never overshoots.
+   */
+  "--nyte-sidebar-resize-duration": {
+    default: "400ms",
+    "@media (prefers-reduced-motion: reduce)": "0s",
+  },
+  "--nyte-sidebar-resize-delay": "0s",
+  "--nyte-sidebar-resize-easing":
+    "linear(0, 0.0271 2%, 0.092 4%, 0.2222 7%, 0.3607 10%, 0.5284 14%, 0.6638 18%, 0.7869 23%, 0.8685 28%, 0.9281 34%, 0.9615 40%, 0.9837 48%, 0.9932 56%, 0.9978 66%, 0.9994 78%, 0.9999 90%, 1)",
 });
 
 export const settingsDensity = defineVars({
@@ -24,18 +33,20 @@ export const settingsDensity = defineVars({
 
 export const layout = defineVars({
   "--nyte-shell-header-height": "36px",
-  "--nyte-titlebar-traffic-light-inset": "calc(77px / var(--nyte-window-zoom, 1))",
+  /** Where the window's head starts: 15px past the lights `macOSTrafficLightPosition` places, which end 78px in. */
+  "--nyte-titlebar-traffic-light-inset": "calc(93px / var(--nyte-window-zoom, 1))",
   "--nyte-shell-card-inset": "8px",
   "--nyte-shell-lead-clear": "0px",
   "--nyte-shell-region-padding-block-start": "6px",
-  "--nyte-shell-card-radius": "var(--nyte-btn-radius-lg)",
+  /** With the 8px inset, a card at a window corner stays inside the window's own 16px curve. */
+  "--nyte-shell-card-radius": { default: "10px", "@media (pointer: coarse)": "14px" },
   "--nyte-tab-min-width": "72px",
   "--nyte-tab-width": "200px",
-  "--nyte-sidebar-width": "256px",
+  "--nyte-sidebar-width": "240px",
   "--nyte-sidebar-handle-width": "8px",
-  "--nyte-sidebar-row-height": "var(--nyte-row-height-md)",
+  "--nyte-sidebar-row-height": "max(30px, var(--nyte-row-height-md))",
   "--nyte-sidebar-ask-row-height": { default: "42px", "@media (pointer: coarse)": "52px" },
-  "--nyte-sidebar-gutter": "8px",
+  "--nyte-sidebar-gutter": "10px",
   "--nyte-sidebar-row-padding-inline": "var(--nyte-row-padding-inline-lg)",
   "--nyte-sidebar-row-gap": "var(--nyte-row-gap)",
   "--nyte-sidebar-section-gap": "8px",

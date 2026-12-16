@@ -113,6 +113,7 @@ export const ICON_NAMES = [
   "new-chat-folder",
   "new-window",
   "nyte",
+  "panel-bottom",
   "panel-left",
   "panel-right",
   "paperclip",

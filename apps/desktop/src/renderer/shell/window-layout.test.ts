@@ -4,16 +4,16 @@ import type { Desk, DeskTab } from "../layout/desk.ts";
 import { parseStrip } from "./stored-tabs.ts";
 import { createDeskStore } from "./desk-store.ts";
 import type { DeskStore } from "./desk-store.ts";
-import { tabFocus, tabPanes } from "./tab-state.ts";
+import { focusedPane, listPanes } from "../layout/tree.ts";
 import {
   claimMainDesk,
-  createWindowTabs,
+  createWindowLayout,
   MAIN_DESK,
   takeOpeningChat,
   windowDesk,
   windowUrl,
-} from "./window-tabs.ts";
-import type { WindowTabsSnapshot, WindowTabsStore } from "./window-tabs.ts";
+} from "./window-layout.ts";
+import type { WindowLayoutSnapshot, WindowLayoutStore } from "./window-layout.ts";
 
 interface FakeServer {
   readonly connection: Connection;
@@ -91,9 +91,9 @@ function counter(): () => string {
 
 function open(
   server: FakeServer,
-  extra: Partial<Parameters<typeof createWindowTabs>[0]> = {},
-): { readonly store: WindowTabsStore; readonly stop: () => void } {
-  const store = createWindowTabs({
+  extra: Partial<Parameters<typeof createWindowLayout>[0]> = {},
+): { readonly store: WindowLayoutStore; readonly stop: () => void } {
+  const store = createWindowLayout({
     openDesk: () =>
       createDeskStore({
         connection: server.connection,
@@ -109,16 +109,19 @@ function open(
   return { store, stop };
 }
 
-function ready(snapshot: WindowTabsSnapshot) {
+function ready(snapshot: WindowLayoutSnapshot) {
   if (snapshot.status !== "ready") throw new Error("The desk isn't ready");
 
-  return snapshot.tabs;
+  return snapshot.shown;
 }
+
+const shownPanes = (snapshot: WindowLayoutSnapshot) =>
+  listPanes(ready(snapshot).layout.root).map((pane) => pane.content);
 
 const changes = (server: FakeServer) =>
   server.calls.filter((call) => call.method === "desks.change");
 
-test("until the desk's first snapshot the window shows no tab at all", async () => {
+test("until the desk's first snapshot the window shows no panes at all", async () => {
   const server = fakeServer();
   const { store, stop } = open(server);
 
@@ -129,7 +132,7 @@ test("until the desk's first snapshot the window shows no tab at all", async () 
   server.push([desk(1, [chatTab("a", "chat_a")])]);
   await settle();
 
-  expect(ready(store.getSnapshot()).tabs.map((tab) => tab.id)).toEqual(["a"]);
+  expect(ready(store.getSnapshot()).tabId).toBe("a");
   stop();
 });
 
@@ -141,9 +144,7 @@ test("an action shows at once and goes to the server as one batch; focus never l
   await settle();
   store.dispatch({ kind: "split", edge: "end" });
 
-  const [tab] = ready(store.getSnapshot()).tabs;
-
-  expect(tab === undefined ? 0 : tabPanes(tab).length).toBe(2);
+  expect(shownPanes(store.getSnapshot())).toHaveLength(2);
   await settle();
   expect(changes(server)).toHaveLength(1);
   expect(changes(server)[0]?.params).toMatchObject({
@@ -152,48 +153,30 @@ test("an action shows at once and goes to the server as one batch; focus never l
     ops: [{ kind: "pane.open", layout: { tab: "a" } }],
   });
 
-  store.dispatch({ kind: "pane", tabId: "a", action: { kind: "focus", pane: "pane-a" } });
+  store.dispatch({ kind: "pane", action: { kind: "focus", pane: "pane-a" } });
   await settle();
 
-  const [focused] = ready(store.getSnapshot()).tabs;
-
-  expect(focused === undefined ? undefined : tabFocus(focused)?.id).toBe("pane-a");
+  expect(focusedPane(ready(store.getSnapshot()).layout).id).toBe("pane-a");
   expect(changes(server)).toHaveLength(1);
   stop();
 });
 
-test("when another device closes the tab shown here, the tab visited before it shows", async () => {
-  const server = fakeServer();
-  const { store, stop } = open(server);
-  const tabs = [chatTab("a", "chat_a"), chatTab("b", "chat_b"), chatTab("c", "chat_c")];
-
-  server.push([desk(1, tabs)]);
-  await settle();
-  store.dispatch({ kind: "activate-tab", tabId: "c" });
-  store.dispatch({ kind: "activate-tab", tabId: "b" });
-  server.push([desk(2, [tabs[0] ?? chatTab("a", "chat_a"), tabs[2] ?? chatTab("c", "chat_c")])]);
-  await settle();
-
-  expect(ready(store.getSnapshot()).activeTabId).toBe("c");
-  stop();
-});
-
-test("a server echo of the same tabs renders no pane again", async () => {
+test("a server echo of the same layout renders no pane again", async () => {
   const server = fakeServer();
   const { store, stop } = open(server);
 
   server.push([desk(1, [chatTab("a", "chat_a")])]);
   await settle();
-  const before = ready(store.getSnapshot()).tabs[0];
+  const before = ready(store.getSnapshot());
 
   server.push([desk(2, [chatTab("a", "chat_a")])]);
   await settle();
 
-  expect(ready(store.getSnapshot()).tabs[0]).toBe(before);
+  expect(ready(store.getSnapshot())).toBe(before);
   stop();
 });
 
-test("a desk emptied elsewhere gets one New Chat tab back", async () => {
+test("a desk emptied elsewhere gets one New Chat back", async () => {
   const server = fakeServer();
   const { store, stop } = open(server);
 
@@ -204,16 +187,39 @@ test("a desk emptied elsewhere gets one New Chat tab back", async () => {
   expect(changes(server)[0]?.params).toMatchObject({
     ops: [{ kind: "tab.open", new_tab: { id: "tab-desk_main-4" } }],
   });
-  expect(ready(store.getSnapshot()).tabs).toHaveLength(1);
+  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "draft", draft: "draft-desk_main-4" }]);
   stop();
 });
 
-test("the strip kept before desks comes in once, and the key is let go", async () => {
+test("a desk an older version left with several tabs folds to its first in one batch, once", async () => {
+  const server = fakeServer();
+  const { store, stop } = open(server);
+  const tabs = [chatTab("a", "chat_a"), chatTab("b", "chat_b"), chatTab("c", "chat_c")];
+
+  server.push([desk(1, tabs)]);
+  await settle();
+
+  expect(changes(server)).toHaveLength(1);
+  expect(changes(server)[0]?.params).toMatchObject({
+    ops: [
+      { kind: "tab.close", tab: "b" },
+      { kind: "tab.close", tab: "c" },
+    ],
+  });
+  expect(ready(store.getSnapshot()).tabId).toBe("a");
+  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "chat", chat: "chat_a" }]);
+  stop();
+});
+
+test("the strip kept before desks comes in once, as the one layout, and the key is let go", async () => {
   const server = fakeServer();
   let forgotten = 0;
   const strip = parseStrip({
     version: 1,
-    tabs: [{ id: "old", place: { kind: "chat", chatId: "chat_old" }, preview: false }],
+    tabs: [
+      { id: "other", place: { kind: "chat", chatId: "chat_other" }, preview: false },
+      { id: "old", place: { kind: "chat", chatId: "chat_old" }, preview: false },
+    ],
     activeTabId: "old",
     recent: [],
     closed: [],
@@ -234,15 +240,13 @@ test("the strip kept before desks comes in once, and the key is let go", async (
     ]),
   ]);
   await settle();
-  server.push([desk(2, [chatTab("x", "chat_x")])]);
-  await settle();
 
   expect(forgotten).toBe(1);
   expect(changes(server)).toHaveLength(1);
   expect(changes(server)[0]?.params).toMatchObject({
     ops: [{ kind: "tab.open" }, { kind: "tab.close", tab: "first" }],
   });
-  expect(ready(store.getSnapshot()).tabs.length).toBeGreaterThan(0);
+  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "chat", chat: "chat_old" }]);
   stop();
 });
 
@@ -311,21 +315,14 @@ test("a holder that stopped renewing frees the shared desk for the next window",
   expect(claimMainDesk({ local, session: memory(), window: "b", now: 60_000 })).toBe(true);
 });
 
-test("a window opened for a chat shows it in its first tab, once", async () => {
+test("a window opened for a chat shows it in its one pane, once", async () => {
   const server = fakeServer();
   const { store, stop } = open(server, { opening: "chat_moved" });
 
   server.push([desk(1, [])]);
   await settle();
 
-  const shown = ready(store.getSnapshot());
-
-  const [first] = shown.tabs;
-
-  expect(shown.tabs).toHaveLength(1);
-  expect(first && tabPanes(first).map((pane) => pane.content)).toEqual([
-    { kind: "chat", chat: "chat_moved" },
-  ]);
+  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "chat", chat: "chat_moved" }]);
 
   const sent = changes(server).length;
 

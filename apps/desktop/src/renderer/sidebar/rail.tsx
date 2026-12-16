@@ -6,17 +6,19 @@ import { create, props } from "@stylexjs/stylex";
 import { motion } from "motion/react";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { shell } from "../theme/schema.stylex.ts";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
 
 const OMEGA = (2 * Math.PI) / 0.18;
 const FLOAT_SPRING = { type: "spring", stiffness: OMEGA ** 2, damping: 2 * OMEGA } as const;
 const FLOAT_CLEARANCE = 12;
 
+const SIDEBAR_RESIZE_SECONDS = 0.4;
+
 const styles = create({
   rail: (width: number) => ({
     position: "absolute",
     insetBlock: 0,
-    insetInlineEnd: 0,
+    insetInlineStart: 0,
     display: "flex",
     flexDirection: "column",
     width,
@@ -24,7 +26,12 @@ const styles = create({
     containerType: "inline-size",
     containerName: "nyte-sidebar",
   }),
-  hidden: { visibility: "hidden" },
+  hidden: {
+    visibility: "hidden",
+    transitionProperty: "visibility",
+    transitionDuration: "0s",
+    transitionDelay: sidebar.resizeDuration,
+  },
   floating: {
     zIndex: layer.chrome,
     insetBlock: `0 ${shell.cardInset}`,
@@ -37,7 +44,10 @@ const styles = create({
   },
 });
 
-/** Docked while `open`; otherwise floats over the content while the pointer is at the window's leading edge. */
+/**
+ * Docked while `open`, where it stays put as the card slides over it; otherwise floats over the
+ * content while the pointer is at the window's leading edge.
+ */
 export function SidebarRail({
   open,
   width,
@@ -96,7 +106,7 @@ export function SidebarRail({
       animate={{ x: open || float === "in" ? 0 : -(width + FLOAT_CLEARANCE) }}
       transition={
         float === undefined
-          ? { duration: 0 }
+          ? { duration: 0, delay: open ? 0 : SIDEBAR_RESIZE_SECONDS }
           : { ...FLOAT_SPRING, delay: float === "out" ? 0.12 : 0 }
       }
       onAnimationComplete={() => {

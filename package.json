@@ -8,8 +8,8 @@
     "build:server": "turbo build --filter=server",
     "build:tui": "turbo build --filter=@nyte-ai/tui",
     "build:desktop": "turbo build --filter=@nyte-ai/desktop",
-    "install:tui": "sh scripts/install-nyte.sh",
     "install:desktop": "node apps/desktop/scripts/install-desktop.mjs",
+    "install:server": "node apps/desktop/scripts/install-desktop.mjs --server",
     "package": "turbo package --filter=@nyte-ai/tui --filter=@nyte-ai/desktop",
     "package:tui": "turbo package --filter=@nyte-ai/tui",
     "package:desktop": "turbo package --filter=@nyte-ai/desktop",
@@ -38,7 +38,6 @@
     "test:server": "turbo test --filter=server"
   },
   "devDependencies": {
-    "@nyte-ai/sdk": "workspace:*",
     "@oxlint/plugins": "^1.97.0",
     "@shadcn/lint": "^0.2.5",
     "@types/node": "^26.6.11",
