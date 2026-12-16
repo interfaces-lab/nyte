@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
-import { preloadPage } from "~/components/mdx";
 import { DocPageView } from "~/components/site/doc-page";
 import { DocFrame } from "~/components/site/frame";
+import { pageContent } from "~/lib/content";
 import { loadPage, useNav } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 import { siteUrl } from "~/lib/shared";
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_site/$page")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "legal", splat: params.page } });
 
-    await preloadPage(page);
+    await pageContent(page).preload();
 
     return page;
   },

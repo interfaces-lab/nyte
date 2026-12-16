@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { DesignNotFound } from "~/components/design-site/not-found";
 import { DesignPageView } from "~/components/design-site/page";
 import { designPublicUrl } from "~/lib/hosts";
-import { preloadPage } from "~/components/mdx";
+import { preloadDesignPage } from "~/components/design-site/mdx";
 import { loadPage } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 import { designName, designUrl } from "~/lib/shared";
@@ -12,7 +12,7 @@ export const Route = createFileRoute("/design/$")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "design", splat: params._splat } });
 
-    await preloadPage(page);
+    await preloadDesignPage(page);
 
     return page;
   },

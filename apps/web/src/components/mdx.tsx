@@ -4,13 +4,7 @@ import type { MDXComponents } from "mdx/types";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import { CodeFrame } from "~/components/site/code-frame";
-import { pageContent } from "~/lib/content";
-import type { DocPage } from "~/lib/docs";
 import { splitHref } from "~/lib/href";
-import { loadDemo } from "~/components/components/example";
-import { componentsMdxComponents } from "~/components/components/mdx";
-import { foundationsMdxComponents } from "~/components/design/mdx";
-import { fieldTripsMdxComponents } from "~/components/field-trips/mdx";
 import { DesktopDownload, PlatformIcon } from "~/components/mdx/install";
 
 function Anchor({ href = "", className, ...rest }: ComponentProps<"a">) {
@@ -30,24 +24,11 @@ function ScrollTable(props: ComponentProps<"table">) {
   );
 }
 
+/** The components every page's MDX can use. Design pages add theirs in `design-site/mdx.tsx`. */
 export const mdxComponents = {
   a: Anchor,
   pre: CodeFrame,
   table: ScrollTable,
-  ...componentsMdxComponents,
-  ...foundationsMdxComponents,
-  ...fieldTripsMdxComponents,
   DesktopDownload,
   PlatformIcon,
 } satisfies MDXComponents;
-
-declare global {
-  type MDXProvidedComponents = typeof mdxComponents;
-}
-
-/** Loads a page's content and the demos it shows, so the page renders without suspending. */
-export async function preloadPage(page: DocPage): Promise<void> {
-  const { examples } = (await pageContent(page).load())._exports;
-
-  if (Array.isArray(examples)) await Promise.all(examples.map(loadDemo));
-}

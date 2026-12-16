@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { DocPageView } from "~/components/site/doc-page";
 import { DocFrame } from "~/components/site/frame";
-import { preloadPage } from "~/components/mdx";
+import { pageContent } from "~/lib/content";
 import { loadPage, useNav } from "~/lib/pages";
 import { pageHead } from "~/lib/seo";
 
@@ -10,7 +10,7 @@ export const Route = createFileRoute("/_site/docs/$")({
   loader: async ({ params }) => {
     const page = await loadPage({ data: { site: "docs", splat: params._splat } });
 
-    await preloadPage(page);
+    await pageContent(page).preload();
 
     return page;
   },
