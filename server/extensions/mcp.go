@@ -78,49 +78,37 @@ type mcpReportParams struct {
 	Error string   `json:"error,omitzero"`
 }
 
-func (e *Extensions) mcpViews(ctx context.Context) (mcpResult, <-chan struct{}, error) {
-	e.mu.Lock()
-	changed := e.changed
-	e.mu.Unlock()
-
-	kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
-	if err != nil {
-		return mcpResult{}, nil, err
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	views := make([]MCPView, len(kept))
-	for i, s := range kept {
-		view := MCPView{MCPServer: s, State: MCPStarting}
-		view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
-		if s.Disabled {
-			view.State = MCPOff
-		} else if r := e.byName[MCPPrefix+s.Name]; r != nil {
-			view.State = MCPConnected
-			for _, tool := range r.tools {
-				view.Tools = append(view.Tools, tool.Name)
-			}
-		} else if report, ok := e.reports[s.Name]; ok {
-			view.State, view.Error = report.State, report.Error
-		}
-		views[i] = view
-	}
-	return mcpResult{Servers: views}, changed, nil
-}
-
-func (e *Extensions) mcpList(ctx context.Context, _ api.Caller, _ api.None) (mcpResult, error) {
-	res, _, err := e.mcpViews(ctx)
-	return res, err
-}
-
 func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emit func(mcpResult) error) (api.None, error) {
 	for {
-		servers, changed, err := e.mcpViews(ctx)
+		e.mu.Lock()
+		changed := e.changed
+		e.mu.Unlock()
+
+		kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 		if err != nil {
 			return api.None{}, err
 		}
-		if err := emit(servers); err != nil {
+
+		e.mu.Lock()
+		views := make([]MCPView, len(kept))
+		for i, s := range kept {
+			view := MCPView{MCPServer: s, State: MCPStarting}
+			view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
+			if s.Disabled {
+				view.State = MCPOff
+			} else if r := e.byName[MCPPrefix+s.Name]; r != nil {
+				view.State = MCPConnected
+				for _, tool := range r.tools {
+					view.Tools = append(view.Tools, tool.Name)
+				}
+			} else if report, ok := e.reports[s.Name]; ok {
+				view.State, view.Error = report.State, report.Error
+			}
+			views[i] = view
+		}
+		e.mu.Unlock()
+
+		if err := emit(mcpResult{Servers: views}); err != nil {
 			return api.None{}, err
 		}
 		select {
@@ -222,7 +210,7 @@ func (e *Extensions) keptMCP(ctx context.Context, name string) (MCPServer, error
 	}
 	at := slices.IndexFunc(kept, func(s MCPServer) bool { return s.Name == name })
 	if at < 0 {
-		return MCPServer{}, apiErrorf(api.CodeNotFound, "no MCP server is named %q; mcp.list names the ones there are", name)
+		return MCPServer{}, apiErrorf(api.CodeNotFound, "no MCP server is named %q; mcp.watch names the ones there are", name)
 	}
 	return kept[at], nil
 }

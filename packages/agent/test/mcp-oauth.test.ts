@@ -276,9 +276,9 @@ afterAll(async () => {
 });
 
 async function mcpState(name: string): Promise<ExtensionsMCPState | undefined> {
-  const { servers } = await active().rig.server.call("mcp.list", {});
-
-  return servers.find((server) => server.name === name)?.state;
+  for await (const { servers } of active().rig.server.watch("mcp.watch", {})) {
+    return servers.find((server) => server.name === name)?.state;
+  }
 }
 
 async function callTool(tool: string): Promise<ChatsMessage> {
@@ -371,7 +371,11 @@ test("an MCP server behind OAuth asks for sign-in, then its tools work, refresh,
   await expect.poll(() => mcpState("linear"), POLL).toBe("connected");
   expect((await callTool("mcp__linear__whoami")).parts[0]?.text).toBe("called with at-1");
 
-  const shown = JSON.stringify(await server.server.call("mcp.list", {}));
+  let shown = "";
+  for await (const servers of server.server.watch("mcp.watch", {})) {
+    shown = JSON.stringify(servers);
+    break;
+  }
 
   expect(shown).not.toMatch(/at-1|rt-1|code-/u);
   const kept = await active().engine.call("blobs.read", { name: "mcp-auth" });

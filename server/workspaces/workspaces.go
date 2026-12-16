@@ -136,7 +136,6 @@ type removeParams struct {
 
 func (w *Workspaces) Methods() []api.Method {
 	return []api.Method{
-		api.Define("workspaces.list", "Read the workspaces once: the first event workspaces.watch would send, as a plain result.", w.listWorkspaces, api.Repeatable),
 		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list; the call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
 		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it; without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing; for another path it is refused as a conflict.", w.addWorkspace, api.Repeatable),
 		api.Define("workspaces.update", "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given. A workspace pinned goes last among the pinned, and one unpinned first among the others, unless position is given: its place in the list as workspaces.watch sends it, counted from 0, kept among the pinned for a pinned workspace and among the others for the rest.", w.updateWorkspace, api.Repeatable),
@@ -152,10 +151,6 @@ func (w *Workspaces) write(ctx context.Context, change func(*store.Tx) error) er
 	w.watching.Kick()
 
 	return nil
-}
-
-func (w *Workspaces) listWorkspaces(ctx context.Context, _ api.Owner, _ api.None) (WorkspaceList, error) {
-	return w.workspaces(ctx)
 }
 
 func (w *Workspaces) watchWorkspaces(ctx context.Context, _ api.Owner, _ api.None, emit func(WorkspaceList) error) (api.None, error) {

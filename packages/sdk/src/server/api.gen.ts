@@ -1996,12 +1996,6 @@ export interface Methods {
     };
     result: {};
   };
-  "mcp.list": {
-    params: {};
-    result: {
-      servers: ExtensionsMCPView[];
-    };
-  };
   "mcp.login": {
     params: {
       id: string;
@@ -2038,41 +2032,9 @@ export interface Methods {
     };
     result: {};
   };
-  "models.add_provider": {
-    params: {
-      name: string;
-      address: string;
-      api: ModelsWire;
-      key?: string;
-      models: string[];
-    };
-    result: {
-      provider: string;
-      file: string;
-    };
-  };
   "models.list": {
     params: {};
     result: ModelsView;
-  };
-  "models.offered": {
-    params: {
-      provider: string;
-    };
-    result: {
-      models: ModelsModel[];
-    };
-  };
-  "models.probe": {
-    params: {
-      provider?: string;
-      address?: string;
-      api?: ModelsWire;
-      key?: string;
-    };
-    result: {
-      models: string[];
-    };
   };
   "models.refresh": {
     params: {};
@@ -2643,10 +2605,6 @@ export interface Methods {
       chats: number;
     };
   };
-  "workspaces.list": {
-    params: {};
-    result: WorkspacesWorkspaceList;
-  };
   "workspaces.remove": {
     params: {
       workspace: IdWorkspace;
@@ -3075,9 +3033,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "mcp.add": {},
   "mcp.answer": {},
   "mcp.cancel": {},
-  "mcp.list": {
-    "repeatable": true
-  },
   "mcp.login": {
     "repeatable": true,
     "stream": true
@@ -3089,12 +3044,9 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "models.add_provider": {},
   "models.list": {
     "repeatable": true
   },
-  "models.offered": {},
-  "models.probe": {},
   "models.refresh": {},
   "models.set_default": {},
   "models.set_enabled": {},
@@ -3243,9 +3195,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "workspaces.add": {
     "repeatable": true
   },
-  "workspaces.list": {
-    "repeatable": true
-  },
   "workspaces.remove": {
     "repeatable": true
   },
@@ -3260,4 +3209,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "4e89a87bcdb2";
+export const schemaHash = "a4822e9a6b61";

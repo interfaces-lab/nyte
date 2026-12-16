@@ -506,9 +506,12 @@ test("an MCP server the owner adds is started and its tools run on it", async ()
     args: [join(import.meta.dirname, "fixtures", "fake-mcp-server.mjs")],
   });
 
-  await expect
-    .poll(async () => (await rig.server.call("mcp.list", {})).servers[0], { timeout: 5000 })
-    .toMatchObject({ state: "connected", tools: ["mcp__fake__echo_back"] });
+  for await (const { servers } of rig.server.watch("mcp.watch", {})) {
+    if (servers[0]?.state === "connected") {
+      expect(servers[0].tools).toEqual(["mcp__fake__echo_back"]);
+      break;
+    }
+  }
 
   const { result } = await callTool("mcp__fake__echo_back", { text: "hi" });
 

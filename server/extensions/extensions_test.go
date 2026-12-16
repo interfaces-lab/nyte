@@ -435,7 +435,7 @@ func TestMCPServersAreTheOwnersAndShowHowTheyAreDoing(t *testing.T) {
 	t.Parallel()
 
 	app := nytetest.New(t)
-	servers := func() *nytetest.JSON { return app.Engine().Call("mcp.list", params{}).JSON() }
+	servers := func() *nytetest.JSON { return app.Engine().Watch("mcp.watch", params{}).Next() }
 
 	for _, bad := range []params{
 		{"name": "files", "command": "npx", "url": "https://x"},
@@ -489,11 +489,10 @@ func TestACodeOnlyToolIsListedForScriptsNotTheModel(t *testing.T) {
 	app.Owner().Call("mcp.add", params{"name": "design", "command": "design-mcp"}).AssertOK()
 	app.Owner().Call("mcp.add", params{"name": "files", "command": "files-mcp", "exposure": "direct"}).AssertOK()
 	app.Owner().Call("mcp.add", params{"name": "bad", "command": "x", "exposure": "hidden"}).AssertCode(api.CodeBadRequest)
-	app.Engine().Call("mcp.list", params{}).JSON().
+	app.Engine().Watch("mcp.watch", params{}).Next().
 		Count("servers", 2).
 		Equals("servers.0.exposure", "codemode").
 		Equals("servers.1.exposure", "direct")
-	app.Engine().Watch("mcp.watch", params{}).Next().Equals("servers.0.exposure", "codemode")
 }
 
 func TestCommandOptionsFollowTheRegistrationAndRunAsText(t *testing.T) {
@@ -542,7 +541,7 @@ func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
 	unserved.End().AssertOK()
 
 	app.Engine().Call("mcp.report", params{"name": "linear", "state": "needs_sign_in"}).AssertOK()
-	owner.Call("mcp.list", params{}).JSON().Equals("servers.2.state", "needs_sign_in")
+	owner.Watch("mcp.watch", params{}).Next().Equals("servers.2.state", "needs_sign_in")
 
 	pasted := make(chan string, 1)
 	canceled := make(chan string, 1)
@@ -599,8 +598,8 @@ func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
 	after.AssertNoMore()
 	owner.Call("mcp.answer", params{"id": "l1", "value": "again"}).AssertCode(api.CodeConflict)
 
-	if shown := string(owner.Call("mcp.list", params{}).JSON().Raw("")); strings.Contains(shown, "secret-code") {
-		t.Errorf("mcp.list answered %s, which holds what the sign-in was answered with", shown)
+	if shown := string(owner.Watch("mcp.watch", params{}).Next().Raw("")); strings.Contains(shown, "secret-code") {
+		t.Errorf("mcp.watch sent %s, which holds what the sign-in was answered with", shown)
 	}
 
 	abandoned := owner.Watch("mcp.login", login("l2", "linear"))

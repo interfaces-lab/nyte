@@ -1950,24 +1950,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "mcp.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "servers": { "type": "array", "items": { "$ref": "#/$defs/extensions.MCPView" } }
-          },
-          "required": ["servers"]
-        }
-      },
-      "description": "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner", "engine"],
-      "repeatable": true
-    },
     "mcp.login": {
       "type": "object",
       "properties": {
@@ -2058,37 +2040,11 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.",
+      "description": "Follow the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model. The first event lists them all, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
       "repeatable": true
-    },
-    "models.add_provider": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string" },
-            "address": { "type": "string" },
-            "api": { "$ref": "#/$defs/models.Wire" },
-            "key": { "type": "string" },
-            "models": { "type": "array", "items": { "type": "string" } }
-          },
-          "required": ["name", "address", "api", "models"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "provider": { "type": "string" }, "file": { "type": "string" } },
-          "required": ["provider", "file"]
-        }
-      },
-      "description": "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models. It is saved to the owner's models.json under an ID made from its name, and listed once this answers. Answers with that ID and the file's path. A name whose ID another provider or an agent has is refused.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
     },
     "models.list": {
       "type": "object",
@@ -2101,52 +2057,6 @@
       "additionalProperties": false,
       "callers": ["owner"],
       "repeatable": true
-    },
-    "models.offered": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "provider": { "type": "string" } },
-          "required": ["provider"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": {
-            "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
-          },
-          "required": ["models"]
-        }
-      },
-      "description": "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from. A provider there isn't is refused.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "models.probe": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "provider": { "type": "string" },
-            "address": { "type": "string" },
-            "api": { "$ref": "#/$defs/models.Wire" },
-            "key": { "type": "string" }
-          },
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "models": { "type": "array", "items": { "type": "string" } } },
-          "required": ["models"]
-        }
-      },
-      "description": "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its address, the wire format it speaks and its key when it takes one, which may name an environment variable as $NAME. Answers with the IDs it lists, and fails saying why when the key is refused or the list can't be read.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
     },
     "models.refresh": {
       "type": "object",
@@ -3564,18 +3474,6 @@
         }
       },
       "description": "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it; without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing; for another path it is refused as a conflict.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "workspaces.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/workspaces.WorkspaceList" }
-      },
-      "description": "Read the workspaces once: the first event workspaces.watch would send, as a plain result.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6345,16 +6243,12 @@
     "mcp.add",
     "mcp.answer",
     "mcp.cancel",
-    "mcp.list",
     "mcp.login",
     "mcp.reconnect",
     "mcp.remove",
     "mcp.report",
     "mcp.watch",
-    "models.add_provider",
     "models.list",
-    "models.offered",
-    "models.probe",
     "models.refresh",
     "models.set_default",
     "models.set_enabled",
@@ -6421,7 +6315,6 @@
     "work.watch",
     "workspace.trust",
     "workspaces.add",
-    "workspaces.list",
     "workspaces.remove",
     "workspaces.update",
     "workspaces.watch"
@@ -6491,7 +6384,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "4e89a87bcdb2",
+  "hash": "a4822e9a6b61",
   "services": {
     "type": "object",
     "properties": {

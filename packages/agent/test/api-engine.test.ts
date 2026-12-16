@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -624,40 +624,12 @@ test("the catalog is asked for again with the copy's ETag, and an unchanged one 
   expect((await view()).providers.map((each) => each.id)).toContain("acme-completions");
 });
 
-test("a key is scanned before it is saved, and a custom provider goes to models.json without its pasted key", async () => {
+test("a refused key leaves the provider signed out", async () => {
   expect(await provider("unsigned")).toMatchObject({ configured: false, models: [], offers: 1 });
-  expect(await rig.server.call("models.offered", { provider: "unsigned" })).toEqual({
-    models: [expect.objectContaining({ id: "u-1" })],
-  });
-  expect(await rig.server.call("models.probe", { provider: "unsigned", key: "sk-new" })).toEqual({
-    models: ["u-1", "u-2"],
-  });
-  await expect(
-    rig.server.call("models.probe", { provider: "unsigned", key: "sk-wrong" }),
-  ).rejects.toThrow("Unsigned refused that key.");
   const refused = await signIn({ provider: "unsigned", method: "api_key" }, () => "sk-wrong");
   expect(refused.at(-1)).toMatchObject({
     type: "failed",
     message: expect.stringContaining("refused"),
   });
   expect(await provider("unsigned")).toMatchObject({ configured: false });
-
-  const custom = {
-    name: "My Proxy",
-    address: `${acme.url}/v1`,
-    api: "openai-completions" as const,
-    key: "sk-literal",
-    models: ["c-1"],
-  };
-  expect(await rig.server.call("models.add_provider", custom)).toEqual({
-    provider: "my-proxy",
-    file: join(home, "models.json"),
-  });
-  expect(readFileSync(join(home, "models.json"), "utf8")).not.toContain("sk-literal");
-  expect(await provider("my-proxy")).toMatchObject({ configured: true, models: [{ id: "c-1" }] });
-  expect((await say("my-proxy", "c-1", "hello")).run).toMatchObject({ status: "completed" });
-  expect(acme.asked.at(-1)?.headers.authorization).toBe("Bearer sk-literal");
-  await expect(
-    rig.server.call("models.add_provider", { ...custom, name: "my proxy" }),
-  ).rejects.toThrow("already there");
 });
