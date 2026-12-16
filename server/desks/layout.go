@@ -111,9 +111,9 @@ const (
 	ContentDraft ContentKind = "draft"
 )
 
-// Content is what a pane shows. A chat tab's pane shows a chat or a draft, an
-// object on the wire; a bench's pane shows a slot, a string: the ID of the
-// bench tab it shows, or "editor" for the Editor and the files.
+// Content is what a pane shows. A chat tab's pane shows a chat or a draft,
+// written as an object. A bench's pane shows a slot, written as a string: the
+// ID of the bench tab it shows, or "editor" for the Editor and the files.
 type Content struct {
 	Kind      ContentKind
 	Chat      id.Chat
@@ -181,8 +181,8 @@ func (c Content) String() string {
 	return "slot " + c.Slot
 }
 
-// Node is a pane, a stack or a split. A pane has content; a stack has its
-// panes and the one that shows; a split has a direction and its children.
+// Node is a pane, a stack or a split. A pane has content, a stack has its
+// panes and the one that shows, and a split has a direction and children.
 type Node struct {
 	Kind      NodeKind  `json:"kind"`
 	ID        string    `json:"id"`

@@ -138,7 +138,7 @@ func (s *SignIns) Going(id string) error {
 	return err
 }
 
-// Cancel ends the sign-in id; its followers get the step failed.
+// Cancel ends the sign-in id. Its followers get the step failed.
 func (s *SignIns) Cancel(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

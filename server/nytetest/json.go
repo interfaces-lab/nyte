@@ -21,8 +21,8 @@ import (
 //		Count("turns", 1).
 //		Each("runs", func(run *nytetest.JSON) { run.Equals("status", "completed") })
 //
-// Paths use dots, such as "runs.0.status", with lists counted from 0; "" is
-// the value itself. Inside Scope and Each, paths start at the scoped value. A
+// Paths use dots, such as "runs.0.status", with lists counted from 0, and ""
+// is the value itself. Inside Scope and Each, paths start at the scoped value. A
 // failure names the path that didn't match and what was there.
 type JSON struct {
 	t    testing.TB
@@ -71,7 +71,7 @@ func (j *JSON) Missing(path string) *JSON {
 }
 
 // Equals fails the test unless the value at path is want once both are
-// written as JSON. Keys can come in any order; lists keep theirs.
+// written as JSON. Keys can come in any order, but lists keep theirs.
 func (j *JSON) Equals(path string, want any) *JSON {
 	j.t.Helper()
 

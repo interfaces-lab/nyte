@@ -326,7 +326,7 @@ func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall
 	}
 }
 
-// lineNumber is a line of a file, counted from 1; count is zero or more; and
+// lineNumber is a line of a file, counted from 1. count is zero or more, and
 // nonBlank is text with more than spaces in it.
 type (
 	lineNumber int

@@ -171,7 +171,8 @@ func (OpKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TabOpen, TabClose, TabMove, TabSet, PaneOpen, PaneMove, PaneClose, PaneReplace, PaneReorder, PaneActivate, PaneResize, PaneZoom, PaneCollapse, BenchOpen, BenchAdd, BenchClose, BenchSet}}
 }
 
-// Op is one change to a desk; kind says which, and which fields it takes.
+// Op is one change to a desk. Its kind says which change, and which fields it
+// takes.
 type Op struct {
 	Kind      OpKind    `json:"kind"`
 	Tab       string    `json:"tab,omitzero" jsonschema:"tab.close, tab.move, tab.set: the chat tab; bench.close, bench.set: the bench tab"`

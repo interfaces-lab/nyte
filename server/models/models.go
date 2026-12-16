@@ -65,17 +65,15 @@ func (Mode) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak"}}
 }
 
-// Kind says which engine does a provider's turns: api, where Nyte runs the
-// loop and calls the model itself; harness, where an agent on this machine
-// runs the loop and Nyte drives it through its SDK; acp, where Nyte talks to
-// a CLI agent over the Agent Client Protocol.
+// Kind says which engine does a provider's turns.
 type Kind string
 
 const (
-	// KindAPI is a provider Nyte calls itself.
+	// KindAPI is a provider whose models Nyte calls itself, running the
+	// agent's loop.
 	KindAPI Kind = "api"
-	// KindHarness is an agent on this machine that Nyte drives through its
-	// SDK.
+	// KindHarness is an agent on this machine that runs its own loop, which
+	// Nyte drives through the agent's SDK.
 	KindHarness Kind = "harness"
 	// KindACP is a CLI agent Nyte talks to over the Agent Client Protocol.
 	KindACP Kind = "acp"

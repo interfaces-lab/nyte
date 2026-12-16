@@ -134,7 +134,7 @@ func (a *App) Server() *app.App { return a.server }
 
 // Restart stops the server as a signal stops it, so the calls still running
 // are canceled as the server stopping, and starts it again on the same home.
-// Owner and Engine connect again; every other connection stays closed.
+// Owner and Engine connect again, and every other connection stays closed.
 func (a *App) Restart() {
 	a.t.Helper()
 	a.Close()
@@ -142,8 +142,8 @@ func (a *App) Restart() {
 }
 
 // Move stops the server, moves its home to a new path, as an owner renames
-// the folder, and starts the server there. Owner and Engine connect again;
-// every other connection stays closed.
+// the folder, and starts the server there. Owner and Engine connect again,
+// and every other connection stays closed.
 func (a *App) Move() {
 	a.t.Helper()
 	a.Close()

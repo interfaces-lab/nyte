@@ -291,8 +291,9 @@ func (d *Desks) change(ctx context.Context, _ api.Owner, p changeParams) (change
 	return result, err
 }
 
-// Forget closes, in every desk, what tx took away for good: a chat's panes,
-// and a tab left with none; a terminal's bench tabs. It is the store's Forget.
+// Forget closes, in every desk, what tx took away for good: the panes of a
+// deleted chat, with a tab they leave empty, and the bench tabs of a removed
+// terminal. It is the store's Forget.
 func (d *Desks) Forget(ctx context.Context, tx *store.Tx, gone store.Gone) error {
 	desks, err := read(ctx, tx)
 	if err != nil {

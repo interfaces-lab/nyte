@@ -73,7 +73,8 @@ func (r *Result) String(path string) string {
 	return r.JSON().String(path)
 }
 
-// Decode reads the value at path in the result into a T; "" is the whole.
+// Decode reads the value at path in the result into a T. The path "" reads
+// the whole result.
 func (r *Result) Decode[T any](path string) T {
 	r.t.Helper()
 

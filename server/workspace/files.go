@@ -306,7 +306,7 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 // Ignored asks git which paths under root it ignores, as files.list lists
 // them: relative to root, a folder with a trailing slash, and ./ when root
 // itself is ignored. An ignored folder stands for everything in it. paths
-// narrow the question to those paths; none asks about all of root. A root
+// narrow the question to those paths, and none asks about all of root. A root
 // outside any repository ignores nothing.
 func Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)

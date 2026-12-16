@@ -169,7 +169,7 @@ func (s *Settings) Methods() []api.Method {
 }
 
 // Declare replaces the settings and sections source declares, which Check has
-// passed. A setting another source declares is refused; a section another
+// passed. A setting another source declares is refused, and a section another
 // source declares keeps the icon the first gave it. withdraw takes these away
 // again, unless source has declared others since.
 func (s *Settings) Declare(source string, given []Declaration, sections []Section) (withdraw func(), err error) {
