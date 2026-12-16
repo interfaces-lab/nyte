@@ -26,12 +26,15 @@ type scalar interface {
 	JSONSchema() *jsonschema.Schema
 }
 
+// Cursor marks a place in a stream of events, written as a decimal string.
 type Cursor uint64
 
+// MarshalText writes c in decimal.
 func (c Cursor) MarshalText() ([]byte, error) {
 	return strconv.AppendUint(nil, uint64(c), 10), nil
 }
 
+// UnmarshalText reads c in decimal.
 func (c *Cursor) UnmarshalText(text []byte) error {
 	value, err := strconv.ParseUint(string(text), 10, 64)
 	if err != nil {
@@ -41,38 +44,47 @@ func (c *Cursor) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// JSONSchema returns the schema of a Cursor: a string of digits.
 func (Cursor) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: "^[0-9]+$"}
 }
 
+// JSONObject is any JSON object, kept as it was written.
 type JSONObject jsontext.Value
 
+// MarshalJSONTo writes o as it is.
 func (o JSONObject) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return enc.WriteValue(jsontext.Value(o))
 }
 
+// UnmarshalJSONFrom keeps a copy of the value read.
 func (o *JSONObject) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	value, err := dec.ReadValue()
 	*o = JSONObject(value.Clone())
 	return err
 }
 
+// JSONSchema returns the schema of a JSONObject: any object.
 func (JSONObject) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}
 }
 
+// JSON is any JSON value, kept as it was written.
 type JSON jsontext.Value
 
+// MarshalJSONTo writes j as it is.
 func (j JSON) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return enc.WriteValue(jsontext.Value(j))
 }
 
+// UnmarshalJSONFrom keeps a copy of the value read.
 func (j *JSON) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	value, err := dec.ReadValue()
 	*j = JSON(value.Clone())
 	return err
 }
 
+// JSONSchema returns the schema of a JSON: any value.
 func (JSON) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{}
 }

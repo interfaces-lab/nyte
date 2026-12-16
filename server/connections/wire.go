@@ -73,6 +73,8 @@ var (
 	binaryEmptyJSON = jsontext.Value("{}")
 )
 
+// BinaryFrame is a binary frame decoded: a tag and the call's id, with the
+// event or response it carries, or the error it ended with.
 type BinaryFrame struct {
 	Tag     byte
 	ID      uint64
@@ -87,6 +89,9 @@ func uvarintLen(x uint64) int {
 	return (bits.Len64(x) + 6) / 7
 }
 
+// EncodeBinaryRequest encodes a binary request for method with params. slot 0
+// names the method in full; another slot names it by number, as defined by
+// the first request that passes define.
 func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, define bool) []byte {
 	if isEmptyParams(params) {
 		params = nil
@@ -116,18 +121,21 @@ func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, 
 	return append(buf, params...)
 }
 
+// EncodeBinaryCancel encodes a cancel of the call id.
 func EncodeBinaryCancel(id uint64) []byte {
 	var out [1 + binary.MaxVarintLen64]byte
 	out[0] = TagCancel
 	return out[:1+binary.PutUvarint(out[1:], id)]
 }
 
+// EncodeBinaryAck encodes the ack of the call id's latest event.
 func EncodeBinaryAck(id uint64) []byte {
 	var out [1 + binary.MaxVarintLen64]byte
 	out[0] = TagAck
 	return out[:1+binary.PutUvarint(out[1:], id)]
 }
 
+// DecodeBinaryFrame decodes a frame the server sent.
 func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 	tag, id, rest, err := readHeader(raw)
 	if err != nil {

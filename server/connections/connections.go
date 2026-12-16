@@ -1,3 +1,6 @@
+// Package connections serves the API on the server's Unix sockets, over a
+// WebSocket in text or binary frames, with patches and one DEFLATE stream for
+// the clients that ask for them.
 package connections
 
 import (
@@ -25,15 +28,19 @@ import (
 	"github.com/interfaces-lab/nyte/server/webui"
 )
 
+// The Frame types are the type of a text frame: a client's request or cancel,
+// the ack that resumes a snapshot stream, and the server's event or response.
+// The server sends request frames to a client too, for the calls it makes on
+// the services the client serves.
 const (
 	FrameRequest  = "request"
 	FrameCancel   = "cancel"
 	FrameAck      = "ack"
 	FrameEvent    = "event"
 	FrameResponse = "response"
-
-	maxInFlight = 1024
 )
+
+const maxInFlight = 1024
 
 var (
 	liveness     = keepalive.Limits{Quiet: 30 * time.Second, Answer: 15 * time.Second, Stall: 10 * time.Second}
@@ -45,14 +52,20 @@ var (
 	errMalformedText = errors.New(`a frame is {"type":"request","id":"…","method":"…","params":{…}} or {"type":"cancel","id":"…"}, or an event or response frame answering a call the server made`)
 )
 
+// Socket is a Unix socket Serve listens on: who Admit lets in, and the HTTP
+// routes it serves beside the API.
 type Socket struct {
 	Path   string
 	Admit  Admit
 	Routes map[string]http.Handler
 }
 
+// Admit names who is calling on a request that opens a connection, which the
+// server numbers, or refuses it.
 type Admit func(r *http.Request, connection uint64) (api.Caller, error)
 
+// Owner admits the owner, when the system vouches that the peer runs as the
+// owner's user.
 func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -60,6 +73,8 @@ func Owner(r *http.Request, _ uint64) (api.Caller, error) {
 	return api.Owner{}, nil
 }
 
+// Engine admits an engine as the connection it is, when the system vouches
+// that the peer runs as the owner's user.
 func Engine(r *http.Request, connection uint64) (api.Caller, error) {
 	if err := ownSocket(r); err != nil {
 		return nil, err
@@ -80,6 +95,7 @@ func ownSocket(r *http.Request) error {
 	return nil
 }
 
+// Request is a text frame a client sends: a request, or a cancel of one.
 type Request struct {
 	Type   string         `json:"type"`
 	ID     string         `json:"id"`
@@ -87,6 +103,8 @@ type Request struct {
 	Params jsontext.Value `json:"params,omitzero"`
 }
 
+// Frame is a text frame the server sends: an event or the response that ends
+// a call.
 type Frame struct {
 	Type   string         `json:"type"`
 	ID     string         `json:"id"`
@@ -145,6 +163,8 @@ type outgoing struct {
 	arrived chan struct{}
 }
 
+// Serve serves registry on each socket until ctx is done or one of them
+// fails, then lets the requests still running drain for up to 10 seconds.
 func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, sockets ...Socket) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -213,6 +233,8 @@ func Serve(ctx context.Context, registry *api.Registry, log *slog.Logger, socket
 	return err
 }
 
+// Handler serves the API's WebSocket and a socket's routes to the callers its
+// Admit lets in.
 type Handler struct {
 	mux       *http.ServeMux
 	admit     Admit
@@ -220,6 +242,9 @@ type Handler struct {
 	open      sync.WaitGroup
 }
 
+// NewHandler returns a Handler serving registry, and routes to the owner,
+// with the web UI at GET / unless routes has one. Its connections end when
+// ctx is done.
 func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, admit Admit, routes map[string]http.Handler) *Handler {
 	h := &Handler{mux: http.NewServeMux(), admit: admit}
 
@@ -317,6 +342,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 	return h
 }
 
+// ServeHTTP admits the caller and serves the request as them.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	caller, err := h.admit(r, h.connected.Add(1))
 	if err != nil {
@@ -326,6 +352,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 }
 
+// Wait waits until every connection h serves has ended.
 func (h *Handler) Wait() { h.open.Wait() }
 
 func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
@@ -800,6 +827,7 @@ func (l ownerOnly) Accept() (net.Conn, error) {
 	}
 }
 
+// Client returns an HTTP client that reaches the server's socket at path.
 func Client(path string) *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -809,6 +837,8 @@ func Client(path string) *http.Client {
 	}}
 }
 
+// Dial opens the API's WebSocket on the socket at path, serving services to
+// the server.
 func Dial(ctx context.Context, path string, services ...string) (*websocket.Conn, error) {
 	address := "ws://nyte/api/control"
 	if len(services) > 0 {
