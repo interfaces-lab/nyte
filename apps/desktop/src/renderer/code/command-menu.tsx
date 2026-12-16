@@ -149,9 +149,56 @@ function parseMode(query: string): MenuMode {
   return { kind: "files", needle: query.trim().toLocaleLowerCase() };
 }
 
+const lastFileRows = new WeakMap<
+  readonly string[],
+  { readonly needle: string; readonly rows: readonly MenuRow[] }
+>();
+
+function fileRows(files: readonly string[], needle: string): readonly MenuRow[] {
+  const last = lastFileRows.get(files);
+
+  if (last?.needle === needle) return last.rows;
+  const matched =
+    needle === ""
+      ? files.slice(0, FILE_MATCH_LIMIT)
+      : files
+          .flatMap((path) => {
+            const name = path.slice(path.lastIndexOf("/") + 1);
+            const nameScore = fuzzyScore(name, needle);
+            const score = nameScore ?? fuzzyScore(path, needle);
+
+            return score === undefined
+              ? []
+              : [{ path, score, matchedName: nameScore !== undefined }];
+          })
+          .sort(
+            (left, right) =>
+              Number(right.matchedName) - Number(left.matchedName) ||
+              right.score - left.score ||
+              left.path.localeCompare(right.path),
+          )
+          .slice(0, FILE_MATCH_LIMIT)
+          .map((entry) => entry.path);
+
+  const rows = matched.map((path): MenuRow => {
+    const slash = path.lastIndexOf("/");
+
+    return {
+      kind: "file",
+      key: `file:${path}`,
+      path,
+      label: slash < 0 ? path : path.slice(slash + 1),
+      detail: slash > 0 ? path.slice(0, slash) : undefined,
+    };
+  });
+
+  lastFileRows.set(files, { needle, rows });
+
+  return rows;
+}
+
 function buildRows(input: {
-  readonly mode: MenuMode;
-  readonly files: readonly string[];
+  readonly mode: Exclude<MenuMode, { readonly kind: "files" }>;
   readonly commands: readonly MenuCommand[];
   readonly symbols: readonly CommandSymbol[];
   readonly activeFileLineCount: number | undefined;
@@ -175,42 +222,6 @@ function buildRows(input: {
           group: command.group,
           command,
         }));
-
-    case "files": {
-      const matched =
-        mode.needle === ""
-          ? input.files.slice(0, FILE_MATCH_LIMIT)
-          : input.files
-              .flatMap((path) => {
-                const name = path.slice(path.lastIndexOf("/") + 1);
-                const nameScore = fuzzyScore(name, mode.needle);
-                const score = nameScore ?? fuzzyScore(path, mode.needle);
-
-                return score === undefined
-                  ? []
-                  : [{ path, score, matchedName: nameScore !== undefined }];
-              })
-              .sort(
-                (left, right) =>
-                  Number(right.matchedName) - Number(left.matchedName) ||
-                  right.score - left.score ||
-                  left.path.localeCompare(right.path),
-              )
-              .slice(0, FILE_MATCH_LIMIT)
-              .map((entry) => entry.path);
-
-      return matched.map((path) => {
-        const slash = path.lastIndexOf("/");
-
-        return {
-          kind: "file",
-          key: `file:${path}`,
-          path,
-          label: slash < 0 ? path : path.slice(slash + 1),
-          detail: slash > 0 ? path.slice(0, slash) : undefined,
-        };
-      });
-    }
 
     case "symbols":
       return input.symbols
@@ -318,14 +329,16 @@ export function CommandMenu({
 
   const mode = parseMode(query ?? shown);
   const activeTab = TABS.find((tab) => tab.value === mode.kind) ?? TABS[0];
-  const rows = buildRows({
-    mode,
-    files,
-    commands,
-    symbols,
-    activeFileLineCount,
-    activePath,
-  });
+  const rows =
+    mode.kind === "files"
+      ? fileRows(files, mode.needle)
+      : buildRows({
+          mode,
+          commands,
+          symbols,
+          activeFileLineCount,
+          activePath,
+        });
 
   const groups: readonly {
     readonly heading: string | undefined;
