@@ -1,20 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { googleFonts } from "takumi-js/helpers";
 import { ImageResponse } from "takumi-js/response";
 import { MOON } from "~/components/landing/hero-5/ascii-moon";
+import { fixed } from "~/lib/cache";
 import { appName } from "~/lib/shared";
-
-const size = { width: 1200, height: 630 };
-
-let fonts: ReturnType<typeof googleFonts> | undefined;
+import { cardFonts, cardSize } from "./og/-design-card";
 
 export const Route = createFileRoute("/opengraph-image.png")({
   server: {
     handlers: {
-      GET: async () => {
-        fonts ??= googleFonts([{ name: "Geist Mono", weight: [400, 500] }]);
-
-        return new ImageResponse(
+      GET: () =>
+        new ImageResponse(
           <div
             style={{
               display: "flex",
@@ -70,9 +65,8 @@ export const Route = createFileRoute("/opengraph-image.png")({
               ))}
             </div>
           </div>,
-          { ...size, fonts: await fonts },
-        );
-      },
+          { ...cardSize, fonts: cardFonts(), headers: fixed },
+        ),
     },
   },
 });

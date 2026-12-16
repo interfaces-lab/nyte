@@ -1,10 +1,12 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
 import { SiteNav } from "~/components/site-nav/site-nav";
+import { hourly } from "~/lib/cache";
 import { latestMacRelease } from "~/lib/releases";
 
 export const Route = createFileRoute("/_site")({
   loader: async () => ({ release: await latestMacRelease() }),
   staleTime: 60 * 60 * 1000,
+  headers: () => hourly,
   component: SiteLayout,
 });
 

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { fixed } from "~/lib/cache";
 import { allDesignPages, allDocs } from "~/lib/docs";
 import { designPublicUrl } from "~/lib/hosts";
 import { siteUrl } from "~/lib/shared";
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...urls.map((url) => `<url><loc>${url}</loc></url>`),
           "</urlset>",
         ].join("\n");
-        return new Response(body, { headers: { "Content-Type": "application/xml" } });
+        return new Response(body, { headers: { ...fixed, "Content-Type": "application/xml" } });
       },
     },
   },
