@@ -44,7 +44,6 @@ import { workbench } from "./workbench/store.ts";
 import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./shell/desk-store.ts";
-import { forgetStoredTabs, readStoredTabs } from "./shell/stored-tabs.ts";
 import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
 import type { ChatLayoutAction, WindowLayout } from "./shell/chat-layout.ts";
 import type { PaneChatActions } from "./shell/pane-menu.tsx";
@@ -174,7 +173,6 @@ function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutS
 
   if (main && local !== undefined) keepMainDesk(local, self);
   const desk = windowDesk(main, sessionArea(), nextDeskId);
-  const strip = main ? readStoredTabs() : undefined;
 
   const opening =
     typeof window === "undefined" ? undefined : takeOpeningChat(window.location, window.history);
@@ -198,7 +196,6 @@ function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutS
     connect: (desk) => workbench.connect(desk),
     createId: nextDeskId,
     drafted: (draft) => draftHasContent(composerDrafts.get(`tab:${draft}`)),
-    imported: strip === undefined ? undefined : { strip, forget: () => forgetStoredTabs() },
     onChange: keepPaneDrafts,
   });
 }
