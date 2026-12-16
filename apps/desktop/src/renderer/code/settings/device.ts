@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
 import { persisted } from "../../lib/persisted.ts";
+import type { Persisted } from "../../lib/persisted.ts";
 import { preferences } from "../../theme/appearance-store.ts";
-import type { Preference } from "../../theme/appearance-store.ts";
 
-export type DeviceSetting<T> = Preference<T>;
+export type DeviceSetting<T> = Persisted<T>;
 
 export function useDeviceSetting<T>(setting: DeviceSetting<T>): T {
   return useSyncExternalStore(setting.subscribe, setting.get);

@@ -1,7 +1,6 @@
-import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import { persisted } from "../lib/persisted.ts";
+import { persisted, usePersisted } from "../lib/persisted.ts";
 
 const MAX_SCOPES = 32;
 
@@ -74,7 +73,7 @@ export function setChangesViewOptions(scopeId: string, changes: StoredChangesVie
 }
 
 export function useChangesViewOptions(scopeId: string): ChangesViewOptions {
-  const scopes = useSyncExternalStore(stored.subscribe, stored.get, stored.get);
+  const scopes = usePersisted(stored);
 
   return { ...DEFAULT_CHANGES_VIEW_OPTIONS, ...scopes[scopeId]?.options };
 }

@@ -13,7 +13,8 @@ import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { TaskMark } from "../shared/task-mark.tsx";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import {
   useChatListContext,
@@ -77,7 +78,7 @@ function groupsWithin(
 }
 
 function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
 
   return (
     <>
@@ -126,7 +127,7 @@ function Drafts({
 }
 
 export function ListedRows({ rows }: { readonly rows: readonly ListedChat[] }): ReactElement {
-  const showUpdated = useSetting(preferences.sidebarView).show.includes("updated");
+  const showUpdated = usePersisted(preferences.sidebarView).show.includes("updated");
   const { renderChat } = useChatListContext();
 
   return <>{rows.map(({ session }) => renderChat(session, showUpdated))}</>;
@@ -144,7 +145,7 @@ export function ChatsList({
   readonly hold: ShelfHold | undefined;
 }): ReactElement | null {
   const listed = useListedChats();
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
   const reveal = useListReveal();
   const { marks, more, loadMore } = useChatListContext();
   const selectedChatId = useSelectedChatId();
@@ -286,7 +287,7 @@ export function FolderList({
   /** How many chats the server keeps in this folder, when it says. */
   readonly stored?: number;
 }): ReactElement | null {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
   const reveal = useListReveal();
   const { marks: chats, more: serverMore, loadMore } = useChatListContext();
   const selectedChatId = useSelectedChatId();

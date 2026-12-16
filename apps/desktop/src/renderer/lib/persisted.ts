@@ -1,9 +1,11 @@
 import { toast } from "@nyte-ai/ui/toast";
+import { useSyncExternalStore } from "react";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { listenerSet } from "./listener-set.ts";
 
-interface Persisted<T> {
+/** A value kept in local storage that a component can read, change and watch. */
+export interface Persisted<T> {
   readonly get: () => T;
   readonly set: (value: T) => void;
   readonly subscribe: (listener: () => void) => () => void;
@@ -48,4 +50,9 @@ export function persisted<S extends TSchema, Fallback>(
     },
     subscribe: listeners.subscribe,
   };
+}
+
+/** The value of `store`, rendering again whenever it changes. */
+export function usePersisted<T>(store: Persisted<T>): T {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }

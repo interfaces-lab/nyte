@@ -2,7 +2,8 @@ import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-a
 import { createContext, use, useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import type { SidebarDraft } from "./sidebar.tsx";
 import {
   deriveShelf,
@@ -107,8 +108,8 @@ export function useOpenWorkspaceId(): IdWorkspace | null {
 export function useFolderEntries(): readonly FolderEntry[] {
   const rail = useRailWorkspaces();
   const groups = useListedGroups();
-  const homeVisible = useSetting(preferences.homeVisible);
-  const view = useSetting(preferences.sidebarView);
+  const homeVisible = usePersisted(preferences.homeVisible);
+  const view = usePersisted(preferences.sidebarView);
   const { marks } = useList();
   const now = useNowMinute();
   const homeSessions = groups === undefined ? undefined : localSessions(groups, null);
@@ -126,7 +127,7 @@ export function useFolderEntries(): readonly FolderEntry[] {
 
 export function useListedChats(): readonly ListedChat[] | undefined {
   const groups = useListedGroups();
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
   const { marks } = useList();
   const now = useNowMinute();
 
@@ -134,13 +135,13 @@ export function useListedChats(): readonly ListedChat[] | undefined {
 }
 
 export function useFlatList(): boolean {
-  const grouping = useSetting(preferences.sidebarView).grouping;
+  const grouping = usePersisted(preferences.sidebarView).grouping;
 
   return grouping === "none" || grouping === "inbox";
 }
 
 export function useShowDrafts(): boolean {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
 
   return (
     !view.archived &&
@@ -191,7 +192,7 @@ export function useShelfHold(): ShelfHold | undefined {
 }
 
 export function useListReveal(): ListReveal {
-  const revealed = useSetting(preferences.sidebarRevealed);
+  const revealed = usePersisted(preferences.sidebarRevealed);
 
   return {
     revealed: (key) => revealed[key] ?? 0,

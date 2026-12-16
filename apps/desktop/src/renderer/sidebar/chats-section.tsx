@@ -7,7 +7,8 @@ import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
 import {
@@ -32,8 +33,8 @@ export function ChatsSection({
   const collectionId = useId();
   const listId = useId();
   const flat = useFlatList();
-  const view = useSetting(preferences.sidebarView);
-  const homeVisible = useSetting(preferences.homeVisible);
+  const view = usePersisted(preferences.sidebarView);
+  const homeVisible = usePersisted(preferences.homeVisible);
   const groups = useWorkspaceGroups();
   const entries = useFolderEntries();
   const hold = useShelfHold();
@@ -92,8 +93,8 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
   const groups = useListedGroups();
   const openWorkspace = useOpenWorkspaceId();
   const selectedChatId = useSelectedChatId();
-  const folded = useSetting(preferences.sidebarFolded);
-  const view = useSetting(preferences.sidebarView);
+  const folded = usePersisted(preferences.sidebarFolded);
+  const view = usePersisted(preferences.sidebarView);
   const list = useChatListContext();
   const chats = list.marks;
   const now = useNowMinute();

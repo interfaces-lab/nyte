@@ -6,9 +6,9 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { Type } from "typebox";
 // oxlint-disable-next-line no-restricted-imports -- the compiler widens deriveUsage to every later call that reads it, so a hover or tab switch would re-derive the report
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
-import { persisted } from "../lib/persisted.ts";
+import { persisted, usePersisted } from "../lib/persisted.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { LimitCards } from "./limits.tsx";
@@ -71,11 +71,11 @@ const usageSplit = persisted(
 );
 
 function useUsageRange() {
-  return [useSyncExternalStore(usageRange.subscribe, usageRange.get), usageRange.set] as const;
+  return [usePersisted(usageRange), usageRange.set] as const;
 }
 
 function useUsageSplit() {
-  return [useSyncExternalStore(usageSplit.subscribe, usageSplit.get), usageSplit.set] as const;
+  return [usePersisted(usageSplit), usageSplit.set] as const;
 }
 
 export function UsageRangePicker(): ReactElement {

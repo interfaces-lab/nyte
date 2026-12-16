@@ -12,8 +12,8 @@ import {
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
-import { useSetting } from "../theme/appearance-store.ts";
-import type { Preference } from "../theme/appearance-store.ts";
+import { usePersisted } from "../lib/persisted.ts";
+import type { Persisted } from "../lib/persisted.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { settingsStyles } from "./settings.stylex.ts";
 
@@ -116,13 +116,13 @@ export function SettingsSwitchRow({
 }
 
 interface Bound<T> {
-  readonly setting: Preference<T>;
+  readonly setting: Persisted<T>;
   readonly title: string;
   readonly description?: string;
 }
 
 export function SwitchRow(input: Bound<boolean>): ReactElement {
-  const value = useSetting(input.setting);
+  const value = usePersisted(input.setting);
 
   return (
     <SettingsSwitchRow
@@ -184,7 +184,7 @@ export function OptionSelect<T extends string>({
 export function SelectRow<T extends string>(
   input: Bound<T> & { readonly options: readonly [Option<NoInfer<T>>, ...Option<NoInfer<T>>[]] },
 ): ReactElement {
-  const value = useSetting(input.setting);
+  const value = usePersisted(input.setting);
 
   return (
     <SettingsRow title={input.title} description={input.description}>
@@ -202,7 +202,7 @@ export function SelectRow<T extends string>(
 export function NumberRow(
   input: Bound<number> & { readonly min: number; readonly max: number },
 ): ReactElement {
-  const value = useSetting(input.setting);
+  const value = usePersisted(input.setting);
 
   return (
     <SettingsRow title={input.title} description={input.description}>

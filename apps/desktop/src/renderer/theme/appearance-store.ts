@@ -5,6 +5,7 @@ import { Value } from "typebox/value";
 import type { ShellTheme } from "../../shared/bridge-contract.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 import { persisted } from "../lib/persisted.ts";
+import type { Persisted } from "../lib/persisted.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "./appearance.ts";
 import { CodeFontSchema, UiFontSchema } from "./fonts.ts";
 import type { CodeFont, UiFont } from "./fonts.ts";
@@ -19,17 +20,11 @@ const NOTHING_STORED: Static<typeof StoredRecord> = {};
 
 const stored = persisted(APPEARANCE, StoredRecord, NOTHING_STORED);
 
-export interface Preference<T> {
-  readonly get: () => T;
-  readonly set: (value: T) => void;
-  readonly subscribe: (listener: () => void) => () => void;
-}
-
 function definePreference<S extends TSchema>(
   field: string,
   schema: S,
   fallback: Static<S>,
-): Preference<Static<S>> {
+): Persisted<Static<S>> {
   let read: { readonly from: unknown; readonly value: Static<S> } = {
     from: undefined,
     value: fallback,
@@ -75,10 +70,6 @@ export const preferences = {
   codeBlockWordWrap: definePreference("codeBlockWordWrap", Type.Boolean(), false),
   chatWidth: definePreference("chatWidth", integer(CHAT_WIDTH.min, CHAT_WIDTH.max), 840),
 } as const;
-
-export function useSetting<T>(setting: Preference<T>): T {
-  return useSyncExternalStore(setting.subscribe, setting.get, setting.get);
-}
 
 export interface Appearance {
   readonly theme: ShellTheme;

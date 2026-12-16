@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from "react";
 import { Type } from "typebox";
 import type { Static, TSchema } from "typebox";
 import { persisted } from "../lib/persisted.ts";
+import type { Persisted } from "../lib/persisted.ts";
 import {
   DEFAULT_SESSION_VIEW,
   ENVIRONMENTS,
@@ -25,27 +25,21 @@ const NO_FOLDS: readonly (string | null)[] = [];
 
 const NONE_REVEALED: Readonly<Record<string, number>> = {};
 
-interface Preference<T> {
-  readonly get: () => T;
-  readonly set: (value: T) => void;
-  readonly subscribe: (listener: () => void) => () => void;
-}
-
 function preference<S extends TSchema, T>(
   key: string,
   schema: S,
   fallback: T,
-): Preference<Static<S> | T> {
+): Persisted<Static<S> | T> {
   return persisted(`nyte.desktop.sidebar.${key}.v1`, schema, fallback);
 }
 
 export const preferences = {
-  homeVisible: preference("home-visible", Type.Boolean(), true) satisfies Preference<boolean>,
+  homeVisible: preference("home-visible", Type.Boolean(), true) satisfies Persisted<boolean>,
   sidebarView: preference(
     "view",
     SessionViewSchema,
     DEFAULT_SESSION_VIEW,
-  ) satisfies Preference<SessionViewSettings>,
+  ) satisfies Persisted<SessionViewSettings>,
   /** Folder paths folded shut; null is Home. */
   sidebarFolded: preference(
     "folded",
@@ -58,7 +52,3 @@ export const preferences = {
     NONE_REVEALED,
   ),
 };
-
-export function useSetting<T>(setting: Preference<T>): T {
-  return useSyncExternalStore(setting.subscribe, setting.get, setting.get);
-}

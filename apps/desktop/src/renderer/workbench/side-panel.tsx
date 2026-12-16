@@ -1,11 +1,11 @@
 import { create, props } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { sidebar } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Type } from "typebox";
-import { persisted } from "../lib/persisted.ts";
+import { persisted, usePersisted } from "../lib/persisted.ts";
 import { Sash } from "../layout/sash.tsx";
 import type { SashStep } from "../layout/sash.tsx";
 
@@ -84,7 +84,7 @@ export function SidePanel({
   readonly side?: "start" | "end";
   readonly children: ReactNode;
 }): ReactElement {
-  const current = useSyncExternalStore(sidePanelWidth.subscribe, sidePanelWidth.get);
+  const current = usePersisted(sidePanelWidth);
   const seatRef = useRef<HTMLDivElement>(null);
   const [max, setMax] = useState(WIDTH_MAX);
   const drag = useRef<{ readonly from: number; next: number } | undefined>(undefined);

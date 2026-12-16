@@ -38,7 +38,8 @@ import type { WorkspaceChange } from "./hooks.ts";
 import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import type { ProfileAccount } from "./profile-footer.tsx";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import type { ChatPages } from "@nyte-ai/sdk/react";
 import { beginChatDrag, takeDragClick } from "../shell/chat-drag.ts";
@@ -499,7 +500,7 @@ export function Sidebar({
   onOpenExternal,
 }: SidebarProps): ReactElement {
   const now = useNowMinute();
-  const archivedView = useSetting(preferences.sidebarView).archived;
+  const archivedView = usePersisted(preferences.sidebarView).archived;
   const background = backgroundByParent(chats, blockedChatIds);
   const rowState = (chat: ChatsRow): TaskState =>
     rowMark(taskStateForChat(chat, blockedChatIds, jobChatIds), background.get(chat.id));

@@ -60,7 +60,8 @@ import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
-import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
+import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
+import { usePersisted } from "./lib/persisted.ts";
 import { errorMessage } from "../shared/error-message.ts";
 
 const styles = create({
@@ -243,7 +244,7 @@ export function App({
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const archivedChats = useArchivedChats(
     connection,
-    useSetting(sidebarPreferences.sidebarView).archived,
+    usePersisted(sidebarPreferences.sidebarView).archived,
     chats.flatMap((row) => (row.parent === undefined ? [row.id] : [])).join(" "),
   );
   const blocked = summarizeBlockedActivities(activityRecords);
