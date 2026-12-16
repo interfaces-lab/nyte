@@ -330,3 +330,40 @@ it("resolves server.closed on close(), socket close, and an already-closed socke
   });
   await alreadyClosed.closed;
 });
+
+it("sends binary TagAck (12) as watch consumes binary event and patch frames, and not after stream end or on text sockets", async () => {
+  const sent: (string | Uint8Array)[] = [];
+  let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
+  const socket: ServerSocket = {
+    readyState: 1,
+    binaryType: "blob",
+    send: (data) => void sent.push(data),
+    close: () => undefined,
+    addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
+      if (type === "message") onMessage = listener;
+    },
+  };
+
+  const server = connect(socket);
+  const iter = server.watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+
+  onMessage({ data: binaryJSON(3, 1, { count: 1 }) });
+  onMessage({ data: binaryJSON(9, 1, [1, { count: [0, 2] }]) });
+  await expect(first).resolves.toEqual({ done: false, value: { count: 1 } });
+
+  const acksAfterFirst = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterFirst).toEqual([new Uint8Array([12, 1])]);
+
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
+  const acksAfterSecond = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterSecond).toEqual([new Uint8Array([12, 1]), new Uint8Array([12, 1])]);
+
+  onMessage({ data: binaryJSON(3, 1, { count: 3 }) });
+  onMessage({ data: binaryFrame(6, 1) });
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 3 } });
+  await expect(iter.next()).resolves.toEqual({ done: true, value: {} });
+  const acksAfterEnd = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterEnd).toHaveLength(2);
+});

@@ -182,7 +182,7 @@ function count(text: string, character: string): number {
  * A pattern for exactly the file link `url`. Native Markdown tries the longest pattern first, so it
  * carries `FILE_LINK` whole to stay longer than it and win.
  */
-export function exactFileLink(url: string): string {
+export function busyFileLink(url: string): string {
   return `(?=^${escapePattern(url)}$)${FILE_LINK}`;
 }
 

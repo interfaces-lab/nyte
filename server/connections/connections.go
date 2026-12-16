@@ -28,6 +28,7 @@ import (
 const (
 	FrameRequest  = "request"
 	FrameCancel   = "cancel"
+	FrameAck      = "ack"
 	FrameEvent    = "event"
 	FrameResponse = "response"
 
@@ -127,6 +128,12 @@ type session struct {
 	// TagDeflated, is the connection's DEFLATE stream.
 	patch   bool
 	deflate *stream
+
+	// flowControl turns on once the client sends its first TagAck so binary
+	// snapshot streams pause between events until acknowledged.
+	flowControl atomic.Bool
+	ackMu       sync.Mutex
+	acks        map[uint64]chan struct{}
 
 	mu       sync.Mutex
 	calls    map[string]*outgoing
@@ -297,6 +304,7 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			log:      connLog,
 			caller:   caller,
 			closed:   make(chan struct{}),
+			acks:     map[uint64]chan struct{}{},
 			calls:    map[string]*outgoing{},
 			patch:    query.Get("patch") == "1",
 		}
@@ -435,7 +443,20 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 				_ = s.conn.Close(websocket.StatusPolicyViolation, why)
 				return errors.New(why)
 			}
-			s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
+			go s.sendResponse(key, nil, &api.Error{Code: api.CodeBadRequest, Message: err.Error()})
+			continue
+		}
+		if call.Type == FrameAck {
+			s.flowControl.Store(true)
+			s.ackMu.Lock()
+			ack := s.acks[key.number]
+			s.ackMu.Unlock()
+			if ack != nil {
+				select {
+				case ack <- struct{}{}:
+				default:
+				}
+			}
 			continue
 		}
 		if call.Type == FrameCancel {
@@ -470,7 +491,7 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 		s.mu.Unlock()
 
 		if refused, ok := errors.AsType[*api.Error](err); ok {
-			s.sendResponse(key, nil, refused)
+			go s.sendResponse(key, nil, refused)
 			continue
 		}
 		if err != nil {
@@ -484,6 +505,14 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			lastOrdered = answered
 		}
 		method := call.Method
+		patchable := key.binary && (s.registry.Snapshots(method) || s.registry.Repeatable(method))
+		var ackCh chan struct{}
+		if patchable {
+			ackCh = make(chan struct{}, 1)
+			s.ackMu.Lock()
+			s.acks[key.number] = ackCh
+			s.ackMu.Unlock()
+		}
 		go func() {
 			if answered != nil {
 				defer close(answered)
@@ -491,10 +520,29 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			if before != nil {
 				<-before
 			}
-			var last jsontext.Value
-			result, refused := s.invoke(running, method, call.Params, func(event jsontext.Value) error {
-				return s.writeEvent(key, &last, event)
-			})
+			callCtx := running
+			var emit func(jsontext.Value) error
+			if !patchable {
+				emit = func(event jsontext.Value) error {
+					return s.writeReply(key, TagEvent, event, nil)
+				}
+			} else {
+				var last jsontext.Value
+				if s.patch {
+					callCtx = api.WithPatchEmitter(running, func(patch jsontext.Value) error {
+						return s.writePatch(running, key, &last, ackCh, patch)
+					})
+				}
+				emit = func(event jsontext.Value) error {
+					return s.writeEvent(running, key, &last, ackCh, event)
+				}
+			}
+			result, refused := s.invoke(callCtx, method, call.Params, emit)
+			if ackCh != nil {
+				s.ackMu.Lock()
+				delete(s.acks, key.number)
+				s.ackMu.Unlock()
+			}
 			s.mu.Lock()
 			delete(cancels, key)
 			s.mu.Unlock()
@@ -537,20 +585,47 @@ func (s *session) sendResponse(id callID, result jsontext.Value, refused *api.Er
 	}
 }
 
-// writeEvent sends a stream's event, as a patch on last, the call's event
-// before, when the client takes patches and the patch is clearly smaller.
-func (s *session) writeEvent(id callID, last *jsontext.Value, event jsontext.Value) error {
-	if !id.binary || !s.patch {
-		return s.writeReply(id, TagEvent, event, nil)
-	}
-	before := *last
-	*last = bytes.Clone(event)
-	if len(before) > 0 && len(event) >= patchFrom {
-		if patch := diffJSON(before, event); len(patch) < len(event)/4*3 {
-			return s.writeBinary(appendBinaryReply(nil, TagPatch, id.number, patch, nil))
+// writeEvent sends a binary snapshot stream's event, as a patch on last when
+// the client takes patches and the patch is clearly smaller.
+func (s *session) writeEvent(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, event jsontext.Value) error {
+	if s.patch {
+		before := *last
+		*last = event
+		if len(before) > 0 && len(event) >= patchFrom {
+			if patch := api.DiffJSON(before, event); len(patch) < len(event)/4*3 {
+				return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
+			}
 		}
 	}
-	return s.writeReply(id, TagEvent, event, nil)
+	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagEvent, id.number, event, nil))
+}
+
+// writePatch sends a pre-computed TagPatch directly and clears last so a later
+// full snapshot doesn't diff against stale pre-patch bytes.
+func (s *session) writePatch(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, patch jsontext.Value) error {
+	*last = nil
+	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
+}
+
+// writeAcked writes a binary snapshot frame and, when TagAck flow control is
+// active on the session, waits for the client to acknowledge it or cancel.
+func (s *session) writeAcked(ctx context.Context, ackCh <-chan struct{}, frame []byte) error {
+	select {
+	case <-ackCh:
+	default:
+	}
+	if err := s.writeBinary(frame); err != nil {
+		return err
+	}
+	if !s.flowControl.Load() {
+		return nil
+	}
+	select {
+	case <-ackCh:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *session) writeReply(id callID, tag byte, payload jsontext.Value, refused *api.Error) error {
@@ -572,7 +647,11 @@ func (s *session) writeBinary(frame []byte) error {
 	}
 	s.deflate.mu.Lock()
 	defer s.deflate.mu.Unlock()
-	if err := keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, s.deflate.deflate(frame)); err != nil {
+	err := keepalive.Write(context.Background(), s.conn, websocket.MessageBinary, s.deflate.deflate(frame))
+	if s.deflate.out.Cap() > maxStreamBuf {
+		s.deflate.out = bytes.Buffer{}
+	}
+	if err != nil {
 		// The client's inflater missed what the stream holds now.
 		_ = s.conn.CloseNow()
 		return err

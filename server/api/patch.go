@@ -1,7 +1,8 @@
-package connections
+package api
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json/jsontext"
 	"strconv"
 	"unicode/utf8"
@@ -22,10 +23,17 @@ const (
 	probeTries = 8
 )
 
-// diffJSON returns a patch that turns base into next, in the format TagPatch
-// documents. Both are JSON the server marshalled. It looks inside only the
-// members, elements and strings whose bytes differ.
-func diffJSON(base, next jsontext.Value) jsontext.Value {
+// DiffJSON returns a patch that turns base into next, in the TagPatch format:
+//
+//	[0, V]           V.
+//	[1, M, R?, O?]   object diff: M maps changed/added keys, R lists removed
+//	                 keys, O lists the full key order when order changed.
+//	[2, F, K, M?, T?] array diff: base[F:F+K] with element patches M and tail T.
+//	[3, F, K, S]     string diff: base[F:F+K] + S in UTF-16 code units.
+//
+// Both inputs are JSON the server marshaled. It descends only into members,
+// elements, and strings whose bytes differ.
+func DiffJSON(base, next jsontext.Value) jsontext.Value {
 	d := differ{out: make([]byte, 0, 256)}
 	d.diff(base, next, 0)
 	return d.out
@@ -152,40 +160,62 @@ func (d *differ) array(base, next []byte, depth int) bool {
 		return false
 	}
 	from := 0
-	if len(now) > 0 {
-		key := identity(now[0])
-		for j := range min(len(was), alignWithin) {
-			if key != nil && bytes.Equal(identity(was[j]), key) || key == nil && bytes.Equal(was[j], now[0]) {
-				from = j
-				break
+	n := 0
+	var diffBuf [8]int
+	diffs := diffBuf[:0]
+	if len(now) > 0 && len(was) > 0 {
+		if bytes.Equal(was[0], now[0]) {
+			n = 1
+		} else {
+			key := identity(now[0])
+			matched := false
+			for j := range min(len(was), alignWithin) {
+				if key != nil && bytes.Equal(identity(was[j]), key) || key == nil && bytes.Equal(was[j], now[0]) {
+					from = j
+					matched = true
+					break
+				}
+			}
+			switch {
+			case matched:
+				if key != nil && !bytes.Equal(was[from], now[0]) {
+					diffs = append(diffs, 0)
+				}
+				n = 1
+			case key == nil && identity(was[0]) == nil:
+				diffs = append(diffs, 0)
+				n = 1
 			}
 		}
 	}
-	n := 0
-	for n < len(now) && from+n < len(was) && bytes.Equal(identity(was[from+n]), identity(now[n])) {
-		n++
+	if n > 0 {
+		for n < len(now) && from+n < len(was) {
+			if bytes.Equal(was[from+n], now[n]) {
+				n++
+				continue
+			}
+			if !bytes.Equal(identity(was[from+n]), identity(now[n])) {
+				break
+			}
+			diffs = append(diffs, n)
+			n++
+		}
 	}
 	d.out = strconv.AppendInt(append(d.out, "[2,"...), int64(from), 10)
 	d.out = strconv.AppendInt(append(d.out, ','), int64(n), 10)
-	changed := false
-	for i := range n {
-		if bytes.Equal(was[from+i], now[i]) {
-			continue
+	if len(diffs) > 0 {
+		d.out = append(d.out, ",{"...)
+		for k, i := range diffs {
+			if k > 0 {
+				d.out = append(d.out, ',')
+			}
+			d.out = append(strconv.AppendInt(append(d.out, '"'), int64(i), 10), '"', ':')
+			d.diff(was[from+i], now[i], depth+1)
 		}
-		if changed {
-			d.out = append(d.out, ',')
-		} else {
-			d.out = append(d.out, ",{"...)
-			changed = true
-		}
-		d.out = append(strconv.AppendInt(append(d.out, '"'), int64(i), 10), '"', ':')
-		d.diff(was[from+i], now[i], depth+1)
-	}
-	if changed {
 		d.out = append(d.out, '}')
 	}
 	if n < len(now) {
-		if !changed {
+		if len(diffs) == 0 {
 			d.out = append(d.out, ",{}"...)
 		}
 		d.out = append(d.out, ",["...)
@@ -213,14 +243,17 @@ func (d *differ) text(base, next []byte) bool {
 		return false
 	}
 	from, n := 0, commonPrefix(was, now)
-	if n < len(now) && len(now) > 0 {
+	if n < len(was) && n < len(now) {
 		probe := now[:min(len(now), probeSize)]
-		for at, tries := 1, 0; at < len(was) && tries < probeTries; tries++ {
+		for at, tries := 1, 0; len(was)-at > n && tries < probeTries; tries++ {
 			found := bytes.Index(was[at:], probe)
 			if found < 0 {
 				break
 			}
 			at += found
+			if len(was)-at <= n {
+				break
+			}
 			if k := commonPrefix(was[at:], now); k > n {
 				from, n = at, k
 			}
@@ -251,7 +284,6 @@ func identity(element []byte) []byte {
 	if len(element) == 0 || element[0] != '{' {
 		return nil
 	}
-	var key []byte
 	for i := skipSpace(element, 1); i < len(element) && element[i] == '"'; {
 		end, ok := skipValue(element, i)
 		if !ok {
@@ -267,13 +299,8 @@ func identity(element []byte) []byte {
 		if !ok {
 			return nil
 		}
-		if element[i] == '"' {
-			switch string(name) {
-			case `"id"`:
-				return element[i:valueEnd]
-			case `"key"`:
-				key = element[i:valueEnd]
-			}
+		if element[i] == '"' && (string(name) == `"id"` || string(name) == `"key"`) {
+			return element[i:valueEnd]
 		}
 		i = skipSpace(element, valueEnd)
 		if i >= len(element) || element[i] != ',' {
@@ -281,7 +308,7 @@ func identity(element []byte) []byte {
 		}
 		i = skipSpace(element, i+1)
 	}
-	return key
+	return nil
 }
 
 func splitObject(raw []byte) ([]member, bool) {
@@ -428,19 +455,34 @@ func unquote(quoted []byte) ([]byte, bool) {
 
 func commonPrefix(a, b []byte) int {
 	n := min(len(a), len(b))
-	for i := range n {
-		if a[i] != b[i] {
-			return i
-		}
+	i := 0
+	for i+8 <= n && binary.LittleEndian.Uint64(a[i:]) == binary.LittleEndian.Uint64(b[i:]) {
+		i += 8
 	}
-	return n
+	for i < n && a[i] == b[i] {
+		i++
+	}
+	return i
 }
 
 // utf16Len counts text, which is valid UTF-8, in UTF-16 code units, as a
 // JavaScript string's length does.
 func utf16Len(text []byte) int {
-	n := 0
-	for i := 0; i < len(text); {
+	i := 0
+	for i+8 <= len(text) {
+		if binary.LittleEndian.Uint64(text[i:])&0x8080808080808080 != 0 {
+			break
+		}
+		i += 8
+	}
+	for i < len(text) && text[i] < utf8.RuneSelf {
+		i++
+	}
+	if i == len(text) {
+		return len(text)
+	}
+	n := i
+	for i < len(text) {
 		if text[i] < utf8.RuneSelf {
 			i++
 			n++

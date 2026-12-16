@@ -168,17 +168,12 @@ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.
 				}
 			}
 		}
-		entries, err := store.EntriesAfter[Message](ctx, from, chat, 0)
+		file, found, err := store.AttachedFile(ctx, from, chat, path)
 		if err != nil {
 			return err
 		}
-		for _, entry := range slices.Backward(entries) {
-			for _, part := range slices.Backward(entry.Body.Parts) {
-				if part.Type == PartFile && part.Path == path {
-					sent = &store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size}
-					return nil
-				}
-			}
+		if found {
+			sent = &file
 		}
 		return nil
 	}); err != nil {

@@ -16,6 +16,8 @@ export interface KeptGroup<T> {
   read(storage: KeptStorage, id: string): T | undefined;
   /** Keeps `value` as the most recent entry, dropping the oldest past the limit. False when it is too big to keep. */
   write(storage: KeptStorage, id: string, value: T): boolean;
+  /** Keeps already-serialized JSON `text` (with optional precomputed UTF-8 `bytes`) without re-stringifying. */
+  writeSerialized(storage: KeptStorage, id: string, text: string, bytes?: number): boolean;
 }
 
 export interface KeptGroupOptions {
@@ -27,11 +29,34 @@ export interface KeptGroupOptions {
   readonly maxBytes: number;
 }
 
-const encoder = new TextEncoder();
-
 /** The UTF-8 size of `text`, as MMKV stores it. */
 export function utf8Bytes(text: string): number {
-  return encoder.encode(text).byteLength;
+  let bytes = 0;
+  const length = text.length;
+
+  for (let i = 0; i < length; i += 1) {
+    const code = text.charCodeAt(i);
+
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x08_00) {
+      bytes += 2;
+    } else if (code >= 0xd8_00 && code <= 0xdb_ff) {
+      if (i + 1 < length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc_00 && next <= 0xdf_ff) {
+          bytes += 4;
+          i += 1;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+
+  return bytes;
 }
 
 function trustKept<T>(_witness: T | undefined, _value: unknown): asserts _value is T {}
@@ -40,6 +65,16 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
   const indexKey = `kept:${name}`;
   const prefix = `${indexKey}:`;
   const opened = new WeakSet<KeptStorage>();
+  const lastWritten = new WeakMap<KeptStorage, Map<string, string>>();
+
+  const writtenFor = (storage: KeptStorage): Map<string, string> => {
+    let cache = lastWritten.get(storage);
+    if (cache === undefined) {
+      cache = new Map();
+      lastWritten.set(storage, cache);
+    }
+    return cache;
+  };
 
   const writeIds = (storage: KeptStorage, ids: readonly string[]) => {
     if (ids.length === 0) storage.remove(indexKey);
@@ -61,6 +96,7 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
     }
     if (opened.has(storage)) return [];
     opened.add(storage);
+    lastWritten.delete(storage);
 
     for (const key of storage.getAllKeys()) {
       if (key === indexKey || key.startsWith(prefix)) storage.remove(key);
@@ -70,6 +106,7 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
   };
 
   const remove = (storage: KeptStorage, ids: readonly string[], id: string) => {
+    lastWritten.get(storage)?.delete(id);
     storage.remove(`${prefix}${id}`);
     if (ids.includes(id)) {
       writeIds(
@@ -79,12 +116,51 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
     }
   };
 
+  const writeText = (
+    storage: KeptStorage,
+    id: string,
+    text: string,
+    bytes = utf8Bytes(text),
+  ): boolean => {
+    const ids = open(storage);
+
+    if (bytes > maxBytes) {
+      remove(storage, ids, id);
+
+      return false;
+    }
+
+    const cache = writtenFor(storage);
+    const known = cache.get(id);
+    if (known !== text) {
+      if (known !== undefined || storage.getString(`${prefix}${id}`) !== text) {
+        storage.set(`${prefix}${id}`, text);
+      }
+      cache.set(id, text);
+    }
+
+    if (ids[0] !== id) {
+      const next = [id, ...ids.filter((one) => one !== id)];
+
+      for (const dropped of next.slice(limit)) {
+        cache.delete(dropped);
+        storage.remove(`${prefix}${dropped}`);
+      }
+      writeIds(storage, next.slice(0, limit));
+    }
+
+    return true;
+  };
+
   return {
     read(storage, id) {
       const ids = open(storage);
       const text = storage.getString(`${prefix}${id}`);
 
-      if (text === undefined) return undefined;
+      if (text === undefined) {
+        lastWritten.get(storage)?.delete(id);
+        return undefined;
+      }
       const value = ids.includes(id) ? parseJson(text) : undefined;
 
       if (value === undefined) {
@@ -93,29 +169,16 @@ export function keptGroup<T>({ name, version, limit, maxBytes }: KeptGroupOption
         return undefined;
       }
 
+      writtenFor(storage).set(id, text);
       trustKept<T>(undefined, value);
 
       return value;
     },
     write(storage, id, value) {
-      const ids = open(storage);
-      const text = JSON.stringify(value);
-
-      if (utf8Bytes(text) > maxBytes) {
-        remove(storage, ids, id);
-
-        return false;
-      }
-
-      if (storage.getString(`${prefix}${id}`) !== text) storage.set(`${prefix}${id}`, text);
-      if (ids[0] !== id) {
-        const next = [id, ...ids.filter((one) => one !== id)];
-
-        for (const dropped of next.slice(limit)) storage.remove(`${prefix}${dropped}`);
-        writeIds(storage, next.slice(0, limit));
-      }
-
-      return true;
+      return writeText(storage, id, JSON.stringify(value));
+    },
+    writeSerialized(storage, id, text, bytes) {
+      return writeText(storage, id, text, bytes);
     },
   };
 }

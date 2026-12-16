@@ -1,8 +1,10 @@
 package chats
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"path/filepath"
 	"slices"
@@ -163,38 +165,36 @@ func New(s *store.Store, folders Folders, version string, catalog Catalog, folde
 }
 
 func fit(rows []Row, budget *int) []Row {
-	var size countWriter
-	for i, row := range rows {
-		size = 0
-		if err := json.MarshalWrite(&size, row); err != nil || int(size) > *budget {
+	for i := range rows {
+		size := rowJSONSize(&rows[i])
+		if size > *budget {
 			return rows[:i]
 		}
-		*budget -= int(size)
+		*budget -= size
 	}
 	return rows
 }
 
-func (c *Chats) fitPage(rows []store.Row, count int, budget *int) ([]Row, bool) {
-	page := c.rowsOf(rows[:min(len(rows), count)])
-	shown := fit(page, budget)
-	if len(shown) == 0 && len(page) > 0 {
-		shown = page[:1]
-	}
-	return shown, len(shown) < len(rows)
-}
-
-func (c *Chats) rowsOf(rows []store.Row) []Row {
+func (c *Chats) snapshotListLive() (retrying map[id.Chat]bool, now map[id.Chat]doing) {
 	c.mu.Lock()
-	retrying := map[id.Chat]bool{}
-	now := map[id.Chat]doing{}
-	for _, work := range c.working {
-		if work.retry() != nil {
-			retrying[work.chat] = true
+	if len(c.working) > 0 {
+		retrying = make(map[id.Chat]bool, len(c.working))
+		now = make(map[id.Chat]doing, len(c.working))
+		for _, work := range c.working {
+			if work.retry() != nil {
+				retrying[work.chat] = true
+			}
+			now[work.chat] = work.doing()
 		}
-		now[work.chat] = work.doing()
 	}
 	c.mu.Unlock()
+	return retrying, now
+}
 
+func (c *Chats) rowsWith(rows []store.Row, retrying map[id.Chat]bool, now map[id.Chat]doing) []Row {
+	if len(rows) == 0 {
+		return []Row{}
+	}
 	shown := make([]Row, len(rows))
 	for i, row := range rows {
 		title, _ := clip(row.Title, titleSize)
@@ -219,6 +219,25 @@ func (c *Chats) rowsOf(rows []store.Row) []Row {
 	return shown
 }
 
+func (c *Chats) rowsOf(rows []store.Row) []Row {
+	retrying, now := c.snapshotListLive()
+	return c.rowsWith(rows, retrying, now)
+}
+
+func (c *Chats) fitPage(rows []store.Row, count int, budget *int) ([]Row, bool) {
+	retrying, now := c.snapshotListLive()
+	return c.fitPageWith(rows, count, budget, retrying, now)
+}
+
+func (c *Chats) fitPageWith(rows []store.Row, count int, budget *int, retrying map[id.Chat]bool, now map[id.Chat]doing) ([]Row, bool) {
+	page := c.rowsWith(rows[:min(len(rows), count)], retrying, now)
+	shown := fit(page, budget)
+	if len(shown) == 0 && len(page) > 0 {
+		shown = page[:1]
+	}
+	return shown, len(shown) < len(rows)
+}
+
 func (c *Chats) offered(model *store.Model) error {
 	if model == nil {
 		return nil
@@ -234,16 +253,16 @@ func (c *Chats) Methods() []api.Method {
 		api.Define("chats.update", "Set pinned to pin or unpin the chat. Change a chat: give it another title, another model or another thinking level, whichever are given. A model or thinking level takes effect with the chat's next run; the run that is going keeps what it was claimed with.", c.update, api.Ordered),
 		api.Define("chats.title", "Give a chat the title the engine wrote for it, such as a model's name for what it is about, in place of the one its first message gave it. Only that title is replaced: a chat the owner renamed, one made with a title, one the engine titled already and a chat an agent started keep theirs, and titled says false. runs.claim says untitled when a chat's title could still be replaced. The title is one line.", c.title),
 		api.Define("chats.list", "Use query to match text in titles before paging. Read a page of the list of chats, newest change first: up to 50 chats no agent started, within 48 KB, or with parent, 50 of the chats that chat's agents started and its side chats. Pass the last row's sequence and id as before for the next page; more says there is one. Archived chats are left out; with archived, the page lists them instead. With parent and side, only its side chats are listed. To show more of the chats chats.watch follows, call it again with a larger limit instead: a chat that changes moves to the top, and pages read beside the watch go stale.", c.list, api.Repeatable),
-		api.Stream("chats.watch", "Pinned roots are also listed in pinned, up to 50, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, within 48 KB for every 50 asked, then the chats an agent started and the side chats whose run is going, up to 50, which share a further 48 KB with pinned, so they never crowd out the newest chats. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
+		api.SnapshotStream("chats.watch", "Pinned roots are also listed in pinned, up to 50, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, within 48 KB for every 50 asked, then the chats an agent started and the side chats whose run is going, up to 50, which share a further 48 KB with pinned, so they never crowd out the newest chats. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.", c.watchList, api.Repeatable),
 		api.Define("chats.archive", "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.", c.archive, api.Repeatable, api.Ordered),
 		api.Define("chats.delete", "Delete a chat for good: its entries, runs and inbox, the chats its agents started and theirs, and the reports those left waiting in other chats' inboxes. Terminals it started keep running, belonging to no chat. A chat with a run going, or with a subagent whose run is going, is refused as a conflict: stop the run first. Deleting a chat already deleted answers as the first did, and its ID is never used for a chat again.", c.deleteChat, api.Repeatable, api.Ordered),
 		api.Define("chats.mark_read", "Mark a chat read for every client: all it has done so far, or with sequence, a row's sequence from chats.list or chats.watch, what it had done when that row was sent, so what it did after stays unread. The marker only moves forward, so a mark that comes late or twice changes nothing. A chat's rows then carry unread again once the assistant's message, a tool result or a compaction lands, or a run ends.", c.markRead, api.Repeatable),
 		api.Define("chats.read", "Read the latest turns.watch snapshot. Set full_inbox to read the waiting messages in this window without clipping, for editing.", c.read, api.Repeatable),
-		api.Stream("turns.watch", "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Each turn carries its steps, the latest page of them as work.list sends it, brief with brief, and earlier_steps when older ones are left: read those with work.list, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them, not counting their steps. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, thinking and tools' output, and a named tool's input; with brief, thinking and tools' output carry only their kind. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.", c.watch, api.Repeatable),
+		api.SnapshotStream("turns.watch", "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Each turn carries its steps, the latest page of them as work.list sends it, brief with brief, and earlier_steps when older ones are left: read those with work.list, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them, not counting their steps. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, thinking and tools' output, and a named tool's input; with brief, thinking and tools' output carry only their kind. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.", c.watch, api.Repeatable),
 		api.Define("turns.list", "Read the page of turns before one on the chat's path, as turns.watch has turns, steps included, brief with brief: before is a turn's id, such as earlier from turns.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.", c.turns, api.Repeatable),
 		api.Define("entries.read", "Read one entry of a chat whole: a message or tool result with all its text, as the chat's tree keeps it, but without signatures. Use it for a text turns.watch or work.list clipped.", c.entry, api.Repeatable),
 		api.Define("work.list", "Read a turn's work once: the first event work.watch would send, brief when asked, as a plain result. Pass a page's earlier as before to read the steps before that step.", c.work, api.Repeatable),
-		api.Stream("work.watch", "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, brief with brief, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.", c.watchWork, api.Repeatable),
+		api.SnapshotStream("work.watch", "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, brief with brief, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.", c.watchWork, api.Repeatable),
 		api.Define("entries.list", "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, at most 120 bytes, under the nearest earlier one, so the tree branches where the chat was edited or moved. on_path marks the chat's path. Pass a node's id to chats.move to continue from it.", c.tree, api.Repeatable),
 		api.Define("chats.send", "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part."+ids, c.send, api.Repeatable, api.Ordered),
 		api.Define("chats.edit", "Replace one of your messages: the new message becomes a sibling of the old one, the chat continues from it and a run starts. A run that is live is stopped first, as runs.stop would. The old branch stays. Editing a chat's first message starts another root, an entry with no parent. Messages waiting in the inbox stay, and are delivered after the new run. files are as chats.send takes them."+ids, c.edit, api.Repeatable, api.Ordered),
@@ -368,7 +387,321 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 	return ListPage{Chats: shown, More: more}, nil
 }
 
-func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, emit func(ListChange) error) (api.None, error) {
+type builtList struct {
+	seq         store.Sequence
+	roots       []store.Row
+	pinned      []store.Row
+	busy        []store.Row
+	busyDoing   []doing
+	rootsUsed   int
+	shownRoots  int
+	change      ListChange
+	unchanged   bool
+	hasPrevRow0 bool
+	prevRow0    Row
+}
+
+func (c *Chats) buildListChange(next *builtList, rows int, retrying map[id.Chat]bool, now map[id.Chat]doing) {
+	budget := listBytes * ((rows + listRows - 1) / listRows)
+	left := budget
+	shown, more := c.fitPageWith(next.roots, rows, &left, retrying, now)
+	next.shownRoots = len(shown)
+	next.rootsUsed = budget - left
+	beside := listBytes
+	var pins []Row
+	if len(next.pinned) > 0 {
+		pins = fit(c.rowsWith(next.pinned, retrying, now), &beside)
+	}
+	var working []Row
+	var busyDoing []doing
+	if len(next.busy) > 0 {
+		working = fit(c.rowsWith(next.busy[:min(len(next.busy), busyRows)], retrying, now), &beside)
+		if len(working) > 0 {
+			busyDoing = make([]doing, len(working))
+			for i, row := range working {
+				busyDoing[i] = now[row.ID]
+			}
+		}
+	}
+	next.busyDoing = busyDoing
+	listed := slices.Concat(shown, working)
+	if listed == nil {
+		listed = []Row{}
+	}
+	next.change = ListChange{Chats: listed, Pinned: pins, More: more}
+	next.unchanged = false
+}
+
+func listLiveChanged(last *builtList, skip id.Chat, retrying map[id.Chat]bool, now map[id.Chat]doing) bool {
+	if len(last.busy) > len(last.busyDoing) {
+		return true
+	}
+	for i := range last.change.Chats {
+		row := &last.change.Chats[i]
+		if row.ID == skip || !row.Status.Live() {
+			continue
+		}
+		if row.Retrying != retrying[row.ID] {
+			return true
+		}
+	}
+	for i := range last.change.Pinned {
+		row := &last.change.Pinned[i]
+		if row.ID == skip || !row.Status.Live() {
+			continue
+		}
+		if row.Retrying != retrying[row.ID] {
+			return true
+		}
+	}
+	for i, row := range last.change.Chats[last.shownRoots:] {
+		if row.ID == skip {
+			continue
+		}
+		if !last.busyDoing[i].same(now[row.ID]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Chats) otherListLiveChangedLocked(last *builtList, skip id.Chat) bool {
+	if len(last.busy) > len(last.busyDoing) {
+		return true
+	}
+	retryingFor := func(chat id.Chat) bool {
+		for _, w := range c.working {
+			if w.chat == chat && w.retry() != nil {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range last.change.Chats {
+		row := &last.change.Chats[i]
+		if row.ID == skip || !row.Status.Live() {
+			continue
+		}
+		if row.Retrying != retryingFor(row.ID) {
+			return true
+		}
+	}
+	for i := range last.change.Pinned {
+		row := &last.change.Pinned[i]
+		if row.ID == skip || !row.Status.Live() {
+			continue
+		}
+		if row.Retrying != retryingFor(row.ID) {
+			return true
+		}
+	}
+	for i, row := range last.change.Chats[last.shownRoots:] {
+		if row.ID == skip {
+			continue
+		}
+		var cur doing
+		for _, w := range c.working {
+			if w.chat == row.ID {
+				cur = w.doing()
+				break
+			}
+		}
+		if !last.busyDoing[i].same(cur) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Chats) listSnapshot(ctx context.Context, rows int, last *builtList) (builtList, error) {
+	if last != nil {
+		curSeq := c.store.Seq()
+		if curSeq == last.seq {
+			c.mu.Lock()
+			changed := c.otherListLiveChangedLocked(last, id.Chat{})
+			c.mu.Unlock()
+			next := *last
+			next.hasPrevRow0 = false
+			if !changed {
+				next.unchanged = true
+				return next, nil
+			}
+			retrying, now := c.snapshotListLive()
+			c.buildListChange(&next, rows, retrying, now)
+			return next, nil
+		}
+		if curSeq > last.seq && len(last.roots) > 0 && last.shownRoots > 0 && !last.change.More &&
+			c.store.LastDeleteSeq() <= last.seq {
+			root0 := &last.roots[0]
+			if root0.Parent == nil && !root0.Archived && !root0.Pinned && root0.Status.Live() &&
+				!slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == root0.ID }) {
+				var updatedAt time.Time
+				var retrying0 bool
+				hit := false
+				c.mu.Lock()
+				for _, w := range c.working {
+					if w.chat == root0.ID {
+						if at, ok := w.committedGlobal(last.seq, curSeq); ok {
+							if !c.otherListLiveChangedLocked(last, root0.ID) {
+								updatedAt = at
+								retrying0 = w.retry() != nil
+								hit = true
+							}
+						}
+						break
+					}
+				}
+				c.mu.Unlock()
+				if hit {
+					newStoreRow := *root0
+					newStoreRow.Sequence = curSeq
+					newStoreRow.UpdatedAt = updatedAt
+					newStoreRow.Unread = true
+					newRow := last.change.Chats[0]
+					newRow.Sequence = curSeq
+					newRow.UpdatedAt = updatedAt
+					newRow.Unread = true
+					newRow.Retrying = retrying0
+					budget := listBytes * ((rows + listRows - 1) / listRows)
+					used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&newRow)
+					if used <= budget {
+						next := *last
+						next.seq = curSeq
+						next.rootsUsed = used
+						next.prevRow0 = last.change.Chats[0]
+						next.hasPrevRow0 = true
+						next.roots = last.roots
+						next.roots[0] = newStoreRow
+						next.change.Chats = last.change.Chats
+						next.change.Chats[0] = newRow
+						next.unchanged = false
+						return next, nil
+					}
+				}
+			}
+		}
+	}
+
+	var next builtList
+	var fastSingle *store.Row
+	noRowChange := false
+	err := c.store.Read(ctx, func(from *store.Snapshot) error {
+		pos, err := from.Position(ctx)
+		if err != nil {
+			return err
+		}
+		if last != nil {
+			var deleted []id.Chat
+			if pos > c.store.Seq() || c.store.LastDeleteSeq() > last.seq {
+				var delErr error
+				deleted, delErr = store.DeletedAfter(ctx, from, last.seq)
+				if delErr != nil {
+					return delErr
+				}
+			}
+			changed, chgErr := store.ChangedRows(ctx, from, last.seq)
+			if chgErr != nil {
+				return chgErr
+			}
+			if len(deleted) == 0 {
+				if len(changed) == 0 {
+					next = *last
+					next.seq = pos
+					next.hasPrevRow0 = false
+					noRowChange = true
+					return nil
+				}
+				canPatch := true
+				for i := range changed {
+					row := &changed[i]
+					if row.Parent != nil || row.Archived || row.Pinned ||
+						slices.ContainsFunc(last.pinned, func(r store.Row) bool { return r.ID == row.ID }) ||
+						!slices.ContainsFunc(last.roots, func(r store.Row) bool { return r.ID == row.ID }) {
+						canPatch = false
+						break
+					}
+				}
+				if canPatch {
+					if len(changed) == 1 && len(last.roots) > 0 && changed[0].ID == last.roots[0].ID &&
+						changed[0].Sequence >= last.roots[0].Sequence && !last.change.More && last.shownRoots > 0 {
+						row := changed[0]
+						fastSingle = &row
+						next = *last
+						next.seq = pos
+						next.hasPrevRow0 = false
+						return nil
+					}
+					updatedRoots := slices.Clone(last.roots)
+					for _, row := range changed {
+						idx := slices.IndexFunc(updatedRoots, func(r store.Row) bool { return r.ID == row.ID })
+						updatedRoots[idx] = row
+					}
+					slices.SortFunc(updatedRoots, func(a, b store.Row) int {
+						return cmp.Or(cmp.Compare(b.Sequence, a.Sequence), b.ID.Compare(a.ID))
+					})
+					next = builtList{seq: pos, roots: updatedRoots, pinned: last.pinned, busy: last.busy}
+					return nil
+				}
+			}
+		}
+
+		roots, err := store.RootRows(ctx, from, store.Top, rows+1)
+		if err != nil {
+			return err
+		}
+		pinned, err := store.PinnedRows(ctx, from, listRows)
+		if err != nil {
+			return err
+		}
+		busy, err := store.BusyChildRows(ctx, from)
+		if err != nil {
+			return err
+		}
+		next = builtList{seq: pos, roots: roots, pinned: pinned, busy: busy}
+		return nil
+	})
+	if err != nil {
+		return builtList{}, err
+	}
+
+	retrying, now := c.snapshotListLive()
+	if noRowChange && !listLiveChanged(last, id.Chat{}, retrying, now) {
+		next.unchanged = true
+		return next, nil
+	}
+	if fastSingle != nil && !listLiveChanged(last, fastSingle.ID, retrying, now) {
+		newRow := c.rowsWith([]store.Row{*fastSingle}, retrying, now)[0]
+		budget := listBytes * ((rows + listRows - 1) / listRows)
+		used := last.rootsUsed - rowJSONSize(&last.change.Chats[0]) + rowJSONSize(&newRow)
+		if used <= budget {
+			next.prevRow0 = last.change.Chats[0]
+			next.hasPrevRow0 = true
+			next.roots = last.roots
+			next.roots[0] = *fastSingle
+			next.rootsUsed = used
+			next.change.Chats = last.change.Chats
+			next.change.Chats[0] = newRow
+			next.unchanged = false
+			return next, nil
+		}
+		updatedRoots := slices.Clone(last.roots)
+		updatedRoots[0] = *fastSingle
+		next.roots = updatedRoots
+	} else if fastSingle != nil {
+		updatedRoots := slices.Clone(last.roots)
+		updatedRoots[0] = *fastSingle
+		next.roots = updatedRoots
+	}
+	c.buildListChange(&next, rows, retrying, now)
+	return next, nil
+}
+
+type listWire struct {
+	row0ID  id.Chat
+	row0Raw jsontext.Value
+}
+
+func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, snap *api.Snapshotter[ListChange]) (api.None, error) {
 	if p.Limit < 0 || p.Limit > listLimit {
 		return api.None{}, apiErrf(api.CodeBadRequest, "chats.watch: limit is %d; give from 1 to %d", p.Limit, listLimit)
 	}
@@ -376,35 +709,210 @@ func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, e
 	changed, forget := c.store.WatchList()
 	defer forget()
 
-	return follow(ctx, changed, func(ctx context.Context) (ListChange, error) {
-		var change ListChange
-		err := c.store.Read(ctx, func(from *store.Snapshot) error {
-			roots, err := store.RootRows(ctx, from, store.Top, rows+1)
+	var last *builtList
+	var wire listWire
+	for {
+		next, err := c.listSnapshot(ctx, rows, last)
+		if err != nil {
+			return api.None{}, err
+		}
+
+		switch {
+		case last == nil:
+			if err := snap.Send(next.change); err != nil {
+				return api.None{}, err
+			}
+			wire = listWire{}
+		case next.unchanged:
+		case snap.TakesPatch():
+			patch, ok, err := patchListChange(&wire, last, &next)
 			if err != nil {
-				return err
+				return api.None{}, err
 			}
-			pinned, err := store.PinnedRows(ctx, from, listRows)
+			if ok {
+				if patch != nil {
+					if err := snap.SendPatch(patch, func() (jsontext.Value, error) { return json.Marshal(next.change) }); err != nil {
+						return api.None{}, err
+					}
+				}
+			} else {
+				if err := snap.Send(next.change); err != nil {
+					return api.None{}, err
+				}
+				wire = listWire{}
+			}
+		default:
+			if err := snap.Send(next.change); err != nil {
+				return api.None{}, err
+			}
+			wire = listWire{}
+		}
+
+		last = &next
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		}
+	}
+}
+
+func patchListChange(wire *listWire, last, next *builtList) (jsontext.Value, bool, error) {
+	if next.hasPrevRow0 {
+		oldRow, newRow := &next.prevRow0, &next.change.Chats[0]
+		if sameRow(oldRow, newRow) {
+			return nil, true, nil
+		}
+		var rowPatch jsontext.Value
+		if sameRowExceptSeqTime(oldRow, newRow) {
+			rp := newObjPatch()
+			if !oldRow.UpdatedAt.Equal(newRow.UpdatedAt) {
+				rp.replaceTime("updated_at", newRow.UpdatedAt)
+			}
+			if oldRow.Sequence != newRow.Sequence {
+				rp.replaceSeq("sequence", newRow.Sequence)
+			}
+			rowPatch = rp.finish(nil)
+			wire.row0Raw = nil
+		} else {
+			var oldRaw jsontext.Value
+			if wire.row0Raw != nil && oldRow.ID == wire.row0ID {
+				oldRaw = wire.row0Raw
+			} else {
+				var err error
+				if oldRaw, err = json.Marshal(oldRow); err != nil {
+					return nil, false, err
+				}
+			}
+			newRaw, err := json.Marshal(newRow)
 			if err != nil {
-				return err
+				return nil, false, err
 			}
-			busy, err := store.BusyChildRows(ctx, from)
-			if err != nil {
-				return err
+			wire.row0ID = newRow.ID
+			wire.row0Raw = newRaw
+			if !bytes.Equal(oldRaw, newRaw) {
+				rowPatch = api.DiffJSON(oldRaw, newRaw)
 			}
-			page := listBytes * ((rows + listRows - 1) / listRows)
-			shown, more := c.fitPage(roots, rows, &page)
-			beside := listBytes
-			pins := fit(c.rowsOf(pinned), &beside)
-			working := fit(c.rowsOf(busy[:min(len(busy), busyRows)]), &beside)
-			listed := slices.Concat(shown, working)
-			if listed == nil {
-				listed = []Row{}
+		}
+		if rowPatch == nil {
+			return nil, true, nil
+		}
+		p := newObjPatch()
+		mods := [1]indexedPatch{{idx: 0, patch: rowPatch}}
+		p.set("chats", arrayPatch(len(next.change.Chats), mods[:], nil))
+		return p.finish(nil), true, nil
+	}
+
+	if last.change.More != next.change.More || len(last.change.Chats) != len(next.change.Chats) || !sameRows(last.change.Pinned, next.change.Pinned) {
+		return nil, false, nil
+	}
+	var diffIdx [4]int
+	nDiff := 0
+	for i := range next.change.Chats {
+		if sameRow(&last.change.Chats[i], &next.change.Chats[i]) {
+			continue
+		}
+		if last.change.Chats[i].ID != next.change.Chats[i].ID || nDiff == len(diffIdx) {
+			return nil, false, nil
+		}
+		diffIdx[nDiff] = i
+		nDiff++
+	}
+	if nDiff == 0 {
+		return nil, true, nil
+	}
+	var modsBuf [4]indexedPatch
+	mods := modsBuf[:0]
+	for _, idx := range diffIdx[:nDiff] {
+		oldRow, newRow := &last.change.Chats[idx], &next.change.Chats[idx]
+		if sameRowExceptSeqTime(oldRow, newRow) {
+			rp := newObjPatch()
+			if !oldRow.UpdatedAt.Equal(newRow.UpdatedAt) {
+				rp.replaceTime("updated_at", newRow.UpdatedAt)
 			}
-			change = ListChange{Chats: listed, Pinned: pins, More: more}
-			return nil
-		})
-		return change, err
-	}, emit)
+			if oldRow.Sequence != newRow.Sequence {
+				rp.replaceSeq("sequence", newRow.Sequence)
+			}
+			if rowPatch := rp.finish(nil); rowPatch != nil {
+				mods = append(mods, indexedPatch{idx: idx, patch: rowPatch})
+			}
+			if idx == 0 {
+				wire.row0Raw = nil
+			}
+			continue
+		}
+		var oldRaw jsontext.Value
+		if idx == 0 && wire.row0Raw != nil && oldRow.ID == wire.row0ID {
+			oldRaw = wire.row0Raw
+		} else {
+			var err error
+			if oldRaw, err = json.Marshal(oldRow); err != nil {
+				return nil, false, err
+			}
+		}
+		newRaw, err := json.Marshal(newRow)
+		if err != nil {
+			return nil, false, err
+		}
+		if idx == 0 {
+			wire.row0ID = newRow.ID
+			wire.row0Raw = newRaw
+		}
+		if !bytes.Equal(oldRaw, newRaw) {
+			mods = append(mods, indexedPatch{idx: idx, patch: api.DiffJSON(oldRaw, newRaw)})
+		}
+	}
+	if len(mods) == 0 {
+		return nil, true, nil
+	}
+	p := newObjPatch()
+	p.set("chats", arrayPatch(len(next.change.Chats), mods, nil))
+	return p.finish(nil), true, nil
+}
+
+func sameRows(a, b []Row) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !sameRow(&a[i], &b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameRow(a, b *Row) bool {
+	return a.Sequence == b.Sequence && a.UpdatedAt.Equal(b.UpdatedAt) && sameRowExceptSeqTime(a, b)
+}
+
+func sameRowExceptSeqTime(a, b *Row) bool {
+	if a.ID != b.ID || a.Pinned != b.Pinned || a.Title != b.Title || a.Folder != b.Folder ||
+		a.Status != b.Status || a.Waiting != b.Waiting ||
+		a.Archived != b.Archived || a.Unread != b.Unread || a.Side != b.Side ||
+		a.Retrying != b.Retrying || a.Error != b.Error || a.Failure != b.Failure || a.New != b.New {
+		return false
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) || !a.StartedAt.Equal(b.StartedAt) {
+		return false
+	}
+	if (a.Parent == nil) != (b.Parent == nil) || (a.Parent != nil && *a.Parent != *b.Parent) {
+		return false
+	}
+	if (a.Model == nil) != (b.Model == nil) || (a.Model != nil && *a.Model != *b.Model) {
+		return false
+	}
+	if (a.Tools == nil) != (b.Tools == nil) || !slices.Equal(a.Tools, b.Tools) {
+		return false
+	}
+	if a.Activity == nil || b.Activity == nil {
+		return a.Activity == b.Activity
+	}
+	aa, ba := a.Activity, b.Activity
+	if aa.Kind != ba.Kind || aa.Name != ba.Name || aa.Label != ba.Label || !bytes.Equal(aa.Input, ba.Input) {
+		return false
+	}
+	return (aa.Tool == nil) == (ba.Tool == nil) && (aa.Tool == nil || *aa.Tool == *ba.Tool)
 }
 
 func (c *Chats) hello(_ context.Context, _ api.Engine, p helloParams) (api.None, error) {

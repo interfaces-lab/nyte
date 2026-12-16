@@ -19,16 +19,19 @@ final class FrameInflater {
 
   private let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
   private let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+  private let initialized: Bool
   private var usable: Bool
 
   init() {
-    usable =
+    let ok =
       compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
       == COMPRESSION_STATUS_OK
+    initialized = ok
+    usable = ok
   }
 
   deinit {
-    if usable {
+    if initialized {
       compression_stream_destroy(stream)
     }
     stream.deallocate()

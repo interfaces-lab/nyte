@@ -155,6 +155,17 @@ func GetRun(ctx context.Context, from Reader, run id.Run) (Run, bool, error) {
 	return runFrom(from.queries().GetRun(ctx, run))
 }
 
+func GetRuns(ctx context.Context, from Reader, ids []id.Run) ([]Run, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return runsFrom(from.queries().GetRuns(ctx, marshalIDArray(ids)))
+}
+
+func RunsAfter(ctx context.Context, from Reader, chat id.Chat, after Sequence) ([]Run, error) {
+	return runsFrom(from.queries().RunsAfter(ctx, db.RunsAfterParams{Chat: chat, After: int64(after)}))
+}
+
 func LiveRun(ctx context.Context, from Reader, chat id.Chat) (Run, bool, error) {
 	return runFrom(from.queries().LiveRun(ctx, chat))
 }

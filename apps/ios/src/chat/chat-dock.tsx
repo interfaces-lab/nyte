@@ -10,7 +10,7 @@ import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
 import { Bar, DockColumn, useScreenInsets } from "../ui/layout.tsx";
 import { useTheme } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useChatStructure } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
 import { tasksGoing, useChatTasks, useStopRun } from "./chat-tasks.tsx";
@@ -32,7 +32,7 @@ export function ChatDock() {
   const focused = useIsFocused();
   const insets = useScreenInsets();
   const { dockRef, onDockLayout, away } = useScrollerContext();
-  const active = useActiveChat();
+  const active = useChatStructure();
   const pills = tasksGoing(useChatTasks());
   const parent = active.parent;
 
@@ -61,7 +61,7 @@ export function ChatDock() {
           {parent === undefined ? (
             <ChatComposer />
           ) : (
-            <SubagentBar chat={active.id} parent={parent.id} run={active.runs.at(-1)} />
+            <SubagentBar chat={active.id} parent={parent.id} run={active.latestRun} />
           )}
         </DockColumn>
       </View>
@@ -89,12 +89,12 @@ function JumpToLatest() {
 }
 
 function ChatComposer() {
-  const active = useActiveChat();
+  const active = useChatStructure();
   const scroller = useScrollerContext();
   const stop = useStopRun();
   const asks = useChatAsks();
   const run = active.activeRun;
-  const latest = active.runs.at(-1);
+  const latest = active.latestRun;
   const failed = run === undefined && latest?.status === "failed";
   const detached = active.host.copy.shown && active.host.copy.glyph !== undefined;
   const connecting = detached && active.host.copy.glyph === "progress";
@@ -108,7 +108,7 @@ function ChatComposer() {
         folder: active.folder,
         running: run !== undefined,
         stop: run === undefined ? "stop" : stop.control(run),
-        inbox: active.feed.status === "ready" ? active.feed.data.inbox : undefined,
+        inbox: active.liveInbox,
         onSent: () => {
           if (scroller.away) scroller.scrollToEnd();
         },

@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"testing"
+
+	"github.com/interfaces-lab/nyte/server/api"
 )
 
 func FuzzBinaryClientFrame(f *testing.F) {
@@ -11,6 +13,7 @@ func FuzzBinaryClientFrame(f *testing.F) {
 	f.Add(EncodeBinaryRequest(2, 1, "test.echo", nil, true))
 	f.Add(EncodeBinaryRequest(3, 1, "test.echo", jsontext.Value(`{}`), false))
 	f.Add(EncodeBinaryCancel(1))
+	f.Add(EncodeBinaryAck(1))
 	f.Add([]byte{TagRequest, 1, 129})
 	f.Add([]byte{TagRequestRef, 1, 99})
 	f.Add([]byte{255, 1})
@@ -25,7 +28,7 @@ func FuzzBinaryClientFrame(f *testing.F) {
 		if !key.binary {
 			t.Fatal("decoded binary frame without binary key")
 		}
-		if call.Type != FrameRequest && call.Type != FrameCancel {
+		if call.Type != FrameRequest && call.Type != FrameCancel && call.Type != FrameAck {
 			t.Fatalf("unexpected frame type %q", call.Type)
 		}
 	})
@@ -85,7 +88,7 @@ func FuzzPatch(f *testing.F) {
 		if !jsontext.Value(base).IsValid() || !jsontext.Value(next).IsValid() {
 			return
 		}
-		patch := diffJSON(base, next)
+		patch := api.DiffJSON(base, next)
 		got, err := ApplyPatch(base, patch)
 		if err != nil {
 			t.Fatalf("patch %s on %s: %v", patch, base, err)

@@ -70,7 +70,7 @@ export type ServiceHandlers<S extends Service> = {
 export type Serving = { readonly [S in Service]?: ServiceHandlers<S> };
 
 interface Pending {
-  readonly event?: (event: unknown) => void;
+  readonly event?: (event: unknown, binary: boolean) => void;
   last?: unknown;
   readonly done: (result: unknown) => void;
   readonly failed: (error: unknown) => void;
@@ -84,7 +84,11 @@ type End =
 const CONNECTING = 0;
 const OPEN = 1;
 const CLOSED = 3;
+const MAX_METHOD_SLOTS = 256;
+const COMPACT_HEAD = 64;
+const PATCH_ERROR_MESSAGE = "The server sent an event patch this client can't apply.";
 const TAG = {
+  request: 1,
   cancel: 2,
   event: 3,
   response: 4,
@@ -93,7 +97,16 @@ const TAG = {
   def: 7,
   ref: 8,
   patch: 9,
+  ack: 12,
 } as const;
+
+export function patchFailed(cause: unknown): boolean {
+  return (
+    cause instanceof ServerError &&
+    cause.code === "internal" &&
+    cause.message === PATCH_ERROR_MESSAGE
+  );
+}
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const scratch = new Uint8Array(4096);
@@ -126,6 +139,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const methodSlots = new Map<string, number>();
   const opened = Promise.withResolvers<void>();
   const done = Promise.withResolvers<void>();
+  const queued: (() => void)[] = [];
   const useBinary = "binaryType" in socket;
   const lost = new ServerError("unavailable", "The connection to the server closed.");
   let next = 0;
@@ -137,6 +151,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const shut = (): void => {
     if (closed) return;
     closed = true;
+    queued.length = 0;
     done.resolve();
     opened.reject(lost);
     for (const call of pending.values()) call.failed(lost);
@@ -147,7 +162,12 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
 
   if (socket.readyState === OPEN) opened.resolve();
   else if (socket.readyState === CLOSED) shut();
-  socket.addEventListener("open", () => opened.resolve());
+  socket.addEventListener("open", () => {
+    opened.resolve();
+    if (queued.length === 0) return;
+    const ready = queued.splice(0);
+    for (let i = 0; i < ready.length; i++) ready[i]?.();
+  });
   socket.addEventListener("close", shut);
 
   const send = (data: string | Uint8Array): void => {
@@ -199,12 +219,10 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       } catch {
         if (tag === TAG.event) return;
         cancel(id);
-        return call.failed(
-          new ServerError("internal", "The server sent an event patch this client can't apply."),
-        );
+        return call.failed(new ServerError("internal", PATCH_ERROR_MESSAGE));
       }
       call.last = event;
-      return deliver(event);
+      return deliver(event, true);
     }
     pending.delete(id);
     if (tag === TAG.empty) return call.done({});
@@ -262,7 +280,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     const id = Number(frame["id"]);
     const call = Number.isInteger(id) ? pending.get(id) : undefined;
     if (!call) return;
-    if (kind === "event") return call.event?.(frame["event"]);
+    if (kind === "event") return call.event?.(frame["event"], false);
     if (kind !== "response") return;
     pending.delete(id);
     const err = frame["error"];
@@ -283,18 +301,19 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const sendRequest = (id: number, method: string, params: object): void => {
     if (!useBinary) return sendJSON({ type: "request", id: String(id), method, params });
     const existing = methodSlots.get(method);
-    const slot = existing ?? methodSlots.size + 1;
-    if (existing === undefined) methodSlots.set(method, slot);
+    const define = existing === undefined && methodSlots.size < MAX_METHOD_SLOTS;
+    const slot = existing ?? (define ? methodSlots.size + 1 : 0);
+    if (define) methodSlots.set(method, slot);
     const json = JSON.stringify(params);
     const hasParams = json !== "{}";
+    const includeMethod = existing === undefined;
     const maxBytes =
-      21 +
-      (existing === undefined ? 10 + method.length * 3 : 0) +
-      (hasParams ? json.length * 3 : 0);
+      21 + (includeMethod ? 10 + method.length * 3 : 0) + (hasParams ? json.length * 3 : 0);
     const buf = maxBytes <= scratch.length ? scratch : new Uint8Array(maxBytes);
-    buf[0] = existing === undefined ? TAG.def : TAG.ref;
-    let off = writeVarint(buf, writeVarint(buf, 1, id), slot);
-    if (existing === undefined) {
+    buf[0] = existing !== undefined ? TAG.ref : define ? TAG.def : TAG.request;
+    let off = writeVarint(buf, 1, id);
+    if (slot !== 0) off = writeVarint(buf, off, slot);
+    if (includeMethod) {
       const mBytes = encoder.encode(method);
       off = writeVarint(buf, off, mBytes.length);
       buf.set(mBytes, off);
@@ -302,6 +321,12 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     }
     if (hasParams) off += encoder.encodeInto(json, buf.subarray(off)).written;
     send(buf === scratch ? buf.slice(0, off) : buf.subarray(0, off));
+  };
+
+  const sendAck = (id: number): void => {
+    if (!useBinary || closed || socket.readyState !== OPEN || !pending.has(id)) return;
+    scratch[0] = TAG.ack;
+    send(scratch.slice(0, writeVarint(scratch, 1, id)));
   };
 
   const cancel = (id: number): void => {
@@ -320,10 +345,9 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     pending.set(id, call);
     if (socket.readyState !== CONNECTING) sendRequest(id, method, params);
     else {
-      void opened.promise.then(
-        () => pending.has(id) && sendRequest(id, method, params),
-        () => undefined,
-      );
+      queued.push(() => {
+        if (pending.has(id)) sendRequest(id, method, params);
+      });
     }
     return id;
   };
@@ -354,6 +378,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
       const signal = options?.signal;
       if (signal?.aborted) return undefined;
       const events: unknown[] = [];
+      const ackable: boolean[] = [];
       let head = 0;
       let ended: End | undefined;
       let wake: (() => void) | undefined;
@@ -368,8 +393,9 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
         notify();
       };
       const id = start(method, params, {
-        event: (e) => {
+        event: (e, binary) => {
           events.push(e);
+          ackable.push(binary);
           notify();
         },
         done: (result) => settle({ kind: "done", result }),
@@ -385,6 +411,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
           if (head === events.length) {
             if (head > 0) {
               events.length = 0;
+              ackable.length = 0;
               head = 0;
             }
             if (ended !== undefined) {
@@ -398,12 +425,22 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
             continue;
           }
           const event = events[head];
-          events[head++] = undefined;
-          if (head >= 4096 && head * 2 >= events.length) {
+          const needsAck = ackable[head] ?? false;
+          events[head] = undefined;
+          ackable[head] = false;
+          head += 1;
+          if (head === events.length) {
+            events.length = 0;
+            ackable.length = 0;
+            head = 0;
+          } else if (head >= COMPACT_HEAD && head * 2 >= events.length) {
             events.copyWithin(0, head);
             events.length -= head;
+            ackable.copyWithin(0, head);
+            ackable.length -= head;
             head = 0;
           }
+          if (needsAck && ended === undefined) sendAck(id);
           trustServerType<Events<M>>(undefined, event);
           yield event;
         }

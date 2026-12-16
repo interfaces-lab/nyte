@@ -284,3 +284,38 @@ test("the visit boundary waits for the transcript, then starts at the read mark"
     visitBoundary({ visit: undefined, readThrough: "0", settled: true, looking: true, replies }),
   ).toBeNull();
 });
+
+test("transcriptTurns reuses cached TurnView objects for unchanged historical turns across streaming live updates", () => {
+  const firstTurn = turn("entry_1", "run_1", {
+    answer: { id: "entry_a", created_at: AT, sequence: "2", text: "First answer." },
+  });
+  const secondTurn = turn("entry_2", "run_2");
+  const runs = [run("run_1", "completed"), run("run_2", "running")];
+  const firstSteps = [thought, reply];
+  const secondSteps: ChatsStep[] = [];
+
+  const views1 = transcriptTurns({
+    turns: [firstTurn, secondTurn],
+    runs,
+    work: new Map([
+      ["entry_1", { status: "ready", data: { steps: firstSteps } }],
+      ["entry_2", { status: "ready", data: { steps: secondSteps } }],
+    ]),
+    live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Hello" }] },
+  });
+  const views2 = transcriptTurns({
+    turns: [firstTurn, secondTurn],
+    runs,
+    work: new Map([
+      ["entry_1", { status: "ready", data: { steps: firstSteps } }],
+      ["entry_2", { status: "ready", data: { steps: secondSteps } }],
+    ]),
+    live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Hello world" }] },
+  });
+
+  expect(views2[0]).toBe(views1[0]);
+  expect(views2[1]).not.toBe(views1[1]);
+  expect(views2[1]?.parts).toMatchObject([
+    { kind: "response", messages: [{ state: { markdown: "Hello world" } }] },
+  ]);
+});

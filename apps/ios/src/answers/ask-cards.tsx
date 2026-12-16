@@ -1,4 +1,4 @@
-import { useActiveChat } from "../chat/active-chat.tsx";
+import { useChatStructure } from "../chat/active-chat.tsx";
 import { ApprovalCard } from "./approval-card.tsx";
 import { useChatAsks } from "./chat-asks.tsx";
 import { QuestionCard } from "./question-card.tsx";
@@ -10,7 +10,7 @@ import { SecretCard } from "./secret-card.tsx";
  */
 export function AskCards() {
   const asks = useChatAsks();
-  const composed = useActiveChat().parent === undefined;
+  const composed = useChatStructure().parent === undefined;
   const { approval, secret, dock } = asks;
 
   if (approval === undefined && secret === undefined && dock === undefined) return null;

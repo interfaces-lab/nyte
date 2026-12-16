@@ -58,7 +58,7 @@ export function useChangedFiles(
 ): ChangedFiles {
   const { connection, host, store } = useHost();
   const feeds = useServerFeeds();
-  const turns = useTurnsFeed(connection, chat);
+  const turns = useTurnsFeed(connection, chat, 0, { brief: true });
   const snapshot = turns.status === "ready" ? turns.data : undefined;
   const away = useHostUnavailable();
   const folder = snapshot?.chat.folder ?? listedFolder(feeds, chat);

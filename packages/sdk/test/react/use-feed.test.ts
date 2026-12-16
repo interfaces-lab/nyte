@@ -281,3 +281,66 @@ describe("feed hooks initial states", () => {
     });
   });
 });
+
+describe("shared feed registry", () => {
+  it("deduplicates mounted feeds, retains idle snapshots across remounts, and aborts on connection close", async () => {
+    const state = cell<object>({ kind: "open" });
+    const opened: {
+      readonly key: string;
+      readonly stream: ControlledStream<{ readonly id: string }>;
+    }[] = [];
+    const stub = {
+      state,
+      call: async () => ({}),
+      watch: (method: string, params: Record<string, unknown>, opts?: { signal?: AbortSignal }) => {
+        const stream = createControlledStream<{ readonly id: string }>(opts?.signal);
+        const chat = typeof params["chat"] === "string" ? params["chat"] : "";
+        opened.push({ key: `${method}:${chat}`, stream });
+        return stream.iterable;
+      },
+      close: () => state.set({ kind: "closed" }),
+    };
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for shared feed lifecycle tests.
+    const connection = stub as unknown as Connection;
+
+    const seenA: unknown[] = [];
+    const seenB: unknown[] = [];
+    function Watcher({ chatId, seen }: { readonly chatId: string; readonly seen: unknown[] }) {
+      const feed = useTurnsFeed(connection, chatId);
+      seen.push(feed.status === "ready" ? feed.data : feed.status);
+      return null;
+    }
+
+    const unmountBoth = mount(
+      createElement(
+        "div",
+        null,
+        createElement(Watcher, { chatId: "chat_a", seen: seenA }),
+        createElement(Watcher, { chatId: "chat_a", seen: seenB }),
+      ),
+    );
+    expect(opened).toHaveLength(1);
+
+    await act(async () => opened[0]?.stream.push({ id: "snap1" }));
+    expect(seenA.at(-1)).toEqual({ id: "snap1" });
+    expect(seenB.at(-1)).toBe(seenA.at(-1));
+
+    unmountBoth();
+    expect(opened[0]?.stream.aborted()).toBe(false);
+
+    const seenReenter: unknown[] = [];
+    const unmountReenter = mount(createElement(Watcher, { chatId: "chat_a", seen: seenReenter }));
+    expect(opened).toHaveLength(1);
+    expect(seenReenter[0]).toBe(seenA.at(-1));
+    unmountReenter();
+
+    for (const chatId of ["chat_b", "chat_c", "chat_d"]) {
+      const unmountExtra = mount(createElement(Watcher, { chatId, seen: [] }));
+      unmountExtra();
+    }
+    expect(opened[0]?.stream.aborted()).toBe(true);
+
+    connection.close();
+    expect(opened.every((entry) => entry.stream.aborted())).toBe(true);
+  });
+});

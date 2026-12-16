@@ -188,6 +188,7 @@ export interface ChatsCard {
 }
 export interface ChatsChange {
   read_through: StoreSequence;
+  sequence?: StoreSequence;
   chat: ChatsChatHeader;
   head?: IdEntry;
   turns: ChatsTurn[];
@@ -2563,6 +2564,7 @@ export interface Methods {
     params: {
       chat: IdChat;
       brief?: boolean;
+      after?: StoreSequence;
     };
     events: ChatsChange;
     result: {};
@@ -3223,4 +3225,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "1269e630092c";
+export const schemaHash = "2a7bee467bff";

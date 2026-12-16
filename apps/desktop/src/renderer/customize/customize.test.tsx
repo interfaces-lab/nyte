@@ -109,6 +109,7 @@ function fakeConnection(feeds: {
   const sent: Sent[] = [];
   const watched: string[] = [];
   const stub = {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
     async *watch(method: string, _params: unknown, options: { readonly signal: AbortSignal }) {
       watched.push(method);
       const snapshot =

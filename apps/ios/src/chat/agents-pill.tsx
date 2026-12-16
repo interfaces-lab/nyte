@@ -1,9 +1,9 @@
 import { Keyboard } from "react-native";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Button, Image, Menu, Section, Text } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
 import { taskCounts } from "@nyte-ai/sdk/view";
-import { useSecondClock } from "../ui/second-clock.ts";
+import { useClockValue } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { runStateSymbols } from "../ui/run-state.ts";
 import { useTheme } from "../ui/theme.ts";
@@ -21,6 +21,8 @@ import { useChatTasks } from "./chat-tasks.tsx";
 
 const AGENT_SYMBOL = "sparkles";
 
+const MINUTE = 60_000;
+
 /**
  * The dock's pill while subagents run: how many need the person and how many work, as
  * "1 needs you · 2 working". It turns the needs-you colour while one waits on the person. Its menu
@@ -29,10 +31,11 @@ const AGENT_SYMBOL = "sparkles";
  */
 export function AgentsPill() {
   const theme = useTheme();
+  const focused = useIsFocused();
   const tasks = useChatTasks().agents;
   const agents = tasks.map((task) => ({ task, agent: childAgent(task, false) }));
   const going = agents.filter(({ agent }) => !settled(agent.state) && agent.state !== "failed");
-  const now = useSecondClock(going.length > 0);
+  const now = useClockValue(focused && going.length > 0, (time) => time - (time % MINUTE));
 
   if (going.length === 0) return null;
   const counts = taskCounts(going.map(({ task }) => task));

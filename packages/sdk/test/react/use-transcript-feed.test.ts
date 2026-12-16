@@ -430,3 +430,71 @@ test("trying again after the turns watch failed watches again, from loading", as
   expect(seen.at(-1)).toBe("loading");
   act(() => root.unmount());
 });
+
+test("useTranscriptTurns and useTurnSteps preserve referential identity for unchanged turns and retry failed older pages after reconnect", async () => {
+  const listeners = new Set<() => void>();
+  let connState: { readonly kind: "open" | "away" } = { kind: "open" };
+  const server = serving({ turn_1: steps(5), turn_2: steps(2) });
+  server.failing.add("s4");
+
+  const reconnecting = {
+    ...server.connection,
+    state: {
+      get: () => connState,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  };
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal connection wrapper with controllable state transitions.
+  const connection = reconnecting as unknown as Connection;
+
+  const t1 = server.turn("turn_1");
+  const t2 = server.turn("turn_2");
+  const snapshot1: ChatsChange = {
+    read_through: "1",
+    chat: { id: "chat_1", title: "Chat", held: false },
+    turns: [t1, t2],
+    runs: [],
+    inbox: [],
+  };
+  const snapshot2: ChatsChange = {
+    ...snapshot1,
+    live: { run: "run_1", items: [{ id: "live_1", kind: "text", text: "hi" }] },
+  };
+
+  const frames: { readonly turns: TranscriptTurns; readonly steps: TurnSteps }[] = [];
+  function Consumer({ snapshot }: { readonly snapshot: ChatsChange }) {
+    const turns = useTranscriptTurns(connection, "chat_1", snapshot);
+    const work = useTurnSteps(connection, "chat_1", turns.turns);
+    frames.push({ turns, steps: work });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Consumer, { snapshot: snapshot1 })));
+  const firstFrame = frames.at(-1);
+  expect(firstFrame?.turns.turns).toBe(snapshot1.turns);
+  expect(firstFrame?.turns.runs).toBe(snapshot1.runs);
+  const settledFeed = firstFrame?.steps.work.get("turn_2");
+  expect(settledFeed?.status === "ready" ? settledFeed.data.steps : undefined).toBe(t2.steps);
+
+  await act(async () => root.render(createElement(Consumer, { snapshot: snapshot2 })));
+  const secondFrame = frames.at(-1);
+  expect(secondFrame?.turns.turns).toBe(snapshot1.turns);
+  expect(secondFrame?.steps.work.get("turn_2")).toBe(settledFeed);
+
+  await act(async () => {
+    connState = { kind: "away" };
+    for (const l of listeners) l();
+    connState = { kind: "open" };
+    for (const l of listeners) l();
+  });
+
+  const recovered = frames.at(-1)?.steps.work.get("turn_1");
+  expect(
+    recovered?.status === "ready" ? recovered.data.steps.map((s) => s.key) : undefined,
+  ).toEqual(numberedKeys(5));
+  act(() => root.unmount());
+});

@@ -1,8 +1,8 @@
-import type { LinkVariantStyle, MarkdownStyle } from "react-native-enriched-markdown";
+import type { MarkdownStyle } from "react-native-enriched-markdown";
 import { platformScopes } from "@nyte-ai/ui/platform-colors";
 import { space, radii, sizes, typeScale } from "../ui/theme.ts";
 import type { ColorScheme, Theme } from "../ui/theme.ts";
-import { FILE_LINK, exactFileLink } from "./link-targets.ts";
+import { FILE_LINK, busyFileLink } from "./link-targets.ts";
 
 export type TranscriptFont = "system" | "monospaced";
 
@@ -11,24 +11,16 @@ const AGENT_LINK = "^agent:.";
 /** The ink of a Markdown block's prose: the label colour, or secondary for muted text such as thoughts. */
 export type MarkdownInk = "label" | "secondaryLabel";
 
-/** The file links of one Markdown block that look different from the rest. */
-export interface MarkedLinks {
-  /** The link whose file is downloading, dimmed until it opens. */
-  readonly busy?: string | undefined;
-  /** Links to skill files, drawn as skill pills. */
-  readonly skills?: readonly string[];
-}
-
 /**
- * The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`,
- * and the busy and skill links in `marked` set apart.
+ * The transcript's Markdown look in `theme`, with prose in the chosen transcript font and `ink`.
+ * The file link `busyLink` is dimmed while its file downloads.
  */
 export function markdownStyle(
   theme: Theme,
   transcriptFont: TranscriptFont,
   colorScheme: ColorScheme,
   ink: MarkdownInk = "label",
-  marked: MarkedLinks = {},
+  busyLink?: string,
 ): MarkdownStyle {
   const mono = transcriptFont === "monospaced";
   const scopes = platformScopes[colorScheme];
@@ -61,21 +53,6 @@ export function markdownStyle(
     pill: { borderRadius: radii.capsule, paddingHorizontal: 6, paddingVertical: 1 },
   };
 
-  const skill = { ...citation, color: theme.warningInk };
-
-  const variants: Record<string, LinkVariantStyle> = {
-    [AGENT_LINK]: citation,
-    [FILE_LINK]: citation,
-  };
-
-  for (const url of marked.skills ?? []) variants[exactFileLink(url)] = skill;
-
-  if (marked.busy !== undefined) {
-    const busy = exactFileLink(marked.busy);
-
-    variants[busy] = { ...(variants[busy] ?? citation), color: theme.tertiaryLabel };
-  }
-
   return {
     paragraph: { ...body, ...block },
     h1: {
@@ -92,7 +69,13 @@ export function markdownStyle(
     strong: { color: theme[ink] },
     em: { color: theme[ink] },
     link: { color: theme.link, underline: false },
-    linkVariants: variants,
+    linkVariants: {
+      [AGENT_LINK]: citation,
+      [FILE_LINK]: citation,
+      ...(busyLink === undefined
+        ? {}
+        : { [busyFileLink(busyLink)]: { ...citation, color: theme.tertiaryLabel } }),
+    },
     list: {
       ...body,
       ...block,

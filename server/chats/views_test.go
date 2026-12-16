@@ -654,3 +654,52 @@ func TestBriefWorkWatchCarriesARunningToolsInputButNotWhatItPrints(t *testing.T)
 		Missing("steps.1.text").
 		Equals("steps.0.text", "Let me look.")
 }
+
+func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("run", "steer")
+	s.claims()
+
+	working := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
+	working.Next()
+
+	// Stream 24 KB of UTF-8 tool output in chunks so the draft must trim its head.
+	chunk := strings.Repeat("a", 4093) + "é" // 4095 bytes (multi-byte UTF-8 at end)
+	var all strings.Builder
+	for range 6 {
+		all.WriteString(chunk)
+		s.held.Progress("c1", "tool", chunk)
+	}
+	whole := all.String()
+	wantText := whole[len(whole)-(16<<10):]
+	// Adjust expected start if landing inside the 2-byte UTF-8 rune.
+	for len(wantText) > 0 && (wantText[0]&0xc0) == 0x80 {
+		wantText = wantText[1:]
+	}
+	wantOffset := len(whole) - len(wantText)
+
+	type liveTool struct {
+		ID     string `json:"id"`
+		Kind   string `json:"kind"`
+		Offset int    `json:"offset"`
+		Text   string `json:"text"`
+	}
+	got := working.Until(func(j *nytetest.JSON) bool {
+		live := j.Decode[struct {
+			Live *struct {
+				Items []liveTool `json:"items"`
+			} `json:"live"`
+		}]("").Live
+		return live != nil && len(live.Items) == 1 && live.Items[0].Offset == wantOffset
+	}).Decode[struct {
+		Live *struct {
+			Items []liveTool `json:"items"`
+		} `json:"live"`
+	}]("").Live.Items[0]
+
+	if got.Text != wantText || got.Offset != wantOffset {
+		t.Errorf("tool draft got offset %d len %d, want offset %d len %d", got.Offset, len(got.Text), wantOffset, len(wantText))
+	}
+}

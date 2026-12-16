@@ -14,6 +14,7 @@ interface Request {
 interface FakeSocket extends ServerSocket {
   readonly requests: Request[];
   answer(id: string, result: object): void;
+  emit(id: string, event: object): void;
 }
 
 interface FakeHost {
@@ -70,6 +71,11 @@ function fakeHost(): FakeHost {
         answer(id, result) {
           if (readyState !== 1) return;
           const data = JSON.stringify({ type: "response", id, result });
+          for (const listener of listeners.message) listener({ data });
+        },
+        emit(id, event) {
+          if (readyState !== 1) return;
+          const data = JSON.stringify({ type: "event", id, event });
           for (const listener of listeners.message) listener({ data });
         },
       };
@@ -281,7 +287,7 @@ test("wakes in a row send one probe, a quiet wake sends none, and a late probe s
   await tick();
   expect(asked(host.sockets[0], "server.version")).toBe(2);
 
-  await tick(1000);
+  await tick(100);
   await connection.call("chats.list", {});
   await tick(15_000);
   expect(connection.state.get().kind).toBe("open");
@@ -511,5 +517,309 @@ test("a stream goes out with the handshake instead of a round trip after it, and
   versionAsked?.answer(host.sockets[0]?.requests[0]?.id ?? "", INFO);
   await tick();
   expect(host.sockets[0]?.requests.map((request) => request.method)).toContain("chats.send");
+  connection.close();
+});
+
+test("a wake whose probe hasn't answered in 110 ms dials a replacement in parallel, and whichever answers first wins", async () => {
+  const host = fakeHost();
+  const held: {
+    firstProbe: { socket: FakeSocket; id: string } | undefined;
+    replacement: { socket: FakeSocket; id: string } | undefined;
+  } = { firstProbe: undefined, replacement: undefined };
+
+  host.reply = (socket, request) => {
+    if (request.method !== "server.version") return socket.answer(request.id, {});
+    if (socket === host.sockets[0]) {
+      if (asked(socket, "server.version") === 1) return socket.answer(request.id, INFO);
+      held.firstProbe = { socket, id: request.id };
+      return;
+    }
+    socket.answer(request.id, INFO);
+  };
+
+  const connection = open(host.dial);
+  await tick(2000);
+  expect(connection.state.get().kind).toBe("open");
+  expect(host.sockets).toHaveLength(1);
+
+  connection.wake();
+  await tick(109);
+  expect(host.sockets).toHaveLength(1);
+
+  await tick(1);
+  expect(host.sockets).toHaveLength(2);
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+
+  const hostLiveWins = fakeHost();
+  const liveHeld: {
+    firstProbe: { socket: FakeSocket; id: string } | undefined;
+    replacement: { socket: FakeSocket; id: string } | undefined;
+  } = { firstProbe: undefined, replacement: undefined };
+  hostLiveWins.reply = (socket, request) => {
+    if (request.method !== "server.version") return socket.answer(request.id, {});
+    if (socket === hostLiveWins.sockets[0]) {
+      if (asked(socket, "server.version") === 1) return socket.answer(request.id, INFO);
+      liveHeld.firstProbe = { socket, id: request.id };
+      return;
+    }
+    liveHeld.replacement = { socket, id: request.id };
+  };
+
+  const connLiveWins = open(hostLiveWins.dial);
+  await tick(2000);
+  connLiveWins.wake();
+  await tick(110);
+  expect(hostLiveWins.sockets).toHaveLength(2);
+  expect(liveHeld.firstProbe).toBeDefined();
+  expect(liveHeld.replacement).toBeDefined();
+
+  const firstProbe = liveHeld.firstProbe;
+  if (firstProbe !== undefined) firstProbe.socket.answer(firstProbe.id, INFO);
+  await tick();
+  expect(hostLiveWins.sockets.map((socket) => socket.readyState)).toEqual([1, 3]);
+  expect(connLiveWins.state.get().kind).toBe("open");
+  connLiveWins.close();
+});
+
+test("repeatable watches pipeline with the handshake on reconnect too, not a round trip after it", async () => {
+  const host = fakeHost();
+  let holdSecondVersion = false;
+  let secondVersionId: string | undefined;
+  host.reply = (socket, request) => {
+    if (request.method === "models.watch") return;
+    if (request.method === "server.version" && socket === host.sockets[1] && holdSecondVersion) {
+      secondVersionId = request.id;
+      return;
+    }
+    socket.answer(request.id, request.method === "server.version" ? INFO : {});
+  };
+  const connection = open(host.dial);
+  const stop = new AbortController();
+
+  await tick();
+  void connection.watch("models.watch", {}, { signal: stop.signal })[Symbol.asyncIterator]().next();
+  await tick(100);
+  expect(asked(host.sockets[0], "models.watch")).toBe(1);
+
+  holdSecondVersion = true;
+  host.sockets[0]?.close();
+  await tick(400);
+  expect(host.sockets).toHaveLength(2);
+  expect(host.sockets[1]?.requests.map((request) => request.method)).toEqual([
+    "server.version",
+    "models.watch",
+  ]);
+  expect(secondVersionId).toBeDefined();
+
+  stop.abort();
+  connection.close();
+});
+
+test("turns.watch passes after on reconnect from the last snapshot sequence, and advances caller-supplied after", async () => {
+  const host = fakeHost();
+  const chatA = "chat_resume_plain";
+  const chatB = "chat_resume_seeded";
+  host.reply = (socket, request) => {
+    if (request.method === "server.version") return socket.answer(request.id, INFO);
+    if (request.method === "turns.watch" && socket === host.sockets[0]) {
+      socket.emit(request.id, { sequence: "42", turns: [] });
+    }
+  };
+  const connection = open(host.dial);
+  const stop = new AbortController();
+
+  await tick();
+  const iterPlain = connection
+    .watch("turns.watch", { chat: chatA, brief: true }, { signal: stop.signal })
+    [Symbol.asyncIterator]();
+  const iterSeeded = connection
+    .watch("turns.watch", { chat: chatB, brief: true, after: "10" }, { signal: stop.signal })
+    [Symbol.asyncIterator]();
+
+  expect(await iterPlain.next()).toMatchObject({ done: false, value: { sequence: "42" } });
+  expect(await iterSeeded.next()).toMatchObject({ done: false, value: { sequence: "42" } });
+  expect(
+    host.sockets[0]?.requests
+      .filter((request) => request.method === "turns.watch")
+      .map((request) => request.params),
+  ).toEqual([
+    { chat: chatA, brief: true },
+    { chat: chatB, brief: true, after: "10" },
+  ]);
+
+  const nextPlain = iterPlain.next();
+  const nextSeeded = iterSeeded.next();
+  host.sockets[0]?.close();
+  await tick(400);
+  expect(host.sockets).toHaveLength(2);
+  expect(
+    host.sockets[1]?.requests
+      .filter((request) => request.method === "turns.watch")
+      .map((request) => request.params),
+  ).toEqual([
+    { chat: chatA, brief: true, after: "42" },
+    { chat: chatB, brief: true, after: "42" },
+  ]);
+
+  stop.abort();
+  await expect(nextPlain).resolves.toEqual({ done: true, value: undefined });
+  await expect(nextSeeded).resolves.toEqual({ done: true, value: undefined });
+  connection.close();
+});
+
+interface BinaryRequest {
+  readonly id: number;
+  readonly method: string;
+  readonly params: unknown;
+}
+
+interface BinarySocket extends ServerSocket {
+  readonly requests: BinaryRequest[];
+  sendFrame(tag: number, id: number, body: unknown): void;
+}
+
+function readVarint(
+  bytes: Uint8Array,
+  start: number,
+): { readonly value: number; readonly next: number } {
+  let value = 0;
+  let pos = start;
+  for (let mult = 1; ; mult *= 128) {
+    const byte = bytes[pos++] ?? 0;
+    value += (byte & 0x7f) * mult;
+    if ((byte & 0x80) === 0) return { value, next: pos };
+  }
+}
+
+function encodeBinaryFrame(tag: number, id: number, body: unknown): ArrayBuffer {
+  const payload = new TextEncoder().encode(JSON.stringify(body));
+  const out = new Uint8Array(2 + payload.length);
+  out[0] = tag;
+  out[1] = id;
+  out.set(payload, 2);
+  return out.buffer;
+}
+
+function binaryHost(reply: (socket: BinarySocket, request: BinaryRequest) => void): {
+  readonly sockets: BinarySocket[];
+  readonly dial: () => ServerSocket;
+} {
+  const decoder = new TextDecoder();
+  const sockets: BinarySocket[] = [];
+  return {
+    sockets,
+    dial: () => {
+      const listeners: Record<"open" | "close" | "message", Listener[]> = {
+        open: [],
+        close: [],
+        message: [],
+      };
+      const slots = new Map<number, string>();
+      let readyState = 0;
+      const socket: BinarySocket = {
+        requests: [],
+        binaryType: "arraybuffer",
+        get readyState() {
+          return readyState;
+        },
+        send(data) {
+          if (!(data instanceof Uint8Array) || data.length < 2) return;
+          const tag = data[0];
+          if (tag !== 1 && tag !== 7 && tag !== 8) return;
+          const idRead = readVarint(data, 1);
+          let pos = idRead.next;
+          let method: string;
+          if (tag === 7) {
+            const slotRead = readVarint(data, pos);
+            const lenRead = readVarint(data, slotRead.next);
+            pos = lenRead.next + lenRead.value;
+            method = decoder.decode(data.subarray(lenRead.next, pos));
+            slots.set(slotRead.value, method);
+          } else if (tag === 8) {
+            const slotRead = readVarint(data, pos);
+            pos = slotRead.next;
+            method = slots.get(slotRead.value) ?? "";
+          } else {
+            const lenRead = readVarint(data, pos);
+            pos = lenRead.next + lenRead.value;
+            method = decoder.decode(data.subarray(lenRead.next, pos));
+          }
+          const params: unknown =
+            pos < data.length ? JSON.parse(decoder.decode(data.subarray(pos))) : {};
+          const request: BinaryRequest = { id: idRead.value, method, params };
+          socket.requests.push(request);
+          queueMicrotask(() => reply(socket, request));
+        },
+        close() {
+          if (readyState === 3) return;
+          readyState = 3;
+          for (const listener of listeners.close) listener({ data: null });
+        },
+        addEventListener(type: keyof typeof listeners, listener: Listener) {
+          listeners[type].push(listener);
+        },
+        sendFrame(tag, id, body) {
+          if (readyState !== 1) return;
+          const data = encodeBinaryFrame(tag, id, body);
+          for (const listener of listeners.message) listener({ data });
+        },
+      };
+      sockets.push(socket);
+      queueMicrotask(() => {
+        readyState = 1;
+        for (const listener of listeners.open) listener({ data: null });
+      });
+      return socket;
+    },
+  };
+}
+
+test("turns.watch clears after on patchFailed so the retry fetches a fresh full snapshot", async () => {
+  const chat = "chat_patch_reset";
+  let watchAttempt = 0;
+  const host = binaryHost((socket, request) => {
+    if (request.method === "server.version") return socket.sendFrame(4, request.id, INFO);
+    if (request.method !== "turns.watch") return;
+    watchAttempt += 1;
+    if (watchAttempt === 1) {
+      socket.sendFrame(3, request.id, { sequence: "42", turns: [] });
+      socket.sendFrame(9, request.id, [7, 1]);
+    } else if (watchAttempt === 2) {
+      socket.sendFrame(3, request.id, { sequence: "43", turns: [] });
+    }
+  });
+
+  const connection = open(host.dial);
+  const stop = new AbortController();
+
+  await tick();
+  const iter = connection
+    .watch("turns.watch", { chat, after: "10" }, { signal: stop.signal })
+    [Symbol.asyncIterator]();
+
+  const first = await iter.next();
+  expect(first).toMatchObject({ done: false, value: { sequence: "42" } });
+
+  const recovered = await iter.next();
+  expect(recovered).toMatchObject({ done: false, value: { sequence: "43" } });
+
+  const watches = host.sockets[0]?.requests.filter((request) => request.method === "turns.watch");
+  expect(watches?.map((request) => request.params)).toEqual([{ chat, after: "10" }, { chat }]);
+
+  const waiting = iter.next();
+  host.sockets[0]?.close();
+  await tick(400);
+  expect(host.sockets).toHaveLength(2);
+  expect(
+    host.sockets[1]?.requests.find((request) => request.method === "turns.watch")?.params,
+  ).toEqual({
+    chat,
+    after: "43",
+  });
+
+  stop.abort();
+  await expect(waiting).resolves.toEqual({ done: true, value: undefined });
   connection.close();
 });

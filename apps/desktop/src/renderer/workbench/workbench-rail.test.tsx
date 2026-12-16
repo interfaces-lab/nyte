@@ -93,6 +93,7 @@ function publish(stage: Partial<ChatStage>): void {
 
 function fakeConnection(git: WorkspaceChange): Connection {
   const stub = {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
     watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
       once(git, call?.signal),
     call: (method: string) =>
