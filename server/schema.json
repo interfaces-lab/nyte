@@ -2421,7 +2421,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. On runs.stop it emits stopping once: interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
+      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. When runs.stop ends the run's claim, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2530,7 +2530,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, runs.hold tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
+      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -6433,7 +6433,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "6cd6ad9a20db",
+  "hash": "75eae002df3c",
   "services": {
     "type": "object",
     "properties": {

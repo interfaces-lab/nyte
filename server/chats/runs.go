@@ -666,16 +666,14 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 			forced = work.settling.forced
 		}
 		c.mu.Unlock()
-		if emit(holdEvent{State: "stopping"}) == nil {
-			select {
-			case <-ctx.Done():
-			case <-forced:
-				reap = held.Kill
-			}
+		select {
+		case <-ctx.Done():
+		case <-forced:
+			reap = held.Kill
 		}
 		return api.None{}, nil
 	case <-ctx.Done():
-		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+		if api.Connection(ctx).Err() != nil {
 			reap = held.End
 		}
 		return api.None{}, ctx.Err()

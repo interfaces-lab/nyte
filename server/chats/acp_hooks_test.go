@@ -144,7 +144,7 @@ func TestRunsHoldStopAndReap(t *testing.T) {
 	lease.Next().Equals("state", "ready")
 
 	stopped := s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.held.ID})
-	lease.Next().Equals("state", "stopping")
+	s.Owner().Watch("turns.watch", params{"chat": s.chat}).Until(func(j *nytetest.JSON) bool { return j.Count("runs", 1).String("runs.0.status") == "stopping" })
 
 	if stopped.Answered() {
 		t.Fatal("runs.stop returned before runs.hold closed")
