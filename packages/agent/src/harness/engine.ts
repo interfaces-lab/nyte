@@ -253,6 +253,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),
       };
       const images = model.images === true;
+      let prompted = false;
       const work = async (): Promise<TurnOutcome> => {
         if (warm !== undefined) {
           await session.configure(model.id, pickThinking(turn.thinking, model.thinking));
@@ -268,7 +269,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           initialPrompt:
             replay === undefined ? prompt : { ...prompt, text: `${replay}\n\n${prompt.text}` },
           session: {
-            prompt: (input) => session.prompt(input, sink),
+            prompt: (input) => {
+              prompted = true;
+              return session.prompt(input, sink);
+            },
             steer: (input) => session.steer(input),
             interrupt: () => session.interrupt(),
             close: () => session.close(),
@@ -284,34 +288,41 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       } catch (error) {
         failure = toError(error);
       }
+      const taken = prompted && !(failure instanceof RunFailure && failure.failure === "auth");
 
       try {
         await writer.finish();
       } catch (error) {
-        return { opened, failure: failure ?? toError(error), kept: false };
+        return { opened, failure: failure ?? toError(error), taken, kept: false };
       }
 
       return {
         opened,
         failure,
+        taken,
         kept:
-          outcome !== "stopped" && !signal.aborted && (failure === undefined || !session.hasExited),
+          taken &&
+          outcome !== "stopped" &&
+          !signal.aborted &&
+          (failure === undefined || !session.hasExited),
       };
     });
 
     if (ran === undefined) return;
-    const { opened, failure, kept } = ran;
+    const { opened, failure, taken, kept } = ran;
     const { session } = opened;
     const lastEntry = turn.lastEntry();
 
     // WARNING: Park the session after the hold is released: the server ends the agent's processes if the run finishes while it holds them.
     if (kept && !session.hasExited) warmPool.park(key, { ...opened, fresh: false, lastEntry });
     else await opened.close();
-    await writeCheckpoint(
-      turn,
-      harness.id,
-      kept && session.id !== undefined ? { session: session.id, cwd, lastEntry } : undefined,
-    );
+    if (taken) {
+      await writeCheckpoint(
+        turn,
+        harness.id,
+        kept && session.id !== undefined ? { session: session.id, cwd, lastEntry } : undefined,
+      );
+    }
     if (failure !== undefined) throw failure;
   };
 
