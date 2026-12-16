@@ -1,6 +1,7 @@
 package procinfo
 
 import (
+	"bytes"
 	"os"
 	"strconv"
 	"strings"
@@ -65,11 +66,11 @@ func Started(pid int) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	end := strings.LastIndexByte(string(stat), ')')
-	if end < 0 {
+	_, rest, found := bytes.CutLast(stat, []byte(")"))
+	if !found {
 		return time.Time{}, errUnreadable
 	}
-	fields := strings.Fields(string(stat[end+1:]))
+	fields := strings.Fields(string(rest))
 	if len(fields) < 20 {
 		return time.Time{}, errUnreadable
 	}

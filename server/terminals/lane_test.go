@@ -377,7 +377,8 @@ func TestKeysAreEncodedForTheProgramsModes(t *testing.T) {
 
 	v.until("the exit", func() bool { return v.exited })
 
-	if !bytes.Contains(v.out, []byte("1b 4f 41 03")) {
+	// BSD od pads each byte with two spaces and GNU od with one.
+	if !strings.Contains(strings.Join(strings.Fields(string(v.out)), " "), "1b 4f 41 03") {
 		t.Errorf("with application cursor keys, arrow up and ctrl+c reached the program as %q, want 1b 4f 41 03", tail(v.out))
 	}
 }

@@ -84,7 +84,7 @@ jobs:
   unit:
     needs: plan
     if: needs.plan.outputs.tests == 'true'
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 40
     defaults:
       run:
@@ -99,17 +99,24 @@ jobs:
           bun: "true"
           test-dependencies: "true"
           browsers: chromium-headless-shell
-      # The server's Go tests run in the server job, beside these.
+      # The suites that start a real server run this one build of it instead of building their own.
+      - name: Build the server for the tests
+        working-directory: server
+        run: |
+          sh scripts/vt.sh go build -tags=ts_omit_peerapiserver -o "$RUNNER_TEMP/nyte" ./cmd/nyte
+          echo "NYTE_BIN=$RUNNER_TEMP/nyte" >> "$GITHUB_ENV"
+      # One suite at a time: each fills the runner's cores itself, and side by side the desktop suite's
+      # tests ran past their timeouts. The server's Go tests run in the server job.
       - name: Run unit tests
         timeout-minutes: 30
         env:
           FILTER: ${{ needs.plan.outputs.filter }}
-        run: pnpm exec turbo run test $FILTER --filter=!server --filter=!go-workspace --concurrency=3 --continue
+        run: pnpm exec turbo run test $FILTER --filter=!server --filter=!go-workspace --concurrency=1 --continue
 
   server:
     needs: plan
     if: needs.plan.outputs.tests == 'true' && needs.plan.outputs.server == 'true'
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 40
     defaults:
       run:

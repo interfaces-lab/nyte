@@ -176,7 +176,7 @@ jobs:
   verify:
     needs: version
     if: ${{ !inputs.skip_verify }}
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 75
     env:
       NYTE_RELEASE_VERSION: ${{ needs.version.outputs.version }}
@@ -197,7 +197,7 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm build
-          pnpm exec turbo run test --concurrency=3 --continue
+          NYTE_BIN="$PWD/server/nyte" pnpm exec turbo run test --concurrency=1 --continue
 
   tui:
     needs: [version, assets]

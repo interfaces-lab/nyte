@@ -116,7 +116,7 @@
     },
     "test": {
       "dependsOn": ["transit", "^build"],
-      "passThroughEnv": ["DISPLAY", "XAUTHORITY"]
+      "passThroughEnv": ["DISPLAY", "XAUTHORITY", "NYTE_BIN"]
     },
     "transit": {
       "dependsOn": ["^transit"]

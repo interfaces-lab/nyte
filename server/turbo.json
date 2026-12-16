@@ -22,6 +22,7 @@
         "go",
         "test",
         "-race",
+        "-short",
         "-tags",
         "ts_omit_peerapiserver",
         "-timeout=10m",

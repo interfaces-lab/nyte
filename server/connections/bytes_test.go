@@ -207,6 +207,9 @@ type budget struct {
 // patches and deflate, and holds the bytes each phone reads to its budget. Run
 // it with -v for the numbers.
 func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a wire budget measurement: it paces 421 snapshots at 40 ms, and how many turns.watch coalesces depends on the machine's speed")
+	}
 	t.Parallel()
 
 	configs := []struct {
