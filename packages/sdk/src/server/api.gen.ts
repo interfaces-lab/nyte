@@ -2373,12 +2373,6 @@ export interface Methods {
     };
     result: TerminalsTyped;
   };
-  "terminals.list": {
-    params: {
-      chat?: IdChat;
-    };
-    result: TerminalsListed;
-  };
   "terminals.read": {
     params: {
       id: IdTerminal;
@@ -3075,9 +3069,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   },
   "terminals.connect": {},
   "terminals.input": {},
-  "terminals.list": {
-    "repeatable": true
-  },
   "terminals.read": {
     "repeatable": true
   },
@@ -3132,4 +3123,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "8be1fb23be03";
+export const schemaHash = "9046870e46be";

@@ -1,5 +1,5 @@
 import type { IdTerminal } from "@nyte-ai/sdk/server";
-import { ServerError } from "@nyte-ai/sdk/server";
+import { first, ServerError } from "@nyte-ai/sdk/server";
 import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
 import type { LanePosition, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 import { toast } from "@nyte-ai/ui/toast";
@@ -191,7 +191,7 @@ async function readName(
   host: TerminalHost,
   terminal: IdTerminal,
 ): Promise<void> {
-  const listed = await host.connection.call("terminals.list", {});
+  const listed = await first(host.connection, "terminals.watch", {});
   const name = listed.terminals.find((entry) => entry.id === terminal)?.title;
 
   update(id, (tab) => (tab.name === name ? tab : { ...tab, name }));
@@ -732,7 +732,7 @@ export const terminalActions = {
     const feed = feeds.get(id);
 
     if (feed === undefined || feed.exited) return true;
-    const listed = await feed.host.connection.call("terminals.list", {});
+    const listed = await first(feed.host.connection, "terminals.watch", {});
     const terminal = listed.terminals.find((entry) => entry.id === feed.terminal);
 
     return terminal === undefined || terminal.exit !== undefined || !terminal.busy;

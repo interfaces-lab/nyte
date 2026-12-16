@@ -278,7 +278,6 @@ func (t *Terminals) Methods() []api.Method {
 	const changed = " The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change."
 
 	return []api.Method{
-		api.Define("terminals.list", "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.", t.list, api.Repeatable),
 		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
 		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it; a chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
 		api.Define("terminals.read", "Read up to 64 KiB of a terminal's output as text. Offsets count every byte the terminal's process has printed since it started, and epoch names that process: it changes when the server starts the terminal's agent again after a restart. Pass the offset of the last output you read as after, with the epoch it came from, to read what follows it; after without epoch is a bad request. Without after, or when after is from another epoch or older than the last 2 MiB the server keeps, the read starts at the oldest byte kept and says reset. offset is the one after the last byte read: read again from it for more. Output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD. terminals.connect follows the output as it comes, as raw bytes on /api/data.", t.read, api.Repeatable),
@@ -290,12 +289,6 @@ func (t *Terminals) Methods() []api.Method {
 		api.Define("terminals.stop", "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running. The call answers once the process has exited, and the terminal stays listed with its output until it is removed."+changed, t.stop),
 		api.Define("terminals.remove", "Remove a terminal that has exited from the list, with its output. One that is still running is a conflict: stop it first."+changed, t.remove),
 	}
-}
-
-func (t *Terminals) list(_ context.Context, _ api.Owner, p listParams) (Listed, error) {
-	listed, _ := t.snapshot(p.Chat)
-
-	return listed, nil
 }
 
 func (t *Terminals) watch(ctx context.Context, _ api.Owner, p listParams, emit func(Listed) error) (api.None, error) {

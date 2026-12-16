@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
+import { first } from "../src/server/client.ts";
 import {
   DATA_PATH,
   decodeFrame,
@@ -55,7 +56,7 @@ async function follow(
 }
 
 async function readEpoch(id: string): Promise<number> {
-  const listed = await rig.server.call("terminals.list", {});
+  const listed = await first(rig.server, "terminals.watch", {});
 
   return listed.terminals.find((terminal) => terminal.id === id)?.epoch ?? 0;
 }
@@ -117,7 +118,7 @@ test("a fresh lane starts with the screen, and a take is answered with who owns 
     yours: true,
     name: "Vitest",
   });
-  const listed = await rig.server.call("terminals.list", {});
+  const listed = await first(rig.server, "terminals.watch", {});
   expect(listed.terminals.find((terminal) => terminal.id === id)).toMatchObject({
     columns: 52,
     rows: 21,

@@ -239,7 +239,7 @@ func TestATerminalsLife(t *testing.T) {
 		t.Errorf("a start sent again with the same ID moved the cursor from %d to %d", started.Cursor, again.Cursor)
 	}
 
-	if listed := r.Call("terminals.list", params{}).Decode[terminals.Listed](""); len(listed.Terminals) != 1 {
+	if listed := r.First("terminals.watch", params{}).Decode[terminals.Listed](""); len(listed.Terminals) != 1 {
 		t.Errorf("after two starts with one ID the list is %+v, want one terminal", listed.Terminals)
 	}
 
@@ -476,12 +476,12 @@ func TestAChatListsItsOwnTerminals(t *testing.T) {
 	r.Call("terminals.start", params{"id": mine, "folder": t.TempDir(), "command": "cat", "chat": chat.String(), "columns": 80, "rows": 24}).AssertOK()
 	r.Call("terminals.start", params{"id": other, "folder": t.TempDir(), "command": "cat", "columns": 80, "rows": 24}).AssertOK()
 
-	listed := r.Call("terminals.list", params{"chat": chat.String()}).Decode[terminals.Listed]("")
+	listed := r.First("terminals.watch", params{"chat": chat.String()}).Decode[terminals.Listed]("")
 	if len(listed.Terminals) != 1 || listed.Terminals[0].ID.String() != mine || listed.Terminals[0].Chat == nil || *listed.Terminals[0].Chat != chat {
 		t.Errorf("the chat's list is %+v, want only %s, in %s", listed.Terminals, mine, chat)
 	}
 
-	if everything := r.Call("terminals.list", params{}).Decode[terminals.Listed](""); len(everything.Terminals) != 2 {
+	if everything := r.First("terminals.watch", params{}).Decode[terminals.Listed](""); len(everything.Terminals) != 2 {
 		t.Errorf("the whole list has %d terminals, want 2", len(everything.Terminals))
 	}
 
@@ -508,14 +508,14 @@ func TestAResizeCanCommitWithAChatDeletion(t *testing.T) {
 	err := recorded.Write(t.Context(), func(tx *store.Tx) error {
 		v.ask(90, 30, 1)
 		v.until("the resize", func() bool { return bytes.Contains(v.out, []byte("RESIZED")) })
-		owner.Call("terminals.list", params{}).JSON().Equals("terminals.0.columns", 80).Equals("terminals.0.chat", chat.String())
+		owner.First("terminals.watch", params{}).JSON().Equals("terminals.0.columns", 80).Equals("terminals.0.chat", chat.String())
 		return store.DeleteChats(t.Context(), tx, []id.Chat{chat})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	v.until("the SIZE was answered", func() bool { return v.answers > 0 })
-	owner.Call("terminals.list", params{}).JSON().Count("terminals", 1).Equals("terminals.0.columns", 90).Missing("terminals.0.chat")
+	owner.First("terminals.watch", params{}).JSON().Count("terminals", 1).Equals("terminals.0.columns", 90).Missing("terminals.0.chat")
 }
 
 func TestDeletingAChatReleasesLiveTerminals(t *testing.T) {
@@ -535,13 +535,13 @@ func TestDeletingAChatReleasesLiveTerminals(t *testing.T) {
 	}
 	r.Call("chats.delete", params{"chat": chatID.String()}).AssertOK()
 
-	listed := r.Call("terminals.list", params{}).Decode[terminals.Listed]("")
+	listed := r.First("terminals.watch", params{}).Decode[terminals.Listed]("")
 	if len(listed.Terminals) != 1 || listed.Terminals[0].ID.String() != term || listed.Terminals[0].Exit != nil || listed.Terminals[0].Chat != nil {
-		t.Errorf("after deleting %s, terminals.list returned %+v; want %s still running with no chat", chatID, listed.Terminals, term)
+		t.Errorf("after deleting %s, terminals.watch began with %+v; want %s still running with no chat", chatID, listed.Terminals, term)
 	}
 
-	if filtered := r.Call("terminals.list", params{"chat": chatID.String()}).Decode[terminals.Listed](""); len(filtered.Terminals) != 0 {
-		t.Errorf("after deleting %s, terminals.list for that chat returned %+v; want empty", chatID, filtered.Terminals)
+	if filtered := r.First("terminals.watch", params{"chat": chatID.String()}).Decode[terminals.Listed](""); len(filtered.Terminals) != 0 {
+		t.Errorf("after deleting %s, terminals.watch for that chat began with %+v; want empty", chatID, filtered.Terminals)
 	}
 
 	caughtUp := func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= listed.Cursor }
@@ -565,7 +565,7 @@ func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 	second := serve(t, restarted)
 	listed := map[string]terminals.Terminal{}
 
-	for _, term := range second.Call("terminals.list", params{"chat": chat.String()}).Decode[terminals.Listed]("").Terminals {
+	for _, term := range second.First("terminals.watch", params{"chat": chat.String()}).Decode[terminals.Listed]("").Terminals {
 		listed[term.ID.String()] = term
 	}
 
@@ -581,7 +581,7 @@ func TestAServerStartedAgainListsWhatTheLastOneRan(t *testing.T) {
 
 	second.Call("terminals.remove", params{"id": exited}).AssertOK()
 
-	if again := serve(t, restarted).Call("terminals.list", params{}).Decode[terminals.Listed](""); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
+	if again := serve(t, restarted).First("terminals.watch", params{}).Decode[terminals.Listed](""); len(again.Terminals) != 1 || again.Terminals[0].ID.String() != running {
 		t.Errorf("after removing %s, a third server lists %+v, want only %s", exited, again.Terminals, running)
 	}
 }
@@ -661,7 +661,7 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 	second := serve(t, crash(t, path))
 	listed := map[string]terminals.Terminal{}
 
-	for _, term := range second.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, term := range second.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		listed[term.ID.String()] = term
 	}
 
@@ -721,7 +721,7 @@ func recovered(t *testing.T, recorded *store.Store) map[string]terminals.Termina
 
 	found := map[string]terminals.Terminal{}
 
-	for _, term := range serve(t, recorded).Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, term := range serve(t, recorded).First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		found[term.ID.String()] = term
 	}
 
@@ -820,7 +820,7 @@ func TestASizeOfNothingChangesNothing(t *testing.T) {
 
 	r.Call("terminals.start", params{"id": newID(), "folder": t.TempDir(), "columns": 0, "rows": 24}).AssertCode(api.CodeBadRequest)
 
-	if listed := r.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals; len(listed) != 1 || listed[0].Columns != 80 || listed[0].Rows != 24 {
+	if listed := r.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals; len(listed) != 1 || listed[0].Columns != 80 || listed[0].Rows != 24 {
 		t.Errorf("after refused sizes the list holds %+v, want one terminal of 80 by 24", listed)
 	}
 

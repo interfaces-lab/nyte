@@ -2862,22 +2862,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "terminals.list": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/terminals.Listed" }
-      },
-      "description": "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "terminals.read": {
       "type": "object",
       "properties": {
@@ -6170,7 +6154,6 @@
     "settings.watch",
     "terminals.connect",
     "terminals.input",
-    "terminals.list",
     "terminals.read",
     "terminals.remove",
     "terminals.rename",
@@ -6259,7 +6242,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "8be1fb23be03",
+  "hash": "9046870e46be",
   "services": {
     "type": "object",
     "properties": {

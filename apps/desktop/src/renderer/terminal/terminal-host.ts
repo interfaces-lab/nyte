@@ -7,7 +7,7 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
  * `/api/data` that follow a terminal's output, on the same server and through the same proxy.
  */
 export interface TerminalHost {
-  readonly connection: Pick<Connection, "call">;
+  readonly connection: Pick<Connection, "call" | "watch">;
   readonly open: (path: string, protocol: string) => LaneSocket;
   /** This device's name, which another device's terminal shows while this one owns the size. */
   readonly name: string;

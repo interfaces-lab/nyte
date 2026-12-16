@@ -1,5 +1,6 @@
 import { open } from "@nyte-ai/sdk/connect";
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { first } from "@nyte-ai/sdk/server";
 import type { ActivityRecord, ChatsRow, Serving, SettingsSetting } from "@nyte-ai/sdk/server";
 import { localSocket } from "@nyte-ai/sdk/server/node";
 import type { ServerActivity } from "../shared/update-state.ts";
@@ -143,9 +144,9 @@ export async function readActivity(connection: Connection): Promise<ServerActivi
   const listed = connection.watch("chats.watch", {}, { signal })[Symbol.asyncIterator]();
 
   try {
-    const first = await listed.next();
-    const rows = first.done === true ? [] : [...(first.value.pinned ?? []), ...first.value.chats];
-    const { terminals } = await connection.call("terminals.list", {}, { signal });
+    const chats = await listed.next();
+    const rows = chats.done === true ? [] : [...(chats.value.pinned ?? []), ...chats.value.chats];
+    const { terminals } = await first(connection, "terminals.watch", {}, { signal });
 
     return {
       runs: new Set(rows.filter(runWorking).map((row) => row.id)).size,

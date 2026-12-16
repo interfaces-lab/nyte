@@ -30,7 +30,7 @@ const (
 )
 
 type terminal struct {
-	// Terminal is what terminals.list says of it, guarded by Terminals.mu.
+	// Terminal is what terminals.watch says of it, guarded by Terminals.mu.
 	// ID, Folder, Command, Epoch, PID and StartedAt never change after
 	// launch or Recover. Columns, Rows and Exit change only while both
 	// Terminals.mu and mu are held, so the hot path reads them under mu.

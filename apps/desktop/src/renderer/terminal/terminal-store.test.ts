@@ -171,6 +171,11 @@ function fakeHost(answers: Partial<Record<string, (params: unknown) => unknown>>
 
         return { cursor: "c" };
       }) as TerminalHost["connection"]["call"],
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub: one event, the answer the test gives.
+      watch: async function* (method: string, params: unknown) {
+        calls.push({ method, params });
+        yield answers[method]?.(params);
+      } as unknown as TerminalHost["connection"]["watch"],
     },
   };
 
@@ -408,7 +413,7 @@ describe("shell terminals", () => {
   test("a shell is busy only while a program other than the shell has the terminal", async () => {
     let busy = true;
     const fake = fakeHost({
-      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy }] }),
+      "terminals.watch": () => ({ cursor: "c", terminals: [{ id: terminal, busy }] }),
     });
     const { id, terminal } = await openShell(fake.host);
 
@@ -442,11 +447,11 @@ describe("shell terminals", () => {
     expect(getTerminal(id)?.title).toBe("vim notes.md");
   });
 
-  test("a rename is the server's: the tab takes the title terminals.list reports, after a reload too", async () => {
+  test("a rename is the server's: the tab takes the title terminals.watch reports, after a reload too", async () => {
     let title: string | undefined = "dev server";
     const { id, terminal } = ids();
     const fake = fakeHost({
-      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy: false, title }] }),
+      "terminals.watch": () => ({ cursor: "c", terminals: [{ id: terminal, busy: false, title }] }),
       "terminals.rename": (params) => {
         const asked =
           typeof params === "object" && params !== null && "title" in params

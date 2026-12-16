@@ -173,7 +173,7 @@ func tail(out []byte) []byte {
 func epochOf(t *testing.T, owner *nytetest.Client, term string) int64 {
 	t.Helper()
 
-	for _, listed := range owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, listed := range owner.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		if listed.ID.String() == term {
 			return listed.Epoch
 		}
@@ -187,7 +187,7 @@ func epochOf(t *testing.T, owner *nytetest.Client, term string) int64 {
 func sizeOf(t *testing.T, owner *nytetest.Client, term string) [2]uint16 {
 	t.Helper()
 
-	for _, listed := range owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, listed := range owner.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		if listed.ID.String() == term {
 			return [2]uint16{listed.Columns, listed.Rows}
 		}
