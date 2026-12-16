@@ -196,6 +196,52 @@ func TestAToolCallCarriesItsSmallInput(t *testing.T) {
 	}
 }
 
+func TestACallAHarnessSavedUnderItsOwnNameReadsAsNytesTool(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("look around", "steer")
+	s.claims()
+	s.held.Append(
+		enginetest.ToolCall("bash", "Bash", params{"command": "ls", "description": "List it"}),
+		enginetest.ToolCall("read", "Read", params{"file_path": "/repo/a.ts", "limit": 20}),
+		enginetest.ToolCall("task", "Task", params{"description": "Review", "prompt": "Review it all"}),
+		enginetest.ToolCall("plan", "TodoWrite", params{"todos": []params{{"content": "Fix it", "status": "in_progress", "activeForm": "Fixing it"}}}),
+		enginetest.ToolCall("nyte", "mcp__nyte__list", params{"path": "src"}),
+		enginetest.ToolCall("patch", "apply_patch", params{"changes": []params{{"path": "/repo/a.ts", "diff": ""}}}),
+	).AssertOK()
+	for _, call := range []string{"bash", "read", "task", "plan", "nyte", "patch"} {
+		s.held.Respond(call, "done")
+	}
+	s.held.Finish()
+
+	type tool struct {
+		Kind  string `json:"kind"`
+		Title string `json:"title"`
+	}
+	type step struct {
+		Key   string         `json:"key"`
+		Name  string         `json:"name"`
+		Label string         `json:"label"`
+		Tool  *tool          `json:"tool"`
+		Input map[string]any `json:"input"`
+	}
+	got := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).Decode[[]step]("steps")
+
+	want := []step{
+		{Key: "call:bash", Name: "shell", Label: "$ ls", Tool: &tool{"shell", "Shell"}, Input: map[string]any{"command": "ls", "description": "List it"}},
+		{Key: "call:read", Name: "read", Label: "read /repo/a.ts", Tool: &tool{"read", "Read"}, Input: map[string]any{"path": "/repo/a.ts", "limit": 20.0}},
+		{Key: "call:task", Name: "delegate", Label: "delegate: Review", Tool: &tool{"delegate", "Delegate"}, Input: map[string]any{"title": "Review", "task": "Review it all"}},
+		{Key: "call:plan", Name: "update_plan", Label: `update_plan {"plan":[{"status":"in_progress","step":"Fix it"}]}`, Input: map[string]any{"plan": []any{map[string]any{"step": "Fix it", "status": "in_progress"}}}},
+		{Key: "call:nyte", Name: "list", Label: "list src", Tool: &tool{"list", "List"}, Input: map[string]any{"path": "src"}},
+		{Key: "call:patch", Name: "edit", Label: "edit /repo/a.ts", Tool: &tool{"edit", "Edit"}, Input: map[string]any{"path": "/repo/a.ts", "changes": []any{map[string]any{"path": "/repo/a.ts", "diff": ""}}}},
+	}
+	got = slices.DeleteFunc(got, func(each step) bool { return each.Name == "" })
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the harness's calls read as\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestStepsSayWhenTheirWorkStreamedAndWhenACallsResultLanded(t *testing.T) {
 	t.Parallel()
 

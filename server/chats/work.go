@@ -221,19 +221,20 @@ func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[stri
 				}
 				*dst = append(*dst, said)
 			case PartToolCall:
-				view, line := c.present(part.Name, part.Input)
+				name, input := harnessCall(part.Name, part.Input)
+				view, line := c.present(name, input)
 				called := Step{
 					CreatedAt: node.At,
 					Sequence:  node.Sequence,
 					Key:       "call:" + part.ID,
 					Entry:     entry,
 					Kind:      StepTool,
-					Name:      part.Name,
+					Name:      name,
 					Label:     line,
 					Tool:      view,
 				}
-				if len(part.Input) <= stepLimit {
-					called.Input = part.Input
+				if len(input) <= stepLimit {
+					called.Input = input
 				}
 				if live != nil {
 					var nested []NestedCall
@@ -256,7 +257,8 @@ func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[stri
 			}
 		}
 		if called == nil {
-			view, _ := c.present(message.Name, nil)
+			name, _ := harnessCall(message.Name, nil)
+			view, _ := c.present(name, nil)
 			if *calls == nil {
 				*calls = make(map[string]int, 4)
 			}
@@ -267,8 +269,8 @@ func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[stri
 				Key:       "call:" + message.Call,
 				Entry:     entry,
 				Kind:      StepTool,
-				Name:      message.Name,
-				Label:     message.Name,
+				Name:      name,
+				Label:     name,
 				Tool:      view,
 			})
 			called = &(*dst)[len(*dst)-1]
