@@ -1,4 +1,3 @@
-import { choices } from "./chat.ts";
 import {
   changesDialog,
   dialogItems,
@@ -10,7 +9,7 @@ import {
 } from "./dialogs.ts";
 import type { Effect } from "./effect.ts";
 import type { DialogName } from "./msg.ts";
-import { CHAT_PAGE, chatFolder, openQuestion } from "./state.ts";
+import { activeQuestion, CHAT_PAGE, chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, PromptPurpose, State } from "./state.ts";
 import {
   beginEdit,
@@ -131,9 +130,9 @@ export function move(state: State, by: number): Step {
       completion: { ...state.completion, selected: wrap(state.completion.selected, count) },
     });
   }
-  const options = choices(openQuestion(state));
+  const options = activeQuestion(state)?.field.options ?? [];
 
-  return options === null
+  return options.length === 0
     ? stay(state)
     : stay({ ...state, option: wrap(state.option, options.length) });
 }

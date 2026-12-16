@@ -1,7 +1,7 @@
 import type { NewFile } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { entryText } from "../model/chat.ts";
+import { entryText } from "@nyte-ai/sdk/view";
 import type { Effect } from "../model/effect.ts";
 import { CHAT_PAGE } from "../model/state.ts";
 import type { Msg } from "../model/msg.ts";
@@ -201,7 +201,7 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       const texts = await Promise.all(
         entries.map((entry) =>
           connection.call("entries.read", { chat, entry }).then(
-            (answer) => [{ entry, text: entryText(answer.entry) }],
+            (answer) => [{ entry, text: entryText(answer.entry, undefined) }],
             () => [],
           ),
         ),

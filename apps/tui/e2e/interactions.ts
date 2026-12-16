@@ -23,9 +23,9 @@ export const INTERACTIONS: readonly Interaction[] = [
     async play(qa) {
       await qa.seesLine("✗ The scripted model gave up on purpose.");
       await qa.seesLine("I wrote NOTES.md with two points, and pnpm build still passes.");
-      await qa.seesLine("✓ edited NOTES.md  +4 -0");
+      await qa.seesLine("✓ Edited NOTES.md  +4 -0");
       await scrollTo(qa, "◆ Thought");
-      await qa.seesLine("✓ ran ls -a  4 lines");
+      await qa.seesLine("✓ Ran ls -a  4 lines");
       await qa.seesLine("The folder holds a README and nothing else yet.");
       await qa.expect("the terminal is titled after the chat", () =>
         qa.tui.terminal.titles.includes(

@@ -1,13 +1,24 @@
 import type {
   ChatsNode,
   ChatsRow,
-  ModelsProvider,
+  IdChat,
+  ModelsKind,
   ModelsView,
   SettingsSetting,
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
-import { basename } from "../lib/paths.ts";
+import {
+  basename,
+  chatModelChoice,
+  MODEL_THINKING_LEVELS,
+  runsOwnLoop,
+  sessionModel,
+  settingValue,
+  taskStateForChat,
+  thinkingLevelsFor,
+  toModelCatalog,
+} from "@nyte-ai/sdk/view";
 import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import type { Dialog, ListPurpose, PromptPurpose, State, Tone } from "./state.ts";
@@ -130,23 +141,21 @@ function firstLine(text: string): string {
   return line === "" ? "(empty)" : line;
 }
 
-function chatItem(row: ChatsRow, state: State): Item {
-  const status = row.status;
-  const hasBlockedQuestion = state.activity.some(
-    (record) => record.chat === row.id && record.state === "blocked",
-  );
+function chatItem(row: ChatsRow, state: State, blocked: ReadonlySet<IdChat>): Item {
+  const task = taskStateForChat(row, blocked);
   const waiting = row.waiting ?? 0;
 
   const detail = [
     row.id === state.chat.id ? "open here" : null,
-    hasBlockedQuestion ? "asking" : null,
-    status === "queued" ||
-    status === "running" ||
-    status === "stopping" ||
-    status === "unresponsive"
-      ? status
-      : null,
-    status === "failed" ? "failed" : null,
+    task === "waiting"
+      ? "asking"
+      : task === "retrying"
+        ? "retrying"
+        : task === "working"
+          ? (row.status ?? "working")
+          : task === "failed"
+            ? "failed"
+            : null,
     waiting > 0 ? `${String(waiting)} waiting` : null,
     row.folder === undefined ? null : basename(row.folder),
   ].filter((part) => part !== null);
@@ -158,11 +167,11 @@ function chatItem(row: ChatsRow, state: State): Item {
     tone:
       row.id === state.chat.id
         ? "accent"
-        : hasBlockedQuestion
+        : task === "waiting"
           ? "warning"
-          : status === "running"
+          : task === "working" || task === "retrying"
             ? "running"
-            : status === "failed"
+            : task === "failed"
               ? "error"
               : "foreground",
   };
@@ -310,88 +319,84 @@ function remoteItems(state: State): readonly Item[] {
   ];
 }
 
-export function modelKey(model: StoreModel): string {
-  return `${model.provider}/${model.id}`;
-}
-
 export function readModelKey(key: string): StoreModel {
   const slash = key.indexOf("/");
 
   return { provider: key.slice(0, slash), id: key.slice(slash + 1) };
 }
 
-/** The model a new chat would be answered with: the one picked here, else the server's default. */
-export function modelInEffect(state: State): StoreModel | null {
-  return state.model ?? state.models?.default.model ?? null;
-}
-
-function kindLabel(provider: ModelsProvider): string | null {
-  return provider.kind === "harness" ? "harness" : provider.kind === "acp" ? "ACP agent" : null;
+function kindLabel(kind: ModelsKind | undefined): string | null {
+  return kind === "harness" ? "harness" : kind === "acp" ? "ACP agent" : null;
 }
 
 function modelItems(state: State): readonly Item[] {
   const view = state.models;
 
   if (view === null) return [];
-  const listings = new Map(view.listings.map((listing) => [modelKey(listing.model), listing]));
-  const chosen = modelInEffect(state);
-  const defaultModel = view.default.model;
+  const catalog = toModelCatalog(view);
+  const providers = new Map(catalog.providers.map((provider) => [provider.id, provider]));
+  const choice = chatModelChoice(view.default, {
+    model: state.model ?? undefined,
+    thinking: state.thinking ?? undefined,
+  });
+  const chosenKey = sessionModel(catalog, choice).option?.key;
+  const defaultKey = sessionModel(catalog, {
+    model: view.default.model,
+    thinking: view.default.thinking,
+  }).option?.key;
 
-  return view.providers
-    .filter((provider) => !view.disabled.includes(provider.id))
-    .flatMap((provider) =>
-      provider.models.map((model) => {
-        const key = modelKey({ provider: provider.id, id: model.id });
-        const savedListing = listings.get(key);
-        const starred = savedListing?.starred === true;
+  return catalog.models
+    .filter((option) => !catalog.disabled.includes(option.provider) && option.listing !== "hidden")
+    .map((option) => {
+      const provider = providers.get(option.provider);
+      const starred = option.listing === "favorite";
+      const configured = provider?.configured === true;
 
-        const item: Item = {
-          id: key,
-          label: `${starred ? "★ " : ""}${model.name}`,
-          detail: [
-            provider.name,
-            kindLabel(provider),
-            defaultModel !== undefined && modelKey(defaultModel) === key ? "the default" : null,
-            provider.configured ? null : "not signed in",
-            model.status ?? null,
-          ]
-            .filter((part) => part !== null)
-            .join(" · "),
-          tone: chosen !== null && modelKey(chosen) === key ? "accent" : "foreground",
-        };
+      const item: Item = {
+        id: option.key,
+        label: `${starred ? "★ " : ""}${option.name}`,
+        detail: [
+          provider?.name ?? option.provider,
+          kindLabel(option.kind),
+          defaultKey === option.key ? "the default" : null,
+          configured ? null : "not signed in",
+        ]
+          .filter((part) => part !== null)
+          .join(" · "),
+        tone: chosenKey === option.key ? "accent" : "foreground",
+      };
 
-        return {
-          hidden: savedListing?.hidden === true,
-          rank: starred ? 0 : provider.configured ? 1 : 2,
-          item,
-        };
-      }),
-    )
-    .filter((row) => !row.hidden)
+      return { rank: starred ? 0 : configured ? 1 : 2, item };
+    })
     .toSorted((a, b) => a.rank - b.rank)
     .map((row) => row.item);
 }
 
 function thinkingItems(state: State): readonly Item[] {
-  const chosen = modelInEffect(state);
+  const view = state.models;
 
-  const model = state.models?.providers
-    .find((provider) => provider.id === chosen?.provider)
-    ?.models.find((candidate) => candidate.id === chosen?.id);
+  if (view === null) return [];
+  const catalog = toModelCatalog(view);
+  const choice = chatModelChoice(view.default, {
+    model: state.model ?? undefined,
+    thinking: state.thinking ?? undefined,
+  });
+  const { option } = sessionModel(catalog, choice);
+  const levels = option === undefined ? [] : thinkingLevelsFor(option);
 
-  const level = state.thinking ?? state.models?.default.thinking;
+  if (levels.length <= 1) return [];
 
-  return (model?.thinking ?? []).map((name): Item => ({
+  return levels.map((name): Item => ({
     id: name,
     label: name,
-    tone: name === level ? "accent" : "foreground",
+    tone: name === choice.thinking ? "accent" : "foreground",
   }));
 }
 
 function settingChoices(
   setting: SettingsSetting,
 ): readonly { readonly id: string; readonly label: string; readonly chosen: boolean }[] {
-  const now = setting.value ?? setting.default;
+  const now = settingValue(setting);
   const values =
     setting.type === "switch"
       ? [
@@ -414,7 +419,7 @@ function providerItems(state: State, id: string): readonly Item[] {
   const off = state.models?.disabled.includes(provider.id) === true;
 
   return [
-    ...(provider.kind === "harness" || provider.kind === "acp"
+    ...(runsOwnLoop(provider.kind)
       ? [
           {
             id: off ? "switch:on" : "switch:off",
@@ -429,7 +434,7 @@ function providerItems(state: State, id: string): readonly Item[] {
       detail: method.subscription === true ? "uses your subscription" : "",
     })),
     ...provider.accounts.flatMap((account): Item[] =>
-      provider.kind === "harness" || provider.kind === "acp"
+      runsOwnLoop(provider.kind)
         ? [{ id: `remove:${account.id}`, label: `Sign out of ${account.label}` }]
         : [
             {
@@ -483,8 +488,15 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
   switch (purpose.kind) {
     case "commands":
       return COMMANDS.filter((command) => command.when?.(state) ?? true);
-    case "chats":
-      return state.chats.map((row) => chatItem(row, state));
+    case "chats": {
+      const blocked = new Set(
+        state.activity.flatMap((record) =>
+          record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
+        ),
+      );
+
+      return state.chats.map((row) => chatItem(row, state, blocked));
+    }
     case "tree":
       return treeItems(purpose);
     case "messages":
@@ -528,7 +540,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
           (provider) =>
             provider.sign_in.length > 0 ||
             provider.accounts.length > 0 ||
-            kindLabel(provider) !== null,
+            runsOwnLoop(provider.kind),
         )
         .toSorted((a, b) => b.accounts.length - a.accounts.length)
         .map((provider): Item => {
@@ -538,7 +550,7 @@ function purposeItems(state: State, purpose: ListPurpose): readonly Item[] {
             id: provider.id,
             label: provider.name,
             detail: [
-              kindLabel(provider),
+              kindLabel(provider.kind),
               off ? "off" : null,
               provider.accounts.length > 0
                 ? provider.accounts
@@ -957,16 +969,6 @@ export function lastReply(view: ChatView | null) {
   return view?.turns.findLast((turn) => (turn.answer?.text.trim() ?? "") !== "")?.answer ?? null;
 }
 
-export const THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const satisfies readonly StoreThinking[];
-
 export function readThinking(name: string | undefined): StoreThinking | undefined {
-  return THINKING_LEVELS.find((level) => level === name);
+  return MODEL_THINKING_LEVELS.find((level) => level === name);
 }

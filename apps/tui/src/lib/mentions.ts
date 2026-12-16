@@ -1,3 +1,5 @@
+import { fileReferenceText, skillReferenceText } from "@nyte-ai/sdk/view";
+
 export interface Mentionable {
   readonly folder: string;
   readonly skills: ReadonlyMap<string, string>;
@@ -16,26 +18,20 @@ const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s]+/g
 
 const TRAILING = /[.,;:!?)]+$/u;
 
-function fileUrl(path: string): string {
-  const url = new URL("file:///");
-
-  url.pathname = path;
-
-  return `@${url.href}`;
-}
-
 function sentAs(typed: string, known: Mentionable): string | null {
   const name = typed.slice(1);
   const skill = known.skills.get(name);
 
-  if (skill !== undefined) return `[$${name}](${skill})`;
+  if (skill !== undefined) return skillReferenceText({ name, path: skill });
 
   if (typed.startsWith("/")) return null;
   const folder = known.paths.has(`${name}/`) ? `${name}/` : null;
 
   if (folder === null && !known.paths.has(name)) return null;
 
-  return fileUrl(`${known.folder.replace(/\/$/u, "")}/${folder ?? name}`);
+  return fileReferenceText({
+    path: `${known.folder.replace(/\/$/u, "")}/${folder ?? name}`,
+  });
 }
 
 export function draftMentions(

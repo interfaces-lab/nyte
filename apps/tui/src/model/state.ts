@@ -19,6 +19,8 @@ import type {
   WorkspaceFile,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
+import { openAsks, questionFields } from "@nyte-ai/sdk/view";
+import type { QuestionInfo } from "@nyte-ai/sdk/view";
 import type { ChatView } from "./chat.ts";
 
 export type Tone = "foreground" | "dim" | "ok" | "warning" | "error" | "accent" | "running";
@@ -183,6 +185,10 @@ export interface State {
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
   readonly option: number;
+  readonly answers: {
+    readonly record: string;
+    readonly values: readonly (readonly string[])[];
+  } | null;
   readonly expanded: boolean;
   readonly asked: ReadonlySet<string>;
   readonly whole: ReadonlyMap<string, string>;
@@ -232,6 +238,7 @@ export function initialState(options: {
     thinking: options.thinking,
     browser: options.browser,
     option: 0,
+    answers: null,
     expanded: false,
     asked: new Set(),
     whole: new Map(),
@@ -246,10 +253,9 @@ export function chatFolder(state: State): string {
 }
 
 export function waitingOn(state: State): ActivityRecord | null {
-  return (
-    state.activity.find((record) => record.chat === state.chat.id && record.state === "blocked") ??
-    null
-  );
+  const asks = openAsks(state.activity, state.chat.id);
+
+  return asks.secret ?? asks.approval ?? asks.questions[0] ?? null;
 }
 
 export function openQuestion(state: State): ActivityRecord | null {
@@ -258,4 +264,32 @@ export function openQuestion(state: State): ActivityRecord | null {
   return state.editing === null && question !== null && question.id !== state.later
     ? question
     : null;
+}
+
+export interface ActiveQuestion {
+  readonly record: ActivityRecord;
+  readonly fields: readonly QuestionInfo[];
+  readonly step: number;
+  readonly field: QuestionInfo;
+  readonly typed: boolean;
+}
+
+export function activeQuestion(state: State): ActiveQuestion | null {
+  const record = openQuestion(state);
+
+  if (record === null || record.kind === "secret") return null;
+  const fields = questionFields(record);
+  const collected = state.answers?.record === record.id ? state.answers.values : [];
+  const step = Math.min(collected.length, fields.length - 1);
+  const field = fields[step];
+
+  if (field === undefined) return null;
+
+  return {
+    record,
+    fields,
+    step,
+    field,
+    typed: (record.questions ?? []).length > 0,
+  };
 }

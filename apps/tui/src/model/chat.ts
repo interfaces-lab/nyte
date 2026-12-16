@@ -1,11 +1,7 @@
 import type {
-  ActivityAction,
-  ActivityRecord,
   ChatsChange,
   ChatsChatHeader,
-  ChatsEntry,
   ChatsLive,
-  ChatsLiveKind,
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
@@ -15,23 +11,13 @@ import type {
   IdRun,
   StoreItem,
 } from "@nyte-ai/sdk/server";
+import { runIsActive } from "@nyte-ai/sdk/view";
 import { keepSame } from "../lib/same.ts";
-
-export interface LiveItem {
-  readonly id: string;
-  readonly kind: ChatsLiveKind;
-  readonly text: string;
-}
-
-export interface Live {
-  readonly run: IdRun;
-  readonly items: readonly LiveItem[];
-}
 
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
   readonly earlier: string | null;
-  readonly live: Live | null;
+  readonly live: ChatsLive | null;
 }
 
 export interface ChatView {
@@ -45,7 +31,7 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
-  readonly live: Live | null;
+  readonly live: ChatsLive | null;
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
   readonly generation: number;
 }
@@ -122,12 +108,12 @@ export function applyWorkEvent(event: ChatsWorkChange, before: TurnWork | null =
   };
 }
 
-function liveFrom(next: ChatsLive | undefined, before: Live | null): Live | null {
+function liveFrom(next: ChatsLive | undefined, before: ChatsLive | null): ChatsLive | null {
   if (next === undefined) return null;
 
   const items = keepSame(
     before?.run === next.run ? before.items : [],
-    next.items.map((item): LiveItem => ({ id: item.id, kind: item.kind, text: item.text })),
+    next.items,
     (item) => item.id,
   );
 
@@ -139,23 +125,12 @@ function liveFrom(next: ChatsLive | undefined, before: Live | null): Live | null
     : { run: next.run, items };
 }
 
-const GOING: ReadonlySet<string | undefined> = new Set([
-  "queued",
-  "running",
-  "stopping",
-  "unresponsive",
-]);
-
-export function going(run: ChatsRunView | null | undefined): boolean {
-  return GOING.has(run?.status);
-}
-
 export function liveRun(view: ChatView | null): ChatsRunView | null {
   if (view === null) return null;
   let found: ChatsRunView | null = null;
 
   for (const run of view.runs.values()) {
-    if (going(run) && (found === null || run.created_at > found.created_at)) found = run;
+    if (runIsActive(run) && (found === null || run.created_at > found.created_at)) found = run;
   }
 
   return found;
@@ -167,21 +142,6 @@ export function headRun(view: ChatView | null): ChatsRunView | null {
   return latest === undefined ? null : (view?.runs.get(latest.run) ?? null);
 }
 
-export function entryText(entry: ChatsEntry): string {
-  return entry.message.parts
-    .filter((part) => part.type === "text")
-    .map((part) => part.text ?? "")
-    .join("\n");
-}
-
 export function userTurns(view: ChatView | null): readonly ChatsTurn[] {
   return (view?.turns ?? []).filter((turn) => turn.from === undefined);
-}
-
-export function choices(
-  question: ActivityRecord | null | undefined,
-): readonly ActivityAction[] | null {
-  const options = question?.actions ?? [];
-
-  return options.length === 0 ? null : options;
 }

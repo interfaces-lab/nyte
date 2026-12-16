@@ -1,15 +1,14 @@
+import { formatDuration, retryLabel, secondsUntil, workedFor } from "@nyte-ai/sdk/view";
 import type { JSX } from "@opentui/solid";
 import { createMemo, Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp, useClock } from "../../app/context.tsx";
 import {
   ACTIVITY_THINKING_LABEL,
-  ACTIVITY_WAITING_LABEL,
   ACTIVITY_WORKED_LABEL,
   GLYPHS,
   WORKING_LABEL,
 } from "../../lib/constants.ts";
-import { formatDuration } from "../../lib/format.ts";
 import type { CliTheme } from "../../lib/theme.ts";
 import type { TurnStatus } from "../../model/transcript.ts";
 import { Hints } from "../chrome/hints.tsx";
@@ -31,6 +30,12 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
         color: theme.dim,
         spinner: theme.running,
       };
+    case "retrying":
+      return {
+        text: ` ${retryLabel(status.retry, secondsUntil(status.retry.until, now))}`,
+        color: theme.dim,
+        spinner: theme.running,
+      };
     case "thinking":
       return {
         text: `${ACTIVITY_THINKING_LABEL} ${formatDuration(now - status.startedAt)}`,
@@ -39,7 +44,7 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
       };
     case "waiting":
       return {
-        text: `${GLYPHS.bullet}${ACTIVITY_WAITING_LABEL}`,
+        text: `${GLYPHS.bullet} ${status.label}`,
         color: theme.warning,
         spinner: null,
       };
@@ -50,10 +55,11 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
           : { text: `${GLYPHS.cross} ${status.failure}`, color: theme.error, spinner: null };
       }
 
-      const duration =
-        status.durationMs === null ? "" : ` for ${formatDuration(status.durationMs)}`;
-
-      return { text: `${ACTIVITY_WORKED_LABEL}${duration}`, color: theme.dim, spinner: null };
+      return {
+        text: status.durationMs === null ? ACTIVITY_WORKED_LABEL : workedFor(status.durationMs),
+        color: theme.dim,
+        spinner: null,
+      };
     }
 
     default: {

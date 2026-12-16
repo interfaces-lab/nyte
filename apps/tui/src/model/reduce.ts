@@ -1,16 +1,9 @@
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
 import type { ChatsRow, ChatsTree, ModelsStep, WorkspaceFile } from "@nyte-ai/sdk/server";
-import {
-  applyChatEvent,
-  applyTurnsPage,
-  applyWorkEvent,
-  choices,
-  entryText,
-  liveRun,
-  userTurns,
-} from "./chat.ts";
+import { chatModelChoice, completionTrigger, entryText, openAsks } from "@nyte-ai/sdk/view";
+import { applyChatEvent, applyTurnsPage, applyWorkEvent, liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
-import { dialogItems, modelInEffect } from "./dialogs.ts";
+import { dialogItems } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
 import type { Fact, Intent, Msg } from "./msg.ts";
@@ -25,7 +18,7 @@ import {
   promptSecret,
   typed,
 } from "./reduce-dialog.ts";
-import { chatFolder, openQuestion } from "./state.ts";
+import { activeQuestion, chatFolder, openQuestion } from "./state.ts";
 import type { Dialog, Completion, State } from "./state.ts";
 import {
   beginEdit,
@@ -37,9 +30,7 @@ import {
   FOCUS,
   followWork,
   interrupt,
-  MENTION,
   mentionable,
-  SLASH,
   readEarlier,
   readWhole,
   stay,
@@ -208,14 +199,20 @@ function fact(state: State, msg: Fact): Step {
       return stay({ ...state, settings: msg.settings });
     case "activity": {
       const seen = new Set(state.activity.map((record) => record.id));
-      const asked = msg.records.find(
-        (record) =>
-          record.chat === state.chat.id && record.state === "blocked" && !seen.has(record.id),
+      const asks = openAsks(msg.records, state.chat.id);
+      const active = [asks.secret, asks.approval, ...asks.questions].filter(
+        (record) => record !== undefined,
       );
+      const asked = active.find((record) => !seen.has(record.id));
+      const answers =
+        state.answers !== null && active.some((record) => record.id === state.answers?.record)
+          ? state.answers
+          : null;
       const next = {
         ...state,
         activity: msg.records,
         option: asked === undefined ? state.option : 0,
+        answers,
       };
       const title = state.chat.view?.info.title ?? "";
 
@@ -602,7 +599,7 @@ function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-r
 
 function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-read" }>): Step {
   if (msg.chat !== state.chat.id) return stay(state);
-  const text = entryText(msg.entry);
+  const text = entryText(msg.entry, undefined);
 
   if (msg.purpose === "copy") {
     return stay(
@@ -644,7 +641,7 @@ function intent(state: State, msg: Intent): Step {
 
       return question === null
         ? interrupt(state)
-        : stay({ ...state, later: question.id, option: 0 });
+        : stay({ ...state, later: question.id, option: 0, answers: null });
     }
     case "cancel":
       return state.draft === ""
@@ -711,15 +708,12 @@ function intent(state: State, msg: Intent): Step {
 }
 
 function drafted(state: State, text: string, cursor: number): Step {
-  const before = text.slice(0, cursor);
-  const mention = MENTION.exec(before);
-  const slash = mention === null ? SLASH.exec(before) : null;
-  const found = mention ?? slash;
+  const found = completionTrigger(text, cursor);
 
-  if (found === null) return stay({ ...state, draft: text, cursor, completion: null });
-  const trigger = mention === null ? "/" : "@";
-  const query = found[1] ?? "";
-  const from = cursor - query.length - 1;
+  if (found === undefined) return stay({ ...state, draft: text, cursor, completion: null });
+  const trigger = found.kind;
+  const query = found.query;
+  const from = found.start;
   const same =
     state.completion?.trigger === trigger &&
     state.completion.from === from &&
@@ -746,21 +740,43 @@ function drafted(state: State, text: string, cursor: number): Step {
 
 function submit(state: State, delivery: "steer" | "queue"): Step {
   const text = state.draft.trim();
-  const question = openQuestion(state);
+  const question = activeQuestion(state);
 
-  if (question !== null && question.kind !== "secret" && delivery === "steer") {
-    const options = choices(question);
+  if (question !== null && delivery === "steer") {
+    const { record, fields, field, typed: structured } = question;
 
-    if (options !== null && text === "") {
-      const option = options[state.option];
+    if (structured) {
+      const picked = text !== "" ? text : field.options[state.option]?.label;
+
+      if (picked === undefined) return stay(state);
+      const collected = state.answers?.record === record.id ? state.answers.values : [];
+      const values = [...collected, [picked]];
+      const cleared = text === "" ? state : emptied(state);
+      const effects = text === "" ? [] : [CLEAR];
+
+      if (values.length < fields.length) {
+        return stay({ ...cleared, option: 0, answers: { record: record.id, values } }, ...effects);
+      }
+
+      return stay(
+        { ...cleared, option: 0, answers: null },
+        ...effects,
+        call("activity.act", { id: record.id, answers: values.map((one) => [...one]) }),
+      );
+    }
+
+    const actions = record.actions ?? [];
+
+    if (actions.length > 0 && text === "") {
+      const option = actions[state.option];
 
       return option === undefined
         ? stay(state)
-        : stay(state, call("activity.act", { id: question.id, action: option.id }));
+        : stay(state, call("activity.act", { id: record.id, action: option.id }));
     }
 
-    if (options === null && text !== "") {
-      return stay(emptied(state), CLEAR, call("activity.act", { id: question.id, text }));
+    if (actions.length === 0 && text !== "") {
+      return stay(emptied(state), CLEAR, call("activity.act", { id: record.id, text }));
     }
   }
 
@@ -791,6 +807,11 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
     );
   }
 
+  const choice = chatModelChoice(state.models?.default, {
+    model: state.model ?? undefined,
+    thinking: state.thinking ?? undefined,
+  });
+
   return stay(
     next,
     CLEAR,
@@ -801,10 +822,8 @@ function submit(state: State, delivery: "steer" | "queue"): Step {
         ? null
         : {
             folder: state.cwd,
-            model: modelInEffect(state),
-            thinking:
-              state.thinking ??
-              (state.model === null ? (state.models?.default.thinking ?? null) : null),
+            model: choice.model ?? null,
+            thinking: choice.thinking ?? null,
           },
       text: sent,
       delivery,

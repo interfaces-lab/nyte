@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 import type { StoreModel, StoreThinking } from "@nyte-ai/sdk/server";
+import { MODEL_THINKING_LEVELS } from "@nyte-ai/sdk/view";
 import { CliError, suggest } from "./cli/errors.ts";
-import { readThinking, THINKING_LEVELS } from "./model/dialogs.ts";
+import { readThinking } from "./model/dialogs.ts";
 import { normalizeAddress } from "./server/hosts.ts";
 
 export type Target =
@@ -155,7 +156,7 @@ export function parseFlags(args: readonly string[]): Flags {
   const thinking = readThinking(values.thinking);
 
   if (values.thinking !== undefined && thinking === undefined) {
-    usage(`--thinking takes ${THINKING_LEVELS.join(", ")}.`);
+    usage(`--thinking takes ${MODEL_THINKING_LEVELS.join(", ")}.`);
   }
 
   return {
