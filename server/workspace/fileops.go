@@ -40,6 +40,7 @@ type readParams struct {
 	Base64 bool     `json:"base64,omitzero"`
 }
 
+// Content is a file's content, as files.read answers.
 type Content struct {
 	api.Object
 	Absent  bool   `json:"absent,omitzero"`
@@ -413,6 +414,8 @@ func refusal(err error, path string) error {
 	return err
 }
 
+// ServeFile serves /api/files: GET downloads the file that the folder and
+// path query parameters name, and PUT writes it.
 func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	folder, path := q.Get("folder"), q.Get("path")

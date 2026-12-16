@@ -26,6 +26,8 @@ type follower struct {
 	none, failed bool
 }
 
+// Change is the status of a repository, as git.status answers and git.watch
+// sends it.
 type Change struct {
 	api.Object
 	Cursor     Cursor      `json:"cursor"`
@@ -34,6 +36,8 @@ type Change struct {
 	More       int         `json:"more,omitzero"`
 }
 
+// Repository is a repository's state: where it is, its HEAD and branch, its
+// upstream, and an operation in progress, such as a rebase.
 type Repository struct {
 	Root      string    `json:"root"`
 	Head      string    `json:"head,omitzero"`
@@ -42,12 +46,14 @@ type Repository struct {
 	Operation string    `json:"operation,omitzero"`
 }
 
+// Upstream is the branch the current one tracks, and how far apart they are.
 type Upstream struct {
 	Name   string `json:"name"`
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 }
 
+// File is a file whose status isn't clean.
 type File struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`

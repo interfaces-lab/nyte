@@ -10,6 +10,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
+// Copy is a copy of a folder that a subagent works in: a git work tree that
+// started from the folder's files as they were. Folder is where it is.
 type Copy struct {
 	Folder string
 	source string
@@ -17,12 +19,17 @@ type Copy struct {
 	base   string
 }
 
+// Applied reports what Apply did: the files it changed in the source folder,
+// and the ones it kept because they changed there too. Folder is where the
+// copy is while it holds kept changes, and "" once it is gone.
 type Applied struct {
 	Changed []string
 	Kept    []string
 	Folder  string
 }
 
+// Isolate makes a copy of folder named name, starting from its files as they
+// are now, uncommitted changes included. The repository needs a commit.
 func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, error) {
 	return withRepo(ctx, w, folder, func(source *repository) (_ *Copy, err error) {
 		st, _, err := source.current(ctx)
@@ -77,6 +84,8 @@ func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, er
 	})
 }
 
+// Done tells the workspace that copied is no longer used, so pruning may
+// remove what it started from. The copy's folder stays.
 func (w *Workspace) Done(copied *Copy) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -92,6 +101,9 @@ func (w *Workspace) discardCopy(ctx context.Context, cp *Copy) error {
 	return err
 }
 
+// Apply brings the changes made in copied to the folder it was copied from. A
+// file that changed in both keeps the folder's version. The copy is removed
+// when nothing was kept.
 func (w *Workspace) Apply(ctx context.Context, copied *Copy) (Applied, error) {
 	result, err := withRepo(ctx, w, copied.root, func(work *repository) (string, error) { return work.snapshot(ctx) })
 	if err != nil {

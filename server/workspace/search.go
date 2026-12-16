@@ -34,12 +34,15 @@ type searchParams struct {
 	Limit         uint     `json:"limit,omitzero"`
 }
 
+// Found is a file with the lines files.search matched in it.
 type Found struct {
 	api.Object
 	Path    string  `json:"path"`
 	Matches []Match `json:"matches"`
 }
 
+// Match is a match of files.search: where it starts, how long it is, and the
+// line it is on.
 type Match struct {
 	Line   int    `json:"line"`
 	Column int    `json:"column"`

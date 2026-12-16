@@ -12,12 +12,16 @@ import (
 	"time"
 )
 
+// Pruned reports what Prune removed.
 type Pruned struct {
 	Objects int
 	Indexes int
 	Bytes   int64
 }
 
+// Prune removes snapshot data older than cutoff that no snapshot in use
+// refers to. keep returns the trees the caller still needs, such as those of
+// recent runs.
 func (w *Workspace) Prune(ctx context.Context, keep func(context.Context) ([]string, error), cutoff time.Time) (Pruned, error) {
 	var pruned Pruned
 	w.mu.Lock()

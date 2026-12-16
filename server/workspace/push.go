@@ -21,8 +21,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
+// Outcome says how a push ended.
 type Outcome string
 
+// The outcomes of a push. A push cut short, as by a restart, is unknown until
+// the server asks the remote.
 const (
 	OutcomePushed   Outcome = "pushed"
 	OutcomeUpToDate Outcome = "up_to_date"
@@ -31,10 +34,13 @@ const (
 	OutcomeUnknown  Outcome = "unknown"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Outcome against.
 func (Outcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomePushed, OutcomeUpToDate, OutcomeRejected, OutcomeFailed, OutcomeUnknown}}
 }
 
+// Push is a push of a branch, as git.push answers. It is recorded before it
+// starts, so a push is made once even when the call is sent again.
 type Push struct {
 	api.Object
 	ID      id.Push `json:"id"`

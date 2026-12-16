@@ -1,3 +1,10 @@
+// Package workspace serves the owner's folders: their files, the documents
+// editors share, and their git repositories. It lists, reads, writes, watches
+// and searches files, keeps each open document's unsaved text, and runs the
+// owner's git and gh for status, diffs, history, commits, pushes and pull
+// requests. It also keeps the server's own git data: the snapshots that
+// record what each run changed, and the isolated copies subagents work in. It
+// watches folders with FSEvents, so it works on macOS.
 package workspace
 
 import (
@@ -17,10 +24,14 @@ const (
 	idleFor        = 5 * time.Minute
 )
 
+// Options configures New.
 type Options struct {
+	// Dir is the folder of the server's own git data: snapshot objects and
+	// indexes, isolated copies, and the record of pushes.
 	Dir string
 }
 
+// Workspace is the service that serves the folders.
 type Workspace struct {
 	dir  string
 	idle time.Duration
@@ -45,6 +56,8 @@ type lease struct {
 	release func()
 }
 
+// Cursor marks a version of what a watch follows, so a call can say which
+// change it made.
 type Cursor = api.Cursor
 
 type written struct {
@@ -52,10 +65,12 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
+// New returns the service.
 func New(opts Options) *Workspace {
 	return &Workspace{dir: opts.Dir, idle: idleFor, repos: map[string]*repository{}, folders: map[string]*repository{}, trees: map[string]*tree{}, documents: map[string]*document{}, copies: map[*Copy]struct{}{}}
 }
 
+// Close stops watching every folder.
 func (w *Workspace) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -72,6 +87,7 @@ func (w *Workspace) Close() error {
 	return nil
 }
 
+// Methods returns the API methods the service serves.
 func (w *Workspace) Methods() []api.Method {
 	const (
 		folder  = " folder is an absolute path anywhere inside a work tree; paths in the answer are relative to the repository's root, which git.status reports."
@@ -224,6 +240,10 @@ func (w *Workspace) unfollow(repo *repository) {
 	repo.close()
 }
 
+// Snapshot records the files of the git repository folder is in, as they are
+// now, and returns the ID of the git tree that holds them. Untracked files
+// over a size limit are left out. It returns "" when folder isn't in a
+// repository or the snapshot fails.
 func (w *Workspace) Snapshot(ctx context.Context, folder string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()

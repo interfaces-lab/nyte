@@ -114,6 +114,8 @@ type (
 	}
 )
 
+// Changed is a file that differs between two versions of a repository, as
+// git.changes and git.patches list them.
 type Changed struct {
 	Path      string `json:"path"`
 	From      string `json:"from,omitzero"`
@@ -127,18 +129,21 @@ type Changed struct {
 	Limit     int    `json:"limit,omitzero"`
 }
 
+// Side is the text of a file on one side of a comparison.
 type Side struct {
 	Text      string `json:"text,omitzero"`
 	Binary    bool   `json:"binary,omitzero"`
 	Truncated bool   `json:"truncated,omitzero"`
 }
 
+// Branch is a local branch, as git.refs lists it.
 type Branch struct {
 	Name     string `json:"name"`
 	Commit   string `json:"commit"`
 	Upstream string `json:"upstream,omitzero"`
 }
 
+// Commit is a commit, as git.log and git.blame list them.
 type Commit struct {
 	ID      string   `json:"id"`
 	Parents []string `json:"parents"`
@@ -148,6 +153,7 @@ type Commit struct {
 	Subject string   `json:"subject"`
 }
 
+// Range is a run of lines git.blame gives to one commit.
 type Range struct {
 	Start  int    `json:"start"`
 	Count  int    `json:"count"`

@@ -41,16 +41,20 @@ type reloadParams struct {
 	Merge  bool     `json:"merge,omitzero"`
 }
 
+// Position is a place in a document's text: a line and a character on it,
+// both from 0, with characters counted in UTF-16 units as LSP counts them.
 type Position struct {
 	Line      int `json:"line"`
 	Character int `json:"character"`
 }
 
+// Span is the text from Start to End.
 type Span struct {
 	Start Position `json:"start"`
 	End   Position `json:"end"`
 }
 
+// Edit replaces Range with Text, or the whole text when Range is nil.
 type Edit struct {
 	Range *Span  `json:"range,omitzero"`
 	Text  string `json:"text"`
@@ -480,6 +484,7 @@ func (d *document) wake() {
 	d.woken = make(chan struct{})
 }
 
+// Open returns the paths, relative to folder, of the documents open under it.
 func (w *Workspace) Open(folder string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -534,6 +539,8 @@ func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	return Shared{Text: text, Version: ver, Changed: changed}, err
 }
 
+// ReadText returns the text of path in folder as editors share it, unsaved
+// changes included.
 func (w *Workspace) ReadText(folder, path string) (string, error) {
 	root, err := rooted(folder)
 	if err != nil {

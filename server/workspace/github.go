@@ -29,8 +29,11 @@ const (
 	ghCreateWithin = 60 * time.Second
 )
 
+// GHState says whether gh can work for the owner.
 type GHState string
 
+// The states of gh: signed in, not installed, installed but signed out, and
+// failing for another reason.
 const (
 	GHReady     GHState = "ready"
 	GHMissing   GHState = "missing"
@@ -38,12 +41,15 @@ const (
 	GHFailed    GHState = "failed"
 )
 
+// JSONSchema returns the JSON Schema the API checks a GHState against.
 func (GHState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{GHReady, GHMissing, GHSignedOut, GHFailed}}
 }
 
+// CheckState says how a pull request's check is doing.
 type CheckState string
 
+// The states of a check.
 const (
 	CheckPending CheckState = "pending"
 	CheckPassed  CheckState = "passed"
@@ -51,33 +57,44 @@ const (
 	CheckSkipped CheckState = "skipped"
 )
 
+// JSONSchema returns the JSON Schema the API checks a CheckState against.
 func (CheckState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{CheckPending, CheckPassed, CheckFailed, CheckSkipped}}
 }
 
+// PullRequestState says whether a pull request is open, closed or merged.
 type PullRequestState string
 
+// The states of a pull request.
 const (
 	PullRequestOpen   PullRequestState = "open"
 	PullRequestClosed PullRequestState = "closed"
 	PullRequestMerged PullRequestState = "merged"
 )
 
+// JSONSchema returns the JSON Schema the API checks a PullRequestState
+// against.
 func (PullRequestState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PullRequestOpen, PullRequestClosed, PullRequestMerged}}
 }
 
+// OpenedOutcome says whether github.create_pull_request made a pull request
+// or found one open for the branch.
 type OpenedOutcome string
 
+// The outcomes of opening a pull request.
 const (
 	OpenedCreated OpenedOutcome = "created"
 	OpenedExists  OpenedOutcome = "exists"
 )
 
+// JSONSchema returns the JSON Schema the API checks an OpenedOutcome against.
 func (OpenedOutcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OpenedCreated, OpenedExists}}
 }
 
+// GitHubRepository is the GitHub repository a remote of the folder's
+// repository points to.
 type GitHubRepository struct {
 	api.Object
 	Owner  string `json:"owner"`
@@ -86,6 +103,7 @@ type GitHubRepository struct {
 	URL    string `json:"url"`
 }
 
+// Check is one check of a pull request.
 type Check struct {
 	api.Object
 	Name  string     `json:"name"`
@@ -93,6 +111,7 @@ type Check struct {
 	URL   string     `json:"url,omitzero"`
 }
 
+// PullRequest is the pull request of the current branch.
 type PullRequest struct {
 	api.Object
 	Number int              `json:"number"`
@@ -105,6 +124,8 @@ type PullRequest struct {
 	Checks []Check          `json:"checks"`
 }
 
+// GitHub is what github.status reports: whether gh works, who it is signed in
+// as, and the repository and pull request of the folder's branch.
 type GitHub struct {
 	api.Object
 	GH          GHState           `json:"gh"`
@@ -114,6 +135,7 @@ type GitHub struct {
 	PullRequest *PullRequest      `json:"pull_request,omitzero"`
 }
 
+// PullRequestOpened answers github.create_pull_request.
 type PullRequestOpened struct {
 	api.Object
 	Outcome OpenedOutcome `json:"outcome"`

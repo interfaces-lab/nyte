@@ -10,6 +10,9 @@ import (
 	"strings"
 )
 
+// Edit writes the file at path with what change makes of its text, which is
+// nil when the file isn't there, and returns the text before and after. It
+// doesn't run at the same time as another edit or a write through the API.
 func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) ([]byte, []byte, error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -52,6 +55,8 @@ func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) (
 	return before, after, nil
 }
 
+// Keep stores content as a blob in the snapshots of folder's repository and
+// returns its ID, or "" when it can't.
 func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byte) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		inside, ok := r.relative(path)
@@ -66,6 +71,8 @@ func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byt
 	})
 }
 
+// Tree stores a git tree that holds files, each path mapped to the ID of a
+// blob Keep stored, and returns its ID, or "" when it can't.
 func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]string) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		temporary, err := os.MkdirTemp(filepath.Dir(r.index), "tree-")
