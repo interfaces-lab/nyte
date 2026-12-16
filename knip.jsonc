@@ -32,6 +32,10 @@
         "bench/**/*.test.ts",
       ],
     },
+    "apps/web": {
+      // Listed so the server build leaves it to the bundler that links its react.
+      "ignoreDependencies": ["use-sync-external-store"],
+    },
     "apps/ios": {
       "entry": ["plugins/*.cjs", "fingerprint.config.cjs", "scripts/icon-set/*.mjs"],
       "ignoreBinaries": ["eas", "build"],
