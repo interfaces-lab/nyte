@@ -56,7 +56,10 @@ export async function webSearch({
       const text =
         content.length <= HIT_CHARS
           ? content
-          : `${content.slice(0, space > HIT_CHARS / 2 ? space : HIT_CHARS).trimEnd()} …`;
+          : `${content
+              .slice(0, space > HIT_CHARS / 2 ? space : HIT_CHARS)
+              .replace(/\p{Cs}$/u, "")
+              .trimEnd()} …`;
 
       return `## [${heading}](${url})${date}${text === "" ? "" : `\n\n${text}`}`;
     })

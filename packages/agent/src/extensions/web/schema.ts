@@ -54,7 +54,12 @@ export const searchParameters = {
   additionalProperties: false,
   required: ["query"],
   properties: {
-    query: { type: "string", minLength: 1, description: "What to search the web for." },
+    query: {
+      type: "string",
+      minLength: 1,
+      pattern: String.raw`\S`,
+      description: "What to search the web for.",
+    },
   },
 } as const;
 
