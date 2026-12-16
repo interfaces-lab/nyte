@@ -2,7 +2,7 @@
 name: integrated-browser
 description: >
   Rules for desktop `<webview>` browser guests (Browser tab, Design board live pages, agent browser
-  actions, layering, focus, attach gate, and tests). Not for driving pages with `browser_*` tools
+  actions, layering, focus, attach gate, and tests). Not for driving pages with the `browser` tool
   (use `workbench-browser`).
 paths:
   - "apps/desktop/src/main/browser/**"

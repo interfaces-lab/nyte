@@ -94,7 +94,10 @@ export function canonicalTool(name: string, input: ApiJSONObject | undefined): C
 
   if (known !== undefined) return { name: known, input };
   if (name === "apply_patch") {
-    return { name: "edit", input: { ...input, path: text(records(input?.["changes"])[0], "path") } };
+    return {
+      name: "edit",
+      input: { ...input, path: text(records(input?.["changes"])[0], "path") },
+    };
   }
   if (name === "shell" && input !== undefined) return codexShell(input) ?? { name, input };
   const bare = name.startsWith(NYTE_PREFIX) ? name.slice(NYTE_PREFIX.length) : name;
