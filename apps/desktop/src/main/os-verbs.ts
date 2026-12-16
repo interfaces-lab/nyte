@@ -2,6 +2,7 @@ import { BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from
 import type { IpcMainEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type { ShellAppInfo, ShellUpdateStatus } from "../shared/bridge-contract.ts";
+import { showNotification } from "./alerts.ts";
 import { localFonts } from "./native/fonts.ts";
 
 export interface OsVerbsOptions {
@@ -14,14 +15,6 @@ export interface OsVerbsOptions {
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
-
-const KEPT_NOTIFICATIONS = 100;
-
-const keptNotifications = new Set<Notification>();
-
-const NOTIFICATION_REPEAT_MS = 5000;
-
-const recentNotifications = new Map<string, number>();
 
 export function safeExternalUrl(input: string): string {
   const parsed = new URL(input);
@@ -132,51 +125,27 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
     if (owner !== null && !owner.isDestroyed()) options.onZoomUpdated(owner, 1);
   });
 
-  handle(SHELL_CHANNELS.notify, (event, rawInput: unknown) => {
-    if (typeof rawInput !== "object" || rawInput === null) return;
-    if (!("title" in rawInput) || typeof rawInput.title !== "string") return;
+  handle(SHELL_CHANNELS.notify, (event, input: unknown) => {
+    if (typeof input !== "object" || input === null) return;
+    if (!("title" in input) || typeof input.title !== "string") return;
     if (!Notification.isSupported() || BrowserWindow.getFocusedWindow() !== null) return;
 
-    const body =
-      "body" in rawInput && typeof rawInput.body === "string" ? rawInput.body : undefined;
-    const chatId =
-      "chatId" in rawInput && typeof rawInput.chatId === "string" ? rawInput.chatId : undefined;
-    const silent = "silent" in rawInput && rawInput.silent === true;
-    const said = JSON.stringify([rawInput.title, body, chatId]);
-    const now = Date.now();
-
-    for (const [key, at] of recentNotifications) {
-      if (now - at > NOTIFICATION_REPEAT_MS) recentNotifications.delete(key);
-    }
-
-    if (recentNotifications.has(said)) return;
-    recentNotifications.set(said, now);
-
+    const body = "body" in input && typeof input.body === "string" ? input.body : undefined;
     const owner = BrowserWindow.fromWebContents(event.sender);
-    const notification = new Notification({
-      title: rawInput.title,
-      ...(body === undefined ? {} : { body }),
-      silent,
-    });
-    const forget = (): void => void keptNotifications.delete(notification);
 
-    notification.on("click", () => {
-      forget();
-      if (owner === null || owner.isDestroyed()) return;
-      if (owner.isMinimized()) owner.restore();
-      owner.show();
-      owner.focus();
-      if (chatId !== undefined) owner.webContents.send(SHELL_CHANNELS.onNotificationClick, chatId);
-    });
-    notification.on("close", forget);
-    keptNotifications.add(notification);
-
-    for (const old of keptNotifications) {
-      if (keptNotifications.size <= KEPT_NOTIFICATIONS) break;
-      keptNotifications.delete(old);
-    }
-
-    notification.show();
+    showNotification(
+      {
+        title: input.title,
+        ...(body === undefined ? {} : { body }),
+        silent: "silent" in input && input.silent === true,
+      },
+      () => {
+        if (owner === null || owner.isDestroyed()) return;
+        if (owner.isMinimized()) owner.restore();
+        owner.show();
+        owner.focus();
+      },
+    );
   });
 
   handle(SHELL_CHANNELS.getAppInfo, () => options.getAppInfo());

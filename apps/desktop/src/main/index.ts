@@ -13,12 +13,12 @@ import type {
 } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
-import { startBrowserService } from "./browser-service.ts";
+import { agentBrowserPages } from "./browser-service.ts";
+import type { BrowserPages } from "./browser-service.ts";
 import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
 import { codeMenuTemplate } from "./code-menu.ts";
 import { startCodeWindows } from "./code-windows.ts";
 import type { CodeWindows, CodeWindowStart } from "./code-windows.ts";
-import type { BrowserServiceHandle } from "./browser-service.ts";
 import { startBrowserHost } from "./browser/browser-host.ts";
 import type { BrowserHost } from "./browser/browser-host.ts";
 import { installStagedCli } from "./dialogs.ts";
@@ -32,7 +32,7 @@ import type { LocalProxyHandle } from "./local-proxy.ts";
 import { adoptStagedCli, stageCli } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
-import { followServer, readActivity, readActivityAt, runWorking } from "./server-link.ts";
+import { followServer, readActivity, runWorking } from "./server-link.ts";
 import type { ServerLink } from "./server-link.ts";
 import { ensureServer, retireServer } from "./server-process.ts";
 import { macOSTrafficLightPosition } from "./traffic-lights.ts";
@@ -78,13 +78,13 @@ const windowPresenters = new WeakMap<BrowserWindow, () => void>();
 
 let unregisterOsVerbs: (() => void) | undefined;
 let unregisterCanvasPreview: (() => void) | undefined;
-let browserService: BrowserServiceHandle | undefined;
+let browserPages: BrowserPages | undefined;
 let browserHost: BrowserHost | undefined;
 let codeWindows: CodeWindows | undefined;
 let localProxy: LocalProxyHandle | undefined;
 let serverLink: ServerLink | undefined;
 let hostTray: HostTray | undefined;
-let trayChat: string | undefined;
+let chatToOpen: string | undefined;
 let updates: Awaited<ReturnType<typeof registerUpdates>> | undefined;
 let serverProcess: Pick<HostProbe, "starting" | "stale" | "failed"> = {
   starting: false,
@@ -94,7 +94,10 @@ let serverProcess: Pick<HostProbe, "starting" | "stale" | "failed"> = {
 
 const updatesReady = Promise.withResolvers<void>();
 const readyWindows = new WeakSet<BrowserWindow>();
-const alerts = new Alerts(() => BrowserWindow.getFocusedWindow() !== null);
+const alerts = new Alerts({
+  focused: () => BrowserWindow.getFocusedWindow() !== null,
+  openChat,
+});
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
   process.env["NYTE_RENDERER_URL"] === undefined
@@ -346,15 +349,15 @@ async function checkForUpdates(): Promise<ShellUpdateStatus> {
 
 const IDLE: ServerActivity = { runs: 0, jobs: 0 };
 
-function serverActivity(): Promise<ServerActivity> {
-  const server = serverLink?.server();
+function serverActivity(link: ServerLink): Promise<ServerActivity> {
+  const server = link.server();
 
   return server === undefined ? Promise.resolve(IDLE) : readActivity(server).catch(() => IDLE);
 }
 
 let serverWork: Promise<void> | undefined;
 
-function keepServer(): void {
+function keepServer(link: ServerLink): void {
   if (bundledNyte === undefined) return;
   const command = { nyte: bundledNyte, nyteHome, node: process.execPath };
 
@@ -362,7 +365,7 @@ function keepServer(): void {
     serverProcess = { ...serverProcess, starting: true };
     hostTray?.refresh();
     const started = await ensureServer(command, async () => {
-      const activity = await readActivityAt(socketPath);
+      const activity = await readActivity(link.connection);
 
       return activity.runs === 0 && activity.jobs === 0;
     });
@@ -421,7 +424,7 @@ function followSnapshot(link: ServerLink): void {
 
     const working = snapshot.rows.some(runWorking);
 
-    if (serverProcess.stale && snapshot.connected && wasWorking && !working) keepServer();
+    if (serverProcess.stale && snapshot.connected && wasWorking && !working) keepServer(link);
     wasWorking = working;
   });
 }
@@ -438,6 +441,20 @@ function revealWindow(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+}
+
+function openChat(id: string): void {
+  app.focus({ steal: true });
+  const window = frontmostReadyWindow();
+
+  if (window === undefined) {
+    chatToOpen = id;
+    if (appWindows().length === 0) createWindow();
+
+    return;
+  }
+  revealWindow(window);
+  window.webContents.send(SHELL_CHANNELS.onNotificationClick, id);
 }
 
 const openWith = createOpenWith({
@@ -477,10 +494,10 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
       if (codeWindows?.has(window) === true) return;
       readyWindows.add(window);
       openWith.ready();
-      if (trayChat !== undefined) {
-        window.webContents.send(SHELL_CHANNELS.onNotificationClick, trayChat);
+      if (chatToOpen !== undefined) {
+        window.webContents.send(SHELL_CHANNELS.onNotificationClick, chatToOpen);
       }
-      trayChat = undefined;
+      chatToOpen = undefined;
     },
     onZoomUpdated: (window, factor) => {
       placeWindowButtons(window);
@@ -496,6 +513,18 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   });
   browserHost = startBrowserHost();
   unregisterCanvasPreview = registerCanvasPreview();
+  browserPages =
+    process.env["NYTE_DISABLE_BROWSER_SERVICE"] === "1"
+      ? undefined
+      : agentBrowserPages({ nyteHome, surfaces: browserHost.surfaces });
+
+  const link = followServer(
+    socketPath,
+    browserPages === undefined ? {} : { browser: { "browser.act": browserPages.act } },
+  );
+
+  serverLink = link;
+  followSnapshot(link);
 
   if (localProxy !== undefined) {
     installProxyCredential(session.defaultSession.webRequest, localProxy);
@@ -507,9 +536,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     .catch((cause: unknown) =>
       console.error("Couldn't set Nyte to start its server at login", cause),
     )
-    .finally(keepServer);
-  serverLink = followServer(socketPath);
-  followSnapshot(serverLink);
+    .finally(() => keepServer(link));
 
   createWindow();
 
@@ -541,7 +568,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     if (updateItem !== null) {
       updates = await registerUpdates({
         item: updateItem,
-        activity: serverActivity,
+        activity: () => serverActivity(link),
         confirmQuit: () => true,
         beforeRelaunch: async () => undefined,
         publish: () => undefined,
@@ -574,9 +601,9 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   if (process.platform === "darwin") {
     hostTray = createHostTray({
-      link: serverLink,
+      link,
       process: () => serverProcess,
-      ...(bundledNyte === undefined ? {} : { start: keepServer }),
+      ...(bundledNyte === undefined ? {} : { start: () => keepServer(link) }),
       checkForUpdates: () => void checkForUpdates(),
       updateState: () => updates?.state() ?? { kind: "idle" },
       openApp: () => {
@@ -586,19 +613,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
         if (window === undefined) createWindow();
         else revealWindow(window);
       },
-      openChat: (id) => {
-        app.focus({ steal: true });
-        const window = frontmostReadyWindow();
-
-        if (window === undefined) {
-          trayChat = id;
-          if (appWindows().length === 0) createWindow();
-
-          return;
-        }
-        revealWindow(window);
-        window.webContents.send(SHELL_CHANNELS.onNotificationClick, id);
-      },
+      openChat,
       openSettings: () => {
         app.focus({ steal: true });
         const window = appWindows().at(-1) ?? createWindow();
@@ -611,18 +626,14 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   void cli
     ?.then((staged) => adoptStagedCli(nyteHome, staged, app.getVersion()))
     .catch((cause: unknown) => console.error("Couldn't stage the nyte command", cause));
-
-  if (process.env["NYTE_DISABLE_BROWSER_SERVICE"] !== "1") {
-    browserService = startBrowserService({ nyteHome, surfaces: browserHost.surfaces });
-  }
 });
 
 app.on("will-quit", () => {
   if (app.isReady()) session.defaultSession.flushStorageData();
   serverLink?.stop();
   serverLink = undefined;
-  browserService?.stop();
-  browserService = undefined;
+  browserPages?.releaseAll();
+  browserPages = undefined;
   browserHost?.stop();
   browserHost = undefined;
   void localProxy?.close();

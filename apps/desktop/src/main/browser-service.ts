@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { WebContents } from "electron";
 import type { ApiJSONObject, ServiceHandlers } from "@nyte-ai/sdk/server";
-import { dial } from "@nyte-ai/sdk/server/node";
 import { agentSurface } from "../shared/browser-contract.ts";
 import { NO_WINDOW, openAgentPage, operate } from "./browser/browser-agent-surface.ts";
 import type { AgentSurfaces } from "./browser/browser-agent-surface.ts";
@@ -26,10 +25,6 @@ export interface BrowserServiceOptions {
   readonly surfaces: AgentSurfaces;
 }
 
-export interface BrowserServiceHandle {
-  stop(): void;
-}
-
 interface BrowserPage {
   readonly id: string;
   readonly surface: Surface;
@@ -42,8 +37,6 @@ interface ChatPages {
 
 type BrowserActHandler = ServiceHandlers<"browser">["browser.act"];
 
-const FIRST_RETRY_MS = 100;
-const LAST_RETRY_MS = 5000;
 const OPEN_LOAD_MS = 10_000;
 const MAX_SNAPSHOT_CHARS = 16_000;
 const MAX_WAIT_MS = 30_000;
@@ -536,50 +529,6 @@ export function agentBrowserPages(options: BrowserServiceOptions): BrowserPages 
         }
       }
       chats.clear();
-    },
-  };
-}
-
-export function startBrowserService(options: BrowserServiceOptions): BrowserServiceHandle {
-  const stopController = new AbortController();
-  const socketPath = join(options.nyteHome, "server", "nyte.sock");
-  const pages = agentBrowserPages(options);
-
-  void (async () => {
-    let wait = FIRST_RETRY_MS;
-    const { signal } = stopController;
-
-    while (!signal.aborted) {
-      const server = dial(socketPath, {
-        browser: { "browser.act": pages.act },
-      });
-
-      try {
-        await server.call("server.version", {}, { signal });
-        wait = FIRST_RETRY_MS;
-        const stream = server.watch("settings.watch", {}, { signal })[Symbol.asyncIterator]();
-
-        while (!signal.aborted) {
-          const step = await stream.next();
-
-          if (step.done === true) break;
-        }
-      } catch {
-        if (signal.aborted) break;
-      } finally {
-        server.close();
-      }
-
-      if (signal.aborted) break;
-      await sleep(wait, undefined, { signal }).catch(() => undefined);
-      wait = Math.min(wait * 2, LAST_RETRY_MS);
-    }
-  })();
-
-  return {
-    stop() {
-      stopController.abort();
-      pages.releaseAll();
     },
   };
 }

@@ -1,9 +1,10 @@
-import { setTimeout as sleep } from "node:timers/promises";
-import type { ActivityRecord, ChatsRow, Server, SettingsSetting } from "@nyte-ai/sdk/server";
-import { dial } from "@nyte-ai/sdk/server/node";
+import { open } from "@nyte-ai/sdk/connect";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { ActivityRecord, ChatsRow, Serving, SettingsSetting } from "@nyte-ai/sdk/server";
+import { localSocket } from "@nyte-ai/sdk/server/node";
 import type { ServerActivity } from "../shared/update-state.ts";
 
-/** What main knows of the server it follows: the feeds the Dock and the menu bar icon read. */
+/** What main knows of the server it follows: the feeds the Dock, alerts and the menu bar icon read. */
 export interface ServerSnapshot {
   readonly connected: boolean;
   readonly version: string | undefined;
@@ -14,15 +15,14 @@ export interface ServerSnapshot {
 }
 
 export interface ServerLink {
+  /** The one connection main holds, open or on its way back. */
+  readonly connection: Connection;
   snapshot(): ServerSnapshot;
   subscribe(listener: (snapshot: ServerSnapshot) => void): () => void;
-  /** The connection while there is one, for a call. */
-  server(): Server | undefined;
+  /** The connection while it is open, for a call that shouldn't wait for it. */
+  server(): Connection | undefined;
   stop(): void;
 }
-
-const FIRST_RETRY_MS = 100;
-const LAST_RETRY_MS = 5000;
 
 export const OFFLINE: ServerSnapshot = {
   connected: false,
@@ -33,83 +33,84 @@ export const OFFLINE: ServerSnapshot = {
   settings: [],
 };
 
+const FEEDS = 3;
+
 /**
- * Follows the server on `socketPath`, reconnecting until stopped: `chats.watch`, `activity.watch`
- * and `settings.watch`, each event replacing what it lists.
+ * Follows the server on `socketPath` over one connection that reconnects on its own and answers
+ * the services in `serving`. It watches `chats.watch`, `activity.watch` and `settings.watch`, each
+ * event replacing what it lists. The snapshot reads as connected once the connection is open and
+ * every feed has sent its first event, so what waited before is never read as news, and goes back
+ * to {@linkcode OFFLINE} when the connection drops.
  */
-export function followServer(socketPath: string): ServerLink {
+export function followServer(socketPath: string, serving: Serving = {}): ServerLink {
+  const connection = open(localSocket(socketPath), { serving });
   const stopped = new AbortController();
   const listeners = new Set<(snapshot: ServerSnapshot) => void>();
+  const read = new Set<string>();
   let current = OFFLINE;
-  let connection: Server | undefined;
 
-  const set = (next: Partial<ServerSnapshot>): void => {
-    current = { ...current, ...next };
+  const publish = (next: Partial<ServerSnapshot>): void => {
+    const state = connection.state.get();
+    const connected = state.kind === "open" && read.size === FEEDS;
+
+    current = {
+      ...current,
+      ...next,
+      connected,
+      version: connected ? state.server.version : undefined,
+      build: connected ? state.server.build : undefined,
+    };
     for (const listener of listeners) listener(current);
   };
 
-  const follow = async <T>(
-    events: AsyncIterable<T>,
-    read: (event: T) => Partial<ServerSnapshot>,
-  ): Promise<void> => {
-    for await (const event of events) set(read(event));
-  };
-
-  void (async () => {
-    let wait = FIRST_RETRY_MS;
-    const { signal } = stopped;
-
-    while (!signal.aborted) {
-      const server = dial(socketPath);
-      const watching = new AbortController();
-      const options = { signal: AbortSignal.any([signal, watching.signal]) };
-
-      try {
-        const version = await server.call("server.version", {}, { signal });
-        wait = FIRST_RETRY_MS;
-        connection = server;
-        set({ connected: true, version: version.version, build: version.build });
-
-        await Promise.race([
-          server.closed,
-          follow(server.watch("chats.watch", {}, options), (event) => ({
-            rows: [
-              ...new Map(
-                [...(event.pinned ?? []), ...event.chats].map((row) => [row.id, row]),
-              ).values(),
-            ],
-          })),
-          follow(server.watch("activity.watch", {}, options), (event) => ({
-            records: event.records,
-          })),
-          follow(server.watch("settings.watch", {}, options), (event) => ({
-            settings: event.settings,
-          })),
-        ]);
-      } catch {
-        if (signal.aborted) break;
-      } finally {
-        watching.abort();
-        connection = undefined;
-        server.close();
-        if (current.connected) set(OFFLINE);
-      }
-
-      if (signal.aborted) break;
-      await sleep(wait, undefined, { signal }).catch(() => undefined);
-      wait = Math.min(wait * 2, LAST_RETRY_MS);
+  connection.state.subscribe(() => {
+    if (connection.state.get().kind !== "open") {
+      if (read.size === 0 && !current.connected) return;
+      read.clear();
+      current = OFFLINE;
     }
-  })();
+    publish({});
+  });
+
+  const follow = <T>(
+    events: AsyncIterable<T>,
+    feed: string,
+    take: (event: T) => Partial<ServerSnapshot>,
+  ): void => {
+    void (async () => {
+      for await (const event of events) {
+        read.add(feed);
+        publish(take(event));
+      }
+    })().catch(() => undefined);
+  };
+  const options = { signal: stopped.signal };
+
+  follow(connection.watch("chats.watch", {}, options), "chats", (event) => ({
+    rows: [
+      ...new Map([...(event.pinned ?? []), ...event.chats].map((row) => [row.id, row])).values(),
+    ],
+  }));
+  follow(connection.watch("activity.watch", {}, options), "activity", (event) => ({
+    records: event.records,
+  }));
+  follow(connection.watch("settings.watch", {}, options), "settings", (event) => ({
+    settings: event.settings,
+  }));
 
   return {
+    connection,
     snapshot: () => current,
     subscribe(listener) {
       listeners.add(listener);
 
       return () => listeners.delete(listener);
     },
-    server: () => connection,
-    stop: () => stopped.abort(),
+    server: () => (current.connected ? connection : undefined),
+    stop() {
+      stopped.abort();
+      connection.close();
+    },
   };
 }
 
@@ -130,17 +131,21 @@ export function runWorking(row: Pick<ChatsRow, "status">): boolean {
   return row.status === "running" || row.status === "stopping";
 }
 
-/** What works on the server now: chats with a run going, and terminal commands still running. */
-export async function readActivity(server: Server): Promise<ServerActivity> {
+const ACTIVITY_MS = 15_000;
+
+/**
+ * What works on the server now: chats with a run going, and terminal commands still running.
+ * It waits for the connection to open, up to 15 s.
+ */
+export async function readActivity(connection: Connection): Promise<ServerActivity> {
   const watching = new AbortController();
-  const listed = server
-    .watch("chats.watch", {}, { signal: watching.signal })
-    [Symbol.asyncIterator]();
+  const signal = AbortSignal.any([watching.signal, AbortSignal.timeout(ACTIVITY_MS)]);
+  const listed = connection.watch("chats.watch", {}, { signal })[Symbol.asyncIterator]();
 
   try {
     const first = await listed.next();
     const rows = first.done === true ? [] : [...(first.value.pinned ?? []), ...first.value.chats];
-    const { terminals } = await server.call("terminals.list", {});
+    const { terminals } = await connection.call("terminals.list", {}, { signal });
 
     return {
       runs: new Set(rows.filter(runWorking).map((row) => row.id)).size,
@@ -148,16 +153,5 @@ export async function readActivity(server: Server): Promise<ServerActivity> {
     };
   } finally {
     watching.abort();
-  }
-}
-
-/** `readActivity` over a connection of its own to the server on `socketPath`. */
-export async function readActivityAt(socketPath: string): Promise<ServerActivity> {
-  const server = dial(socketPath);
-
-  try {
-    return await readActivity(server);
-  } finally {
-    server.close();
   }
 }

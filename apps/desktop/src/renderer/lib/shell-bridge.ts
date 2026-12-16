@@ -1,4 +1,4 @@
-import type { ShellBridge } from "../../shared/bridge-contract.ts";
+import type { ShellBridge, ShellNotification } from "../../shared/bridge-contract.ts";
 
 export type { ShellMenuCommand } from "../../shared/bridge-contract.ts";
 
@@ -8,10 +8,25 @@ declare global {
   }
 }
 
+/**
+ * Shows a notification from a page in a browser while it isn't focused, when the browser allows
+ * it. A click focuses the page and calls `onClick`.
+ */
+export function notifyInPage(input: ShellNotification, onClick?: () => void): void {
+  if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") {
+    return;
+  }
+  const notification = new Notification(input.title, { body: input.body, silent: input.silent });
+
+  notification.addEventListener("click", () => {
+    window.focus();
+    onClick?.();
+  });
+}
+
 function createBrowserFallback(): ShellBridge {
   let zoom = 1;
   const zoomListeners = new Set<(factor: number) => void>();
-  const notificationClickListeners = new Set<(chatId: string) => void>();
 
   return {
     platform: "web",
@@ -63,31 +78,11 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     notify: (input) => {
-      if (
-        !document.hasFocus() &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      ) {
-        const notification = new Notification(input.title, {
-          body: input.body,
-          silent: input.silent,
-        });
-
-        notification.addEventListener("click", () => {
-          window.focus();
-          if (input.chatId !== undefined) {
-            for (const listener of notificationClickListeners) listener(input.chatId);
-          }
-        });
-      }
+      notifyInPage(input);
 
       return Promise.resolve();
     },
-    onNotificationClick: (listener) => {
-      notificationClickListeners.add(listener);
-
-      return () => notificationClickListeners.delete(listener);
-    },
+    onNotificationClick: () => () => undefined,
     onMenuCommand: () => () => undefined,
     onOpenFolder: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),

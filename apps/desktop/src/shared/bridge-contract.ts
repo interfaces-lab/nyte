@@ -27,8 +27,6 @@ export interface ShellAppInfo {
 export interface ShellNotification {
   readonly title: string;
   readonly body?: string;
-  /** What clicking the notification opens, handed back through `onNotificationClick`. */
-  readonly chatId?: string;
   readonly silent?: boolean;
 }
 
@@ -63,7 +61,10 @@ export interface ShellBridge {
   setZoom(factor: number): Promise<void>;
   resetZoom(): Promise<void>;
   onZoomChange(listener: (factor: number) => void): () => void;
-  /** Shows a system notification, unless a Nyte window is focused. */
+  /**
+   * Shows a system notification, unless a Nyte window is focused; clicking it brings this window
+   * forward. Main tells of chats itself, once for every window.
+   */
   notify(input: ShellNotification): Promise<void>;
   /** A clicked notification or a chat picked in the menu bar hands this window the chat to open. */
   onNotificationClick(listener: (chatId: string) => void): () => void;
