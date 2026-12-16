@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  comparePaths,
   completionTrigger,
   createMentionRanking,
   fileReferenceText,
@@ -70,6 +71,12 @@ test("reads files.list paths as mentions relative to the folder", () => {
   expect(mentionPaths("/work", ["src/"])).toEqual([
     { kind: "folder", path: "/work/src/", displayPath: "src/", label: "src/" },
   ]);
+});
+
+test("orders paths by their UTF-8 bytes, as the server lists them", () => {
+  const paths = ["🔥a.txt", "！a.txt", "a/b.txt", "a.txt", "🔥"];
+
+  expect(paths.toSorted(comparePaths)).toEqual(["a.txt", "a/b.txt", "！a.txt", "🔥", "🔥a.txt"]);
 });
 
 test("ranks a name match over a path match and marks recent files on an empty query", () => {

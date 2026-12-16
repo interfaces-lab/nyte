@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { comparePaths } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { mentionFile } from "../feeds/use-folder-files.ts";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
@@ -41,7 +42,7 @@ async function followListing(
       for (const file of added) {
         for (
           let held = kept[at];
-          held !== undefined && held.displayPath < file.displayPath;
+          held !== undefined && comparePaths(held.displayPath, file.displayPath) < 0;
           held = kept[++at]
         ) {
           merged.push(held);

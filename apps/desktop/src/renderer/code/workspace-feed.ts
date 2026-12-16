@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { comparePaths } from "@nyte-ai/sdk/view";
 import type { Events, WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import type { TreeFeed } from "./tree-feed.ts";
 import { preloadWorkspace } from "./app-commands.ts";
@@ -193,7 +194,11 @@ function mergeSorted(held: readonly string[], added: readonly string[]): readonl
   let at = 0;
 
   for (const path of added) {
-    for (let kept = held[at]; kept !== undefined && kept < path; kept = held[++at]) {
+    for (
+      let kept = held[at];
+      kept !== undefined && comparePaths(kept, path) < 0;
+      kept = held[++at]
+    ) {
       merged.push(kept);
     }
     if (held[at] !== path) merged.push(path);

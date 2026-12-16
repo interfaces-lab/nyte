@@ -162,6 +162,19 @@ export function mentionPaths(root: string, files: readonly string[]): MentionPat
   );
 }
 
+/**
+ * Orders two paths as `files.list` and `files.watch` sort them: by their UTF-8 bytes, which is
+ * the order of their code points. JavaScript's `<` compares UTF-16 units instead, which puts an
+ * emoji before a character from U+E000 to U+FFFF.
+ */
+export function comparePaths(left: string, right: string): number {
+  let at = 0;
+
+  while (at < left.length && left[at] === right[at]) at += 1;
+
+  return (left.codePointAt(at) ?? -1) - (right.codePointAt(at) ?? -1);
+}
+
 /** The prefix of a file suggestion's id; the rest is the file's absolute path. */
 export const MENTION_FILE_ID = "file:";
 
