@@ -29,7 +29,7 @@ func write(t *testing.T, folder string, files map[string]string) {
 func numbered(from, through int, line func(int) string) string {
 	lines := make([]string, 0, through-from+1)
 	for n := from; n <= through; n++ {
-		lines = append(lines, fmt.Sprintf("%6d\t%s", n, line(n)))
+		lines = append(lines, fmt.Sprintf("%d\t%s", n, line(n)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -50,24 +50,28 @@ func TestReadAnswersWithTheFilesNumberedLines(t *testing.T) {
 		"sub/a.txt": "a\n",
 	})
 
-	wideShown := ((32 << 10) + 1) / (len(fmt.Sprintf("%6d\t%s", 1, wide)) + 1)
+	// wideShown is how many of wide.txt's lines fit in the 32 KB read shows.
+	wideShown := 0
+	for size := len(fmt.Sprintf("%d\t%s", 1, wide)); size <= 32<<10; size += 1 + len(fmt.Sprintf("%d\t%s", wideShown+1, wide)) {
+		wideShown++
+	}
 	cases := []struct {
 		name    string
 		input   params
 		outcome string
 		says    string
 	}{
-		{name: "a file comes back as numbered lines", input: params{"path": "notes.txt"}, outcome: "ok", says: "     1\tone\n     2\ttwo\n     3\tthree"},
-		{name: "an absolute path inside the folder reads the same file", input: params{"path": filepath.Join(folder, "notes.txt")}, outcome: "ok", says: "     1\tone\n     2\ttwo\n     3\tthree"},
-		{name: "offset and limit pick the lines and say where to go on", input: params{"path": "notes.txt", "offset": 2, "limit": 1}, outcome: "ok", says: "     2\ttwo\n… 1 more line; continue with offset 3."},
-		{name: "a file in a folder below", input: params{"path": "sub/a.txt"}, outcome: "ok", says: "     1\ta"},
+		{name: "a file comes back as numbered lines", input: params{"path": "notes.txt"}, outcome: "ok", says: "1\tone\n2\ttwo\n3\tthree"},
+		{name: "an absolute path inside the folder reads the same file", input: params{"path": filepath.Join(folder, "notes.txt")}, outcome: "ok", says: "1\tone\n2\ttwo\n3\tthree"},
+		{name: "offset and limit pick the lines and say where to go on", input: params{"path": "notes.txt", "offset": 2, "limit": 1}, outcome: "ok", says: "2\ttwo\n… 1 more line; continue with offset 3."},
+		{name: "a file in a folder below", input: params{"path": "sub/a.txt"}, outcome: "ok", says: "1\ta"},
 		{name: "an empty file says so", input: params{"path": "empty.txt"}, outcome: "ok", says: "empty.txt is empty."},
-		{name: "a file of one empty line has one line", input: params{"path": "blank.txt"}, outcome: "ok", says: "     1\t"},
+		{name: "a file of one empty line has one line", input: params{"path": "blank.txt"}, outcome: "ok", says: "1\t"},
 		{name: "an offset past the end is an error", input: params{"path": "notes.txt", "offset": 9}, outcome: "error", says: "3 lines"},
 		{name: "a file past 2000 lines is cut and says how to go on", input: params{"path": "many.txt"}, outcome: "ok", says: numbered(1, 2000, strconv.Itoa) + "\n… 500 more lines; continue with offset 2001."},
 		{name: "reading on from where it was cut", input: params{"path": "many.txt", "offset": 2001}, outcome: "ok", says: numbered(2001, 2500, strconv.Itoa)},
 		{name: "a file past 32 KB is cut at a whole line and says how to go on", input: params{"path": "wide.txt"}, outcome: "ok", says: numbered(1, wideShown, func(int) string { return wide }) + fmt.Sprintf("\n… %d more lines; continue with offset %d.", 100-wideShown, wideShown+1)},
-		{name: "a long line is cut on a whole character and says how much", input: params{"path": "long.txt"}, outcome: "ok", says: "     1\t" + long[:1999] + "… [1002 more bytes on this line]\n     2\tshort"},
+		{name: "a long line is cut on a whole character and says how much", input: params{"path": "long.txt"}, outcome: "ok", says: "1\t" + long[:1999] + "… [1002 more bytes on this line]\n2\tshort"},
 		{name: "a file that isn't text is refused", input: params{"path": "data.bin"}, outcome: "error", says: "16 bytes"},
 		{name: "a folder is an error that points to list", input: params{"path": "sub"}, outcome: "error", says: "list"},
 	}
@@ -104,11 +108,11 @@ func TestReadAndListReachPastTheChatsFolder(t *testing.T) {
 		outcome string
 		says    string
 	}{
-		{name: "an absolute path outside the folder reads", folder: folder, tool: "read", input: params{"path": filepath.Join(elsewhere, "other.txt")}, outcome: "ok", says: "     1\ttheirs"},
-		{name: "a relative path out of the folder reads", folder: folder, tool: "read", input: params{"path": "../" + filepath.Base(elsewhere) + "/other.txt"}, outcome: "ok", says: "     1\ttheirs"},
-		{name: "a link out of the folder reads where it leads", folder: folder, tool: "read", input: params{"path": "link.txt"}, outcome: "ok", says: "     1\ttheirs"},
-		{name: "~/ is the owner's home", folder: folder, home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "~/profile.txt"}, outcome: "ok", says: "     1\tat home"},
-		{name: "a chat with no folder reads relative to the home", home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "profile.txt"}, outcome: "ok", says: "     1\tat home"},
+		{name: "an absolute path outside the folder reads", folder: folder, tool: "read", input: params{"path": filepath.Join(elsewhere, "other.txt")}, outcome: "ok", says: "1\ttheirs"},
+		{name: "a relative path out of the folder reads", folder: folder, tool: "read", input: params{"path": "../" + filepath.Base(elsewhere) + "/other.txt"}, outcome: "ok", says: "1\ttheirs"},
+		{name: "a link out of the folder reads where it leads", folder: folder, tool: "read", input: params{"path": "link.txt"}, outcome: "ok", says: "1\ttheirs"},
+		{name: "~/ is the owner's home", folder: folder, home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "~/profile.txt"}, outcome: "ok", says: "1\tat home"},
+		{name: "a chat with no folder reads relative to the home", home: map[string]string{"profile.txt": "at home\n"}, tool: "read", input: params{"path": "profile.txt"}, outcome: "ok", says: "1\tat home"},
 		{name: "a missing file says the path as it was given", tool: "read", input: params{"path": "~/gone.txt"}, outcome: "error", says: "~/gone.txt"},
 		{name: "an absolute folder outside a repository lists everything", folder: folder, tool: "list", input: params{"path": elsewhere}, outcome: "ok", says: "debug.log\nother.txt\nsub/"},
 		{name: "a chat with no folder lists the home", home: map[string]string{"profile.txt": "at home\n", "notes/a.txt": "a\n"}, tool: "list", input: params{}, outcome: "ok", says: "notes/\nprofile.txt"},

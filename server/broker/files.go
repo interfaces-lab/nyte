@@ -110,7 +110,7 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 			kept := runeEnd(line)
 			line, note = line[:kept], fmt.Sprintf("… [%d more bytes on this line]", cut+len(line)-kept)
 		}
-		numbered := fmt.Sprintf("%6d\t%s%s", number+1, strings.ToValidUTF8(string(line), "\uFFFD"), note)
+		numbered := fmt.Sprintf("%d\t%s%s", number+1, strings.ToValidUTF8(string(line), "\uFFFD"), note)
 		if shown.Len() > 0 && shown.Len()+1+len(numbered) > readBytes {
 			rest = 1
 			break
