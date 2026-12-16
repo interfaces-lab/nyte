@@ -6,8 +6,6 @@ interface PageMeta {
   description?: string;
   image?: string;
   type?: "website" | "article";
-  noindex?: boolean;
-  nofollow?: boolean;
   canonical?: string;
 }
 
@@ -15,7 +13,6 @@ export function pageHead(page: PageMeta) {
   const site = page.site ?? appName;
   const title = page.title && page.title !== site ? `${page.title} · ${site}` : page.title;
   const image = page.image ? new URL(page.image, siteUrl).href : undefined;
-  const robots = [page.noindex && "noindex", page.nofollow && "nofollow"].filter(Boolean);
 
   return {
     meta: [
@@ -35,7 +32,6 @@ export function pageHead(page: PageMeta) {
             { name: "twitter:image", content: image },
           ]
         : []),
-      ...(robots.length > 0 ? [{ name: "robots", content: robots.join(", ") }] : []),
     ],
     links: page.canonical ? [{ rel: "canonical", href: page.canonical }] : [],
   };

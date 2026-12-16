@@ -89,7 +89,7 @@ export default defineConfig({
         "@nyte-ai/ui > recharts",
         "@nyte-ai/ui > @shadcn/react/message-scroller",
         "@nyte-ai/ui > @shadcn/react/questionnaire",
-        "cn",
+        "@nyte-ai/ui > cn",
       ]),
   },
   resolve: {

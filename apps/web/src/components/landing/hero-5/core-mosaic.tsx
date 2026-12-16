@@ -27,7 +27,7 @@ export function CoreMosaic() {
   );
 }
 
-export function CoreGrid() {
+function CoreGrid() {
   const grid = useRef<HTMLUListElement>(null);
   const pointerType = useRef("");
   const [hovered, setHovered] = useState<number | null>(null);

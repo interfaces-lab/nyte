@@ -20,7 +20,6 @@
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
-    "cn": "^0.5.2",
     "fumadocs-core": "^16.20.0",
     "fumadocs-mdx": "^16.1.4",
     "react": "^19.3.1",

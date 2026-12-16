@@ -5,13 +5,13 @@ import { ProductCards } from "~/components/landing/hero-5/product-cards";
 import { InstallCard } from "~/components/landing/plate/install-card";
 import { SiteFooter } from "~/components/landing/plate/site-footer";
 
-export const Route = createFileRoute("/_site/_landing/")({
+export const Route = createFileRoute("/_site/")({
   component: LandingPage,
 });
 
 function LandingPage() {
   return (
-    <>
+    <main className="min-w-0 flex-1">
       <Hero5 />
       <CoreMosaic />
       <ProductCards />
@@ -19,6 +19,6 @@ function LandingPage() {
         <InstallCard />
       </div>
       <SiteFooter />
-    </>
+    </main>
   );
 }

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type ThemeChoice = "light" | "dark" | "system";
+type ThemeChoice = "light" | "dark" | "system";
 
 const storageKey = "theme";
 const darkQuery = "(prefers-color-scheme: dark)";
@@ -63,7 +63,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function setTheme(choice: ThemeChoice) {
+function setTheme(choice: ThemeChoice) {
   if (choice === "system") localStorage.removeItem(storageKey);
   else localStorage.setItem(storageKey, choice);
   apply(choice);
