@@ -123,14 +123,6 @@ type writeParams struct {
 	Data string      `json:"data"`
 }
 
-type resizeParams struct {
-	api.Object
-
-	ID      id.Terminal `json:"id"`
-	Columns uint16      `json:"columns"`
-	Rows    uint16      `json:"rows"`
-}
-
 type renameParams struct {
 	api.Object
 
@@ -287,14 +279,12 @@ func (t *Terminals) Methods() []api.Method {
 
 	return []api.Method{
 		api.Define("terminals.list", "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.", t.list, api.Repeatable),
-		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
+		api.Stream("terminals.watch", "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.", t.watch, api.Repeatable),
 		api.Define("terminals.start", "Start a terminal of columns by rows in folder, an absolute path. Without command it runs the user's login shell; a command is run by /bin/sh -c and the terminal exits when it does. With chat, the terminal belongs to that chat, and terminals.watch with chat lists it; a chat that doesn't exist is not found. The environment is the server's, with TERM set to xterm-256color, COLORTERM to truecolor and TERM_PROGRAM to Nyte. The caller makes the ID, and a start with an ID that is already used changes nothing, so it is safe to send again."+changed, t.start),
-		api.Stream("terminals.attach", "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. The program never waits for a call to read: a call that falls behind what is kept gets a reset. terminals.connect follows the same output as raw bytes on /api/data.", t.attach),
-		api.Define("terminals.read", "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.", t.read, api.Repeatable),
+		api.Define("terminals.read", "Read up to 64 KiB of a terminal's output as text. Offsets count every byte the terminal's process has printed since it started, and epoch names that process: it changes when the server starts the terminal's agent again after a restart. Pass the offset of the last output you read as after, with the epoch it came from, to read what follows it; after without epoch is a bad request. Without after, or when after is from another epoch or older than the last 2 MiB the server keeps, the read starts at the oldest byte kept and says reset. offset is the one after the last byte read: read again from it for more. Output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD. terminals.connect follows the output as it comes, as raw bytes on /api/data.", t.read, api.Repeatable),
 		api.Define("terminals.connect", connectDescription, t.connect),
 		api.Define("terminals.write", "Type into a terminal. data reaches the program as keys typed in the terminal would: a carriage return is Enter, and a control character such as U+0003 is Ctrl+C. A terminal that has exited is a conflict.", t.write),
 		api.Define("terminals.input", inputDescription, t.input),
-		api.Define("terminals.resize", "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. While a client attached through terminals.connect owns the terminal's size, the size is kept for when no client owns it. A terminal that has exited is a conflict."+changed, t.resize),
 		api.Define("terminals.rename", "Give a terminal a title, which clients show in place of the one its program sets. The title is one line, trimmed of spaces at either end; an empty title takes the title away. It lasts across terminals.rerun and restarts of the server, and works on a terminal that has exited."+changed, t.rename),
 		api.Define("terminals.rerun", "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen. One that is still running is a conflict."+changed, t.rerun),
 		api.Define("terminals.stop", "End a terminal's process: its process group is sent SIGHUP, and SIGKILL 2 seconds later if it is still running. The call answers once the process has exited, and the terminal stays listed with its output until it is removed."+changed, t.stop),
@@ -539,34 +529,6 @@ func (t *Terminals) write(_ context.Context, _ api.Owner, p writeParams) (api.No
 	term.armSettle()
 
 	return api.None{}, nil
-}
-
-func (t *Terminals) resize(ctx context.Context, _ api.Owner, p resizeParams) (written, error) {
-	if err := requireSize(p.Columns, p.Rows); err != nil {
-		return written{}, err
-	}
-
-	t.mutation.Lock()
-	defer t.mutation.Unlock()
-
-	term, err := t.findRunning(p.ID)
-	if err != nil {
-		return written{}, err
-	}
-
-	term.mu.Lock()
-	term.base = size{columns: p.Columns, rows: p.Rows}
-	owned := term.owner() != nil
-	term.mu.Unlock()
-
-	if owned {
-		t.mu.Lock()
-		cursor := t.cursor
-		t.mu.Unlock()
-		return written{Cursor: cursor}, nil
-	}
-
-	return t.setSize(ctx, term, p.Columns, p.Rows)
 }
 
 type size struct {

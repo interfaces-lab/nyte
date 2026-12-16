@@ -57,11 +57,12 @@ it("yields the events that arrive with the response while the consumer is busy w
   const seen: unknown[] = [];
 
   const watching = (async () => {
-    for await (const event of connect(socket).watch("terminals.attach", { id: "term_1" })) {
-      seen.push(event.data);
+    const search = connect(socket).watch("files.search", { folder: "/repo", query: "hi" });
+    for await (const event of search) {
+      seen.push(event.path);
 
-      if (event.data === "first") {
-        frame({ type: "event", event: { offset: 2, data: "last" } });
+      if (event.path === "first.ts") {
+        frame({ type: "event", event: { path: "last.ts", matches: [] } });
         frame({ type: "response", result: {} });
         await Promise.resolve();
       }
@@ -69,10 +70,10 @@ it("yields the events that arrive with the response while the consumer is busy w
   })();
 
   await Promise.resolve();
-  frame({ type: "event", event: { offset: 1, data: "first" } });
+  frame({ type: "event", event: { path: "first.ts", matches: [] } });
   await watching;
 
-  expect(seen).toEqual(["first", "last"]);
+  expect(seen).toEqual(["first.ts", "last.ts"]);
 });
 
 it("returns the final streaming result from a JSON response frame", async () => {

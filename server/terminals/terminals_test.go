@@ -3,12 +3,12 @@
 package terminals_test
 
 import (
+	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,12 +21,11 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/coder/websocket"
 	"go.mitchellh.com/libghostty"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
-	"github.com/interfaces-lab/nyte/server/connections"
+	"github.com/interfaces-lab/nyte/server/data"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -161,23 +160,32 @@ func recordsAt(tb testing.TB, path string) *store.Store {
 
 func serve(tb testing.TB, recorded *store.Store) *nytetest.Client {
 	tb.Helper()
-	return serveTerms(tb, recorded, terminals.New(recorded, nil, nil))
+
+	r, _ := serveTerms(tb, recorded)
+
+	return r
 }
 
-func serveTerms(tb testing.TB, recorded *store.Store, terms *terminals.Terminals) *nytetest.Client {
+// serveTerms serves the terminals on recorded with their lanes on /api/data,
+// and a chats service to delete chats with.
+func serveTerms(tb testing.TB, recorded *store.Store) (*nytetest.Client, *terminals.Terminals) {
 	tb.Helper()
 
+	lanes := data.New(tb.Context(), data.TicketTTL)
+	terms := terminals.New(recorded, lanes, nil)
 	if err := terms.Recover(tb.Context()); err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
+		lanes.Close()
 		if err := terms.Close(); err != nil {
 			tb.Error(err)
 		}
 	})
 	conversations := chats.New(recorded, nil, "test", nil, nil)
 	registry := api.NewRegistry(slices.Concat(terms.Methods(), conversations.Methods())...)
-	return nytetest.NewRegistry(tb, registry).Owner()
+
+	return nytetest.NewRoutes(tb, registry, map[string]http.Handler{"GET " + data.Path: lanes}).Owner(), terms
 }
 
 func newID() string {
@@ -217,32 +225,6 @@ func (l *list) seen(t *testing.T, what, term string, cursor terminals.Cursor, wa
 	return match
 }
 
-type output struct {
-	events *nytetest.Stream
-	text   string
-	at     int64
-	epoch  int64
-}
-
-func attach(r *nytetest.Client, term string, after, epoch int64) *output {
-	return &output{events: r.Watch("terminals.attach", params{"id": term, "after": after, "epoch": epoch}), at: after, epoch: epoch}
-}
-
-func (o *output) until(t *testing.T, want string) {
-	t.Helper()
-	if strings.Contains(o.text, want) {
-		return
-	}
-	o.events.Until(func(j *nytetest.JSON) bool {
-		event := j.Decode[terminals.Output]("")
-		if began := event.Offset - int64(len(event.Data)); event.Reset || began != o.at || event.Epoch != o.epoch {
-			t.Fatalf("an event of %q begins at %d, reset %v, after an event that ended at %d", event.Data, began, event.Reset, o.at)
-		}
-		o.text, o.at, o.epoch = o.text+event.Data, event.Offset, event.Epoch
-		return strings.Contains(o.text, want)
-	})
-}
-
 func TestATerminalsLife(t *testing.T) {
 	t.Parallel()
 
@@ -265,27 +247,30 @@ func TestATerminalsLife(t *testing.T) {
 		return ok && listed.Command == "cat; stty size; cat" && listed.Columns == 80 && listed.PID > 0 && listed.Exit == nil && listed.Epoch != 0
 	})
 
-	first := attach(r, term, 0, began.Epoch)
+	first := connect(t, r, term, "phone", "iPhone", began.Epoch, 0)
 
 	r.Call("terminals.write", params{"id": term, "data": "hello\n"}).AssertOK()
-	first.until(t, "hello\r\nhello\r\n")
+	first.until("the echo", func() bool { return bytes.Contains(first.out, []byte("hello\r\nhello\r\n")) })
 
-	resized := r.Call("terminals.resize", params{"id": term, "columns": 100, "rows": 30}).Decode[written]("")
-	list.seen(t, "the new size", term, resized.Cursor, func(listed terminals.Terminal, _ bool) bool {
+	first.want(100, 30, 1)
+	list.seen(t, "the new size", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool {
 		return listed.Columns == 100 && listed.Rows == 30
 	})
 
 	r.Call("terminals.write", params{"id": term, "data": "\x04"}).AssertOK()
-	first.until(t, "30 100\r\n")
-	first.events.Cancel()
+	first.until("the size", func() bool { return bytes.Contains(first.out, []byte("30 100\r\n")) })
+
+	if err := first.conn.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	r.Call("terminals.write", params{"id": term, "data": "again\n"}).AssertOK()
 
-	back := attach(r, term, first.at, first.epoch)
-	back.until(t, "again\r\nagain\r\n")
+	back := connect(t, r, term, "phone", "iPhone", first.epoch, first.at)
+	back.until("the echo", func() bool { return bytes.Contains(back.out, []byte("again\r\nagain\r\n")) })
 
-	if strings.Contains(back.text, "hello") {
-		t.Errorf("attached after %d, the output repeats what came before: %q", first.at, back.text)
+	if back.snapshots != 0 || bytes.Contains(back.out, []byte("hello")) {
+		t.Errorf("resumed after %d, the lane sent %d snapshots and %q; want only what followed", first.at, back.snapshots, back.out)
 	}
 
 	r.Call("terminals.remove", params{"id": term}).AssertCode(api.CodeConflict)
@@ -297,7 +282,7 @@ func TestATerminalsLife(t *testing.T) {
 		t.Errorf("a terminal ended by SIGHUP is listed with %+v, busy %v; want the code -1 and not busy", ended.Exit, ended.Busy)
 	}
 
-	back.events.End().AssertOK()
+	back.until("the exit", func() bool { return back.exited })
 
 	removed := r.Call("terminals.remove", params{"id": term}).Decode[written]("")
 	list.seen(t, "the terminal removed", term, removed.Cursor, func(_ terminals.Terminal, ok bool) bool { return !ok })
@@ -355,45 +340,14 @@ func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": draw, "columns": 80, "rows": 24}).AssertOK()
 	list.seen(t, "the exit", term, ^terminals.Cursor(0), func(listed terminals.Terminal, _ bool) bool { return listed.Exit != nil })
 
-	stream := r.Watch("terminals.attach", params{"id": term})
-	event := stream.Next().Decode[terminals.Output]("")
-	stream.End().AssertOK()
-	stream.AssertNoMore()
+	v := connect(t, r, term, "phone", "iPhone", 0, -1)
 
 	printed := int64(flood + len("\x1b[?1049h\x1b[2J\x1b[HTOP\x1b[10;5HMIDDLE"))
-	if !event.Reset || event.Data != "" || event.Offset != printed {
-		t.Fatalf("a viewer with no offset got %+v, want one reset at %d with no data", event, printed)
-	}
-	snapshot, err := base64.StdEncoding.DecodeString(event.Snapshot)
-	if err != nil {
-		t.Fatal(err)
+	if v.next() != 0x10 || v.at != printed {
+		t.Fatalf("a fresh lane began at %d, want a snapshot at %d", v.at, printed)
 	}
 
-	decoder, err := libghostty.NewSnapshotDecoderBytes(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer decoder.Close()
-
-	screen, err := decoder.Decode()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer screen.Close()
-
-	formatter, err := libghostty.NewFormatter(screen, libghostty.WithFormatterFormat(libghostty.FormatterFormatPlain), libghostty.WithFormatterTrim(true))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	text, err := formatter.FormatString()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; text != want {
+	if text, want := screenOf(t, v.snapshot, ""), "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; text != want {
 		t.Errorf("the snapshot shows %q, want %q", text, want)
 	}
 }
@@ -437,18 +391,27 @@ func TestAFloodNeverWaitsForASlowViewer(t *testing.T) { //nolint:paralleltest //
 
 	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "yes", "columns": 80, "rows": 24}).AssertOK()
 
-	fast, slow := dialRaw(t, r, term), dialRaw(t, r, term)
+	fast, slow := connect(t, r, term, "fast", "Fast", 0, -1), connect(t, r, term, "slow", "Slow", 0, -1)
 
 	var reached atomic.Int64
 
 	go func() {
 		for {
-			at, err := nextOffset(t.Context(), fast)
+			frame, err := fast.conn.Read()
 			if err != nil {
 				return
 			}
 
+			if frame[0] != 0x11 {
+				continue
+			}
+
+			at := int64(binary.LittleEndian.Uint64(frame[1:])) + int64(len(frame)-9)
 			reached.Store(at)
+
+			if fast.conn.Send(binary.LittleEndian.AppendUint64([]byte{0x03}, uint64(at))) != nil {
+				return
+			}
 		}
 	}()
 
@@ -461,9 +424,7 @@ func TestAFloodNeverWaitsForASlowViewer(t *testing.T) { //nolint:paralleltest //
 	for second := range seconds {
 		<-tick.C
 
-		if _, err := nextOffset(t.Context(), slow); err != nil {
-			t.Fatalf("the slow viewer's read failed: %v", err)
-		}
+		slow.next()
 
 		at := reached.Load()
 		if at <= last {
@@ -496,10 +457,10 @@ func TestWatchReplacesTheWholeSortedList(t *testing.T) {
 	for _, term := range []string{ids[1], ids[0]} {
 		r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "cat", "rows": 24, "columns": 80}).AssertOK()
 	}
-	resized := r.Call("terminals.resize", params{"id": ids[0], "rows": 30, "columns": 100}).Decode[terminals.Cursor]("cursor")
-	events.Until(func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= resized }).
+	renamed := r.Call("terminals.rename", params{"id": ids[0], "title": "first"}).Decode[terminals.Cursor]("cursor")
+	events.Until(func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= renamed }).
 		Missing("snapshot").Missing("removed").Count("terminals", 2).
-		Equals("terminals.0.id", ids[0]).Equals("terminals.0.rows", 30).Equals("terminals.1.id", ids[1])
+		Equals("terminals.0.id", ids[0]).Equals("terminals.0.title", "first").Equals("terminals.1.id", ids[1])
 	r.Call("terminals.stop", params{"id": ids[0]}).AssertOK()
 	removed := r.Call("terminals.remove", params{"id": ids[0]}).Decode[terminals.Cursor]("cursor")
 	events.Until(func(j *nytetest.JSON) bool { return j.Decode[terminals.Cursor]("cursor") >= removed }).
@@ -537,25 +498,23 @@ func TestAResizeCanCommitWithAChatDeletion(t *testing.T) {
 
 	recorded := records(t)
 	owner := serve(t, recorded)
-	other := owner.Dial()
 	term := newID()
 	owner.Call("terminals.start", params{
 		"id": term, "folder": t.TempDir(), "chat": chat.String(), "columns": 80, "rows": 24,
 		"command": `until [ "$(stty size)" = "30 90" ]; do :; done; echo RESIZED; read line`,
 	}).AssertOK()
-	output := attach(owner, term, 0, owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals[0].Epoch)
+	v := connect(t, owner, term, "phone", "iPhone", epochOf(t, owner, term), 0)
 
-	var resize *nytetest.Stream
 	err := recorded.Write(t.Context(), func(tx *store.Tx) error {
-		resize = other.Watch("terminals.resize", params{"id": term, "columns": 90, "rows": 30})
-		output.until(t, "RESIZED")
+		v.ask(90, 30, 1)
+		v.until("the resize", func() bool { return bytes.Contains(v.out, []byte("RESIZED")) })
 		owner.Call("terminals.list", params{}).JSON().Equals("terminals.0.columns", 80).Equals("terminals.0.chat", chat.String())
 		return store.DeleteChats(t.Context(), tx, []id.Chat{chat})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resize.End().AssertOK()
+	v.until("the SIZE was answered", func() bool { return v.answers > 0 })
 	owner.Call("terminals.list", params{}).JSON().Count("terminals", 1).Equals("terminals.0.columns", 90).Missing("terminals.0.chat")
 }
 
@@ -716,11 +675,12 @@ func TestALostAgentResumesInANewShell(t *testing.T) {
 		t.Errorf("the terminal whose agent named no session is %+v after the restart; want it lost", got.Exit)
 	}
 
-	resumed := attach(second, agent, 0, listed[agent].Epoch)
-	resumed.until(t, "agent in "+folder+": claude --resume "+session)
+	resuming := []byte("agent in " + folder + ": claude --resume " + session)
+	resumed := connect(t, second, agent, "phone", "iPhone", listed[agent].Epoch, 0)
+	resumed.until("the agent resumed", func() bool { return bytes.Contains(resumed.out, resuming) })
 
-	if stale := second.Call("terminals.read", params{"id": agent, "after": 1, "epoch": held.Epoch}).Decode[terminals.Output](""); held.Offset < 2 || !stale.Reset || stale.Snapshot == "" || stale.Epoch == held.Epoch {
-		t.Errorf("an offset from the agent's earlier process read %+v after the relaunch, want a reset with the new process's screen", stale)
+	if stale := second.Call("terminals.read", params{"id": agent, "after": 1, "epoch": held.Epoch}).Decode[terminals.Output](""); held.Offset < 2 || !stale.Reset || stale.Epoch == held.Epoch || !strings.Contains(stale.Data, string(resuming)) {
+		t.Errorf("an offset from the agent's earlier process read %+v after the relaunch, want a reset to the new process's output", stale)
 	}
 }
 
@@ -772,8 +732,7 @@ func TestATerminalReadsExitedOnlyOnceItsExitIsRecorded(t *testing.T) {
 	t.Parallel()
 
 	recorded := records(t)
-	terms := terminals.New(recorded, nil, nil)
-	r := serveTerms(t, recorded, terms)
+	r, terms := serveTerms(t, recorded)
 	tid := id.NewTerminal()
 	term := tid.String()
 	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": "read line; exit 0", "columns": 80, "rows": 24}).AssertOK()
@@ -844,10 +803,19 @@ func TestASizeOfNothingChangesNothing(t *testing.T) {
 
 	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "columns": 80, "rows": 24}).AssertOK()
 
-	for _, size := range []params{{"columns": 0, "rows": 24}, {"columns": 80, "rows": 0}} {
-		size["id"] = term
+	for _, size := range [][2]uint16{{0, 24}, {80, 0}} {
+		v := connect(t, r, term, "phone", "iPhone", 0, -1)
+		v.ask(size[0], size[1], 1)
 
-		r.Call("terminals.resize", size).AssertCode(api.CodeBadRequest)
+		for {
+			if _, err := v.conn.Read(); err != nil {
+				if !strings.Contains(err.Error(), "a SIZE of") {
+					t.Errorf("a SIZE of %v ended the lane with %v, want it refused", size, err)
+				}
+
+				break
+			}
+		}
 	}
 
 	r.Call("terminals.start", params{"id": newID(), "folder": t.TempDir(), "columns": 0, "rows": 24}).AssertCode(api.CodeBadRequest)
@@ -891,15 +859,10 @@ func TestAnAgentIsFollowedWhetherItPrintsOrNot(t *testing.T) {
 	}
 }
 
-func screenOf(t *testing.T, snapshot, data string) string {
+func screenOf(t *testing.T, snapshot []byte, data string) string {
 	t.Helper()
 
-	raw, err := base64.StdEncoding.DecodeString(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	decoder, err := libghostty.NewSnapshotDecoderBytes(raw)
+	decoder, err := libghostty.NewSnapshotDecoderBytes(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -928,7 +891,7 @@ func screenOf(t *testing.T, snapshot, data string) string {
 	return text
 }
 
-func printedUpTo(t *testing.T, r *nytetest.Client, term string, end int64) int64 {
+func printedUpTo(t *testing.T, r *nytetest.Client, term string, end int64) {
 	t.Helper()
 
 	var epoch int64
@@ -950,8 +913,6 @@ func printedUpTo(t *testing.T, r *nytetest.Client, term string, end int64) int64
 
 		at = read.Offset
 	}
-
-	return epoch
 }
 
 func TestAResetNeverSplitsACharacter(t *testing.T) {
@@ -961,29 +922,30 @@ func TestAResetNeverSplitsACharacter(t *testing.T) {
 	term := newID()
 
 	r.Call("terminals.start", params{"id": term, "folder": t.TempDir(), "command": `stty -echo; printf 'A\342'; read line; printf '\202\254'; read line`, "columns": 80, "rows": 24}).AssertOK()
-	epoch := printedUpTo(t, r, term, 1)
+	printedUpTo(t, r, term, 1)
 
-	reset := r.Call("terminals.read", params{"id": term}).Decode[terminals.Output]("")
-	if !reset.Reset || reset.Offset != 1 {
-		t.Fatalf("with half a character printed, a reset is at %d, reset %v; want it at 1, before the character", reset.Offset, reset.Reset)
+	read := r.Call("terminals.read", params{"id": term}).Decode[terminals.Output]("")
+	if !read.Reset || read.Data != "A" || read.Offset != 1 {
+		t.Fatalf("with half a character printed, a read gave %+v; want A up to 1, before the character", read)
+	}
+
+	v := connect(t, r, term, "phone", "iPhone", 0, -1)
+	if v.next() != 0x10 || v.at != 1 {
+		t.Fatalf("with half a character printed, a fresh lane began at %d; want a snapshot at 1, before the character", v.at)
 	}
 
 	r.Call("terminals.write", params{"id": term, "data": "\r"}).AssertOK()
+	v.until("the rest of the character", func() bool { return bytes.Contains(v.out, []byte("€")) })
 
-	var rest terminals.Output
-
-	for deadline := time.Now().Add(within); !strings.Contains(rest.Data, "€"); {
-		if time.Now().After(deadline) {
-			t.Fatalf("the rest of the character never came after the reset; the last read was %+v", rest)
-		}
-
-		rest = r.Call("terminals.read", params{"id": term, "after": reset.Offset, "epoch": epoch}).Decode[terminals.Output]("")
+	if rest := r.Call("terminals.read", params{"id": term, "after": read.Offset, "epoch": read.Epoch}).Decode[terminals.Output](""); !strings.HasPrefix(rest.Data, "€") {
+		t.Errorf("a read after the half character gave %q, want it to start with the whole character", rest.Data)
 	}
 
-	fresh := r.Call("terminals.read", params{"id": term}).Decode[terminals.Output]("")
+	fresh := connect(t, r, term, "studio", "Studio", 0, -1)
+	fresh.next()
 
-	if got, want := screenOf(t, reset.Snapshot, rest.Data), screenOf(t, fresh.Snapshot, ""); got != want || !strings.HasPrefix(got, "A€") {
-		t.Errorf("the reset's snapshot with what followed shows %q, and a fresh snapshot %q; want both to start A€", got, want)
+	if got, want := screenOf(t, v.snapshot, string(v.out)), screenOf(t, fresh.snapshot, ""); got != want || !strings.HasPrefix(got, "A€") {
+		t.Errorf("the snapshot with what followed shows %q, and a fresh snapshot %q; want both to start A€", got, want)
 	}
 }
 
@@ -996,28 +958,18 @@ func TestALongUnfinishedSequenceStillGivesAScreen(t *testing.T) {
 	r.Call("terminals.start", params{"id": clipboard, "folder": t.TempDir(), "command": `printf 'top\033]52;c;'; head -c 90000 /dev/zero | tr '\0' A; read line; printf '\007'; read line`, "columns": 80, "rows": 24}).AssertOK()
 	printedUpTo(t, r, clipboard, 90000)
 
-	if read := r.Call("terminals.read", params{"id": clipboard}).Decode[terminals.Output](""); !read.Reset || read.Snapshot == "" || !strings.HasPrefix(screenOf(t, read.Snapshot, ""), "top") {
-		t.Errorf("in a 90 KB clipboard sequence, a read without an offset gave reset %v and a snapshot of %d bytes; want the screen", read.Reset, len(read.Snapshot))
+	if v := connect(t, r, clipboard, "phone", "iPhone", 0, -1); v.next() != 0x10 || !strings.HasPrefix(screenOf(t, v.snapshot, ""), "top") {
+		t.Errorf("in a 90 KB clipboard sequence, a fresh lane began with a snapshot of %d bytes; want the screen", len(v.snapshot))
 	}
 
 	r.Call("terminals.start", params{"id": flood, "folder": t.TempDir(), "command": `printf 'top\033]52;c;'; head -c 2200000 /dev/zero | tr '\0' A; read line; printf '\007'; read line`, "columns": 80, "rows": 24}).AssertOK()
 	printedUpTo(t, r, flood, 2200000)
 
-	r.Call("terminals.read", params{"id": flood}).AssertCode(api.CodeConflict)
-
+	v := connect(t, r, flood, "phone", "iPhone", 0, -1)
 	r.Call("terminals.write", params{"id": flood, "data": "\r"}).AssertOK()
 
-	for deadline := time.Now().Add(within); ; {
-		result := r.Call("terminals.read", params{"id": flood})
-		if result.Err() == nil {
-			result.JSON().Equals("reset", true).Has("snapshot")
-			break
-		}
-		result.AssertCode(api.CodeConflict)
-		if time.Now().After(deadline) {
-			t.Fatal("sequence stayed incomplete")
-		}
-
+	if ended := int64(len("top\033]52;c;") + 2200000 + 1); v.next() != 0x10 || v.at < ended || !strings.HasPrefix(screenOf(t, v.snapshot, ""), "top") {
+		t.Errorf("in a 2.2 MB clipboard sequence, a fresh lane began with a snapshot at %d; want one once the sequence ended at %d, showing the screen", v.at, ended)
 	}
 }
 
@@ -1117,51 +1069,4 @@ func TestALostTerminalLeavesNothingRunning(t *testing.T) {
 	serve(t, crash(t, path))
 
 	released(t, left, "a process the lost terminal left in a session of its own")
-}
-
-func dialRaw(t *testing.T, r *nytetest.Client, term string) *websocket.Conn {
-	t.Helper()
-
-	conn, err := connections.Dial(t.Context(), r.Socket())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = conn.CloseNow() })
-
-	request, err := json.Marshal(connections.Request{Type: "request", ID: "a", Method: "terminals.attach", Params: jsontext.Value(`{"id":"` + term + `"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := conn.Write(t.Context(), websocket.MessageText, request); err != nil {
-		t.Fatal(err)
-	}
-
-	return conn
-}
-
-func nextOffset(ctx context.Context, conn *websocket.Conn) (int64, error) {
-	_, data, err := conn.Read(ctx)
-	if err != nil {
-		return 0, err
-	}
-
-	var frame connections.Frame
-
-	if err := json.Unmarshal(data, &frame); err != nil {
-		return 0, err
-	}
-
-	if frame.Type != "event" {
-		return 0, fmt.Errorf("the attach answered %s %w before the flood ended", frame.Result, frame.Error)
-	}
-
-	var event terminals.Output
-
-	if err := json.Unmarshal(frame.Event, &event); err != nil {
-		return 0, err
-	}
-
-	return event.Offset, nil
 }

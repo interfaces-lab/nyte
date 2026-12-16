@@ -56,6 +56,7 @@ type App struct {
 	home     string
 	sockets  string
 	registry *api.Registry
+	routes   map[string]http.Handler
 	server   *app.App
 	clock    *Clock
 
@@ -78,7 +79,7 @@ type App struct {
 func New(tb testing.TB) *App {
 	tb.Helper()
 
-	return start(tb, nil)
+	return start(tb, nil, nil)
 }
 
 // NewRegistry serves a domain's registry over the same sockets. The test owns
@@ -86,10 +87,18 @@ func New(tb testing.TB) *App {
 func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	tb.Helper()
 
-	return start(tb, registry)
+	return start(tb, registry, nil)
 }
 
-func start(tb testing.TB, registry *api.Registry) *App {
+// NewRoutes is NewRegistry with HTTP routes on the owner's socket beside the
+// API, as the app serves /api/data.
+func NewRoutes(tb testing.TB, registry *api.Registry, routes map[string]http.Handler) *App {
+	tb.Helper()
+
+	return start(tb, registry, routes)
+}
+
+func start(tb testing.TB, registry *api.Registry, routes map[string]http.Handler) *App {
 	tb.Helper()
 
 	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // tb.TempDir is too long for a Unix socket path.
@@ -99,7 +108,7 @@ func start(tb testing.TB, registry *api.Registry) *App {
 
 	tb.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
-	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, clock: &Clock{t: tb, armed: make(chan struct{})}}
+	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, routes: routes, clock: &Clock{t: tb, armed: make(chan struct{})}}
 	a.owner = &Client{app: a, socket: filepath.Join(sockets, "o")}
 	a.engine = &Client{app: a, socket: filepath.Join(sockets, "e")}
 	if err := os.Mkdir(a.UserHome(), 0o700); err != nil {
@@ -158,8 +167,7 @@ func (a *App) Move() {
 func (a *App) start() {
 	a.t.Helper()
 
-	registry := a.registry
-	var routes map[string]http.Handler
+	registry, routes := a.registry, a.routes
 	closeServer := func() error { return nil }
 	if registry == nil {
 		server, err := app.New(a.t.Context(), app.Options{

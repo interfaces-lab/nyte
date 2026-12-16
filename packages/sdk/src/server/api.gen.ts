@@ -1008,7 +1008,6 @@ export interface TerminalsOutput {
   epoch?: number;
   data: string;
   reset?: boolean;
-  snapshot?: string;
 }
 export interface TerminalsTerminal {
   id: IdTerminal;
@@ -2405,15 +2404,6 @@ export interface Methods {
     };
     result: {};
   };
-  "terminals.attach": {
-    params: {
-      id: IdTerminal;
-      after?: number;
-      epoch?: number;
-    };
-    events: TerminalsOutput;
-    result: {};
-  };
   "terminals.connect": {
     params: {};
     result: TerminalsTicket;
@@ -2459,16 +2449,6 @@ export interface Methods {
   "terminals.rerun": {
     params: {
       id: IdTerminal;
-    };
-    result: {
-      cursor: ApiCursor;
-    };
-  };
-  "terminals.resize": {
-    params: {
-      id: IdTerminal;
-      columns: number;
-      rows: number;
     };
     result: {
       cursor: ApiCursor;
@@ -3162,9 +3142,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "terminals.attach": {
-    "stream": true
-  },
   "terminals.connect": {},
   "terminals.input": {},
   "terminals.list": {
@@ -3176,7 +3153,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "terminals.remove": {},
   "terminals.rename": {},
   "terminals.rerun": {},
-  "terminals.resize": {},
   "terminals.start": {},
   "terminals.stop": {},
   "terminals.watch": {
@@ -3225,4 +3201,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "3b88805a678e";
+export const schemaHash = "e5568903ada0";

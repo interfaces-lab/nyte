@@ -2950,34 +2950,13 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "terminals.attach": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "id": { "$ref": "#/$defs/id.Terminal" },
-            "after": { "type": "integer" },
-            "epoch": { "type": "integer" }
-          },
-          "required": ["id"],
-          "additionalProperties": false
-        },
-        "events": { "$ref": "#/$defs/terminals.Output" },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. The program never waits for a call to read: a call that falls behind what is kept gets a reset. terminals.connect follows the same output as raw bytes on /api/data.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "terminals.connect": {
       "type": "object",
       "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/terminals.Ticket" }
       },
-      "description": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start or terminals.resize gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write.",
+      "description": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3032,7 +3011,7 @@
         },
         "result": { "$ref": "#/$defs/terminals.Output" }
       },
-      "description": "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.",
+      "description": "Read up to 64 KiB of a terminal's output as text. Offsets count every byte the terminal's process has printed since it started, and epoch names that process: it changes when the server starts the terminal's agent again after a restart. Pass the offset of the last output you read as after, with the epoch it came from, to read what follows it; after without epoch is a bad request. Without after, or when after is from another epoch or older than the last 2 MiB the server keeps, the read starts at the oldest byte kept and says reset. offset is the one after the last byte read: read again from it for more. Output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD. terminals.connect follows the output as it comes, as raw bytes on /api/data.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3098,30 +3077,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "terminals.resize": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "id": { "$ref": "#/$defs/id.Terminal" },
-            "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
-            "rows": { "type": "integer", "minimum": 0, "maximum": 65535 }
-          },
-          "required": ["id", "columns", "rows"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
-          "required": ["cursor"]
-        }
-      },
-      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. While a client attached through terminals.connect owns the terminal's size, the size is kept for when no client owns it. A terminal that has exited is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "terminals.start": {
       "type": "object",
       "properties": {
@@ -3180,7 +3135,7 @@
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5814,8 +5769,7 @@
         "offset": { "type": "integer" },
         "epoch": { "type": "integer" },
         "data": { "type": "string" },
-        "reset": { "type": "boolean" },
-        "snapshot": { "type": "string" }
+        "reset": { "type": "boolean" }
       },
       "required": ["offset", "data"]
     },
@@ -6340,7 +6294,6 @@
     "server.watch",
     "settings.set",
     "settings.watch",
-    "terminals.attach",
     "terminals.connect",
     "terminals.input",
     "terminals.list",
@@ -6348,7 +6301,6 @@
     "terminals.remove",
     "terminals.rename",
     "terminals.rerun",
-    "terminals.resize",
     "terminals.start",
     "terminals.stop",
     "terminals.watch",
@@ -6433,7 +6385,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "3b88805a678e",
+  "hash": "e5568903ada0",
   "services": {
     "type": "object",
     "properties": {

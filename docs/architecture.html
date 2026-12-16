@@ -3300,7 +3300,6 @@
             s: true,
             d: "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source",
           },
-          { m: "terminals.attach", c: ["owner"], s: true, d: "Follow a terminal's output" },
           {
             m: "terminals.connect",
             c: ["owner"],
@@ -3323,7 +3322,7 @@
             m: "terminals.read",
             c: ["owner"],
             s: false,
-            d: "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result",
+            d: "Read up to 64 KiB of a terminal's output as text",
           },
           {
             m: "terminals.remove",
@@ -3342,12 +3341,6 @@
             c: ["owner"],
             s: false,
             d: "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen",
-          },
-          {
-            m: "terminals.resize",
-            c: ["owner"],
-            s: false,
-            d: "Set a terminal's size in columns and rows",
           },
           {
             m: "terminals.start",
@@ -4105,7 +4098,7 @@
           k: "PTYs + libghostty",
           d: "no",
           seen: "all",
-          via: "terminals.attach, or terminals.connect for raw bytes on /api/data; terminals.input/resize/stop (owner)",
+          via: "terminals.connect for raw bytes and size on /api/data, or terminals.read; terminals.input/stop (owner)",
           r: true,
         },
         {
