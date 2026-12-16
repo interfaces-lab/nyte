@@ -119,15 +119,38 @@ function settledStylesheet(plugin) {
   };
 }
 
+const INLINED_ICON_BASE =
+  /^(import \w+ from"react";)import \w+ from"react";.*?;(\w+)\.displayName="CentralIconBase";.*?;(var \w+=\w+\.memo\()/su;
+
+function shareCentralIconBase() {
+  return {
+    name: "nyte:share-central-icon-base",
+    transform: {
+      filter: { id: /\/@central-icons-react\/[^/]+\/Icon[^/]+\/index\.mjs(?:\?|$)/u },
+      handler(code, id) {
+        const match = INLINED_ICON_BASE.exec(code);
+
+        if (match === null) this.error(`${id} no longer inlines CentralIconBase as expected`);
+
+        const [inlined, reactImport, base, glyph] = match;
+
+        return {
+          code: `${reactImport}import{CentralIconBase as ${base}}from"../CentralIconBase/index.mjs";${glyph}${code.slice(inlined.length)}`,
+          map: null,
+        };
+      },
+    },
+  };
+}
+
 function vite(options) {
   const plugin = unplugin.vite(withOrder(options));
 
-  return [settledStylesheet(plugin), plugin];
+  return [settledStylesheet(plugin), plugin, shareCentralIconBase()];
 }
 
 export const stylex = {
   vite,
   rollup: (options) => unplugin.rollup(withOrder(options)),
   esbuild: (options) => unplugin.esbuild(withOrder(options)),
-  webpack: (options) => unplugin.webpack(withOrder(options)),
 };
