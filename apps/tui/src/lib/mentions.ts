@@ -12,11 +12,11 @@ export interface Span {
   readonly kind: "skill" | "file";
 }
 
-const TYPED = /(?<=^|\s)[/@][^\s]+/gu;
+const TYPED = /(?<=^|\s)\/[^\s]+|(?<=^|\s|\()@[^\s]+/gu;
 
-const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s]+/gu;
+const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s)]+/gu;
 
-const TRAILING = /[.,;:!?)]+$/u;
+const TRAILING = /[.,;:!?)]$/u;
 
 const CACHE_LIMIT = 256;
 
@@ -49,17 +49,19 @@ export function draftMentions(
   known: Mentionable,
 ): readonly (Span & { readonly sent: string })[] {
   return [...text.matchAll(TYPED)].flatMap((match) => {
-    const whole = match[0];
-    const trimmed = whole.replace(TRAILING, "");
+    let candidate = match[0];
 
-    for (const typed of trimmed === whole ? [whole] : [whole, trimmed]) {
-      const sent = sentAs(typed, known);
+    while (candidate.length > 0) {
+      const sent = sentAs(candidate, known);
 
       if (sent !== null) {
         const kind = sent.startsWith("[$") ? "skill" : "file";
 
-        return [{ from: match.index, to: match.index + typed.length, kind, sent }];
+        return [{ from: match.index, to: match.index + candidate.length, kind, sent }];
       }
+
+      if (!TRAILING.test(candidate)) break;
+      candidate = candidate.slice(0, -1);
     }
 
     return [];
