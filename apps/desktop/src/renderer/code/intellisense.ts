@@ -59,8 +59,6 @@ const TRIGGER_CHARS = new Set([".", ":", "/", "<", '"', "'", "@", "#"]);
 const AUTO_PAIRS = new Set(["()", "[]", "{}", '""', "''", "``"]);
 
 export interface IntellisenseController {
-  readonly completion: CompletionPopupState | undefined;
-  readonly popup: IntellisensePopupState | undefined;
   readonly popupProps: IntellisensePopupsProps;
   readonly tokenHandlers: {
     readonly onTokenEnter: (token: TokenEventBase, event: PointerEvent) => void;
@@ -79,8 +77,6 @@ export interface IntellisenseController {
     readonly openCodeActions: () => void;
     readonly formatDocument: () => Promise<void>;
     readonly loadSymbols: () => Promise<readonly DocumentSymbol[]>;
-    readonly showHoverAtCaret: () => void;
-    readonly closeAll: () => void;
   };
 }
 
@@ -821,8 +817,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   };
 
   return {
-    completion,
-    popup,
     popupProps: {
       completion,
       popup,
@@ -972,11 +966,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         const symbols = await requestDocumentSymbols(fileReq()).catch(() => []);
         options.onSymbols?.(symbols);
         return symbols;
-      },
-      showHoverAtCaret,
-      closeAll: () => {
-        closeCompletion();
-        closePopup();
       },
     },
   };

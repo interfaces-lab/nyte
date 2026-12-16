@@ -102,7 +102,6 @@ export interface DocumentHandle {
   codeActions(): void;
   triggerCompletion(): void;
   scrollToLine(line: number, column?: number): void;
-  stop(): void;
 }
 
 type DocumentLoad =
@@ -160,12 +159,6 @@ function cursorFromSelections(
     text === undefined ? head.character + 1 : visualColumn(text, head.character, TAB_COLUMNS) + 1;
 
   return { line: head.line + 1, column };
-}
-
-function countTextLines(text: string): number {
-  if (text === "") return 0;
-
-  return text.split("\n").length;
 }
 
 function createDocument(input: {
@@ -298,7 +291,9 @@ function createDocument(input: {
 
       if (doc !== undefined) return doc.lineCount;
 
-      return countTextLines(current?.getText() ?? latestText);
+      const text = current?.getText() ?? latestText;
+
+      return text === "" ? 0 : text.split("\n").length;
     },
     format: () => input.actions().formatDocument(),
     rename: () => input.actions().startRename(),
@@ -334,7 +329,6 @@ function createDocument(input: {
       ]);
       current.focus();
     },
-    stop: () => stop.abort(),
   };
 
   const follow = (event: Events<"documents.open">): void => {

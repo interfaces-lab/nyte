@@ -93,14 +93,6 @@ function createTerminalId(): IdTerminal {
   return `term_${crypto.randomUUID().toLowerCase()}`;
 }
 
-function stopAndRemove(connection: Connection, id: IdTerminal): void {
-  void connection
-    .call("terminals.stop", { id })
-    .catch(() => undefined)
-    .then(() => connection.call("terminals.remove", { id }))
-    .catch(() => undefined);
-}
-
 function attachTerminalInput(host: {
   readonly terminal: Terminal;
   readonly element: HTMLElement;
@@ -282,7 +274,13 @@ function mountTerminalSession(input: {
   const cleanupServer = (): void => {
     if (cleanedUp) return;
     cleanedUp = true;
-    stopAndRemove(input.connection, input.terminalId);
+    const id = input.terminalId;
+
+    void input.connection
+      .call("terminals.stop", { id })
+      .catch(() => undefined)
+      .then(() => input.connection.call("terminals.remove", { id }))
+      .catch(() => undefined);
   };
 
   const end = (status: TerminalStatus): void => {
