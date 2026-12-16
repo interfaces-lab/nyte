@@ -148,10 +148,6 @@ type AutocompleteVariant = keyof typeof inputVariants;
 
 export const Autocomplete = Combobox.Root;
 
-export const AutocompleteValue = Combobox.Value;
-
-export const AutocompleteInputGroup = Combobox.InputGroup;
-
 export const AutocompleteGroup = Combobox.Group;
 
 export const AutocompleteCollection = Combobox.Collection;
