@@ -20,7 +20,7 @@ import type { CustomTool, ToolClass, ToolMessage, ToolStatus, ToolTense } from "
 import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
@@ -217,7 +217,7 @@ export function ToolLineView(input: {
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
-  const images = toolImages(input.message);
+  const images = input.message.state.images;
 
   if (images.length === 0) return <ToolLineRow {...input} />;
 
@@ -245,7 +245,7 @@ function ToolLineRow({
   const facts = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),
-    output: "progress-while-running",
+    output: "progress",
   });
   const { status, running, output: raw } = facts;
   const excerpt = outputExcerpt(raw.trimEnd());

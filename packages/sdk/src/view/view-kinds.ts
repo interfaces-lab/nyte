@@ -56,7 +56,7 @@ export function thoughtView(
   markdown: string,
   unfolded: boolean,
 ): ThoughtView | null {
-  const streaming = message.status.kind === "live";
+  const streaming = message.live;
 
   if (markdown.trim() === "" && !streaming) return null;
   const split = streaming || unfolded ? undefined : thinkingHeading(markdown);
@@ -80,7 +80,7 @@ export function thoughtProse(
   markdown: string,
   titled: boolean,
 ): ThoughtProse {
-  const streaming = message.status.kind === "live";
+  const streaming = message.live;
 
   return { markdown: titled && !streaming ? thinkingHeading(markdown).body : markdown, streaming };
 }

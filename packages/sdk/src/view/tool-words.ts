@@ -1,5 +1,5 @@
 import { formatResetsIn } from "./resets.ts";
-import type { Failure, Message, ToolClass, ToolPartState } from "./work-to-messages.ts";
+import type { Failure, Message, ToolClass, ToolPhase } from "./work-to-messages.ts";
 
 /** A {@linkcode Message} that is a tool call. */
 export type ToolMessage = Extract<Message, { readonly partKind: "tool" }>;
@@ -37,7 +37,7 @@ export type ToolTense = "running" | "past" | "none";
 export type ToolTone = "running" | "attention" | "success" | "failure" | "stopped";
 
 /** The word a tool line shows when the call didn't simply finish. */
-export type ToolWord = "Needs input" | "Failed" | "Blocked" | "Stopped" | "Interrupted";
+export type ToolWord = "Needs input" | "Failed" | "Stopped" | "Interrupted";
 
 /** How a tool call's line reads; see {@linkcode toolStatus}. */
 export interface ToolStatus {
@@ -46,71 +46,22 @@ export interface ToolStatus {
   readonly word: ToolWord | undefined;
 }
 
-const RUNNING: ToolStatus = { tense: "running", tone: "running", word: undefined };
+const TOOL_STATUS = {
+  running: { tense: "running", tone: "running", word: undefined },
+  ok: { tense: "past", tone: "success", word: undefined },
+  failed: { tense: "none", tone: "failure", word: "Failed" },
+  stopped: { tense: "none", tone: "stopped", word: "Stopped" },
+  interrupted: { tense: "none", tone: "stopped", word: "Interrupted" },
+} as const satisfies Record<ToolPhase, ToolStatus>;
 
 /**
- * A settled call reads its outcome. An open call whose run failed was cut off,
- * not failed by the tool: the user's stop reads "Stopped", anything else
- * "Interrupted", and the turn's failure notice says why.
+ * How a call's line reads in its phase. A call that ended without finishing, or that its run cut
+ * off, has no true verb, so it reads by its word: "Failed", "Stopped" or "Interrupted".
  *
  * @category presentation
  */
-export function toolStatus(message: Pick<ToolMessage, "state" | "status">): ToolStatus {
-  const { state, status } = message;
-
-  if (state.phase !== "settled") {
-    if (status.kind === "failed") {
-      return status.failure.class === "aborted"
-        ? { tense: "none", tone: "stopped", word: "Stopped" }
-        : { tense: "none", tone: "stopped", word: "Interrupted" };
-    }
-
-    return RUNNING;
-  }
-
-  switch (state.outcome.kind) {
-    case "ok":
-      return { tense: "past", tone: "success", word: undefined };
-    case "failed":
-      return { tense: "none", tone: "failure", word: "Failed" };
-    case "rejected":
-      return { tense: "none", tone: "failure", word: "Blocked" };
-    case "stopped":
-      return { tense: "none", tone: "stopped", word: "Stopped" };
-    case "interrupted":
-      return { tense: "none", tone: "stopped", word: "Interrupted" };
-    default: {
-      const _exhaustive: never = state.outcome;
-
-      return _exhaustive;
-    }
-  }
-}
-
-/** A settled call's output as text: its text content, or why it failed. */
-export function toolOutput(state: ToolPartState): string {
-  if (state.phase !== "settled") return "";
-
-  switch (state.outcome.kind) {
-    case "ok":
-      return state.outcome.content
-        .flatMap((content) =>
-          content.kind === "text" && content.text !== "" ? [content.text] : [],
-        )
-        .join("\n");
-    case "failed":
-      return state.outcome.message;
-    case "rejected":
-      return state.outcome.reason;
-    case "stopped":
-    case "interrupted":
-      return "";
-    default: {
-      const _exhaustive: never = state.outcome;
-
-      return _exhaustive;
-    }
-  }
+export function toolStatus(message: Pick<ToolMessage, "state">): ToolStatus {
+  return TOOL_STATUS[message.state.phase];
 }
 
 /** A tool's verb while it runs and once it ran. */

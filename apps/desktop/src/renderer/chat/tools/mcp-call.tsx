@@ -9,7 +9,7 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
 import { ToolOutputText, outputExcerpt } from "./tool-output.tsx";
 import { useFullInput } from "./use-full-input.ts";
@@ -54,7 +54,7 @@ export function McpCallView({
   const args = Object.entries(useFullInput(message, open) ?? {});
   const { status, running, durationMs, ...facts } = toolFacts(message, { state });
   const output = facts.output.trimEnd();
-  const images = toolImages(message);
+  const images = message.state.images;
 
   return (
     <ToolCard

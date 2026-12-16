@@ -5,7 +5,7 @@ import { useTranscriptScope } from "../transcript-context.ts";
 
 export function useFullResult(message: ToolMessage, open: boolean): ToolPartState {
   const scope = useTranscriptScope();
-  const [whole, setWhole] = useState<ToolPartState>();
+  const [whole, setWhole] = useState<{ readonly id: string; readonly state: ToolPartState }>();
   const reads = open && message.elided === true;
   const result = message.result;
 
@@ -15,12 +15,12 @@ export function useFullResult(message: ToolMessage, open: boolean): ToolPartStat
 
     void scope.readEntry(result).then(
       (read) => {
-        if (message.state.phase === "settled") setWhole(withWholeResult(message.state, read));
+        setWhole({ id: message.id, state: withWholeResult(message.state, read) });
       },
       () => undefined,
     );
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- a result entry never changes, so its id names the read
   }, [reads, scope, result]);
 
-  return reads && whole?.call === message.state.call ? whole : message.state;
+  return reads && whole?.id === message.id ? whole.state : message.state;
 }

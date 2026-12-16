@@ -154,17 +154,15 @@ function TurnPart({
           />
         );
       }
-      const changes = part.messages.flatMap((message) =>
-        showsTool(message) && message.state.phase === "settled" && message.state.changes !== null
-          ? [message.state.changes]
-          : [],
+      const edits = part.messages.flatMap((message) =>
+        showsTool(message) ? message.state.edits : [],
       );
       return (
         <StepGroupFactsView
           facts={view.facts}
           cwd={cwd}
-          added={changes.reduce((sum, change) => sum + change.added, 0)}
-          removed={changes.reduce((sum, change) => sum + change.removed, 0)}
+          added={edits.reduce((sum, edit) => sum + edit.added, 0)}
+          removed={edits.reduce((sum, edit) => sum + edit.removed, 0)}
           running={running}
         />
       );
@@ -175,7 +173,7 @@ function TurnPart({
       return (
         <MarkdownAnswer
           markdown={part.messages.map((message) => message.state.markdown).join("\n\n")}
-          streaming={part.messages.some((message) => message.status.kind === "live")}
+          streaming={part.messages.some((message) => message.live)}
           ended={answer !== undefined}
           latest={answer?.latest ?? false}
           atMs={answer?.atMs}

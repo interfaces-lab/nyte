@@ -266,7 +266,7 @@ export function ShellCallView({
   const { status, running, durationMs, ...facts } = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),
-    output: "progress-while-running",
+    output: "progress",
   });
 
   const output = terminalText(facts.output).trim();

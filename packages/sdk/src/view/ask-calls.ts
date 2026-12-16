@@ -91,7 +91,7 @@ export interface SecretRequest {
 }
 
 /** Reads a secret request: what it asked for, and whether the owner gave it or declined. */
-export function secretRequest(message: Pick<ToolMessage, "state" | "status">): SecretRequest {
+export function secretRequest(message: Pick<ToolMessage, "state">): SecretRequest {
   const { state } = message;
   const status = toolStatus(message);
   const label = state.args?.["label"];
@@ -103,9 +103,6 @@ export function secretRequest(message: Pick<ToolMessage, "state" | "status">): S
       status.tense === "running" ? "Waiting for" : status.tense === "past" ? "Got" : "Asked for",
     label: typeof label === "string" ? label : (saved ?? ""),
     name: status.tense === "past" ? saved : undefined,
-    dismissed:
-      state.phase === "settled" &&
-      state.outcome.kind === "failed" &&
-      state.outcome.message.startsWith("The owner declined"),
+    dismissed: state.phase === "failed" && state.output.startsWith("The owner declined"),
   };
 }

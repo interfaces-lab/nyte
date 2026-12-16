@@ -1,5 +1,5 @@
 import { pathToFiletype } from "@opentui/core";
-import { toolLineText, toolLineWords, toolOutput, toolStatus } from "@nyte-ai/sdk/view";
+import { toolLineText, toolLineWords, toolStatus } from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolMessage, ToolTone } from "@nyte-ai/sdk/view";
 import { GLYPHS } from "./constants.ts";
 import { earlierLinesLabel, omittedLabel, previewLines, resultSummary } from "./format.ts";
@@ -126,8 +126,13 @@ function editedDiff(path: string, args: ToolMessage["state"]["args"]): OutputDif
 }
 
 function editCounts(message: ToolMessage, diff: OutputDiff | null): string | undefined {
-  if (message.state.phase === "settled" && message.state.changes !== null) {
-    return `+${String(message.state.changes.added)} -${String(message.state.changes.removed)}`;
+  const { edits } = message.state;
+
+  if (edits.length > 0) {
+    const added = edits.reduce((sum, edit) => sum + edit.added, 0);
+    const removed = edits.reduce((sum, edit) => sum + edit.removed, 0);
+
+    return `+${String(added)} -${String(removed)}`;
   }
 
   return diff === null ? undefined : `+${String(diff.added)} -${String(diff.removed)}`;
@@ -161,9 +166,7 @@ export function toolCard(message: ToolMessage, options: ToolCardOptions): ToolCa
   const status = toolStatus(message);
   const cls = message.state.class;
   const running = message.state.phase === "running";
-  const output = running
-    ? (message.state.progress?.text ?? "")
-    : (whole ?? toolOutput(message.state));
+  const output = whole ?? message.state.output;
   const clipped = running || whole !== undefined ? null : (options.clipped ?? null);
 
   const title = toolLineText(toolLineWords(cls, status.tense, cwd));

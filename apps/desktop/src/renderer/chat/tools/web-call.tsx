@@ -1,6 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { toolFacts, toolOutput } from "@nyte-ai/sdk/view";
+import { toolFacts } from "@nyte-ai/sdk/view";
 import type { ToolMessage } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -99,7 +99,7 @@ export function SearchCallView({ message }: { readonly message: ToolMessage }): 
   const { status, running } = toolFacts(message);
   const state = useFullResult(message, true);
 
-  const output = state.phase === "settled" && state.outcome.kind === "ok" ? toolOutput(state) : "";
+  const output = state.phase === "ok" ? state.output : "";
 
   const sources = searchResults(output).flatMap((result) => {
     const url = URL.parse(result.url);

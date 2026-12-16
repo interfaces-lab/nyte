@@ -176,9 +176,7 @@ test("a call left open by the owner's stop reads as stopped, and a clipped resul
     run: "stopped",
   });
 
-  expect(cut?.partKind === "tool" && cut.state.phase === "settled" && cut.state.outcome).toEqual({
-    kind: "stopped",
-  });
+  expect(cut?.partKind === "tool" && cut.state.phase).toBe("stopped");
   expect(clipped?.partKind === "tool" && [clipped.elided, clipped.result]).toEqual([
     true,
     "entry_2",
@@ -233,43 +231,36 @@ test("a script's calls become its nested messages, settled, failed or still runn
   expect(running?.partKind === "tool" && running.moreCalls).toBe(4);
   expect(
     running?.partKind === "tool" &&
-      running.calls?.map(({ id, state, status }) => ({
+      running.calls?.map(({ id, state }) => ({
         id,
         class: state.class,
         phase: state.phase,
-        outcome: state.phase === "settled" ? state.outcome : undefined,
-        status: status.kind,
+        output: state.output,
       })),
   ).toEqual([
     {
       id: "toolu_1:0",
       class: { kind: "custom", label: "paper: Get selection" },
-      phase: "settled",
-      outcome: { kind: "ok", content: [] },
-      status: "settled",
+      phase: "ok",
+      output: "",
     },
     {
       id: "toolu_1:1",
       class: { kind: "shell", command: "exit 3" },
-      phase: "settled",
-      outcome: { kind: "failed", message: "Exit code 3." },
-      status: "settled",
+      phase: "failed",
+      output: "Exit code 3.",
     },
     {
       id: "toolu_1:2",
       class: { kind: "shell", command: "sleep 9" },
       phase: "running",
-      outcome: undefined,
-      status: "live",
+      output: "",
     },
   ]);
 
   const stopped = calls("stopped");
 
-  expect(stopped?.partKind === "tool" && stopped.calls?.[2]?.status).toEqual({
-    kind: "failed",
-    failure: { class: "aborted", message: "" },
-  });
+  expect(stopped?.partKind === "tool" && stopped.calls?.[2]?.state.phase).toBe("stopped");
 });
 
 test("a step's times carry over: a thought from its first streamed text, a call to its result", () => {
@@ -305,16 +296,10 @@ test("a step's times carry over: a thought from its first streamed text, a call 
     run: "completed",
   });
 
-  expect(messages.map((message) => [message.at, message.status])).toEqual([
-    [
-      Date.parse("2026-12-11T16:58:01.000Z"),
-      { kind: "settled", endedAt: Date.parse("2026-12-11T16:58:08.000Z") },
-    ],
-    [
-      Date.parse("2026-12-11T16:58:09.000Z"),
-      { kind: "settled", endedAt: Date.parse("2026-12-11T16:58:13.200Z") },
-    ],
-    [Date.parse("2026-12-11T16:58:14.000Z"), { kind: "settled", endedAt: undefined }],
+  expect(messages.map((message) => [message.at, message.endedAt])).toEqual([
+    [Date.parse("2026-12-11T16:58:01.000Z"), Date.parse("2026-12-11T16:58:08.000Z")],
+    [Date.parse("2026-12-11T16:58:09.000Z"), Date.parse("2026-12-11T16:58:13.200Z")],
+    [Date.parse("2026-12-11T16:58:14.000Z"), undefined],
   ]);
 });
 
@@ -338,11 +323,10 @@ test("a tool its engine runs before saving the call shows as running by name, un
   expect(running.map((message) => message.id)).toEqual(["t1", "call:exec-1"]);
   expect(running[1]).toMatchObject({
     partKind: "tool",
-    status: { kind: "live" },
     state: {
       phase: "running",
       class: { kind: "shell", command: "make test" },
-      progress: { text: "ok 3" },
+      output: "ok 3",
     },
   });
 

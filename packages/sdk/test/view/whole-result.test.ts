@@ -5,19 +5,12 @@ import type { ToolPartState } from "../../src/view/work-to-messages.ts";
 
 test("a clipped result takes the whole entry's text and keeps its images", () => {
   const state: ToolPartState = {
-    call: "call:a",
     name: "shell",
     args: null,
     class: { kind: "shell", command: "ls" },
-    phase: "settled",
-    outcome: {
-      kind: "ok",
-      content: [
-        { kind: "text", text: "clipped" },
-        { kind: "file", path: "/a.png", name: "a.png", mime: "image/png", size: 1 },
-      ],
-    },
-    changes: null,
+    phase: "ok",
+    output: "clipped",
+    images: [{ path: "/a.png", name: "a.png", mime: "image/png", size: 1 }],
     edits: [],
   };
   const entry: ChatsEntry = {
@@ -34,16 +27,6 @@ test("a clipped result takes the whole entry's text and keeps its images", () =>
     },
   };
 
-  const whole = withWholeResult(state, entry);
-
-  expect(whole.phase === "settled" ? whole.outcome : undefined).toEqual({
-    kind: "ok",
-    content: [
-      { kind: "text", text: "whole\n\nrest" },
-      { kind: "file", path: "/a.png", name: "a.png", mime: "image/png", size: 1 },
-    ],
-  });
-  expect(withWholeResult({ ...state, phase: "running", progress: null }, entry).phase).toBe(
-    "running",
-  );
+  expect(withWholeResult(state, entry)).toEqual({ ...state, output: "whole\n\nrest" });
+  expect(withWholeResult({ ...state, phase: "running" }, entry).output).toBe("clipped");
 });

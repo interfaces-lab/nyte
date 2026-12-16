@@ -57,7 +57,7 @@ function EditCallsView({
 }): ReactElement {
   const { state } = message;
 
-  if (state.phase !== "settled" || state.edits.length < 2) {
+  if (state.edits.length < 2) {
     return <EditCallView message={message} toolClass={toolClass} cwd={cwd} />;
   }
 
@@ -68,11 +68,7 @@ function EditCallsView({
           key={edit.path}
           message={{
             ...message,
-            state: {
-              ...state,
-              edits: [edit],
-              changes: { added: edit.added, removed: edit.removed },
-            },
+            state: { ...state, edits: [edit] },
           }}
           toolClass={{ kind: "edit", path: edit.path }}
           cwd={cwd}

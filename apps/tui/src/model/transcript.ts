@@ -7,7 +7,7 @@ import {
   transcriptTurns,
   waitingLabel,
 } from "@nyte-ai/sdk/view";
-import type { Message, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
+import type { Message, ToolPartState, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
 import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { toolCard } from "../lib/tool-card.ts";
@@ -86,9 +86,8 @@ const stepBlocks = new WeakMap<
     readonly turn: string;
     readonly expanded: boolean;
     readonly cwd: string;
-    readonly progress: string | undefined;
+    readonly tool: ToolPartState | undefined;
     readonly whole: string | undefined;
-    readonly status: Message["status"]["kind"];
     readonly block: Block | null;
   }
 >();
@@ -248,10 +247,7 @@ function cachedStepBlock(
   message: Message,
   input: TranscriptInput,
 ): Block | null {
-  const progress =
-    message.partKind === "tool" && message.state.phase === "running"
-      ? message.state.progress?.text
-      : undefined;
+  const tool = message.partKind === "tool" ? message.state : undefined;
   const whole =
     message.partKind === "tool" && message.result !== undefined
       ? input.whole.get(message.result)
@@ -263,9 +259,9 @@ function cachedStepBlock(
     held.turn === turn.id &&
     held.expanded === input.expanded &&
     held.cwd === input.cwd &&
-    held.progress === progress &&
-    held.whole === whole &&
-    held.status === message.status.kind
+    held.tool?.phase === tool?.phase &&
+    held.tool?.output === tool?.output &&
+    held.whole === whole
   ) {
     return held.block;
   }
@@ -276,9 +272,8 @@ function cachedStepBlock(
     turn: turn.id,
     expanded: input.expanded,
     cwd: input.cwd,
-    progress,
+    tool,
     whole,
-    status: message.status.kind,
     block,
   });
 
@@ -299,7 +294,7 @@ function buildMessageBlock(
         kind: "thinking",
         key: `${turn.id}:${partKey(message)}`,
         text: message.state.markdown,
-        live: message.status.kind === "live",
+        live: message.live,
       };
     }
     case "text": {
@@ -309,7 +304,7 @@ function buildMessageBlock(
         kind: "text",
         key: `${turn.id}:${partKey(message)}`,
         text: codeMentions(message.state.markdown, input.cwd),
-        live: message.status.kind === "live",
+        live: message.live,
         cut: step?.clipped !== undefined,
       };
     }
@@ -373,7 +368,7 @@ function turnStatus(
     }
     const lastLive = turnView.messages.at(-1);
 
-    if (lastLive?.partKind === "thinking" && lastLive.status.kind === "live") {
+    if (lastLive?.partKind === "thinking" && lastLive.live) {
       return { kind: "thinking", startedAt };
     }
 

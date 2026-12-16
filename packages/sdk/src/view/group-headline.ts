@@ -44,7 +44,7 @@ export interface StepGroupFacts {
 export function stepGroupFacts(messages: readonly StepMessage[], running: boolean): StepGroupFacts {
   const first = messages[0];
   const last = messages.at(-1);
-  const lastAt = last?.status.kind === "settled" ? (last.status.endedAt ?? last.at) : last?.at;
+  const lastAt = last?.endedAt ?? last?.at;
 
   const durationMs =
     first === undefined || running ? 0 : Math.max(0, (lastAt ?? first.at) - first.at);
@@ -164,7 +164,7 @@ function tallyWork(calls: readonly ToolMessage[]): Work {
   const changed = new Set(
     calls.flatMap(({ state }) => {
       if (state.class.kind !== "edit") return [];
-      const edited = state.phase === "settled" ? state.edits.map((edit) => edit.path) : [];
+      const edited = state.edits.map((edit) => edit.path);
 
       return edited.length > 1 ? edited : [state.class.path];
     }),

@@ -1,47 +1,39 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { PartStatus, ToolClass, ToolPartState } from "../../src/view/work-to-messages.ts";
+import type { ToolClass, ToolPhase } from "../../src/view/work-to-messages.ts";
 import { stepGroupFacts, stepGroupLine } from "../../src/view/group-headline.ts";
 import type { ThinkingMessage } from "../../src/view/tool-words.ts";
 import type { StepMessage } from "../../src/view/turn-parts.ts";
 
-type Outcome = Extract<ToolPartState, { readonly phase: "settled" }>["outcome"] | "running";
+const SUCCESS = "ok";
 
-const SUCCESS: Outcome = { kind: "ok", content: [] };
+const EXIT = "failed";
 
-const EXIT: Outcome = { kind: "failed", message: "exit 1" };
-
-const DENIED: Outcome = { kind: "rejected", reason: "denied" };
-
-const STOPPED: Outcome = { kind: "stopped" };
-
-const SETTLED: PartStatus = { kind: "settled", endedAt: 1 };
+const STOPPED = "stopped";
 
 let calls = 0;
 
-function call(toolClass: ToolClass, outcome: Outcome): StepMessage {
+function call(toolClass: ToolClass, phase: ToolPhase): StepMessage {
   calls += 1;
-  const id = `call-${String(calls)}`;
-  const base = { call: id, name: toolClass.kind, args: null, class: toolClass };
 
   return {
-    id,
+    id: `call-${String(calls)}`,
     at: calls,
-    kind: "part",
+    endedAt: phase === "running" ? undefined : 1,
     partKind: "tool",
-    ...(outcome === "running"
-      ? {
-          state: { ...base, phase: "running", progress: null },
-          status: { kind: "live" },
-        }
-      : {
-          state: { ...base, phase: "settled", outcome, changes: null, edits: [] },
-          status: SETTLED,
-        }),
+    state: {
+      name: toolClass.kind,
+      args: null,
+      class: toolClass,
+      phase,
+      output: "",
+      images: [],
+      edits: [],
+    },
   };
 }
 
-const shell = (command: string, outcome: Outcome) => call({ kind: "shell", command }, outcome);
+const shell = (command: string, phase: ToolPhase) => call({ kind: "shell", command }, phase);
 
 function thought(live: boolean): ThinkingMessage {
   calls += 1;
@@ -50,10 +42,10 @@ function thought(live: boolean): ThinkingMessage {
   return {
     id,
     at: calls,
-    kind: "part",
+    endedAt: live ? undefined : 1,
+    live,
     partKind: "thinking",
     state: { markdown: "Weighing the next step" },
-    status: live ? { kind: "live" } : SETTLED,
   };
 }
 
@@ -85,7 +77,7 @@ test.each<{
   },
   {
     name: "a step that lost a call tallies each outcome instead of claiming a verb",
-    messages: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS), shell("rm -rf /", DENIED)],
+    messages: [shell("pnpm test", SUCCESS), shell("pnpm lint", SUCCESS), shell("rm -rf /", EXIT)],
     verb: "2 commands succeeded, 1 failed",
     detail: undefined,
   },
@@ -104,12 +96,6 @@ test.each<{
     name: "a step whose every call failed or stopped never merges the two",
     messages: [shell("a", EXIT), shell("b", STOPPED)],
     verb: "1 call failed, 1 stopped",
-    detail: undefined,
-  },
-  {
-    name: "a denial counts as a failure",
-    messages: [shell("a", EXIT), shell("b", DENIED)],
-    verb: "2 calls failed",
     detail: undefined,
   },
   {
@@ -181,12 +167,7 @@ test("a live step without calls is thinking, and once it settles it reads as a t
 });
 
 function thoughtAt(markdown: string, at: number, endedAt: number | undefined): StepMessage {
-  const message = { ...thought(endedAt === undefined), at };
-  const state = { markdown };
-
-  if (endedAt === undefined) return { ...message, state };
-
-  return { ...message, state, status: { kind: "settled", endedAt } };
+  return { ...thought(endedAt === undefined), at, endedAt, state: { markdown } };
 }
 
 test.each<{
@@ -315,7 +296,7 @@ test("a settled thought the server couldn't time ends where it started, not wher
   const timed = thoughtAt("Weighing it", 1000, 2000);
   const untimed: StepMessage = {
     ...thoughtAt("Still weighing", 5000, 6000),
-    status: { kind: "settled", endedAt: undefined },
+    endedAt: undefined,
   };
 
   assert.deepEqual(stepGroupFacts([timed, untimed], false).line, { verb: "Thought", detail: "4s" });

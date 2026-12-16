@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import type { ReactElement } from "react";
 import { BlobImage } from "../user-message-text.tsx";
-import type { ToolFile, ToolMessage } from "@nyte-ai/sdk/view";
+import type { StoreFile } from "@nyte-ai/sdk/server";
 
 const styles = create({
   images: {
@@ -14,21 +14,10 @@ const styles = create({
   },
 });
 
-/** The images a settled call returned, which the model saw with its result. */
-export function toolImages(message: ToolMessage): readonly ToolFile[] {
-  const state = message.state;
-
-  if (state.phase !== "settled" || state.outcome.kind !== "ok") return [];
-
-  return state.outcome.content.flatMap((content) =>
-    content.kind === "file" && content.mime.startsWith("image/") ? [content] : [],
-  );
-}
-
 export function ToolImages({
   images,
 }: {
-  readonly images: readonly ToolFile[];
+  readonly images: readonly StoreFile[];
 }): ReactElement | null {
   if (images.length === 0) return null;
 

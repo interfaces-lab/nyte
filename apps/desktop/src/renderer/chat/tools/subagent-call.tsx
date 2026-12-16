@@ -334,7 +334,7 @@ export function callTaskState(
   family: FamilyRows,
 ): TaskState {
   const status = toolStatus(message);
-  const answered = message.status.kind === "settled" ? message.status.endedAt : undefined;
+  const answered = message.endedAt;
 
   return toolClass.role === "create" &&
     status.tone === "success" &&
@@ -440,7 +440,7 @@ export function SubagentLineView({
   const { status, running, verb, ...facts } = toolFacts(message, {
     state,
     verbs: toolVerbs(toolClass),
-    output: "progress-while-unsettled",
+    output: "progress",
   });
   const output = excerptText(outputExcerpt(facts.output));
   const child = toolClass.child ?? undefined;

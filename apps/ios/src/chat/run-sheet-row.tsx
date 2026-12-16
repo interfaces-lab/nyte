@@ -9,7 +9,6 @@ import {
   formatWholeDuration,
   toolLineText,
   toolLineWords,
-  toolOutput,
   toolStatus,
   toolVerbs,
   withWholeResult,
@@ -58,11 +57,8 @@ export function RunSheetRow({ message, scope }: { message: Message; scope: RunSh
     case "tool":
       return <ToolLine message={message} scope={scope} />;
     case "thinking": {
-      const streaming = message.status.kind === "live";
-      const took =
-        message.status.kind === "settled" && message.status.endedAt !== undefined
-          ? message.status.endedAt - message.at
-          : undefined;
+      const streaming = message.live;
+      const took = message.endedAt === undefined ? undefined : message.endedAt - message.at;
 
       return (
         <html.div style={styles.thought}>
@@ -85,10 +81,7 @@ export function RunSheetRow({ message, scope }: { message: Message; scope: RunSh
     case "text":
       return message.state.markdown === "" ? null : (
         <html.div style={styles.thought}>
-          <Markdown
-            text={message.state.markdown}
-            streaming={message.status.kind === "live" && !scope.frozen}
-          />
+          <Markdown text={message.state.markdown} streaming={message.live && !scope.frozen} />
         </html.div>
       );
     case "compaction":
@@ -140,7 +133,7 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
   const detail = status.word ?? (toolClass.kind === "shell" ? toolClass.description : undefined);
   const line = <ToolWords words={words} detail={detail} />;
 
-  if (tool.phase === "settled" && tool.changes !== null && toolClass.kind === "edit") {
+  if (tool.edits.length > 0 && toolClass.kind === "edit") {
     const [edit] = tool.edits;
 
     return (
@@ -155,13 +148,13 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
       >
         {icon}
         {line}
-        <DiffStat added={tool.changes.added} removed={tool.changes.removed} />
+        <DiffStat
+          added={tool.edits.reduce((sum, change) => sum + change.added, 0)}
+          removed={tool.edits.reduce((sum, change) => sum + change.removed, 0)}
+        />
       </OpeningLine>
     );
   }
-
-  const progress = tool.phase === "running" ? tool.progress?.text : undefined;
-  const output = progress === undefined || progress === "" ? toolOutput(tool) : progress;
 
   return (
     <html.div style={styles.tool}>
@@ -169,11 +162,11 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
         {icon}
         {line}
       </html.div>
-      {showsOutput && output !== "" ? (
+      {showsOutput && tool.output !== "" ? (
         <ToolOutput
           command={toolClass.kind === "shell" ? toolClass.command : undefined}
-          text={output}
-          tail={progress !== undefined}
+          text={tool.output}
+          tail={tool.phase === "running"}
         />
       ) : null}
     </html.div>

@@ -10,7 +10,7 @@ import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 import { readMcpCall, toolFacts, transcriptSlot } from "@nyte-ai/sdk/view";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { useFullInput } from "./use-full-input.ts";
 
 const styles = create({
@@ -45,7 +45,7 @@ export function ScriptCallView({
   const { status, running } = toolFacts(message);
   const more = message.moreCalls ?? 0;
   const count = calls.length + more;
-  const images = toolImages(message);
+  const images = message.state.images;
   const rows = calls.filter((call) => transcriptSlot(call).kind !== "agents");
 
   const places = [...new Set(calls.map((call) => callName(call).place))].filter(

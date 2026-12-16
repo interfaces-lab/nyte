@@ -356,7 +356,6 @@ function buildTurnView({
       kind: "response",
       messages: [
         {
-          kind: "part",
           id: answer.id,
           key:
             keys === undefined
@@ -365,7 +364,7 @@ function buildTurnView({
                 ? keys.live("text", 0)
                 : keys.saved.get(said.key),
           at: parseTimestampMs(answer.created_at),
-          status: { kind: "settled", endedAt: undefined },
+          live: false,
           partKind: "text",
           state: { markdown: whole?.get(answer.id) ?? answer.text },
         },
@@ -383,8 +382,7 @@ function buildTurnView({
     for (let i = 0; i < messages.length; i++) {
       const message = messages[i];
       if (message === undefined) continue;
-      const endAt =
-        message.status.kind === "settled" ? (message.status.endedAt ?? message.at) : message.at;
+      const endAt = message.endedAt ?? message.at;
       if (endAt > maxAt) maxAt = endAt;
     }
     const diff = maxAt - outOpenedAt;
@@ -399,8 +397,8 @@ function buildTurnView({
       if (
         message !== undefined &&
         (message.partKind === "tool"
-          ? message.state.phase === "running" && message.status.kind === "live"
-          : message.status.kind === "live")
+          ? message.state.phase === "running"
+          : message.partKind !== "canvas" && message.live)
       ) {
         busy = true;
         break;
@@ -417,7 +415,7 @@ function buildTurnView({
     for (let j = 0; j < part.messages.length; j++) {
       const message = part.messages[j];
       if (message === undefined) continue;
-      if (message.status.kind === "live") {
+      if (message.live) {
         replies.push({ id: message.id, at: Number.NaN, row });
       } else {
         written ??= indexWritten(readySteps);

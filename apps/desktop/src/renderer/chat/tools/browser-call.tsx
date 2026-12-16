@@ -9,7 +9,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { ToolCard, ToolMark, ToolVerb } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
 import { useFullResult } from "./use-full-result.ts";
 
@@ -97,7 +97,7 @@ function BrowserPreview({
   }
 
   const shots = steps
-    .map((step) => toolImages(step.message))
+    .map((step) => step.message.state.images)
     .findLast((images) => images.length > 0);
 
   return shots === undefined ? null : (
@@ -147,7 +147,7 @@ function stepDetail(step: BrowserStep, facts: ToolFacts): ReactNode {
     return facts.output === "" ? null : <pre {...props(toolCardStyles.mono)}>{facts.output}</pre>;
   }
 
-  const shots = toolImages(step.message);
+  const shots = step.message.state.images;
 
   return shots.length === 0 ? null : <ToolImages images={shots} />;
 }

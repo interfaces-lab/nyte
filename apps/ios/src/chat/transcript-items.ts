@@ -162,11 +162,8 @@ function sameRunningStepTools(prev: readonly StepMessage[], next: readonly StepM
     if (
       a.partKind === "tool" &&
       b.partKind === "tool" &&
-      a.state.phase === "running" &&
-      b.state.phase === "running" &&
-      a.status.kind === b.status.kind &&
-      (a.status.kind !== "failed" ||
-        (b.status.kind === "failed" && a.status.failure.class === b.status.failure.class)) &&
+      a.state.phase === b.state.phase &&
+      a.state.phase !== "ok" &&
       sameToolClass(a.state.class, b.state.class)
     ) {
       return true;
@@ -226,7 +223,7 @@ function workingWords(
     );
     return { words: built, stepGroup: { messages: last.messages, words: built } };
   }
-  if (last?.kind === "response" && last.messages.some((m) => m.status.kind === "live")) {
+  if (last?.kind === "response" && last.messages.some((m) => m.live)) {
     return { words: words("working", "Writing") };
   }
   return { words: words("working", PLANNING_LABEL) };
@@ -309,10 +306,7 @@ function partRow(part: TranscriptDisplayPart): TranscriptRow | null {
           only !== undefined
             ? only.state.markdown
             : messages.map((message) => message.state.markdown).join("\n\n"),
-        streaming:
-          only !== undefined
-            ? only.status.kind === "live"
-            : messages.some((message) => message.status.kind === "live"),
+        streaming: only !== undefined ? only.live : messages.some((message) => message.live),
       };
       break;
     }
@@ -544,11 +538,7 @@ function sameAgentMessages(a: readonly ToolMessage[], b: readonly ToolMessage[])
       ma === undefined ||
       mb === undefined ||
       ma.id !== mb.id ||
-      ma.status.kind !== mb.status.kind ||
       ma.state.phase !== mb.state.phase ||
-      (ma.state.phase === "settled" &&
-        mb.state.phase === "settled" &&
-        ma.state.outcome.kind !== mb.state.outcome.kind) ||
       !sameToolClass(ma.state.class, mb.state.class)
     ) {
       return false;

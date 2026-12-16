@@ -9,7 +9,7 @@ export function useFullInput(message: ToolMessage, reads: boolean): ToolPartStat
   const args = message.state.args;
   const entry = message.entry;
   const missing = reads && args === null;
-  const call = message.state.call.replace(/^call:/u, "");
+  const call = message.id.replace(/^call:/u, "");
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole input once the row needs it
   useEffect(() => {

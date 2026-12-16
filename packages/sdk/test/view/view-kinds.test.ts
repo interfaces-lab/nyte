@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ThinkingMessage, ToolMessage } from "../../src/view/tool-words.ts";
-import type { PartStatus, ToolClass } from "../../src/view/work-to-messages.ts";
+import type { ToolClass } from "../../src/view/work-to-messages.ts";
 import {
   changesRowView,
   stepRowView,
@@ -9,25 +9,21 @@ import {
 } from "../../src/view/view-kinds.ts";
 import type { StepMessage } from "../../src/view/turn-parts.ts";
 
-const LIVE: PartStatus = { kind: "live" };
-
 function settledTool(id: string, toolClass: ToolClass, text = ""): ToolMessage {
   return {
     id,
     at: 1,
-    kind: "part",
+    endedAt: 2,
     partKind: "tool",
     state: {
-      call: id,
       name: toolClass.kind,
       args: null,
       class: toolClass,
-      phase: "settled",
-      outcome: { kind: "ok", content: text === "" ? [] : [{ kind: "text", text }] },
-      changes: null,
+      phase: "ok",
+      output: text,
+      images: [],
       edits: [],
     },
-    status: { kind: "settled", endedAt: 2 },
   };
 }
 
@@ -39,19 +35,12 @@ function script(id: string, calls: readonly ToolMessage[]): ToolMessage {
   return { ...message, state: { ...message.state, name: "codemode" }, calls };
 }
 
-function running(message: StepMessage): StepMessage {
-  return { ...message, status: LIVE };
+function running(message: ToolMessage): ToolMessage {
+  return { ...message, endedAt: undefined, state: { ...message.state, phase: "running" } };
 }
 
 function thought(id: string, markdown: string): StepMessage {
-  return {
-    id,
-    at: 1,
-    kind: "part",
-    partKind: "thinking",
-    state: { markdown },
-    status: { kind: "settled", endedAt: 2 },
-  };
+  return { id, at: 1, endedAt: 2, live: false, partKind: "thinking", state: { markdown } };
 }
 
 function step(messages: readonly StepMessage[], isRunning: boolean) {
@@ -110,22 +99,17 @@ test.each<[string, readonly StepMessage[], readonly StepMessage[]]>([
   expect(keys).toEqual(["a", "a"]);
 });
 
-function thinking(markdown: string, status: PartStatus): ThinkingMessage {
-  return {
-    id: "th",
-    at: 1,
-    kind: "part",
-    partKind: "thinking",
-    state: { markdown },
-    status,
-  };
+function thinking(markdown: string, live: boolean): ThinkingMessage {
+  return { id: "th", at: 1, live, partKind: "thinking", state: { markdown } };
 }
 
-const ENDED: PartStatus = { kind: "settled", endedAt: 2 };
+const LIVE = true;
+
+const ENDED = false;
 
 const HEADED = "**Checking the lease**\n\nThe lease is fine.";
 
-test.each<[string, string, PartStatus, boolean, ReturnType<typeof thoughtView>]>([
+test.each<[string, string, boolean, boolean, ReturnType<typeof thoughtView>]>([
   [
     "a streaming thought reads Thinking over its whole text",
     HEADED,
@@ -169,18 +153,18 @@ test.each<[string, string, PartStatus, boolean, ReturnType<typeof thoughtView>]>
     { kind: "label", streaming: true, label: "Thinking" },
   ],
   ["an empty ended thought draws nothing", " ", ENDED, false, null],
-])("thought: %s", (_, markdown, status, unfolded, view) => {
-  expect(thoughtView(thinking(markdown, status), markdown, unfolded)).toEqual(view);
+])("thought: %s", (_, markdown, live, unfolded, view) => {
+  expect(thoughtView(thinking(markdown, live), markdown, unfolded)).toEqual(view);
 });
 
-test.each<[string, PartStatus, boolean, string]>([
+test.each<[string, boolean, boolean, string]>([
   ["a titled ended thought drops the heading its group shows", ENDED, true, "The lease is fine."],
   ["a titled streaming thought keeps it", LIVE, true, HEADED],
   ["an untitled one keeps it", ENDED, false, HEADED],
-])("thought in a thinking group: %s", (_, status, titled, markdown) => {
-  expect(thoughtProse(thinking(HEADED, status), HEADED, titled)).toEqual({
+])("thought in a thinking group: %s", (_, live, titled, markdown) => {
+  expect(thoughtProse(thinking(HEADED, live), HEADED, titled)).toEqual({
     markdown,
-    streaming: status.kind === "live",
+    streaming: live,
   });
 });
 
