@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildLaunchAgentPlist,
-  getLaunchAgentStatus,
   installLaunchAgent,
   LAUNCH_AGENT_LABEL,
   launchAgentPath,
@@ -40,14 +39,6 @@ function agentFor(home: string, nyte = "/Applications/Nyte.app/Contents/Resource
 }
 
 describe("launchd", () => {
-  it("computes the LaunchAgent plist path under Library/LaunchAgents", () => {
-    const home = createTempHome();
-
-    expect(launchAgentPath(home)).toBe(
-      join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`),
-    );
-  });
-
   it("starts the app's server at login the way the app does, and escapes XML", () => {
     const plist = buildLaunchAgentPlist({
       nyte: `/Applications/Nyte & Friends.app/Contents/Resources/nyte`,
@@ -88,10 +79,8 @@ describe("launchd", () => {
     const home = createTempHome();
     const expectedPath = launchAgentPath(home);
 
-    expect(getLaunchAgentStatus(home)).toEqual({ installed: false, path: expectedPath });
     expect(installLaunchAgent(agentFor(home))).toBe(true);
     expect(installLaunchAgent(agentFor(home))).toBe(false);
-    expect(getLaunchAgentStatus(home)).toEqual({ installed: true, path: expectedPath });
 
     expect(
       installLaunchAgent(agentFor(home, "/Applications/Other.app/Contents/Resources/nyte")),

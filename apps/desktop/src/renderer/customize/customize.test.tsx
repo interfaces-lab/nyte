@@ -79,7 +79,6 @@ const bridge: Partial<ShellBridge> = {
 
     return Promise.resolve();
   },
-  writeClipboardText: () => Promise.resolve(),
 };
 
 beforeEach(() => {

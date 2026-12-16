@@ -284,17 +284,6 @@ function createWindow(parent?: BrowserWindow, url?: string, code?: CodeWindowSta
   return window;
 }
 
-function createTab(parent?: BrowserWindow, url?: string): BrowserWindow {
-  const anchor = parent ?? BrowserWindow.getFocusedWindow() ?? undefined;
-  const next = createWindow(anchor, url);
-
-  if (process.platform === "darwin" && anchor !== undefined && !anchor.isDestroyed()) {
-    anchor.addTabbedWindow(next);
-  }
-
-  return next;
-}
-
 function shownWindows(): BrowserWindow[] {
   return withoutPreviews(BrowserWindow.getAllWindows());
 }
@@ -481,7 +470,6 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   unregisterOsVerbs = registerOsVerbs({
     createWindow,
-    createTab,
     checkForUpdates,
     getAppInfo,
     onWindowReady: (window) => {

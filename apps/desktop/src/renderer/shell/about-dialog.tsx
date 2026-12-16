@@ -9,7 +9,6 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 
 const styles = create({
@@ -111,12 +110,10 @@ export function AboutDialog({
         <Button
           variant="outline"
           onClick={() => {
-            void getShellBridge()
-              .writeClipboardText(versionText)
-              .then(
-                () => setCopyStatus("copied"),
-                () => setCopyStatus("failed"),
-              );
+            void navigator.clipboard.writeText(versionText).then(
+              () => setCopyStatus("copied"),
+              () => setCopyStatus("failed"),
+            );
           }}
         >
           <span aria-live="polite">{copyStatus === "copied" ? "Copied" : "Copy version info"}</span>

@@ -8,7 +8,6 @@ import {
 import { Input } from "@nyte-ai/ui/input";
 import { useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
 import { normalizeChatTitle } from "../sidebar/sidebar.tsx";
 import type { PaneMenu } from "./chat-layout.ts";
 
@@ -20,7 +19,7 @@ export interface PaneChatActions {
 }
 
 function copy(text: string): void {
-  void getShellBridge().writeClipboardText(text);
+  void navigator.clipboard.writeText(text);
 }
 
 /** The items of the menu on a chat pane's title: Pin, Rename, Fork and Copy. */

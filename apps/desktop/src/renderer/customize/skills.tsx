@@ -69,7 +69,10 @@ function SkillRow({
             {revealLabel(bridge.platform)}
           </ContextMenuItem>
         )}
-        <ContextMenuItem layout="plain" onClick={() => void bridge.writeClipboardText(skill.path)}>
+        <ContextMenuItem
+          layout="plain"
+          onClick={() => void navigator.clipboard.writeText(skill.path)}
+        >
           Copy Path
         </ContextMenuItem>
         <ContextMenuSeparator />

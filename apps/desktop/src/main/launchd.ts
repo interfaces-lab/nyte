@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { ShellLaunchAgentStatus } from "../shared/bridge-contract.ts";
 import type { ServerCommand } from "./server-process.ts";
 
 export const LAUNCH_AGENT_LABEL = "ai.nyte.server";
@@ -68,12 +67,6 @@ export function buildLaunchAgentPlist(input: LaunchAgentConfig): string {
     "</plist>",
     "",
   ].join("\n");
-}
-
-export function getLaunchAgentStatus(homeDir?: string): ShellLaunchAgentStatus {
-  const path = launchAgentPath(homeDir);
-
-  return { installed: existsSync(path), path };
 }
 
 function installed(path: string): string | undefined {
