@@ -1,4 +1,5 @@
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import { first } from "@nyte-ai/sdk/server";
 import type { LanguageStatus, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Switch } from "@nyte-ai/ui/switch";
@@ -125,7 +126,7 @@ export function TailscaleView({ entry }: ViewProps): ReactElement {
     answer.then(setStatus, (cause: unknown) => setMessage(errorMessage(cause)));
   };
 
-  useMountEffect(() => ask(connection.call("server.tailscale.status", {})));
+  useMountEffect(() => ask(first(connection, "server.tailscale.watch", {})));
 
   return (
     <SettingsRow

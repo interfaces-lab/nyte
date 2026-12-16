@@ -2317,10 +2317,6 @@ export interface Methods {
     params: {};
     result: TailscaleStatus;
   };
-  "server.tailscale.status": {
-    params: {};
-    result: TailscaleStatus;
-  };
   "server.tailscale.watch": {
     params: {};
     events: TailscaleStatus;
@@ -3061,9 +3057,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
   "server.tailscale.logout": {
     "local": true
   },
-  "server.tailscale.status": {
-    "repeatable": true
-  },
   "server.tailscale.watch": {
     "repeatable": true,
     "stream": true
@@ -3139,4 +3132,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "243b54809ef0";
+export const schemaHash = "8be1fb23be03";

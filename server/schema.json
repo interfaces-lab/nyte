@@ -2730,18 +2730,6 @@
       "callers": ["owner"],
       "local": true
     },
-    "server.tailscale.status": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/tailscale.Status" }
-      },
-      "description": "Read the server's Tailscale device status once.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "server.tailscale.watch": {
       "type": "object",
       "properties": {
@@ -6175,7 +6163,6 @@
     "server.tailscale.disable",
     "server.tailscale.enable",
     "server.tailscale.logout",
-    "server.tailscale.status",
     "server.tailscale.watch",
     "server.version",
     "server.watch",
@@ -6272,7 +6259,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "243b54809ef0",
+  "hash": "8be1fb23be03",
   "services": {
     "type": "object",
     "properties": {

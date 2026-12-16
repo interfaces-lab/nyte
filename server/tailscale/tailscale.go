@@ -173,7 +173,6 @@ func New(opts Options) *Node {
 // Methods returns the API methods the service serves.
 func (t *Node) Methods() []api.Method {
 	return []api.Method{
-		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read, api.Repeatable),
 		api.Stream("server.tailscale.watch", "Follow the server's Tailscale device status, emitting whenever it changes.", t.watch, api.Repeatable),
 		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this server from another on the machine. The tailnet may number a name another device has. With the server on the tailnet already, a new hostname renames its device in place: the connections open stay open, and server.watch tells them the new address. HTTPS requires MagicDNS and HTTPS certificates.", t.enable, api.Local),
 		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable, api.Local),
@@ -226,12 +225,6 @@ func (t *Node) Close() error {
 
 	<-settled
 	return nil
-}
-
-func (t *Node) read(context.Context, api.Owner, api.None) (Status, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.status, nil
 }
 
 func watchLoop[T any](ctx context.Context, emit func(T) error, snapshot func() (T, <-chan struct{})) (api.None, error) {
