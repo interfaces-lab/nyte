@@ -56,6 +56,7 @@ function answer(asked: Asked): Reply {
     return { status: 401, error: "token revoked" };
   }
   if (asked.said === "revoked for good") return { status: 401, error: "token revoked" };
+  if (asked.headers.authorization === "Bearer stale") return { status: 401, error: "expired" };
   return {
     thinking: "Considering.",
     text: `${asked.model} over ${asked.api} heard: ${asked.said}`,
@@ -537,7 +538,8 @@ test("Claude OAuth gets tokens, refreshes on expiry or 401, reports limits, and 
   expect(JSON.stringify(await view())).not.toMatch(/access-\d|refresh-\d/u);
 });
 
-test("models.json hot-reloads replacements, custom providers, and refusals without leaking secrets", async () => {
+test("models.json hot-reloads replacements, custom providers, command keys, and refusals without leaking secrets", async () => {
+  const rotated = join(home, "rotated");
   const { chat: droppedChat, events: droppedEvents } = await rig.newChat({ title: "A named chat" });
   await rig.server.call("chats.update", {
     chat: droppedChat,
@@ -562,6 +564,12 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
           apiKey: "local",
           models: [{ id: "qwen" }],
         },
+        rotating: {
+          baseUrl: `${proxy.url}/v1`,
+          api: "openai-completions",
+          apiKey: `!test -e ${rotated} && echo fresh || { touch ${rotated}; echo stale; }`,
+          models: [{ id: "r-1" }],
+        },
       },
     },
     (each) =>
@@ -575,6 +583,7 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     "unsigned",
     "claude",
     "local",
+    "rotating",
   ]);
   expect((shown.problems ?? []).map((p) => p.provider)).toEqual(["half", "codex-cli"]);
   expect(shown.problems?.[0]?.message).toContain('List its models under "models"');
@@ -593,6 +602,7 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     ["acme-messages", "m-1"],
     ["acme-messages", "m-3"],
     ["local", "qwen"],
+    ["rotating", "r-1"],
   ] as const) {
     expect((await say(providerId, modelId, "hello")).run, modelId).toMatchObject({
       status: "completed",
@@ -610,6 +620,8 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     ["/v1/messages", "m-1", FILE_SECRET, "nyte"],
     ["/v1/messages", "m-3", FILE_SECRET, "nyte"],
     ["/v1/chat/completions", "qwen", "Bearer local", undefined],
+    ["/v1/chat/completions", "r-1", "Bearer stale", undefined],
+    ["/v1/chat/completions", "r-1", "Bearer fresh", undefined],
   ]);
   const cleared = await configure(
     "",

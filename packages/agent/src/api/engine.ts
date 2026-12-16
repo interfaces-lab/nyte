@@ -444,8 +444,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         const used = await auth;
         const wire = wiresByApi[model.api];
         const response = await wire(model, request, used, signal, onDelta);
-        if (response.failure?.class !== "auth" || used.via !== "oauth") return response;
-        auth = resolveAuth(model, signal, used.key);
+        if (response.failure?.class !== "auth") return response;
+        auth = resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
         return wire(model, request, await auth, signal, onDelta);
       },
     };
