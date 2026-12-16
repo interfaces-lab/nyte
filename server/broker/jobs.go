@@ -9,6 +9,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/supervisor"
 	"github.com/interfaces-lab/nyte/server/terminals"
 )
 
@@ -37,9 +38,9 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 			return "Couldn't read what it printed: " + readErr.Error(), chats.OutcomeError
 		}
 		if code := *exit.Code; code != 0 {
-			return fmt.Sprintf("%s\nExit code %d.", keepLast(text), code), chats.OutcomeError
+			return fmt.Sprintf("%s\nExit code %d.", clip(text), code), chats.OutcomeError
 		}
-		return keepLast(text), chats.OutcomeOK
+		return clip(text), chats.OutcomeOK
 	case <-time.After(time.Second):
 	case <-ctx.Done():
 	}
@@ -60,7 +61,7 @@ func (b *Broker) startJob(ctx context.Context, call *chats.ToolCall, dir, comman
 	if err != nil {
 		return "Couldn't read what it printed: " + err.Error(), chats.OutcomeError
 	}
-	return fmt.Sprintf("Running in the background as job %s; read it or stop it with job. So far it printed:\n%s", job, keepLast(text)), chats.OutcomeOK
+	return fmt.Sprintf("Running in the background as job %s; read it or stop it with job. So far it printed:\n%s", job, clip(text)), chats.OutcomeOK
 }
 
 func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activity.Holder, record activity.Record, exited <-chan struct{}) {
@@ -114,7 +115,15 @@ func (b *Broker) job(ctx context.Context, call *chats.ToolCall, input jobInput) 
 	if exit != nil {
 		state = strings.ToLower(strings.TrimSuffix(exitNote(*exit.Code), "."))
 	}
-	return fmt.Sprintf("[job %s %s]\n%s", input.ID, state, keepLast(text)), chats.OutcomeOK
+	return fmt.Sprintf("[job %s %s]\n%s", input.ID, state, clip(text)), chats.OutcomeOK
+}
+
+// clip keeps the start and the end of a job's text, as shell keeps them of
+// a command's output.
+func clip(text string) string {
+	c := supervisor.Clip{Head: supervisor.OutputHead, Tail: supervisor.OutputTail}
+	_, _ = c.Write([]byte(text))
+	return c.String()
 }
 
 func exitNote(code int) string {

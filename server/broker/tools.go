@@ -173,12 +173,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
 
-	var output strings.Builder
-	if exit.Dropped {
-		output.WriteString("[earlier output dropped]\n")
-	}
-	output.WriteString(exit.Output)
-
+	output := exit.Output
 	note, outcome := "", chats.OutcomeOK
 	switch {
 	case exit.Killed:
@@ -187,13 +182,12 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 		note, outcome = fmt.Sprintf("Exit code %d.", exit.Code), chats.OutcomeError
 	}
 	if note == "" {
-		return output.String(), outcome
+		return output, outcome
 	}
-	if output.Len() > 0 && !strings.HasSuffix(output.String(), "\n") {
-		output.WriteString("\n")
+	if output != "" && !strings.HasSuffix(output, "\n") {
+		output += "\n"
 	}
-	output.WriteString(note)
-	return output.String(), outcome
+	return output + note, outcome
 }
 
 type sendInput struct {
@@ -229,8 +223,9 @@ type agentInput struct {
 }
 
 const (
-	transcriptLimit = 64 << 10
-	transcriptPart  = 2 << 10
+	transcriptHead = 4 << 10
+	transcriptTail = 12 << 10
+	transcriptPart = 512
 )
 
 func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agentInput) (string, chats.Outcome) {
@@ -239,7 +234,7 @@ func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agen
 		return "Couldn't read it: " + err.Error(), chats.OutcomeError
 	}
 
-	var transcript strings.Builder
+	transcript := supervisor.Clip{Head: transcriptHead, Tail: transcriptTail}
 	for _, said := range path {
 		for _, part := range said.Parts {
 			switch {
@@ -254,18 +249,7 @@ func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agen
 			}
 		}
 	}
-	return keepLast(transcript.String()), chats.OutcomeOK
-}
-
-func keepLast(whole string) string {
-	if len(whole) <= transcriptLimit {
-		return whole
-	}
-	kept := whole[len(whole)-transcriptLimit:]
-	if line := strings.IndexByte(kept, '\n'); line >= 0 {
-		kept = kept[line+1:]
-	}
-	return "[earlier output dropped]\n" + kept
+	return transcript.String(), chats.OutcomeOK
 }
 
 func truncate(s string, limit int) string {
