@@ -104,6 +104,7 @@ interface Feed {
   exited: boolean;
   closed: boolean;
   writes: Promise<void>;
+  unsent: Uint8Array[] | undefined;
 }
 
 interface TerminalSnapshot {
@@ -293,6 +294,7 @@ function newFeed(host: TerminalHost, terminal: IdTerminal, shell: boolean): Feed
     exited: false,
     closed: false,
     writes: Promise.resolve(),
+    unsent: undefined,
   };
 }
 
@@ -531,13 +533,27 @@ function newShellTab(
 }
 
 function sendWrite(id: WorkbenchTabId, feed: Feed, data: Uint8Array): Promise<void> {
+  if (feed.unsent !== undefined) {
+    feed.unsent.push(data);
+
+    return feed.writes;
+  }
+
+  const unsent = [data];
+
+  feed.unsent = unsent;
   feed.writes = feed.writes
-    .then(() =>
-      feed.host.connection.call("terminals.write", {
+    .then(() => {
+      feed.unsent = undefined;
+      const decoder = new TextDecoder();
+
+      return feed.host.connection.call("terminals.write", {
         id: feed.terminal,
-        data: new TextDecoder().decode(data),
-      }),
-    )
+        data:
+          unsent.map((chunk) => decoder.decode(chunk, { stream: true })).join("") +
+          decoder.decode(),
+      });
+    })
     .then(
       () => undefined,
       (cause: unknown) => writeFailed(id, cause),
@@ -573,9 +589,7 @@ function startShell(
     const ahead = typedAhead.get(id) ?? [];
     typedAhead.delete(id);
 
-    if (ahead.length > 0) {
-      void sendWrite(id, feed, Uint8Array.from(ahead.flatMap((chunk) => [...chunk])));
-    }
+    for (const chunk of ahead) void sendWrite(id, feed, chunk);
   })()
     .catch((cause: unknown) => {
       typedAhead.delete(id);

@@ -315,6 +315,40 @@ describe("shell terminals", () => {
     expect(fake.called("terminals.write")[0]?.params).toEqual({ id: terminal, data: "echo\r" });
   });
 
+  test("keys typed while a write is out go together in the next one", async () => {
+    const answers: PromiseWithResolvers<object>[] = [];
+    let called = Promise.withResolvers<void>();
+    const fake = fakeHost({
+      "terminals.write": () => {
+        const answer = Promise.withResolvers<object>();
+
+        answers.push(answer);
+        called.resolve();
+
+        return answer.promise;
+      },
+    });
+    const { id, terminal } = await openShell(fake.host);
+    const first = terminalActions.write(id, encoder.encode("l"));
+
+    await called.promise;
+    called = Promise.withResolvers();
+    const typed = ["s", " ", "-", "a", "\r"].map((key) =>
+      terminalActions.write(id, encoder.encode(key)),
+    );
+
+    answers[0]?.resolve({});
+    await first;
+    await called.promise;
+    answers[1]?.resolve({});
+    await Promise.all(typed);
+
+    expect(fake.called("terminals.write").map((call) => call.params)).toEqual([
+      { id: terminal, data: "l" },
+      { id: terminal, data: "s -a\r" },
+    ]);
+  });
+
   test("a dropped stream resumes right after the last byte applied and asks for the size again", async () => {
     vi.useFakeTimers();
     const fake = fakeHost();
