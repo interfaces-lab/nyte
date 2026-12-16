@@ -21,6 +21,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/data"
 	"github.com/interfaces-lab/nyte/server/id"
+	"github.com/interfaces-lab/nyte/server/machine"
 	"github.com/interfaces-lab/nyte/server/procinfo"
 	"github.com/interfaces-lab/nyte/server/store"
 	"github.com/interfaces-lab/nyte/server/tree"
@@ -141,10 +142,7 @@ func New(records *store.Store, channel *data.Server, log *slog.Logger) *Terminal
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	machine, _ := os.Hostname()
-	machine, _, _ = strings.Cut(machine, ".")
-
-	t := &Terminals{store: records, data: channel, log: log, machine: machine, terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	t := &Terminals{store: records, data: channel, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
 	if records != nil {
 		t.unwatch = records.OnDelete(t.releaseChats)
 	}
@@ -200,29 +198,15 @@ func (t *Terminals) Recover(ctx context.Context) error {
 		exited := make(chan struct{})
 		close(exited)
 
-		var (
-			hasCode bool
-			code    int32
-		)
-		if record.Code != nil {
-			hasCode = true
-			code = int32(*record.Code) //nolint:gosec // Exit codes fit in 32 bits.
-		}
-
 		t.mu.Lock()
 		t.terminals[record.ID] = &terminal{
-			Terminal:    listed,
-			returned:    exited,
-			exited:      exited,
-			changed:     t.cursor,
-			ring:        newRingBuf(logLimit),
-			done:        true,
-			wrote:       make(chan struct{}),
-			cols:        listed.Columns,
-			rows:        listed.Rows,
-			exitedFlag:  true,
-			hasExitCode: hasCode,
-			exitCode:    code,
+			Terminal: listed,
+			returned: exited,
+			exited:   exited,
+			changed:  t.cursor,
+			ring:     newRingBuf(logLimit),
+			done:     true,
+			wrote:    make(chan struct{}),
 		}
 		t.mu.Unlock()
 	}
@@ -444,8 +428,6 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 		exited:   make(chan struct{}),
 		wrote:    make(chan struct{}),
 		base:     size{columns: listed.Columns, rows: listed.Rows},
-		cols:     listed.Columns,
-		rows:     listed.Rows,
 	}, nil
 }
 
@@ -571,6 +553,8 @@ func (t *Terminals) setSize(ctx context.Context, term *terminal, columns, rows u
 		return written{}, err
 	}
 
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	term.mu.Lock()
 	if term.screen != nil {
 		if err := term.screen.Resize(columns, rows, 0, 0); err != nil {
@@ -578,15 +562,10 @@ func (t *Terminals) setSize(ctx context.Context, term *terminal, columns, rows u
 			return written{}, err
 		}
 	}
-	term.cols, term.rows = columns, rows
+	term.Columns, term.Rows = columns, rows
 	term.resized = term.end
 	term.wake()
 	term.mu.Unlock()
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	term.Columns, term.Rows = columns, rows
 	term.changed = t.advance()
 
 	return written{Cursor: t.cursor}, nil
@@ -749,18 +728,7 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 	}
 
 	term.mu.Lock()
-	var (
-		text string
-		ex   *Exit
-	)
-	if term.exitedFlag {
-		if term.hasExitCode {
-			code := int(term.exitCode)
-			ex = &Exit{Code: &code}
-		} else {
-			ex = &Exit{}
-		}
-	}
+	ex := term.Exit
 	if term.screen == nil {
 		term.mu.Unlock()
 		return "", ex, nil
@@ -772,7 +740,7 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 		return "", nil, err
 	}
 
-	text, err = plain.FormatString()
+	text, err := plain.FormatString()
 	plain.Close()
 	term.mu.Unlock()
 
@@ -840,7 +808,7 @@ func (t *Terminals) readBusy(term *terminal, settled bool) {
 	term.mu.Lock()
 	sameGroup := group == term.lastPgrp
 	term.lastPgrp = group
-	exited := term.exitedFlag
+	exited := term.Exit != nil
 	term.mu.Unlock()
 	if exited {
 		return

@@ -211,7 +211,7 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 		return frame, nil
 	}
 
-	now := shown{columns: term.cols, rows: term.rows, name: machine, sized: true}
+	now := shown{columns: term.Columns, rows: term.Rows, name: machine, sized: true}
 	if owner := term.owner(); owner != nil {
 		now.yours, now.name = owner == l, owner.name
 	}
@@ -251,9 +251,13 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 	}
 
 	if term.done {
-		frame = append(frame, frameExit)
-		frame = append(frame, boolByte(term.hasExitCode))
-		frame = binary.LittleEndian.AppendUint32(frame, uint32(term.exitCode)) //nolint:gosec // Exit codes travel as two's complement.
+		var code int
+		coded := term.Exit != nil && term.Exit.Code != nil
+		if coded {
+			code = *term.Exit.Code
+		}
+		frame = append(frame, frameExit, boolByte(coded))
+		frame = binary.LittleEndian.AppendUint32(frame, uint32(code)) // A negative code travels as two's complement.
 
 		var at int64
 		if !term.exitedAt.IsZero() {
@@ -359,7 +363,7 @@ func (t *Terminals) fit(term *terminal) {
 		columns, rows = owner.columns, owner.rows
 	}
 
-	if term.exitedFlag || columns == term.cols && rows == term.rows {
+	if term.Exit != nil || columns == term.Columns && rows == term.Rows {
 		term.wake()
 		term.mu.Unlock()
 
@@ -369,7 +373,7 @@ func (t *Terminals) fit(term *terminal) {
 
 	if _, err := t.setSize(context.Background(), term, columns, rows); err != nil {
 		term.mu.Lock()
-		exited := term.exitedFlag
+		exited := term.Exit != nil
 		term.mu.Unlock()
 
 		if !exited {

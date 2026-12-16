@@ -307,7 +307,7 @@ func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 	}
 
 	// The server has no pixels: each cell counts as one.
-	err = encoder.SetSize(libghostty.MouseEncoderSize{ScreenWidth: uint32(term.cols), ScreenHeight: uint32(term.rows), CellWidth: 1, CellHeight: 1})
+	err = encoder.SetSize(libghostty.MouseEncoderSize{ScreenWidth: uint32(term.Columns), ScreenHeight: uint32(term.Rows), CellWidth: 1, CellHeight: 1})
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +317,7 @@ func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 		button = libghostty.MouseButtonFour
 	}
 
-	column, row := min(w.Column, max(term.cols, 1)-1), min(w.Row, max(term.rows, 1)-1)
+	column, row := min(w.Column, max(term.Columns, 1)-1), min(w.Row, max(term.Rows, 1)-1)
 	err = event.SetAction(libghostty.MouseActionPress)
 	if err != nil {
 		return nil, err

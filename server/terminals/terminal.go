@@ -31,8 +31,10 @@ const (
 )
 
 type terminal struct {
-	// Terminal holds listed metadata guarded by Terminals.mu (ID, Folder,
-	// Command, Epoch, PID, StartedAt are immutable after launch/Recover).
+	// Terminal is what terminals.list says of it, guarded by Terminals.mu.
+	// ID, Folder, Command, Epoch, PID and StartedAt never change after
+	// launch or Recover. Columns, Rows and Exit change only while both
+	// Terminals.mu and mu are held, so the hot path reads them under mu.
 	Terminal
 
 	cmd    *exec.Cmd
@@ -53,8 +55,8 @@ type terminal struct {
 	resumeDir string
 
 	// mu guards all per-terminal hot-path state: output ring, emulator,
-	// attached lanes, cached encoders, and exit/size mirrors. Never acquire
-	// Terminals.mu while holding mu.
+	// attached lanes and cached encoders. Never acquire Terminals.mu while
+	// holding mu.
 	mu sync.Mutex
 
 	ring       ringBuf
@@ -78,13 +80,7 @@ type terminal struct {
 	claims []string
 	base   size
 
-	// Mirror of current size and exit state under mu so hot paths never touch Terminals.mu.
-	cols        uint16
-	rows        uint16
-	exitedFlag  bool
-	hasExitCode bool
-	exitCode    int32
-	exitedAt    time.Time
+	exitedAt time.Time
 
 	// resized is the output offset where the last change of size fell.
 	resized int64
@@ -282,16 +278,10 @@ func (t *Terminals) wait(term *terminal) {
 		t.log.Error("couldn't record a terminal's exit; after a restart it reads as lost", "terminal", term.ID, "code", code, "error", err)
 	}
 
-	now := time.Now()
-	term.mu.Lock()
-	term.exitedFlag = true
-	term.hasExitCode = true
-	term.exitCode = int32(code) //nolint:gosec // Exit codes fit in 32 bits.
-	term.exitedAt = now
-	term.mu.Unlock()
-
 	t.mu.Lock()
-	term.Exit = &Exit{Code: &code}
+	term.mu.Lock()
+	term.Exit, term.exitedAt = &Exit{Code: &code}, time.Now()
+	term.mu.Unlock()
 	term.Busy, term.Resume, term.resumeDir = false, nil, ""
 	term.changed = t.advance()
 	t.mu.Unlock()

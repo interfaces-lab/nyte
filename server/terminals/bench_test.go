@@ -29,8 +29,6 @@ func newBenchTerminal(b *testing.B) *terminal {
 		ring:   newRingBuf(logLimit),
 		screen: screen,
 		wrote:  make(chan struct{}),
-		cols:   120,
-		rows:   40,
 		settle: time.AfterFunc(time.Hour, func() {}),
 	}
 	b.Cleanup(func() {
