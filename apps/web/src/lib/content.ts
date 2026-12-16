@@ -1,11 +1,11 @@
 import { defineDocs } from "fumadocs-mdx/macro";
 
-export type Site = "docs" | "design";
+export type Site = "docs" | "design" | "legal";
 
 /**
- * The docs and design collections. The server reads their pages through
- * `docs.ts`. The browser gets only the compiled content of each page, which
- * `pageContent` loads when a page renders.
+ * The docs, design and legal collections. The server reads their pages
+ * through `docs.ts`. The browser gets only the compiled content of each
+ * page, which `pageContent` loads when a page renders.
  */
 export const docsContent = defineDocs({
   dir: "content/docs",
@@ -17,7 +17,13 @@ export const designContent = defineDocs({
   docs: { postprocess: { includeProcessedMarkdown: true } },
 });
 
-const clients = { docs: docsContent.client(), design: designContent.client() };
+export const legalContent = defineDocs({ dir: "content/legal" });
+
+const clients = {
+  docs: docsContent.client(),
+  design: designContent.client(),
+  legal: legalContent.client(),
+};
 
 /** The compiled content of the page at `path` in `site`, which loads on demand. */
 export function pageContent({ site, path }: { site: Site; path: string }) {

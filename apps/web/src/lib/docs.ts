@@ -2,7 +2,7 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import { createSearchAPI } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
-import { designContent, docsContent } from "./content";
+import { designContent, docsContent, legalContent } from "./content";
 import type { Site } from "./content";
 import { designRoute, docsRoute } from "./shared";
 
@@ -19,6 +19,7 @@ const sources = {
       return parts.at(-1) === "index" ? parts.slice(-2, -1) : parts.slice(-1);
     },
   }),
+  legal: loader({ baseUrl: "/", source: legalContent.toFumadocsSource() }),
 };
 
 type Source = (typeof sources)[Site];
@@ -143,11 +144,17 @@ function build(site: Site, source: Source): SiteData {
   };
 }
 
-const sites = { docs: build("docs", sources.docs), design: build("design", sources.design) };
+const sites = {
+  docs: build("docs", sources.docs),
+  design: build("design", sources.design),
+  legal: build("legal", sources.legal),
+};
 
 export const docsNav: readonly NavSection[] = sites.docs.sections;
 
 export const designNav: readonly NavSection[] = sites.design.sections;
+
+export const legalNav: readonly NavSection[] = sites.legal.sections;
 
 export function allDocs(): readonly DocPage[] {
   return sites.docs.pages;
@@ -157,6 +164,11 @@ export function allDesignPages(): readonly DocPage[] {
   return sites.design.pages;
 }
 
+export function allLegalPages(): readonly DocPage[] {
+  return sites.legal.pages;
+}
+
+/** The docs and design pages, which search and the llms files cover. */
 export function everyPage(): readonly DocPage[] {
   return [...sites.docs.pages, ...sites.design.pages];
 }

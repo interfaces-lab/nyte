@@ -15,7 +15,9 @@ import { DesktopDownload, PlatformIcon } from "~/components/mdx/install";
 
 function Anchor({ href = "", className, ...rest }: ComponentProps<"a">) {
   const scopedClass = [props(intent.primary).className, className].filter(Boolean).join(" ");
-  if (href.startsWith("#")) return <a href={href} {...rest} className={scopedClass} />;
+  if (href.startsWith("#") || href.startsWith("mailto:")) {
+    return <a href={href} {...rest} className={scopedClass} />;
+  }
   if (href.startsWith("/")) return <Link {...splitHref(href)} {...rest} className={scopedClass} />;
   return <a href={href} rel="noreferrer" target="_blank" {...rest} className={scopedClass} />;
 }

@@ -27,13 +27,7 @@ export function SiteFooter() {
     },
     { label: "Docs", links: footerLinks(nav.docs) },
     { label: "Design", links: footerLinks(nav.design) },
-    {
-      label: "Legal",
-      links: [
-        { title: "Privacy policy", href: "/privacy" },
-        { title: "Terms of service", href: "/terms" },
-      ],
-    },
+    { label: "Legal", links: nav.legal.flatMap((section) => section.items) },
   ];
 
   return (
