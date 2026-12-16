@@ -56,10 +56,6 @@ func TestTheListShowsAListenerUntilItCloses(t *testing.T) {
 	listener, port := listenTCP(t)
 	want := ports.Port{Port: port, Address: "127.0.0.1", PID: os.Getpid(), Command: strings.Join(os.Args, " ")}
 
-	if listed := owner.Call("ports.list", nil).Decode[ports.Listening](""); !slices.Contains(listed.Ports, want) {
-		t.Fatalf("ports.list (%d ports) missing %+v", len(listed.Ports), want)
-	}
-
 	watch := owner.Watch("ports.watch", nil)
 	if !slices.Contains(watch.Next().Decode[ports.Listening]("").Ports, want) {
 		t.Fatalf("first event missing %+v", want)

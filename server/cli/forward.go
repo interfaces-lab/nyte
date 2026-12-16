@@ -100,8 +100,8 @@ func (e *env) forward(target string, localPort int) error {
 	defer func() { _ = control.Close() }()
 
 	var listed ports.Listening
-	if err = control.Call(ctx, "ports.list", nil, &listed); err != nil {
-		return lostServer(p, "ports.list", err)
+	if err = control.First(ctx, "ports.watch", nil, &listed); err != nil {
+		return lostServer(p, "ports.watch", err)
 	}
 
 	local := net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort))
@@ -138,7 +138,7 @@ func (e *env) forward(target string, localPort int) error {
 	if host == "" && at < 0 && listed.Complete {
 		_, _ = fmt.Fprintln(e.stderr)
 		e.warn("Nothing on the Nyte server's machine listens on port "+portText+" yet",
-			step{label: "See what does", argv: []string{"nyte", "api", "call", "ports.list"}})
+			step{label: "See what does", argv: []string{"nyte", "api", "call", "ports.watch", "--first"}})
 	}
 
 	_, _ = fmt.Fprintln(e.stderr)
@@ -212,7 +212,7 @@ func (f *forwarding) carry(ctx context.Context, stop context.CancelCauseFunc, co
 		f.warned = true
 		_, _ = fmt.Fprintln(f.e.stderr)
 		f.e.warn("A connection was reset on the Nyte server's side",
-			step{label: "See what listens on the server's machine", argv: []string{"nyte", "api", "call", "ports.list"}},
+			step{label: "See what listens on the server's machine", argv: []string{"nyte", "api", "call", "ports.watch", "--first"}},
 			row{"Server reported", printable(reset.Reason)})
 	}
 }

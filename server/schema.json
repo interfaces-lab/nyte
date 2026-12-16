@@ -2114,18 +2114,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "ports.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/ports.Listening" }
-      },
-      "description": "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result. Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "ports.watch": {
       "type": "object",
       "properties": {
@@ -6159,7 +6147,6 @@
     "models.set_listings",
     "models.watch",
     "ports.forward",
-    "ports.list",
     "ports.watch",
     "runs.append",
     "runs.attachment",
@@ -6285,7 +6272,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "19af4079af2d",
+  "hash": "243b54809ef0",
   "services": {
     "type": "object",
     "properties": {

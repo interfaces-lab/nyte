@@ -2067,10 +2067,6 @@ export interface Methods {
     };
     result: PortsForward;
   };
-  "ports.list": {
-    params: {};
-    result: PortsListening;
-  };
   "ports.watch": {
     params: {};
     events: PortsListening;
@@ -2998,9 +2994,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "stream": true
   },
   "ports.forward": {},
-  "ports.list": {
-    "repeatable": true
-  },
   "ports.watch": {
     "repeatable": true,
     "stream": true
@@ -3146,4 +3139,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "19af4079af2d";
+export const schemaHash = "243b54809ef0";

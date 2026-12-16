@@ -30,7 +30,7 @@ type Port struct {
 	Command string `json:"command,omitzero" jsonschema:"the process's command line, left out when it can't be read"`
 }
 
-// Listening is the snapshot of listening TCP ports returned by ports.list and ports.watch.
+// Listening is the snapshot of listening TCP ports that ports.watch sends.
 type Listening struct {
 	api.Object
 
@@ -80,14 +80,9 @@ func (p *Ports) Methods() []api.Method {
 	const listed = "Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it."
 
 	return []api.Method{
-		api.Define("ports.list", "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result. "+listed, p.list, api.Repeatable),
 		api.Stream("ports.watch", "Follow the TCP ports the owner's processes on the server's machine listen on. The first event is the list as it is, and each later one replaces it whole, sent when it changes. The server looks every quarter second at first, and less often while nothing changes, up to every 4 seconds. "+listed+" Cancel the request to stop.", p.watch, api.Repeatable),
 		api.Define("ports.forward", "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection. The answer is a ticket to redeem once on /api/data before it expires: open a WebSocket there with the subprotocol nyte.data.bytes.v1 and send a binary message of the byte 0x01 and the ticket's 16 bytes, decoded from URL-safe base64. The server connects to the port and answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol). Each later message is a frame: 0x04 and up to 64 KiB of data; 0x03 and a little-endian 64-bit count of the data bytes read so far; or 0x05 alone for no more data, a TCP half-close. Send at most 2 MiB of data the other side hasn't counted as read, and count what you read every 512 KiB or so. Once both sides have sent 0x05 and read everything, close with 1000. Any other close resets the connection; 4012 says why, as when the server couldn't connect to the port.", p.forward),
 	}
-}
-
-func (p *Ports) list(context.Context, api.Owner, api.None) (Listening, error) {
-	return look()
 }
 
 func (p *Ports) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(Listening) error) (api.None, error) {
