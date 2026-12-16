@@ -59,7 +59,6 @@ type forwarding struct {
 	port       int
 
 	mu     sync.Mutex
-	open   map[*net.TCPConn]bool
 	warned bool
 }
 
@@ -152,34 +151,23 @@ func (e *env) forward(target string, localPort int) error {
 	}()
 	context.AfterFunc(ctx, func() { _ = listener.Close() })
 
-	carried := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port, open: map[*net.TCPConn]bool{}}
+	carried := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port}
 	var wg sync.WaitGroup
-
 	for {
 		accepted, err := listener.Accept()
 		if err != nil {
 			break
 		}
 		conn := accepted.(*net.TCPConn)
-
-		carried.mu.Lock()
-		carried.open[conn] = true
-		carried.mu.Unlock()
-
 		wg.Go(func() {
+			// Stopping resets the connections still carried.
+			defer context.AfterFunc(ctx, func() {
+				_ = conn.SetLinger(0)
+				_ = conn.Close()
+			})()
 			carried.carry(ctx, stop, conn)
-			carried.mu.Lock()
-			delete(carried.open, conn)
-			carried.mu.Unlock()
 		})
 	}
-
-	carried.mu.Lock()
-	for conn := range carried.open {
-		_ = conn.SetLinger(0)
-		_ = conn.Close()
-	}
-	carried.mu.Unlock()
 	wg.Wait()
 
 	if failed, ok := errors.AsType[*failure](context.Cause(ctx)); ok {

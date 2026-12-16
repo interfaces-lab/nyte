@@ -21,19 +21,18 @@ import "fmt"
 // Awake keeps the Mac from going to sleep on its own while it holds. A closed
 // lid or a sleep the user asks for still sleeps it. One goroutine owns it.
 type Awake struct {
-	id   C.IOPMAssertionID
-	held bool
+	// id is the assertion held, or kIOPMNullAssertionID, which is 0.
+	id C.IOPMAssertionID
 }
 
 // Set holds the Mac awake or lets it go; setting what it already is does nothing.
 func (a *Awake) Set(hold bool) error {
-	if hold == a.held {
+	if hold == (a.id != C.kIOPMNullAssertionID) {
 		return nil
 	}
 	if !hold {
 		rc := C.awakeRelease(a.id)
 		a.id = C.kIOPMNullAssertionID
-		a.held = false
 		if rc != C.kIOReturnSuccess {
 			return fmt.Errorf("IOPMAssertionRelease failed: %#x", uint32(rc))
 		}
@@ -43,6 +42,6 @@ func (a *Awake) Set(hold bool) error {
 	if rc := C.awakeHold(&id); rc != C.kIOReturnSuccess {
 		return fmt.Errorf("IOPMAssertionCreateWithName failed: %#x", uint32(rc))
 	}
-	a.id, a.held = id, true
+	a.id = id
 	return nil
 }
