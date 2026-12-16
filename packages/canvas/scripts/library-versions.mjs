@@ -18,29 +18,12 @@ const LIBRARIES = [
   ...Object.keys(dependencies).filter((name) => name.startsWith("@nivo/")),
 ];
 
-const versions = [];
-
-const exports = [];
-
-for (const name of LIBRARIES) {
-  const key = /^[a-z]+$/.test(name) ? name : `"${name}"`;
-  const names = `"${Object.keys(await import(name))
-    .toSorted()
-    .join(" ")}"`;
-  versions.push(`  ${key}: "${dependencies[name]}",`);
-  exports.push(
-    key.length + names.length + 5 > 100 ? `  ${key}:\n    ${names},` : `  ${key}: ${names},`,
-  );
-}
-
 const catalog = [
   "export const CANVAS_LIBRARY_VERSIONS = {",
-  ...versions,
+  ...LIBRARIES.map(
+    (name) => `  ${/^[a-z]+$/.test(name) ? name : `"${name}"`}: "${dependencies[name]}",`,
+  ),
   "} as const;",
-  "",
-  "export const CANVAS_LIBRARY_EXPORTS = {",
-  ...exports,
-  "} satisfies Record<keyof typeof CANVAS_LIBRARY_VERSIONS, string>;",
   "",
 ].join("\n");
 
