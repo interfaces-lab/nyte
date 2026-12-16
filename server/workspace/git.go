@@ -36,6 +36,78 @@ var userGit = sync.OnceValues(func() (string, error) {
 	return found, nil
 })
 
+// Git is where git keeps the repository a folder is in.
+type Git struct {
+	// Dir is the folder's git directory, and Common the one shared by the
+	// linked worktrees of its repository.
+	Dir, Common string
+	// Objects is the folder that holds the repository's objects.
+	Objects string
+	// Top is the top of the folder's work tree. It is empty in a bare
+	// repository or a git directory, which have none.
+	Top string
+}
+
+const gitsLimit = 1024
+
+var gits struct {
+	mu    sync.Mutex
+	known map[string]knownGit
+}
+
+type knownGit struct {
+	git   Git
+	marks []bool
+}
+
+// GitOf asks the user's git where the repository that folder is in is kept.
+// It is the zero Git when folder is in no repository. Git finds a repository
+// by the .git in the folder or one above it, so an answer is kept, and given
+// again without running git, while the folder and each .git stay where they
+// were.
+func GitOf(ctx context.Context, folder string) (Git, error) {
+	_, err := os.Stat(folder)
+	marks := []bool{err == nil}
+	for dir := folder; ; dir = filepath.Dir(dir) {
+		_, err = os.Lstat(filepath.Join(dir, ".git"))
+		marks = append(marks, err == nil)
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	gits.mu.Lock()
+	known, ok := gits.known[folder]
+	gits.mu.Unlock()
+	if ok && slices.Equal(known.marks, marks) {
+		return known.git, nil
+	}
+
+	flags := []string{"rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--git-path", "objects"}
+	out, err := ask(ctx, folder, nil, nil, append(flags, "--show-toplevel")...)
+	if err != nil && ctx.Err() == nil {
+		// A bare repository or a git directory has no work tree.
+		out, err = ask(ctx, folder, nil, nil, flags...)
+	}
+	if ctx.Err() != nil {
+		return Git{}, ctx.Err()
+	}
+	var g Git
+	if lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); err == nil && len(lines) >= 3 {
+		g = Git{Dir: lines[0], Common: lines[1], Objects: lines[2]}
+		if len(lines) == 4 {
+			g.Top = lines[3]
+		}
+	}
+
+	gits.mu.Lock()
+	if gits.known == nil || len(gits.known) >= gitsLimit {
+		gits.known = map[string]knownGit{}
+	}
+	gits.known[folder] = knownGit{git: g, marks: marks}
+	gits.mu.Unlock()
+	return g, nil
+}
+
 type gitError struct {
 	code int
 	said string

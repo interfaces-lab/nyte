@@ -34,19 +34,14 @@ type repository struct {
 }
 
 func locate(ctx context.Context, folder string) (*repository, error) {
-	out, err := ask(ctx, folder, nil, nil, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--git-path", "objects")
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	g, err := GitOf(ctx, folder)
+	if err != nil {
+		return nil, err
 	}
-	found := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-	if err != nil || len(found) != 4 {
-		return nil, noRepository(folder)
+	if g.Top == "" {
+		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
 	}
-	return &repository{root: found[0], gitDir: found[1], commonDir: found[2], objects: found[3]}, nil
-}
-
-func noRepository(folder string) error {
-	return &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
+	return &repository{root: g.Top, gitDir: g.Dir, commonDir: g.Common, objects: g.Objects}, nil
 }
 
 func (r *repository) follow(dir string) error {

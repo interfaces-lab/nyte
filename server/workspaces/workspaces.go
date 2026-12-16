@@ -19,6 +19,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/poll"
 	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const (
@@ -236,9 +237,24 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 }
 
 func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, []string, error) {
-	stamps := gitStamps(realPath)
-	if stamps == nil {
-		return false, "", nil, nil
+	g, err := workspace.GitOf(ctx, realPath)
+	if err != nil || g.Dir == "" {
+		return false, "", nil, err
+	}
+
+	// Stamp what git reads to list the worktrees: the git directory, the
+	// config, the worktrees folder and each linked worktree's gitdir file.
+	paths := []string{g.Dir, filepath.Join(g.Common, "config"), filepath.Join(g.Common, "worktrees")}
+	if linked, readErr := os.ReadDir(paths[2]); readErr == nil {
+		for _, e := range linked {
+			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
+		}
+	}
+	stamps := make([]fileStamp, len(paths))
+	for i, path := range paths {
+		if info, statErr := os.Stat(path); statErr == nil {
+			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
+		}
 	}
 
 	w.gitMu.Lock()
@@ -263,62 +279,6 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	w.gitMu.Unlock()
 
 	return isGit, main, linked, nil
-}
-
-// gitStamps stamps what git reads to list a folder's worktrees: the nearest
-// .git or bare repository above it, its config, its worktrees folder and each
-// linked worktree's gitdir file. It is nil when no repository is above.
-func gitStamps(dir string) []fileStamp {
-	entry := ""
-	for at := dir; entry == ""; {
-		if _, err := os.Stat(filepath.Join(at, ".git")); err == nil {
-			entry = filepath.Join(at, ".git")
-		} else if obj, objErr := os.Stat(filepath.Join(at, "objects")); objErr == nil && obj.IsDir() {
-			if _, headErr := os.Stat(filepath.Join(at, "HEAD")); headErr == nil {
-				entry = at
-			}
-		}
-
-		parent := filepath.Dir(at)
-		if entry == "" && parent == at {
-			return nil
-		}
-
-		at = parent
-	}
-
-	common := entry
-	if raw, err := os.ReadFile(entry); err == nil { //nolint:gosec // G304: entry is a .git pointer file in an owner workspace.
-		if target, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:"); ok {
-			if common = strings.TrimSpace(target); !filepath.IsAbs(common) {
-				common = filepath.Join(filepath.Dir(entry), common)
-			}
-		}
-	}
-
-	if raw, err := os.ReadFile(filepath.Join(common, "commondir")); err == nil { //nolint:gosec // G304: common comes from a workspace's .git metadata.
-		if dir := strings.TrimSpace(string(raw)); filepath.IsAbs(dir) {
-			common = dir
-		} else if dir != "" {
-			common = filepath.Join(common, dir)
-		}
-	}
-
-	paths := []string{entry, filepath.Join(common, "config"), filepath.Join(common, "worktrees")}
-	if linked, err := os.ReadDir(paths[2]); err == nil {
-		for _, e := range linked {
-			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
-		}
-	}
-
-	stamps := make([]fileStamp, len(paths))
-	for i, path := range paths {
-		if info, err := os.Stat(path); err == nil { //nolint:gosec // G703: path is git metadata under an owner workspace.
-			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
-		}
-	}
-
-	return stamps
 }
 
 func runGitWorktrees(ctx context.Context, dir string) (bool, string, []string, error) {
