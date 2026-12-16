@@ -200,7 +200,8 @@ export function llmsIndex(): string {
   return [
     "# Nyte",
     ...everyPage().map(
-      (page) => `- [${page.title}](${page.url})${page.description ? `: ${page.description}` : ""}`,
+      (page) =>
+        `- [${page.title}](${page.markdownUrl})${page.description ? `: ${page.description}` : ""}`,
     ),
   ].join("\n");
 }
