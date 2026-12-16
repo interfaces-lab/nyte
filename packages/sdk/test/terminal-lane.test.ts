@@ -29,27 +29,25 @@ function open(): LaneSocket {
   return new WebSocket(`ws+unix://${rig.socket}:${DATA_PATH}`, TERMINAL_SUBPROTOCOL);
 }
 
+// WARNING: the lane stays attached until the caller closes it; a closed owner hands the size back.
 async function follow(
   terminal: string,
   resume: { readonly epoch: number; readonly after: number },
   step: (frames: readonly TerminalFrame[], lane: TerminalLane) => boolean,
-): Promise<TerminalFrame[]> {
+): Promise<{ readonly frames: readonly TerminalFrame[]; readonly lane: TerminalLane }> {
   const ticket = await rig.server.call("terminals.connect", {});
   const frames: TerminalFrame[] = [];
-  const done = Promise.withResolvers<TerminalFrame[]>();
+  const done = Promise.withResolvers<{ frames: TerminalFrame[]; lane: TerminalLane }>();
   const lane: TerminalLane = new TerminalLane(
     open(),
     { ticket: ticket.ticket, terminal, client: "sdk-test", name: "Vitest", resume },
     (frame) => {
       frames.push(frame.type === "data" ? { ...frame, bytes: frame.bytes.slice() } : frame);
-      if (step(frames, lane)) {
-        lane.close();
-        done.resolve(frames);
-      }
+      if (step(frames, lane)) done.resolve({ frames, lane });
     },
     (reason) => {
       if (reason instanceof Error) done.reject(reason);
-      else done.resolve(frames);
+      else done.resolve({ frames, lane });
     },
   );
 
@@ -72,9 +70,10 @@ test("the lane carries raw bytes from the first one and ends with the exit code"
     rows: 24,
   });
 
-  const frames = await follow(id, { epoch: await readEpoch(id), after: 0 }, (seen) =>
+  const { frames, lane } = await follow(id, { epoch: await readEpoch(id), after: 0 }, (seen) =>
     seen.some((frame) => frame.type === "exit"),
   );
+  lane.close();
 
   expect(frames.some((frame) => frame.type === "snapshot")).toBe(false);
   const printed = Buffer.concat(
@@ -95,10 +94,10 @@ test("a fresh lane starts with the screen, and a take is answered with who owns 
   });
 
   let wanted = false;
-  const frames = await follow(id, { epoch: 0, after: -1 }, (seen, lane) => {
+  const { frames, lane } = await follow(id, { epoch: 0, after: -1 }, (seen, attached) => {
     if (!wanted && seen.some((frame) => frame.type === "size")) {
       wanted = true;
-      lane.want(52, 21, "take");
+      attached.want(52, 21, "take");
     }
 
     return seen.some((frame) => frame.type === "size" && frame.answer);
@@ -123,6 +122,7 @@ test("a fresh lane starts with the screen, and a take is answered with who owns 
     columns: 52,
     rows: 21,
   });
+  lane.close();
   await rig.server.call("terminals.stop", { id });
 });
 
