@@ -6,6 +6,7 @@ import { loadNav } from "~/lib/pages";
 import { appName, siteDescription, siteTitle, siteUrl } from "~/lib/shared";
 import { themeScript } from "~/lib/theme";
 import globalCss from "~/styles/global.css?url";
+import interLatin from "@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url";
 
 const devStylex = import.meta.env.DEV
   ? {
@@ -37,6 +38,13 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: globalCss },
+      {
+        rel: "preload",
+        href: interLatin,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
       ...devStylex.links,
       { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
       { rel: "apple-touch-icon", href: "/apple-icon.png" },
