@@ -5,7 +5,12 @@ import type { TailnetStatus } from "../modules/nyte-tailscale/src/nyte-tailscale
 import { controlUrl } from "../src/computers/connection.ts";
 import type { SavedHost } from "../src/computers/connection.ts";
 import { createResume } from "../src/computers/resume.ts";
-import { dialReady, sameStatus, tailnetGate } from "../src/computers/tailnet-gate.ts";
+import {
+  AWAKE_WAIT_MS,
+  dialReady,
+  sameStatus,
+  tailnetGate,
+} from "../src/computers/tailnet-gate.ts";
 import type { TailnetGates } from "../src/computers/tailnet-gate.ts";
 import { tailnetSocket } from "../src/computers/tailnet-socket.ts";
 
@@ -29,15 +34,27 @@ const RUNNING: TailnetStatus = {
 interface FakeTailnet extends TailnetGates {
   readonly listeners: Set<() => void>;
   set(status: TailnetStatus): void;
+  wake(): Promise<void>;
+  woke(): void;
 }
 
 function fakeTailnet(): FakeTailnet {
   let status: TailnetStatus = { state: "starting" };
+  let waking: PromiseWithResolvers<void> | undefined;
   const listeners = new Set<() => void>();
 
   return {
     listeners,
     gate: (url) => tailnetGate("builtIn", status, url),
+    awake: () => waking?.promise ?? Promise.resolve(),
+    wake() {
+      waking ??= Promise.withResolvers<void>();
+      return waking.promise;
+    },
+    woke() {
+      waking?.resolve();
+      waking = undefined;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -133,13 +150,14 @@ describe("the host connection's gate", () => {
 describe("resume", () => {
   function resumeWith(wakeNode: () => Promise<void> = () => Promise.resolve()) {
     const node = vi.fn(wakeNode);
+    const connections = vi.fn();
     const wake = vi.fn();
-    const resume = createResume({ backgrounded: false, wakeNode: node, wake });
-    return { resume, node, wake };
+    const resume = createResume({ backgrounded: false, wakeNode: node, resume: connections, wake });
+    return { resume, node, connections, wake };
   }
 
   it("does nothing when the app comes back from inactive, and stays in the foreground", async () => {
-    const { resume, node, wake } = resumeWith();
+    const { resume, node, connections, wake } = resumeWith();
     const foreground: boolean[] = [];
 
     for (const state of ["inactive", "active", "inactive", "active"] as const) {
@@ -148,25 +166,31 @@ describe("resume", () => {
     }
     await flush();
     expect(node).not.toHaveBeenCalled();
+    expect(connections).not.toHaveBeenCalled();
     expect(wake).not.toHaveBeenCalled();
     expect(foreground).toEqual([true, true, true, true]);
   });
 
-  it("after the background, wakes the node first and the connections once, joining a trigger that overlaps", async () => {
+  it("after the background, resumes the connections at once and wakes them once the node is back, joining a trigger that overlaps", async () => {
     const woken = Promise.withResolvers<void>();
-    const { resume, node, wake } = resumeWith(() => woken.promise);
+    const { resume, node, connections, wake } = resumeWith(() => woken.promise);
 
     resume.appState("inactive");
     resume.appState("background");
     expect(resume.foreground()).toBe(false);
     resume.appState("active");
     expect(resume.foreground()).toBe(true);
+    expect(connections).toHaveBeenCalledTimes(1);
+    expect(node.mock.invocationCallOrder[0]).toBeLessThan(
+      connections.mock.invocationCallOrder[0] ?? 0,
+    );
     resume.appState("background");
     resume.appState("active");
     resume.path({ satisfied: false, interfaces: "" });
     resume.path({ satisfied: true, interfaces: "wifi:en0" });
     await flush();
     expect(node).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveBeenCalledTimes(2);
     expect(wake).not.toHaveBeenCalled();
 
     woken.resolve();
@@ -183,8 +207,8 @@ describe("resume", () => {
     expect(wake).toHaveBeenCalledTimes(1);
   });
 
-  it("wakes on a change of interfaces or a return online, never on a repeated path", async () => {
-    const { resume, node, wake } = resumeWith();
+  it("wakes on a change of interfaces or a return online, never on a repeated path, and resumes nothing", async () => {
+    const { resume, node, connections, wake } = resumeWith();
 
     resume.path({ satisfied: true, interfaces: "wifi:en0" });
     resume.path({ satisfied: true, interfaces: "wifi:en0" });
@@ -202,5 +226,47 @@ describe("resume", () => {
     resume.path({ satisfied: true, interfaces: "cellular:pdp_ip0,wifi:en0" });
     await flush();
     expect(wake).toHaveBeenCalledTimes(2);
+    expect(connections).not.toHaveBeenCalled();
+  });
+});
+
+describe("the return to the foreground", () => {
+  it("gives up a dial from before the background at once, and sends the new one once the node is awake", async () => {
+    const tailnet = fakeTailnet();
+    tailnet.set(RUNNING);
+    const connection = openHost(tailnet, STUDIO);
+    await flush();
+    expect(sockets).toHaveLength(1);
+
+    const resume = createResume({
+      backgrounded: false,
+      wakeNode: () => tailnet.wake(),
+      resume: () => connection.resume(),
+      wake: () => connection.wake(),
+    });
+    resume.appState("background");
+    resume.appState("active");
+    await flush();
+    expect(sockets).toHaveLength(1);
+
+    tailnet.woke();
+    await flush();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("dials without the node's wake once it has run for 5 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const tailnet = fakeTailnet();
+      tailnet.set(RUNNING);
+      void tailnet.wake();
+      openHost(tailnet, STUDIO);
+      await vi.advanceTimersByTimeAsync(AWAKE_WAIT_MS - 1);
+      expect(sockets).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sockets).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

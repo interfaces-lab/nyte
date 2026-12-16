@@ -28,6 +28,8 @@ const listeners = new Set<() => void>();
 
 let state: TailnetState = { route: storedRoute(), status: nyteTailscale.status() };
 
+let waking: Promise<void> = Promise.resolve();
+
 nyteTailscale.addListener("onStatus", (status) => publish({ ...state, status }));
 
 apply();
@@ -64,11 +66,19 @@ export const tailnet = {
    * if it stopped, then has it check its proxy and rebind. Resolves at once on the Tailscale app's
    * route.
    */
-  async wake(): Promise<void> {
-    if (state.route !== "builtIn") return;
-    await nyteTailscale.start(CONTROL_URL);
-    await nyteTailscale.wake();
+  wake(): Promise<void> {
+    if (state.route !== "builtIn") return Promise.resolve();
+    const run = nyteTailscale.start(CONTROL_URL).then(() => nyteTailscale.wake());
+    waking = run.catch(() => undefined);
+
+    return run;
   },
+  /**
+   * Resolves once a wake under way has settled, either way, and at once when none runs. A dial
+   * made before then goes through the listener and sockets iOS may have taken while the app was
+   * suspended.
+   */
+  awake: (): Promise<void> => waking,
   /** The HTTP status `url` answers a GET with through the node, or null when nothing answered. */
   probe: (url: string): Promise<number | null> => nyteTailscale.probe(url),
 };

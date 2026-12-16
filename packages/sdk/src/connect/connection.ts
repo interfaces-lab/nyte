@@ -82,6 +82,14 @@ export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
    * Call it when the network or the route to the server changes.
    */
   wake(): void;
+  /**
+   * Says the app is back from a suspension, which can kill its socket and a dial under way
+   * without a word. A dial under way or a wait to retry gives way to a dial now. An open
+   * connection that has been quiet longer than the server keeps one is dropped and dialled again
+   * at once; any other is dropped when it doesn't answer within 2 s. A drop this causes doesn't
+   * count toward making the connection unstable. Call it when the app returns to the foreground.
+   */
+  resume(): void;
 }
 
 const OPEN = 1;
@@ -94,8 +102,18 @@ const DIAL_DEADLINE_MS = 8000;
 const WAKE_REDIALS_AFTER_MS = 1000;
 const WAKE_QUIET_MS = 1000;
 const PROBE_MS = 3000;
+const RESUME_PROBE_MS = 2000;
+const SERVER_DROPS_AFTER_MS = 45_000;
 const CLOSED = "The connection to the server closed.";
 const SILENT = "The server didn't answer.";
+
+interface Probe {
+  readonly server: Server;
+  readonly late: AbortController;
+  due: number;
+  timer: ReturnType<typeof setTimeout>;
+  blameless: boolean;
+}
 
 const msg = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
@@ -128,7 +146,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let wakeSpent = false;
   let openedAt = 0;
   let heardAt = -Infinity;
-  let probing = false;
+  let probing: Probe | undefined;
   let gated = false;
   let retryNow = (): void => undefined;
   const ending = new AbortController();
@@ -155,12 +173,14 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     });
   };
 
-  const drop = (server: Server, reason: string): void => {
+  const drop = (server: Server, reason: string, blameless = false): void => {
     const active = current === server;
     if (active) current = null;
     server.close();
     if (!active || halted()) return;
-    if (heardAt > -Infinity && Date.now() - openedAt >= HEALTHY_AFTER_MS) {
+    if (blameless) {
+      skipWait = true;
+    } else if (heardAt > -Infinity && Date.now() - openedAt >= HEALTHY_AFTER_MS) {
       failures = 0;
       earlyDrops = 0;
       wakeSpent = false;
@@ -307,6 +327,41 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }
   };
 
+  const quietFor = (): number => Date.now() - Math.max(openedAt, heardAt);
+
+  const probe = (live: Server, within = PROBE_MS, blameless = false): void => {
+    const due = Date.now() + within;
+    const running = probing;
+    if (running?.server === live) {
+      running.blameless ||= blameless;
+      if (due >= running.due) return;
+      clearTimeout(running.timer);
+      running.due = due;
+      running.timer = setTimeout(() => running.late.abort(), within);
+      return;
+    }
+    const asked = Date.now();
+    const late = new AbortController();
+    const asking: Probe = {
+      server: live,
+      due,
+      late,
+      blameless,
+      timer: setTimeout(() => late.abort(), within),
+    };
+    probing = asking;
+    live
+      .call("server.version", {}, { signal: late.signal })
+      .catch((cause: unknown) => {
+        if (heardAt >= asked) return;
+        drop(live, late.signal.aborted ? SILENT : msg(cause), asking.blameless);
+      })
+      .finally(() => {
+        clearTimeout(asking.timer);
+        if (probing === asking) probing = undefined;
+      });
+  };
+
   const watch: Server["watch"] = async function* (method, params, opts) {
     while (!aborted(opts?.signal)) {
       let live: Server | undefined;
@@ -348,21 +403,22 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         retryNow();
         return;
       }
-      if (probing || Date.now() - heardAt < WAKE_QUIET_MS) return;
-      probing = true;
-      const asked = Date.now();
-      const late = new AbortController();
-      const timer = setTimeout(() => late.abort(), PROBE_MS);
-      live
-        .call("server.version", {}, { signal: late.signal })
-        .catch((cause: unknown) => {
-          if (heardAt >= asked) return;
-          drop(live, late.signal.aborted ? SILENT : msg(cause));
-        })
-        .finally(() => {
-          clearTimeout(timer);
-          probing = false;
-        });
+      if (Date.now() - heardAt < WAKE_QUIET_MS) return;
+      probe(live);
+    },
+    resume() {
+      if (halted()) return;
+      wakeSpent = false;
+      const live = current;
+      if (live === null) {
+        if (gated) return;
+        skipWait = true;
+        dialing?.quit.abort(new ServerError("unavailable", SILENT));
+        retryNow();
+        return;
+      }
+      if (quietFor() >= SERVER_DROPS_AFTER_MS) return drop(live, SILENT, true);
+      probe(live, RESUME_PROBE_MS, true);
     },
     close() {
       closed = true;

@@ -76,6 +76,7 @@ let opened = 0;
 let route = tailnet.snapshot().route;
 
 savedHosts.subscribe(follow);
+network.onResume(() => running?.runtime.connection.resume());
 network.onWake(() => running?.runtime.connection.wake());
 tailnet.subscribe(() => {
   if (route === tailnet.snapshot().route) return;
@@ -187,6 +188,7 @@ function runtimeFor(host: SavedHost, key: string): HostRuntime {
   const presentation = presentHost({
     state: connection.state,
     path: { get: network.snapshot, subscribe: network.subscribe },
+    foreground: { get: network.foreground, subscribe: network.subscribe },
     gate: { get: () => tailnet.gate(host.address), subscribe: tailnet.subscribe },
     seen: (at) => store.records.set(SEEN_KEY, String(at)),
   });

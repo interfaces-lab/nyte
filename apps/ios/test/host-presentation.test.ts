@@ -63,11 +63,12 @@ function host() {
   const state = cell<ConnectionState>({ kind: "connecting" });
   const path = cell<Reachability>({ kind: "online" });
   const gate = cell<TailnetGate>({ kind: "ready" });
+  const foreground = cell(true);
   const seen: number[] = [];
-  const store = presentHost({ state, path, gate, seen: (at) => seen.push(at) });
+  const store = presentHost({ state, path, gate, foreground, seen: (at) => seen.push(at) });
   const status = () => store.get().status;
 
-  return { state, path, gate, seen, store, status };
+  return { state, path, gate, foreground, seen, store, status };
 }
 
 function settled() {
@@ -180,6 +181,55 @@ describe("the host's presentation", () => {
     vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
     quick.state.set(OPEN);
     expect(quick.status()).toEqual({ kind: "live" });
+  });
+});
+
+describe("the host's presentation across the background", () => {
+  it("shows nothing when the return finds the socket dead and a redial ends the loss within the grace", () => {
+    const studio = settled();
+    studio.foreground.set(false);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    studio.foreground.set(true);
+    studio.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    studio.state.set(OPEN);
+    vi.advanceTimersByTime(HELD_MS);
+
+    expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.publishes()).toBe(0);
+  });
+
+  it("keeps the screen as it was through a loss in the background, and times it from the return", () => {
+    const studio = settled();
+    const lost = Date.now();
+    studio.foreground.set(false);
+    studio.state.set(away());
+    vi.advanceTimersByTime(UNREACHABLE_MS * 6);
+    expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.publishes()).toBe(0);
+
+    studio.foreground.set(true);
+    expect(studio.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    expect(studio.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(1);
+    expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
+    expect(studio.store.get().since).toBe(lost);
+    vi.advanceTimersByTime(UNREACHABLE_MS - STATUS_GRACE_MS);
+    expect(studio.status()).toEqual({ kind: "away", phase: "unreachable" });
+  });
+
+  it("ends a loss from the background at once when the redial is quick, with no loss to hold on screen", () => {
+    const studio = settled();
+    studio.foreground.set(false);
+    studio.state.set(away());
+    vi.advanceTimersByTime(60_000);
+    studio.foreground.set(true);
+    vi.advanceTimersByTime(800);
+    studio.state.set(OPEN);
+
+    expect(studio.status()).toEqual({ kind: "live" });
+    expect(studio.publishes()).toBe(0);
   });
 });
 

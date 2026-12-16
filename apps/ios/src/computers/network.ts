@@ -14,11 +14,16 @@ const listeners = new Set<() => void>();
 
 const wakes = new Set<() => void>();
 
+const resumes = new Set<() => void>();
+
 let reachability: Reachability = ONLINE;
 
 const resume = createResume({
   backgrounded: AppState.currentState === "background",
   wakeNode: () => tailnet.wake(),
+  resume: () => {
+    for (const listener of resumes) listener();
+  },
   wake: () => {
     for (const wake of wakes) wake();
   },
@@ -56,6 +61,14 @@ export const network = {
 
     return () => wakes.delete(listener);
   },
+  /** Calls `listener` the moment the app returns from the background, as the node starts waking. */
+  onResume: (listener: () => void): (() => void) => {
+    resumes.add(listener);
+
+    return () => resumes.delete(listener);
+  },
+  /** Whether the app is in front, as {@link useForeground} reads it. */
+  foreground: (): boolean => resume.foreground(),
 };
 
 export function useReachability(): Reachability {

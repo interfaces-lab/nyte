@@ -80,7 +80,12 @@ export function sameStatus(a: TailnetStatus, b: TailnetStatus): boolean {
 export interface TailnetGates {
   gate(url: string): TailnetGate;
   subscribe(listener: () => void): () => void;
+  /** Resolves once the node is back from a suspension, at once when it isn't waking. */
+  awake(): Promise<void>;
 }
+
+/** The longest a dial waits on the node's wake, so one that hangs can't hold the connection. */
+export const AWAKE_WAIT_MS = 5000;
 
 /** Resolves with the gate on `url` once `until` holds for it, or with undefined once `signal` aborts. */
 export function waitForGate<Gate extends TailnetGate>(
@@ -107,15 +112,20 @@ export function waitForGate<Gate extends TailnetGate>(
 }
 
 /**
- * What a connection to the host at `address` waits on before each dial, as `open`'s `ready`: the
- * gate opening. It waits through starting, sign-in, approval and a stopped node, and ends when the
- * connection closes, such as on a host switch.
+ * What a connection to the host at `address` waits on before each dial, as `open`'s `ready`: a
+ * node waking after a suspension to finish, up to {@link AWAKE_WAIT_MS}, then the gate opening. It
+ * waits through starting, sign-in, approval and a stopped node, and ends when the connection
+ * closes, such as on a host switch.
  */
 export function dialReady(
   gates: TailnetGates,
   address: string,
 ): (signal: AbortSignal) => Promise<void> {
   return async (signal) => {
+    await Promise.race([
+      gates.awake(),
+      new Promise((resolve) => setTimeout(resolve, AWAKE_WAIT_MS)),
+    ]);
     await waitForGate(gates, address, signal, (gate) => gate.kind === "ready");
   };
 }

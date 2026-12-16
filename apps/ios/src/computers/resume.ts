@@ -7,14 +7,21 @@ export interface ResumeOptions {
   readonly backgrounded: boolean;
   /** Brings the route to hosts back, such as `tailnet.wake()`. */
   readonly wakeNode: () => Promise<void>;
+  /**
+   * Tells the host connections the app is back from the background, the moment it is, so a socket
+   * the suspension killed is replaced instead of waited out. It runs once the node's wake has
+   * begun, so a dial it starts waits for the node.
+   */
+  readonly resume: () => void;
   /** Wakes the host connections, once the node is back. */
   readonly wake: () => void;
 }
 
 /**
- * When host connections recover. A return from the background, the phone coming back online, or a
- * move to other interfaces wakes the node and then the connections, once; a trigger while that
- * runs joins it. A sheet, Face ID or Control Center over the app, or a repeated path, does nothing.
+ * When host connections recover. A return from the background resumes them at once, and it, the
+ * phone coming back online, or a move to other interfaces wakes the node and then the
+ * connections, once; a trigger while that runs joins it. A sheet, Face ID or Control Center over
+ * the app, or a repeated path, does nothing.
  */
 export interface Resume {
   /** Whether the app is in front: anything but the background. */
@@ -48,6 +55,7 @@ export function createResume(options: ResumeOptions): Resume {
       } else if (state === "active" && backgrounded) {
         backgrounded = false;
         recover();
+        options.resume();
       }
     },
     path(next) {

@@ -31,6 +31,8 @@ export interface PresentationSources {
   readonly state: Live<ConnectionState>;
   readonly path: Live<Reachability>;
   readonly gate: Live<TailnetGate>;
+  /** Whether the app is in front. Nobody sees a loss in the background, so its clock waits for the return. */
+  readonly foreground: Live<boolean>;
   /** Keeps when the host last held a connection, after a loss the person saw. */
   readonly seen: (at: number) => void;
 }
@@ -56,10 +58,14 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
     server: undefined,
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let behind = !sources.foreground.get();
+  let returnedAt = -Infinity;
+
+  const clockFrom = (at: number): number => Math.max(at, returnedAt);
 
   const present = (raw: HostStatus, now: number): HostStatus => {
     if (lostAt === undefined) return raw;
-    const lostFor = now - lostAt;
+    const lostFor = behind ? 0 : now - clockFrom(lostAt);
     const loss: HostStatus =
       lostFor < STATUS_GRACE_MS
         ? shown.status
@@ -83,6 +89,9 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
 
   const update = (): void => {
     const now = Date.now();
+    const front = sources.foreground.get();
+    if (front && behind) returnedAt = now;
+    behind = !front;
     const state = sources.state.get();
     const raw = rawStatus(state, sources.path.get(), sources.gate.get());
 
@@ -109,7 +118,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
     sawLoss ||= statusShown(status);
     clearTimeout(timer);
     if (lostAt !== undefined) {
-      const due = [lostAt + STATUS_GRACE_MS, lostAt + UNREACHABLE_MS];
+      const due = [clockFrom(lostAt) + STATUS_GRACE_MS, clockFrom(lostAt) + UNREACHABLE_MS];
       if (openedAt !== undefined) due.push(openedAt + STATUS_GRACE_MS, openedAt + HELD_MS);
       const wake = Math.min(...due.filter((at) => at > now));
       if (wake < Infinity) timer = setTimeout(update, wake - now);
@@ -119,7 +128,7 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
     for (const listener of listeners) listener();
   };
 
-  const stops = [sources.state, sources.path, sources.gate].map((source) =>
+  const stops = [sources.state, sources.path, sources.gate, sources.foreground].map((source) =>
     source.subscribe(update),
   );
   update();
