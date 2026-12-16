@@ -14,6 +14,7 @@ import (
 // Wire is the wire format a custom provider speaks.
 type Wire string
 
+// JSONSchema returns the JSON Schema the API checks a Wire against.
 func (Wire) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{"openai-completions", "openai-responses", "anthropic-messages"}}
 }

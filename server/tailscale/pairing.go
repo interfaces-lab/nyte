@@ -28,16 +28,22 @@ const (
 	notWaitingMsg = "No device with that key is waiting to pair: it may have given up, or the window closed."
 )
 
-// Answer reports the state of a pairing request.
+// Answer says where a device's request to pair stands.
 type Answer string
 
 const (
-	AnswerWaiting  Answer = "waiting"
-	AnswerPaired   Answer = "paired"
+	// AnswerWaiting is a request the owner hasn't answered.
+	AnswerWaiting Answer = "waiting"
+	// AnswerPaired is a request the owner confirmed.
+	AnswerPaired Answer = "paired"
+	// AnswerRejected is a request the owner turned away.
 	AnswerRejected Answer = "rejected"
-	AnswerClosed   Answer = "closed"
+	// AnswerClosed is a request whose pairing window closed before the owner
+	// answered.
+	AnswerClosed Answer = "closed"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Answer against.
 func (Answer) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{AnswerWaiting, AnswerPaired, AnswerRejected, AnswerClosed}}
 }

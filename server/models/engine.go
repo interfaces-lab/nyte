@@ -12,23 +12,31 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// StepType identifies the kind of step emitted during a sign-in flow.
+// StepType says what a step of a sign-in asks of the owner.
 type StepType string
 
 const (
-	StepOpen    StepType = "open"
-	StepPaste   StepType = "paste"
-	StepChoose  StepType = "choose"
+	// StepOpen asks the owner to open URL in a browser, and to enter Code
+	// there when there is one.
+	StepOpen StepType = "open"
+	// StepPaste asks the owner to send something back with accounts.answer.
+	StepPaste StepType = "paste"
+	// StepChoose asks the owner to pick one of Options with accounts.answer.
+	StepChoose StepType = "choose"
+	// StepWaiting has nothing for the owner to do yet.
 	StepWaiting StepType = "waiting"
-	StepDone    StepType = "done"
-	StepFailed  StepType = "failed"
+	// StepDone ends a sign-in that succeeded.
+	StepDone StepType = "done"
+	// StepFailed ends a sign-in that failed, with Message saying why.
+	StepFailed StepType = "failed"
 )
 
+// JSONSchema returns the JSON Schema the API checks a StepType against.
 func (StepType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepOpen, StepPaste, StepChoose, StepWaiting, StepDone, StepFailed}}
 }
 
-// Step is one event emitted on an accounts.login stream.
+// Step is one step of a sign-in, as accounts.login sends it.
 type Step struct {
 	api.Object
 	Type        StepType       `json:"type"`

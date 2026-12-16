@@ -1,3 +1,7 @@
+// Package tailscale puts the server on the owner's tailnet, so devices paired
+// with it reach it over HTTPS from anywhere. It runs an embedded Tailscale
+// node that serves only the owner's paired devices, and it pairs a new device
+// when the owner confirms the code both screens show.
 package tailscale
 
 import (
@@ -39,40 +43,61 @@ const (
 
 var whoisWithin = 5 * time.Second
 
-// State reports the lifecycle state of the embedded Tailscale node.
+// State says how the server's tailnet node is doing.
 type State string
 
 const (
-	StateDisabled   State = "disabled"
-	StateStarting   State = "starting"
+	// StateDisabled is a node the owner hasn't turned on.
+	StateDisabled State = "disabled"
+	// StateStarting is a node that is starting.
+	StateStarting State = "starting"
+	// StateNeedsLogin is a node that waits for the owner to sign in at
+	// AuthURL.
 	StateNeedsLogin State = "needs_login"
-	StateRunning    State = "running"
-	StateStopped    State = "stopped"
+	// StateRunning is a node on the tailnet.
+	StateRunning State = "running"
+	// StateStopped is a node that failed, with Error saying why.
+	StateStopped State = "stopped"
 )
 
+// JSONSchema returns the JSON Schema the API checks a State against.
 func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateDisabled, StateStarting, StateNeedsLogin, StateRunning, StateStopped}}
 }
 
-// HTTPS reports whether the tailnet node can serve TLS certificates.
+// HTTPS says whether the node can serve HTTPS with a certificate the tailnet
+// issued.
 type HTTPS string
 
 const (
-	HTTPSPending     HTTPS = "pending"
-	HTTPSAvailable   HTTPS = "available"
+	// HTTPSPending is a node that doesn't know yet.
+	HTTPSPending HTTPS = "pending"
+	// HTTPSAvailable is a node that serves HTTPS.
+	HTTPSAvailable HTTPS = "available"
+	// HTTPSUnavailable is a node that can't, such as one that is off or on a
+	// tailnet without HTTPS certificates.
 	HTTPSUnavailable HTTPS = "unavailable"
 )
 
+// JSONSchema returns the JSON Schema the API checks an HTTPS against.
 func (HTTPS) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{HTTPSPending, HTTPSAvailable, HTTPSUnavailable}}
 }
 
 // Options configures a Tailscale Node.
 type Options struct {
-	Dir        string
+	// Dir is the folder of the node's state and of the paired devices.
+	Dir string
+
+	// ControlURL is the tailnet's coordination server, Tailscale's when
+	// empty.
 	ControlURL string
-	ServerID   string
-	Log        *slog.Logger
+
+	// ServerID is the server's ID, which a pairing link carries.
+	ServerID string
+
+	// Log receives what the node logs.
+	Log *slog.Logger
 
 	// Hostname is what the node asks the tailnet to call it until the owner
 	// chooses: nyte when empty. Two servers that ask for one name get it
@@ -84,7 +109,8 @@ type Options struct {
 	Name func() string
 }
 
-// Node manages the optional owner-only HTTPS listener on the tailnet and device pairing.
+// Node is the server's tailnet node, and the service that pairs devices with
+// it.
 type Node struct {
 	opts    Options
 	pairs   *pairs
@@ -125,7 +151,8 @@ type enableParams struct {
 	Hostname string `json:"hostname,omitzero"`
 }
 
-// New constructs a disabled Tailscale Node rooted at opts.Dir.
+// New returns a node that keeps its state in opts.Dir. It is off until Serve
+// starts it.
 func New(opts Options) *Node {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
@@ -143,7 +170,7 @@ func New(opts Options) *Node {
 	}
 }
 
-// Methods returns the tailscale and pairing RPC methods.
+// Methods returns the API methods the service serves.
 func (t *Node) Methods() []api.Method {
 	return []api.Method{
 		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read, api.Repeatable),
@@ -161,7 +188,8 @@ func (t *Node) Methods() []api.Method {
 	}
 }
 
-// Serve loads persisted pairing/settings state and starts the node if enabled.
+// Serve loads the paired devices and the node's settings, and starts the node
+// when the owner turned it on. The node serves handler to paired devices.
 func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -189,7 +217,7 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	return nil
 }
 
-// Close stops the Tailscale node and waits for all listener goroutines to exit.
+// Close stops the node and waits for its listeners to stop.
 func (t *Node) Close() error {
 	t.mu.Lock()
 	t.halt()
@@ -604,7 +632,8 @@ func (g *gate) lookup(ctx context.Context, remoteAddr string) whoisResult {
 	return whoisResult{who: who, err: err}
 }
 
-// Admit returns the fail-closed tailnet caller attached to r by the gate.
+// Admit returns the caller the tailnet gate found for r, the owner on a
+// paired device, and fails for a request the gate didn't let through.
 func Admit(r *http.Request, _ uint64) (api.Caller, error) {
 	caller, ok := r.Context().Value(callerKey{}).(api.Caller)
 	if !ok {

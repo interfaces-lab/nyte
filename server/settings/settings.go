@@ -1,3 +1,7 @@
+// Package settings keeps the owner's settings: the server's own, and those
+// the connected extensions declare. A client shows each with its type,
+// default and value, and the owner changes it with settings.set. An extension
+// is sent the values of its settings as they change.
 package settings
 
 import (
@@ -21,31 +25,45 @@ import (
 )
 
 const (
+	// Server is the source of the server's own settings.
 	Server = "server"
 
 	kept = "settings"
 )
 
+// Type is the kind of value a setting takes, which also says how a client
+// shows it.
 type Type string
 
 const (
-	TypeSwitch  Type = "switch"
-	TypeText    Type = "text"
-	TypeNumber  Type = "number"
+	// TypeSwitch takes a boolean.
+	TypeSwitch Type = "switch"
+	// TypeText takes a string.
+	TypeText Type = "text"
+	// TypeNumber takes a number.
+	TypeNumber Type = "number"
+	// TypeInteger takes a whole number.
 	TypeInteger Type = "integer"
-	TypeChoice  Type = "choice"
-	TypeSecret  Type = "secret"
+	// TypeChoice takes one of the setting's choices.
+	TypeChoice Type = "choice"
+	// TypeSecret takes a string that only the extension that declared it is
+	// given.
+	TypeSecret Type = "secret"
 )
 
+// JSONSchema returns the JSON Schema the API checks a Type against.
 func (Type) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TypeSwitch, TypeText, TypeNumber, TypeInteger, TypeChoice, TypeSecret}}
 }
 
+// Choice is a value a choice setting can take, with the title a client shows.
 type Choice struct {
 	Value string `json:"value"`
 	Title string `json:"title"`
 }
 
+// Declaration describes a setting: its ID, how a client shows it, its type
+// and its default. Min and Max bound a number or an integer.
 type Declaration struct {
 	ID          string   `json:"id" jsonschema:"lowercase words joined by dots; an extension's start with its name and a dot"`
 	Title       string   `json:"title"`
@@ -79,10 +97,13 @@ var icons = []any{
 	"website", "window-app", "writing",
 }
 
+// JSONSchema returns the JSON Schema the API checks an Icon against: one of
+// the icons clients draw.
 func (Icon) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: icons}
 }
 
+// Setting is a declared setting with its value, as settings.watch sends it.
 type Setting struct {
 	Declaration
 
@@ -97,6 +118,7 @@ type declared struct {
 	sections   []Section
 }
 
+// Settings is the service that keeps the settings.
 type Settings struct {
 	store *store.Store
 
@@ -109,6 +131,8 @@ type Settings struct {
 	changed  chan struct{}
 }
 
+// New returns the service. It keeps the values in s, and declares builtIn and
+// sections as the server's.
 func New(s *store.Store, builtIn []Declaration, sections []Section) *Settings {
 	sources := map[string]string{}
 	for _, d := range builtIn {
@@ -136,6 +160,7 @@ type setParams struct {
 	Value api.JSON `json:"value"`
 }
 
+// Methods returns the API methods the service serves.
 func (s *Settings) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("settings.watch", "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source. A secret setting's value is never sent, only whether it is set. The first event carries every setting, and the call sends them all again whenever a value changes or an extension that declares some connects or goes; replace what you hold. Cancel the request to stop.", s.watch, api.Repeatable),
@@ -182,8 +207,8 @@ func (s *Settings) Declare(source string, given []Declaration, sections []Sectio
 	}, nil
 }
 
-// Values answers with the values of the settings source declares, and a
-// channel closed when any setting changes.
+// Values returns the values of the settings source declares, defaults
+// included, and a channel that is closed when any setting changes.
 func (s *Settings) Values(ctx context.Context, source string) (map[string]api.JSON, <-chan struct{}, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

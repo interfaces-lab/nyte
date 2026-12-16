@@ -1,3 +1,8 @@
+// Package canvas keeps the canvases agents draw: small React programs, such
+// as charts, tables and diagrams, that a chat shows at the tool call that
+// drew them. The server compiles an agent's TSX to an ES module, has a client
+// draw it out of sight to report what fails, keeps it with the chat, and
+// serves it to every client that shows the chat.
 package canvas
 
 import (
@@ -15,6 +20,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// RenderParams are the params of canvas.render, which an engine calls for an
+// agent.
 type RenderParams struct {
 	api.Object
 
@@ -28,6 +35,8 @@ type RenderParams struct {
 	Canvas string            `json:"canvas,omitzero" jsonschema:"a canvas drawn before in this chat, to replace in place"`
 }
 
+// ClientRenderParams are what the server sends a client serving canvas, to
+// draw a canvas out of sight before keeping it.
 type ClientRenderParams struct {
 	api.Object
 
@@ -41,6 +50,7 @@ type ClientRenderParams struct {
 	Canvas  string  `json:"canvas" jsonschema:"the canvas's ID"`
 }
 
+// ClientRenderResult is what the client found drawing a canvas.
 type ClientRenderResult struct {
 	api.Object
 
@@ -48,6 +58,7 @@ type ClientRenderResult struct {
 	Height int      `json:"height,omitzero" jsonschema:"the height it drew at, in pixels, at the width of the chat"`
 }
 
+// RenderResult answers canvas.render.
 type RenderResult struct {
 	api.Object
 
@@ -55,6 +66,7 @@ type RenderResult struct {
 	Errors []string `json:"errors,omitzero" jsonschema:"what failed to compile or render, which the model should fix"`
 }
 
+// PreviewParams are the params of canvas.preview.
 type PreviewParams struct {
 	api.Object
 
@@ -68,10 +80,13 @@ type PreviewParams struct {
 // Theme is the theme a canvas is drawn in: light or dark.
 type Theme string
 
+// JSONSchema returns the JSON Schema the API checks a Theme against.
 func (Theme) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{"light", "dark"}}
 }
 
+// ClientPreviewParams are what the server sends a client serving canvas, to
+// preview a canvas.
 type ClientPreviewParams struct {
 	api.Object
 
@@ -82,21 +97,27 @@ type ClientPreviewParams struct {
 	Theme   Theme   `json:"theme,omitzero" jsonschema:"the theme the window shows when left out"`
 }
 
+// PreviewHeights are a canvas's heights at the width of the chat and of a
+// phone.
 type PreviewHeights struct {
 	Chat  int `json:"chat" jsonschema:"its height at the width of the chat, 808 pixels"`
 	Phone int `json:"phone" jsonschema:"its height at the width of a phone, 358 pixels"`
 }
 
+// PreviewError is something that failed as a canvas loaded or rendered.
 type PreviewError struct {
 	Phase   string `json:"phase" jsonschema:"load or render"`
 	Message string `json:"message"`
 }
 
+// PreviewLog is a line a canvas wrote to its console.
 type PreviewLog struct {
 	Level string `json:"level" jsonschema:"log, info, warn, error or debug"`
 	Text  string `json:"text"`
 }
 
+// LayoutFinding is a layout problem the canvas shell found, such as text that
+// overflows its box.
 type LayoutFinding struct {
 	Rule      string  `json:"rule" jsonschema:"the layout rule it breaks, such as overflow, overlap or gap"`
 	Component string  `json:"component" jsonschema:"the component that drew it"`
@@ -108,6 +129,7 @@ type LayoutFinding struct {
 	Widths    []int   `json:"widths" jsonschema:"the widths it shows at, in pixels"`
 }
 
+// Preview is what a client reports from previewing a canvas.
 type Preview struct {
 	Image    string          `json:"image" jsonschema:"the canvas drawn at the width of the chat, a PNG in base64"`
 	Heights  PreviewHeights  `json:"heights"`
@@ -116,12 +138,14 @@ type Preview struct {
 	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems the canvas shell found"`
 }
 
+// ClientPreviewResult is a client's answer to a preview.
 type ClientPreviewResult struct {
 	api.Object
 
 	Preview
 }
 
+// PreviewResult answers canvas.preview.
 type PreviewResult struct {
 	api.Object
 
@@ -130,6 +154,7 @@ type PreviewResult struct {
 	Preview     *Preview `json:"preview,omitzero" jsonschema:"what a window drew"`
 }
 
+// View is a canvas as canvas.watch lists it.
 type View struct {
 	Canvas   string `json:"canvas"`
 	Call     string `json:"call" jsonschema:"the tool call that first drew it, where it is shown"`
@@ -145,6 +170,7 @@ type chatParams struct {
 	Chat id.Chat `json:"chat"`
 }
 
+// Canvases is every canvas of a chat, as canvas.watch sends them.
 type Canvases struct {
 	api.Object
 
@@ -158,6 +184,7 @@ type readParams struct {
 	Canvas string  `json:"canvas"`
 }
 
+// Drawn is a canvas with its compiled code, as canvas.read answers.
 type Drawn struct {
 	api.Object
 
@@ -174,6 +201,7 @@ type Service struct {
 	methods []api.Method
 }
 
+// New returns the service. It keeps the canvases in records.
 func New(records *store.Store) *Service {
 	service := api.NewService[api.Owner](
 		"canvas",
@@ -220,6 +248,7 @@ func New(records *store.Store) *Service {
 	return s
 }
 
+// Methods returns the API methods the service serves.
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {

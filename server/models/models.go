@@ -1,3 +1,8 @@
+// Package models keeps the catalog of providers the engine publishes, with
+// their accounts and the models they offer, and the owner's choices among
+// them: the default model, the models starred or hidden, and the agents
+// switched off. It runs sign-ins and other provider calls through the engine,
+// and checks the model a chat names. It also keeps the engine's blobs.
 package models
 
 import (
@@ -16,7 +21,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// Models serves the provider catalog, account sign-in flows, model defaults/listings, and engine blobs.
+// Models is the service that keeps the provider catalog and the owner's
+// choices among its models.
 type Models struct {
 	store *store.Store
 
@@ -31,6 +37,7 @@ type Models struct {
 	signIns    *SignIns
 }
 
+// New returns the service. It keeps the owner's choices in s.
 func New(s *store.Store) *Models {
 	service := api.NewService[api.Engine]("models", "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models; with none, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.")
 	e := engine{
@@ -50,8 +57,10 @@ func New(s *store.Store) *Models {
 	return &Models{store: s, changed: make(chan struct{}), engine: e, signIns: NewSignIns("accounts.login")}
 }
 
+// Mode is a switch a model offers, such as fast.
 type Mode string
 
+// JSONSchema returns the JSON Schema the API checks a Mode against.
 func (Mode) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{"fast", "daybreak"}}
 }
@@ -63,16 +72,23 @@ func (Mode) JSONSchema() *jsonschema.Schema {
 type Kind string
 
 const (
-	KindAPI     Kind = "api"
+	// KindAPI is a provider Nyte calls itself.
+	KindAPI Kind = "api"
+	// KindHarness is an agent on this machine that Nyte drives through its
+	// SDK.
 	KindHarness Kind = "harness"
-	KindACP     Kind = "acp"
+	// KindACP is a CLI agent Nyte talks to over the Agent Client Protocol.
+	KindACP Kind = "acp"
 )
 
+// JSONSchema returns the JSON Schema the API checks a Kind against.
 func (Kind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{KindAPI, KindHarness, KindACP}}
 }
 
 type (
+	// Provider is a provider the engine publishes: the ways to sign in to it,
+	// its accounts, its limits and the models it offers.
 	Provider struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -86,22 +102,28 @@ type (
 		// Offers is how many models a provider lists once it is signed in.
 		Offers int `json:"offers,omitzero"`
 	}
+	// SignIn is a way to sign in to a provider, named by its method.
 	SignIn struct {
 		Method       string `json:"method"`
 		Name         string `json:"name"`
 		Subscription bool   `json:"subscription,omitzero"`
 	}
+	// Account is an account signed in to a provider, without its secret.
+	// Active marks the one new runs use.
 	Account struct {
 		ID     string `json:"id"`
 		Label  string `json:"label"`
 		Method string `json:"method"`
 		Active bool   `json:"active,omitzero"`
 	}
+	// Limits are a provider's subscription limits, as it last reported them.
 	Limits struct {
 		Plan       string   `json:"plan,omitzero"`
 		Windows    []Window `json:"windows"`
 		ObservedAt int64    `json:"observed_at"`
 	}
+	// Window is one limit of a subscription, such as five hours of use, and
+	// how much of it is used.
 	Window struct {
 		ID            string  `json:"id"`
 		Label         string  `json:"label"`
@@ -109,6 +131,8 @@ type (
 		ResetsAt      int64   `json:"resets_at,omitzero"`
 		WindowMinutes int     `json:"window_minutes,omitzero"`
 	}
+	// Model is a model a provider offers, with what it supports and what it
+	// costs.
 	Model struct {
 		ID              string           `json:"id"`
 		Name            string           `json:"name"`
@@ -122,7 +146,7 @@ type (
 		Cost            *Cost            `json:"cost,omitzero"`
 		Status          string           `json:"status,omitzero"`
 	}
-	// Cost is in dollars per million tokens.
+	// Cost is what a model charges, in dollars per million tokens.
 	Cost struct {
 		Input      float64    `json:"input"`
 		Output     float64    `json:"output"`
@@ -130,6 +154,8 @@ type (
 		CacheWrite float64    `json:"cache_write"`
 		Tiers      []CostTier `json:"tiers,omitzero"`
 	}
+	// CostTier is what a model charges once a request takes in more than
+	// InputTokensAbove tokens.
 	CostTier struct {
 		InputTokensAbove int     `json:"input_tokens_above"`
 		Input            float64 `json:"input"`
@@ -142,6 +168,8 @@ type (
 		Provider string `json:"provider,omitzero"`
 		Message  string `json:"message"`
 	}
+	// View is the catalog with the owner's choices, as models.list answers
+	// and models.watch sends it.
 	View struct {
 		api.Object
 		Connected bool            `json:"connected"`
@@ -191,6 +219,7 @@ func (m *Models) Restore(ctx context.Context) error {
 	})
 }
 
+// Methods returns the API methods the service serves.
 func (m *Models) Methods() []api.Method {
 	return []api.Method{
 		api.Define("models.list", "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, listings, the models starred or hidden, and disabled, the harnesses and ACP agents switched off. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model listed that isn't hidden, deprecated, in beta or of a provider switched off, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.", m.list, api.Repeatable),
@@ -341,7 +370,9 @@ func (m *Models) wake() {
 	m.changed = make(chan struct{})
 }
 
-// Check validates that model is well-formed and offered by the engine once a catalog is published.
+// Check fails unless model names a provider and a model, each at most 256
+// bytes, and, once the engine has published its catalog, a model the provider
+// offers. The error then names the models it does offer.
 func (m *Models) Check(model store.Model) error {
 	if model.Provider == "" || model.ID == "" {
 		return &api.Error{Code: api.CodeBadRequest, Message: "a model takes a provider and an id"}
