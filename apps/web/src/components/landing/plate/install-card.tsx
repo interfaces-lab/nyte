@@ -51,11 +51,12 @@ export function InstallCard() {
           Building your own?{" "}
           <Link
             to="/docs/$"
-            params={{ _splat: "build/composition" }}
+            params={{ _splat: "cli" }}
+            hash="api"
             {...props(intent.primary)}
             className="text-muted-foreground hover:underline"
           >
-            Build an agent app
+            Call the server’s API
           </Link>
         </p>
       </div>

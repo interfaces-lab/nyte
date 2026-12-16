@@ -1,3 +1,4 @@
+import { textmateCodeThemes } from "@nyte-ai/ui/code-themes";
 import { defineConfig } from "fumadocs-mdx/config";
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import { model, modelId } from "./src/lib/shared";
@@ -49,10 +50,7 @@ export default defineConfig({
     remarkNpmOptions: false,
     rehypeCodeOptions: {
       ...rehypeCodeDefaultOptions,
-      themes: {
-        light: "github-light",
-        dark: "github-dark",
-      },
+      themes: textmateCodeThemes,
       defaultColor: false,
     },
   },
