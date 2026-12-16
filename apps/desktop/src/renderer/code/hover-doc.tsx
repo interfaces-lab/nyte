@@ -230,7 +230,7 @@ function highlightForLang(code: string, lang: string): readonly string[] | undef
   return highlightWithShiki(code, lang) ?? highlightCode(code, lang);
 }
 
-export function highlightSnippet(
+function highlightSnippet(
   code: string,
   lang: string,
   fallbackLang = "",
@@ -274,7 +274,7 @@ function styledTag(tag: string, className: string | undefined): (html: string) =
   return (html) => `<${tag}${attribute}${html.slice(tag.length + 1)}`;
 }
 
-export function transformDocCodeBlock(html: string): string {
+function transformDocCodeBlock(html: string): string {
   if (!html.startsWith(CODE_BLOCK_PREFIX)) return html;
 
   const preStart = html.indexOf("<pre");
