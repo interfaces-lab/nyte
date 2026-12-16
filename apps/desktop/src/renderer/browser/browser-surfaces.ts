@@ -11,6 +11,7 @@ import { browserSurface } from "../workbench/model.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
 import { workbench } from "../workbench/store.ts";
 import type { WorkbenchStore } from "../workbench/store.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 interface BrowserSurfaceView {
   readonly state: BrowserSurfaceState | undefined;
@@ -30,7 +31,7 @@ const DOWNLOADS_SHOWN = 5;
 
 let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function surfaceListeners<T>() {
   const bySurface = new Map<string, (value: T) => void>();
@@ -54,7 +55,7 @@ const pickListeners = surfaceListeners<BrowserDesignPick>();
 function publish(next: ReadonlyMap<string, BrowserSurfaceView>): void {
   views = next;
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function set(surface: string, view: BrowserSurfaceView): void {
@@ -184,15 +185,9 @@ export function forgetBrowserSurface(surface: string): void {
   publish(next);
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
-
 export function useBrowserSurface(surface: string): BrowserSurfaceView {
   return useSyncExternalStore(
-    subscribe,
+    listeners.subscribe,
     () => views.get(surface) ?? EMPTY,
     () => EMPTY,
   );

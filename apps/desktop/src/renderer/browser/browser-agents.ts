@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { listenerSet } from "../lib/listener-set.ts";
 
 const AGENT_SURFACE = /^agent:(?<chat>[^:]+):/u;
 
@@ -6,20 +7,14 @@ let working: ReadonlySet<string> = new Set();
 
 const parents = new Map<string, string>();
 
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
+const listeners = listenerSet();
 
 /** The chats whose run is at work now, so a page their agent drives shows it. */
 export function setWorkingChats(next: ReadonlySet<string>): void {
   if (next.size === working.size && [...next].every((chat) => working.has(chat))) return;
   working = next;
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 /** A side chat's agent works while its parent's run waits on it; remember the parent to tell. */
@@ -27,7 +22,7 @@ export function rememberAgentParent(chat: string, parent: string | undefined): v
   if (parent === undefined || parents.get(chat) === parent) return;
   parents.set(chat, parent);
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 export function agentChat(surface: string): string | undefined {
@@ -47,7 +42,7 @@ export function agentDriving(surface: string): boolean {
 /** Whether the chat that opened this page has a run at work, the old "agent is driving" mark. */
 export function useAgentDriving(surface: string): boolean {
   return useSyncExternalStore(
-    subscribe,
+    listeners.subscribe,
     () => agentDriving(surface),
     () => false,
   );

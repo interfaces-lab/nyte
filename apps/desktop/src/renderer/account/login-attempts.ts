@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsStep, StoreOption } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
 import { openExternal } from "../lib/open-external.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -95,7 +96,7 @@ interface Running {
 
 let activeLogins: ReadonlyMap<string, Running> = new Map();
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function setLogin(loginKey: string, running: Running | undefined): void {
   const next = new Map(activeLogins);
@@ -104,7 +105,7 @@ function setLogin(loginKey: string, running: Running | undefined): void {
   else next.set(loginKey, running);
   activeLogins = next;
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function updateView(
@@ -291,12 +292,6 @@ export function answerLogin(loginKey: string, value: string): Promise<void> {
   return running === undefined ? Promise.resolve() : running.answer(value);
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
-
 /** The sign-in running under `loginKey` as its row shows it, or nothing when none is running. */
 export function loginAttempt(loginKey: string): LoginAttemptView | undefined {
   return activeLogins.get(loginKey)?.view;
@@ -305,5 +300,5 @@ export function loginAttempt(loginKey: string): LoginAttemptView | undefined {
 export function useLoginAttempt(loginKey: string): LoginAttemptView | undefined {
   const read = (): LoginAttemptView | undefined => loginAttempt(loginKey);
 
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(listeners.subscribe, read, read);
 }

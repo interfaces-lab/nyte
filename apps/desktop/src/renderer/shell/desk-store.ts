@@ -5,6 +5,7 @@ import { applyDeskOps, rebase } from "../layout/desk.ts";
 import type { Desk, DeskOp } from "../layout/desk.ts";
 import { readDesk, writeOp } from "../layout/desk-wire.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 /** What a window shows of its desk: the server's latest, with this window's unconfirmed edits on top. */
 export type DeskSnapshot =
@@ -48,7 +49,7 @@ interface Pending {
  * edits it doesn't hold yet stay on top of it.
  */
 export function createDeskStore(options: DeskStoreOptions): DeskStore {
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let confirmed: Desk | undefined;
   let failure: string | undefined;
   let pending: Pending[] = [];
@@ -69,7 +70,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
       snapshot = { status: "ready", desk, pending: pending.length };
     }
 
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   const settle = (): void => {
@@ -148,11 +149,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     getSnapshot: () => snapshot,
     change: (ops) => {
       if (snapshot.status !== "ready" || applyDeskOps(snapshot.desk, ops).kind === "error") {

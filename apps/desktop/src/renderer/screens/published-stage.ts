@@ -1,5 +1,6 @@
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
+import { listenerSet } from "../lib/listener-set.ts";
 
 /** What the workbench beside the chat panes needs of a chat: its folder, and its runs as turns. */
 export interface ChatStage {
@@ -9,10 +10,10 @@ export interface ChatStage {
 
 const published = new Map<IdChat, ChatStage>();
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function notify(): void {
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 /**
@@ -34,13 +35,5 @@ export function publishChatStage(chat: IdChat, stage: ChatStage): () => void {
 export function useChatStage(chat: IdChat | undefined): ChatStage | undefined {
   const read = (): ChatStage | undefined => (chat === undefined ? undefined : published.get(chat));
 
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
-    read,
-    read,
-  );
+  return useSyncExternalStore(listeners.subscribe, read, read);
 }

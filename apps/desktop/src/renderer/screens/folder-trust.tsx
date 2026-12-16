@@ -10,6 +10,7 @@ import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 const styles = create({
   popup: {
@@ -41,18 +42,12 @@ let prompt: TrustPrompt | undefined;
 
 const offered = new Set<string>();
 
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
+const listeners = listenerSet();
 
 function setPrompt(next: TrustPrompt | undefined): void {
   prompt = next;
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function grant(connection: Connection, folder: string): void {
@@ -111,7 +106,7 @@ export function TrustOffer({
 }
 
 export function TrustDialogHost(): ReactElement | null {
-  const asked = useSyncExternalStore(subscribe, () => prompt);
+  const asked = useSyncExternalStore(listeners.subscribe, () => prompt);
 
   if (asked === undefined) return null;
 

@@ -11,6 +11,7 @@ import type { OscNotice } from "./terminal-notifications.ts";
 import type { ProgramRecord } from "./terminal-program-status.ts";
 import type { TerminalHost } from "./terminal-host.ts";
 import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 type ShellTerminalState =
   | { readonly kind: "starting" }
@@ -123,7 +124,7 @@ const encoder = new TextEncoder();
 
 let snapshot: TerminalSnapshot = { tabs: new Map() };
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 const output = new Map<WorkbenchTabId, TerminalOutput>();
 
@@ -138,7 +139,7 @@ const creating = new Map<WorkbenchTabId, Promise<void>>();
 function publish(tabs: ReadonlyMap<WorkbenchTabId, TerminalTab>): void {
   snapshot = { tabs };
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function update(id: WorkbenchTabId, change: (tab: TerminalTab) => TerminalTab): void {
@@ -172,14 +173,8 @@ function getSnapshot(): TerminalSnapshot {
   return snapshot;
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
-
 export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot).tabs;
+  return useSyncExternalStore(listeners.subscribe, getSnapshot, getSnapshot).tabs;
 }
 
 export function getTerminal(id: WorkbenchTabId): TerminalTab | undefined {

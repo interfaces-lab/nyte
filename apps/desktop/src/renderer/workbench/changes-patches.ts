@@ -3,6 +3,7 @@ import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { WorkspaceChanged as HostPatch } from "@nyte-ai/sdk/server";
 import { changedStatus, patchContent } from "@nyte-ai/sdk/view";
 import type { FileStatus } from "@nyte-ai/sdk/view";
+import { listenerSet } from "../lib/listener-set.ts";
 
 export const PATCH_READ_MAX = 50;
 
@@ -114,7 +115,7 @@ export function createPatchLoader() {
   const pinned = new Set<string>();
   let prepared: readonly string[] = [];
   const waiters = new Set<Waiter>();
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   let reading = false;
   let scheduled = false;
   let unannounced = false;
@@ -123,7 +124,7 @@ export function createPatchLoader() {
     snapshot = next;
     unannounced = false;
 
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   const announce = (): void => {
@@ -269,11 +270,7 @@ export function createPatchLoader() {
   return {
     getSnapshot: (): PatchSnapshot => snapshot,
 
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
 
     setSource(next: PatchSource): void {
       const previous = source;

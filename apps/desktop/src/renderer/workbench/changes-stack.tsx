@@ -52,6 +52,7 @@ import type { ChangesStackItem } from "./changes-stack-code-view.ts";
 import type { ChangesLayout } from "./changes-view-options.ts";
 import type { ViewedState } from "./changes-viewed.ts";
 import { ChangeStats } from "../shared/change-stats.tsx";
+import { listenerSet } from "../lib/listener-set.ts";
 
 const styles = create({
   stack: {
@@ -205,7 +206,7 @@ interface HeaderView {
 
 function createHeaderStore() {
   let inputs: HeaderInputs | undefined;
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const views = new Map<string, HeaderView | undefined>();
 
   return {
@@ -225,14 +226,10 @@ function createHeaderStore() {
       if (next === inputs) return;
       inputs = next;
 
-      for (const listener of listeners) listener();
+      listeners.notify();
     },
 
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
   };
 }
 

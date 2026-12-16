@@ -9,6 +9,7 @@ import { NO_MEMORY, storedViews } from "./persistence.ts";
 import type { ViewMemory } from "./persistence.ts";
 import { planView } from "./view-reducer.ts";
 import type { WorkbenchViewAction } from "./view-reducer.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 interface WorkbenchSnapshot {
   readonly views: ReadonlyMap<WorkbenchViewKey, WorkbenchViewState>;
@@ -78,7 +79,7 @@ function benchIn(desk: Desk | undefined, folder: string): Bench | undefined {
  * positions stay on this device; each folder's width and whether it is maximized last in `memory`.
  */
 export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchStore {
-  const listeners = new Set<() => void>();
+  const listeners = listenerSet();
   const local = new Map<WorkbenchViewKey, Desk>();
   const presentations = new Map<WorkbenchViewKey, WorkbenchPresentation>();
   const remembered = new Map<WorkbenchViewKey, WorkbenchPresentation>();
@@ -140,7 +141,7 @@ export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchS
   const notify = (): void => {
     snapshot = undefined;
 
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   const change = (folder: WorkbenchViewKey, ops: readonly DeskOp[]): boolean => {
@@ -175,11 +176,7 @@ export function createWorkbenchStore(memory: ViewMemory = NO_MEMORY): WorkbenchS
   };
 
   return Object.freeze({
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     getSnapshot: () => {
       if (snapshot !== undefined) return snapshot;
       const folders = new Set([
