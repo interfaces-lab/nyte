@@ -1131,6 +1131,16 @@ export interface WorkspaceMatch {
   length: number;
   text: string;
 }
+export interface WorkspaceOpened {
+  version: number;
+  text?: string;
+  from?: number;
+  edits?: WorkspaceEdit[];
+  origin?: string;
+  disk: string;
+  dirty?: boolean;
+  conflict?: boolean;
+}
 export type WorkspaceOpenedOutcome = "created" | "exists";
 export type WorkspaceOutcome = "pushed" | "up_to_date" | "rejected" | "failed" | "unknown";
 export interface WorkspacePosition {
@@ -1572,7 +1582,7 @@ export interface Methods {
       folder: AbsPath;
       path: string;
     };
-    events: WorkspaceRevision;
+    events: WorkspaceOpened;
     result: {};
   };
   "documents.read": {
@@ -3209,4 +3219,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "c4ec30b0b54b";
+export const schemaHash = "d12a34e768de";

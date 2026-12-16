@@ -346,10 +346,10 @@ function createDocument(input: {
       version = event.version;
 
       if (!seeded) {
-        latestText = event.text;
+        latestText = event.text ?? "";
         input.onReady(latestText, opened);
-      } else if (event.text !== latestText) {
-        take(event.text);
+      } else if ((event.text ?? "") !== latestText) {
+        take(event.text ?? "");
         input.onSymbolsStale();
       }
 
@@ -362,8 +362,25 @@ function createDocument(input: {
       return;
     }
 
-    version = event.version;
-    take(event.text);
+    const current = input.editor();
+
+    if (event.from === undefined) {
+      version = event.version;
+      take(event.text ?? "");
+    } else if (event.from !== version || sending !== undefined || current === undefined) {
+      void resync().catch(() => undefined);
+
+      return;
+    } else {
+      version = event.version;
+      applying = true;
+      for (const edit of event.edits ?? []) {
+        if (edit.range === undefined) replaceContents(current, edit.text);
+        else current.applyEdits([{ range: edit.range, newText: edit.text }]);
+      }
+      applying = false;
+    }
+
     input.onSymbolsStale();
   };
 

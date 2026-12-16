@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,15 +55,48 @@ type Edit struct {
 	Text  string `json:"text"`
 }
 
+// Revision is a document's whole text at a version, as documents.read answers.
 type Revision struct {
 	api.Object
-	Version  int    `json:"version"`
-	Text     string `json:"text"`
+	Version int    `json:"version"`
+	Text    string `json:"text"`
+	docState
+}
+
+// Opened is an event of documents.open: the whole text, or the edits that
+// made version from the version the event before held.
+type Opened struct {
+	api.Object
+	Version int    `json:"version"`
+	Text    string `json:"text,omitzero" jsonschema:"the whole text, when from is absent"`
+	From    int    `json:"from,omitzero" jsonschema:"the version edits apply to, the event before's; absent when text is the whole text"`
+	Edits   []Edit `json:"edits,omitzero" jsonschema:"what changed from version from to version, applied in order as documents.change applies changes"`
+	docState
+}
+
+// docState is what a document's events say besides its text.
+type docState struct {
 	Origin   string `json:"origin,omitzero"`
 	Disk     string `json:"disk"`
 	Dirty    bool   `json:"dirty,omitzero"`
 	Conflict bool   `json:"conflict,omitzero"`
 }
+
+// step is one version's edits, kept so a follower one or more versions
+// behind gets the edits instead of the whole text.
+type step struct {
+	version int
+	origin  string
+	edits   []Edit
+	size    int
+}
+
+const (
+	// keptSteps and keptBytes bound the edits a document keeps for followers
+	// that are behind. A follower further behind gets the whole text.
+	keptSteps = 256
+	keptBytes = 1 << 20
+)
 
 type revised struct {
 	api.Object
@@ -77,6 +111,8 @@ type document struct {
 	dirty, conflict    bool
 	version, followers int
 	origin             string
+	steps              []step
+	kept               int
 	seen               fs.FileInfo
 	woken              chan struct{}
 }
@@ -164,20 +200,21 @@ func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (
 	}
 	defer root.Close()
 	if doc := w.loaded(string(p.Folder), p.Path); doc != nil {
-		revision, _ := doc.snapshot()
-		return revision, nil
+		doc.mu.Lock()
+		defer doc.mu.Unlock()
+		return Revision{Version: doc.version, Text: doc.text, docState: docState{Origin: doc.origin, Disk: doc.disk, Dirty: doc.dirty, Conflict: doc.conflict}}, nil
 	}
 	text, ver, _, err := onDisk(root, p.Path)
-	return Revision{Version: 1, Text: text, Disk: ver}, err
+	return Revision{Version: 1, Text: text, docState: docState{Disk: ver}}, err
 }
 
-func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Revision) error) (api.None, error) {
+func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Opened) error) (api.None, error) {
 	doc, root, done, err := w.document(string(p.Folder), p.Path)
 	if err != nil {
 		return api.None{}, err
 	}
 	defer done()
-	var sent Revision
+	var sent Opened
 	var disk <-chan struct{}
 	for checkDisk := true; ; {
 		if checkDisk {
@@ -209,12 +246,12 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 			}
 			checkDisk = false
 		}
-		revision, changed := doc.snapshot()
-		if revision.Version != sent.Version || revision.Disk != sent.Disk || revision.Dirty != sent.Dirty || revision.Conflict != sent.Conflict {
-			if err := emit(revision); err != nil {
+		events, changed := doc.since(sent)
+		for _, event := range events {
+			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
-			sent = revision
+			sent = event
 		}
 		select {
 		case <-changed:
@@ -338,8 +375,55 @@ func (d *document) apply(edits []Edit, origin string) error {
 	d.text, d.dirty = text, text != d.base
 	d.version++
 	d.origin = origin
+	s := step{version: d.version, origin: origin, edits: edits}
+	for _, edit := range edits {
+		s.size += len(edit.Text)
+	}
+	d.steps = append(d.steps, s)
+	d.kept += s.size
+	for len(d.steps) > 0 && (len(d.steps) > keptSteps || d.kept > keptBytes) {
+		d.kept -= d.steps[0].size
+		d.steps = d.steps[1:]
+	}
 	d.wake()
 	return nil
+}
+
+// since returns the events that bring a follower that was sent last up to
+// date, and a channel closed on the next change. The first event is the whole
+// text. After it come the edits of each version since last, one event for
+// each run of versions with the same origin, or the whole text again when
+// those edits are no longer kept. A change of disk, dirty or conflict alone
+// is an event with no edits.
+func (d *document) since(last Opened) ([]Opened, <-chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	state := docState{Origin: d.origin, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}
+	if d.version == last.Version {
+		if last.Disk == d.disk && last.Dirty == d.dirty && last.Conflict == d.conflict {
+			return nil, d.woken
+		}
+		return []Opened{{Version: d.version, From: d.version, docState: state}}, d.woken
+	}
+	first := slices.IndexFunc(d.steps, func(s step) bool { return s.version > last.Version })
+	if last.Version == 0 || first < 0 || d.steps[first].version != last.Version+1 {
+		return []Opened{{Version: d.version, Text: d.text, docState: state}}, d.woken
+	}
+	var events []Opened
+	for _, s := range d.steps[first:] {
+		if n := len(events); n > 0 && events[n-1].Origin == s.origin {
+			events[n-1].Version = s.version
+			events[n-1].Edits = append(events[n-1].Edits, s.edits...)
+			continue
+		}
+		from := last.Version
+		if n := len(events); n > 0 {
+			from = events[n-1].Version
+		}
+		state.Origin = s.origin
+		events = append(events, Opened{Version: s.version, From: from, Edits: slices.Clone(s.edits), docState: state})
+	}
+	return events, d.woken
 }
 
 // offset is where a position falls in text: a line counted from 0 and a
@@ -416,10 +500,4 @@ func (w *Workspace) ReadText(folder, path string) (string, error) {
 	defer root.Close()
 	read, _, err := readTextFile(root, path)
 	return read.Text, err
-}
-
-func (d *document) snapshot() (Revision, <-chan struct{}) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return Revision{Version: d.version, Text: d.text, Origin: d.origin, Disk: d.disk, Dirty: d.dirty, Conflict: d.conflict}, d.woken
 }

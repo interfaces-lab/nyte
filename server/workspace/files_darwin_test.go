@@ -578,44 +578,40 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	server := nytetest.New(t).Owner()
 
 	first, second := server.Watch("documents.open", at), server.Watch("documents.open", at)
-	opened := first.Next().Has("text").Missing("changes").Decode[workspace.Revision]("")
-	second.Next().Equals("text", opened.Text).Equals("version", opened.Version).Missing("changes")
+	opened := first.Next().Missing("from").Decode[workspace.Opened]("")
+	second.Next().Equals("text", opened.Text).Equals("version", opened.Version).Missing("from")
 
 	if opened.Text != "one\ntwo 😀 smile\nthree\n" || opened.Dirty || opened.Conflict {
 		t.Fatalf("a document opens as %+v, want the file's text, saved", opened)
 	}
 
-	changed := server.Call("documents.change", with(params{
-		"version": opened.Version, "origin": "first",
-		"changes": []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}},
-	})).Decode[workspace.Revision]("")
+	grin := []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}}
+	changed := server.Call("documents.change", with(params{"version": opened.Version, "origin": "first", "changes": grin})).Decode[workspace.Revision]("")
 
 	const edited = "one\ntwo 😀 grin\nthree\n"
 
-	for name, stream := range map[string]*nytetest.Stream{"the one who changed it": first, "the other": second} {
-		got := stream.Next().Missing("changes").Decode[workspace.Revision]("")
-		if got.Version != changed.Version || got.Text != edited || got.Origin != "first" || !got.Dirty {
-			t.Errorf("after a change, %s holds %+v, want %q from first, unsaved", name, got, edited)
-		}
+	for _, stream := range []*nytetest.Stream{first, second} {
+		stream.Next().Missing("text").Equals("from", opened.Version).Equals("version", changed.Version).Equals("edits", grin).Equals("origin", "first").Equals("dirty", true)
 	}
 
 	server.Call("documents.change", with(params{"version": opened.Version, "changes": []params{{"text": "late"}}})).AssertCode(api.CodeConflict)
 
+	if now := server.Call("documents.read", at).Decode[workspace.Revision](""); now.Text != edited || now.Version != changed.Version {
+		t.Errorf("after a change, documents.read answers %+v, want %q at version %d", now, edited, changed.Version)
+	}
+
 	server.Call("documents.save", at).AssertOK()
-	second.Next().Equals("text", edited).Missing("changes").Missing("dirty")
+	second.Next().Equals("from", changed.Version).Equals("version", changed.Version).Missing("edits").Missing("text").Missing("dirty")
 
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != edited {
 		t.Errorf("after a save the file holds %q (%v), want %q", saved, err, edited)
 	}
 
-	if err := os.WriteFile(file, []byte("one\ntwo 😀 grin\nthree\nfour\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(edited+"four\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	followed := second.Next().Missing("changes").Equals("text", edited+"four\n").Decode[workspace.Revision]("")
-	if followed.Origin != "disk" || followed.Dirty {
-		t.Errorf("after the file changed under a saved document, a follower holds %+v, want the file's text from disk", followed)
-	}
+	followed := second.Next().Equals("origin", "disk").Equals("edits", []params{{"text": edited + "four\n"}}).Missing("dirty").Decode[workspace.Opened]("")
 
 	server.Call("documents.change", with(params{
 		"version": followed.Version,
@@ -626,7 +622,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second.Until(func(j *nytetest.JSON) bool { return j.Decode[workspace.Revision]("").Conflict }).Equals("text", "ONE\ntwo 😀 grin\nthree\nfour\n").Missing("changes")
+	second.Until(func(j *nytetest.JSON) bool { return j.Decode[workspace.Opened]("").Conflict }).Missing("edits")
 
 	server.Call("documents.save", at).AssertCode(api.CodeConflict)
 
@@ -634,7 +630,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 
 	const merged = "ONE\ntwo 😀 grin\nthree\nFOUR\n"
 
-	if got := second.Next().Equals("origin", "merge").Missing("changes").Decode[workspace.Revision](""); got.Text != merged || got.Conflict || !got.Dirty {
+	if got := second.Next().Equals("origin", "merge").Equals("edits", []params{{"text": merged}}).Decode[workspace.Opened](""); got.Conflict || !got.Dirty {
 		t.Errorf("after a merge a follower holds %+v, want %q, unsaved and without a conflict", got, merged)
 	}
 
@@ -643,6 +639,13 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != merged {
 		t.Errorf("after the merge was saved the file holds %q (%v), want %q", saved, err, merged)
 	}
+
+	late := server.Watch("documents.open", at)
+	late.Next().Equals("text", merged).Missing("from")
+
+	whole := strings.Repeat("a long line\n", 1<<17)
+	server.Call("documents.change", with(params{"version": server.Call("documents.read", at).Decode[int]("version"), "changes": []params{{"text": whole}}})).AssertOK()
+	late.Next().Equals("text", whole).Missing("from").Missing("edits")
 }
 
 func uploading(t *testing.T, server *nytetest.Client, dir, head string) (net.Conn, *bufio.Reader) {
