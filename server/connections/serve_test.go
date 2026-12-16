@@ -8,6 +8,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
@@ -328,6 +331,41 @@ func TestAnAnswerThatDoesntFitTheCallbackIsRefused(t *testing.T) {
 	_, err := say.Call(t.Context(), text{Text: "count"}, func(text) error { return nil })
 	if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeBadRequest {
 		t.Errorf("an answer with a number for text ended the call with %v, want bad_request", err)
+	}
+}
+
+func TestAnAnswerWithALoneSurrogateReachesItsCall(t *testing.T) {
+	t.Parallel()
+
+	service, say := echoService()
+	socket, _ := serve(t, service.Method())
+
+	_, changed := service.Served()
+	conn, err := connections.Dial(t.Context(), socket, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	servedWithin(t, service, changed)
+
+	go func() {
+		var asked struct {
+			ID string `json:"id"`
+		}
+		if _, raw, err := conn.Read(t.Context()); err == nil && json.Unmarshal(raw, &asked) == nil {
+			_ = conn.Write(t.Context(), websocket.MessageText, []byte(`{"id":"`+asked.ID+`","type":"response","result":{"text":"cut \ud83d"}}`))
+		}
+		for {
+			if _, _, err := conn.Read(t.Context()); err != nil {
+				return
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if answer, err := say.Call(ctx, text{Text: "cut"}, func(text) error { return nil }); err != nil || answer.Text != "cut \uFFFD" {
+		t.Errorf("an answer cut inside a surrogate pair ended the call with %q and %v, want cut and U+FFFD", answer.Text, err)
 	}
 }
 

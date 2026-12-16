@@ -416,6 +416,13 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 			key, call, err = decodeBinaryClientFrame(message, slots)
 		} else {
 			err = json.Unmarshal(message, &call)
+			if err != nil {
+				// WARNING: JSON.stringify writes a lone UTF-16 surrogate as an escape strict decoding refuses, and an answer refused here leaves its call waiting forever, so such a frame is read with U+FFFD in its place.
+				mended := jsontext.Value(message)
+				if mended.Format(jsontext.AllowInvalidUTF8(true)) == nil {
+					err = json.Unmarshal(mended, &call)
+				}
+			}
 			if err == nil && (call.Type == FrameEvent || call.Type == FrameResponse) {
 				s.mu.Lock()
 				if pending := s.calls[call.ID]; pending != nil {
