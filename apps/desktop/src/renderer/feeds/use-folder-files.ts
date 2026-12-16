@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { first } from "@nyte-ai/sdk/server";
 import { mentionPath, mentionPaths } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
@@ -42,20 +43,19 @@ function folderFiles(connection: Connection, folder: string): FolderFiles {
     if (reading || Date.now() - readAt < FRESH_MS) return;
     reading = true;
     readAt = Date.now();
-    connection
-      .call("files.list", { folder })
+    first(connection, "files.watch", { folder })
       .then(
-        (next) => {
+        ({ root, files = [] }) => {
           const kept = listed?.files;
           if (
-            listed?.root === next.root &&
-            kept?.length === next.files.length &&
-            next.files.every((path, index) => path === kept[index])
+            listed?.root === root &&
+            kept?.length === files.length &&
+            files.every((path, index) => path === kept[index])
           ) {
             return;
           }
-          listed = next;
-          const data = mentionPaths(next.root, next.files).map((mention) => ({
+          listed = { root, files };
+          const data = mentionPaths(root, files).map((mention) => ({
             ...mention,
             url: fileUrl(mention.path),
           }));

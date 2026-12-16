@@ -266,6 +266,8 @@ export function fakeServer(chats: readonly Chat[], delay: number): FakeServer {
         return { cursor: "0", terminals: [] };
       case "canvas.watch":
         return { canvases: [] };
+      case "files.watch":
+        return { cursor: "0", root: field(params, "folder") ?? FOLDER };
       default:
         unserved.add(`watch ${method}`);
 
@@ -282,8 +284,6 @@ export function fakeServer(chats: readonly Chat[], delay: number): FakeServer {
         return {};
       case "commands.list":
         return { commands: [] };
-      case "files.list":
-        return { cursor: "0", root: field(params, "folder") ?? FOLDER, files: [], ignored: [] };
       case "chats.list":
         return { chats: [] };
       default:

@@ -84,6 +84,8 @@ export function fakeConnection(options: {
 
       if (stream !== undefined) return once(stream, signal);
 
+      if (method === "files.watch") return once({ cursor: "0", root: FOLDER }, signal);
+
       return never(signal);
     },
     call: (method: string, params: Record<string, unknown>) => {
@@ -97,8 +99,6 @@ export function fakeConnection(options: {
       switch (method) {
         case "commands.list":
           return Promise.resolve({ commands: [] });
-        case "files.list":
-          return Promise.resolve({ root: FOLDER, files: [] });
         case "chats.list":
           return Promise.resolve({ chats: options.children ?? [] });
         default:

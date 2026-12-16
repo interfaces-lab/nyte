@@ -26,7 +26,7 @@ export type RepliedCall =
   | CallWith<"entries.read", { readonly purpose: EntryPurpose }>
   | CallWith<"entries.list">
   | CallWith<"catalog.watch">
-  | CallWith<"files.list">
+  | CallWith<"files.watch">
   | CallWith<"git.changes", { readonly run: IdRun }>
   | CallWith<"git.refs">;
 

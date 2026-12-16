@@ -52,8 +52,12 @@ async function callReply(connection: Connection, effect: RepliedCall): Promise<F
         kind: "replied",
         result: await first(connection, effect.method, effect.params),
       };
-    case "files.list":
-      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "files.watch":
+      return {
+        ...effect,
+        kind: "replied",
+        result: await first(connection, effect.method, effect.params),
+      };
     case "git.changes":
       return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
     case "git.refs":

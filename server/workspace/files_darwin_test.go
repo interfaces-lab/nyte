@@ -175,11 +175,11 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 				done = append(done, weighted[random.IntN(len(weighted))]())
 			}
 
-			got := server.Call("files.list", params{"folder": dir}).Decode[workspace.Listed]("")
+			got := server.First("files.watch", params{"folder": dir}).Decode[workspace.FilesChange]("")
 			files, ignored := onDisk(t, dir, r)
 
 			if !slices.Equal(got.Files, files) || !slices.Equal(got.Ignored, ignored) {
-				t.Fatalf("seed %d, batch %d, after\n%s\nfiles.list says\n%q\nignoring\n%q\nthe disk has\n%q\nignoring\n%q", seed, batch, strings.Join(done, "\n"), got.Files, got.Ignored, files, ignored)
+				t.Fatalf("seed %d, batch %d, after\n%s\nfiles.watch began with\n%q\nignoring\n%q\nthe disk has\n%q\nignoring\n%q", seed, batch, strings.Join(done, "\n"), got.Files, got.Ignored, files, ignored)
 			}
 		}
 	}
@@ -216,7 +216,7 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
 		t.Helper()
 		event := events.Until(func(*nytetest.JSON) bool {
-			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+			return slices.Equal(server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files"), want)
 		})
 		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
 			t.Errorf("the event with %s has the cursor %d, after %d, which the write answered", what, got, cursor)
@@ -315,7 +315,7 @@ func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
 		t.Helper()
 		event := events.Until(func(*nytetest.JSON) bool {
-			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+			return slices.Equal(server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files"), want)
 		})
 		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
 			t.Errorf("the event with %s has the cursor %d, after %d, which the copy answered", what, got, cursor)
@@ -351,7 +351,7 @@ func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
 	server.Call("files.copy", params{"folder": r.Dir, "from": "gone.txt", "to": "here.txt"}).AssertCode(api.CodeNotFound)
 	server.Call("files.copy", params{"folder": r.Dir, "from": "notes.txt", "to": "../out.txt"}).AssertCode(api.CodeBadRequest)
 
-	if got, _ := onDisk(t, r.Dir, r); !slices.Equal(got, server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files")) || slices.Contains(got, "src/deep/src/") || slices.Contains(got, "here.txt") {
+	if got, _ := onDisk(t, r.Dir, r); !slices.Equal(got, server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files")) || slices.Contains(got, "src/deep/src/") || slices.Contains(got, "here.txt") {
 		t.Errorf("after the refused copies the disk has %q, want nothing new", got)
 	}
 }
@@ -921,6 +921,8 @@ func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	r.Write("a.txt", "first")
 	tree.Until(matches)
 
-	owner.Call("files.list", params{"folder": r.Dir}).JSON().Equals("files", slices.Sorted(maps.Keys(files))).Equals("ignored", slices.Sorted(maps.Keys(ignored)))
+	if !matches(owner.First("files.watch", params{"folder": r.Dir}).JSON()) {
+		t.Errorf("a new files.watch began with %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
 	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
 }

@@ -145,13 +145,12 @@ function build(): State {
 
   apply({
     kind: "replied",
-    method: "files.list",
+    method: "files.watch",
     params: { folder: "/work" },
     reply: null,
     result: {
       cursor: "",
       root: "/work",
-      ignored: [],
       files: Array.from(
         { length: 50_000 },
         (_, i) => `src/dir${String(i % 500)}/file${String(i)}.ts`,

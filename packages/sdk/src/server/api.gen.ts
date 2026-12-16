@@ -1122,13 +1122,6 @@ export interface WorkspaceGitHubRepository {
   remote: string;
   url: string;
 }
-export interface WorkspaceListed {
-  cursor: ApiCursor;
-  root: string;
-  files: string[];
-  ignored: string[];
-  truncated?: boolean;
-}
 export interface WorkspaceMatch {
   line: number;
   column: number;
@@ -1640,12 +1633,6 @@ export interface Methods {
     };
     events: WorkspaceContent;
     result: {};
-  };
-  "files.list": {
-    params: {
-      folder: AbsPath;
-    };
-    result: WorkspaceListed;
   };
   "files.mkdir": {
     params: {
@@ -2872,9 +2859,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "files.list": {
-    "repeatable": true
-  },
   "files.mkdir": {},
   "files.move": {},
   "files.read": {
@@ -3123,4 +3107,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "9046870e46be";
+export const schemaHash = "16dd9fbfd08b";

@@ -123,7 +123,7 @@ export function rankSlashChoices<T extends SlashChoice>(
     );
 }
 
-/** A file or folder the `@` menu offers, as {@linkcode mentionPath} reads it from `files.list`. */
+/** A file or folder the `@` menu offers, as {@linkcode mentionPath} reads it from `files.watch`. */
 export interface MentionPath {
   readonly kind: "file" | "folder";
   /** The absolute path; a folder's ends in `/`. */
@@ -134,7 +134,7 @@ export interface MentionPath {
   readonly label: string;
 }
 
-/** A `files.list` entry under `root`, relative to it, as the `@` menu shows it. */
+/** A `files.watch` entry under `root`, relative to it, as the `@` menu shows it. */
 export function mentionPath(
   root: string,
   entry: { readonly path: string; readonly kind: "file" | "directory" },
@@ -152,7 +152,7 @@ export function mentionPath(
   };
 }
 
-/** The `files.list` paths under `root`, a folder's with its trailing `/`, as mentions. */
+/** The `files.watch` paths under `root`, a folder's with its trailing `/`, as mentions. */
 export function mentionPaths(root: string, files: readonly string[]): MentionPath[] {
   return files.map((path) =>
     mentionPath(root, {
@@ -163,7 +163,7 @@ export function mentionPaths(root: string, files: readonly string[]): MentionPat
 }
 
 /**
- * Orders two paths as `files.list` and `files.watch` sort them: by their UTF-8 bytes, which is
+ * Orders two paths as `files.watch` sorts them: by their UTF-8 bytes, which is
  * the order of their code points. JavaScript's `<` compares UTF-16 units instead, which puts an
  * emoji before a character from U+E000 to U+FFFF.
  */

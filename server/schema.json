@@ -1043,23 +1043,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "files.list": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
-          "required": ["folder"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/workspace.Listed" }
-      },
-      "description": "List a folder's files and ignored paths once. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "files.mkdir": {
       "type": "object",
       "properties": {
@@ -1203,7 +1186,7 @@
         "events": { "$ref": "#/$defs/workspace.FilesChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files in a folder. The first event lists them all, as files.list does: files, ignored and truncated. Each event after it has from, the cursor of the event before, and what changed since: files has the paths listed now that weren't and ignored the paths ignored now that weren't, each leaving the other list if it was there, and removed has the paths that are in neither any more. Paths are relative to the folder and end in a slash for a folder. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path. Git directories are never listed and symbolic links are listed as files.",
+      "description": "Follow the files in a folder. The first event lists them all, with what was written before the call: files, ignored and truncated. Each event after it has from, the cursor of the event before, and what changed since: files has the paths listed now that weren't and ignored the paths ignored now that weren't, each leaving the other list if it was there, and removed has the paths that are in neither any more. Paths are relative to root, which is the folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -5841,17 +5824,6 @@
       },
       "required": ["owner", "name", "remote", "url"]
     },
-    "workspace.Listed": {
-      "type": "object",
-      "properties": {
-        "cursor": { "$ref": "#/$defs/api.Cursor" },
-        "root": { "type": "string" },
-        "files": { "type": "array", "items": { "type": "string" } },
-        "ignored": { "type": "array", "items": { "type": "string" } },
-        "truncated": { "type": "boolean" }
-      },
-      "required": ["cursor", "root", "files", "ignored"]
-    },
     "workspace.Match": {
       "type": "object",
       "properties": {
@@ -6069,7 +6041,6 @@
     "extensions.register",
     "files.copy",
     "files.follow",
-    "files.list",
     "files.mkdir",
     "files.move",
     "files.read",
@@ -6242,7 +6213,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "9046870e46be",
+  "hash": "16dd9fbfd08b",
   "services": {
     "type": "object",
     "properties": {

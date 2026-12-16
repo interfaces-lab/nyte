@@ -20,10 +20,10 @@ test("accepting a file mention inside parentheses highlights, expands, and rende
   });
   const withFiles = reduce(start, {
     kind: "replied",
-    method: "files.list",
+    method: "files.watch",
     params: { folder: CWD },
     reply: null,
-    result: { cursor: "", root: CWD, files: ["src/main.ts"], ignored: [] },
+    result: { cursor: "", root: CWD, files: ["src/main.ts"] },
   }).state;
   const ready = reduce(withFiles, {
     kind: "replied",

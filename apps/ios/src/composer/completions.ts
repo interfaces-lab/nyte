@@ -3,11 +3,12 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { useFolderOrHomeCatalogFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
+import { first } from "@nyte-ai/sdk/server";
 import type {
   ExtensionsListed,
   ResourcesCatalog,
   ResourcesSkill,
-  WorkspaceListed,
+  WorkspaceFilesChange,
 } from "@nyte-ai/sdk/server";
 import {
   completionTrigger,
@@ -73,14 +74,14 @@ const NO_COMMANDS: readonly ExtensionsListed[] = [];
 
 type FileRanking = (rawQuery: string) => readonly RankedMention<MentionPath>[];
 
-function fileRanking(listed: WorkspaceListed): FileRanking {
-  return createMentionRanking(mentionPaths(listed.root, listed.files));
+function fileRanking(listed: WorkspaceFilesChange): FileRanking {
+  return createMentionRanking(mentionPaths(listed.root, listed.files ?? []));
 }
 
 /**
  * What `@` and `/` offer, as on the desktop: the server's commands from `commands.list`, read once,
- * the folder's skills from `catalog.watch`, which follows the folder, and its files from
- * `files.list`, read when `@` is first typed. They rank as the desktop's menu ranks them.
+ * the folder's skills from `catalog.watch`, which follows the folder, and its files from the
+ * first `files.watch` event, read when `@` is first typed. They rank as the desktop's menu ranks them.
  */
 export function useCompletions(
   connection: Connection,
@@ -102,8 +103,8 @@ export function useCompletions(
   const catalog = useFolderOrHomeCatalogFeed(connection, folder);
 
   const files = useQuery({
-    queryKey: ["files.list", host.id, folder],
-    queryFn: () => connection.call("files.list", { folder: folder ?? "" }),
+    queryKey: ["files.watch", host.id, folder],
+    queryFn: () => first(connection, "files.watch", { folder: folder ?? "" }),
     select: fileRanking,
     enabled: trigger?.kind === "@" && folder !== undefined,
     staleTime: 30_000,

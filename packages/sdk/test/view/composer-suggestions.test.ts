@@ -61,7 +61,7 @@ test("ranks slash choices by how the name matches, then by weight, then by order
   ]);
 });
 
-test("reads files.list paths as mentions relative to the folder", () => {
+test("reads files.watch paths as mentions relative to the folder", () => {
   expect(mentionPath("/work/", { path: "src/app.ts", kind: "file" })).toEqual({
     kind: "file",
     path: "/work/src/app.ts",

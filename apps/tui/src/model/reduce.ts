@@ -291,8 +291,11 @@ function replied(state: State, msg: ReplyFact): Step {
       return entryArrived(state, msg);
     case "entries.list":
       return msg.params.chat === state.chat.id ? treeArrived(state, msg.result) : stay(state);
-    case "files.list":
-      return stay({ ...state, files: { folder: msg.params.folder, paths: msg.result.files } });
+    case "files.watch":
+      return stay({
+        ...state,
+        files: { folder: msg.params.folder, paths: msg.result.files ?? [] },
+      });
     case "catalog.watch":
       return stay({
         ...state,
@@ -736,7 +739,7 @@ function drafted(state: State, text: string, cursor: number): Step {
       : [{ kind: "call", method: "catalog.watch", params: { folder }, reply: null } as const]),
     ...(trigger === "/" || state.files?.folder === folder
       ? []
-      : [{ kind: "call", method: "files.list", params: { folder }, reply: null } as const]),
+      : [{ kind: "call", method: "files.watch", params: { folder }, reply: null } as const]),
   );
 }
 

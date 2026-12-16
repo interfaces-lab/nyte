@@ -21,15 +21,6 @@ const (
 	pendingLimit = 64
 )
 
-type Listed struct {
-	api.Object
-	Cursor    Cursor   `json:"cursor"`
-	Root      string   `json:"root"`
-	Files     []string `json:"files"`
-	Ignored   []string `json:"ignored"`
-	Truncated bool     `json:"truncated,omitzero"`
-}
-
 type tree struct {
 	lease
 	root          string
@@ -96,20 +87,6 @@ func (w *Workspace) unwatch(t *tree) {
 		t.stream.Close()
 		t.stir()
 	}
-}
-
-func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (Listed, error) {
-	t, release, err := w.tree(string(p.Folder))
-	if err != nil {
-		return Listed{}, err
-	}
-	defer release()
-	t.stream.Flush()
-	now, cursor, _, err := w.latest(ctx, t)
-	if err != nil {
-		return Listed{}, err
-	}
-	return Listed{Cursor: cursor, Root: t.root, Files: now.files, Ignored: now.ignored, Truncated: now.truncated}, nil
 }
 
 func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-chan struct{}, error) {
@@ -303,7 +280,7 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	return cursor, err
 }
 
-// Ignored asks git which paths under root it ignores, as files.list lists
+// Ignored asks git which paths under root it ignores, as files.watch lists
 // them: relative to root, a folder with a trailing slash, and ./ when root
 // itself is ignored. An ignored folder stands for everything in it. paths
 // narrow the question to those paths, and none asks about all of root. A root

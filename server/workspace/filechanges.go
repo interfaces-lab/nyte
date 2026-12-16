@@ -26,6 +26,7 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 		return api.None{}, err
 	}
 	defer release()
+	t.stream.Flush()
 	sent, from := &listing{}, Cursor(0)
 	for {
 		now, cursor, wake, err := w.latest(ctx, t)
