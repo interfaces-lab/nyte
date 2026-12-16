@@ -778,7 +778,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       if (turn.untitled === true && turn.compaction === undefined) {
         void titleChat(turn, async (request, titleSignal) => {
           const { text, failure } = await completeText(
-            caller,
+            callerFor(model),
             { ...request, session },
             titleSignal,
           );
