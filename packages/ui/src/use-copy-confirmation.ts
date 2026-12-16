@@ -18,10 +18,13 @@ export function useCopyConfirmation(): {
 
   const copy = (text: string | Promise<string>) => {
     const attempt = ++latest.current;
-    const write =
-      typeof text === "string"
-        ? navigator.clipboard.writeText(text)
-        : navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+    const write = new Promise<void>((resolve) => {
+      resolve(
+        typeof text === "string"
+          ? navigator.clipboard.writeText(text)
+          : navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]),
+      );
+    });
 
     clearTimeout(reset.current);
     void write.then(
