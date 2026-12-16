@@ -13,8 +13,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// LiveKind is what a live item shows.
 type LiveKind string
 
+// The kinds of live item: the reply being written, thinking, a tool's output,
+// a provider error the run waits out, and a summary of the chat being
+// written.
 const (
 	LiveText     LiveKind = "text"
 	LiveThinking LiveKind = "thinking"
@@ -26,15 +30,18 @@ const (
 	LiveCompaction LiveKind = "compaction"
 )
 
+// JSONSchema returns the schema of a LiveKind.
 func (LiveKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry, LiveCompaction}}
 }
 
+// Live is a going run's unsaved work.
 type Live struct {
 	Run   id.Run     `json:"run"`
 	Items []LiveItem `json:"items"`
 }
 
+// LiveItem is one piece of a run's unsaved work, its text's tail when long.
 type LiveItem struct {
 	ID     string   `json:"id"`
 	Kind   LiveKind `json:"kind"`

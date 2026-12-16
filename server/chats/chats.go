@@ -1,3 +1,6 @@
+// Package chats keeps the chats: their entries and the runs that write them,
+// the engines that claim those runs, the tools the server runs for them, and
+// the watches that follow it all.
 package chats
 
 import (
@@ -17,6 +20,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/tree"
 )
 
+// Folders keeps the snapshots and the blobs of the folders runs work in.
 type Folders interface {
 	Snapshot(ctx context.Context, folder string) string
 	Keep(ctx context.Context, folder, path string, content []byte) string
@@ -24,15 +28,19 @@ type Folders interface {
 	ReadText(folder, path string) (string, error)
 }
 
+// Resources reads the instructions a folder gives its runs.
 type Resources interface {
 	Instructions(ctx context.Context, folder string) (resources.Instructions, error)
 }
 
+// Catalog checks the models a chat may answer with, and picks the default
+// when the server starts.
 type Catalog interface {
 	Check(model store.Model) error
 	Starting(chosen store.Default, listings []store.Listing, disabled []string) store.Default
 }
 
+// Chats serves the chats and the runs that write them.
 type Chats struct {
 	// Trees records the process trees runs.hold names and the commands the
 	// broker runs, so a server that crashed ends them when it starts again.
@@ -104,11 +112,14 @@ type helloParams struct {
 	Version string `json:"version"`
 }
 
+// Mark is where a page of the list of chats ends: the last row's sequence and
+// chat.
 type Mark struct {
 	Sequence store.Sequence `json:"sequence"`
 	Chat     id.Chat        `json:"chat"`
 }
 
+// Row is a chat as the list of chats shows it.
 type Row struct {
 	CreatedAt time.Time       `json:"created_at"`
 	Pinned    bool            `json:"pinned,omitzero"`
@@ -133,6 +144,7 @@ type Row struct {
 	Activity  *Activity       `json:"activity,omitzero" jsonschema:"on a chat an agent started, what its going run is doing now: running its latest open call, else thinking or writing its reply"`
 }
 
+// ListChange is the list of chats as chats.watch sends it.
 type ListChange struct {
 	api.Object
 	Pinned []Row `json:"pinned,omitzero"`
@@ -140,6 +152,7 @@ type ListChange struct {
 	More   bool  `json:"more,omitzero"`
 }
 
+// ListPage is a page of the list of chats as chats.list reads it.
 type ListPage = ListChange
 
 const (
@@ -151,6 +164,7 @@ const (
 	listLimit = 1000
 )
 
+// New returns the chats s keeps.
 func New(s *store.Store, folders Folders, version string, catalog Catalog, folderResources Resources) *Chats {
 	return &Chats{
 		store:          s,
@@ -244,6 +258,7 @@ func (c *Chats) offered(model *store.Model) error {
 	return c.catalog.Check(*model)
 }
 
+// Methods returns the methods c serves.
 func (c *Chats) Methods() []api.Method {
 	const ids = " The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing."
 

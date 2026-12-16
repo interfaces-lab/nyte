@@ -48,6 +48,8 @@ const (
 	stepBrief
 )
 
+// Turn is one of the owner's messages on a chat's path and the work that
+// answered it.
 type Turn struct {
 	Files     []store.File   `json:"files,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -66,6 +68,7 @@ type Turn struct {
 	Earlier   string         `json:"earlier_steps,omitzero" jsonschema:"with steps, the first step's key when older ones are left, to pass to work.list as before"`
 }
 
+// Branch is a message's place among the messages an edit made beside it.
 type Branch struct {
 	Prev  *id.Entry `json:"prev,omitzero"`
 	Next  *id.Entry `json:"next,omitzero"`
@@ -73,6 +76,7 @@ type Branch struct {
 	Count int       `json:"count"`
 }
 
+// Work counts what a turn took to answer.
 type Work struct {
 	Steps     int    `json:"steps,omitzero"`
 	Calls     int    `json:"calls,omitzero"`
@@ -81,6 +85,8 @@ type Work struct {
 	Compacted bool   `json:"compacted,omitzero"`
 }
 
+// Reply is a turn's answer: its last entry, when that is the assistant's
+// message without tool calls.
 type Reply struct {
 	CreatedAt time.Time      `json:"created_at"`
 	Sequence  store.Sequence `json:"sequence,omitzero" jsonschema:"the sequence the reply was written at: it is unread while it is past the chat's read_through"`
@@ -89,6 +95,7 @@ type Reply struct {
 	Clipped   int            `json:"clipped,omitzero"`
 }
 
+// RunView is a run as the turns it wrote show it.
 type RunView struct {
 	ID        id.Run          `json:"id"`
 	Status    store.RunStatus `json:"status,omitzero"`
@@ -106,6 +113,7 @@ type RunView struct {
 	Retry     *Retry          `json:"retry,omitzero" jsonschema:"the provider error the going run is waiting out before it tries again"`
 }
 
+// WaitKind is what a going run waits on.
 type WaitKind string
 
 const (
@@ -116,6 +124,7 @@ const (
 	WaitSubagent WaitKind = "subagent"
 )
 
+// JSONSchema returns the schema of a WaitKind.
 func (WaitKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{WaitOwner, WaitSubagent}}
 }
@@ -127,6 +136,8 @@ type Waiting struct {
 	Title string   `json:"title,omitzero" jsonschema:"with on subagent, the subagent's title"`
 }
 
+// Card is the change card of a run: the files it changed, with their lines
+// summed, and the trees before and after it.
 type Card struct {
 	Files   []store.ChangedFile `json:"files"`
 	More    int                 `json:"more,omitzero"`

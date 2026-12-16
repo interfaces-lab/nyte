@@ -359,6 +359,9 @@ func (c *Chats) findRunCall(ctx context.Context, from store.Reader, run store.Ru
 	return findCall(ctx, from, run, call)
 }
 
+// Recover settles the runs a server that stopped left unfinished: a run that
+// was running with no tool call open and no external work held is queued
+// again, and any other ends as failed.
 func (c *Chats) Recover(ctx context.Context) error {
 	unfinished, err := store.UnfinishedRuns(ctx, c.store)
 	if err != nil {

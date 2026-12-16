@@ -8,14 +8,17 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
+// ActivityKind is what a subagent's going run is doing.
 type ActivityKind string
 
+// The activities: thinking, writing the reply, or running a tool.
 const (
 	ActivityThinking ActivityKind = "thinking"
 	ActivityWriting  ActivityKind = "writing"
 	ActivityTool     ActivityKind = "tool"
 )
 
+// JSONSchema returns the schema of an ActivityKind.
 func (ActivityKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActivityThinking, ActivityWriting, ActivityTool}}
 }

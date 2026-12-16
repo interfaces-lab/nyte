@@ -21,6 +21,7 @@ import (
 
 const attachmentLimit = 20 << 20
 
+// Attachment is a file the owner sent with a message, by its path.
 type Attachment struct {
 	Path string `json:"path"`
 }
@@ -74,6 +75,7 @@ func describeFiles(paths []string) ([]store.File, error) {
 	return files, nil
 }
 
+// Describe describes the file at path as a message's file part does.
 func Describe(path string) (store.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {

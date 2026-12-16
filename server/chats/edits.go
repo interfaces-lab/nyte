@@ -14,24 +14,31 @@ import (
 
 const diffWork = 1 << 24
 
+// Write is a file a tool wrote: its text before and after, nil when it didn't
+// exist.
 type Write struct {
 	Path    string  `json:"path"`
 	OldText *string `json:"old_text,omitzero"`
 	NewText *string `json:"new_text,omitzero"`
 }
 
+// EditStatus says what an edit did to its file.
 type EditStatus string
 
+// The statuses of an edit: the file is new, changed or gone.
 const (
 	EditAdded    EditStatus = "added"
 	EditModified EditStatus = "modified"
 	EditDeleted  EditStatus = "deleted"
 )
 
+// JSONSchema returns the schema of an EditStatus.
 func (EditStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EditAdded, EditModified, EditDeleted}}
 }
 
+// Edit is a file a tool call changed: how, the lines it added and removed,
+// and the blobs the file held before and after.
 type Edit struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`

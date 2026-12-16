@@ -19,6 +19,8 @@ const (
 	nestedText    = 2 << 10
 )
 
+// ToolCall is a call of a tool the server runs for a run, from the moment it
+// starts until Finish saves its result.
 type ToolCall struct {
 	Part
 	Folder  string
@@ -74,6 +76,8 @@ type unsavedCalls struct {
 	more  int
 }
 
+// StartCall starts the call named call, which the run's latest message made
+// and which has no result yet. The caller must hold the run's claim.
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
@@ -92,6 +96,9 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	return c.bindTool(ctx, work, &ToolCall{Part: part, Folder: work.folder, chats: c, run: saved, work: work})
 }
 
+// StartTool starts a call of the tool name that the engine runs itself before
+// saving the call, which marks the run external. The caller must hold the
+// run's claim.
 func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, call, name string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
@@ -265,14 +272,20 @@ func (t *ToolCall) waitOn(child id.Chat) func() {
 	}
 }
 
+// Chat is the chat the call's run belongs to.
 func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
-func (t *ToolCall) Run() id.Run   { return t.run.ID }
-func (t *ToolCall) Release()      { t.release() }
+
+// Run is the run that made the call.
+func (t *ToolCall) Run() id.Run { return t.run.ID }
+
+// Release lets go of the call without a result.
+func (t *ToolCall) Release() { t.release() }
 
 // Writes are the files a call tools.run started wrote, itself and inside
 // it. Read them once the call is released.
 func (t *ToolCall) Writes() []Write { return t.writes }
 
+// Progress shows output as the call's live output.
 func (t *ToolCall) Progress(output string) {
 	if t.ID != "" && t.parent == nil {
 		t.chats.extendDraft(t.run, t.ID, LiveTool, output)
@@ -329,6 +342,7 @@ func settledCalls(running []NestedCall) []NestedCall {
 	return kept
 }
 
+// Finish saves the call's result, text with outcome, and releases it.
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	defer t.release()
 	t.closeNest()

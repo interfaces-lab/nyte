@@ -15,8 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// ToolKind is a kind of tool, which a chat may allow its runs or not.
 type ToolKind string
 
+// The tool kinds.
 const (
 	ToolRead     ToolKind = "read"
 	ToolList     ToolKind = "list"
@@ -32,6 +34,7 @@ const (
 	ToolOther    ToolKind = "other"
 )
 
+// JSONSchema returns the schema of a ToolKind.
 func (ToolKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolScript, ToolOther}}
 }
@@ -88,6 +91,8 @@ func recast[To, From ~string](from []From) []To {
 	return to
 }
 
+// ToolView is how a tool presents itself in a step: its kind and title, and
+// the extension that serves it.
 type ToolView struct {
 	Kind      ToolKind `json:"kind"`
 	Title     string   `json:"title,omitzero"`
@@ -95,10 +100,12 @@ type ToolView struct {
 	Subject   string   `json:"-"`
 }
 
+// Presenter knows how each tool presents itself.
 type Presenter interface {
 	Present(name string) (ToolView, bool)
 }
 
+// Present makes presenter the one c asks how tools present themselves.
 func (c *Chats) Present(presenter Presenter) { c.tools = presenter }
 
 func (c *Chats) present(name string, input []byte) (*ToolView, string) {
@@ -182,11 +189,13 @@ func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
 	return tool.name, out
 }
 
+// Send sends text to chat as the owner, as chats.send does.
 func (c *Chats) Send(ctx context.Context, chat id.Chat, entry id.Entry, text string) error {
 	_, err := c.send(ctx, api.Owner{}, sendParams{Chat: chat, ID: entry, Text: text})
 	return err
 }
 
+// Compact compacts chat as the owner, as chats.compact does.
 func (c *Chats) Compact(ctx context.Context, chat id.Chat, entry id.Entry, instructions string) (Entry, error) {
 	compacted, err := c.compactChat(ctx, api.Owner{}, compactionParams{Chat: chat, ID: entry, Instructions: instructions})
 	return compacted.Entry, err

@@ -91,6 +91,8 @@ func continues(head id.Entry, chain []*store.Node[Message]) (id.Entry, bool) {
 	return head, true
 }
 
+// Change is a chat and its latest turns, as chats.read and turns.watch send
+// it.
 type Change struct {
 	ReadThrough store.Sequence `json:"read_through"`
 	Sequence    store.Sequence `json:"sequence,omitzero"`
@@ -106,6 +108,7 @@ type Change struct {
 	Live       *Live        `json:"live,omitzero"`
 }
 
+// ChatHeader is what a Change says of its chat.
 type ChatHeader struct {
 	ID       id.Chat        `json:"id"`
 	Title    string         `json:"title"`

@@ -11,8 +11,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// Model is a model by its provider and its ID there.
 type Model = store.Model
 
+// Delegation is a task a run gives a subagent.
 type Delegation struct {
 	Task       string
 	Title      string
@@ -21,6 +23,8 @@ type Delegation struct {
 	Background bool
 }
 
+// Delegate starts a subagent on task, a chat of its own under call's, and
+// answers with the run it queued there.
 func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
 	var delegated store.Run
 	err := c.store.Write(ctx, func(tx *store.Tx) error {

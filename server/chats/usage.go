@@ -33,6 +33,7 @@ type UsageChat struct {
 	Folder string  `json:"folder,omitzero"`
 }
 
+// UsageList is what runs spent, as usage.list reads it.
 type UsageList struct {
 	api.Object
 

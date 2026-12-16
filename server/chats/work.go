@@ -15,8 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// StepKind is what a step of a turn's work is.
 type StepKind string
 
+// The step kinds: text, thinking, a tool call and a compaction.
 const (
 	StepText       StepKind = "text"
 	StepThinking   StepKind = "thinking"
@@ -24,10 +26,12 @@ const (
 	StepCompaction StepKind = "compaction"
 )
 
+// JSONSchema returns the schema of a StepKind.
 func (StepKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepText, StepThinking, StepTool, StepCompaction}}
 }
 
+// Step is one piece of a turn's work, named by its key.
 type Step struct {
 	Child     *id.Chat       `json:"child,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -65,6 +69,7 @@ type CallView struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
+// EditView is an Edit as a step shows it.
 type EditView struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -81,6 +86,7 @@ type turnsParams struct {
 	Brief  bool     `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief"`
 }
 
+// Turns is a page of a chat's turns, as turns.list reads it.
 type Turns struct {
 	api.Object
 	Head    *id.Entry `json:"head,omitzero"`
@@ -97,6 +103,7 @@ type workParams struct {
 	Brief  bool     `json:"brief,omitzero" jsonschema:"leave out of each tool call's step its output, the files it wrote, the images it returned and the calls made inside it other than those that delegate"`
 }
 
+// WorkChange is a turn's work, as work.list and work.watch send it.
 type WorkChange struct {
 	api.Object
 	Head    *id.Entry `json:"head,omitzero"`
