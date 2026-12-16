@@ -138,15 +138,19 @@ registerCustomTheme("nyte-editor-light", async () => textmateEditorThemes.light,
 registerCustomTheme("nyte-editor-dark", async () => editorThemes.dark, "zed");
 registerCustomTheme("nyte-editor-dark", async () => textmateEditorThemes.dark, "textmate");
 
+/**
+ * Nyte's themes on the Highlights backend, which parses a file several times faster than Shiki's
+ * TextMate grammars. Pierre runs one backend per page, so every surface on a page takes it.
+ */
 export const PIERRE_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-light", dark: "nyte-dark" },
-  preferredHighlighter: "shiki-js",
+  preferredHighlighter: "highlights",
 } as const;
 
 /** For surfaces outside the worker pool that never draw diff tints: the editor and its peeks. */
 export const PIERRE_EDITOR_HIGHLIGHTER_OPTIONS = {
   theme: { light: "nyte-editor-light", dark: "nyte-editor-dark" },
-  preferredHighlighter: "shiki-js",
+  preferredHighlighter: "highlights",
 } as const;
 
 export const PIERRE_TREE_CSS = `
