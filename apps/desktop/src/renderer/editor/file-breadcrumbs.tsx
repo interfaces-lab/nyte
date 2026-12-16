@@ -10,7 +10,7 @@ import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import { fileRow, syncTreePaths } from "../workbench/tree-paths.ts";
+import { fileRow, TreePaths } from "../workbench/tree-paths.ts";
 import { treeItemHeight } from "../workbench/tree-theme.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
 
@@ -331,11 +331,11 @@ function BreadcrumbTree({
     search: false,
   });
 
-  const shownPaths = useRef<ReadonlySet<string>>(new Set());
+  const [shown] = useState(() => new TreePaths());
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes path changes into the imperative Pierre tree
   useLayoutEffect(() => {
-    shownPaths.current = syncTreePaths(model, shownPaths.current, paths);
-  }, [model, paths]);
+    shown.sync(model, paths);
+  }, [model, shown, paths]);
 
   const openFile = (event: Event): void => {
     const row = fileRow(event);
