@@ -24,7 +24,7 @@
     "algoliasearch": "^5.65.1",
     "cn": "^0.5.2",
     "fumadocs-core": "^16.20.0",
-    "fumadocs-mdx": "^16.0.0",
+    "fumadocs-mdx": "^16.1.4",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

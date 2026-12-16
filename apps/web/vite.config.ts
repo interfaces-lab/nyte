@@ -33,7 +33,19 @@ export default defineConfig({
       useCSSLayers: true,
       lightningcssOptions: { targets: { chrome: 123 << 16 } },
     }),
-    tanstackStart({ srcDirectory: "src" }),
+    tanstackStart({
+      srcDirectory: "src",
+      router: {
+        codeSplittingOptions: {
+          defaultBehavior: [
+            ["loader", "component"],
+            ["pendingComponent"],
+            ["errorComponent"],
+            ["notFoundComponent"],
+          ],
+        },
+      },
+    }),
     react({ compiler: true }),
     tailwindcss(),
     nitro(),

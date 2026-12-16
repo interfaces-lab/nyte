@@ -2,36 +2,26 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { AdvancedIndex } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
-import { defineDocs } from "fumadocs-mdx/macro";
-import type { MDXContent } from "mdx/types";
-import type { TocEntry } from "~/components/site/sidebar";
+import { designContent, docsContent } from "./content";
+import type { Site } from "./content";
 import { designRoute, docsRoute } from "./shared";
 
-const docsContent = defineDocs({
-  dir: "content/docs",
-  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
-});
+const sources = {
+  docs: loader({ baseUrl: docsRoute, source: docsContent.toFumadocsSource() }),
+  design: loader({
+    baseUrl: designRoute,
+    source: designContent.toFumadocsSource(),
+    slugs: (file) => {
+      const parts = file.path.replace(/\.mdx$/, "").split("/");
 
-const designContent = defineDocs({
-  dir: "content/design",
-  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
-});
+      if (parts.length === 1) return parts[0] === "index" ? [] : parts;
 
-const docsSource = loader({ baseUrl: docsRoute, source: docsContent.toFumadocsSource() });
+      return parts.at(-1) === "index" ? parts.slice(-2, -1) : parts.slice(-1);
+    },
+  }),
+};
 
-const designSource = loader({
-  baseUrl: designRoute,
-  source: designContent.toFumadocsSource(),
-  slugs: (file) => {
-    const parts = file.path.replace(/\.mdx$/, "").split("/");
-
-    if (parts.length === 1) return parts[0] === "index" ? [] : parts;
-
-    return parts.at(-1) === "index" ? parts.slice(-2, -1) : parts.slice(-1);
-  },
-});
-
-type Source = typeof docsSource;
+type Source = (typeof sources)[Site];
 
 export interface NavItem {
   title: string;
@@ -44,26 +34,29 @@ export interface NavSection {
   items: [NavItem, ...NavItem[]];
 }
 
+/**
+ * A page's place and metadata, everything about it but its content. It is
+ * plain data, so server functions can send it to the browser.
+ */
 export interface DocPage {
+  site: Site;
+  /** The page's file in its collection, which `pageContent` loads. */
+  path: string;
   slugs: string[];
   url: string;
   title: string;
   description: string | undefined;
-  Body: MDXContent;
-  toc: TocEntry[];
   section: string | undefined;
   overview: boolean;
   previous: NavItem | undefined;
   next: NavItem | undefined;
   imageUrl: string;
   markdownUrl: string;
-  text: () => Promise<string>;
 }
 
-interface Site {
+interface SiteData {
   pages: DocPage[];
   sections: NavSection[];
-  searchIndexes: AdvancedIndex[];
   byPath: Map<string, DocPage>;
 }
 
@@ -91,7 +84,7 @@ function readSections(tree: PageTree.Root): { label?: string; urls: string[] }[]
   return sections.filter((section) => section.urls.length > 0);
 }
 
-function build(source: Source): Site {
+function build(site: Site, source: Source): SiteData {
   const byUrl = new Map(source.getPages().map((page) => [page.url, page]));
   const sections = readSections(source.pageTree);
 
@@ -121,20 +114,18 @@ function build(source: Source): Site {
   }
 
   const pages = placed.map(({ page, section, item }, index): DocPage => ({
+    site,
+    path: page.path,
     slugs: page.slugs,
     url: page.url,
     title: page.data.title,
     description: page.data.description,
-    Body: page.data.body,
-    toc: page.data.toc,
     section: section.label,
     overview: item.overview,
     previous: placed[index - 1]?.item,
     next: placed[index + 1]?.item,
     imageUrl: `/og${page.url}/image.png`,
     markdownUrl: `/llms.mdx${page.url}/content.md`,
-    text: async () =>
-      `# ${page.data.title} (${page.url})\n\n${await page.data.getText("processed")}`,
   }));
 
   return {
@@ -148,59 +139,61 @@ function build(source: Source): Site {
 
       return first ? [{ label: section.label, items: [first, ...rest] }] : [];
     }),
-    searchIndexes: placed.map(({ page }): AdvancedIndex => ({
-      id: page.url,
-      url: page.url,
-      title: page.data.title,
-      description: page.data.description,
-      structuredData: page.data.structuredData,
-    })),
     byPath: new Map(pages.map((page) => [page.slugs.join("/"), page])),
   };
 }
 
-const docs = build(docsSource);
+const sites = { docs: build("docs", sources.docs), design: build("design", sources.design) };
 
-const design = build(designSource);
+export const docsNav: readonly NavSection[] = sites.docs.sections;
 
-export const docsNav: readonly NavSection[] = docs.sections;
-
-export const designNav: readonly NavSection[] = design.sections;
+export const designNav: readonly NavSection[] = sites.design.sections;
 
 export function allDocs(): readonly DocPage[] {
-  return docs.pages;
+  return sites.docs.pages;
 }
 
 export function allDesignPages(): readonly DocPage[] {
-  return design.pages;
+  return sites.design.pages;
 }
 
-export function getDoc(splat: string | undefined): DocPage | undefined {
-  return docs.byPath.get(trimSlashes(splat));
+export function everyPage(): readonly DocPage[] {
+  return [...sites.docs.pages, ...sites.design.pages];
 }
 
-export function getDesignPage(splat: string | undefined): DocPage | undefined {
-  return design.byPath.get(trimSlashes(splat));
+export function getPage(site: Site, splat: string | undefined): DocPage | undefined {
+  return sites[site].byPath.get((splat ?? "").replaceAll(/^\/+|\/+$/g, ""));
 }
 
 export function findPage(path: string): DocPage | undefined {
   const [, site, ...rest] = path.split("/");
-  const splat = rest.join("/");
-  if (site === "docs") return getDoc(splat);
-  if (site === "design") return getDesignPage(splat);
-  return undefined;
+
+  return site === "docs" || site === "design" ? getPage(site, rest.join("/")) : undefined;
 }
 
-function trimSlashes(splat: string | undefined): string {
-  return (splat ?? "").replaceAll(/^\/+|\/+$/g, "");
+function sourcePage(page: DocPage) {
+  const found = sources[page.site].getPage(page.slugs);
+
+  if (!found) throw new Error(`No ${page.site} page at ${page.url}`);
+
+  return found;
 }
 
-export function everyPage(): readonly DocPage[] {
-  return [...docs.pages, ...design.pages];
+/** The page as Markdown under its title, for agents. */
+export async function pageText(page: DocPage): Promise<string> {
+  return `# ${page.title} (${page.url})\n\n${await sourcePage(page).data.getText("processed")}`;
 }
 
-export function searchIndexes(): AdvancedIndex[] {
-  return [...docs.searchIndexes, ...design.searchIndexes];
+export function searchIndexes(): Promise<AdvancedIndex[]> {
+  return Promise.all(
+    everyPage().map(async (page) => ({
+      id: page.url,
+      url: page.url,
+      title: page.title,
+      description: page.description,
+      structuredData: await sourcePage(page).data.structuredData(),
+    })),
+  );
 }
 
 export function llmsIndex(): string {

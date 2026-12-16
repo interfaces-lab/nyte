@@ -2,25 +2,28 @@ import { Command } from "@nyte-ai/ui/command";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { designNav } from "~/lib/docs";
+import type { NavSection } from "~/lib/docs";
+import { useNav } from "~/lib/pages";
 
-const entries = designNav.map((section) => ({
-  label: section.label,
-  items: section.items.map((item) => ({
-    href: item.href,
-    deeper: item.overview === true,
-    title: section.label ? item.title : "Introduction",
-    terms: [item.title, section.label ?? "Introduction"].join(" ").toLowerCase(),
-  })),
-}));
-
-function matches(query: string) {
+function matches(nav: readonly NavSection[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-  return entries.flatMap((section) => {
-    const items = section.items.filter((item) => words.every((word) => item.terms.includes(word)));
+  return nav.flatMap((section) => {
+    const items = section.items.flatMap((item) => {
+      const terms = [item.title, section.label ?? "Introduction"].join(" ").toLowerCase();
 
-    return items.length > 0 ? [{ ...section, items }] : [];
+      return words.every((word) => terms.includes(word))
+        ? [
+            {
+              href: item.href,
+              deeper: item.overview === true,
+              title: section.label ? item.title : "Introduction",
+            },
+          ]
+        : [];
+    });
+
+    return items.length > 0 ? [{ label: section.label, items }] : [];
   });
 }
 
@@ -32,7 +35,7 @@ export function DesignSearch({
   onOpenChange: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
-  const sections = matches(query);
+  const sections = matches(useNav().design, query);
 
   return (
     <Command.Root

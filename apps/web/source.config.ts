@@ -5,6 +5,8 @@ import { model, modelId } from "./src/lib/shared";
 interface MarkdownNode {
   type: string;
   value?: string;
+  name?: string;
+  attributes?: { name?: string; value?: unknown }[];
   children?: MarkdownNode[];
 }
 
@@ -17,6 +19,23 @@ function fillModel(node: MarkdownNode) {
 
 const remarkModel = () => fillModel;
 
+function exampleNames(node: MarkdownNode): string[] {
+  const own =
+    node.type === "mdxJsxFlowElement" && node.name === "Example"
+      ? (node.attributes ?? []).flatMap(({ name, value }) =>
+          name === "name" && typeof value === "string" ? [value] : [],
+        )
+      : [];
+
+  return [...own, ...(node.children ?? []).flatMap(exampleNames)];
+}
+
+const remarkExamples = () => (tree: MarkdownNode, file: { data: Record<string, unknown> }) => {
+  const names = exampleNames(tree);
+
+  if (names.length > 0) file.data.examples = names;
+};
+
 /**
  * Setting `mdxOptions` on a collection would drop the default plugin set;
  * setting it here merges with the `fumadocs` preset instead, so `remarkGfm`,
@@ -24,7 +43,8 @@ const remarkModel = () => fillModel;
  */
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: (plugins) => [remarkModel, ...plugins],
+    remarkPlugins: (plugins) => [remarkModel, remarkExamples, ...plugins],
+    valueToExport: ["examples"],
     remarkCodeTabOptions: false,
     remarkNpmOptions: false,
     rehypeCodeOptions: {

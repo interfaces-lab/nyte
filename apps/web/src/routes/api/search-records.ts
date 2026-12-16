@@ -5,9 +5,9 @@ import { searchIndexes } from "~/lib/docs";
 export const Route = createFileRoute("/api/search-records")({
   server: {
     handlers: {
-      GET: () =>
+      GET: async () =>
         Response.json(
-          searchIndexes().map((page): DocumentRecord => ({
+          (await searchIndexes()).map((page): DocumentRecord => ({
             _id: page.id,
             title: page.title,
             description: page.description,

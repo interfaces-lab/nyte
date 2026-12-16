@@ -1,23 +1,37 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { DocPageView, docPageHead } from "~/components/site/doc-page";
+import { createFileRoute } from "@tanstack/react-router";
+import { Suspense } from "react";
+import { DocPageView } from "~/components/site/doc-page";
 import { DocFrame } from "~/components/site/frame";
-import { docsNav, getDoc } from "~/lib/docs";
+import { preloadPage } from "~/components/mdx";
+import { loadPage, useNav } from "~/lib/pages";
+import { pageHead } from "~/lib/seo";
 
 export const Route = createFileRoute("/_site/docs/$")({
-  beforeLoad: ({ params }) => {
-    if (!getDoc(params._splat)) throw notFound();
+  loader: async ({ params }) => {
+    const page = await loadPage({ data: { site: "docs", splat: params._splat } });
+
+    await preloadPage(page);
+
+    return page;
   },
-  head: ({ params }) => docPageHead(getDoc(params._splat)),
+  head: ({ loaderData: page }) =>
+    page
+      ? pageHead({
+          title: page.title,
+          description: page.description,
+          image: page.imageUrl,
+          type: "article",
+        })
+      : {},
   component: DocsPage,
 });
 
 function DocsPage() {
-  const { _splat } = Route.useParams();
-  const page = getDoc(_splat);
-  if (!page) throw notFound();
   return (
-    <DocFrame sections={docsNav}>
-      <DocPageView page={page} />
+    <DocFrame sections={useNav().docs}>
+      <Suspense>
+        <DocPageView page={Route.useLoaderData()} />
+      </Suspense>
     </DocFrame>
   );
 }

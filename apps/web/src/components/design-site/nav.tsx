@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { designNav } from "~/lib/docs";
+import { useNav } from "~/lib/pages";
 
 export function DesignNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label="Design" className="design-nav">
-      {designNav.map((section) =>
+      {useNav().design.map((section) =>
         section.label ? (
           <div key={section.label}>
             <h2 className="design-nav-label">{section.label}</h2>

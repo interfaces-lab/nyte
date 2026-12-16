@@ -3,7 +3,7 @@ import type { CallToolResult, McpHttpHandler } from "@modelcontextprotocol/serve
 import { createSearchAPI } from "fumadocs-core/search/server";
 import { z } from "zod";
 import type { DocPage } from "~/lib/docs";
-import { allDocs, docsNav, findPage, searchIndexes } from "~/lib/docs";
+import { allDocs, docsNav, findPage, pageText, searchIndexes } from "~/lib/docs";
 import { mainOrigin } from "~/lib/hosts";
 
 const INSTRUCTIONS =
@@ -82,7 +82,7 @@ function docsServer(origin: string): McpServer {
         };
       }
 
-      return answer(`${await page.text()}\n\nSource: ${origin}${page.url}`);
+      return answer(`${await pageText(page)}\n\nSource: ${origin}${page.url}`);
     },
   );
 

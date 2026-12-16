@@ -1,6 +1,7 @@
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SelectionHue } from "~/components/selection-hue";
+import { loadNav } from "~/lib/pages";
 import { appName, siteDescription, siteTitle, siteUrl } from "~/lib/shared";
 import { themeScript } from "~/lib/theme";
 import globalCss from "~/styles/global.css?url";
@@ -13,6 +14,8 @@ const devStylex = import.meta.env.DEV
   : { links: [], scripts: [] };
 
 export const Route = createRootRoute({
+  loader: () => loadNav(),
+  staleTime: Infinity,
   head: () => ({
     meta: [
       { charSet: "utf8" },

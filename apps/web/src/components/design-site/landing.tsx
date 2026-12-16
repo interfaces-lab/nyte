@@ -1,14 +1,19 @@
 import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
-import { catalog, pageSlug } from "~/lib/design-catalog";
-import type { DocPage } from "~/lib/docs";
+import { useNav } from "~/lib/pages";
 import { DesignMark } from "./mark";
 import { DesignMain } from "./shell";
 import { hasSpecimen, wideSpecimens } from "./specimens";
 import { SpecimenTile } from "./tile";
 
-export function DesignLanding({ page }: { page: DocPage }) {
-  const entries = catalog.flatMap((section) =>
-    section.entries.filter((entry) => hasSpecimen(pageSlug(entry.page))),
+export function DesignLanding({ title }: { title: string }) {
+  const tiles = useNav().design.flatMap((section) =>
+    section.label
+      ? section.items.flatMap((item) => {
+          const slug = item.href.split("/").at(-1) ?? "";
+
+          return !item.overview && hasSpecimen(slug) ? [{ ...item, slug }] : [];
+        })
+      : [],
   );
 
   return (
@@ -16,11 +21,11 @@ export function DesignLanding({ page }: { page: DocPage }) {
       <ul className="design-bento">
         <li className="design-bento-hero">
           <DesignMark size={32} />
-          <h1 className="design-bento-title">{page.title}</h1>
+          <h1 className="design-bento-title">{title}</h1>
         </li>
-        {entries.map((entry) => (
-          <li key={entry.page.url} data-wide={wideSpecimens.has(pageSlug(entry.page)) || undefined}>
-            <SpecimenTile entry={entry} />
+        {tiles.map((tile) => (
+          <li key={tile.href} data-wide={wideSpecimens.has(tile.slug) || undefined}>
+            <SpecimenTile {...tile} />
           </li>
         ))}
       </ul>
