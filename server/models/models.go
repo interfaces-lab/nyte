@@ -180,13 +180,13 @@ const publishedSetting = "published"
 // the owner has their models before an engine has connected.
 func (m *Models) Restore(ctx context.Context) error {
 	return m.store.Read(ctx, func(from *store.Snapshot) error {
-		kept, err := store.Setting[[]Provider](ctx, from, publishedSetting)
+		providers, err := store.Setting[[]Provider](ctx, from, publishedSetting)
 		if err != nil {
 			return err
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.providers, m.remembered = kept, kept
+		m.providers, m.remembered = providers, providers
 		return nil
 	})
 }

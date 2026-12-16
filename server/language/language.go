@@ -298,11 +298,11 @@ func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, e
 	}()
 
 	for first := true; ; first = false {
-		in, held, err := l.serving(ctx, t)
+		in, done, err := l.serving(ctx, t)
 		if release != nil {
 			release()
 		}
-		if release = held; err != nil {
+		if release = done; err != nil {
 			return api.None{}, err
 		}
 		changed, err := in.sync(l.files, t)

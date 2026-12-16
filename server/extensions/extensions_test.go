@@ -598,8 +598,8 @@ func TestSigningInToAnMCPServerRunsOnTheEngineAndOutlivesItsCall(t *testing.T) {
 	after.AssertNoMore()
 	owner.Call("mcp.answer", params{"id": "l1", "value": "again"}).AssertCode(api.CodeConflict)
 
-	if shown := string(owner.Watch("mcp.watch", params{}).Next().Raw("")); strings.Contains(shown, "secret-code") {
-		t.Errorf("mcp.watch sent %s, which holds what the sign-in was answered with", shown)
+	if text := string(owner.Watch("mcp.watch", params{}).Next().Raw("")); strings.Contains(text, "secret-code") {
+		t.Errorf("mcp.watch sent %s, which holds what the sign-in was answered with", text)
 	}
 
 	abandoned := owner.Watch("mcp.login", login("l2", "linear"))

@@ -289,8 +289,8 @@ func (in *instance) wait() {
 	case exited == nil:
 		reason = in.server.name + " stopped"
 	}
-	if said := strings.TrimSpace(in.said.String()); said != "" {
-		reason += "; it said: " + said
+	if stderr := strings.TrimSpace(in.said.String()); stderr != "" {
+		reason += "; it said: " + stderr
 	}
 	in.fail(reason)
 	if in.tree.End(stopWithin) == nil {
@@ -430,15 +430,15 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
 
-	asked, _ := filepath.Rel(in.root, t.file())
-	changed, err := in.show(files, asked)
+	rel, _ := filepath.Rel(in.root, t.file())
+	changed, err := in.show(files, rel)
 	if err != nil {
 		return nil, err
 	}
 
 	open := files.Open(in.root)
 	for _, path := range open {
-		if path == asked || in.server.language(path) == "" {
+		if path == rel || in.server.language(path) == "" {
 			continue
 		}
 		if _, err := in.show(files, path); err != nil {
@@ -449,7 +449,7 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 	in.mu.Lock()
 	var closing []string
 	for path := range in.shown {
-		if path != asked && in.holds[path] == 0 && !slices.Contains(open, path) {
+		if path != rel && in.holds[path] == 0 && !slices.Contains(open, path) {
 			closing = append(closing, path)
 		}
 	}

@@ -51,8 +51,8 @@ func (m *Models) cancel(_ context.Context, _ api.Owner, p cancelParams) (api.Non
 
 func (m *Models) login(ctx context.Context, _ api.Owner, p loginParams, emit func(Step) error) (api.None, error) {
 	return api.None{}, m.signIns.Follow(ctx, p.ID, func(ctx context.Context, step func(Step)) error {
-		_, err := m.engine.login.Call(ctx, p, func(shown Step) error {
-			step(shown)
+		_, err := m.engine.login.Call(ctx, p, func(s Step) error {
+			step(s)
 			return nil
 		})
 		return EngineError(err)

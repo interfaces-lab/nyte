@@ -242,15 +242,15 @@ func (s *Settings) watch(ctx context.Context, _ api.Owner, _ api.None, emit func
 				}
 			}
 			for _, d := range s.declared[source].items {
-				shown := Setting{Declaration: d, Source: source, Value: d.Default}
+				setting := Setting{Declaration: d, Source: source, Value: d.Default}
 				if value, set := s.values[d.ID]; set {
-					shown.Set = true
-					shown.Value = api.JSON(value)
+					setting.Set = true
+					setting.Value = api.JSON(value)
 					if d.Type == TypeSecret {
-						shown.Value = nil
+						setting.Value = nil
 					}
 				}
-				listed = append(listed, shown)
+				listed = append(listed, setting)
 			}
 		}
 		changed := s.changed

@@ -121,12 +121,12 @@ func signsInWithACode(t *testing.T, app *nytetest.App) {
 	app.Engine().Serve(func(ctx context.Context, method string, input jsontext.Value, emit func(any) error) (any, error) {
 		switch method {
 		case "accounts.login":
-			for _, shown := range []params{
+			for _, step := range []params{
 				{"type": "open", "url": "https://acme.test/device", "code": "WXYZ-1234"},
 				{"type": "waiting"},
 				{"type": "paste", "message": "Paste what the page shows", "secret": true},
 			} {
-				if err := emit(shown); err != nil {
+				if err := emit(step); err != nil {
 					return nil, err
 				}
 			}
@@ -190,8 +190,8 @@ func TestASignInOutlivesTheConnectionThatStartedIt(t *testing.T) {
 	after.AssertNoMore()
 
 	view := owner.Call("models.list", params{}).JSON().Raw("")
-	if shown := string(view); !strings.Contains(shown, `"configured":true`) || strings.Contains(shown, "the-secret") {
-		t.Errorf("models.list answered %s, want configured without secret", shown)
+	if text := string(view); !strings.Contains(text, `"configured":true`) || strings.Contains(text, "the-secret") {
+		t.Errorf("models.list answered %s, want configured without secret", text)
 	}
 }
 

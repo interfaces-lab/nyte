@@ -164,9 +164,9 @@ func (r *Resources) scan(folder string, trust trustMode, mode scanMode, extended
 	// an extension's.
 	seen := map[string]bool{}
 	skills = slices.DeleteFunc(append(skills, extended...), func(s Skill) bool {
-		taken := seen[s.Name]
+		dup := seen[s.Name]
 		seen[s.Name] = true
-		return taken
+		return dup
 	})
 	slices.SortFunc(skills, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })
 

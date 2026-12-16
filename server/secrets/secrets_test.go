@@ -50,8 +50,8 @@ func TestASecretIsKeptInAFileOnlyTheOwnerReads(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the secret's file is %v, %v; want one only the owner reads", info, err)
 	}
-	if held, _ := os.ReadFile(path); string(held) != "ghp_x" {
-		t.Errorf("the file holds %q", held)
+	if data, _ := os.ReadFile(path); string(data) != "ghp_x" {
+		t.Errorf("the file holds %q", data)
 	}
 	app.Engine().Call("secrets.put", nytetest.Params{"name": "../escape", "value": "x"}).AssertCode(api.CodeBadRequest)
 	for range 2 {

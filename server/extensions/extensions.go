@@ -200,13 +200,13 @@ type Extensions struct {
 	signIns   *models.SignIns
 }
 
-func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *Extensions {
-	served := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
+func New(s *store.Store, settings *settings.Settings, chats *chats.Chats) *Extensions {
+	service := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
 	mcp := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.")
 	return &Extensions{
-		store: s, settings: owned, chats: conversations, service: served,
-		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](served, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
-		cmdCall:   api.DefineCallback[commandParams, commandResult](served, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
+		store: s, settings: settings, chats: chats, service: service,
+		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](service, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
+		cmdCall:   api.DefineCallback[commandParams, commandResult](service, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
 		byCommand: map[string]*registration{},

@@ -195,7 +195,7 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 		}
 		latest[name] = secret
 	}
-	kept := make([]Secret, 0, len(latest))
+	secrets := make([]Secret, 0, len(latest))
 	for _, secret := range latest {
 		if (secret.Name == replace && secret.Path != keep) || (!secret.ExpiresAt.IsZero() && !now.Before(secret.ExpiresAt)) {
 			if err := os.Remove(secret.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -206,14 +206,14 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 		if !secret.ExpiresAt.IsZero() && (next.IsZero() || secret.ExpiresAt.Before(next)) {
 			next = secret.ExpiresAt
 		}
-		kept = append(kept, secret)
+		secrets = append(secrets, secret)
 	}
-	slices.SortFunc(kept, func(a, b Secret) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(secrets, func(a, b Secret) int { return strings.Compare(a.Name, b.Name) })
 	if s.timer != nil {
 		s.timer.Stop()
 	}
 	if !next.IsZero() && !s.closed {
 		s.timer = time.AfterFunc(time.Until(next), func() { _ = s.Expire() })
 	}
-	return listResult{Secrets: kept}, nil
+	return listResult{Secrets: secrets}, nil
 }

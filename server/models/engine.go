@@ -86,9 +86,9 @@ func (m *Models) publish(ctx context.Context, _ api.Engine, p publishParams) (ap
 
 	m.mu.Lock()
 	providers := slices.Clone(p.Providers)
-	for _, kept := range m.remembered {
-		if slices.Contains(p.Pending, kept.Kind) && !seen[kept.ID] {
-			providers = append(providers, kept)
+	for _, provider := range m.remembered {
+		if slices.Contains(p.Pending, provider.Kind) && !seen[provider.ID] {
+			providers = append(providers, provider)
 		}
 	}
 	complete := len(p.Pending) == 0

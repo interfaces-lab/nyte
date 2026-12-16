@@ -92,14 +92,14 @@ func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emi
 		changed := e.changed
 		e.mu.Unlock()
 
-		kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
+		servers, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 		if err != nil {
 			return api.None{}, err
 		}
 
 		e.mu.Lock()
-		views := make([]MCPView, len(kept))
-		for i, s := range kept {
+		views := make([]MCPView, len(servers))
+		for i, s := range servers {
 			view := MCPView{MCPServer: s, State: MCPStarting}
 			view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
 			if s.Disabled {
@@ -131,28 +131,28 @@ func (e *Extensions) mcpAdd(ctx context.Context, _ api.Owner, s MCPServer) (api.
 	if (s.Command == "") == (s.URL == "") {
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
 	}
-	return api.None{}, e.keepMCP(ctx, s.Name, func(kept []MCPServer) []MCPServer {
-		if at := slices.IndexFunc(kept, func(old MCPServer) bool { return old.Name == s.Name }); at >= 0 {
-			kept[at] = s
-			return kept
+	return api.None{}, e.keepMCP(ctx, s.Name, func(servers []MCPServer) []MCPServer {
+		if at := slices.IndexFunc(servers, func(old MCPServer) bool { return old.Name == s.Name }); at >= 0 {
+			servers[at] = s
+			return servers
 		}
-		return append(kept, s)
+		return append(servers, s)
 	})
 }
 
 func (e *Extensions) mcpRemove(ctx context.Context, _ api.Owner, p mcpNameParams) (api.None, error) {
-	return api.None{}, e.keepMCP(ctx, p.Name, func(kept []MCPServer) []MCPServer {
-		return slices.DeleteFunc(kept, func(old MCPServer) bool { return old.Name == p.Name })
+	return api.None{}, e.keepMCP(ctx, p.Name, func(servers []MCPServer) []MCPServer {
+		return slices.DeleteFunc(servers, func(old MCPServer) bool { return old.Name == p.Name })
 	})
 }
 
 func (e *Extensions) keepMCP(ctx context.Context, name MCPName, change func([]MCPServer) []MCPServer) error {
 	if err := e.store.Write(ctx, func(tx *store.Tx) error {
-		kept, err := store.Setting[[]MCPServer](ctx, tx, mcpKept)
+		servers, err := store.Setting[[]MCPServer](ctx, tx, mcpKept)
 		if err != nil {
 			return err
 		}
-		return store.PutSetting(ctx, tx, mcpKept, change(kept))
+		return store.PutSetting(ctx, tx, mcpKept, change(servers))
 	}); err != nil {
 		return err
 	}
@@ -199,15 +199,15 @@ type mcpEngine struct {
 }
 
 func (e *Extensions) keptMCP(ctx context.Context, name MCPName) (MCPServer, error) {
-	kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
+	servers, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 	if err != nil {
 		return MCPServer{}, err
 	}
-	at := slices.IndexFunc(kept, func(s MCPServer) bool { return s.Name == name })
+	at := slices.IndexFunc(servers, func(s MCPServer) bool { return s.Name == name })
 	if at < 0 {
 		return MCPServer{}, apiErrorf(api.CodeNotFound, "no MCP server is named %q; mcp.watch names the ones there are", name)
 	}
-	return kept[at], nil
+	return servers[at], nil
 }
 
 func (e *Extensions) mcpLogin(ctx context.Context, _ api.Owner, p mcpLoginParams, emit func(models.Step) error) (api.None, error) {
@@ -224,8 +224,8 @@ func (e *Extensions) mcpLogin(ctx context.Context, _ api.Owner, p mcpLoginParams
 		}
 	}
 	return api.None{}, e.signIns.Follow(ctx, p.ID, func(ctx context.Context, step func(models.Step)) error {
-		_, err := e.mcpEngine.login.Call(ctx, p, func(shown models.Step) error {
-			step(shown)
+		_, err := e.mcpEngine.login.Call(ctx, p, func(s models.Step) error {
+			step(s)
 			return nil
 		})
 		return models.EngineError(err)
