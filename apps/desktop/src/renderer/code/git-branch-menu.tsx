@@ -15,9 +15,9 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { errorMessage } from "./format.ts";
-import { branchLabel, createPushId, formatSyncSummary, pushFailure } from "./git.ts";
+import { branchLabel, formatSyncSummary, pushBranch } from "./git.ts";
 
-export interface GitBranchMenuProps {
+interface GitBranchMenuProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly repository: WorkspaceRepository;
@@ -146,10 +146,9 @@ export function GitBranchMenu({
     setActiveAction("push");
     setError(null);
 
-    void connection.call("git.push", { folder, id: createPushId() }).then(
-      (result) => {
+    void pushBranch(connection, folder).then(
+      (failure) => {
         setActiveAction(null);
-        const failure = pushFailure(result);
 
         if (failure !== null) {
           setError(failure);

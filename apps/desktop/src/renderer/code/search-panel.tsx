@@ -44,7 +44,7 @@ const EMPTY_QUERY: SearchQuery = {
   exclude: "",
 };
 
-export interface MatchPreview {
+interface MatchPreview {
   readonly before: string;
   readonly match: string;
   readonly after: string;

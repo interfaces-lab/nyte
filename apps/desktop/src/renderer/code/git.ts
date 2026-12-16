@@ -1,4 +1,5 @@
-import type { WorkspacePush, WorkspaceRepository } from "@nyte-ai/sdk/server";
+import type { Connection } from "@nyte-ai/sdk/connect";
+import type { WorkspaceRepository } from "@nyte-ai/sdk/server";
 
 function repoPrefix(folder: string, repository: WorkspaceRepository | null): string {
   const root = repository?.root ?? folder;
@@ -42,7 +43,13 @@ export function formatSyncSummary(ahead: number, behind: number): string {
   return parts.join(" ");
 }
 
-export function pushFailure(result: WorkspacePush): string | null {
+/** Pushes the folder's branch, and says why the push failed, or null when it didn't. */
+export async function pushBranch(connection: Connection, folder: string): Promise<string | null> {
+  const result = await connection.call("git.push", {
+    folder,
+    id: `push_${crypto.randomUUID().toLowerCase()}`,
+  });
+
   switch (result.outcome) {
     case undefined:
     case "pushed":
@@ -60,8 +67,4 @@ export function pushFailure(result: WorkspacePush): string | null {
       return exhaustive;
     }
   }
-}
-
-export function createPushId(): string {
-  return `push_${crypto.randomUUID().toLowerCase()}`;
 }

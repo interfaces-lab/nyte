@@ -297,7 +297,7 @@ export function ExplorerDeleteDialog({
   onDeleted,
 }: {
   readonly handle: ConfirmHandle<ExplorerDeleteTarget>;
-  readonly connection: Connection | undefined;
+  readonly connection: Connection;
   readonly folder: string;
   readonly onDeleted: (path: string) => void;
 }): ReactElement {
@@ -315,8 +315,6 @@ export function ExplorerDeleteDialog({
               : `Move “${path}” to the Trash?`,
           confirmLabel: "Delete",
           onConfirm: () => {
-            if (connection === undefined) return;
-
             handle.close();
             void connection.call("files.remove", { folder, paths: [path] }).then(
               () => onDeleted(path),

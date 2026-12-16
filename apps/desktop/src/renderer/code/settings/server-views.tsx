@@ -20,7 +20,7 @@ const styles = create({
   },
 });
 
-export interface SettingsScope {
+interface SettingsScope {
   readonly connection: Connection;
   readonly folder: string;
   readonly home: string;
@@ -37,7 +37,7 @@ function useScope(): SettingsScope {
   return scope;
 }
 
-export interface ViewProps {
+interface ViewProps {
   readonly entry: SettingsEntry;
 }
 

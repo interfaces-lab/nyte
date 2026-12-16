@@ -5,7 +5,7 @@ import { preloadWorkspace } from "./app-commands.ts";
 import { errorMessage } from "./format.ts";
 import { toLocalPath, toRepoPath } from "./git.ts";
 
-export interface WorkspaceSnapshot {
+interface WorkspaceSnapshot {
   readonly files: readonly string[];
   readonly repository: WorkspaceRepository | null;
   readonly changes: readonly WorkspaceFile[];

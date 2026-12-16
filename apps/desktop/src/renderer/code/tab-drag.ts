@@ -58,7 +58,7 @@ export interface WindowDragBridge {
   readonly onAcceptTab: (listener: (event: AcceptTabEvent) => void) => () => void;
 }
 
-export type PaneDropZone = Edge | "center";
+type PaneDropZone = Edge | "center";
 
 export type DropTarget =
   | {
@@ -72,7 +72,7 @@ export type DropTarget =
       readonly zone: PaneDropZone;
     };
 
-export interface TabDragPreview {
+interface TabDragPreview {
   readonly dragId: string;
   readonly sourcePaneId: string;
   readonly key: string;

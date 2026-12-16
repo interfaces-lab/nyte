@@ -20,14 +20,14 @@ import { Fragment } from "react";
 import type { ReactElement } from "react";
 import { useEnclosingSymbol } from "./cursors.ts";
 
-export interface BreadcrumbSymbol {
+interface BreadcrumbSymbol {
   readonly name: string;
   readonly kind: SymbolKindName;
   readonly line: number;
   readonly endLine: number;
 }
 
-export interface BreadcrumbsProps {
+interface BreadcrumbsProps {
   readonly path: string;
   readonly files: readonly string[];
   readonly symbols?: readonly BreadcrumbSymbol[];

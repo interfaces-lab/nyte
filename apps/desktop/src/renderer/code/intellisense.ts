@@ -8,6 +8,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { continuesWord, WORD_CHARACTER, wordStart } from "../editor/completion.ts";
 import { indentUnit, TAB_COLUMNS } from "../editor/indentation.ts";
 import { lineText } from "../editor/line-text.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { errorMessage } from "./format.ts";
 import {
   caretFromSelection,
@@ -83,7 +84,7 @@ export interface IntellisenseController {
   };
 }
 
-export interface UseIntellisenseOptions {
+interface UseIntellisenseOptions {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
@@ -126,7 +127,7 @@ interface RuntimeRefs {
 export function useIntellisense(options: UseIntellisenseOptions): IntellisenseController {
   const [completion, setCompletion] = useState<CompletionPopupState>();
   const [popup, setPopup] = useState<IntellisensePopupState>();
-  const mac = typeof navigator !== "undefined" && /mac/iu.test(navigator.platform);
+  const mac = getShellBridge().platform === "darwin";
   const refs = useRef<RuntimeRefs>({
     compTicket: 0,
     resolveCache: new Map(),

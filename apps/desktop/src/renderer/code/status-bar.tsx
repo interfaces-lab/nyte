@@ -21,7 +21,7 @@ export interface CursorLocation {
   readonly column: number;
 }
 
-export interface StatusBarProps {
+interface StatusBarProps {
   readonly connection: Connection;
   readonly folder: string;
   readonly repository: WorkspaceRepository | null;
@@ -97,7 +97,7 @@ const LANGUAGE_BY_BASENAME: Readonly<Record<string, string>> = {
   "go.work": "Go Workspace",
 };
 
-export function languageLabelForPath(path: string): string {
+function languageLabelForPath(path: string): string {
   const base = baseName(path).toLowerCase();
   const named = LANGUAGE_BY_BASENAME[base];
 

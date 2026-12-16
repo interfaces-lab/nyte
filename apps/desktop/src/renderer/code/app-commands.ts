@@ -144,7 +144,7 @@ export function connectionStateText(state: ConnectionState): string {
   }
 }
 
-export interface CommandSpec {
+interface CommandSpec {
   readonly key: string;
   readonly label: string;
   readonly group: string;
@@ -153,7 +153,7 @@ export interface CommandSpec {
   readonly command: string;
 }
 
-export interface CommandSpecsInput {
+interface CommandSpecsInput {
   readonly hasHost: boolean;
   readonly hasWindows: boolean;
   readonly currentTab: Tab | undefined;

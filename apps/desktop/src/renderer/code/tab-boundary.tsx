@@ -9,7 +9,7 @@ import { Component, Fragment } from "react";
 import type { ReactNode } from "react";
 import { errorMessage } from "./format.ts";
 
-export interface TabBoundaryProps {
+interface TabBoundaryProps {
   readonly label: string;
   readonly onClose?: () => void;
   readonly children: ReactNode;

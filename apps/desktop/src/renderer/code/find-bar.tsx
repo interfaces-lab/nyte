@@ -11,7 +11,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-export interface FindBarProps {
+interface FindBarProps {
   readonly editor: () => Editor<"file"> | undefined;
   readonly open: boolean;
   readonly showReplace: boolean;

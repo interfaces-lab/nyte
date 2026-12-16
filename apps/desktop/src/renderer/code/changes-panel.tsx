@@ -16,7 +16,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { baseName, errorMessage } from "./format.ts";
-import { branchLabel, createPushId, formatSyncSummary, pushFailure, toRepoPath } from "./git.ts";
+import { branchLabel, formatSyncSummary, pushBranch, toRepoPath } from "./git.ts";
 import type { WorkspaceFeed } from "./workspace-feed.ts";
 
 export interface ChangesPanelProps {
@@ -132,10 +132,9 @@ export function ChangesPanel({
     setPushing(true);
     setError(null);
 
-    void connection.call("git.push", { folder, id: createPushId() }).then(
-      (result) => {
+    void pushBranch(connection, folder).then(
+      (failure) => {
         setPushing(false);
-        const failure = pushFailure(result);
 
         if (failure !== null) setError(failure);
       },

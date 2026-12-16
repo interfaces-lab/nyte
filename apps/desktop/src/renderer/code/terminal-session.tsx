@@ -93,12 +93,6 @@ function createTerminalId(): IdTerminal {
   return `term_${crypto.randomUUID().toLowerCase()}`;
 }
 
-function macPlatform(): boolean {
-  return (
-    document.documentElement.dataset["platform"] === "darwin" || /mac/iu.test(navigator.platform)
-  );
-}
-
 function stopAndRemove(connection: Connection, id: IdTerminal): void {
   void connection
     .call("terminals.stop", { id })
@@ -117,7 +111,7 @@ function attachTerminalInput(host: {
   readonly focused: (focused: boolean) => void;
 }): () => void {
   const listeners = new AbortController();
-  const mac = macPlatform();
+  const mac = getShellBridge().platform === "darwin";
   const { textarea, terminal } = host;
   let composing = false;
   let committed = "";
@@ -273,7 +267,7 @@ function mountTerminalSession(input: {
   readonly onStatus: (status: TerminalStatus) => void;
 }): SessionController {
   const stop = new AbortController();
-  const mac = macPlatform();
+  const mac = getShellBridge().platform === "darwin";
   let disposed = false;
   let visible = input.initialVisible;
   let phase: "starting" | "running" | "ended" = "starting";

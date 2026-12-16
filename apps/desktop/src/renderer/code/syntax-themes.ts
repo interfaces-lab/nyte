@@ -23,7 +23,7 @@ export type SyntaxTheme =
     };
 
 /** The highlighter and the light and dark themes a surface colors code with. */
-export interface HighlighterOptions {
+interface HighlighterOptions {
   readonly theme: { readonly light: string; readonly dark: string };
   readonly preferredHighlighter: "highlights" | "shiki-js";
 }

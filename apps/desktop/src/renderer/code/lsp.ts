@@ -16,12 +16,12 @@ export interface LspRange {
   readonly end: LspPosition;
 }
 
-export interface LspTextEdit {
+interface LspTextEdit {
   readonly range: LspRange;
   readonly newText: string;
 }
 
-export interface DiagnosticSummary {
+interface DiagnosticSummary {
   readonly errors: number;
   readonly warnings: number;
 }
@@ -69,12 +69,12 @@ export interface CompletionResult {
   readonly incomplete: boolean;
 }
 
-export interface HoverInfo {
+interface HoverInfo {
   readonly contents: string;
   readonly range?: LspRange;
 }
 
-export interface WorkspaceEditFile {
+interface WorkspaceEditFile {
   readonly path: string;
   readonly edits: readonly LspTextEdit[];
 }
@@ -93,18 +93,18 @@ export interface CodeActionItem {
   readonly raw: Record<string, unknown>;
 }
 
-export interface PrepareRenameResult {
+interface PrepareRenameResult {
   readonly range: LspRange;
   readonly placeholder: string;
 }
 
-export interface ExpandedSnippet {
+interface ExpandedSnippet {
   readonly text: string;
   readonly caretStart: number;
   readonly caretLength: number;
 }
 
-export interface LspFileRequest {
+interface LspFileRequest {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
@@ -113,7 +113,7 @@ export interface LspFileRequest {
   readonly flushed?: () => Promise<void>;
 }
 
-export interface LspPositionRequest extends LspFileRequest {
+interface LspPositionRequest extends LspFileRequest {
   readonly line: number;
   readonly character: number;
 }

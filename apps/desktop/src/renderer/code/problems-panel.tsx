@@ -14,9 +14,9 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { baseName } from "./format.ts";
 
-export type ProblemSeverity = DiagnosticSeverity;
+type ProblemSeverity = DiagnosticSeverity;
 
-export interface ProblemEntry {
+interface ProblemEntry {
   readonly path: string;
   readonly line: number;
   readonly column: number;
@@ -26,7 +26,7 @@ export interface ProblemEntry {
   readonly code?: string | null;
 }
 
-export interface ProblemsPanelProps {
+interface ProblemsPanelProps {
   readonly diagnostics: readonly ProblemEntry[];
   readonly onSelect: (path: string, line: number) => void;
   readonly onClose: () => void;

@@ -15,7 +15,7 @@ import { fuzzyScore } from "@nyte-ai/sdk/view";
 
 const FILE_MATCH_LIMIT = 50;
 
-export interface MenuCommand {
+interface MenuCommand {
   readonly key: string;
   readonly label: string;
   readonly group: string;
@@ -24,14 +24,14 @@ export interface MenuCommand {
   readonly run: () => void;
 }
 
-export interface CommandSymbol {
+interface CommandSymbol {
   readonly name: string;
   readonly kind: SymbolKindName;
   readonly detail?: string;
   readonly line: number;
 }
 
-export interface CommandMenuProps {
+interface CommandMenuProps {
   readonly query: string | undefined;
   readonly files: readonly string[];
   readonly commands: readonly MenuCommand[];
