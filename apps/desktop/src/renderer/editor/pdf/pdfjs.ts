@@ -12,7 +12,7 @@ export interface PdfFile {
   readonly enqueue: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
-export interface PdfReader {
+interface PdfReader {
   readonly open: (
     data: Uint8Array<ArrayBuffer>,
     hold: (close: () => void) => void,

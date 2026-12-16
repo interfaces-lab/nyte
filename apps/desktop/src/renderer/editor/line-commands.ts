@@ -1,7 +1,7 @@
 import type { EditorSelection, Position, TextDocument } from "@nyte-ai/ui/diffs/edit";
 
 /** A replacement in the document as it was before the command, by offset. */
-export interface OffsetEdit {
+interface OffsetEdit {
   readonly start: number;
   readonly end: number;
   readonly text: string;
@@ -14,7 +14,7 @@ export interface CommandEdit {
 }
 
 /** The selections a selection command makes, and whether the occurrence chain they start matches whole words. */
-export interface OccurrenceStep {
+interface OccurrenceStep {
   readonly selections: EditorSelection[];
   readonly wholeWord: boolean;
 }

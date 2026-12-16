@@ -15,11 +15,6 @@ import { fileActions } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 import { editorTabStyles as styles } from "./editor-tabs.stylex.ts";
 
-/** Focuses a file's tab once the strip has drawn it. */
-export function focusFileTab(viewKey: WorkbenchViewKey, id: WorkbenchTabId): void {
-  requestAnimationFrame(() => document.getElementById(`${viewKey}-file-tab-${id}`)?.focus());
-}
-
 /** The Editor's file tabs, the old editor group's tab row: the files that don't fit go into its Open Files menu. */
 export function EditorTabs(input: {
   readonly viewKey: WorkbenchViewKey;
@@ -41,7 +36,9 @@ export function EditorTabs(input: {
 
   const focusTab = (id: WorkbenchTabId): void => {
     workbench.dispatch(input.viewKey, { kind: "activate", id });
-    focusFileTab(input.viewKey, id);
+    requestAnimationFrame(() =>
+      document.getElementById(`${input.viewKey}-file-tab-${id}`)?.focus(),
+    );
   };
 
   return (

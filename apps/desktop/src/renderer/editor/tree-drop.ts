@@ -2,7 +2,7 @@ import type { FileTree, FileTreeDropResult } from "@nyte-ai/ui/trees";
 import { toast } from "@nyte-ai/ui/toast";
 
 /** An entry a drop moved, as paths without a trailing `/`. */
-export interface DroppedMove {
+interface DroppedMove {
   readonly from: string;
   readonly to: string;
 }

@@ -4,7 +4,7 @@ import type { TerminalFont } from "./terminal-appearance.ts";
 import type { TerminalLink } from "./terminal-links.ts";
 import { drawGlyph } from "./terminal-glyphs.ts";
 
-export interface CellMetrics {
+interface CellMetrics {
   readonly ratio: number;
   readonly width: number;
   readonly height: number;

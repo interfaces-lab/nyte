@@ -2,7 +2,7 @@ import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
 import { errorMessage } from "../../shared/error-message.ts";
 
 /** The version `files.read` names a file's content by, which `files.write` takes as `expect`. */
-export type FileVersion = string;
+type FileVersion = string;
 
 /** A text file as `files.read` reads it. */
 export interface TextFile {

@@ -93,7 +93,7 @@ async function followContent(
   }
 }
 
-export type FollowedFile =
+type FollowedFile =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "ready"; readonly document: FileDocument };

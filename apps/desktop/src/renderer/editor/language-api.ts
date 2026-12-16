@@ -27,7 +27,7 @@ import type {
   WorkspaceEdit,
 } from "./language-types.ts";
 
-export interface LanguagePosition {
+interface LanguagePosition {
   /** An absolute path. */
   readonly path: string;
   readonly position: TextPosition;
@@ -162,7 +162,7 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined;
 }
 
-export function fileUri(path: string): string {
+function fileUri(path: string): string {
   return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 

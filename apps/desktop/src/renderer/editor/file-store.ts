@@ -29,7 +29,7 @@ interface FileLocation {
 
 type OpenRequest = FileLocation & { readonly preview?: boolean };
 
-export type DocumentHolder = `tab:${WorkbenchTabId}`;
+type DocumentHolder = `tab:${WorkbenchTabId}`;
 
 interface HeldDocument {
   readonly buffer: FileBuffer;

@@ -181,7 +181,7 @@ const styles = create({
   resultActions: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
 });
 
-export interface RunOptions {
+interface RunOptions {
   readonly branchName?: string;
   readonly setUpstream?: boolean;
   readonly skipBranch?: boolean;

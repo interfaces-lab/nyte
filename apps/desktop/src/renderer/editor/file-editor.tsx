@@ -84,7 +84,7 @@ interface FileEditorProps {
   readonly onGoToLine: () => void;
 }
 
-export const styles = create({
+const styles = create({
   code: {
     "--diffs-min-number-column-width": "initial",
     "--diffs-fg-number-override": "initial",
@@ -182,7 +182,7 @@ export function WorkspaceFileEditor(input: FileEditorProps): ReactElement {
   }
 }
 
-export function TextFileEditor({
+function TextFileEditor({
   ref,
   connection,
   viewKey,

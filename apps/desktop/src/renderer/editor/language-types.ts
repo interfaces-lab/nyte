@@ -48,7 +48,7 @@ export interface LanguageLocation {
 }
 
 /** The languages the server has a language server for, as `language.*` names them. */
-export type LanguageName = "go" | "typescript" | "rust" | "c" | "swift" | "python";
+type LanguageName = "go" | "typescript" | "rust" | "c" | "swift" | "python";
 
 const LANGUAGES: Readonly<
   Record<

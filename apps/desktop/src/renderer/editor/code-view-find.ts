@@ -3,7 +3,7 @@ import type { SearchPanelMode, SearchPanelView, SearchSession } from "@nyte-ai/u
 import { useState } from "react";
 import type { FindTarget, ReplaceTarget } from "../workbench/find-widget.tsx";
 
-export interface CodeViewFindSnapshot {
+interface CodeViewFindSnapshot {
   readonly total: number;
   /** Index of the current match, or undefined before one is picked. */
   readonly current: number | undefined;
@@ -25,11 +25,7 @@ export interface CodeViewFind extends FindTarget, ReplaceTarget {
   close(): void;
 }
 
-/**
- * Adapts a CodeView search session to the find widget. Pierre keeps the search, the match highlights, navigation and
- * replacement; the panel it mounts is an empty element, and the widget renders where the host places it.
- */
-export function codeViewFind(session: SearchSession): {
+function codeViewFind(session: SearchSession): {
   readonly find: CodeViewFind;
   readonly view: SearchPanelView;
 } {

@@ -40,7 +40,7 @@ export interface Anchor {
 
 type Attach = (element: HTMLElement | null) => (() => void) | undefined;
 
-export interface PageEvents {
+interface PageEvents {
   readonly onPage: (page: number) => void;
   readonly onSize: (page: number, size: PageSize) => void;
   readonly onFailure: (page: number, message: string | undefined) => void;

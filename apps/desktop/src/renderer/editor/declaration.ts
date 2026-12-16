@@ -16,7 +16,7 @@ export interface Landing {
 /** `declaration` is Go to Declaration or Usages, `type` Go to Type Declaration, and `definition` the declaration alone, as Quick Definition shows it. */
 export type DeclarationQuery = "declaration" | "type" | "definition";
 
-export type DeclarationOutcome =
+type DeclarationOutcome =
   | { readonly kind: "go"; readonly landing: Landing }
   | { readonly kind: "choose"; readonly title: string; readonly landings: readonly Landing[] }
   | { readonly kind: "none"; readonly message: string; readonly detail?: string };
