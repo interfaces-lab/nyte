@@ -11,7 +11,7 @@ import { Tabs } from "@nyte-ai/ui/tabs";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { paletteTabStyles } from "../editor/palette-tabs.stylex.ts";
-import { fuzzyScore } from "./fuzzy-match.ts";
+import { fuzzyScore } from "@nyte-ai/sdk/view";
 
 const FILE_MATCH_LIMIT = 50;
 
