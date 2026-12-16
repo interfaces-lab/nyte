@@ -103,7 +103,9 @@ export function shownMentions(
   const key = cacheKey(folder, text);
   const cached = shownCache.get(key);
 
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    return { text: cached.text, mentions: cached.mentions.map((span) => ({ ...span })) };
+  }
   const mentions: Span[] = [];
   let out = "";
   let at = 0;
@@ -120,7 +122,7 @@ export function shownMentions(
   if (shownCache.size >= CACHE_LIMIT) shownCache.clear();
   shownCache.set(key, result);
 
-  return result;
+  return { text: result.text, mentions: result.mentions.map((span) => ({ ...span })) };
 }
 
 export function codeMentions(text: string, folder: string): string {

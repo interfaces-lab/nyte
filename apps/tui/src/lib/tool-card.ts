@@ -37,8 +37,6 @@ export interface ToolCardOptions {
   readonly clipped?: number | null;
 }
 
-const NONE: CardBody = { kind: "none" };
-
 const DIFF_PREVIEW_ROWS = 12;
 
 const INLINE_PREVIEW_MAX = 96;
@@ -91,7 +89,7 @@ function textBody(
       ? ""
       : `\n${GLYPHS.ellipsis} the output goes on, ${String(clipped)} bytes in all`;
 
-  if (preview === "") return NONE;
+  if (preview === "") return { kind: "none" };
   const filetype = cls.kind === "read" ? pathToFiletype(cls.path) : undefined;
 
   return { kind: "text", text: `${preview}${cutOff}`, role, filetype };
@@ -190,7 +188,7 @@ export function toolCard(message: ToolMessage, options: ToolCardOptions): ToolCa
   if (diff !== null) return { heading, body: diffBody(diff, expanded) };
 
   if (inline !== undefined || (cls.kind === "edit" && status.tone === "success")) {
-    return { heading, body: NONE };
+    return { heading, body: { kind: "none" } };
   }
 
   return {

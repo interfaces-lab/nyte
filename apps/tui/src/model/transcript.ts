@@ -366,7 +366,7 @@ function turnStatus(
       return { kind: "working", activity: "Not responding; stop again to force it", startedAt };
     }
     if (turnView.retry !== undefined) {
-      return { kind: "retrying", retry: turnView.retry, startedAt };
+      return { kind: "retrying", retry: { ...turnView.retry }, startedAt };
     }
     if (live?.items.some((item) => item.kind === "retry") === true) {
       return { kind: "working", activity: "Retrying…", startedAt };
