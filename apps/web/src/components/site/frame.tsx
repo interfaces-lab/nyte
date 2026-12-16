@@ -1,4 +1,3 @@
-import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { createContext } from "react";
 import type { ReactNode } from "react";
 import type { NavSection } from "~/lib/docs";
@@ -14,7 +13,6 @@ export function DocFrame({
 }) {
   return (
     <div className="doc flex min-w-0 flex-1 flex-col">
-      <FileTypeIconSprite />
       <div className="doc-frame">
         <DocSections value={sections}>{children}</DocSections>
       </div>

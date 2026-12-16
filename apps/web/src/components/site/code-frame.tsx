@@ -1,14 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
-import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
-
-function LabelIcon({ label }: { label: string }) {
-  if (!/\.[a-z0-9]+$/i.test(label) || /^[A-Z][a-z]+\.js$/.test(label)) return null;
-
-  return <FileTypeIcon path={label} />;
-}
 
 export function CodeFrame({
   title,
@@ -38,10 +31,7 @@ export function CodeFrame({
     <figure className="doc-code">
       {title ? (
         <div className="doc-code-head">
-          <span className="doc-code-title">
-            <LabelIcon label={title} />
-            {title}
-          </span>
+          <span className="doc-code-title">{title}</span>
         </div>
       ) : null}
       <div className="doc-code-body">

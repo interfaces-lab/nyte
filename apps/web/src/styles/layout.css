@@ -232,7 +232,6 @@
   .doc-code-title {
     display: inline-flex;
     flex-shrink: 0;
-    gap: 6px;
     align-items: center;
     min-height: 34px;
     padding: 0 14px;

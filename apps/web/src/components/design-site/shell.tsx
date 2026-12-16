@@ -1,5 +1,4 @@
 import { Button } from "@nyte-ai/ui/button";
-import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Kbd } from "@nyte-ai/ui/kbd";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -18,7 +17,6 @@ export function DesignShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="doc design">
-      <FileTypeIconSprite />
       <header className="design-bar">
         <Link to={designRoute} aria-label="Nyte Design, home" className="design-home">
           <DesignWordmark />
