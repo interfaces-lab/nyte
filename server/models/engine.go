@@ -76,12 +76,15 @@ func newEngine() engine {
 	return e
 }
 
-func engineFailed(err error) error {
+// EngineError is the error the owner gets for a call the engine failed:
+// a conflict that says no engine is connected, that it went away, or what
+// it refused the call with.
+func EngineError(err error) error {
 	switch refused, ok := errors.AsType[*api.Error](err); {
 	case err == nil:
 		return nil
 	case errors.Is(err, api.ErrNotServed):
-		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server, and models.watch says when it is there"}
+		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server"}
 	case errors.Is(err, api.ErrAnswererGone):
 		return &api.Error{Code: api.CodeConflict, Message: "The engine went away before it answered."}
 	case ok:

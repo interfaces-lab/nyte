@@ -65,7 +65,7 @@ type (
 func answered[P, R any](call func(context.Context, P, func(api.None) error) (R, error)) func(context.Context, api.Owner, P) (R, error) {
 	return func(ctx context.Context, _ api.Owner, p P) (R, error) {
 		answer, err := call(ctx, p, nil)
-		return answer, engineFailed(err)
+		return answer, EngineError(err)
 	}
 }
 

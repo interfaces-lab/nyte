@@ -3,7 +3,6 @@ package extensions
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -239,7 +238,7 @@ func (e *Extensions) mcpLogin(ctx context.Context, _ api.Owner, p mcpLoginParams
 			step(shown)
 			return nil
 		})
-		return engineRefused(err)
+		return models.EngineError(err)
 	}, emit)
 }
 
@@ -248,7 +247,7 @@ func (e *Extensions) mcpAnswer(ctx context.Context, _ api.Owner, p mcpAnswerPara
 		return api.None{}, err
 	}
 	_, err := e.mcpEngine.answer.Call(ctx, p, nil)
-	return api.None{}, engineRefused(err)
+	return api.None{}, models.EngineError(err)
 }
 
 func (e *Extensions) mcpCancel(_ context.Context, _ api.Owner, p mcpCancelParams) (api.None, error) {
@@ -264,20 +263,5 @@ func (e *Extensions) mcpReconnect(ctx context.Context, _ api.Owner, p mcpNamePar
 		return api.None{}, apiErrorf(api.CodeConflict, "mcp.reconnect: %s is disabled; enable it with mcp.add", s.Name)
 	}
 	_, err = e.mcpEngine.reconnect.Call(ctx, p, nil)
-	return api.None{}, engineRefused(err)
-}
-
-func engineRefused(err error) error {
-	switch refused, ok := errors.AsType[*api.Error](err); {
-	case err == nil:
-		return nil
-	case errors.Is(err, api.ErrNotServed):
-		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server"}
-	case errors.Is(err, api.ErrAnswererGone):
-		return &api.Error{Code: api.CodeConflict, Message: "The engine went away before it answered."}
-	case ok:
-		return &api.Error{Code: api.CodeConflict, Message: refused.Message}
-	default:
-		return err
-	}
+	return api.None{}, models.EngineError(err)
 }
