@@ -14,7 +14,7 @@ interface Hit {
   url: string;
 }
 
-type Results = { query: string; hits: Hit[] } | { query: string; failed: true };
+type Results = { opening: number; query: string } & ({ hits: Hit[] } | { failed: true });
 
 /**
  * The search palette. Before the user types it lists the pages of
@@ -34,10 +34,18 @@ export function SearchDialog({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Results>();
+  const [opening, setOpening] = useState({ open, count: 0 });
   const pending = useRef<AbortController>(null);
   const input = useRef<HTMLInputElement>(null);
+
+  if (opening.open !== open) {
+    setOpening({ open, count: open ? opening.count + 1 : opening.count });
+    if (open) setQuery("");
+  }
+
   const trimmed = query.trim();
-  const current = results?.query === trimmed ? results : undefined;
+  const current =
+    results?.opening === opening.count && results.query === trimmed ? results : undefined;
   const hits = current && "hits" in current ? current.hits : [];
   const close = () => onOpenChange(false);
 
@@ -49,6 +57,7 @@ export function SearchDialog({
     const next = value.trim();
     if (next === "") return;
     const controller = new AbortController();
+    const shown = opening.count;
     const params = new URLSearchParams(site ? { query: next, tag: site } : { query: next });
     const timer = setTimeout(() => {
       void fetch(`/api/search?${params}`, { signal: controller.signal })
@@ -56,9 +65,11 @@ export function SearchDialog({
           response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)),
         )
         .then(
-          (hits: Hit[]) => setResults({ query: next, hits }),
+          (hits: Hit[]) => setResults({ opening: shown, query: next, hits }),
           () => {
-            if (!controller.signal.aborted) setResults({ query: next, failed: true });
+            if (!controller.signal.aborted) {
+              setResults({ opening: shown, query: next, failed: true });
+            }
           },
         );
     }, 89);
@@ -67,13 +78,7 @@ export function SearchDialog({
   };
 
   return (
-    <Command.Root
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) search("");
-      }}
-    >
+    <Command.Root open={open} onOpenChange={onOpenChange}>
       <Command.Popup
         title="Search"
         initialFocus={input}
