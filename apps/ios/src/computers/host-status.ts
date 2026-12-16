@@ -33,38 +33,36 @@ export type HostStatus =
 
 /**
  * The host as the connection, the network and the tailnet say it stands this instant, with no
- * grace: a drop reads `away` at once. A host that answers is live whatever the tailnet says.
+ * grace: a drop reads `away` at once. A host that answers is live whatever the network path or the
+ * tailnet says, since a VPN reconfiguring reports the path unsatisfied for a moment.
  */
 export function rawStatus(
   state: ConnectionState,
   path: Reachability,
   tailnet: TailnetGate,
 ): HostStatus {
+  if (state.kind === "open") return { kind: "live" };
   if (path.kind === "offline") return { kind: "offline" };
 
-  if (state.kind !== "open") {
-    switch (tailnet.kind) {
-      case "ready":
-        break;
-      case "starting":
-        return { kind: "connecting", shown: true };
-      case "signIn":
-        return { kind: "blocked", reason: "tailscale-sign-in" };
-      case "approval":
-        return { kind: "blocked", reason: "tailscale-approval" };
-      case "stopped":
-        return { kind: "blocked", reason: "tailscale-stopped" };
-      default: {
-        const exhaustive: never = tailnet;
+  switch (tailnet.kind) {
+    case "ready":
+      break;
+    case "starting":
+      return { kind: "connecting", shown: true };
+    case "signIn":
+      return { kind: "blocked", reason: "tailscale-sign-in" };
+    case "approval":
+      return { kind: "blocked", reason: "tailscale-approval" };
+    case "stopped":
+      return { kind: "blocked", reason: "tailscale-stopped" };
+    default: {
+      const exhaustive: never = tailnet;
 
-        return exhaustive;
-      }
+      return exhaustive;
     }
   }
 
   switch (state.kind) {
-    case "open":
-      return { kind: "live" };
     case "away":
       return { kind: "away", phase: state.unstable ? "unstable" : "reconnecting" };
     case "refused":

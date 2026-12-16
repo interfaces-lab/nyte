@@ -26,6 +26,7 @@ const styles = create({
 const CLASS_ICONS = {
   read: "file-text",
   list: "folder",
+  search: "search",
   edit: "pencil",
   shell: "console",
   delegate: "agent",

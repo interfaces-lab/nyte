@@ -85,6 +85,7 @@ test("a report's agent name opens the agent beside this chat", () => {
       end: "completed",
       text: "All clear.",
       work: {},
+      steps: [],
     },
   ];
   const runs: readonly ChatsRunView[] = [{ id: "run_1", status: "completed", created_at: AT }];
@@ -110,6 +111,7 @@ test("a steer that lands stays the same row: it joins the running turn and only 
     sequence: "1",
     text: "Fix the pager.",
     work: {},
+    steps: [],
   };
   const steer: StoreItem = { id: "entry_steer", delivery: "steer", text: "Skip pinned chats." };
   const landed: ChatsTurn = {
@@ -119,6 +121,7 @@ test("a steer that lands stays the same row: it joins the running turn and only 
     sequence: "2",
     text: "Skip pinned chats.",
     work: {},
+    steps: [],
   };
 
   const { host, show } = mount(
@@ -170,6 +173,7 @@ const asked: ChatsTurn = {
   sequence: "1",
   text: "Fix the pager.",
   work: {},
+  steps: [],
 };
 
 test("the reply that streamed is the node that holds the answer once the turn ends", () => {

@@ -1,14 +1,10 @@
 import { release } from "node:os";
 
-const CARD_INSET = 8;
-
-const HEADER_HEIGHT = 36;
-
-const LEADING_TRACK = 40;
-
 /**
- * Where the traffic lights sit: centred on the window's first card row, which starts
- * `--nyte-shell-card-inset` (8px) down and is `--nyte-shell-header-height` (36px) tall.
+ * Where the traffic lights sit: the close light centred 25px in and 25 of the page's pixels down,
+ * a pixel above the centre of the first card row (`--nyte-shell-card-inset` 8px down,
+ * `--nyte-shell-header-height` 36px tall), where `titlebarStyles.head` centres the sidebar toggle.
+ * The lights don't scale with the page, so only their distance down does.
  */
 export function macOSTrafficLightPosition(
   zoomFactor: number,
@@ -17,7 +13,7 @@ export function macOSTrafficLightPosition(
   const diameter = Number.parseFloat(darwinRelease) >= 25 ? 14 : 16;
 
   return {
-    x: Math.floor((LEADING_TRACK - diameter) / 2) + 1,
-    y: Math.max(0, Math.round((CARD_INSET + HEADER_HEIGHT / 2) * zoomFactor - diameter / 2)),
+    x: 25 - diameter / 2,
+    y: Math.max(0, Math.round(25 * zoomFactor - diameter / 2)),
   };
 }

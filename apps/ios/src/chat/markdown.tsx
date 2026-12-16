@@ -11,6 +11,8 @@ import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
 import { fileName } from "./link-targets.ts";
 import { useReplyLinks } from "./reply-links.tsx";
+import { sameSkillLinks, skillLinks } from "./skill-links.ts";
+import type { SkillLinks } from "./skill-links.ts";
 import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
 
 export function Markdown(props: {
@@ -32,7 +34,14 @@ export function Markdown(props: {
   const images = useReplyImages();
   const markdown = streaming && measuredWidth > 0 ? streamingMarkdown(text) : text;
   const hasImages = text.includes("![");
-  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, links.loading?.url);
+  const [skills, setSkills] = useState<SkillLinks>(NO_SKILLS);
+  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, {
+    busy: links.loading?.url,
+    skills: Object.keys(skills),
+  });
+  const skillPills = Object.fromEntries(
+    Object.entries(skills).map(([url, name]) => [url, { label: name }]),
+  );
 
   const minHeight =
     transcriptFont.value === "monospaced"
@@ -72,6 +81,12 @@ export function Markdown(props: {
           }
           containerStyle={{ width: measuredWidth }}
           linkContextMenuItems={links.menus}
+          linkPillContent={skillPills}
+          onLinksChange={(found) => {
+            const next = skillLinks(found);
+
+            setSkills((current) => (sameSkillLinks(current, next) ? current : next));
+          }}
           onLinkPress={({ url }) => links.open(url)}
           renderers={hasImages ? images.renderers : undefined}
           resolveImageSource={hasImages ? images.resolveSource : undefined}
@@ -90,6 +105,8 @@ export function Markdown(props: {
     </View>
   );
 }
+
+const NO_SKILLS: SkillLinks = {};
 
 const INLINE_REPAIR = { images: false, links: false, katex: false } as const;
 

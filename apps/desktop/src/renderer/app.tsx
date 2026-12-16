@@ -28,6 +28,7 @@ import { SettingsSurface } from "./settings/surface.tsx";
 import { getShellBridge } from "./lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "./lib/shell-bridge.ts";
 import type { PaneLayoutHandle } from "./layout/pane-layout.tsx";
+import { focusedPane, listPanes } from "./layout/tree.ts";
 import { useChatStage } from "./screens/published-stage.ts";
 import { ChatStage } from "./screens/chat-stage.tsx";
 import { TrustDialogHost } from "./screens/folder-trust.tsx";
@@ -36,6 +37,7 @@ import type { ShellAppInfo } from "../shared/bridge-contract.ts";
 import { ConnectionBanner } from "./shell/connection-banner.tsx";
 import { ShellLayout, useSidebarWidth } from "./shell/layout.tsx";
 import { NeedsYou } from "./shell/needs-you.tsx";
+import { announceArchived } from "./lib/archive-toast.ts";
 import { useAttention } from "./shell/use-attention.ts";
 import { SidebarLayers } from "./shell/sidebar-layers.tsx";
 import { workbench } from "./workbench/store.ts";
@@ -43,28 +45,22 @@ import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./shell/desk-store.ts";
 import { forgetStoredTabs, readStoredTabs } from "./shell/stored-tabs.ts";
-import {
-  activeWindowTab,
-  buildTabItems,
-  listDraftPanes,
-  tabFocus,
-  tabPlace,
-} from "./shell/tab-state.ts";
-import type { OpenTabIntent, TabAction, WindowTabsState } from "./shell/tab-state.ts";
-import type { TabStripProps } from "./shell/tab-strip.tsx";
+import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
+import type { ChatLayoutAction, WindowLayout } from "./shell/chat-layout.ts";
+import type { PaneChatActions } from "./shell/pane-menu.tsx";
 import {
   claimMainDesk,
-  createWindowTabs,
+  createWindowLayout,
   keepMainDesk,
   takeOpeningChat,
   windowDesk,
   windowUrl,
-} from "./shell/window-tabs.ts";
-import type { WindowTabsStore } from "./shell/window-tabs.ts";
+} from "./shell/window-layout.ts";
+import type { WindowLayoutStore } from "./shell/window-layout.ts";
 import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
-import type { SidebarDraft } from "./sidebar/sidebar.tsx";
+import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
 import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
 
 const styles = create({
@@ -72,22 +68,16 @@ const styles = create({
   screenBehindSettings: { display: "none" },
 });
 
-const TAB_SHOWING_ACTIONS: ReadonlySet<TabAction["kind"]> = new Set([
-  "open",
-  "new-tab",
-  "reopen-tab",
-  "activate-tab",
-  "activate-index",
-  "cycle-tab",
-]);
-
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
 
 const nextDeskId = (): string => crypto.randomUUID();
 
-const NO_TABS: WindowTabsState = { tabs: [], activeTabId: "", recent: [], closed: [] };
+interface CustomizeView {
+  readonly section: string | undefined;
+  readonly folder: string | undefined;
+}
 
 function setWindowTitle(title: string | undefined): void {
   const label = title?.trim();
@@ -148,18 +138,15 @@ export interface AppProps {
   readonly connection: Connection;
   readonly initialSidebarOpen?: boolean;
   readonly initialSearchOpen?: boolean;
-  /** The main window: it shows the desk every Mac's main window shares, and brings in the tabs it kept before desks. */
+  /**
+   * The main window: it shows the desk every Mac's main window shares, and brings in the layout its
+   * tab strip kept before desks.
+   */
   readonly savedTabs?: boolean;
 }
 
-function keepTabDrafts(state: WindowTabsState): void {
-  composerDrafts.keepTabs(
-    new Set(
-      listDraftPanes({ tabs: [...state.tabs, ...state.closed.map((closed) => closed.tab)] }).map(
-        (pane) => pane.draft,
-      ),
-    ),
-  );
+function keepPaneDrafts(shown: WindowLayout): void {
+  composerDrafts.keepDrafts(new Set(listDraftPanes(shown.layout).map((pane) => pane.draft)));
 }
 
 function sessionArea(): Storage | undefined {
@@ -178,7 +165,7 @@ function localArea(): Storage | undefined {
   }
 }
 
-function openWindowTabs(connection: Connection, saved: boolean): WindowTabsStore {
+function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutStore {
   const local = localArea();
   const self = nextDeskId();
   const main =
@@ -191,7 +178,7 @@ function openWindowTabs(connection: Connection, saved: boolean): WindowTabsStore
   const opening =
     typeof window === "undefined" ? undefined : takeOpeningChat(window.location, window.history);
 
-  return createWindowTabs({
+  return createWindowLayout({
     opening,
     openDesk: () =>
       createDeskStore({
@@ -203,7 +190,7 @@ function openWindowTabs(connection: Connection, saved: boolean): WindowTabsStore
           toast.add({
             type: "error",
             id: "desk-refused",
-            title: "Couldn't change the tabs.",
+            title: "Couldn't change the layout.",
             description: code,
           }),
       }),
@@ -211,7 +198,7 @@ function openWindowTabs(connection: Connection, saved: boolean): WindowTabsStore
     createId: nextDeskId,
     drafted: (draft) => draftHasContent(composerDrafts.get(`tab:${draft}`)),
     imported: strip === undefined ? undefined : { strip, forget: () => forgetStoredTabs() },
-    onChange: keepTabDrafts,
+    onChange: keepPaneDrafts,
   });
 }
 
@@ -221,14 +208,9 @@ export function App({
   initialSearchOpen = false,
   savedTabs = false,
 }: AppProps): ReactElement {
-  const [tabsStore] = useState(() => openWindowTabs(connection, savedTabs));
-  const tabsSnapshot = useSyncExternalStore(tabsStore.subscribe, tabsStore.getSnapshot);
-  const tabs = tabsSnapshot.status === "ready" ? tabsSnapshot.tabs : NO_TABS;
-  const currentTabs = (): WindowTabsState => {
-    const current = tabsStore.getSnapshot();
-
-    return current.status === "ready" ? current.tabs : NO_TABS;
-  };
+  const [layoutStore] = useState(() => openWindowLayout(connection, savedTabs));
+  const layoutSnapshot = useSyncExternalStore(layoutStore.subscribe, layoutStore.getSnapshot);
+  const shown = layoutSnapshot.status === "ready" ? layoutSnapshot.shown : undefined;
   const listedDrafts = useListedDrafts();
   const [sidebarOpen, setSidebarOpen] = useState(initialSidebarOpen);
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
@@ -242,6 +224,7 @@ export function App({
     readonly open: boolean;
     readonly section: OpenSection;
   }>(() => ({ open: false, section: firstSettingsSection() }));
+  const [customize, setCustomize] = useState<CustomizeView | undefined>();
   const chatPanes = useRef<PaneLayoutHandle>(null);
 
   const watchLimit = useWatchLimit();
@@ -268,12 +251,12 @@ export function App({
   const blocked = summarizeBlockedActivities(activityRecords);
   const jobChatIds = chatsWithJobs(activityRecords);
 
-  const activeTab = activeWindowTab(tabs);
-  const activePlace = activeTab === undefined ? undefined : tabPlace(activeTab);
-  const focusedPane = activeTab === undefined ? undefined : tabFocus(activeTab);
-  const selectedChatId = activePlace?.kind === "chat" ? activePlace.chatId : undefined;
+  const focused = shown === undefined ? undefined : focusedPane(shown.layout).content;
+  const panesShown = !settings.open && customize === undefined;
+  const selectedChatId =
+    customize === undefined && focused?.kind === "chat" ? focused.chat : undefined;
   const activeDraftId =
-    focusedPane?.content.kind === "draft" ? focusedPane.content.draft : undefined;
+    customize === undefined && focused?.kind === "draft" ? focused.draft : undefined;
   const activeChat =
     selectedChatId === undefined
       ? undefined
@@ -282,11 +265,14 @@ export function App({
   const mac = getShellBridge().platform === "darwin";
   const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
 
-  const dispatchTabs = (action: TabAction): void => {
-    if (TAB_SHOWING_ACTIONS.has(action.kind)) {
-      setSettings((current) => ({ ...current, open: false }));
-    }
-    tabsStore.dispatch(action);
+  const showPanes = (): void => {
+    setSettings((current) => ({ ...current, open: false }));
+    setCustomize(undefined);
+  };
+
+  const dispatchLayout = (action: ChatLayoutAction): void => {
+    if (action.kind === "open") showPanes();
+    layoutStore.dispatch(action);
   };
 
   const openSettings = (section?: OpenSection): void => {
@@ -297,42 +283,35 @@ export function App({
     setSettings((current) => ({ ...current, open: false }));
   };
 
-  const openCustomize = (): void => {
-    const folder =
-      activePlace?.kind === "chat"
-        ? activeChat?.folder
-        : activePlace?.kind === "blank"
-          ? draftFolder
-          : undefined;
-    dispatchTabs({
-      kind: "open",
-      place: { kind: "customize", section: undefined, folder },
-      intent: "permanent",
-    });
-  };
-
   const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
-  const openChat = (chatId: IdChat, intent: OpenTabIntent = "preview"): void => {
-    dispatchTabs({ kind: "open", place: { kind: "chat", chatId }, intent });
+  const openChat = (chatId: IdChat): void => {
+    dispatchLayout({ kind: "open", place: { kind: "chat", chatId } });
   };
 
-  const openChild = (
-    child: IdChat,
-    parent: IdChat,
-    row: ChatsRow | undefined,
-    intent: "next-to-parent" | "permanent" = "permanent",
-  ): void => {
+  const openChild = (child: IdChat, parent: IdChat, row: ChatsRow | undefined): void => {
     setOpenedChildren((current) => new Map(current).set(child, { parent, row }));
-    openChat(child, intent);
+    openChat(child);
   };
 
   const findRow = (chatId: IdChat): ChatsRow | undefined =>
     chats.find((row) => row.id === chatId) ?? openedChildren.get(chatId)?.row;
+
+  const openCustomize = (): void => {
+    const folder =
+      focused?.kind === "chat"
+        ? findRow(focused.chat)?.folder
+        : focused?.kind === "draft"
+          ? draftFolder
+          : undefined;
+
+    closeSettings();
+    setCustomize((current) => ({ section: current?.section, folder: folder ?? current?.folder }));
+  };
 
   const markRead = (chatId: IdChat): void => {
     const row = chats.find((item) => item.id === chatId);
@@ -342,25 +321,24 @@ export function App({
     }
   };
 
-  const chatLayout = activeTab?.view.kind === "chats" ? activeTab.view.layout : undefined;
-
   const attention = useAttention({
     rows: chatsFeed.status === "ready" ? chats : undefined,
     records: activityFeed.status === "ready" ? activityFeed.data.records : undefined,
     settings: settingsFeed.status === "ready" ? settingsFeed.data.settings : undefined,
     looking: settings.open ? undefined : selectedChatId,
-    onOpenChat: (chatId) => openChat(chatId, "permanent"),
+    onOpenChat: openChat,
   });
 
   const focusComposer = (): void => {
-    const tab = activeWindowTab(currentTabs());
-    const pane = tab === undefined ? undefined : tabFocus(tab);
+    const current = layoutStore.getSnapshot();
 
-    if (pane !== undefined) chatPanes.current?.dispatch("pane.focus", pane.id);
+    if (current.status === "ready") {
+      chatPanes.current?.dispatch("pane.focus", focusedPane(current.shown.layout).id);
+    }
   };
 
   const startNewChat = (): void => {
-    dispatchTabs({ kind: "new-tab" });
+    dispatchLayout({ kind: "open", place: { kind: "blank" } });
     requestAnimationFrame(focusComposer);
   };
 
@@ -373,6 +351,10 @@ export function App({
     );
   };
 
+  const changePanes = (action: ChatLayoutAction): void => {
+    if (panesShown) dispatchLayout(action);
+  };
+
   const runMenuCommand = (command: ShellMenuCommand): void => {
     const bridge = getShellBridge();
     switch (command) {
@@ -382,31 +364,19 @@ export function App({
       case "new-chat":
         startNewChat();
         break;
-      case "new-tab":
-        dispatchTabs({ kind: "new-tab" });
-        break;
-      case "close-tab":
-        tabsStore.dispatch((current) => ({
-          kind: "close-tab",
-          tabId: activeWindowTab(current)?.id ?? "",
-        }));
-        break;
-      case "reopen-tab":
-        dispatchTabs({ kind: "reopen-tab" });
-        break;
       case "split-right":
-        dispatchTabs({ kind: "split", edge: "end" });
+        changePanes({ kind: "split", edge: "end" });
         break;
       case "split-down":
-        dispatchTabs({ kind: "split", edge: "bottom" });
+        changePanes({ kind: "split", edge: "bottom" });
         break;
       case "close-pane":
-        tabsStore.dispatch((current) => {
-          const tab = activeWindowTab(current);
-          const pane = tab === undefined ? undefined : tabFocus(tab);
-
-          return { kind: "close-pane", tabId: tab?.id ?? "", pane: pane?.id ?? "" };
-        });
+        if (panesShown) {
+          layoutStore.dispatch((current) => ({
+            kind: "close-pane",
+            pane: focusedPane(current.layout).id,
+          }));
+        }
         break;
       case "search":
         setSearchOpen((open) => !open);
@@ -444,66 +414,114 @@ export function App({
   };
 
   useWindowCommands(
-    { onMenuCommand: runMenuCommand, onTabAction: dispatchTabs, onOpenFolder: openFolder },
+    { onMenuCommand: runMenuCommand, onLayoutAction: changePanes, onOpenFolder: openFolder },
     mac,
   );
 
-  const blankPanes = listDraftPanes(tabs);
-  const drafts: readonly SidebarDraft[] = blankPanes.map((pane) => {
-    const listed = listedDrafts.get(pane.draft);
+  const draftPanes = shown === undefined ? [] : listDraftPanes(shown.layout);
+  const drafts: readonly SidebarDraft[] = [
+    ...draftPanes.map((pane) => {
+      const listed = listedDrafts.get(pane.draft);
 
-    return { id: pane.draft, title: listed?.title, updatedAt: listed?.updatedAt ?? pane.startedAt };
-  });
+      return {
+        id: pane.draft,
+        title: listed?.title,
+        updatedAt: listed?.updatedAt ?? pane.startedAt,
+      };
+    }),
+    ...[...listedDrafts].flatMap(([id, listed]) =>
+      draftPanes.some((pane) => pane.draft === id)
+        ? []
+        : [{ id, title: listed.title, updatedAt: listed.updatedAt }],
+    ),
+  ];
 
   const showDraft = (draft: string): void => {
-    const found = blankPanes.find((pane) => pane.draft === draft);
-
-    if (found === undefined) return;
-    dispatchTabs({ kind: "activate-tab", tabId: found.tabId });
-    dispatchTabs({ kind: "pane", tabId: found.tabId, action: { kind: "focus", pane: found.pane } });
+    dispatchLayout({
+      kind: "open",
+      place: {
+        kind: "draft",
+        draft,
+        startedAt: drafts.find((entry) => entry.id === draft)?.updatedAt ?? Date.now(),
+      },
+    });
   };
 
-  const tabItems = buildTabItems(
-    tabs,
-    [
-      ...chats,
-      ...[...openedChildren.values()].flatMap(({ row }) =>
-        row === undefined || chats.some((chat) => chat.id === row.id) ? [] : [row],
-      ),
-    ],
-    blocked.blockedChatIds,
-  );
+  const deleteDraft = (draft: string): void => {
+    composerDrafts.forget(`tab:${draft}`);
+    layoutStore.dispatch((current) => {
+      const pane = listDraftPanes(current.layout).find((entry) => entry.draft === draft)?.pane;
 
-  const tabStrip: Omit<TabStripProps, "mac"> = {
-    tabs: tabItems,
-    activeTabId: tabs.activeTabId,
-    onActivate: (tabId) => dispatchTabs({ kind: "activate-tab", tabId }),
-    onClose: (tabId) => dispatchTabs({ kind: "close-tab", tabId }),
-    onCloseOthers: (tabId) => dispatchTabs({ kind: "close-others", tabId }),
-    onCloseRight: (tabId) => dispatchTabs({ kind: "close-right", tabId }),
-    onMoveTab: (tabId, index) => dispatchTabs({ kind: "move-tab", tabId, index }),
-    onKeep: (tabId) => dispatchTabs({ kind: "keep-tab", tabId }),
-    onNewTab: () => dispatchTabs({ kind: "new-tab" }),
+      if (pane === undefined) return undefined;
+
+      return listPanes(current.layout.root).length > 1
+        ? { kind: "close-pane", pane }
+        : {
+            kind: "pane",
+            action: {
+              kind: "replace",
+              pane,
+              content: { kind: "draft", draft: nextDeskId(), started_at: Date.now() },
+            },
+          };
+    });
+  };
+
+  const selectChat = (chatId: IdChat, intent: OpenChatIntent): void => {
+    if (intent === "here" || shown === undefined) {
+      openChat(chatId);
+
+      return;
+    }
+
+    showPanes();
+    layoutStore.dispatch((current) => ({
+      kind: "drop-chat",
+      chatId,
+      pane: focusedPane(current.layout).id,
+      edge: "end",
+    }));
+  };
+
+  const archiveChat = (chatId: IdChat, archived: boolean, next?: IdChat): void => {
+    layoutStore.dispatch((current) =>
+      archived &&
+      next !== undefined &&
+      listPanes(current.layout.root).length === 1 &&
+      findChatPane(current.layout, chatId) !== undefined
+        ? { kind: "open", place: { kind: "chat", chatId: next } }
+        : undefined,
+    );
+    fire(
+      layoutStore
+        .flushed()
+        .then(() => connection.call("chats.archive", { chat: chatId, archived }))
+        .then(() => {
+          if (archived) announceArchived(chatId, (id) => archiveChat(id, false));
+        }),
+    );
+  };
+
+  const chatActions: PaneChatActions = {
     onPinChat: (chatId, pinned) => fire(connection.call("chats.update", { chat: chatId, pinned })),
     onRenameChat: (chatId, title) => fire(connection.call("chats.update", { chat: chatId, title })),
     onForkChat: (chatId) => {
       const id: IdChat = `chat_${crypto.randomUUID()}`;
 
-      fire(
-        connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id, "permanent")),
-      );
+      fire(connection.call("chats.fork", { chat: chatId, id }).then(() => openChat(id)));
     },
   };
 
   return (
     <ManageProviders value={() => openSettings("providers")}>
       <ShellLayout
-        cards={!settings.open && activeTab?.view.kind === "chats"}
+        cards={panesShown && shown !== undefined}
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         mac={mac}
+        attention={attention.waiting.length > 0}
         codeSwitch={
           window.nyteCode === undefined ? undefined : (
             <OpenCodeButton folder={workbenchFolder ?? draftFolder} />
@@ -514,19 +532,20 @@ export function App({
             waiting={attention.waiting}
             urgent={attention.urgent}
             onDismissWaiting={attention.dismiss}
+            covered={!sidebarOpen}
           />
         }
         banner={<ConnectionBanner connection={connection} />}
         about={aboutInfo}
         onCloseAbout={() => setAboutInfo(undefined)}
-        tabStrip={tabStrip}
         sidebar={
           <SidebarLayers
             settingsOpen={settings.open}
             settings={
               <SettingsNavigation
                 section={settings.section}
-                customPages={[...placedSettings.custom.keys()]}
+                customPages={placedSettings.custom}
+                sections={settingsFeed.status === "ready" ? settingsFeed.data.sections : []}
                 onSection={openSettings}
                 onClose={closeSettings}
               />
@@ -546,11 +565,11 @@ export function App({
               archivedChats={archivedChats}
               workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
               openFolder={
-                activePlace?.kind === "blank" ? draftFolder : (workbenchFolder ?? draftFolder)
+                activeDraftId === undefined ? (workbenchFolder ?? draftFolder) : draftFolder
               }
               mac={mac}
               settingsOpen={settings.open}
-              customizeActive={activeTab?.view.kind === "customize"}
+              customizeActive={customize !== undefined}
               onNewChat={startNewChat}
               onOpenSearch={() => setSearchOpen(true)}
               onOpenCustomize={openCustomize}
@@ -577,42 +596,15 @@ export function App({
                     }),
                   )
               }
-              onSelectChat={(chatId, intent) => {
-                if (intent !== "beside") {
-                  openChat(chatId, intent);
-
-                  return;
-                }
-
-                const tab = activeWindowTab(currentTabs());
-                const pane = tab === undefined ? undefined : tabFocus(tab);
-
-                if (pane === undefined) openChat(chatId, "permanent");
-                else dispatchTabs({ kind: "drop-chat", chatId, pane: pane.id, edge: "end" });
-              }}
+              onSelectChat={selectChat}
               onSelectDraft={showDraft}
-              onDeleteDraft={(draftId) => {
-                const found = blankPanes.find((pane) => pane.draft === draftId);
-
-                composerDrafts.forget(`tab:${draftId}`);
-
-                if (found !== undefined) {
-                  dispatchTabs({ kind: "close-pane", tabId: found.tabId, pane: found.pane });
-                }
-              }}
+              onDeleteDraft={deleteDraft}
               onPinChat={(chatId, pinned) =>
                 fire(connection.call("chats.update", { chat: chatId, pinned }))
               }
-              onArchiveChat={(chatId, archived) =>
-                fire(
-                  connection.call("chats.archive", { chat: chatId, archived }).then(() => {
-                    if (archived) dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
-                  }),
-                )
-              }
+              onArchiveChat={archiveChat}
               onDeleteChat={(chatId) => {
                 composerDrafts.forget(`chat:${chatId}`);
-                dispatchTabs({ kind: "close-chats", chatIds: new Set([chatId]) });
                 void connection.call("chats.delete", { chat: chatId }).catch((cause: unknown) =>
                   toast.add({
                     type: "error",
@@ -645,18 +637,15 @@ export function App({
           />
         )}
         <div {...props(settings.open ? styles.screenBehindSettings : styles.screen)}>
-          {activeTab?.view.kind === "customize" ? (
+          {customize !== undefined ? (
             <CustomizeSurface
               connection={connection}
-              section={activeTab.view.section}
-              folder={activeTab.view.folder}
+              section={customize.section}
+              folder={customize.folder}
               onSection={(section) =>
-                dispatchTabs({
-                  kind: "open",
-                  place: { kind: "customize", section, folder: undefined },
-                  intent: "permanent",
-                })
+                setCustomize((current) => ({ section, folder: current?.folder }))
               }
+              onClose={() => setCustomize(undefined)}
             />
           ) : (
             <WhenOpen connection={connection}>
@@ -666,9 +655,7 @@ export function App({
                   chatId={selectedChatId}
                   fallbackFolder={activeChat?.folder}
                   mac={mac}
-                  chatMinWidth={
-                    chatLayout === undefined ? undefined : chatLayoutMinWidth(chatLayout)
-                  }
+                  chatMinWidth={shown === undefined ? undefined : chatLayoutMinWidth(shown.layout)}
                   screen={{
                     modelsView,
                     activityRecords,
@@ -677,28 +664,27 @@ export function App({
                     disabled: !open,
                   }}
                 >
-                  {activeTab !== undefined && chatLayout !== undefined && (
+                  {shown !== undefined && (
                     <ChatPanes
-                      key={activeTab.id}
+                      key={shown.tabId}
                       ref={chatPanes}
-                      layout={chatLayout}
+                      layout={shown.layout}
                       services={{
                         connection,
-                        tabId: activeTab.id,
                         mac,
                         disabled: !open,
                         chats,
                         rowFor: findRow,
                         blockedChatIds: blocked.blockedChatIds,
-                        tabs: tabStrip,
+                        chatActions,
                         findParent: (chatId) =>
                           openedChildren.get(chatId)?.parent ?? findRow(chatId)?.parent,
-                        onOpenParent: (parent) => openChat(parent, "preview"),
+                        onOpenParent: openChat,
                         modelsView,
                         activityRecords,
                         workspaces,
                         draftFolder,
-                        onTabAction: dispatchTabs,
+                        onLayoutAction: dispatchLayout,
                         onSelectFolder: setDraftFolder,
                         onPickFolder: () => fire(pickFolder()),
                         onOpenChat: openChild,
@@ -712,7 +698,7 @@ export function App({
                               ),
                             ),
                           );
-                          dispatchTabs({ kind: "detach-pane", tabId: activeTab.id, pane: pane.id });
+                          dispatchLayout({ kind: "detach-pane", pane: pane.id });
                         },
                       }}
                     />
@@ -738,7 +724,7 @@ export function App({
         chats={chats}
         blockedChatIds={blocked.blockedChatIds}
         mac={mac}
-        onSelectChat={(chatId) => openChat(chatId, "permanent")}
+        onSelectChat={openChat}
         onNewChat={startNewChat}
         onOpenFolder={() => fire(pickFolder())}
       />

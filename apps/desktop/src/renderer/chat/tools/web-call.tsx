@@ -51,15 +51,48 @@ function stringArg(message: ToolMessage, key: string): string | undefined {
 
 const RESULT_HEADING = /^## \[(?<title>.*)\]\((?<url>\S+)\)$/gmu;
 
-/** The hits of a `web_search` result, read from the `## [title](url)` heading each starts with. */
-export function searchResults(
-  output: string,
-): readonly { readonly url: string; readonly title: string | undefined }[] {
-  return [...output.matchAll(RESULT_HEADING)].flatMap(({ groups }) =>
+const RESULT_LINKS = /^Links: (?<links>\[.*\])$/gmu;
+
+interface SearchResult {
+  readonly url: string;
+  readonly title: string | undefined;
+}
+
+function linkedResults(links: string): readonly SearchResult[] {
+  let items: unknown;
+
+  try {
+    items = JSON.parse(links);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(items)) return [];
+
+  return items.flatMap((item: unknown) => {
+    if (typeof item !== "object" || item === null || !("url" in item)) return [];
+    const { url } = item;
+    const title = "title" in item && typeof item.title === "string" ? item.title : undefined;
+
+    return typeof url === "string" ? [{ url, title: title === url ? undefined : title }] : [];
+  });
+}
+
+/**
+ * The hits of a web search's result, once each: Nyte's `web_search` starts each with a
+ * `## [title](url)` heading, and Claude Code's `WebSearch` lists them on a `Links: [...]` line of
+ * JSON `{title, url}` objects, once per search it ran.
+ */
+export function searchResults(output: string): readonly SearchResult[] {
+  const headed = [...output.matchAll(RESULT_HEADING)].flatMap(({ groups }) =>
     groups?.url === undefined
       ? []
       : [{ url: groups.url, title: groups.title === groups.url ? undefined : groups.title }],
   );
+  const linked = [...output.matchAll(RESULT_LINKS)].flatMap(({ groups }) =>
+    groups?.links === undefined ? [] : linkedResults(groups.links),
+  );
+
+  return [...new Map([...headed, ...linked].map((result) => [result.url, result])).values()];
 }
 
 export function SearchCallView({ message }: { readonly message: ToolMessage }): ReactElement {

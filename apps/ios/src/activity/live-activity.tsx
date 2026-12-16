@@ -36,10 +36,9 @@ const MOON = [
 
 /**
  * The `nyte_work` Dynamic Live Activity: the Lock Screen and Dynamic Island views of the chats that
- * wait on the owner or work, from the props the app or a server push last sent, in the shape
- * `push.register` documents. Voltra bundles it for the widget extension, so its colors are system
- * ones: iOS 26 hands a Live Activity an unreliable color scheme. A stale activity, one nobody
- * updates any more, stops its clocks.
+ * wait on the owner or work, from the props the app last sent. Voltra bundles it for the widget
+ * extension, so its colors are system ones: iOS 26 hands a Live Activity an unreliable color
+ * scheme. A stale activity, one nobody updates any more, stops its clocks.
  */
 // oxlint-disable-next-line import/no-default-export -- Voltra renders the entry's default export
 export default function WorkActivity(

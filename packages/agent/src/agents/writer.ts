@@ -21,11 +21,10 @@ export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
-  readonly fromNyteTools?: boolean;
 }
 
 export interface AgentWriterOptions {
-  readonly tools?: Pick<AgentTools, "takeEdits">;
+  readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
   readonly textOnly?: boolean;
 }
 
@@ -54,6 +53,10 @@ interface InFlightTool {
 
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
 const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
+
+export function nyteToolName(name: string): string | undefined {
+  return name.startsWith(NYTE_TOOL_PREFIX) ? name.slice(NYTE_TOOL_PREFIX.length) : undefined;
+}
 
 export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
   const { tools, textOnly = false } = options;
@@ -112,11 +115,7 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
 
     inFlightTools.delete(id);
     const toolName = existingTool?.name ?? "tool";
-    const nyteEdits =
-      tools !== undefined &&
-      (result.fromNyteTools === true || toolName.startsWith(NYTE_TOOL_PREFIX))
-        ? tools.takeEdits()
-        : [];
+    const nyteEdits = tools?.names.has(toolName) === true ? tools.takeEdits() : [];
     const edits = [...(result.edits ?? []), ...nyteEdits];
     const call: ChatsPart = {
       type: "tool_call",
@@ -146,7 +145,9 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
       if (textOnly) return;
       const existingTool = inFlightTools.get(call.id);
       const nextTool: InFlightTool = {
-        name: call.name === "" ? (existingTool?.name ?? "tool") : call.name,
+        name:
+          nyteToolName(call.name) ??
+          (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
         input: call.input ?? existingTool?.input,
         lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
       };

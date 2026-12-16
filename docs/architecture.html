@@ -3,184 +3,580 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nyte architecture: who owns what</title>
-    <style>
-      :root {
-        --bg: #fbfaf8;
-        --panel: #ffffff;
-        --ink: #1c1b19;
-        --ink2: #5f5c56;
-        --ink3: #8d8981;
-        --rule: #e7e4de;
-        --server: #2f6fdb;
-        --server-bg: #eaf1fd;
-        --agent: #8a4fd8;
-        --agent-bg: #f3ecfd;
-        --client: #1d8a5b;
-        --client-bg: #e7f6ee;
-        --wire: #c27a12;
-        --wire-bg: #fdf3e2;
-        --world: #6b6b6b;
-        --world-bg: #efefef;
-        --hot: #e5484d;
-        --radius: 10px;
+    <meta name="color-scheme" content="light dark" />
+    <title>Nyte architecture</title>
+    <script>
+      const systemDark = matchMedia("(prefers-color-scheme: dark)");
+      function applyTheme() {
+        const choice = localStorage.getItem("nyte-architecture-theme") ?? "system";
+        document.documentElement.dataset.theme =
+          choice === "dark" || (choice === "system" && systemDark.matches) ? "dark" : "light";
+        return choice;
       }
-      @media (prefers-color-scheme: dark) {
+      applyTheme();
+    </script>
+    <style>
+      @font-face {
+        font-family: "Inter Variable";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: swap;
+        src:
+          local("Inter Variable"),
+          local("InterVariable"),
+          url("../packages/ui/fonts/InterVariable.woff2") format("woff2");
+      }
+
+      /* Tokens after the Interfere design system: a gray shell, one raised container, white cards
+         parted by hairline shadows, and colour only where it names an owner. */
+      :root {
+        color-scheme: light;
+        --hair: 0.5px;
+        --shell: oklch(97.3% 0 0);
+        --container: color(display-p3 0.988 0.988 0.988);
+        --surface: #fff;
+        --raised: #fff;
+        --sunken: rgb(0 0 0 / 0.03);
+        --fg: rgb(0 0 0 / 0.875);
+        --fg-2: rgb(0 0 0 / 0.608);
+        --fg-3: rgb(0 0 0 / 0.447);
+        --line: rgb(0 0 0 / 0.063);
+        --line-strong: rgb(0 0 0 / 0.153);
+        --fill: rgb(0 0 0 / 0.063);
+        --fill-hover: rgb(0 0 0 / 0.09);
+        --inverse: rgb(0 0 0 / 0.95);
+        --on-inverse: #fff;
+        --shadow:
+          0 0 0 var(--hair) rgb(0 0 0 / 0.06), 0 1px 1px -1px rgb(0 0 0 / 0.1),
+          0 1px 2px 0 rgb(0 0 0 / 0.05);
+        --shadow-lift:
+          0 0 0 var(--hair) rgb(0 0 0 / 0.08), 0 2px 3px -2px rgb(0 0 0 / 0.063),
+          0 3px 12px -4px rgb(0 0 0 / 0.1), 0 4px 16px -8px rgb(0 0 0 / 0.05);
+        --focus: color(display-p3 0.247 0.556 0.969);
+
+        --blue: color(display-p3 0.247 0.556 0.969);
+        --blue-fg: color(display-p3 0.15 0.44 0.84);
+        --blue-bg: color(display-p3 0.012 0.506 0.914 / 0.087);
+        --blue-line: color(display-p3 0.004 0.463 0.922 / 0.291);
+        --green: color(display-p3 0.332 0.634 0.442);
+        --green-fg: color(display-p3 0.19 0.5 0.32);
+        --green-bg: color(display-p3 0.012 0.596 0.145 / 0.087);
+        --green-line: color(display-p3 0.004 0.518 0.157 / 0.283);
+        --orange: color(display-p3 0.9 0.45 0.2);
+        --orange-fg: color(display-p3 0.76 0.34 0);
+        --orange-bg: color(display-p3 0.922 0.584 0.008 / 0.15);
+        --orange-line: color(display-p3 0.949 0.494 0.004 / 0.455);
+        --violet: color(display-p3 0.417 0.341 0.784);
+        --violet-fg: color(display-p3 0.383 0.317 0.702);
+        --violet-bg: color(display-p3 0.204 0.004 0.871 / 0.059);
+        --violet-line: color(display-p3 0.153 0.004 0.906 / 0.208);
+        --tomato: color(display-p3 0.831 0.345 0.231);
+        --tomato-fg: color(display-p3 0.755 0.259 0.152);
+        --tomato-bg: color(display-p3 0.831 0.184 0.012 / 0.091);
+        --tomato-line: color(display-p3 0.847 0.173 0.004 / 0.302);
+        --gray: color(display-p3 0.553 0.553 0.553);
+        --pink-fg: color(display-p3 0.78 0.22 0.47);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --shell: #000;
+        --container: color(display-p3 0.067 0.067 0.067);
+        --surface: rgb(255 255 255 / 0.034);
+        --raised: rgb(255 255 255 / 0.071);
+        --sunken: rgb(0 0 0 / 0.4);
+        --fg: rgb(255 255 255 / 0.929);
+        --fg-2: rgb(255 255 255 / 0.685);
+        --fg-3: rgb(255 255 255 / 0.48);
+        --line: rgb(255 255 255 / 0.071);
+        --line-strong: rgb(255 255 255 / 0.172);
+        --fill: rgb(255 255 255 / 0.071);
+        --fill-hover: rgb(255 255 255 / 0.105);
+        --inverse: rgb(255 255 255 / 0.95);
+        --on-inverse: #000;
+        --shadow: inset 0 0 0 var(--hair) rgb(255 255 255 / 0.09);
+        --shadow-lift: inset 0 0 0 var(--hair) rgb(255 255 255 / 0.2);
+
+        --blue-fg: color(display-p3 0.49 0.72 1);
+        --blue-bg: color(display-p3 0.122 0.463 1 / 0.219);
+        --blue-line: color(display-p3 0.224 0.557 1 / 0.475);
+        --green-fg: color(display-p3 0.434 0.828 0.573);
+        --green-bg: color(display-p3 0.376 0.996 0.655 / 0.114);
+        --green-line: color(display-p3 0.475 1 0.706 / 0.29);
+        --orange-fg: color(display-p3 1 0.63 0.38);
+        --orange-bg: color(display-p3 0.996 0.486 0 / 0.131);
+        --orange-line: color(display-p3 1 0.529 0.129 / 0.332);
+        --violet-fg: color(display-p3 0.72 0.65 1);
+        --violet-bg: color(display-p3 0.494 0.337 0.996 / 0.202);
+        --violet-line: color(display-p3 0.569 0.455 1 / 0.408);
+        --tomato-fg: color(display-p3 1 0.585 0.455);
+        --tomato-bg: color(display-p3 0.996 0.282 0.176 / 0.148);
+        --tomato-line: color(display-p3 1 0.392 0.278 / 0.353);
+        --gray: color(display-p3 0.484 0.484 0.484);
+        --pink-fg: color(display-p3 1 0.6 0.78);
+      }
+      @media (max-resolution: 1.5dppx) {
         :root {
-          --bg: #161615;
-          --panel: #1f1f1d;
-          --ink: #ecebe8;
-          --ink2: #b0ada6;
-          --ink3: #7f7c76;
-          --rule: #33322f;
-          --server-bg: #1b2a44;
-          --agent-bg: #2b1f40;
-          --client-bg: #15322a;
-          --wire-bg: #3a2c14;
-          --world-bg: #2a2a29;
+          --hair: 1px;
         }
       }
+
+      .client {
+        --c: var(--green);
+        --c-fg: var(--green-fg);
+        --c-bg: var(--green-bg);
+        --c-line: var(--green-line);
+      }
+      .wire {
+        --c: var(--orange);
+        --c-fg: var(--orange-fg);
+        --c-bg: var(--orange-bg);
+        --c-line: var(--orange-line);
+      }
+      .server {
+        --c: var(--blue);
+        --c-fg: var(--blue-fg);
+        --c-bg: var(--blue-bg);
+        --c-line: var(--blue-line);
+      }
+      .agent {
+        --c: var(--violet);
+        --c-fg: var(--violet-fg);
+        --c-bg: var(--violet-bg);
+        --c-line: var(--violet-line);
+      }
+      .world {
+        --c: var(--gray);
+        --c-fg: var(--fg-2);
+        --c-bg: var(--fill);
+        --c-line: var(--line-strong);
+      }
+      .danger {
+        --c: var(--tomato);
+        --c-fg: var(--tomato-fg);
+        --c-bg: var(--tomato-bg);
+        --c-line: var(--tomato-line);
+      }
+
       * {
         box-sizing: border-box;
       }
+      html {
+        background: var(--shell);
+      }
       body {
         margin: 0;
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        min-height: 100dvh;
         font:
-          14px/1.5 -apple-system,
-          BlinkMacSystemFont,
+          400 15px/24px "Inter Variable",
           "Inter",
           system-ui,
+          -apple-system,
           sans-serif;
-        background: var(--bg);
-        color: var(--ink);
+        font-feature-settings: "ss03";
+        color: var(--fg);
+        background: var(--shell);
+        -webkit-font-smoothing: antialiased;
       }
-      header {
-        padding: 28px 32px 8px;
-        max-width: 1360px;
-        margin: 0 auto;
+      code,
+      pre,
+      .mono {
+        font-family: "Berkeley Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+        font-feature-settings: normal;
       }
-      h1 {
-        font-size: 22px;
-        margin: 0 0 4px;
+      code {
+        font-size: 0.86em;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--raised);
+        box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+        overflow-wrap: anywhere;
+      }
+      :focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      /* shell */
+      .sidebar {
+        position: sticky;
+        top: 0;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 16px 12px 12px 16px;
+        overflow-y: auto;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px 10px;
+        color: var(--fg);
+        text-decoration: none;
+        border-radius: 6px;
+      }
+      .brand svg {
+        flex: none;
+      }
+      .brand b {
+        font-size: 15px;
+        font-weight: 600;
         letter-spacing: -0.01em;
       }
-      .sub {
-        color: var(--ink2);
-        margin: 0;
-        max-width: 820px;
+      .brand span {
+        font-size: 13px;
+        color: var(--fg-3);
+        font-weight: 500;
       }
-      nav {
+      .navlist {
         display: flex;
-        gap: 4px;
-        padding: 16px 32px 0;
-        max-width: 1360px;
-        margin: 0 auto;
-        border-bottom: 1px solid var(--rule);
+        flex-direction: column;
+        gap: 2px;
       }
-      nav button {
-        border: 0;
-        background: none;
-        color: var(--ink2);
-        font: inherit;
-        padding: 8px 12px;
-        cursor: pointer;
-        border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
+      .navlabel {
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg-3);
+        padding: 14px 8px 4px;
+        margin: 0;
       }
-      nav button[aria-selected="true"] {
-        color: var(--ink);
-        border-color: var(--ink);
-        font-weight: 600;
+      .navlink {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 30px;
+        padding: 0 8px;
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg-2);
+        text-decoration: none;
+        transition: background-color 0.15s ease-out;
       }
-      main {
-        max-width: 1360px;
-        margin: 0 auto;
-        padding: 20px 32px 60px;
+      .navlink[aria-current="page"] {
+        background: var(--fill);
+        color: var(--fg);
       }
-      section[hidden] {
-        display: none;
+      .legend {
+        list-style: none;
+        margin: 0;
+        padding: 0 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--fg-2);
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
       }
       .dot {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        border-radius: 3px;
-        margin-right: 6px;
-        vertical-align: -1px;
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--c);
       }
-      .server {
-        --c: var(--server);
-        --cb: var(--server-bg);
+      .sidefoot {
+        margin-top: auto;
+        padding-top: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
-      .agent {
-        --c: var(--agent);
-        --cb: var(--agent-bg);
+      .container {
+        min-width: 0;
+        margin: 4px 4px 4px 0;
+        border-radius: 16px;
+        background: var(--container);
+        box-shadow: var(--shadow);
       }
-      .client {
-        --c: var(--client);
-        --cb: var(--client-bg);
+      .page {
+        padding: 56px 40px 96px;
       }
-      .wire {
-        --c: var(--wire);
-        --cb: var(--wire-bg);
+      .col {
+        max-width: 880px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 32px;
       }
-      .world {
-        --c: var(--world);
-        --cb: var(--world-bg);
+      .col.wide {
+        max-width: 1240px;
+      }
+      .page:has(.col.wide) {
+        padding-inline: 28px;
+      }
+      .eyebrow {
+        margin: 0 0 4px;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg-3);
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+        line-height: 32px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      .lead {
+        margin: 8px 0 0;
+        max-width: 70ch;
+        color: var(--fg-2);
+        text-wrap: pretty;
+      }
+      .rule {
+        height: 1px;
+        margin: 0;
+        border: 0;
+        background: var(--line);
+      }
+      .prose {
+        margin: 0;
+        max-width: 72ch;
+        text-wrap: pretty;
+      }
+      .sidefoot p {
+        margin: 0;
+        padding: 0 8px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--fg-3);
+      }
+      .block {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .block > h2 {
+        margin: 0;
+        scroll-margin-top: 24px;
+        font-size: 15px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+      .note {
+        margin: 0;
+        max-width: 76ch;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--fg-2);
+        text-wrap: pretty;
+      }
+      h2 + .note {
+        margin-top: -8px;
+      }
+      .frame {
+        padding: 4px;
+        overflow-x: auto;
+        border-radius: 16px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+
+      /* controls */
+      .btn,
+      .chip,
+      .seg button,
+      .links button,
+      .dots button {
+        appearance: none;
+        border: 0;
+        margin: 0;
+        font: inherit;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 8px;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg);
+        background: var(--raised);
+        box-shadow: var(--shadow);
+        transition:
+          background-color 0.15s ease-out,
+          transform 0.1s ease-out;
+      }
+      .btn:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+      .btn:disabled {
+        color: var(--fg-3);
+        background: var(--fill);
+        box-shadow: none;
+        cursor: default;
+      }
+      .btn.quiet {
+        color: var(--fg-2);
+        background: transparent;
+        box-shadow: none;
+      }
+      .chip {
+        height: 26px;
+        padding: 0 9px;
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg-2);
+        background: var(--fill);
+        transition: background-color 0.15s ease-out;
+      }
+      .chip[aria-pressed="true"] {
+        color: var(--on-inverse);
+        background: var(--inverse);
+      }
+      .seg {
+        display: flex;
+        padding: 2px;
+        border-radius: 8px;
+        background: var(--fill);
+      }
+      .seg button {
+        flex: 1;
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 6px;
+        font-size: 13px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--fg-2);
+        background: none;
+      }
+      .seg button[aria-checked="true"] {
+        color: var(--fg);
+        background: var(--raised);
+        box-shadow: var(--shadow);
+      }
+      .input {
+        height: 30px;
+        min-width: 260px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--fg);
+        background: var(--raised);
+        box-shadow: var(--shadow);
+      }
+      .input::placeholder {
+        color: var(--fg-3);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 4px;
+        font-size: 11.5px;
+        line-height: 1;
+        font-weight: 500;
+        white-space: nowrap;
+        color: var(--c-fg, var(--fg-2));
+        background: var(--c-bg, var(--fill));
+      }
+      .badge.pill {
+        border-radius: 999px;
+        box-shadow: inset 0 0 0 var(--hair) var(--c-line, var(--line-strong));
+      }
+      .badge.new {
+        --c-fg: var(--blue-fg);
+        --c-bg: var(--blue-bg);
+        --c-line: var(--blue-line);
+      }
+      .count {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--fg-3);
+        font-variant-numeric: tabular-nums;
+      }
+      @media (hover: hover) {
+        .navlink:hover,
+        .btn.quiet:hover:not(:disabled) {
+          background: var(--fill);
+        }
+        .chip:hover:not([aria-pressed="true"]) {
+          background: var(--fill-hover);
+        }
+        .btn:hover:not(:disabled):not(.quiet) {
+          box-shadow: var(--shadow-lift);
+        }
       }
 
       /* map */
-      .hint {
-        color: var(--ink2);
-        font-size: 12.5px;
-        margin: 0 0 12px;
+      .mapwrap {
+        container-type: inline-size;
       }
       .map {
         position: relative;
         display: grid;
-        grid-template-columns: 170px 140px minmax(0, 1fr) 200px;
-        gap: 0 32px;
+        grid-template-columns: 150px 126px minmax(0, 1fr) 178px;
+        gap: 0 28px;
         align-items: stretch;
-        padding: 20px;
-        background: var(--panel);
-        border: 1px solid var(--rule);
-        border-radius: 18px;
+        padding: 12px;
       }
       .zone {
         position: relative;
         z-index: 1;
         display: flex;
         flex-direction: column;
-        padding: 10px;
-        border-radius: 18px;
-        background: color-mix(in srgb, var(--cb) 60%, var(--panel));
-        border: 1px solid color-mix(in srgb, var(--c) 16%, transparent);
+        padding: 8px;
+        border-radius: 12px;
+        background: var(--sunken);
       }
       .zone > h3 {
-        margin: 2px 4px 10px;
-        font-size: 11px;
-        font-weight: 650;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--c);
+        margin: 2px 4px 8px;
         display: flex;
         flex-wrap: wrap;
-        align-items: baseline;
-        gap: 2px 8px;
+        align-items: center;
+        gap: 2px 6px;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--fg-2);
+      }
+      .zone > h3::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--c);
       }
       .zone > h3 small {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 400;
-        text-transform: none;
-        letter-spacing: 0;
-        color: var(--ink3);
+        color: var(--fg-3);
       }
       .stack {
+        flex: 1;
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        flex: 1;
         justify-content: center;
+        gap: 8px;
       }
       .stack.spread {
         justify-content: space-around;
@@ -196,8 +592,8 @@
       .srv {
         flex: 1;
         display: grid;
-        grid-template-columns: 118px minmax(0, 1fr) 104px;
-        column-gap: 22px;
+        grid-template-columns: 110px minmax(0, 1fr) 98px;
+        column-gap: 20px;
         row-gap: 8px;
       }
       .srv .doors {
@@ -217,23 +613,21 @@
         display: grid;
         gap: 8px;
       }
-
       .node {
         position: relative;
         display: block;
         width: 100%;
-        text-align: left;
-        font: inherit;
-        color: var(--ink);
-        background: var(--panel);
-        border: 1px solid transparent;
+        margin: 0;
+        padding: 7px 10px 8px;
+        border: 0;
         border-radius: 8px;
-        padding: 8px 10px 9px;
+        font: inherit;
+        text-align: start;
+        color: var(--fg);
+        background: var(--raised);
+        box-shadow: var(--shadow);
         cursor: pointer;
-        box-shadow:
-          0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
-          0 1px 2px rgb(0 0 0 / 0.05);
-        transition-property: opacity, box-shadow, background-color;
+        transition-property: opacity, box-shadow;
         transition-duration: 0.15s;
         transition-timing-function: ease-out;
         -webkit-tap-highlight-color: transparent;
@@ -243,75 +637,62 @@
         align-items: center;
         gap: 6px;
         font-size: 13px;
-        font-weight: 600;
-        line-height: 1.3;
+        line-height: 18px;
+        font-weight: 500;
       }
-      .node b em {
-        font-style: normal;
-        font-size: 10px;
-        font-weight: 600;
-        color: var(--hot);
-        background: color-mix(in srgb, var(--hot) 12%, transparent);
-        padding: 0 6px;
-        border-radius: 999px;
-        line-height: 16px;
-      }
-      .node span {
+      .node span:not(.badge) {
         display: block;
-        margin-top: 2px;
-        font-size: 11.5px;
-        line-height: 1.35;
-        color: var(--ink2);
+        margin-top: 1px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--fg-2);
       }
       .node.door {
-        background: color-mix(in srgb, var(--wire-bg) 70%, var(--panel));
+        background-image: linear-gradient(var(--orange-bg), var(--orange-bg));
       }
       .node.store {
-        background: color-mix(in srgb, var(--server) 10%, var(--panel));
+        background-image: linear-gradient(var(--blue-bg), var(--blue-bg));
       }
       @media (hover: hover) {
         .node:hover {
-          box-shadow:
-            0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent),
-            0 2px 6px rgb(0 0 0 / 0.08);
+          box-shadow: var(--shadow-lift);
         }
       }
       .node:focus-visible {
-        outline: 2px solid var(--c);
-        outline-offset: 2px;
+        outline-color: var(--c);
       }
-      .node.sel {
+      .node.sel,
+      .map.dim .node.sel {
         box-shadow:
           0 0 0 2px var(--c),
-          0 2px 8px rgb(0 0 0 / 0.1);
+          var(--shadow-lift);
       }
       .map.dim .node:not(.lit):not(.sel) {
-        opacity: 0.3;
+        opacity: 0.32;
       }
       .map.dim .node.lit:not(.sel) {
         box-shadow:
           0 0 0 1.5px var(--c),
-          0 1px 2px rgb(0 0 0 / 0.05);
+          var(--shadow);
       }
-
       svg.wires {
         position: absolute;
         inset: 0;
+        z-index: 2;
         width: 100%;
         height: 100%;
-        pointer-events: none;
-        z-index: 2;
         overflow: visible;
+        pointer-events: none;
       }
       svg.wires path {
         fill: none;
-        stroke: color-mix(in srgb, var(--ink) 24%, transparent);
-        stroke-width: 1.25;
+        stroke: var(--line-strong);
+        stroke-width: 1;
         transition-property: opacity, stroke;
         transition-duration: 0.15s;
       }
       .map.dim svg.wires path {
-        opacity: 0.3;
+        opacity: 0.35;
       }
       svg.wires path.inner:not(.lit):not(.near),
       svg.wires path.implied {
@@ -319,351 +700,796 @@
       }
       svg.wires path.lit,
       .map.dim svg.wires path.lit {
-        stroke: var(--hot);
-        stroke-width: 2;
+        stroke: var(--fg);
+        stroke-width: 1.75;
         opacity: 1;
       }
       svg.wires path.near,
       .map.dim svg.wires path.near {
-        stroke: var(--near);
-        stroke-width: 2;
+        stroke: var(--c);
+        stroke-width: 1.75;
         opacity: 1;
       }
-
       .below {
         display: grid;
         grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-        gap: 16px;
-        margin-top: 16px;
+        gap: 12px;
         align-items: start;
       }
-      .panel {
-        background: var(--panel);
-        border: 1px solid var(--rule);
-        border-radius: 14px;
-        padding: 14px 16px;
-      }
-      .panel > .kind {
-        font-size: 11px;
-        font-weight: 650;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--c, var(--ink3));
-      }
-      .side h2 {
+      .panel h3 {
+        margin: 0;
         font-size: 15px;
-        margin: 2px 0 0;
+        line-height: 24px;
+        font-weight: 500;
       }
-      .side dl {
-        margin: 8px 0 0;
+      .panel .sub {
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--fg-2);
       }
-      .side dt {
-        font-size: 11px;
-        color: var(--ink3);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-top: 10px;
+      .pick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 10px 0 12px;
       }
-      .side dd {
-        margin: 2px 0 0;
+      .stepper {
+        display: flex;
+        align-items: center;
+        gap: 6px;
       }
-      .side ul {
-        margin: 2px 0;
-        padding-left: 18px;
+      .dots {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-inline-start: 6px;
+      }
+      .dots button {
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border-radius: 999px;
+        background: none;
+        display: grid;
+        place-items: center;
+      }
+      .dots button::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--line-strong);
+        transition: background-color 0.15s ease-out;
+      }
+      .dots button[aria-current="step"]::before {
+        background: var(--fg);
+        box-shadow: 0 0 0 3px var(--fill);
+      }
+      .steptext {
+        min-height: 76px;
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--sunken);
+        font-size: 13px;
+        line-height: 20px;
+        text-wrap: pretty;
+      }
+      .steptext .n {
+        display: block;
+        color: var(--fg-3);
+      }
+      .insp-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .kv {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .kv > div:last-child {
+        border-bottom: 0;
+      }
+      .kv dt {
+        color: var(--fg-2);
+        font-weight: 500;
+      }
+      .kv dd {
+        margin: 0;
+        text-wrap: pretty;
+      }
+      .kv ul {
+        margin: 0;
+        padding-inline-start: 16px;
       }
       .links {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
-        margin-top: 4px;
       }
       .links button {
-        font: inherit;
-        font-size: 12px;
-        border: 1px solid transparent;
+        height: 20px;
+        padding: 0 7px;
         border-radius: 999px;
-        padding: 1px 9px;
-        cursor: pointer;
-        color: var(--c);
-        background: var(--cb);
-      }
-      .side code,
-      td code,
-      .m code {
-        font:
-          12px ui-monospace,
-          SFMono-Regular,
-          Menlo,
-          monospace;
-        background: color-mix(in srgb, var(--ink) 7%, transparent);
-        padding: 1px 4px;
-        border-radius: 4px;
-      }
-      .scen .pick {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin: 8px 0 12px;
-      }
-      .chip {
-        border: 1px solid var(--rule);
-        background: var(--bg);
-        color: var(--ink2);
-        border-radius: 999px;
-        padding: 4px 10px;
-        font: inherit;
-        font-size: 12.5px;
-        cursor: pointer;
-      }
-      .chip[aria-pressed="true"] {
-        background: var(--ink);
-        color: var(--bg);
-        border-color: var(--ink);
-      }
-      .stepper {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .stepper button {
-        border: 1px solid var(--rule);
-        background: var(--bg);
-        color: var(--ink);
-        border-radius: 8px;
-        padding: 4px 10px;
-        font: inherit;
-        cursor: pointer;
-      }
-      .stepper button:disabled {
-        opacity: 0.4;
-        cursor: default;
-      }
-      .steptext {
-        min-height: 44px;
-        margin-top: 10px;
-        text-wrap: pretty;
-      }
-      .steptext .n {
-        color: var(--ink3);
         font-size: 12px;
+        line-height: 1;
+        font-weight: 500;
+        color: var(--c-fg);
+        background: var(--c-bg);
+        box-shadow: inset 0 0 0 var(--hair) var(--c-line);
+      }
+      .more {
+        color: var(--blue-fg);
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .more:hover {
+        text-decoration: underline;
+      }
+      .panel {
+        padding: 16px;
+      }
+      .kv > div {
+        display: grid;
+        grid-template-columns: 148px minmax(0, 1fr);
+        gap: 16px;
+        padding: 10px 0;
+        border-bottom: var(--hair) solid var(--line);
+        font-size: 13px;
+        line-height: 20px;
+      }
+      .panel .kv {
+        margin-top: 12px;
+        border-top: var(--hair) solid var(--line);
+      }
+      .panel .kv > div {
+        grid-template-columns: 116px minmax(0, 1fr);
       }
 
-      /* tables */
+      /* tables and lists */
       .filters {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
         align-items: center;
-        margin-bottom: 12px;
+        gap: 6px;
       }
-      .filters input {
-        font: inherit;
-        padding: 5px 10px;
-        border: 1px solid var(--rule);
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        min-width: 240px;
+      .filters .count {
+        margin-inline-start: auto;
       }
       .sep {
         width: 1px;
-        height: 20px;
-        background: var(--rule);
+        height: 18px;
         margin: 0 4px;
+        background: var(--line-strong);
       }
       table {
         width: 100%;
         border-collapse: collapse;
-        background: var(--panel);
-        border: 1px solid var(--rule);
-        border-radius: 12px;
-        overflow: hidden;
+        font-variant-numeric: tabular-nums;
       }
       th,
       td {
-        text-align: left;
+        padding: 10px 12px;
+        text-align: start;
         vertical-align: top;
-        padding: 8px 10px;
-        border-bottom: 1px solid var(--rule);
         font-size: 13px;
+        line-height: 20px;
+        border-bottom: var(--hair) solid var(--line);
       }
       th {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: var(--ink3);
-        font-weight: 600;
-        background: color-mix(in srgb, var(--ink) 3%, transparent);
-      }
-      tr:last-child td {
-        border-bottom: 0;
-      }
-      .tag {
-        display: inline-block;
-        font-size: 11px;
-        font-weight: 600;
-        padding: 1px 7px;
-        border-radius: 999px;
-        background: var(--cb);
-        color: var(--c);
-        margin: 0 4px 2px 0;
+        height: 36px;
+        padding-block: 8px;
+        vertical-align: middle;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--fg-2);
         white-space: nowrap;
       }
-      .yes {
-        color: var(--client);
-        font-weight: 600;
+      tbody tr:last-child td {
+        border-bottom: 0;
       }
-      .no {
-        color: var(--hot);
-        font-weight: 600;
+      td.dim {
+        color: var(--fg-2);
       }
-      .part {
-        color: var(--wire);
-        font-weight: 600;
+      td code {
+        white-space: nowrap;
+      }
+      .dur {
+        font-weight: 500;
+      }
+      .dur.yes {
+        color: var(--green-fg);
+      }
+      .dur.no {
+        color: var(--tomato-fg);
+      }
+      .dur.part {
+        color: var(--orange-fg);
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
       }
       .ns {
-        background: var(--panel);
-        border: 1px solid var(--rule);
-        border-radius: 12px;
-        margin-bottom: 8px;
+        border-bottom: var(--hair) solid var(--line);
+      }
+      .ns:last-child {
+        border-bottom: 0;
       }
       .ns summary {
-        cursor: pointer;
-        padding: 9px 12px;
         display: flex;
-        gap: 10px;
         align-items: center;
+        gap: 10px;
+        min-height: 40px;
+        padding: 0 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        line-height: 20px;
+        cursor: pointer;
+        list-style: none;
+      }
+      .ns summary::-webkit-details-marker {
+        display: none;
       }
       .ns summary b {
-        min-width: 110px;
+        min-width: 96px;
+        font-weight: 500;
       }
-      .ns summary .bar {
+      .plus {
+        position: relative;
+        flex: none;
+        width: 12px;
+        height: 12px;
+        color: var(--fg-3);
+      }
+      .plus::before,
+      .plus::after {
+        content: "";
+        position: absolute;
+        inset: 5.5px 1px;
+        border-radius: 1px;
+        background: currentColor;
+        transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      .plus::after {
+        transform: rotate(90deg);
+      }
+      .ns[open] .plus::after {
+        transform: rotate(0deg);
+      }
+      .ns .bar {
         flex: 1;
         display: flex;
+        flex-wrap: wrap;
         gap: 3px;
       }
-      .ns summary .bar i {
-        height: 8px;
-        border-radius: 2px;
-        flex: 0 0 8px;
+      .ns .bar i {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--c);
       }
-      .ns .m {
-        padding: 6px 12px 6px 24px;
-        border-top: 1px solid var(--rule);
+      .methods {
+        margin: 0 8px 8px;
+        border-radius: 8px;
+        background: var(--sunken);
+      }
+      .m {
         display: grid;
-        grid-template-columns: 240px 170px 1fr;
-        gap: 10px;
-        font-size: 12.5px;
+        grid-template-columns: 220px 132px minmax(0, 1fr);
+        gap: 12px;
+        padding: 8px 12px;
+        border-bottom: var(--hair) solid var(--line);
+        font-size: 13px;
+        line-height: 20px;
       }
-      .ns .m .d {
-        color: var(--ink2);
+      .m:last-child {
+        border-bottom: 0;
       }
-      .ns .m > code {
+      .m > code {
         justify-self: start;
         align-self: start;
       }
-      .count {
-        color: var(--ink3);
-        font-size: 12px;
+      .m .d {
+        color: var(--fg-2);
+        text-wrap: pretty;
       }
-      .callout {
-        border: 1px solid color-mix(in srgb, var(--hot) 40%, transparent);
-        background: color-mix(in srgb, var(--hot) 8%, transparent);
-        border-radius: 12px;
-        padding: 12px 14px;
-        margin-bottom: 16px;
+      .empty {
+        padding: 24px 12px;
+        font-size: 13px;
+        color: var(--fg-3);
+        text-align: center;
       }
-      .callout b {
-        color: var(--hot);
-      }
-      .sect {
-        font-size: 11px;
-        font-weight: 650;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--ink3);
-        margin: 28px 0 10px;
-      }
-      .sect:first-child {
-        margin-top: 4px;
-      }
-      .cards {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-        gap: 12px;
-      }
-      .card {
-        background: var(--panel);
-        border: 1px solid transparent;
-        border-radius: 12px;
-        padding: 14px 16px 16px;
-        box-shadow:
-          0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent),
-          0 1px 2px rgb(0 0 0 / 0.04);
-      }
-      .card .num {
-        font:
-          600 11px ui-monospace,
-          SFMono-Regular,
-          Menlo,
-          monospace;
-        color: var(--ink3);
-      }
-      .card h4 {
-        margin: 4px 0 6px;
-        font-size: 14px;
-        line-height: 1.3;
-        text-wrap: balance;
+
+      /* reading */
+      article h3 {
+        margin: 0 0 4px;
         display: flex;
         align-items: center;
         gap: 8px;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
       }
-      .card p,
-      .card li {
-        color: var(--ink2);
+      article p,
+      article li {
         margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--fg-2);
         text-wrap: pretty;
       }
-      .card ul {
+      article ul {
         margin: 0;
-        padding-left: 18px;
+        padding-inline-start: 16px;
       }
-      .card li + li {
-        margin-top: 5px;
+      article li + li {
+        margin-top: 4px;
       }
-      .card li b {
-        color: var(--ink);
-        font-weight: 600;
+      article li b {
+        color: var(--fg);
+        font-weight: 500;
       }
-      .card .tag {
-        margin: 0;
-      }
-      .moves {
+      .trio,
+      .duo {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 12px;
+        gap: 20px 32px;
       }
-      .move h4::before {
-        content: "";
+      .duo {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .jump {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .chapter {
+        gap: 14px;
+        counter-increment: chapter;
+      }
+      .chapter + .chapter {
+        padding-top: 32px;
+        border-top: var(--hair) solid var(--line);
+      }
+      .chapter > h2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 18px;
+        line-height: 26px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .chapter > h2::before {
+        content: counter(chapter);
         flex: none;
-        width: 8px;
+        width: 24px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 24px;
+        letter-spacing: 0;
+        text-align: center;
+        color: var(--on-inverse);
+        background: var(--inverse);
+      }
+      .flow {
+        display: flex;
+        align-items: stretch;
+      }
+      .fbox {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 12px;
+        border-radius: 12px;
+        font-size: 13px;
+        line-height: 18px;
+        font-weight: 500;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+      .farrow {
+        flex: none;
+        width: 78px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        font-size: 11.5px;
+        line-height: 14px;
+        text-align: center;
+        color: var(--fg-3);
+      }
+      .farrow::after {
+        content: "⇄";
+        font-size: 16px;
+        line-height: 16px;
+        color: var(--fg-2);
+      }
+      .farrow.one::after {
+        content: "→";
+      }
+      .keep {
+        margin: 0;
+        padding: 10px 14px;
+        border-radius: 12px;
+        font-size: 14px;
+        line-height: 22px;
+        background: var(--blue-bg);
+        text-wrap: pretty;
+      }
+      .keep b {
+        margin-inline-end: 10px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--blue-fg);
+      }
+      .check {
+        font-size: 14px;
+        line-height: 22px;
+      }
+      .check summary {
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .check small {
+        margin-inline-end: 8px;
+        font-size: 12px;
+        color: var(--fg-3);
+      }
+      .check p {
+        margin: 4px 0 0;
+        padding-inline-start: 18px;
+        color: var(--fg-2);
+        text-wrap: pretty;
+      }
+      .seq {
+        margin: 8px 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 20px;
+        background: var(--sunken);
+      }
+      .seq div {
+        display: flex;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .seq i {
+        flex: none;
+        width: 14px;
+        font-style: normal;
+        color: var(--fg-3);
+      }
+      .dd {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: 8px;
+        padding: 12px;
+      }
+      .dd-panes {
+        flex: 1;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-template-rows: 1fr 1fr;
+        gap: 6px;
+        min-height: 132px;
+      }
+      .dd-panes > div {
+        padding: 8px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 16px;
+        background: var(--raised);
+        box-shadow: var(--shadow);
+      }
+      .dd-panes > :first-child {
+        grid-row: span 2;
+      }
+      .dd-panes small {
+        display: block;
+        color: var(--fg-3);
+      }
+      .dd-panes .focus {
+        box-shadow:
+          0 0 0 1.5px var(--focus),
+          var(--shadow);
+      }
+      pre {
+        margin: 0;
+        padding: 12px 14px;
+        overflow-x: auto;
+        border-radius: 12px;
+        font-size: 12.5px;
+        line-height: 20px;
+        tab-size: 2;
+        background: var(--sunken);
+      }
+      pre .k {
+        color: var(--pink-fg);
+      }
+      pre .t {
+        color: var(--violet-fg);
+      }
+      pre .s {
+        color: var(--green-fg);
+      }
+      pre .n {
+        color: var(--orange-fg);
+      }
+      pre .c {
+        color: var(--fg-3);
+      }
+      .steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        counter-reset: step;
+      }
+      .steps li {
+        position: relative;
+        display: grid;
+        grid-template-columns: 22px minmax(0, 1fr);
+        gap: 0 12px;
+        padding: 10px 0;
+        counter-increment: step;
+        font-size: 13px;
+        line-height: 20px;
+      }
+      .steps li::before {
+        content: counter(step);
+        grid-row: span 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 22px;
+        font-weight: 500;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        color: var(--fg-2);
+        background: var(--fill);
+      }
+      .steps li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        inset-inline-start: 10.5px;
+        top: 38px;
+        bottom: -4px;
+        width: 1px;
+        background: var(--line-strong);
+      }
+      .steps b {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        font-weight: 500;
+      }
+      .steps span:not(.badge) {
+        color: var(--fg-2);
+        text-wrap: pretty;
+      }
+      .steps .path {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 2px 0 4px;
+      }
+      .steps .path + span {
+        font-size: 14px;
+        line-height: 22px;
+        color: var(--fg);
+      }
+
+      /* playground */
+      .pg {
+        display: grid;
+        grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+      }
+      .pg-main,
+      .pg-side {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+      }
+      .pg-side {
+        border-inline-start: var(--hair) solid var(--line);
+      }
+      .pg-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+      }
+      .pg-bar .count {
+        margin-inline-start: auto;
+      }
+      .pg-stage {
+        height: 380px;
+        padding: 8px;
+        border-radius: 12px;
+        background: var(--sunken);
+      }
+      .pg-canvas {
+        position: relative;
+        height: 100%;
+        container-type: size;
+      }
+      .pg-pane {
+        position: absolute;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        padding: 10px;
+        overflow: hidden;
+        border-radius: 8px;
+        background: var(--raised);
+        box-shadow: var(--shadow);
+      }
+      .pg-pane[data-focused] {
+        box-shadow:
+          0 0 0 1.5px var(--focus),
+          var(--shadow);
+      }
+      .pg-pane[data-hidden] {
+        visibility: hidden;
+      }
+      .pg-lines {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        overflow: hidden;
+      }
+      .pg-lines i {
+        flex: none;
         height: 8px;
+        border-radius: 4px;
+        background: var(--fill);
+      }
+      .pg-input {
+        flex: none;
+        width: 100%;
+        height: 26px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+        font-size: 12px;
+        color: var(--fg);
+        background: var(--fill);
+      }
+      .pg-input::placeholder {
+        color: var(--fg-3);
+      }
+      .pg-sep {
+        position: absolute;
+        z-index: 1;
+        border-radius: 4px;
+        touch-action: none;
+      }
+      .pg-sep[data-direction="row"] {
+        cursor: col-resize;
+      }
+      .pg-sep[data-direction="column"] {
+        cursor: row-resize;
+      }
+      .pg-sep::after {
+        content: "";
+        position: absolute;
+        inset: 3px;
         border-radius: 2px;
-        background: var(--k);
+        background: var(--line-strong);
+        opacity: 0;
+        transition: opacity 0.15s ease-out;
       }
-      .move.goes {
-        --k: var(--client);
+      .pg-sep:hover::after,
+      .pg-sep:focus-visible::after,
+      .pg-sep[data-active]::after {
+        opacity: 1;
       }
-      .move.stays {
-        --k: var(--wire);
+      .pg-out {
+        height: 380px;
+        overflow: auto;
+        border-radius: 12px;
+        background: var(--sunken);
       }
-      .move.kept {
-        --k: var(--hot);
+      .pg-log .line {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--fg-2);
       }
-      @media (max-width: 1180px) {
+      .pg-log .line .badge {
+        align-self: center;
+      }
+      .pg-op {
+        margin-top: 6px;
+        font-size: 11.5px;
+        line-height: 18px;
+      }
+      .pg-op div {
+        padding-inline-start: 4ch;
+        text-indent: -2ch;
+      }
+      .pg-head {
+        overflow: hidden;
+        font-size: 12px;
+        line-height: 18px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: var(--fg-2);
+      }
+      .pg-head b {
+        margin-inline-end: 6px;
+        font-weight: 500;
+        color: var(--fg);
+      }
+      .pg-log {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .pg-log li {
+        padding: 8px 10px;
+        border-bottom: var(--hair) solid var(--line);
+      }
+      .pg-out pre {
+        padding: 10px;
+        font-size: 11.5px;
+        line-height: 18px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: none;
+      }
+
+      @container (min-width: 761px) and (max-width: 1100px) {
+        .map {
+          grid-template-columns: 150px 126px minmax(0, 1fr);
+          row-gap: 32px;
+        }
+        /* The agent sits under engine.sock, at the end, so its wire drops straight down. */
+        .col4 {
+          grid-column: 1 / -1;
+          flex-direction: row-reverse;
+        }
+        .col4 .zone {
+          flex: 1 1 0;
+        }
+        .col4 .zone.agent {
+          flex-grow: 3;
+        }
+        .col4 .stack {
+          flex-direction: row-reverse;
+        }
+      }
+      @container (max-width: 760px) {
         .map {
           grid-template-columns: minmax(0, 1fr);
-          gap: 40px 0;
+          gap: 36px 0;
         }
         svg.wires path:not(.lit):not(.near) {
           display: none;
@@ -696,18 +1522,83 @@
           order: 4;
         }
         .col4 {
-          gap: 40px;
-        }
-        .below,
-        .moves {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .ns .m {
-          grid-template-columns: 1fr;
+          gap: 36px;
         }
       }
-      @media (max-width: 640px) {
+      @container (max-width: 520px) {
         .srv .svc {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 1100px) {
+        .below,
+        .trio,
+        .duo,
+        .pg {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .pg-side {
+          border-inline-start: 0;
+          border-top: var(--hair) solid var(--line);
+        }
+        .m {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 4px;
+        }
+      }
+      @media (max-width: 860px) {
+        body {
+          display: block;
+        }
+        .sidebar {
+          position: static;
+          height: auto;
+          padding: 12px 12px 8px;
+          overflow: visible;
+        }
+        .navlist {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+        .navlabel,
+        .legend,
+        .sidefoot p {
+          display: none;
+        }
+        .sidefoot {
+          padding-top: 8px;
+        }
+        .container {
+          margin: 0 4px 4px;
+        }
+        .page {
+          padding: 32px 16px 64px;
+        }
+        .kv > div,
+        .panel .kv > div {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 2px;
+        }
+        .input {
+          min-width: 0;
+          flex: 1 1 200px;
+        }
+        .flow {
+          flex-direction: column;
+        }
+        .farrow {
+          width: auto;
+          flex-direction: row;
+          gap: 8px;
+          padding: 6px 0;
+        }
+        .farrow::after {
+          content: "⇅";
+        }
+        .farrow.one::after {
+          content: "↓";
+        }
+        .dd {
           grid-template-columns: minmax(0, 1fr);
         }
       }
@@ -719,145 +1610,911 @@
     </style>
   </head>
   <body>
-    <header>
-      <h1>Nyte architecture: who owns what</h1>
-      <p class="sub">
-        One always-on Go server per machine owns everything shared and durable. A supervised
-        TypeScript worker (the agent) does model work through the same API. Every device is a client
-        that keeps only pixels, focus and drafts. Built from <code>server/schema.json</code> (174
-        methods) and the code on <code>big-refactor-2</code>.
-      </p>
-    </header>
-    <nav role="tablist">
-      <button role="tab" aria-selected="true" data-tab="map">Map and journeys</button>
-      <button role="tab" aria-selected="false" data-tab="data">Where data lives</button>
-      <button role="tab" aria-selected="false" data-tab="api">Remote control (API)</button>
-      <button role="tab" aria-selected="false" data-tab="rules">Rules and open notes</button>
-    </nav>
-    <main>
-      <section id="map">
-        <p class="hint">
-          Click a box to see what it owns and what it connects to, or pick a journey below to watch
-          a request travel.
-        </p>
-        <div class="map" id="mapgrid">
-          <svg class="wires" id="wires" aria-hidden="true"></svg>
-          <div class="zone client" data-zone="devices">
-            <h3>Devices</h3>
-            <div class="stack" data-slot="devices"></div>
-          </div>
-          <div class="zone wire" data-zone="ways">
-            <h3>Ways in</h3>
-            <div class="stack spread" data-slot="ways"></div>
-          </div>
-          <div class="zone server" data-zone="server">
-            <h3>Go server <small>one per machine, always on</small></h3>
-            <div class="srv">
-              <div class="stack doors" data-slot="door"></div>
-              <div class="svc" data-slot="svc"></div>
-              <div class="stack doors" data-slot="edoor"></div>
-              <div class="base" data-slot="base"></div>
-            </div>
-          </div>
-          <div class="col4">
-            <div class="zone agent" data-zone="agent">
-              <h3>Agent worker <small>TypeScript</small></h3>
-              <div class="stack" data-slot="agentz"></div>
-            </div>
-            <div class="zone world" data-zone="world">
-              <h3>Outside the machine</h3>
-              <div class="stack" data-slot="world"></div>
-            </div>
-          </div>
+    <aside class="sidebar">
+      <a class="brand" href="#start" aria-label="Nyte architecture, start here">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+        </svg>
+        <b>Nyte</b><span>Architecture</span>
+      </a>
+      <nav class="navlist" aria-label="Pages">
+        <p class="navlabel">Learn</p>
+        <a class="navlink" href="#start">Start here</a>
+        <a class="navlink" href="#map">Map and journeys</a>
+        <a class="navlink" href="#layout">Layout engine <span class="badge pill new">New</span></a>
+        <a class="navlink" href="#glossary">Glossary</a>
+        <p class="navlabel">Reference</p>
+        <a class="navlink" href="#data">Where data lives</a>
+        <a class="navlink" href="#api">Remote control API</a>
+        <a class="navlink" href="#rules">Rules and open notes</a>
+      </nav>
+      <p class="navlabel">Who owns it</p>
+      <ul class="legend">
+        <li class="client"><i class="dot"></i>Device</li>
+        <li class="wire"><i class="dot"></i>Way in</li>
+        <li class="server"><i class="dot"></i>Go server</li>
+        <li class="agent"><i class="dot"></i>Agent worker</li>
+        <li class="world"><i class="dot"></i>Outside the machine</li>
+      </ul>
+      <div class="sidefoot">
+        <p id="buildline"></p>
+        <div class="seg" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme-choice="system">System</button>
+          <button type="button" role="radio" data-theme-choice="light">Light</button>
+          <button type="button" role="radio" data-theme-choice="dark">Dark</button>
         </div>
-        <div class="below">
-          <div class="panel scen">
-            <div class="kind">Journeys</div>
-            <div class="pick" id="scenpick"></div>
-            <div class="stepper">
-              <button id="prev">Back</button>
-              <button id="next">Next</button>
-              <button id="reset">Clear</button>
-              <span class="count" id="stepcount"></span>
+      </div>
+    </aside>
+
+    <main class="container">
+      <section class="page" id="start">
+        <div class="col">
+          <header>
+            <p class="eyebrow">Start here</p>
+            <h1>How Nyte works</h1>
+            <p class="lead">
+              Read this page top to bottom. Each part builds on the one before, and the other pages
+              assume you know it. Most parts end with one question to check yourself.
+            </p>
+          </header>
+          <div class="jump"></div>
+          <hr class="rule" />
+
+          <section class="block chapter">
+            <h2>Three programs</h2>
+            <p class="prose">
+              Nyte is three kinds of program that talk over sockets. Learn what each one is for and
+              most of the system follows.
+            </p>
+            <div class="flow">
+              <div class="fbox">
+                <span class="badge client">Devices</span>What you use Nyte through
+              </div>
+              <div class="farrow">nyte.sock or the tailnet</div>
+              <div class="fbox">
+                <span class="badge server">Go server</span>One per machine, always on
+              </div>
+              <div class="farrow">engine.sock</div>
+              <div class="fbox">
+                <span class="badge agent">Agent worker</span>Started by the server
+              </div>
+              <div class="farrow one">APIs and CLIs</div>
+              <div class="fbox">
+                <span class="badge world">Model providers</span>Outside the machine
+              </div>
             </div>
-            <div class="steptext" id="steptext"></div>
-          </div>
-          <aside class="panel side" id="side"></aside>
+            <dl class="kv">
+              <div>
+                <dt>Go server</dt>
+                <dd>
+                  It runs all the time and owns everything that has to last or be shared: chats,
+                  runs, desks, terminals and settings. One process writes it all to one SQLite
+                  database, and it commits before it answers.
+                </dd>
+              </div>
+              <div>
+                <dt>Agent worker</dt>
+                <dd>
+                  A TypeScript process the server starts and supervises. It asks the model what to
+                  do next, and reads and writes chats only through the server's API, on a socket no
+                  device can open.
+                </dd>
+              </div>
+              <div>
+                <dt>Device</dt>
+                <dd>
+                  The Mac app, the phone, the terminal UI, a browser or a script. It draws what the
+                  server sends and keeps what only it can know: which pane has the focus, the text
+                  you've typed and not sent, how wide a panel is.
+                </dd>
+              </div>
+            </dl>
+            <p class="keep">
+              <b>Remember</b>If two devices have to agree on it, the server owns it. If only this
+              screen cares, the device keeps it.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>You close every window while a run is going. Does the
+                run stop?
+              </summary>
+              <p>
+                No. The run lives on the server and the worker holds its claim. Open any device
+                later and the chat shows how far the run got.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>Two doors, three callers</h2>
+            <p class="prose">
+              The server decides who you are from the socket you came in on. Every method then lists
+              which callers may use it.
+            </p>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 14%">Caller</th>
+                    <th style="width: 28%">Comes in through</th>
+                    <th>How the server knows</th>
+                    <th style="width: 20%">May call</th>
+                  </tr>
+                </thead>
+                <tbody id="callerrows"></tbody>
+              </table>
+            </div>
+            <p class="prose">
+              A paired phone is the owner exactly as the Mac's own socket is. Anything the Mac app
+              can do, the phone can do from anywhere on your tailnet, with no cloud relay between
+              them.
+            </p>
+            <p class="keep">
+              <b>Remember</b>Identity fails closed. A connection the server can't identify gets
+              nothing.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>Your laptop joins the tailnet but you never paired it.
+                What can it do?
+              </summary>
+              <p>
+                Call one method, <code>server.pairing.request</code>, with the token from a pairing
+                link. It shows a code, you confirm the same code on a device that is already the
+                owner, and from then on the laptop is the owner too.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>One socket, three kinds of talk</h2>
+            <p class="prose">
+              Almost everything travels as JSON on one WebSocket, <code>/api/control</code>. Three
+              shapes cover it.
+            </p>
+            <div class="trio">
+              <article>
+                <h3>A call</h3>
+                <p>You ask once and get one answer.</p>
+                <div class="seq mono">
+                  <div><i>→</i>chats.send</div>
+                  <div><i>←</i>result, or an error code</div>
+                </div>
+                <p>Every request ends with exactly one response.</p>
+              </article>
+              <article>
+                <h3>A stream</h3>
+                <p>You ask once and keep hearing.</p>
+                <div class="seq mono">
+                  <div><i>→</i>chats.watch</div>
+                  <div><i>←</i>event: the list now</div>
+                  <div><i>←</i>event: the list now</div>
+                </div>
+                <p id="streamnote"></p>
+              </article>
+              <article>
+                <h3>A service</h3>
+                <p>The server asks a client.</p>
+                <div class="seq mono">
+                  <div><i>→</i>connect, ?serve=browser</div>
+                  <div><i>←</i>browser.act</div>
+                  <div><i>→</i>result</div>
+                </div>
+                <p>
+                  The Mac app serves <code>browser</code> and <code>canvas</code>. The worker serves
+                  <code>models</code>, <code>mcp</code> and <code>extension</code>.
+                </p>
+              </article>
+            </div>
+            <p class="note">→ goes to the server. ← comes from the server.</p>
+            <p class="prose">
+              Raw bytes have a socket of their own, <code>/api/data</code>. A call on the control
+              socket answers with a single-use ticket, and the bytes flow on a new connection that
+              redeems it. Forwarded ports and terminal output travel this way.
+            </p>
+            <p class="keep">
+              <b>Remember</b>A watch event is the whole current state. Replace what you hold and
+              never merge. That is how every device ends up showing the same thing.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>The agent wants to click a button on a web page that
+                lives in a webview on your Mac. Who calls whom?
+              </summary>
+              <p>
+                The worker calls <code>browser.act</code> on the server. The server calls the
+                <code>browser</code> service on the Mac app's own control connection. The Mac clicks
+                and answers, and the server records the answer as the tool's result.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>Follow one request</h2>
+            <p class="prose">
+              Four words first. A <b>chat</b> is a tree of entries: your messages, the assistant's
+              messages and tool results. A <b>run</b> is one stretch of work that answers a message.
+              The <b>inbox</b> holds messages you send while a run is still going. A <b>claim</b> is
+              the worker's hold on a run, and it lasts as long as the worker keeps its
+              <code>runs.claim</code> call open.
+            </p>
+            <p class="note">
+              Pick a flow and read it down. The coloured names are the parts each step touches, in
+              the colours of the legend.
+              <a class="more" href="#map">Step through the same flows on the map.</a>
+            </p>
+            <div class="jump" id="readpick"></div>
+            <ol class="steps" id="readsteps"></ol>
+            <p class="keep">
+              <b>Remember</b>A message is on disk before the server says yes. From that point it
+              can't be lost.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>You send a second message while the first run is still
+                working. Where does it go?
+              </summary>
+              <p>
+                Into the chat's inbox. By default it steers, which means it joins the run at its
+                next step. A queued message waits for the run to end instead.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>Tools and Stop</h2>
+            <p class="prose">
+              A model does things through tools. Who runs a tool depends on the engine, and the
+              worker has three. The provider's kind picks one.
+            </p>
+            <dl class="kv">
+              <div>
+                <dt><code>api</code></dt>
+                <dd>
+                  Nyte's own loop. The worker saves the model's tool call with
+                  <code>runs.append</code>, then asks the server's broker to run it with
+                  <code>tools.call</code>.
+                </dd>
+              </div>
+              <div>
+                <dt><code>harness</code></dt>
+                <dd>
+                  Claude Code or Codex, which bring their own tools. The worker takes a hold on the
+                  run with <code>runs.hold</code> while they work.
+                </dd>
+              </div>
+              <div>
+                <dt><code>acp</code></dt>
+                <dd>Antigravity or OpenCode, which also bring their own tools.</dd>
+              </div>
+            </dl>
+            <p class="prose">
+              Two rules keep this safe. A tool call is saved before it runs, so after a crash the
+              server knows a call was open. It marks that call's outcome unknown and never runs it
+              again. And Stop has one path: the run's writes halt at once, the broker ends its
+              tools' processes, a held harness gets one interrupt, and the run reads stopped, or
+              unresponsive when a harness hasn't confirmed in 10 seconds.
+            </p>
+            <p class="note">
+              The word engine means two things. As a caller it is the whole agent worker, on
+              <code>engine.sock</code>. Inside the worker it is one of these three loops.
+            </p>
+            <p class="keep">
+              <b>Remember</b>After a crash the server never guesses. An open tool call reads
+              unknown.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>The server crashes while a shell command is running.
+                After it restarts, does the command run again?
+              </summary>
+              <p>
+                No. Its outcome reads unknown. The server never retries it and never marks it
+                failed.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>What you see: desks, tabs and panes</h2>
+            <p class="prose">
+              The arrangement on screen is server state too. A <b>desk</b> is a named set of chat
+              tabs. Each tab holds a tree of <b>panes</b>, and each pane shows a chat or a new
+              draft. A desk also keeps a <b>bench</b> for each folder it has worked in: the
+              workbench's terminal, changes, file and browser tabs, and how they are split.
+            </p>
+            <div class="frame dd">
+              <div class="zone server">
+                <h3>One chat tab of the desk <small>a tree of panes</small></h3>
+                <div class="dd-panes">
+                  <div>Pane<small>a chat</small></div>
+                  <div class="focus">Pane<small>the focus, on this device only</small></div>
+                  <div>Pane<small>a draft</small></div>
+                </div>
+              </div>
+              <div class="zone server">
+                <h3>Its bench <small>for one folder</small></h3>
+                <div class="dd-panes">
+                  <div>Group<small>a stack of Terminal, Changes and Editor tabs</small></div>
+                </div>
+              </div>
+            </div>
+            <p class="prose">
+              Every device draws the same desk. What differs is where you are in it: which tab
+              shows, which pane has the focus, the text of a draft. Splitting a pane changes the
+              desk, so it goes to the server as an op and every device follows. Moving the focus
+              changes nothing shared, so it stays on the device.
+            </p>
+            <p class="note">
+              The Mac's main window opens the desk <code>desk_main</code>, and any other window gets
+              a desk of its own. iOS and the terminal UI don't read desks yet.
+              <a class="more" href="#layout">The layout engine page</a> has the tree, the ops and a
+              playground.
+            </p>
+            <p class="keep"><b>Remember</b>Arrangement is shared. Presentation is local.</p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>You split a pane on one Mac. On your other Mac, does
+                the focus jump to the new pane?
+              </summary>
+              <p>
+                No. The new pane appears there because the tree is shared. The focus is each
+                device's own.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>What survives</h2>
+            <p class="prose">
+              Where a thing is kept tells you what happens to it when something dies.
+            </p>
+            <div class="trio">
+              <article>
+                <h3><i class="dot server"></i>Survives a server crash</h3>
+                <ul>
+                  <li>Chats, runs and the inbox</li>
+                  <li>Desks and benches</li>
+                  <li>Settings, workspaces and MCP servers</li>
+                  <li>Terminal records and their resume commands</li>
+                  <li>Secrets and paired devices</li>
+                </ul>
+              </article>
+              <article>
+                <h3><i class="dot wire"></i>Lost in a server crash</h3>
+                <ul>
+                  <li>Unsaved text in open documents</li>
+                  <li>Terminal processes and their output</li>
+                  <li>Language servers and diagnostics</li>
+                  <li>Status records such as working or blocked</li>
+                  <li>The worker's loops in memory</li>
+                </ul>
+              </article>
+              <article>
+                <h3><i class="dot client"></i>Never leaves the device</h3>
+                <ul>
+                  <li>Focus and the active tab</li>
+                  <li>Draft text</li>
+                  <li>Panel widths and sidebars</li>
+                  <li>Webview pages</li>
+                </ul>
+              </article>
+            </div>
+            <p class="note">
+              The first column is in SQLite or in files beside it. The second is in memory or in
+              child processes.
+              <a class="more" href="#data">Where data lives</a> lists every piece.
+            </p>
+            <details class="check">
+              <summary>
+                <small>Check yourself</small>You typed in a file but didn't save, and the server
+                crashes. Is the text there after it restarts?
+              </summary>
+              <p>
+                No. An open document lives in the server's memory until you save it. A recovery log
+                for unsaved text isn't built yet.
+              </p>
+            </details>
+          </section>
+
+          <section class="block chapter">
+            <h2>Read the code in this order</h2>
+            <p class="prose">The same story, file by file.</p>
+            <ol class="steps" id="codeorder"></ol>
+          </section>
         </div>
       </section>
 
-      <section id="data" hidden>
-        <div class="filters" id="datafilters">
-          <input id="dataq" placeholder="Filter: chats, focus, terminal, secret…" />
-          <span class="sep"></span>
-          <button class="chip" data-own="server" aria-pressed="false">Server</button>
-          <button class="chip" data-own="agent" aria-pressed="false">Agent</button>
-          <button class="chip" data-own="client" aria-pressed="false">Client</button>
-          <span class="sep"></span>
-          <button class="chip" data-flag="shared" aria-pressed="false">
-            Shared across devices
-          </button>
-          <button class="chip" data-flag="durable" aria-pressed="false">Survives a crash</button>
-          <button class="chip" data-flag="remote" aria-pressed="false">
-            Controllable from another device
-          </button>
-          <span class="count" id="datacount"></span>
+      <section class="page" id="map" hidden>
+        <div class="col wide">
+          <header>
+            <p class="eyebrow">Learn</p>
+            <h1>Who owns what</h1>
+            <p class="lead">
+              One always-on Go server per machine owns everything shared and durable. A supervised
+              TypeScript worker, the agent, does model work through the same API. Every device is a
+              client that keeps only pixels, focus and drafts.
+            </p>
+          </header>
+          <section class="block">
+            <p class="note">
+              Click a box to see what it owns and what it connects to. Pick a journey below to watch
+              a request travel.
+            </p>
+            <div class="frame mapwrap">
+              <div class="map" id="mapgrid">
+                <svg class="wires" id="wires" aria-hidden="true"></svg>
+                <div class="zone client" data-zone="devices">
+                  <h3>Devices</h3>
+                  <div class="stack" data-slot="devices"></div>
+                </div>
+                <div class="zone wire" data-zone="ways">
+                  <h3>Ways in</h3>
+                  <div class="stack spread" data-slot="ways"></div>
+                </div>
+                <div class="zone server" data-zone="server">
+                  <h3>Go server <small>one per machine, always on</small></h3>
+                  <div class="srv">
+                    <div class="stack doors" data-slot="door"></div>
+                    <div class="svc" data-slot="svc"></div>
+                    <div class="stack doors" data-slot="edoor"></div>
+                    <div class="base" data-slot="base"></div>
+                  </div>
+                </div>
+                <div class="col4">
+                  <div class="zone agent" data-zone="agent">
+                    <h3>Agent worker <small>TypeScript</small></h3>
+                    <div class="stack" data-slot="agentz"></div>
+                  </div>
+                  <div class="zone world" data-zone="world">
+                    <h3>Outside the machine</h3>
+                    <div class="stack" data-slot="world"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="below">
+              <div class="frame panel">
+                <h3>Journeys</h3>
+                <div class="pick" id="scenpick"></div>
+                <div class="stepper">
+                  <button type="button" class="btn" id="prev">Back</button>
+                  <button type="button" class="btn" id="next">Next</button>
+                  <button type="button" class="btn quiet" id="reset">Clear</button>
+                  <div class="dots" id="stepdots"></div>
+                </div>
+                <div class="steptext" id="steptext" aria-live="polite"></div>
+              </div>
+              <aside class="frame panel" id="side"></aside>
+            </div>
+          </section>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th style="width: 21%">Data</th>
-              <th style="width: 10%">Owner</th>
-              <th style="width: 18%">Kept in</th>
-              <th style="width: 8%">Durable</th>
-              <th style="width: 12%">Seen by</th>
-              <th style="width: 31%">Changed through</th>
-            </tr>
-          </thead>
-          <tbody id="datarows"></tbody>
-        </table>
       </section>
 
-      <section id="api" hidden>
-        <div class="callout" style="border-color: var(--rule); background: var(--panel)">
-          <b style="color: var(--ink)">Remote control rule.</b> A device on your tailnet that you
-          paired is the <code>owner</code>, exactly like the local socket, so it can call every
-          owner method below from anywhere. An unpaired tailnet device is a
-          <code>stranger</code> and can only ask to pair. <code>engine</code> methods are reachable
-          only on the engine socket, so no device can pose as the agent.
-          <b style="color: var(--ink)">Services</b> are the reverse: the server calls into a
-          connected client to do work only that client can.
+      <section class="page" id="layout" hidden>
+        <div class="col">
+          <header>
+            <p class="eyebrow">Desktop and server</p>
+            <h1>Layout engine</h1>
+            <p class="lead">
+              One pane tree lays out the chat panes of a tab and the groups of the workbench. The
+              desktop kit holds it in TypeScript and the server holds the same tree in Go. Every
+              pane edge is one CSS <code>calc()</code> of the container's size, so resizing a window
+              runs no script and renders no pane.
+            </p>
+          </header>
+          <div class="jump"></div>
+          <hr class="rule" />
+
+          <section class="block">
+            <h2>Try it</h2>
+            <p class="note">
+              A small copy of the tree rules, written for this page and checked against the kit's
+              <code>applyDeskOps</code> on random op sequences. Split, zoom, close, or drag a
+              separator. The right side shows what goes to the server and what stays on this device.
+            </p>
+            <div class="frame pg">
+              <div class="pg-main">
+                <div class="pg-bar">
+                  <button type="button" class="btn" data-pg="split-right">Split right</button>
+                  <button type="button" class="btn" data-pg="split-down">Split down</button>
+                  <button type="button" class="btn" data-pg="zoom" id="pgzoom">Zoom</button>
+                  <button type="button" class="btn" data-pg="close">Close</button>
+                  <button type="button" class="btn quiet" data-pg="reset">Reset</button>
+                  <span class="count" id="pgcount"></span>
+                </div>
+                <div class="pg-stage">
+                  <div class="pg-canvas" id="pgcanvas"></div>
+                </div>
+              </div>
+              <div class="pg-side">
+                <div class="seg" role="radiogroup" aria-label="What to show">
+                  <button type="button" role="radio" aria-checked="true" data-pg-view="ops">
+                    Ops
+                  </button>
+                  <button type="button" role="radio" aria-checked="false" data-pg-view="tree">
+                    Tree
+                  </button>
+                  <button type="button" role="radio" aria-checked="false" data-pg-view="css">
+                    CSS
+                  </button>
+                </div>
+                <div class="pg-out" id="pgout" tabindex="0" aria-live="polite"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="block">
+            <h2>From an action to pixels</h2>
+            <p class="note">
+              Five modules in <code>apps/desktop/src/renderer/layout</code> carry a change from the
+              tree to the screen. The first four are pure functions with no React and no DOM.
+            </p>
+            <ol class="steps" id="pipeline"></ol>
+          </section>
+
+          <section class="block">
+            <h2>The tree</h2>
+            <p class="prose">
+              A layout is an n-ary tree of three kinds of node, a focus order and an optional zoom.
+              The chat tabs, the workbench and the tests all hold and change it through one reducer,
+              <code>reduceLayout</code>. Its shape and the maths under it follow
+              <code>@pierre/layouts</code>.
+            </p>
+            <pre><span class="c">// tree.ts, abridged</span>
+<span class="k">type</span> <span class="t">PaneSize</span> = <span class="t">number</span> | { px: <span class="t">number</span> };
+
+<span class="k">interface</span> <span class="t">PaneNode</span>&lt;C&gt;   { kind: <span class="s">"pane"</span>;  id: <span class="t">string</span>; content: C }
+<span class="k">interface</span> <span class="t">StackNode</span>&lt;C&gt;  { kind: <span class="s">"stack"</span>; id: <span class="t">string</span>; panes: PaneNode&lt;C&gt;[]; active: <span class="t">string</span> }
+<span class="k">interface</span> <span class="t">SplitNode</span>&lt;C&gt;  { kind: <span class="s">"split"</span>; id: <span class="t">string</span>; direction: <span class="s">"row"</span> | <span class="s">"column"</span>; children: SplitChild&lt;C&gt;[] }
+<span class="k">interface</span> <span class="t">SplitChild</span>&lt;C&gt; { node: LayoutNode&lt;C&gt;; size: PaneSize; collapsed?: <span class="k">true</span> }
+
+<span class="k">interface</span> <span class="t">Layout</span>&lt;C&gt; {
+  root: LayoutNode&lt;C&gt;;
+  focus: [<span class="t">string</span>, ...<span class="t">string</span>[]]; <span class="c">// most recently focused first</span>
+  zoom: <span class="t">string</span> | <span class="k">null</span>;         <span class="c">// the pane whose group fills the layout</span>
+}</pre>
+            <dl class="kv" id="treerules"></dl>
+          </section>
+
+          <section class="block">
+            <h2>Geometry without script</h2>
+            <p class="prose">
+              <code>divide</code> gives each child of a split its length as a function of the
+              split's space. A child in pixels keeps its length and the others share the rest by
+              weight, each at least its minimum. As the space shrinks, the shared children stop at
+              their minimums first, then the pixel children shrink in proportion. Below the sum of
+              the minimums every child gets a part in proportion to its minimum.
+            </p>
+            <p class="prose">
+              Each of those lengths is a continuous piecewise-linear function, so
+              <code>piecewiseCss</code> can write it as one <code>calc()</code> of the container
+              query units. Take two chat panes weighted 2 and 1, with the 8&nbsp;px gap and the
+              320&nbsp;px minimum the chat tabs use. This is the first pane's width.
+            </p>
+            <pre><span class="c">/* inline-size, as piecewiseCss prints it */</span>
+<span class="k">calc</span>(
+  <span class="n">-4px</span> + <span class="n">0.5</span> * <span class="n">100cqi</span>
+  + <span class="n">0.5</span> * <span class="k">max</span>(<span class="n">0px</span>, <span class="n">100cqi</span> - <span class="n">648px</span>)
+  + <span class="n">-0.333333</span> * <span class="k">max</span>(<span class="n">0px</span>, <span class="n">100cqi</span> - <span class="n">968px</span>)
+)</pre>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Container</th>
+                    <th>First pane</th>
+                    <th>Second pane</th>
+                    <th>What happens</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>500 px</td>
+                    <td>246 px</td>
+                    <td>246 px</td>
+                    <td class="dim">
+                      Under 648 px, two minimums and the gap, both shrink by the same share.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>648 px</td>
+                    <td>320 px</td>
+                    <td>320 px</td>
+                    <td class="dim">Both sit at their minimum.</td>
+                  </tr>
+                  <tr>
+                    <td>900 px</td>
+                    <td>572 px</td>
+                    <td>320 px</td>
+                    <td class="dim">
+                      The second pane holds its minimum and the first takes the new width.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>968 px</td>
+                    <td>640 px</td>
+                    <td>320 px</td>
+                    <td class="dim">The widths reach 2 to 1.</td>
+                  </tr>
+                  <tr>
+                    <td>1200 px</td>
+                    <td>794.67 px</td>
+                    <td>397.33 px</td>
+                    <td class="dim">From here they share by weight.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note">
+              <code>boxStyle</code> turns a box into logical insets and sizes and rounds each edge
+              to a whole pixel, so hairlines stay sharp. Hit tests and keyboard steps read the same
+              functions in pixels through <code>boxAt</code>.
+            </p>
+          </section>
+
+          <section class="block">
+            <h2>Shared and local</h2>
+            <p class="note">
+              A desk holds the kit's tree without its focus. Every device draws the same arrangement
+              and keeps its own place in it.
+            </p>
+            <div class="duo" id="sharedlocal"></div>
+          </section>
+
+          <section class="block">
+            <h2>The round trip of one edit</h2>
+            <ol class="steps" id="roundtrip"></ol>
+          </section>
+
+          <section class="block">
+            <h2>Desk ops</h2>
+            <p class="note">
+              <code>desks.change</code> takes a batch and applies all of it or none. Every op names
+              what it changes by ID. A refusal fails the call with the op's index and one of
+              <code>not_found</code>, <code>id_in_use</code>, <code>last_pane</code>,
+              <code>place_refused</code>, <code>invalid_sizes</code>, <code>already_open</code> or
+              <code>invalid</code>.
+            </p>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 18%">Op</th>
+                    <th style="width: 14%">Works on</th>
+                    <th>What it does</th>
+                  </tr>
+                </thead>
+                <tbody id="oprows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="block">
+            <h2>The view</h2>
+            <p class="note">
+              <code>PaneLayout</code> shows a layout and reports actions. The layout's owner keeps
+              the tree.
+            </p>
+            <dl class="kv" id="viewrules"></dl>
+          </section>
+
+          <section class="block">
+            <h2>Modules</h2>
+            <p class="note">
+              Paths under <code>layout/</code> and <code>shell/</code> start from
+              <code>apps/desktop/src/renderer</code>.
+            </p>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 30%">File</th>
+                    <th>What it holds</th>
+                  </tr>
+                </thead>
+                <tbody id="modulerows"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
-        <div class="filters">
-          <input id="apiq" placeholder="Search methods: desks, stop, terminal, pairing…" />
-          <span class="sep"></span>
-          <button class="chip" data-caller="owner" aria-pressed="false">
-            owner (any paired device)
-          </button>
-          <button class="chip" data-caller="engine" aria-pressed="false">
-            engine (agent only)
-          </button>
-          <button class="chip" data-caller="stranger" aria-pressed="false">stranger</button>
-          <button class="chip" data-stream="1" aria-pressed="false">Streams (live feeds)</button>
-          <span class="count" id="apicount"></span>
-        </div>
-        <div id="apilist"></div>
-        <h3 style="margin-top: 22px">Services: the server calling into a client</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Service</th>
-              <th>Served by</th>
-              <th>Callbacks</th>
-              <th>What it lets the server do</th>
-            </tr>
-          </thead>
-          <tbody id="svcrows"></tbody>
-        </table>
       </section>
 
-      <section id="rules" hidden>
-        <div id="rulecards"></div>
+      <section class="page" id="glossary" hidden>
+        <div class="col">
+          <header>
+            <p class="eyebrow">Learn</p>
+            <h1>Glossary</h1>
+            <p class="lead">Every word the other pages lean on, grouped by where you meet it.</p>
+          </header>
+          <input
+            class="input"
+            id="glossq"
+            placeholder="Find a word: run, desk, owner, slot…"
+            aria-label="Find a word"
+          />
+          <div class="col" id="glosslist"></div>
+        </div>
+      </section>
+
+      <section class="page" id="data" hidden>
+        <div class="col wide">
+          <header>
+            <p class="eyebrow">Reference</p>
+            <h1>Where data lives</h1>
+            <p class="lead">
+              Who owns each piece of state, where it is kept, whether it survives a crash, and which
+              method changes it.
+            </p>
+          </header>
+          <section class="block">
+            <div class="filters">
+              <input
+                class="input"
+                id="dataq"
+                placeholder="Filter by chats, focus, terminal, secret…"
+                aria-label="Filter data"
+              />
+              <span class="sep"></span>
+              <button type="button" class="chip" data-own="server" aria-pressed="false">
+                Server
+              </button>
+              <button type="button" class="chip" data-own="agent" aria-pressed="false">
+                Agent
+              </button>
+              <button type="button" class="chip" data-own="client" aria-pressed="false">
+                Client
+              </button>
+              <span class="sep"></span>
+              <button type="button" class="chip" data-flag="shared" aria-pressed="false">
+                Shared across devices
+              </button>
+              <button type="button" class="chip" data-flag="durable" aria-pressed="false">
+                Survives a crash
+              </button>
+              <button type="button" class="chip" data-flag="remote" aria-pressed="false">
+                Controllable from another device
+              </button>
+              <span class="count" id="datacount"></span>
+            </div>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width: 22%">Data</th>
+                    <th style="width: 9%">Owner</th>
+                    <th style="width: 18%">Kept in</th>
+                    <th style="width: 8%">Durable</th>
+                    <th style="width: 12%">Seen by</th>
+                    <th style="width: 31%">Changed through</th>
+                  </tr>
+                </thead>
+                <tbody id="datarows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="page" id="api" hidden>
+        <div class="col wide">
+          <header>
+            <p class="eyebrow">Reference</p>
+            <h1>Remote control API</h1>
+            <p class="lead">
+              A device on your tailnet that you paired is the <code>owner</code>, exactly like the
+              local socket, so it can call every owner method below from anywhere. An unpaired
+              tailnet device is a <code>stranger</code> and can only ask to pair.
+              <code>engine</code> methods are reachable only on the engine socket, so no device can
+              pose as the agent.
+            </p>
+          </header>
+          <section class="block">
+            <h2>Methods</h2>
+            <div class="filters">
+              <input
+                class="input"
+                id="apiq"
+                placeholder="Search methods for desks, stop, terminal, pairing…"
+                aria-label="Search methods"
+              />
+              <span class="sep"></span>
+              <button type="button" class="chip" data-caller="owner" aria-pressed="false">
+                owner
+              </button>
+              <button type="button" class="chip" data-caller="engine" aria-pressed="false">
+                engine
+              </button>
+              <button type="button" class="chip" data-caller="stranger" aria-pressed="false">
+                stranger
+              </button>
+              <button type="button" class="chip" data-stream="1" aria-pressed="false">
+                Streams
+              </button>
+              <span class="count" id="apicount"></span>
+            </div>
+            <div class="frame" id="apilist"></div>
+          </section>
+          <section class="block">
+            <h2>Services</h2>
+            <p class="note">
+              Services run the other way. The server calls into a connected client to do work only
+              that client can.
+            </p>
+            <div class="frame">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Service</th>
+                    <th>Served by</th>
+                    <th>Callbacks</th>
+                    <th>What it lets the server do</th>
+                  </tr>
+                </thead>
+                <tbody id="svcrows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="page" id="rules" hidden>
+        <div class="col wide">
+          <header>
+            <p class="eyebrow">Reference</p>
+            <h1>Rules and open notes</h1>
+            <p class="lead">
+              What the server promises, what moves between machines, and what isn't built yet.
+            </p>
+          </header>
+          <section class="block">
+            <h2>Rules the server keeps</h2>
+            <div class="trio" id="rulelist"></div>
+          </section>
+          <section class="block">
+            <h2>What moves between machines</h2>
+            <div class="trio">
+              <article>
+                <h3><i class="dot client"></i>Moves</h3>
+                <ul>
+                  <li><b>Chats and runs</b> keep going with every window closed.</li>
+                  <li><b>Desks</b> are one arrangement on every device.</li>
+                  <li><b>Terminals</b> attach from anywhere.</li>
+                  <li><b>Open documents</b> are one shared buffer.</li>
+                  <li><b>Ports</b> are forwarded to the phone.</li>
+                </ul>
+              </article>
+              <article>
+                <h3><i class="dot wire"></i>Stays on the device</h3>
+                <ul>
+                  <li>Focus and the active tab</li>
+                  <li>Draft text</li>
+                  <li>Widths and sidebars</li>
+                  <li>Webview pages</li>
+                  <li>The phone's presented pane</li>
+                </ul>
+              </article>
+              <article>
+                <h3><i class="dot danger"></i>Never leaves the server</h3>
+                <ul>
+                  <li>Secret values</li>
+                  <li>Credentials</li>
+                  <li>The SQLite database</li>
+                </ul>
+              </article>
+            </div>
+          </section>
+          <section class="block">
+            <h2>Not built yet</h2>
+            <article>
+              <ul>
+                <li>A desk switcher. iOS and the TUI don't read desks yet.</li>
+                <li>Undo Close on the server. Rex keeps closed work for 600 s.</li>
+                <li>A recovery log for unsaved documents.</li>
+              </ul>
+            </article>
+          </section>
+        </div>
       </section>
     </main>
 
@@ -881,19 +2538,19 @@
             m: "accounts.remove",
             c: ["owner"],
             s: false,
-            d: "Sign out of one of a provider's accounts: what it signed in with is deleted.",
+            d: "Sign out of one of a provider's accounts: what it signed in with is deleted",
           },
           {
             m: "accounts.rename",
             c: ["owner"],
             s: false,
-            d: "Give one of a provider's accounts another label.",
+            d: "Give one of a provider's accounts another label",
           },
           {
             m: "accounts.select",
             c: ["owner"],
             s: false,
-            d: "Make one of a provider's accounts the one new runs use.",
+            d: "Make one of a provider's accounts the one new runs use",
           },
           {
             m: "activity.act",
@@ -911,7 +2568,7 @@
             m: "activity.notify",
             c: ["engine"],
             s: true,
-            d: "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secre\u2026",
+            d: "Report what you are doing, as a record the owner sees in activity.watch: state is idle, working, done, blocked or error; kind says what a blocked record waits for: permission, question, auth, or secre…",
           },
           {
             m: "activity.watch",
@@ -941,13 +2598,13 @@
             m: "canvas.preview",
             c: ["engine"],
             s: false,
-            d: "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, it\u2026",
+            d: "Compile canvas TSX on the server and have the latest client serving canvas draw it out of sight, without keeping it or showing it to the owner, and answer with a PNG of it, its heights, its errors, it…",
           },
           {
             m: "canvas.read",
             c: ["owner"],
             s: false,
-            d: "Read a chat's canvas with its compiled code, to draw it.",
+            d: "Read a chat's canvas with its compiled code, to draw it",
           },
           {
             m: "canvas.render",
@@ -983,7 +2640,7 @@
             m: "chats.compact",
             c: ["owner"],
             s: false,
-            d: "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary \u2026",
+            d: "Have the engine summarize the chat so far, so a chat that is filling its model's context window can go on: the engine is given a run that does nothing else, with compact in its claim, and the summary …",
           },
           { m: "chats.create", c: ["owner"], s: false, d: "Start a chat with the ID given" },
           {
@@ -1002,7 +2659,7 @@
             m: "chats.fork",
             c: ["owner"],
             s: false,
-            d: "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same\u2026",
+            d: "Start a chat with the ID given as a copy of another chat's path: its entries from the first message to entry, or to its head without one, with the runs they belong to, in the same folder with the same…",
           },
           {
             m: "chats.list",
@@ -1065,13 +2722,13 @@
             m: "desks.list",
             c: ["owner"],
             s: false,
-            d: "Read the desks once: the first event desks.watch would send, as a plain result.",
+            d: "Read the desks once: the first event desks.watch would send, as a plain result",
           },
           {
             m: "desks.move",
             c: ["owner"],
             s: false,
-            d: "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.",
+            d: "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them",
           },
           {
             m: "desks.remove",
@@ -1122,7 +2779,7 @@
             m: "entries.list",
             c: ["owner"],
             s: false,
-            d: "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, a\u2026",
+            d: "Read the outline of a chat's tree, to show its branches and move between them: each of the owner's messages and the assistant's messages with text and no tool calls, oldest first, as its first line, a…",
           },
           {
             m: "entries.read",
@@ -1134,7 +2791,7 @@
             m: "extensions.register",
             c: ["engine"],
             s: true,
-            d: "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system pr\u2026",
+            d: "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system pr…",
           },
           {
             m: "files.copy",
@@ -1178,6 +2835,12 @@
             c: ["owner"],
             s: true,
             d: "Search the text of a folder's files, in everything git doesn't ignore, hidden files included",
+          },
+          {
+            m: "files.stat",
+            c: ["owner"],
+            s: false,
+            d: "Say whether something is at an absolute path on the server's machine, and whether it is a folder, without reading it, listing it or watching it",
           },
           { m: "files.watch", c: ["owner"], s: true, d: "Follow the files in a folder" },
           {
@@ -1342,14 +3005,14 @@
             m: "mcp.answer",
             c: ["owner"],
             s: false,
-            d: "Answer the paste step of an MCP sign-in with the address the browser ended on.",
+            d: "Answer the paste step of an MCP sign-in with the address the browser ended on",
           },
           { m: "mcp.cancel", c: ["owner"], s: false, d: "End an MCP sign-in that hasn't finished" },
           {
             m: "mcp.list",
             c: ["owner", "engine"],
             s: false,
-            d: "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed wi\u2026",
+            d: "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed wi…",
           },
           {
             m: "mcp.login",
@@ -1374,7 +3037,7 @@
             m: "mcp.watch",
             c: ["owner", "engine"],
             s: true,
-            d: "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you ho\u2026",
+            d: "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you ho…",
           },
           {
             m: "models.add_provider",
@@ -1386,7 +3049,7 @@
             m: "models.list",
             c: ["owner"],
             s: false,
-            d: "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor\u2026",
+            d: "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor…",
           },
           {
             m: "models.offered",
@@ -1398,7 +3061,7 @@
             m: "models.probe",
             c: ["owner"],
             s: false,
-            d: "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its addres\u2026",
+            d: "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its addres…",
           },
           {
             m: "models.refresh",
@@ -1434,7 +3097,7 @@
             m: "models.watch",
             c: ["owner"],
             s: true,
-            d: "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and\u2026",
+            d: "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and…",
           },
           {
             m: "ports.forward",
@@ -1455,36 +3118,6 @@
             d: "Follow the TCP ports the owner's processes on the server's machine listen on",
           },
           {
-            m: "push.devices",
-            c: ["owner"],
-            s: false,
-            d: "Read the devices registered for pushes: each one's node key and name, the app and APNs environment it registered, which of its tokens the server holds, and whether it is in the foreground now",
-          },
-          {
-            m: "push.foreground",
-            c: ["owner"],
-            s: true,
-            d: "Hold this call while the app is in the foreground, and cancel it when the app goes to the background",
-          },
-          {
-            m: "push.register",
-            c: ["owner"],
-            s: false,
-            d: "Register this device for pushes, replacing what it registered before",
-          },
-          {
-            m: "push.test",
-            c: ["owner"],
-            s: false,
-            d: "Send every device registered with a device token an alert that says pushes work, and answer with how each went: sent, or APNs's reason, such as BadDeviceToken for a token of the other environment or I\u2026",
-          },
-          {
-            m: "push.unregister",
-            c: ["owner"],
-            s: false,
-            d: "Remove this device's push registration: the server sends it no more alerts and updates no Live Activity on it",
-          },
-          {
             m: "runs.append",
             c: ["engine"],
             s: false,
@@ -1501,7 +3134,7 @@
             m: "runs.compact",
             c: ["engine"],
             s: false,
-            d: "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context wind\u2026",
+            d: "Save a compaction after the chat's latest entry: the engine's summary of the chat so far, which a model is given in place of every entry before it, so a chat that has outgrown its model's context wind…",
           },
           {
             m: "runs.continue",
@@ -1525,7 +3158,7 @@
             m: "runs.progress",
             c: ["engine"],
             s: false,
-            d: "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, or the output of a tool the engine is running",
+            d: "Show work the run hasn't saved yet: the text or thinking of the reply being written, a retry notice, a compaction, or the output of a tool the engine is running",
           },
           {
             m: "runs.read",
@@ -1604,44 +3237,56 @@
             m: "server.pairing.watch",
             c: ["owner"],
             s: true,
-            d: "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many \u2026",
+            d: "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many …",
+          },
+          {
+            m: "server.rename",
+            c: ["owner"],
+            s: false,
+            d: "Name the server, from its machine or from any device paired with it, and get what server.version reports now",
           },
           { m: "server.stop", c: ["owner"], s: false, d: "Stop the server" },
           {
             m: "server.tailscale.disable",
             c: ["owner"],
             s: false,
-            d: "Take the server off the tailnet while keeping its signed-in device identity.",
+            d: "Take the server off the tailnet while keeping its signed-in device identity",
           },
           {
             m: "server.tailscale.enable",
             c: ["owner"],
             s: false,
-            d: "Put the server on the owner's tailnet across restarts (hostname defaults to nyte)",
+            d: "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this se…",
           },
           {
             m: "server.tailscale.logout",
             c: ["owner"],
             s: false,
-            d: "Take the server off the tailnet and sign its device out.",
+            d: "Take the server off the tailnet and sign its device out",
           },
           {
             m: "server.tailscale.status",
             c: ["owner"],
             s: false,
-            d: "Read the server's Tailscale device status once.",
+            d: "Read the server's Tailscale device status once",
           },
           {
             m: "server.tailscale.watch",
             c: ["owner"],
             s: true,
-            d: "Follow the server's Tailscale device status, emitting whenever it changes.",
+            d: "Follow the server's Tailscale device status, emitting whenever it changes",
           },
           {
             m: "server.version",
             c: ["owner", "engine"],
             s: false,
-            d: "Report the server's version, its build, its schema, its ID and its machine's name",
+            d: "Report the server's version, its build, its schema, its ID, its name, its tailnet address and the home folder of the user it runs as",
+          },
+          {
+            m: "server.watch",
+            c: ["owner", "engine"],
+            s: true,
+            d: "Follow what server.version reports",
           },
           {
             m: "settings.set",
@@ -1733,7 +3378,7 @@
             m: "tools.list",
             c: ["owner", "engine"],
             s: false,
-            d: "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows\u2026",
+            d: "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows…",
           },
           {
             m: "tools.nest",
@@ -1764,7 +3409,7 @@
             m: "work.list",
             c: ["owner"],
             s: false,
-            d: "Read a turn's work once: the first event work.watch would send, as a plain result",
+            d: "Read a turn's work once: the first event work.watch would send, brief when asked, as a plain result",
           },
           {
             m: "work.watch",
@@ -1776,7 +3421,7 @@
             m: "workspace.trust",
             c: ["owner"],
             s: false,
-            d: "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the \u2026",
+            d: "Say whether the owner trusts what a folder preloads into every run's prompt: its context files and those of the folders above it, its .nyte/SYSTEM.md and .nyte/APPEND_SYSTEM.md, and its skills in the …",
           },
           {
             m: "workspaces.add",
@@ -1788,7 +3433,7 @@
             m: "workspaces.list",
             c: ["owner"],
             s: false,
-            d: "Read the workspaces once: the first event workspaces.watch would send, as a plain result.",
+            d: "Read the workspaces once: the first event workspaces.watch would send, as a plain result",
           },
           { m: "workspaces.remove", c: ["owner"], s: false, d: "Forget a workspace" },
           {
@@ -1824,7 +3469,7 @@
             ],
           },
         ],
-        hash: "c0b9967000b7",
+        hash: "cda651e292f2",
       };
 
       const NODES = [
@@ -1840,7 +3485,9 @@
             "Composer draft text, widths, sidebar, bookmarks",
             "Browser pages (webviews) the agent drives",
             "Draws canvases out of sight for the agent",
+            "The layout kit that turns a desk's pane trees into CSS boxes",
           ],
+          more: ["#layout", "How the layout engine works"],
           reach:
             "Owner socket through a per-launch loopback proxy; serves the browser and canvas services.",
           files: "apps/desktop",
@@ -1924,7 +3571,7 @@
           s: "binary lanes, HTTP downloads",
           owns: ["Single-use tickets"],
           reach:
-            "Forwarded ports today; terminal bytes planned. Files and attachments over plain HTTP.",
+            "Forwarded ports and terminal bytes, each stream on its own ticket. Files and attachments over plain HTTP.",
           files: "server/api, server/ports",
         },
         {
@@ -1977,7 +3624,9 @@
             "Desks → tabs → pane trees (sizes, zoom)",
             "Per-folder workbench tabs and groups",
             "Revision per desk",
+            "The layout tree's rules in Go, the same as the desktop kit's",
           ],
+          more: ["#layout", "How the layout engine works"],
           reach: "desks.watch / change (atomic op batches), create, rename, move, remove",
           files: "server/desks",
         },
@@ -2171,19 +3820,19 @@
           steps: [
             [
               ["desktop"],
-              "The planner turns the split into a focus-free op: pane.open beside the focused pane, with new IDs. It checks the batch with applyDeskOps and shows it at once.",
+              "The planner turns the split into one op with no focus in it: pane.open beside the focused pane, with IDs made on the Mac. The desk store checks the batch with applyDeskOps and shows it at once.",
             ],
             [
               ["desktop", "sock", "control", "desks"],
-              "The batch goes out with desks.change. Calls on one connection run in order.",
+              "The batch goes out with desks.change and the revision it was made against. Calls on one connection run in order.",
             ],
             [
               ["desks", "store"],
-              "The server applies every op on a copy, all or nothing, normalizes, bumps the revision and commits.",
+              "The server applies every op on a copy, all or nothing, with the same tree rules in Go. It bumps the revision and commits.",
             ],
             [
               ["desks", "control", "tailnet", "web"],
-              "desks.watch sends the new list to every device. Mac B (or the web UI) rebases its own unconfirmed edits on top and redraws. Each keeps its own focus.",
+              "desks.watch sends every desk again to every device. Mac B, or the web UI, drops the edits the snapshot already holds, replays the rest on top and redraws. Each keeps its own focus.",
             ],
           ],
         },
@@ -2309,7 +3958,7 @@
           k: "SQLite: desks",
           d: "yes",
           seen: "all",
-          via: "desks.change ops (owner) · new",
+          via: "desks.change ops (owner)",
           r: true,
           isNew: true,
         },
@@ -2319,7 +3968,7 @@
           k: "SQLite: desks (benches)",
           d: "yes",
           seen: "all",
-          via: "bench.add/close/set, pane.* ops (owner) · new",
+          via: "bench.add/close/set and pane.* ops in desks.change (owner)",
           r: true,
           isNew: true,
         },
@@ -2409,7 +4058,7 @@
           o: "server",
           k: "Owner-only files",
           d: "yes",
-          seen: "names only",
+          seen: "Names only",
           via: "secrets.put (engine); secrets.list/remove (owner). Values never sent.",
           r: true,
         },
@@ -2418,7 +4067,7 @@
           o: "server",
           k: "tailscale/devices.json, setting.json",
           d: "yes",
-          seen: "owner",
+          seen: "Owner",
           via: "server.pairing.* , server.tailscale.* (owner)",
           r: true,
         },
@@ -2456,7 +4105,7 @@
           k: "PTYs + libghostty",
           d: "no",
           seen: "all",
-          via: "terminals.attach/input/resize/stop (owner)",
+          via: "terminals.attach, or terminals.connect for raw bytes on /api/data; terminals.input/resize/stop (owner)",
           r: true,
         },
         {
@@ -2473,7 +4122,7 @@
           o: "server",
           k: "Streams on /api/data",
           d: "no",
-          seen: "the asking device",
+          seen: "The asking device",
           via: "ports.forward (owner)",
           r: true,
         },
@@ -2483,7 +4132,7 @@
           o: "agent",
           k: "Engine-only blobs in SQLite (compare-and-swap)",
           d: "yes",
-          seen: "engine only",
+          seen: "Engine only",
           via: "blobs.read/write (engine); accounts.* (owner, through the models service)",
           r: true,
         },
@@ -2492,7 +4141,7 @@
           o: "agent",
           k: "Worker memory and child processes",
           d: "no",
-          seen: "engine only",
+          seen: "Engine only",
           via: "Started by runs.claim; stopped by runs.stop",
           r: true,
         },
@@ -2501,7 +4150,7 @@
           o: "agent",
           k: "Worker memory",
           d: "no",
-          seen: "engine only",
+          seen: "Engine only",
           via: "extensions.register, mcp.report (engine)",
           r: false,
         },
@@ -2520,16 +4169,26 @@
           o: "client",
           k: "sessionStorage + localStorage lease",
           d: "yes",
-          seen: "this device",
+          seen: "This device",
           via: "Local: first Mac window takes desk_main",
           r: false,
+        },
+        {
+          n: "Desk edits the server hasn't confirmed",
+          o: "client",
+          k: "Window memory",
+          d: "no",
+          seen: "This device",
+          via: "Replayed over each desks.watch snapshot until its revision holds them",
+          r: false,
+          isNew: true,
         },
         {
           n: "Active tab, pane focus, Reopen list",
           o: "client",
           k: "Window memory",
           d: "no",
-          seen: "this device",
+          seen: "This device",
           via: "Local only, never sent",
           r: false,
         },
@@ -2538,7 +4197,7 @@
           o: "client",
           k: "localStorage",
           d: "yes",
-          seen: "this device",
+          seen: "This device",
           via: "Local only; the pane is shared, its text is not",
           r: false,
         },
@@ -2547,7 +4206,7 @@
           o: "client",
           k: "localStorage per folder",
           d: "yes",
-          seen: "this device",
+          seen: "This device",
           via: "Local only",
           r: false,
         },
@@ -2556,7 +4215,7 @@
           o: "client",
           k: "Memory / localStorage",
           d: "part",
-          seen: "this device",
+          seen: "This device",
           via: "Local only",
           r: false,
         },
@@ -2565,7 +4224,7 @@
           o: "client",
           k: "localStorage",
           d: "yes",
-          seen: "this device",
+          seen: "This device",
           via: "Local only",
           r: false,
         },
@@ -2574,7 +4233,7 @@
           o: "client",
           k: "Mac webviews + localStorage",
           d: "part",
-          seen: "this device",
+          seen: "This device",
           via: "The agent drives them through the browser service",
           r: true,
         },
@@ -2583,7 +4242,7 @@
           o: "client",
           k: "App memory",
           d: "no",
-          seen: "this device",
+          seen: "This device",
           via: "Local only; swiping never changes the desk",
           r: false,
         },
@@ -2599,8 +4258,14 @@
           p: "A tool call left open when its run or the server dies gets outcome unknown. It is never retried and never marked failed.",
         },
         {
-          t: "Arrangement shared, presentation local (new)",
+          t: "Arrangement shared, presentation local",
           p: "Desks hold tabs and pane trees on the server so every device sees one arrangement. Focus, active tab, widths and draft text stay on each device, as in Rex.",
+          isNew: true,
+        },
+        {
+          t: "One tree, two implementations",
+          p: "The pane tree's rules live in TypeScript for the client and in Go for the server. Both run the 83 cases in server/desks/testdata/ops.json, so a client and the server reach the same tree from the same ops.",
+          isNew: true,
         },
         {
           t: "Engines reach the world only through the API",
@@ -2624,19 +4289,270 @@
         },
       ];
 
-      // ---------- tabs
-      document.querySelectorAll("nav button").forEach(
-        (b) =>
-          (b.onclick = () => {
-            document
-              .querySelectorAll("nav button")
-              .forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-            document
-              .querySelectorAll("main section")
-              .forEach((s) => (s.hidden = s.id !== b.dataset.tab));
-            if (b.dataset.tab === "map") requestAnimationFrame(drawWires);
-          }),
-      );
+      // ---------- layout engine: what the page lists
+      const PIPELINE = [
+        {
+          name: "Tree",
+          file: "tree.ts",
+          text: "Panes, stacks and splits, and the one reducer that changes them.",
+        },
+        {
+          name: "Divide",
+          file: "divide.ts",
+          text: "Each split shares its length by weight, pixels and minimums.",
+        },
+        {
+          name: "Functions",
+          file: "piecewise.ts",
+          text: "Every length is a piecewise-linear function of the container's size.",
+        },
+        {
+          name: "Boxes",
+          file: "geometry.ts",
+          text: "A box for each group that shows and for each separator.",
+        },
+        {
+          name: "View",
+          file: "pane-layout.tsx",
+          text: "One host per pane, placed by a calc() on each edge.",
+        },
+      ];
+
+      const TREE_RULES = [
+        [
+          "Nodes",
+          "A pane holds content. A stack holds two or more panes and shows one. A split lays two or more children in a row or a column.",
+        ],
+        [
+          "Sizes",
+          "Each child of a split has a weight it shares with the split's other weighted children, or a fixed length in pixels. A collapsed child folds to nothing and keeps its size for later.",
+        ],
+        [
+          "Shape",
+          "A split holds no split of its own direction unless that child is collapsed. A split of one child becomes that child, and a stack of one pane becomes that pane.",
+        ],
+        [
+          "New and closed panes",
+          "A pane placed beside a weighted child takes half its weight. Beside a fixed length it takes the mean weight and the length stays. A closed pane's weight goes to the child before it, or else the one after.",
+        ],
+        [
+          "IDs",
+          "The caller chooses every ID, and each is unique in its desk across tabs, nodes and bench tabs. A split made by a place is <code>split-</code> and the pane's ID unless the place names it.",
+        ],
+        [
+          "Places",
+          "A pane goes beside a node at an edge, or into a stack at an index. <code>canPlace</code> is the one rule every command, drop and menu asks, and it sees only the tree.",
+        ],
+        [
+          "Limits",
+          "A chat tab takes panes only beside others, up to 6 groups. A bench takes stacks too, up to 4 groups, and shows each slot once.",
+        ],
+      ];
+
+      const SHARED_LOCAL = [
+        {
+          t: "Shared on the desk",
+          cls: "server",
+          items: [
+            "Tabs and their order",
+            "The pane tree of each tab and each bench",
+            "Sizes, as weights or pixels",
+            "Collapsed children and the zoom",
+            "The pane each stack shows",
+            "Bench tabs and what each points at",
+          ],
+        },
+        {
+          t: "Kept on this device",
+          cls: "client",
+          items: [
+            "The focus order of each layout",
+            "The active tab and the order tabs were visited",
+            "Closed tabs that Reopen brings back",
+            "A drag in progress and its drop preview",
+            "Measured sizes of the stage",
+            "Edits the server hasn't confirmed yet",
+          ],
+        },
+      ];
+
+      const ROUND_TRIP = [
+        [
+          "Plan",
+          "client",
+          "<code>reduceTabs</code> turns the action into desk ops with IDs made on the client, and into this device's new focus. Focus alone makes no op.",
+        ],
+        [
+          "Check and show",
+          "client",
+          "The desk store runs the batch through <code>applyDeskOps</code>. A batch the desk would refuse changes nothing and is never sent. Otherwise it joins the pending list and the window redraws at once.",
+        ],
+        [
+          "Send",
+          "wire",
+          "<code>desks.change</code> carries the batch and the revision it was made against. The store sends one batch at a time, in the order they were made.",
+        ],
+        [
+          "Apply",
+          "server",
+          "The server applies every op to a copy with the same tree rules in Go. The first refusal fails the whole call. Otherwise the revision goes up by one and the desk commits in a single write.",
+        ],
+        [
+          "Tell every device",
+          "server",
+          "<code>desks.watch</code> sends every desk again, to this window and to every other device that follows.",
+        ],
+        [
+          "Settle and replay",
+          "client",
+          "The store drops the pending batches the snapshot's revision already holds and replays the rest on top with <code>rebase</code>. A batch that no longer applies is left out.",
+        ],
+      ];
+
+      const DESK_OPS = [
+        [
+          "tab.open",
+          "Desk",
+          "Open a whole tab at an index, or last. A chat in it can't already be open in another tab.",
+        ],
+        ["tab.close", "Desk", "Close a tab, the desk's last one too."],
+        ["tab.move", "Desk", "Move a tab to an index."],
+        ["tab.set", "Desk", "Set whether a tab is a preview."],
+        [
+          "pane.open",
+          "Tab",
+          "Open a new pane at a place. Refused as <code>already_open</code> for a chat open in any tab of the desk.",
+        ],
+        ["pane.move", "Tab or bench", "Move a pane to a place."],
+        [
+          "pane.close",
+          "Tab",
+          "Close a pane. Refused as <code>last_pane</code> for a tab's only pane.",
+        ],
+        ["pane.replace", "Tab", "Give a pane other content."],
+        ["pane.reorder", "Tab or bench", "Move a pane to an index among its stack's panes."],
+        [
+          "pane.activate",
+          "Tab or bench",
+          "Show a pane in its stack and unfold the collapsed splits around it.",
+        ],
+        [
+          "pane.resize",
+          "Tab or bench",
+          "Give a split's children sizes, one each, or <code>invalid_sizes</code>.",
+        ],
+        [
+          "pane.zoom",
+          "Tab or bench",
+          "Zoom a pane's group to fill the layout, or end the zoom when no pane is named.",
+        ],
+        ["pane.collapse", "Tab or bench", "Fold a split's child, or a pane in it, or unfold it."],
+        [
+          "bench.open",
+          "Bench",
+          "Open a folder's bench whole, where the desk has none for the folder or one with no tabs.",
+        ],
+        [
+          "bench.add",
+          "Bench",
+          "Add a tab to a folder's bench. When its slot has no pane yet, one goes at the place given, else into the first group holding a slot of its kind.",
+        ],
+        [
+          "bench.close",
+          "Bench",
+          "Close a bench tab, and its slot's pane when no tab is left in the slot.",
+        ],
+        ["bench.set", "Bench", "Change a bench tab by patch, only fields of its kind."],
+      ];
+
+      const VIEW_RULES = [
+        [
+          "Hosts",
+          "One host element per pane, in a flat list ordered by ID. A split, a move or a change of tab never moves a pane's DOM node or remounts its content. The tree only decides where each host sits.",
+        ],
+        [
+          "Hidden panes",
+          "The other tabs of a stack, panes behind a zoom and panes in a collapsed child stay mounted. They are <code>inert</code> and hidden from assistive technology.",
+        ],
+        [
+          "Headless",
+          "The layout places hosts, separators and the drop overlay and draws nothing else. Its owner dresses them with <code>paneStyle</code> and <code>dropStyle</code> and renders each pane's content.",
+        ],
+        [
+          "Named actions",
+          "Pane chrome dispatches a name, such as <code>pane.split.right</code>, <code>pane.zoom</code> or <code>pane.close</code>. <code>resolvePaneAction</code> decides what it comes to for the tree, so no button owns layout logic.",
+        ],
+        [
+          "Focus",
+          "A pane takes the focus when something in it is pressed or focused. A press reports its focus when the pointer is let go, so nothing moves under a held button. The keyboard and commands move it at once.",
+        ],
+        ["Keys", "F6 and Shift+F6 step through the panes that show. Escape ends a zoom."],
+        [
+          "Separators",
+          "One <code>Sash</code> serves the sidebar, the workbench and every split. A drag paints the boxes as it goes and commits one resize on release. Arrows move it 2%, with Shift 10%, Home and End go to the limits, and a double click evens the weights.",
+        ],
+        [
+          "Resizing",
+          "The panes beside the separator change until one reaches its minimum, then the next pane on that side gives the space. Fixed panes stay in pixels and weighted panes stay weights.",
+        ],
+        [
+          "Drops",
+          "A drag lands on the nearest edge of the pane under it, or in the centre when it is more than 37.5% in from every edge. Each pane reaches half the gap past its box, so a point between two panes still lands on one.",
+        ],
+        [
+          "Two owners",
+          "Chat panes are cards 8 px apart, at least 320 by 200 px, six to a tab. Workbench groups share one card 1 px apart, at least 240 by 120 px, four to a bench.",
+        ],
+      ];
+
+      const MODULES = [
+        ["layout/tree.ts", "The pane tree, its nine actions and <code>normalize</code>."],
+        ["layout/divide.ts", "How a split shares its length among its children."],
+        [
+          "layout/piecewise.ts",
+          "Piecewise-linear functions of the container's size and their <code>calc()</code> form.",
+        ],
+        ["layout/geometry.ts", "Boxes for groups and separators, minimum lengths and drop boxes."],
+        ["layout/pane-layout.tsx", "The view, the pane context hooks and F6."],
+        ["layout/sash.tsx", "The one resize handle, with its gesture, keys and accessible value."],
+        ["layout/resize.ts", "What a separator move does to a split's sizes."],
+        ["layout/drop.ts", "Where a drag over a layout would land."],
+        ["layout/pane-actions.ts", "The named actions and what each resolves to."],
+        ["layout/press-focus.ts", "When a pane takes the focus after a press."],
+        [
+          "layout/desk.ts",
+          "The desk as the server holds it, its ops, <code>applyDeskOps</code> and <code>rebase</code>.",
+        ],
+        ["layout/desk-wire.ts", "Narrows the SDK's wire shapes to the kit's unions and back."],
+        [
+          "layout/stored.ts",
+          "Reads a saved layout from untrusted data and drops what no longer parses.",
+        ],
+        [
+          "layout/strip-drag.ts, strip-order.ts",
+          "Reordering a tab strip by pointer and by Alt+Shift with an arrow.",
+        ],
+        ["shell/desk-store.ts", "One desk kept for a window, with its pending batches."],
+        [
+          "shell/tab-ops.ts",
+          "The planner that turns a window action into desk ops and local presentation.",
+        ],
+        ["server/desks/layout.go", "The same tree in Go, without focus."],
+        ["server/desks/ops.go", "The ops, their rules and their refusals."],
+        [
+          "server/desks/testdata/ops.json",
+          "83 cases that the Go tests and the kit's tests both run.",
+        ],
+      ];
+
+      // ---------- helpers
+      const $ = (id) => document.getElementById(id);
+      const NEW = '<span class="badge pill new">New</span>';
+      const kvRows = (rows) =>
+        rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+
+      $("buildline").textContent =
+        `Built from the ${API.methods.length} methods in server/schema.json, schema ${API.hash}, and the code on main.`;
 
       // ---------- map
       const LAYOUT = {
@@ -2656,9 +4572,9 @@
         agent: "Agent worker",
         world: "Outside the machine",
       };
-      const grid = document.getElementById("mapgrid");
-      const svg = document.getElementById("wires");
-      const side = document.getElementById("side");
+      const grid = $("mapgrid");
+      const svg = $("wires");
+      const side = $("side");
       const byId = Object.fromEntries(NODES.map((n) => [n.id, { n }]));
       const NEAR = Object.fromEntries(NODES.map((n) => [n.id, []]));
       for (const [a, b] of EDGES) {
@@ -2674,7 +4590,7 @@
           el.type = "button";
           el.className = `node ${n.cls}${slot === "door" || slot === "edoor" ? " door" : ""}${id === "store" ? " store" : ""}`;
           el.dataset.id = id;
-          el.innerHTML = `<b>${n.t}${n.isNew ? "<em>new</em>" : ""}</b><span>${n.s}</span>`;
+          el.innerHTML = `<b>${n.t}${n.isNew ? NEW : ""}</b><span>${n.s}</span>`;
           el.onclick = (e) => {
             e.stopPropagation();
             select(sel === id ? null : id);
@@ -2735,7 +4651,7 @@
           });
         }
         svg.innerHTML =
-          '<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" style="fill:var(--hot)"/></marker></defs>';
+          '<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" style="fill:var(--fg);stroke:none"/></marker></defs>';
         const f = (n) => n.toFixed(1);
         for (const w of WIRES) {
           const [x1, y1] = w.pa,
@@ -2764,22 +4680,23 @@
           .querySelectorAll(".node")
           .forEach((e) => e.classList.toggle("sel", e.dataset.id === id));
         if (id === null) {
-          side.className = "panel side";
-          side.innerHTML = `<div class="kind">Start here</div><h2>Click a box</h2>
-      <p style="color:var(--ink2);margin:6px 0 0">Read it left to right. A device comes in through the local socket or the tailnet and reaches the server through <code>/api/control</code>. The server owns the state and runs tools. The agent worker claims runs through <code>engine.sock</code> and talks to the model providers.</p>`;
+          side.innerHTML = `<p class="eyebrow">Start here</p><h3>Click a box</h3>
+            <p class="sub" style="margin-top:4px">Read it left to right. A device comes in through the local socket or the tailnet and reaches the server through <code>/api/control</code>. The server owns the state and runs tools. The agent worker claims runs through <code>engine.sock</code> and talks to the model providers.</p>`;
         } else {
           const { n } = byId[id];
-          side.className = `panel side ${n.cls}`;
-          side.innerHTML = `<div class="kind">${KIND[n.cls]}${n.isNew ? " · new" : ""}</div><h2>${n.t}</h2>
-      <p style="color:var(--ink2);margin:2px 0 0">${n.s}</p>
-      <dl><dt>Owns</dt><dd><ul>${n.owns.map((o) => `<li>${o}</li>`).join("")}</ul></dd>
-      <dt>Reached through</dt><dd>${n.reach}</dd>
-      <dt>Connects to</dt><dd class="links">${NEAR[id].map((o) => `<button type="button" class="${byId[o].n.cls}" data-go="${o}">${byId[o].n.t}</button>`).join("")}</dd>
-      ${n.files ? `<dt>Code</dt><dd><code>${n.files}</code></dd>` : ""}</dl>`;
+          side.innerHTML = `<div class="insp-head"><span class="badge ${n.cls}">${KIND[n.cls]}</span>${n.isNew ? NEW : ""}</div>
+            <h3>${n.t}</h3><p class="sub">${n.s}</p>
+            <dl class="kv">
+              <div><dt>Owns</dt><dd><ul>${n.owns.map((o) => `<li>${o}</li>`).join("")}</ul></dd></div>
+              <div><dt>Reached through</dt><dd>${n.reach}</dd></div>
+              <div><dt>Connects to</dt><dd class="links">${NEAR[id].map((o) => `<button type="button" class="${byId[o].n.cls}" data-go="${o}">${byId[o].n.t}</button>`).join("")}</dd></div>
+              ${n.files ? `<div><dt>Code</dt><dd><code>${n.files}</code></dd></div>` : ""}
+              ${n.more ? `<div><dt>Read more</dt><dd><a class="more" href="${n.more[0]}">${n.more[1]}</a></dd></div>` : ""}
+            </dl>`;
           side
             .querySelectorAll("[data-go]")
             .forEach((b) => (b.onclick = () => select(b.dataset.go)));
-          svg.style.setProperty("--near", `var(--${n.cls})`);
+          svg.setAttribute("class", `wires ${n.cls}`);
         }
         paint();
       }
@@ -2790,9 +4707,11 @@
       // ---------- journeys
       let scen = -1,
         step = -1;
-      const pick = document.getElementById("scenpick");
+      const pick = $("scenpick");
+      const dots = $("stepdots");
       SCENARIOS.forEach((s, i) => {
         const b = document.createElement("button");
+        b.type = "button";
         b.className = "chip";
         b.textContent = s.name;
         b.setAttribute("aria-pressed", "false");
@@ -2812,23 +4731,23 @@
         pick.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
         paint();
       };
-      document.getElementById("prev").onclick = () => {
+      $("prev").onclick = () => {
         if (step > 0) {
           step--;
           paint();
         }
       };
-      document.getElementById("next").onclick = () => {
+      $("next").onclick = () => {
         if (scen >= 0 && step < SCENARIOS[scen].steps.length - 1) {
           step++;
           paint();
         }
       };
-      document.getElementById("reset").onclick = clearJourney;
+      $("reset").onclick = clearJourney;
       document.addEventListener("keydown", (e) => {
-        if (document.getElementById("map").hidden || e.target.tagName === "INPUT") return;
-        if (e.key === "ArrowRight") document.getElementById("next").click();
-        if (e.key === "ArrowLeft") document.getElementById("prev").click();
+        if ($("map").hidden) return;
+        if (e.key === "ArrowRight") $("next").click();
+        if (e.key === "ArrowLeft") $("prev").click();
         if (e.key === "Escape") {
           if (scen >= 0) clearJourney();
           else select(null);
@@ -2836,8 +4755,7 @@
       });
 
       function paint() {
-        const text = document.getElementById("steptext"),
-          count = document.getElementById("stepcount");
+        const text = $("steptext");
         const journey = scen >= 0;
         const order = journey ? SCENARIOS[scen].steps[step][0] : null;
         const lit = journey ? new Set(order) : sel ? new Set([sel, ...NEAR[sel]]) : null;
@@ -2860,19 +4778,31 @@
             svg.appendChild(w.el);
           } else w.el.removeAttribute("marker-end");
         }
+        $("reset").disabled = !journey;
         if (!journey) {
           text.innerHTML =
             '<span class="n">Pick a journey, then step through it with Next or the arrow keys.</span>';
-          count.textContent = "";
-          document.getElementById("prev").disabled = document.getElementById("next").disabled =
-            true;
+          dots.innerHTML = "";
+          $("prev").disabled = $("next").disabled = true;
           return;
         }
         const steps = SCENARIOS[scen].steps;
-        text.innerHTML = `<span class="n">Step ${step + 1} of ${steps.length}</span><br>${steps[step][1]}`;
-        count.textContent = SCENARIOS[scen].name;
-        document.getElementById("prev").disabled = step === 0;
-        document.getElementById("next").disabled = step === steps.length - 1;
+        text.innerHTML = `<span class="n">Step ${step + 1} of ${steps.length}</span>${steps[step][1]}`;
+        dots.innerHTML = steps
+          .map(
+            (_, i) =>
+              `<button type="button" aria-label="Step ${i + 1}"${i === step ? ' aria-current="step"' : ""} data-step="${i}"></button>`,
+          )
+          .join("");
+        dots.querySelectorAll("button").forEach(
+          (b) =>
+            (b.onclick = () => {
+              step = Number(b.dataset.step);
+              paint();
+            }),
+        );
+        $("prev").disabled = step === 0;
+        $("next").disabled = step === steps.length - 1;
       }
       select(null);
 
@@ -2880,7 +4810,7 @@
       const own = new Set(),
         flags = new Set();
       function renderData() {
-        const q = document.getElementById("dataq").value.toLowerCase();
+        const q = $("dataq").value.toLowerCase();
         const rows = DATA.filter(
           (r) =>
             (own.size === 0 || own.has(r.o)) &&
@@ -2891,19 +4821,22 @@
         );
         const label = { server: "Server", agent: "Agent", client: "Client" };
         const dur = {
-          yes: '<span class="yes">yes</span>',
-          no: '<span class="no">no</span>',
-          part: '<span class="part">partly</span>',
+          yes: '<span class="dur yes">Yes</span>',
+          no: '<span class="dur no">No</span>',
+          part: '<span class="dur part">Partly</span>',
         };
-        document.getElementById("datarows").innerHTML = rows
-          .map(
-            (r) => `<tr>
-    <td>${r.n}${r.isNew ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ""}</td>
-    <td><span class="tag ${r.o}">${label[r.o]}</span></td><td>${r.k}</td><td>${dur[r.d]}</td>
-    <td>${r.seen === "all" ? "every device" : r.seen}</td><td>${r.via}</td></tr>`,
-          )
-          .join("");
-        document.getElementById("datacount").textContent = `${rows.length} of ${DATA.length}`;
+        $("datarows").innerHTML =
+          rows
+            .map(
+              (r) => `<tr>
+                <td>${r.n}${r.isNew ? ` ${NEW}` : ""}</td>
+                <td><span class="badge ${r.o}">${label[r.o]}</span></td>
+                <td class="dim">${r.k}</td><td>${dur[r.d]}</td>
+                <td class="dim">${r.seen === "all" ? "Every device" : r.seen}</td>
+                <td class="dim">${r.via}</td></tr>`,
+            )
+            .join("") || '<tr><td colspan="6" class="empty">Nothing matches.</td></tr>';
+        $("datacount").textContent = `${rows.length} of ${DATA.length}`;
       }
       document.querySelectorAll("[data-own]").forEach(
         (b) =>
@@ -2923,7 +4856,7 @@
             renderData();
           }),
       );
-      document.getElementById("dataq").oninput = renderData;
+      $("dataq").oninput = renderData;
       renderData();
 
       // ---------- api
@@ -2931,7 +4864,7 @@
       let streamsOnly = false;
       const CALLER_CLS = { owner: "client", engine: "agent", stranger: "wire" };
       function renderApi() {
-        const q = document.getElementById("apiq").value.toLowerCase();
+        const q = $("apiq").value.toLowerCase();
         const ms = API.methods.filter(
           (m) =>
             (callers.size === 0 || m.c.some((c) => callers.has(c))) &&
@@ -2940,19 +4873,25 @@
         );
         const groups = {};
         for (const m of ms) (groups[m.m.split(".")[0]] ??= []).push(m);
-        document.getElementById("apilist").innerHTML = Object.entries(groups)
-          .map(
-            ([ns, list]) => `
-    <details class="ns"${q || callers.size || streamsOnly ? " open" : ""}>
-      <summary><b>${ns}${ns === "desks" ? ' <span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>' : ""}</b>
-        <span class="bar">${list.map((m) => `<i title="${m.m}" style="background:var(--${CALLER_CLS[m.c[0]]})"></i>`).join("")}</span>
-        <span class="count">${list.length}</span></summary>
-      ${list.map((m) => `<div class="m"><code>${m.m}</code><div>${m.c.map((c) => `<span class="tag ${CALLER_CLS[c]}">${c}</span>`).join("")}${m.s ? '<span class="tag world">stream</span>' : ""}</div><div class="d">${m.d}</div></div>`).join("")}
-    </details>`,
-          )
-          .join("");
-        document.getElementById("apicount").textContent =
-          `${ms.length} of ${API.methods.length} methods`;
+        const open = q || callers.size || streamsOnly ? " open" : "";
+        $("apilist").innerHTML =
+          Object.entries(groups)
+            .map(
+              ([ns, list]) => `
+                <details class="ns"${open}>
+                  <summary><span class="plus" aria-hidden="true"></span><b>${ns}</b>${ns === "desks" ? NEW : ""}
+                    <span class="bar">${list.map((m) => `<i class="${CALLER_CLS[m.c[0]]}" title="${m.m}"></i>`).join("")}</span>
+                    <span class="count">${list.length}</span></summary>
+                  <div class="methods">${list
+                    .map(
+                      (m) =>
+                        `<div class="m"><code>${m.m}</code><div class="tags">${m.c.map((c) => `<span class="badge ${CALLER_CLS[c]}">${c}</span>`).join("")}${m.s ? '<span class="badge">stream</span>' : ""}</div><div class="d">${m.d}</div></div>`,
+                    )
+                    .join("")}</div>
+                </details>`,
+            )
+            .join("") || '<div class="empty">No method matches.</div>';
+        $("apicount").textContent = `${ms.length} of ${API.methods.length} methods`;
       }
       document.querySelectorAll("[data-caller]").forEach(
         (b) =>
@@ -2968,21 +4907,21 @@
         e.currentTarget.setAttribute("aria-pressed", String(streamsOnly));
         renderApi();
       };
-      document.getElementById("apiq").oninput = renderApi;
+      $("apiq").oninput = renderApi;
       renderApi();
 
       const SERVED = {
         browser: [
           "Mac app (Electron main)",
-          "Act on a web page in the chat's own webview: the agent clicks, types and reads pages on your Mac.",
+          "Act on a web page in the chat's own webview. The agent clicks, types and reads pages on your Mac.",
         ],
         canvas: [
-          "Mac app / web UI",
+          "Mac app or web UI",
           "Draw an agent's canvas out of sight to render or preview it, and report layout problems back.",
         ],
         models: [
           "Agent worker",
-          "Sign in to providers, list and probe models, add a provider, refresh the catalog: all provider code stays in TypeScript.",
+          "Sign in to providers, list and probe models, add a provider, refresh the catalog. All provider code stays in TypeScript.",
         ],
         mcp: ["Agent worker", "Sign in to and reconnect MCP servers the owner added."],
         extension: [
@@ -2990,47 +4929,860 @@
           "Run an extension's tool or command when a run or the owner calls it.",
         ],
       };
-      document.getElementById("svcrows").innerHTML = API.services
+      $("svcrows").innerHTML = API.services
         .map(
           (s) =>
-            `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service]?.[0] ?? ""}</td><td>${s.methods.map((m) => `<code>${m}</code>`).join(" ")}</td><td>${SERVED[s.service]?.[1] ?? ""}</td></tr>`,
+            `<tr><td><code>${s.service}</code></td><td>${SERVED[s.service][0]}</td><td><div class="tags">${s.methods.map((m) => `<code>${m}</code>`).join("")}</div></td><td class="dim">${SERVED[s.service][1]}</td></tr>`,
         )
         .join("");
 
       // ---------- rules
-      const newTag =
-        '<span class="tag" style="--c:var(--hot);--cb:color-mix(in srgb,var(--hot) 12%,transparent)">new</span>';
-      document.getElementById("rulecards").innerHTML = `
-  <h3 class="sect">Rules the server keeps</h3>
-  <div class="cards">${RULES.map(
-    (r, i) => `<article class="card"><span class="num">${String(i + 1).padStart(2, "0")}</span>
-    <h4>${r.t.replace(" (new)", "")}${r.t.endsWith("(new)") ? newTag : ""}</h4><p>${r.p}</p></article>`,
-  ).join("")}</div>
-  <h3 class="sect">What moves between machines</h3>
-  <div class="moves">
-    <article class="card move goes"><h4>Moves</h4><ul>
-      <li><b>Chats and runs</b> keep going with every window closed.</li>
-      <li><b>Desks</b> are one arrangement on every device.</li>
-      <li><b>Terminals</b> attach from anywhere.</li>
-      <li><b>Open documents</b> are one shared buffer.</li>
-      <li><b>Ports</b> are forwarded to the phone.</li></ul></article>
-    <article class="card move stays"><h4>Stays on the device</h4><ul>
-      <li>Focus and the active tab</li>
-      <li>Draft text</li>
-      <li>Widths and sidebars</li>
-      <li>Webview pages</li>
-      <li>The phone's presented pane</li></ul></article>
-    <article class="card move kept"><h4>Never leaves the server</h4><ul>
-      <li>Secret values</li>
-      <li>Credentials</li>
-      <li>The SQLite database</li></ul></article>
-  </div>
-  <h3 class="sect">Not built yet</h3>
-  <div class="card"><ul>
-    <li>A desk switcher; iOS and the TUI don't read desks yet.</li>
-    <li>Terminal bytes on <code>/api/data</code> with byte-offset resume.</li>
-    <li>Undo Close on the server (Rex keeps closed work for 600 s).</li>
-    <li>A recovery log for unsaved documents.</li></ul></div>`;
+      $("rulelist").innerHTML = RULES.map(
+        (r) => `<article><h3>${r.t}${r.isNew ? NEW : ""}</h3><p>${r.p}</p></article>`,
+      ).join("");
+
+      // ---------- layout engine page
+      $("pipeline").innerHTML = PIPELINE.map(
+        (stage) =>
+          `<li><b>${stage.name}<code>${stage.file}</code></b><span>${stage.text}</span></li>`,
+      ).join("");
+      $("treerules").innerHTML = kvRows(TREE_RULES);
+      $("viewrules").innerHTML = kvRows(VIEW_RULES);
+      $("sharedlocal").innerHTML = SHARED_LOCAL.map(
+        (group) =>
+          `<article><h3><i class="dot ${group.cls}"></i>${group.t}</h3><ul>${group.items.map((item) => `<li>${item}</li>`).join("")}</ul></article>`,
+      ).join("");
+      const WHO = { client: "This device", wire: "On the wire", server: "Server" };
+      $("roundtrip").innerHTML = ROUND_TRIP.map(
+        ([title, who, text]) =>
+          `<li><b>${title}<span class="badge ${who}">${WHO[who]}</span></b><span>${text}</span></li>`,
+      ).join("");
+      $("oprows").innerHTML = DESK_OPS.map(
+        ([op, target, text]) =>
+          `<tr><td><code>${op}</code></td><td class="dim">${target}</td><td>${text}</td></tr>`,
+      ).join("");
+      $("modulerows").innerHTML = MODULES.map(
+        ([file, text]) => `<tr><td><code>${file}</code></td><td>${text}</td></tr>`,
+      ).join("");
+
+      // ---------- layout playground: the tree rules
+      // A small copy of tree.ts for panes and splits with weights. No stacks, no collapse, no
+      // lengths in pixels, no minimum sizes.
+      const Tree = (() => {
+        const panes = (node) =>
+          node.kind === "pane" ? [node] : node.children.flatMap((child) => panes(child.node));
+        const find = (node, id) => {
+          if (node.id === id) return node;
+          if (node.kind !== "split") return undefined;
+          for (const child of node.children) {
+            const found = find(child.node, id);
+            if (found) return found;
+          }
+          return undefined;
+        };
+
+        function beside(node, target, pane, edge) {
+          const direction = edge === "start" || edge === "end" ? "row" : "column";
+          const pair = (kept, added) =>
+            edge === "start" || edge === "top" ? [added, kept] : [kept, added];
+          const wrap = (kept) => ({
+            kind: "split",
+            id: `split-${pane.id}`,
+            direction,
+            children: pair({ node: kept, size: 1 }, { node: pane, size: 1 }),
+          });
+          if (node.id === target) return wrap(node);
+          if (node.kind !== "split") return node;
+          const at = node.children.findIndex((child) => child.node.id === target);
+          if (at < 0) {
+            return {
+              ...node,
+              children: node.children.map((child) => ({
+                ...child,
+                node: beside(child.node, target, pane, edge),
+              })),
+            };
+          }
+          const sibling = node.children[at];
+          const half = sibling.size / 2;
+          const placed =
+            node.direction === direction
+              ? pair({ ...sibling, size: half }, { node: pane, size: half })
+              : [{ ...sibling, node: wrap(sibling.node) }];
+          return { ...node, children: node.children.toSpliced(at, 1, ...placed) };
+        }
+
+        function remove(node, id) {
+          if (node.kind === "pane") return node.id === id ? undefined : node;
+          const at = node.children.findIndex((child) =>
+            panes(child.node).some((pane) => pane.id === id),
+          );
+          if (at < 0) return node;
+          const child = node.children[at];
+          const next = remove(child.node, id);
+          if (next) {
+            return { ...node, children: node.children.with(at, { ...child, node: next }) };
+          }
+          const heir = at > 0 ? at - 1 : 1;
+          const kept = node.children.flatMap((entry, i) =>
+            i === at ? [] : i === heir ? [{ ...entry, size: entry.size + child.size }] : [entry],
+          );
+          return kept.length === 1 ? kept[0].node : { ...node, children: kept };
+        }
+
+        function flatten(node) {
+          if (node.kind === "pane") return node;
+          const children = node.children.flatMap((child) => {
+            const inner = flatten(child.node);
+            if (inner.kind !== "split" || inner.direction !== node.direction) {
+              return [{ ...child, node: inner }];
+            }
+            const total = inner.children.reduce((sum, entry) => sum + entry.size, 0);
+            return inner.children.map((entry) => ({
+              ...entry,
+              size: (entry.size / total) * child.size,
+            }));
+          });
+          return children.length === 1 ? children[0].node : { ...node, children };
+        }
+
+        // One op on a layout, as desks.change applies it: the next layout, or the code it refuses with.
+        function apply(layout, op) {
+          const count = panes(layout.root).length;
+          switch (op.kind) {
+            case "pane.open": {
+              if (count === 6) return { error: "place_refused" };
+              const pane = { kind: "pane", ...op.new_pane };
+              return {
+                layout: { root: beside(layout.root, op.place.target, pane, op.place.edge) },
+              };
+            }
+            case "pane.close": {
+              if (count === 1) return { error: "last_pane" };
+              const root = flatten(remove(layout.root, op.pane));
+              return { layout: { root, zoom: layout.zoom === op.pane ? undefined : layout.zoom } };
+            }
+            case "pane.resize": {
+              const swap = (node) =>
+                node.kind !== "split"
+                  ? node
+                  : {
+                      ...node,
+                      children: node.children.map((child, i) => ({
+                        node: swap(child.node),
+                        size: node.id === op.split ? op.sizes[i] : child.size,
+                      })),
+                    };
+              return { layout: { ...layout, root: swap(layout.root) } };
+            }
+            case "pane.zoom":
+              return { layout: { root: layout.root, zoom: op.pane } };
+          }
+        }
+
+        // Each pane's and split's box and each separator, with every edge a line a + b × the container's size.
+        function boxes(root, gap) {
+          const out = { panes: new Map(), splits: new Map(), separators: [] };
+          const walk = (node, box) => {
+            if (node.kind === "pane") {
+              out.panes.set(node.id, box);
+              return;
+            }
+            out.splits.set(node.id, box);
+            const [pos, len] = node.direction === "row" ? ["x", "w"] : ["y", "h"];
+            const total = node.children.reduce((sum, child) => sum + child.size, 0);
+            const gaps = (node.children.length - 1) * gap;
+            let start = box[pos];
+            node.children.forEach((child, i) => {
+              const share = child.size / total;
+              const length = { a: (box[len].a - gaps) * share, b: box[len].b * share };
+              walk(child.node, { ...box, [pos]: start, [len]: length });
+              const end = { a: start.a + length.a, b: start.b + length.b };
+              if (i < node.children.length - 1) {
+                out.separators.push({
+                  split: node.id,
+                  index: i,
+                  direction: node.direction,
+                  box: { ...box, [pos]: end, [len]: { a: gap, b: 0 } },
+                });
+              }
+              start = { a: end.a + gap, b: end.b };
+            });
+          };
+          const zero = { a: 0, b: 0 };
+          walk(root, { x: zero, y: zero, w: { a: 0, b: 1 }, h: { a: 0, b: 1 } });
+          return out;
+        }
+
+        return { apply, boxes, panes, find };
+      })();
+
+      // ---------- layout playground: the stage
+      (() => {
+        const GAP = 8;
+        const TAB = { tab: "tab-1" };
+        const WHY = {
+          place_refused: "A chat tab holds up to 6 groups.",
+          last_pane: "A tab keeps its only pane.",
+        };
+        const WHOLE = {
+          x: { a: 0, b: 0 },
+          y: { a: 0, b: 0 },
+          w: { a: 0, b: 1 },
+          h: { a: 0, b: 1 },
+        };
+        const canvas = $("pgcanvas");
+        const out = $("pgout");
+        const hosts = new Map();
+        const seps = new Map();
+        let layout, focus, next, revision, log, draft;
+        let view = "ops";
+
+        const num = (value, places) => String(Math.round(value * 10 ** places) / 10 ** places);
+        const length = (v, unit) =>
+          Math.abs(v.b) < 1e-9
+            ? `${num(v.a, 3)}px`
+            : Math.abs(v.a) < 1e-9
+              ? `calc(${num(v.b, 6)} * ${unit})`
+              : `calc(${num(v.a, 3)}px + ${num(v.b, 6)} * ${unit})`;
+        const boxCss = (box) => ({
+          insetInlineStart: length(box.x, "100cqi"),
+          insetBlockStart: length(box.y, "100cqb"),
+          inlineSize: length(box.w, "100cqi"),
+          blockSize: length(box.h, "100cqb"),
+        });
+        // JSON on one line with room to wrap between its parts.
+        const spaced = (value) =>
+          Array.isArray(value)
+            ? `[${value.map(spaced).join(", ")}]`
+            : typeof value === "object"
+              ? `{ ${Object.entries(value)
+                  .map(([k, v]) => `${JSON.stringify(k)}: ${spaced(v)}`)
+                  .join(", ")} }`
+              : JSON.stringify(value);
+
+        // What DeskStore.change does: check the batch on the desk it shows, then show and send it.
+        function send(op) {
+          const result = Tree.apply(layout, op);
+          if (result.error) {
+            log.unshift({
+              kind: "refused",
+              text: `<code>${result.error}</code> ${WHY[result.error]} Nothing was sent.`,
+              op,
+            });
+          } else {
+            layout = result.layout;
+            revision += 1;
+            const ids = Tree.panes(layout.root).map((pane) => pane.id);
+            focus = [op.new_pane?.id, ...focus].filter((id) => ids.includes(id));
+            log.unshift({ kind: "sent", text: `revision ${revision - 1} to ${revision}`, op });
+          }
+          render();
+        }
+
+        function setFocus(id) {
+          if (focus[0] === id) return;
+          focus = [id, ...focus.filter((other) => other !== id)];
+          log.unshift({ kind: "local", text: `Focus moved to ${id}. No op.` });
+          render();
+        }
+
+        function split(edge) {
+          send({
+            kind: "pane.open",
+            layout: TAB,
+            new_pane: { id: `p${next}`, content: { kind: "draft", draft: `draft-${next}` } },
+            place: { kind: "beside", target: focus[0], edge },
+          });
+          next += 1;
+        }
+
+        function reset() {
+          canvas.replaceChildren();
+          hosts.clear();
+          seps.clear();
+          layout = {
+            root: { kind: "pane", id: "p1", content: { kind: "draft", draft: "draft-1" } },
+          };
+          focus = ["p1"];
+          next = 2;
+          revision = 1;
+          log = [];
+          split("end");
+        }
+
+        function makeHost(id) {
+          const el = document.createElement("div");
+          el.className = "pg-pane";
+          el.setAttribute("role", "region");
+          el.setAttribute("aria-label", `Pane ${id}`);
+          el.innerHTML = `<div class="pg-head"><b>${id}</b>New chat</div>
+            <div class="pg-lines"><i style="width:72%"></i><i style="width:54%"></i><i style="width:63%"></i></div>
+            <input class="pg-input" aria-label="Draft in pane ${id}" placeholder="Type here, then split" />`;
+          el.addEventListener("pointerdown", () => setFocus(id));
+          el.addEventListener("focusin", () => setFocus(id));
+          canvas.append(el);
+          hosts.set(id, el);
+          return el;
+        }
+
+        // A split's sizes with the separator after `sep.index` moved by `delta` pixels, and its length.
+        function moved(sep, delta, from = layout) {
+          const split = Tree.find(from.root, sep.split);
+          const box = Tree.boxes(from.root, GAP).splits.get(sep.split);
+          const frame = canvas.getBoundingClientRect();
+          const length =
+            sep.direction === "row"
+              ? box.w.a + box.w.b * frame.width
+              : box.h.a + box.h.b * frame.height;
+          const room = length - (split.children.length - 1) * GAP;
+          const sizes = split.children.map((child) => child.size);
+          const total = sizes.reduce((sum, size) => sum + size, 0);
+          const pair = sizes[sep.index] + sizes[sep.index + 1];
+          const floor = Math.min(pair / 2, (64 / room) * total);
+          const first = Math.max(
+            floor,
+            Math.min(pair - floor, sizes[sep.index] + (delta / room) * total),
+          );
+          sizes[sep.index] = Math.round(first * 1e4) / 1e4;
+          sizes[sep.index + 1] = Math.round((pair - first) * 1e4) / 1e4;
+          return { sizes, length };
+        }
+
+        function resize(sep, sizes) {
+          const split = Tree.find(layout.root, sep.split);
+          if (split.children.every((child, i) => Math.abs(child.size - sizes[i]) < 1e-6)) render();
+          else send({ kind: "pane.resize", layout: TAB, split: sep.split, sizes });
+        }
+
+        function makeSep(sep) {
+          const row = sep.direction === "row";
+          const el = document.createElement("div");
+          el.className = "pg-sep";
+          el.tabIndex = 0;
+          el.dataset.direction = sep.direction;
+          el.setAttribute("role", "separator");
+          el.setAttribute("aria-label", "Resize panes");
+          el.setAttribute("aria-orientation", row ? "vertical" : "horizontal");
+          el.addEventListener("pointerdown", (event) => {
+            event.preventDefault();
+            el.focus();
+            const at = (e) => (row ? e.clientX : e.clientY);
+            const origin = at(event);
+            const base = layout;
+            let sizes;
+            el.toggleAttribute("data-active", true);
+            const move = (e) => {
+              sizes = moved(sep, at(e) - origin, base).sizes;
+              draft = Tree.apply(base, { kind: "pane.resize", split: sep.split, sizes }).layout;
+              render();
+            };
+            addEventListener("pointermove", move);
+            addEventListener(
+              "pointerup",
+              () => {
+                removeEventListener("pointermove", move);
+                el.removeAttribute("data-active");
+                draft = undefined;
+                if (sizes) resize(sep, sizes);
+              },
+              { once: true },
+            );
+          });
+          el.addEventListener("keydown", (event) => {
+            const [back, forth] = row ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+            const { length } = moved(sep, 0);
+            const delta = {
+              [back]: -length * (event.shiftKey ? 0.1 : 0.02),
+              [forth]: length * (event.shiftKey ? 0.1 : 0.02),
+              Home: -length,
+              End: length,
+            }[event.key];
+            if (delta === undefined) return;
+            event.preventDefault();
+            resize(sep, moved(sep, delta).sizes);
+          });
+          el.addEventListener("dblclick", () =>
+            resize(
+              sep,
+              Tree.find(layout.root, sep.split).children.map(() => 1),
+            ),
+          );
+          canvas.append(el);
+          return el;
+        }
+
+        function renderOut(geometry) {
+          if (view === "tree") {
+            const lines = [];
+            const walk = (node, prefix, lead, size) => {
+              const weight = size === undefined ? "" : `  weight ${num(size, 4)}`;
+              const label =
+                node.kind === "pane" ? `pane ${node.id}` : `${node.direction} ${node.id}`;
+              lines.push(`${prefix}${lead}${label}${weight}`);
+              if (node.kind !== "split") return;
+              const inner = prefix + (lead === "" ? "" : lead === "└─ " ? "   " : "│  ");
+              node.children.forEach((child, i) =>
+                walk(child.node, inner, i === node.children.length - 1 ? "└─ " : "├─ ", child.size),
+              );
+            };
+            walk(layout.root, "", "", undefined);
+            out.innerHTML = `<pre>${lines.join("\n")}
+
+zoom   ${layout.zoom ?? "none"}   (shared, in the desk)
+focus  ${focus.join(", ")}   (this device)</pre>`;
+          } else if (view === "css") {
+            const id = focus[0];
+            const css = boxCss(layout.zoom === id ? WHOLE : geometry.panes.get(id));
+            out.innerHTML = `<pre><span class="c">/* pane ${id}, the one with the focus */</span>
+inset-inline-start: <span class="n">${css.insetInlineStart}</span>;
+inset-block-start: <span class="n">${css.insetBlockStart}</span>;
+inline-size: <span class="n">${css.inlineSize}</span>;
+block-size: <span class="n">${css.blockSize}</span>;
+
+<span class="c">/* The stage beside this uses exactly these styles.
+   The kit also rounds each edge to a whole pixel and
+   adds a max() term wherever a minimum size applies. */</span></pre>`;
+          } else {
+            const badge = {
+              sent: '<span class="badge server">desks.change</span>',
+              local: '<span class="badge client">This device</span>',
+              refused: '<span class="badge danger">Refused</span>',
+            };
+            out.innerHTML = `<ol class="pg-log">${log
+              .map(
+                (entry) =>
+                  `<li><div class="line">${badge[entry.kind]}<span>${entry.text}</span></div>${
+                    entry.op
+                      ? `<div class="pg-op mono">{${Object.entries(entry.op)
+                          .map(
+                            ([k, v], i, all) =>
+                              `<div>${JSON.stringify(k)}: ${spaced(v)}${i < all.length - 1 ? "," : ""}</div>`,
+                          )
+                          .join("")}}</div>`
+                      : ""
+                  }</li>`,
+              )
+              .join("")}</ol>`;
+          }
+        }
+
+        function render() {
+          const shown = draft ?? layout;
+          const geometry = Tree.boxes(shown.root, GAP);
+          const panes = Tree.panes(shown.root);
+          for (const { id } of panes) {
+            const el = hosts.get(id) ?? makeHost(id);
+            const hidden = shown.zoom !== undefined && shown.zoom !== id;
+            Object.assign(el.style, boxCss(shown.zoom === id ? WHOLE : geometry.panes.get(id)));
+            el.toggleAttribute("data-focused", focus[0] === id);
+            el.toggleAttribute("data-hidden", hidden);
+            el.inert = hidden;
+          }
+          for (const [id, el] of hosts) {
+            if (panes.some((pane) => pane.id === id)) continue;
+            el.remove();
+            hosts.delete(id);
+          }
+          const separators = new Map(
+            (shown.zoom === undefined ? geometry.separators : []).map((sep) => [
+              `${sep.split}:${sep.index}`,
+              sep,
+            ]),
+          );
+          for (const [key, sep] of separators) {
+            if (!seps.has(key)) seps.set(key, makeSep(sep));
+            Object.assign(seps.get(key).style, boxCss(sep.box));
+          }
+          for (const [key, el] of seps) {
+            if (separators.has(key)) continue;
+            el.remove();
+            seps.delete(key);
+          }
+          $("pgzoom").textContent = layout.zoom === undefined ? "Zoom" : "End zoom";
+          $("pgcount").textContent = `revision ${revision}, ${panes.length} of 6 groups`;
+          renderOut(geometry);
+        }
+
+        const actions = {
+          "split-right": () => split("end"),
+          "split-down": () => split("bottom"),
+          close: () => send({ kind: "pane.close", layout: TAB, pane: focus[0] }),
+          zoom: () =>
+            send({
+              kind: "pane.zoom",
+              layout: TAB,
+              ...(layout.zoom === undefined && { pane: focus[0] }),
+            }),
+          reset,
+        };
+        document
+          .querySelectorAll("[data-pg]")
+          .forEach((button) => (button.onclick = actions[button.dataset.pg]));
+        document.querySelectorAll("[data-pg-view]").forEach(
+          (button) =>
+            (button.onclick = () => {
+              view = button.dataset.pgView;
+              document
+                .querySelectorAll("[data-pg-view]")
+                .forEach((other) => other.setAttribute("aria-checked", String(other === button)));
+              render();
+            }),
+        );
+        reset();
+      })();
+
+      // ---------- start here
+      for (const bar of document.querySelectorAll(".col > .jump")) {
+        for (const heading of bar.parentElement.querySelectorAll(".block > h2")) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "chip";
+          chip.textContent = heading.textContent;
+          chip.onclick = () => heading.scrollIntoView();
+          bar.append(chip);
+        }
+      }
+
+      const callerCount = (caller) => API.methods.filter((m) => m.c.includes(caller)).length;
+      $("callerrows").innerHTML = [
+        [
+          "owner",
+          "client",
+          "<code>nyte.sock</code> on the same machine, or the tailnet from a paired device",
+          "Locally, the socket's file mode 0600 and the kernel's peer credentials. On the tailnet, Tailscale's WhoIs names a device you paired.",
+          `${callerCount("owner")} of ${API.methods.length} methods`,
+        ],
+        [
+          "engine",
+          "agent",
+          "<code>engine.sock</code>",
+          "Only the worker the server started connects there.",
+          `${callerCount("engine")} methods, such as <code>runs.claim</code>`,
+        ],
+        [
+          "stranger",
+          "wire",
+          "The tailnet, from a device that isn't paired",
+          "WhoIs names a device the owner hasn't let in.",
+          `${callerCount("stranger")} method, <code>server.pairing.request</code>`,
+        ],
+      ]
+        .map(
+          ([name, cls, door, how, may]) =>
+            `<tr><td><span class="badge ${cls}">${name}</span></td><td>${door}</td><td class="dim">${how}</td><td>${may}</td></tr>`,
+        )
+        .join("");
+      $("streamnote").innerHTML =
+        `Most are named <code>watch</code>. ${API.methods.filter((m) => m.s).length} of the ${API.methods.length} methods stream.`;
+
+      let reading = 0;
+      function renderReading() {
+        $("readpick").innerHTML = SCENARIOS.map(
+          (s, i) =>
+            `<button type="button" class="chip" aria-pressed="${i === reading}">${s.name}</button>`,
+        ).join("");
+        $("readpick")
+          .querySelectorAll("button")
+          .forEach(
+            (button, i) =>
+              (button.onclick = () => {
+                reading = i;
+                renderReading();
+              }),
+          );
+        $("readsteps").innerHTML = SCENARIOS[reading].steps
+          .map(
+            ([ids, text]) =>
+              `<li><div class="path">${ids.map((id) => `<span class="badge pill ${byId[id].n.cls}">${byId[id].n.t}</span>`).join("")}</div><span>${text}</span></li>`,
+          )
+          .join("");
+      }
+      renderReading();
+
+      $("codeorder").innerHTML = [
+        [
+          "server/schema.json",
+          "Every method, who may call it and what it does. Go handler types generate it and the SDK's TypeScript types come from it. <code>nyte api list</code> and <code>nyte api describe</code> read the same from a running server.",
+        ],
+        [
+          "server/connections, server/api/serve.go",
+          "How a socket becomes a caller, and how <code>/api/control</code> frames requests, events and service callbacks.",
+        ],
+        [
+          "server/store, server/chats",
+          "The one writer, then chats, runs and the inbox on top of it.",
+        ],
+        ["server/broker", "The tools the server runs, delegation and the Stop path."],
+        ["packages/agent/src/{api,harness,acp}", "The three engines inside the worker."],
+        [
+          "server/desks, apps/desktop/src/renderer/layout",
+          "The pane tree twice, in Go and in TypeScript, with the fixtures both run.",
+        ],
+        [
+          "apps/desktop/src/renderer/shell/desk-store.ts, shell/tab-ops.ts",
+          "How a window turns an action into desk ops and keeps its own focus.",
+        ],
+      ]
+        .map(
+          ([files, text]) =>
+            `<li><b>${files
+              .split(", ")
+              .map((file) => `<code>${file}</code>`)
+              .join("")}</b><span>${text}</span></li>`,
+        )
+        .join("");
+
+      // ---------- glossary
+      const GLOSSARY = [
+        [
+          "The programs",
+          [
+            [
+              "Server",
+              "The Go program that runs all the time, one per machine, and owns everything shared or durable.",
+            ],
+            [
+              "Agent worker",
+              "The TypeScript process the server starts and supervises. It runs the model loop and calls the server as the engine.",
+            ],
+            [
+              "Engine",
+              "Two meanings. As a caller, the agent worker on <code>engine.sock</code>. Inside the worker, one of three loops, <code>api</code>, <code>harness</code> or <code>acp</code>, picked by the provider's kind.",
+            ],
+            [
+              "Device, client",
+              "Anything you use Nyte through: the Mac app, the phone, the terminal UI, a browser on the tailnet, a script.",
+            ],
+            ["Store", "The SQLite database and the one process that writes it."],
+            [
+              "Broker",
+              "The part of the server that runs tools for a run, starts delegated child chats and carries out Stop.",
+            ],
+            [
+              "Supervisor",
+              "The part of the server that starts the worker and tool processes and ends their process trees.",
+            ],
+          ],
+        ],
+        [
+          "Getting in",
+          [
+            [
+              "Owner",
+              "The caller on <code>nyte.sock</code>, or on the tailnet from a paired device. It may call most methods.",
+            ],
+            ["Stranger", "A tailnet device the owner hasn't paired. It can only ask to pair."],
+            [
+              "Tailnet",
+              "Your private Tailscale network. The server joins it with tsnet, with no cloud relay in between.",
+            ],
+            [
+              "Pairing",
+              "Letting a tailnet device in. It asks with the token from a pairing link and shows a code, and the owner confirms the matching code.",
+            ],
+            [
+              "nyte.sock",
+              "The local socket. Its file mode is 0600 and the server checks the kernel's peer credentials.",
+            ],
+            [
+              "engine.sock",
+              "The socket only the supervised worker connects to. Engine-only methods exist only here.",
+            ],
+          ],
+        ],
+        [
+          "Talking",
+          [
+            [
+              "Method",
+              "One named call, such as <code>chats.send</code>. The schema lists every one with its callers.",
+            ],
+            [
+              "Stream, watch",
+              "A method that stays open and sends events. A watch sends the whole current state each time, and the client replaces what it holds.",
+            ],
+            [
+              "Service",
+              "Work a connected client offers to do for the server, such as <code>browser</code> or <code>models</code>. The server calls it on that client's own connection.",
+            ],
+            [
+              "/api/control",
+              "The WebSocket that carries every method, stream and service callback as JSON.",
+            ],
+            ["/api/data", "The WebSocket for raw bytes: forwarded ports and terminal output."],
+            [
+              "Ticket",
+              "A single-use token a control call answers with. It is redeemed once on <code>/api/data</code>.",
+            ],
+            [
+              "Schema",
+              "<code>server/schema.json</code>, generated from the Go handler types. The SDK's TypeScript types come from it.",
+            ],
+          ],
+        ],
+        [
+          "Chats and runs",
+          [
+            ["Chat", "A tree of entries, with one path through it that is the transcript."],
+            [
+              "Entry",
+              "One node of a chat's tree: a message of yours, a message of the assistant's, or a tool result.",
+            ],
+            [
+              "Branch",
+              "Another line through a chat's tree, made when you edit a message or continue from an earlier entry.",
+            ],
+            [
+              "Turn",
+              "One of your messages and the work that answered it, up to your next message.",
+            ],
+            [
+              "Run",
+              "One stretch of the agent's work on a chat. It is queued, claimed by the worker, then finished or stopped.",
+            ],
+            [
+              "Claim",
+              "The worker's hold on a run. It lasts while the worker's <code>runs.claim</code> call stays open.",
+            ],
+            [
+              "Hold",
+              "A lease a harness takes with <code>runs.hold</code> before it works outside the server. Releasing it confirms a Stop.",
+            ],
+            [
+              "Inbox",
+              "Messages sent while a run is going. A steer joins the run at its next step, and a queued message waits for the run to end.",
+            ],
+            [
+              "Tool call",
+              "The model's request to do something. It is saved before it runs, and a crash leaves its outcome unknown.",
+            ],
+            [
+              "Delegate",
+              "A tool that starts a child chat for another agent. Stopping the parent run stops the child runs.",
+            ],
+            [
+              "Status record",
+              "What a run or an agent says it is doing: idle, working, done, blocked or error. A blocked record waits for you in Needs You.",
+            ],
+            [
+              "Compaction",
+              "A summary of the chat so far, which the model is given in place of the entries before it.",
+            ],
+          ],
+        ],
+        [
+          "Layout",
+          [
+            ["Desk", "A named set of chat tabs and benches that every device shares."],
+            ["Tab", "A chat tab of a desk. It holds one pane tree."],
+            ["Pane", "A leaf of the tree. In a chat tab it shows a chat or a draft."],
+            [
+              "Split",
+              "A node that lays its children in a row or a column, each with a weight or a length in pixels.",
+            ],
+            [
+              "Stack",
+              "Panes that share one box and show one at a time. Benches use them and chat tabs don't.",
+            ],
+            ["Group", "What gets one box on screen: a lone pane, or a stack."],
+            [
+              "Bench",
+              "A folder's workbench on a desk: its terminal, changes, file and browser tabs, and their layout.",
+            ],
+            [
+              "Slot",
+              "What a bench pane shows: one bench tab, or <code>editor</code>, which files and the Editor share.",
+            ],
+            ["Place", "Where a pane goes: beside a node at an edge, or into a stack at an index."],
+            [
+              "Op",
+              "One change to a desk, naming what it changes by ID. Ops go in a batch with <code>desks.change</code>, all or nothing.",
+            ],
+            ["Revision", "A desk's change counter. It goes up by one with each accepted change."],
+            [
+              "Zoom",
+              "One pane's group filling the whole layout. It is part of the desk, so it is shared.",
+            ],
+            [
+              "Presentation",
+              "What a device keeps about a shared arrangement: the focus, the active tab, widths.",
+            ],
+          ],
+        ],
+        [
+          "Everything else",
+          [
+            ["Workspace", "A folder you added to Nyte."],
+            [
+              "Document",
+              "A file open in an editor, as one buffer every editor shares, unsaved changes included.",
+            ],
+            [
+              "Blob",
+              "A value the worker keeps in the server's store that no device can read, such as provider credentials.",
+            ],
+            [
+              "Canvas",
+              "A chart, table or diagram an agent draws in a chat. The server compiles it and a client draws it.",
+            ],
+            [
+              "MCP server",
+              "A tool server you added. The worker runs it and offers its tools to the model.",
+            ],
+            [
+              "Extension",
+              "Code the worker registers with the server to add tools, commands and settings.",
+            ],
+            [
+              "Trust",
+              "Whether a folder's context files and skills are preloaded into a run's prompt. A folder nobody decided on is untrusted.",
+            ],
+          ],
+        ],
+      ];
+      function renderGlossary() {
+        const q = $("glossq").value.toLowerCase();
+        $("glosslist").innerHTML = GLOSSARY.map(([group, words]) => {
+          const rows = words.filter((row) => row.join(" ").toLowerCase().includes(q));
+          return rows.length === 0
+            ? ""
+            : `<section class="block"><h2>${group}</h2><dl class="kv">${kvRows(rows)}</dl></section>`;
+        }).join("");
+      }
+      $("glossq").oninput = renderGlossary;
+      renderGlossary();
+
+      // ---------- pages
+      function route() {
+        for (const link of document.querySelectorAll(".navlink")) {
+          const current = link.hash === (location.hash || "#start");
+          $(link.hash.slice(1)).hidden = !current;
+          link.ariaCurrent = current ? "page" : null;
+          if (current) document.title = `${link.firstChild.data.trim()} · Nyte architecture`;
+        }
+        scrollTo(0, 0);
+      }
+      addEventListener("hashchange", route);
+      route();
+
+      // ---------- theme
+      const themeButtons = document.querySelectorAll("[data-theme-choice]");
+      const showTheme = () => {
+        const choice = applyTheme();
+        themeButtons.forEach((button) =>
+          button.setAttribute("aria-checked", String(button.dataset.themeChoice === choice)),
+        );
+      };
+      themeButtons.forEach(
+        (button) =>
+          (button.onclick = () => {
+            localStorage.setItem("nyte-architecture-theme", button.dataset.themeChoice);
+            showTheme();
+          }),
+      );
+      systemDark.addEventListener("change", showTheme);
+      showTheme();
     </script>
   </body>
 </html>

@@ -13,7 +13,7 @@ export const editorTabStyles = create({
     flex: 1,
     minWidth: 0,
     height: control.heightXl,
-    paddingInline: space.s1,
+    paddingInline: space.s1_5,
     color: role.contentSecondary,
   },
   root: { flex: "0 1 auto", minWidth: 0 },

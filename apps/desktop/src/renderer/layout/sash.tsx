@@ -17,14 +17,20 @@ export type SashStep =
   | { readonly kind: "start" }
   | { readonly kind: "end" };
 
+export type SashRule = "none" | "hover" | "always";
+
 export interface SashProps {
   /** `vertical` sits between columns and changes widths; `horizontal` sits between rows. */
   readonly orientation: "vertical" | "horizontal";
   readonly label: string;
   readonly value: { readonly now: number; readonly min: number; readonly max: number };
   readonly valueText?: string;
-  /** The rule shows only on hover and focus, or always, as a divider between two panes. */
-  readonly rule?: "hover" | "always";
+  /**
+   * The line the sash draws along its middle: `always`, as the divider between two panes that
+   * share a surface; on `hover`, focus and drag only; or `none`, for a sash in a gap that already
+   * parts what it resizes, which then shows the resize cursor and the keyboard's focus outline.
+   */
+  readonly rule?: SashRule;
   readonly onDragStart?: () => void;
   /** The pointer's distance from where the drag started, along the sash's axis, in pixels. */
   readonly onDrag: (delta: number) => void;
@@ -60,6 +66,10 @@ const styles = create({
     outlineWidth: 1,
     outlineColor: appearance.focusRing,
     outlineOffset: -1,
+  },
+  vertical: { cursor: "col-resize" },
+  horizontal: { cursor: "row-resize" },
+  ruled: {
     "--_sash-rule": {
       default: "var(--_sash-rest)",
       ":hover": { [media.hover]: role.strokeTertiary },
@@ -69,8 +79,7 @@ const styles = create({
   },
   ruleHover: { "--_sash-rest": "transparent" },
   ruleAlways: { "--_sash-rest": role.strokeQuaternary },
-  vertical: {
-    cursor: "col-resize",
+  ruleVertical: {
     "::after": {
       content: "''",
       position: "absolute",
@@ -86,8 +95,7 @@ const styles = create({
       transitionDelay: "var(--_sash-delay)",
     },
   },
-  horizontal: {
-    cursor: "row-resize",
+  ruleHorizontal: {
     "::after": {
       content: "''",
       position: "absolute",
@@ -103,7 +111,7 @@ const styles = create({
       transitionDelay: "var(--_sash-delay)",
     },
   },
-  active: { "--_sash-rule": role.strokeSecondary, "--_sash-delay": "0s" },
+  ruleActive: { "--_sash-rule": role.strokeSecondary, "--_sash-delay": "0s" },
 });
 
 export function Sash({
@@ -195,9 +203,13 @@ export function Sash({
 
   const sx = props(
     styles.sash,
-    rule === "always" ? styles.ruleAlways : styles.ruleHover,
     vertical ? styles.vertical : styles.horizontal,
-    active && styles.active,
+    rule !== "none" && [
+      styles.ruled,
+      rule === "always" ? styles.ruleAlways : styles.ruleHover,
+      vertical ? styles.ruleVertical : styles.ruleHorizontal,
+      active && styles.ruleActive,
+    ],
     style,
   );
 

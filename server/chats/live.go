@@ -57,14 +57,7 @@ type Retry struct {
 type liveDetail uint8
 
 const (
-	// liveKinds is turns.watch's: the text of a reply and of a retry notice,
-	// and only the kind of thinking and of tools' output.
-	liveKinds liveDetail = iota
-	// liveInputs is work.watch's with brief: liveKinds and a named tool's
-	// input.
-	liveInputs
-	// liveFull is work.watch's: liveInputs and the text of thinking and of
-	// tools' output.
+	liveInputs liveDetail = iota
 	liveFull
 )
 

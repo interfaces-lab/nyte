@@ -1,11 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type {
-  ChatsChange,
-  ChatsRow,
-  ChatsWorkChange,
-  ResourcesCatalog,
-  StoreItem,
-} from "@nyte-ai/sdk/server";
+import type { ChatsChange, ChatsRow, ResourcesCatalog, StoreItem } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -60,7 +54,6 @@ export function once<T>(value: T, signal: AbortSignal | undefined): AsyncIterabl
 export function fakeConnection(options: {
   readonly snapshot: ChatsChange;
   readonly catalog?: ResourcesCatalog;
-  readonly work?: ChatsWorkChange;
   readonly children?: readonly ChatsRow[];
   readonly streams?: Readonly<Record<string, unknown>>;
   readonly answer?: (method: string, params: Record<string, unknown>) => unknown;
@@ -86,8 +79,6 @@ export function fakeConnection(options: {
       if (method === "catalog.watch" && options.catalog !== undefined) {
         return once(options.catalog, signal);
       }
-
-      if (method === "work.watch" && options.work !== undefined) return once(options.work, signal);
 
       const stream = options.streams?.[method];
 

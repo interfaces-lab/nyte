@@ -109,7 +109,7 @@ describe("the host's presentation", () => {
     expect(studio.seen).toHaveLength(1);
   });
 
-  it("shows a lasting loss as reconnecting at a second and unreachable at ten", () => {
+  it("shows a lasting loss as reconnecting at three seconds and unreachable at ten", () => {
     const studio = settled();
     studio.state.set(away());
 
@@ -137,6 +137,7 @@ describe("the host's presentation", () => {
       flap();
     }
     vi.advanceTimersByTime(STATUS_GRACE_MS - 800 - 1);
+    expect(STATUS_GRACE_MS).toBe(3000);
     expect(studio.status()).toEqual({ kind: "live" });
     vi.advanceTimersByTime(1);
     expect(studio.status()).toEqual({ kind: "away", phase: "reconnecting" });
@@ -156,13 +157,19 @@ describe("the host's presentation", () => {
     expect(studio.seen).toHaveLength(2);
   });
 
-  it("shows refused, offline and unstable at once", () => {
+  it("shows refused and unstable at once, and offline only once the connection drops and stays down", () => {
     const refused = settled();
     refused.state.set({ kind: "refused", reason: "unpaired", message: "Pair again." });
     expect(refused.status()).toEqual({ kind: "blocked", reason: "unpaired" });
 
     const offline = settled();
     offline.path.set({ kind: "offline", since: Date.now() });
+    vi.advanceTimersByTime(STATUS_GRACE_MS * 2);
+    expect(offline.status()).toEqual({ kind: "live" });
+    offline.state.set(away());
+    vi.advanceTimersByTime(STATUS_GRACE_MS - 1);
+    expect(offline.status()).toEqual({ kind: "live" });
+    vi.advanceTimersByTime(1);
     expect(offline.status()).toEqual({ kind: "offline" });
 
     const unstable = settled();
@@ -170,7 +177,7 @@ describe("the host's presentation", () => {
     expect(unstable.status()).toEqual({ kind: "away", phase: "unstable" });
   });
 
-  it("dials quietly for a second after launch, then says so, and is live the moment it opens", () => {
+  it("dials quietly for three seconds after launch, then says so, and is live the moment it opens", () => {
     const studio = host();
     expect(statusShown(studio.status())).toBe(false);
     vi.advanceTimersByTime(STATUS_GRACE_MS);

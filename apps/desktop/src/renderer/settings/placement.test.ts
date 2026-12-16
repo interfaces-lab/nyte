@@ -8,13 +8,13 @@ function setting(id: string, change: Partial<SettingsSetting> = {}): SettingsSet
 
 test("each section the server names becomes a page, in the order first named", () => {
   const placed = placeSettings([
-    setting("web.search", { section: "Web search" }),
+    setting("web.search", { section: "Web Search" }),
     setting("storage.snapshot_days", { section: "Storage", type: "integer" }),
     setting("notifications.enabled", { section: "Notifications" }),
     setting("notifications.done", { section: "Notifications" }),
   ]);
 
-  expect([...placed.custom.keys()]).toEqual(["Web search", "Storage", "Notifications"]);
+  expect([...placed.custom.keys()]).toEqual(["Web Search", "Storage", "Notifications"]);
   expect(placed.custom.get("Notifications")?.[0]?.settings.map((entry) => entry.id)).toEqual([
     "notifications.enabled",
     "notifications.done",

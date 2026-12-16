@@ -3,7 +3,8 @@ import { useEffectEvent, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { cursorStore, documentSlotKey } from "./cursors.ts";
 import type { DocumentHandle } from "./document.tsx";
-import { baseName } from "./format.ts";
+import { dropAt } from "../layout/drop.ts";
+import type { Edge } from "../layout/tree.ts";
 import {
   detachTab,
   findPane,
@@ -12,13 +13,13 @@ import {
   moveTabToSplit,
   splitPaneAtEdge,
   tabKey,
+  tabTitle,
   totalTabCount,
 } from "./split-layout.ts";
-import type { PaneDropEdge, SplitLayout, Tab, TabTransfer } from "./split-layout.ts";
+import type { DocumentTab, SplitLayout, Tab, TabTransfer } from "./split-layout.ts";
 
 const DRAG_THRESHOLD_PX = 4;
 const TAB_BAR_TOLERANCE_PX = 6;
-const EDGE_BAND_RATIO = 0.25;
 
 export interface DragHoverEvent {
   readonly dragId: string;
@@ -57,7 +58,7 @@ export interface WindowDragBridge {
   readonly onAcceptTab: (listener: (event: AcceptTabEvent) => void) => () => void;
 }
 
-export type PaneDropZone = PaneDropEdge | "center";
+export type PaneDropZone = Edge | "center";
 
 export type DropTarget =
   | {
@@ -125,7 +126,7 @@ function hitTestStage(clientX: number, clientY: number): DropTarget | null {
       continue;
     }
 
-    const paneId = strip.closest<HTMLElement>("[data-editor-pane]")?.dataset["editorPane"];
+    const paneId = strip.closest<HTMLElement>("[data-nyte-pane]")?.dataset["nytePane"];
 
     if (paneId === undefined) continue;
     const rtl = getComputedStyle(strip).direction === "rtl";
@@ -144,39 +145,11 @@ function hitTestStage(clientX: number, clientY: number): DropTarget | null {
     return { kind: "tabs", paneId, beforeKey: undefined };
   }
 
-  for (const pane of document.querySelectorAll<HTMLElement>("[data-editor-pane]")) {
-    const rect = pane.getBoundingClientRect();
+  const stage = document.querySelector<HTMLElement>("[data-editor-stage] [data-nyte-layout]");
+  const hit =
+    stage === null ? undefined : dropAt(stage, { x: clientX, y: clientY }, { center: true });
 
-    if (
-      rect.width <= 0 ||
-      rect.height <= 0 ||
-      clientX < rect.left ||
-      clientX > rect.right ||
-      clientY < rect.top ||
-      clientY > rect.bottom
-    ) {
-      continue;
-    }
-
-    const paneId = pane.dataset["editorPane"];
-
-    if (paneId === undefined) continue;
-    const rx = (clientX - rect.left) / rect.width;
-    const ry = (clientY - rect.top) / rect.height;
-    const dx = Math.min(rx, 1 - rx);
-    const dy = Math.min(ry, 1 - ry);
-
-    if (dx < EDGE_BAND_RATIO || dy < EDGE_BAND_RATIO) {
-      const zone: PaneDropEdge =
-        dx <= dy ? (rx < 0.5 ? "left" : "right") : ry < 0.5 ? "top" : "bottom";
-
-      return { kind: "pane", paneId, zone };
-    }
-
-    return { kind: "pane", paneId, zone: "center" };
-  }
-
-  return null;
+  return hit === undefined ? null : { kind: "pane", paneId: hit.pane, zone: hit.edge };
 }
 
 function suppressNextClick(): void {
@@ -218,12 +191,12 @@ function applyAcceptedTab(
   if (target?.kind === "pane" && target.zone !== "center") {
     const pane = findPane(layout, target.paneId);
 
-    return pane !== undefined && pane.tabs.length > 0
+    return pane !== undefined && pane.content.tabs.length > 0
       ? splitPaneAtEdge(layout, target.paneId, target.zone, newId, tab)
       : insertTab(layout, target.paneId, tab);
   }
 
-  return insertTab(layout, target?.paneId ?? layout.focusedId, tab);
+  return insertTab(layout, target?.paneId ?? layout.focus[0], tab);
 }
 
 export function useWindowTabDrag(input: {
@@ -268,7 +241,7 @@ export function useWindowTabDrag(input: {
   const commitExternalDrop = async (
     dragId: string,
     sourcePaneId: string,
-    tab: Tab,
+    tab: DocumentTab,
     key: string,
     grabOffset: { readonly x: number; readonly y: number },
   ): Promise<void> => {
@@ -276,7 +249,7 @@ export function useWindowTabDrag(input: {
 
     if (windows === undefined) return;
     const onlyTab = totalTabCount(input.layout) <= 1;
-    let transferredTab: Tab = tab;
+    let transferredTab: DocumentTab = tab;
 
     if (tab.kind === "file") {
       const slot = documentSlotKey(sourcePaneId, tab.path);
@@ -327,7 +300,8 @@ export function useWindowTabDrag(input: {
     const targetEl = event.currentTarget;
     const dragId = crypto.randomUUID();
     const key = tabKey(tab);
-    const label = baseName(tab.path);
+    const label = tabTitle(tab);
+    const windows = tab.kind === "terminal" ? undefined : input.windows;
     const grabOffset = {
       x: Math.round(Math.max(0, Math.min(startX, 360))),
       y: Math.round(Math.max(12, Math.min(startY, 44))),
@@ -359,7 +333,7 @@ export function useWindowTabDrag(input: {
       lastTarget = null;
       if (notifyExternalCancel && (externalNotified || outside)) {
         externalNotified = false;
-        input.windows?.dragCancel(dragId);
+        windows?.dragCancel(dragId);
       }
     };
 
@@ -404,7 +378,7 @@ export function useWindowTabDrag(input: {
         cancelExternalRaf();
         if (externalNotified) {
           externalNotified = false;
-          input.windows?.dragCancel(dragId);
+          windows?.dragCancel(dragId);
         }
         const nextTarget = hitTestStage(moveEvent.clientX, moveEvent.clientY);
 
@@ -421,11 +395,11 @@ export function useWindowTabDrag(input: {
         setLocalDropTarget(null);
       }
 
-      if (input.windows !== undefined && externalRaf === null) {
+      if (windows !== undefined && externalRaf === null) {
         externalRaf = requestAnimationFrame(() => {
           externalRaf = null;
           externalNotified = true;
-          input.windows?.dragMove({ dragId, folder: input.folder, label });
+          windows?.dragMove({ dragId, folder: input.folder, label });
         });
       }
     };
@@ -444,7 +418,7 @@ export function useWindowTabDrag(input: {
       suppressNextClick();
 
       if (inside) {
-        if (hadExternal) input.windows?.dragCancel(dragId);
+        if (hadExternal) windows?.dragCancel(dragId);
         if (finalTarget !== null) {
           input.onCommit();
           input.updateLayout((current) =>
@@ -455,9 +429,9 @@ export function useWindowTabDrag(input: {
         return;
       }
 
-      if (input.windows !== undefined) {
+      if (windows !== undefined && tab.kind !== "terminal") {
         void commitExternalDrop(dragId, paneId, tab, key, grabOffset).catch(() => {
-          input.windows?.dragCancel(dragId);
+          windows?.dragCancel(dragId);
         });
       }
     };

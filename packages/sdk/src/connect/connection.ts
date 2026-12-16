@@ -65,8 +65,9 @@ export interface OpenOptions {
 }
 
 /**
- * A connection to the server that reconnects on its own. `call` and `watch` wait for it to open;
- * a dropped call is sent again only when the API says it may be.
+ * A connection to the server that reconnects on its own. A stream the API says may be opened
+ * again goes out with the handshake, a round trip sooner; anything else waits for the connection
+ * to open. A dropped call is sent again only when the API says it may be.
  *
  * @see {@linkcode open}
  */
@@ -90,10 +91,12 @@ const LONGEST_RETRY_MS = 5000;
 const LONGEST_UNSTABLE_RETRY_MS = 30_000;
 const UNSTABLE_AFTER_EARLY_DROPS = 3;
 const HEALTHY_AFTER_MS = 5000;
-const DIAL_DEADLINE_MS = 8000;
-const WAKE_REDIALS_AFTER_MS = 1000;
+const DIAL_DEADLINE_MS = 15_000;
+const WAKE_REDIALS_AFTER_MS = 5000;
 const WAKE_QUIET_MS = 1000;
-const PROBE_MS = 3000;
+const PROBE_MS = 15_000;
+const HEARTBEAT_MS = 10_000;
+const SERVER_DROPS_AFTER_MS = 45_000;
 const CLOSED = "The connection to the server closed.";
 const SILENT = "The server didn't answer.";
 
@@ -108,6 +111,11 @@ const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
  * doubles the wait from 250 ms up to 5 s. Three such drops in a row make the connection unstable,
  * and its waits grow up to 30 s. It never stops retrying until it is closed or refused.
  *
+ * An open connection the server has sent nothing on for 10 s asks the server whether it is there,
+ * so the server always hears the client, and is dropped when 15 s pass without an answer. A wake
+ * after 45 s with nothing heard, longer than the server keeps a silent connection, dials again at
+ * once.
+ *
  * @example
  * ```ts
  * const connection = open(webSocketDial(url), { server: pairedServerId, outbox: store });
@@ -121,7 +129,9 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let closed = false;
   let current: Server | null = null;
   let connecting: Promise<Server> | null = null;
-  let dialing: { readonly started: number; readonly quit: AbortController } | undefined;
+  let dialing:
+    | { readonly started: number; readonly quit: AbortController; readonly server: Server }
+    | undefined;
   let failures = 0;
   let earlyDrops = 0;
   let skipWait = false;
@@ -129,6 +139,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let openedAt = 0;
   let heardAt = -Infinity;
   let probing = false;
+  let heartbeat: ReturnType<typeof setTimeout> | undefined;
   let gated = false;
   let retryNow = (): void => undefined;
   const ending = new AbortController();
@@ -157,7 +168,10 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
 
   const drop = (server: Server, reason: string): void => {
     const active = current === server;
-    if (active) current = null;
+    if (active) {
+      current = null;
+      clearTimeout(heartbeat);
+    }
     server.close();
     if (!active || halted()) return;
     if (heardAt > -Infinity && Date.now() - openedAt >= HEALTHY_AFTER_MS) {
@@ -180,7 +194,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       () => quit.abort(new ServerError("unavailable", SILENT)),
       DIAL_DEADLINE_MS,
     );
-    dialing = { started: Date.now(), quit };
+    dialing = { started: Date.now(), quit, server };
     let ended: string | undefined;
     socket.addEventListener("close", (event?: { readonly reason?: string }) => {
       if (event?.reason) ended = event.reason;
@@ -213,6 +227,11 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       current = server;
       openedAt = Date.now();
       heardAt = -Infinity;
+      const beat = (): void => {
+        if (quietFor() >= HEARTBEAT_MS) probe(server);
+        heartbeat = setTimeout(beat, HEARTBEAT_MS);
+      };
+      heartbeat = setTimeout(beat, HEARTBEAT_MS);
       state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
       return server;
     } catch (cause) {
@@ -307,11 +326,34 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }
   };
 
+  const quietFor = (): number => Date.now() - Math.max(openedAt, heardAt);
+
+  const probe = (live: Server): void => {
+    if (probing) return;
+    probing = true;
+    const asked = Date.now();
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), PROBE_MS);
+    live
+      .call("server.version", {}, { signal: late.signal })
+      .catch((cause: unknown) => {
+        if (heardAt >= asked) return;
+        drop(live, late.signal.aborted ? SILENT : msg(cause));
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        probing = false;
+      });
+  };
+
   const watch: Server["watch"] = async function* (method, params, opts) {
     while (!aborted(opts?.signal)) {
       let live: Server | undefined;
       try {
-        live = await connected(opts?.signal);
+        live =
+          current === null && dialing !== undefined && methods[method].repeatable === true
+            ? dialing.server
+            : await connected(opts?.signal);
         return yield* live.watch(method, params, opts);
       } catch (cause) {
         if (aborted(opts?.signal)) return undefined;
@@ -348,21 +390,12 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         retryNow();
         return;
       }
-      if (probing || Date.now() - heardAt < WAKE_QUIET_MS) return;
-      probing = true;
-      const asked = Date.now();
-      const late = new AbortController();
-      const timer = setTimeout(() => late.abort(), PROBE_MS);
-      live
-        .call("server.version", {}, { signal: late.signal })
-        .catch((cause: unknown) => {
-          if (heardAt >= asked) return;
-          drop(live, late.signal.aborted ? SILENT : msg(cause));
-        })
-        .finally(() => {
-          clearTimeout(timer);
-          probing = false;
-        });
+      if (quietFor() >= SERVER_DROPS_AFTER_MS) {
+        skipWait = true;
+        return drop(live, SILENT);
+      }
+      if (Date.now() - heardAt < WAKE_QUIET_MS) return;
+      probe(live);
     },
     close() {
       closed = true;

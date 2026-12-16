@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
+import path from "node:path";
 import type {
   EffortLevel,
   ModelInfo,
@@ -8,12 +9,18 @@ import type {
   PermissionResult,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ModelsModel, StoreFailure, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
+import type {
+  ChatsWrite,
+  ModelsModel,
+  StoreFailure,
+  StoreThinking,
+  StoreUsage,
+} from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../agents/thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import { addUsage } from "../agents/writer.ts";
+import { addUsage, nyteToolName } from "../agents/writer.ts";
 import {
   errorMessage,
   list,
@@ -37,7 +44,7 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser, readFileText } from "./harness.ts";
 
 export interface ClaudeRun extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
@@ -241,6 +248,7 @@ function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserM
 
 interface ActiveTurn {
   readonly sink: TurnSink;
+  readonly cwd: string;
   readonly pendingMessageUuids: Set<string>;
   readonly streamedBlocks: Set<string>;
   readonly completion: PromiseWithResolvers<void>;
@@ -448,6 +456,7 @@ async function startSession(
 
       const turn: ActiveTurn = {
         sink,
+        cwd: session.cwd,
         pendingMessageUuids: new Set(),
         streamedBlocks: new Set(),
         completion: Promise.withResolvers<void>(),
@@ -534,7 +543,7 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
       if (block["type"] === "tool_use") {
         writer.toolOutput(
           parentToolUseId,
-          `${nonEmpty(block["name"]) ?? "tool"} ${JSON.stringify(block["input"] ?? {})}\n`,
+          `${describeInnerCall(nonEmpty(block["name"]) ?? "tool", record(block["input"]) ?? {}, turn.cwd)}\n`,
         );
       }
     }
@@ -570,15 +579,67 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
 
 function handleToolResults(turn: ActiveTurn, sent: Json): void {
   if (nonEmpty(sent["parent_tool_use_id"]) !== undefined) return;
-  for (const block of records(record(sent["message"])?.["content"])) {
+  const results = records(record(sent["message"])?.["content"]).filter(
+    (block) => block["type"] === "tool_result",
+  );
+  const output = results.length === 1 ? record(sent["tool_use_result"]) : undefined;
+
+  for (const block of results) {
     const id = nonEmpty(block["tool_use_id"]);
 
-    if (block["type"] !== "tool_result" || id === undefined) continue;
+    if (id === undefined) continue;
+    const failed = block["is_error"] === true;
+
     turn.sink.writer.toolResult(id, {
       text: extractContentText(block["content"]),
-      outcome: block["is_error"] === true ? "error" : "ok",
+      outcome: failed ? "error" : "ok",
+      edits: failed || output === undefined ? [] : readToolEdits(output, turn.cwd),
     });
   }
+}
+
+export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
+  const file = nonEmpty(output["filePath"]);
+  const before = str(output["originalFile"]);
+  const content = str(output["content"]);
+  const oldString = nonEmpty(output["oldString"]);
+
+  if (file === undefined || output["staged"] === true) return [];
+  const absolute = path.resolve(cwd, file);
+
+  if ((output["type"] === "create" || output["type"] === "update") && content !== undefined) {
+    return [{ path: absolute, old_text: before, new_text: content }];
+  }
+  if (before === undefined || oldString === undefined) return [];
+  const newString = str(output["newString"]) ?? "";
+  const after = !before.includes(oldString)
+    ? readFileText(absolute)
+    : output["replaceAll"] === true
+      ? before.split(oldString).join(newString)
+      : before.replace(oldString, () => newString);
+
+  return after === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
+}
+
+const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([
+  ["Read", ["Read", "file_path"]],
+  ["Bash", ["Ran", "command"]],
+  ["Grep", ["Searched", "pattern"]],
+  ["Glob", ["Found", "pattern"]],
+  ["Edit", ["Edited", "file_path"]],
+  ["MultiEdit", ["Edited", "file_path"]],
+  ["Write", ["Edited", "file_path"]],
+  ["NotebookEdit", ["Edited", "notebook_path"]],
+  ["WebFetch", ["Fetched", "url"]],
+  ["WebSearch", ["Searched the web for", "query"]],
+]);
+
+export function describeInnerCall(name: string, input: Json, cwd: string): string {
+  const [verb, key] = INNER_CALLS.get(name) ?? [nyteToolName(name) ?? name, undefined];
+  const subject = nonEmpty(key === undefined ? Object.values(input).find(nonEmpty) : input[key]);
+  const line = subject?.split("\n")[0]?.replaceAll(`${cwd}/`, "").slice(0, 160);
+
+  return line === undefined ? verb : `${verb} ${line}`;
 }
 
 function handleResultMessage(turn: ActiveTurn, result: Json, cumulativeCostUsd: number): number {

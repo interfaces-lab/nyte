@@ -10,6 +10,7 @@ import type {
   StoreFile,
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
+import { FIND_FILES_TOOL, canonicalTool, harnessDetail } from "./harness-tools.ts";
 import { partKeys } from "./part-keys.ts";
 import { namedTool } from "./tool-words.ts";
 
@@ -26,6 +27,14 @@ export type ToolClass =
   | { readonly kind: "read"; readonly path: string }
   | { readonly kind: "list"; readonly path: string }
   | { readonly kind: "edit"; readonly path: string }
+  | {
+      readonly kind: "search";
+      /** The pattern searched for, or the glob files were found by. */
+      readonly query: string;
+      readonly path?: string;
+      /** It found files by name, not text in them. */
+      readonly files: boolean;
+    }
   | { readonly kind: "shell"; readonly command: string; readonly description?: string }
   | {
       readonly kind: "delegate";
@@ -33,7 +42,12 @@ export type ToolClass =
       readonly title: string | null;
       readonly child: IdChat | null;
     }
-  | { readonly kind: "custom"; readonly label: string };
+  | {
+      readonly kind: "custom";
+      readonly label: string;
+      /** What the call acted on, for a tool whose words have no subject of their own. */
+      readonly detail?: string;
+    };
 
 /** An image the tool returned, which `/api/attachments` serves by its path. */
 export type ToolFile = StoreFile & { readonly kind: "file" };
@@ -143,6 +157,7 @@ const OLD_TOOL_KINDS = new Map<string, string>([
   ["task", "delegate"],
   ["create", "delegate"],
   ["canvas_render", "render"],
+  ["find_files", "search"],
 ]);
 
 const DELEGATE_TOOLS = new Map<string, DelegateRole>([
@@ -154,9 +169,10 @@ const DELEGATE_TOOLS = new Map<string, DelegateRole>([
   ["stop", "stop"],
 ]);
 
-function inputText(step: Pick<ChatsStep, "input">, key: string): string | undefined {
-  const value = step.input?.[key];
-  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+function inputText(input: ChatsStep["input"], ...keys: readonly string[]): string | undefined {
+  return keys
+    .map((key) => input?.[key])
+    .find((value): value is string => typeof value === "string" && value.trim() !== "");
 }
 
 function labelSubject(
@@ -167,7 +183,7 @@ function labelSubject(
   const prefix = `${step.name ?? ""}${separator}`;
   if (!label.startsWith(prefix)) return undefined;
   const subject = label.slice(prefix.length).trim();
-  return subject === "" ? undefined : subject;
+  return subject === "" || subject.startsWith("{") ? undefined : subject;
 }
 
 function agentTitle(text: string): string {
@@ -178,30 +194,45 @@ function agentTitle(text: string): string {
 
 /**
  * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
- * input. A `list` with no path lists the chat's folder. A delegate is titled as the server titles
- * its chat, by its `title` or its task's first line cut to 60 characters, so a card and the
- * chat's row agree. A tool with no words of its own reads by the title its extension gave it, and
- * a step the server can't classify (an engine's own tool that no extension presents) falls back
- * to its name, which reads as "Ran <name>".
+ * input. A harness's call reads as the Nyte tool it stands for (see {@linkcode canonicalTool}),
+ * not by the server's view of the harness's name, and with the harness's own keys, such as
+ * `file_path` for `path` and `description` for `title`. A `list` with no path lists
+ * the chat's folder. A delegate is titled as the server titles its chat, by its `title` or its
+ * task's first line cut to 60 characters, so a card and the chat's row agree. A tool with no
+ * words of its own reads by the title its extension gave it, and a step the server can't classify
+ * (an engine's own tool that no extension presents) falls back to its name, which reads as
+ * "Ran <name>".
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
 ): ToolClass {
-  const name = step.name ?? "";
+  const stored = step.name ?? "";
+  const called = canonicalTool(stored, step.input);
+  const { name, input } = called;
+  const tool = name === stored ? step.tool : undefined;
+  const path = inputText(input, "path", "file_path", "notebook_path");
 
-  const kind = step.tool?.kind ?? OLD_TOOL_KINDS.get(name) ?? name;
+  const kind = tool?.kind ?? OLD_TOOL_KINDS.get(name) ?? name;
 
   switch (kind) {
     case "edit": {
-      const path = inputText(step, "path") ?? step.edits?.[0]?.path ?? labelSubject(step, " ");
-      if (path !== undefined) return { kind: "edit", path };
+      const edited = path ?? step.edits?.[0]?.path ?? labelSubject(step, " ");
+      if (edited !== undefined) return { kind: "edit", path: edited };
       break;
+    }
+    case "search": {
+      const query = inputText(input, "query", "pattern");
+      if (query === undefined) break;
+      const files = name === FIND_FILES_TOOL;
+      return path === undefined
+        ? { kind: "search", query, files }
+        : { kind: "search", query, path, files };
     }
     case "shell": {
       const label = step.label ?? "";
       const command =
-        inputText(step, "command") ?? (label.startsWith("$ ") ? label.slice(2) : undefined);
-      const description = inputText(step, "description");
+        inputText(input, "command") ?? (label.startsWith("$ ") ? label.slice(2) : undefined);
+      const description = inputText(input, "description");
       if (command !== undefined) {
         return description === undefined
           ? { kind: "shell", command }
@@ -211,20 +242,20 @@ export function toolClass(
     }
     case "read":
     case "list": {
-      const path = inputText(step, "path") ?? (name === "list" ? "." : undefined);
-      if (path !== undefined) return { kind, path };
+      const place = path ?? (name === "list" ? "." : undefined);
+      if (place !== undefined) return { kind, path: place };
       break;
     }
     case "delegate": {
       const role =
         name === "delegate"
-          ? step.input?.["background"] === true
+          ? input?.["background"] === true || input?.["run_in_background"] === true
             ? "create"
             : "task"
           : DELEGATE_TOOLS.get(name);
       if (role === undefined) break;
-      const task = inputText(step, "title") ?? inputText(step, "task") ?? labelSubject(step, ": ");
-      const named = inputText(step, "chat");
+      const task = inputText(input, "title", "description", "task") ?? labelSubject(step, ": ");
+      const named = inputText(input, "chat");
       return {
         kind: "delegate",
         role,
@@ -236,25 +267,26 @@ export function toolClass(
       return { kind: "custom", label: "codemode" };
     case "render": {
       if (name === "canvas_preview") return { kind: "custom", label: "Previewing canvas" };
-      const subject = labelSubject(step, " ");
-      const title = inputText(step, "title") ?? (subject?.startsWith("{") ? undefined : subject);
+      const title = inputText(input, "title") ?? labelSubject(step, " ");
       if (title === undefined) break;
-      const updates = typeof step.input?.["canvas"] === "string";
+      const updates = typeof input?.["canvas"] === "string";
       return { kind: "custom", label: `${updates ? "Updating" : "Rendering"} ${title}` };
     }
     default:
       break;
   }
 
-  const extension = step.tool?.extension;
+  const extension = tool?.extension;
   if (extension?.startsWith("mcp_") === true) {
-    const tool = name.startsWith(extension) ? name.slice(extension.length) : name;
+    const named = name.startsWith(extension) ? name.slice(extension.length) : name;
     const server = extension.replace(/^mcp_+/u, "");
-    return { kind: "custom", label: `${server}: ${step.tool?.title ?? tool.replace(/^_+/u, "")}` };
+    return { kind: "custom", label: `${server}: ${tool?.title ?? named.replace(/^_+/u, "")}` };
   }
-  const title = step.tool?.title;
+  const title = tool?.title;
   if (title !== undefined && namedTool(name) === undefined) return { kind: "custom", label: title };
-  return { kind: "custom", label: name === "" ? (step.label ?? "tool") : name };
+  const label = name === "" ? (step.label ?? "tool") : name;
+  const detail = harnessDetail(called);
+  return detail === undefined ? { kind: "custom", label } : { kind: "custom", label, detail };
 }
 
 /** How the run that wrote a turn ended, or that it still runs. */
@@ -350,10 +382,11 @@ function openStatus(run: RunState): PartStatus {
 }
 
 function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
+  const called = canonicalTool(call.name, call.input);
   const state = {
     call: call.id,
-    name: call.name,
-    args: call.input ?? null,
+    name: called.name,
+    args: called.input ?? null,
     class: toolClass(call),
   };
 
@@ -437,10 +470,11 @@ export function stepMessages({
         });
         break;
       case "tool": {
+        const called = canonicalTool(step.name ?? "", step.input);
         const call = {
           call: step.key,
-          name: step.name ?? "",
-          args: step.input ?? null,
+          name: called.name,
+          args: called.input ?? null,
           class: toolClass(step),
         };
         const done = step.result !== undefined || step.outcome !== undefined;
@@ -517,6 +551,7 @@ export function stepMessages({
   for (const item of live) {
     const key = `call:${item.id}`;
     if (item.kind !== "tool" || item.name === undefined || saved.has(key)) continue;
+    const called = canonicalTool(item.name, item.input);
     messages.push({
       kind: "part",
       id: key,
@@ -525,8 +560,8 @@ export function stepMessages({
       status: { kind: "live" },
       state: {
         call: key,
-        name: item.name,
-        args: item.input ?? null,
+        name: called.name,
+        args: called.input ?? null,
         class: toolClass(item),
         phase: "running",
         progress: item.text === "" ? null : { text: item.text },

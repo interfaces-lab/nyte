@@ -4,6 +4,15 @@ import { create, keyframes, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { conversation } from "../theme/schema.stylex.ts";
 
+const SHOWN_AFTER_MS = 200;
+
+const FADE_IN_MS = 150;
+
+const reveal = keyframes({
+  "0%": { opacity: 0 },
+  "100%": { opacity: 1 },
+});
+
 const pulse = keyframes({
   "0%": { opacity: 0.55 },
   "50%": { opacity: 1 },
@@ -11,6 +20,13 @@ const pulse = keyframes({
 });
 
 const styles = create({
+  shown: {
+    animationName: reveal,
+    animationDelay: `${SHOWN_AFTER_MS}ms`,
+    animationDuration: `${FADE_IN_MS}ms`,
+    animationFillMode: "both",
+    animationTimingFunction: "ease-out",
+  },
   rows: {
     display: "flex",
     flexDirection: "column",
@@ -55,20 +71,22 @@ const styles = create({
 /** The two turns a chat shows in place of its own while it opens. */
 export function TranscriptSkeleton(): ReactElement {
   return (
-    <div role="status" aria-label="Loading chat" {...props(styles.rows)}>
-      {[
-        ["28%", "92%", "84%", "61%"],
-        ["36%", "88%", "47%"],
-      ].map((lines) => (
-        <div key={lines[0]} {...props(styles.turn)}>
-          <div {...props(styles.card)} />
-          <div {...props(styles.row)}>
-            {lines.map((width) => (
-              <div key={width} {...props(styles.line(width))} />
-            ))}
+    <div role="status" aria-label="Loading chat" {...props(styles.shown)}>
+      <div {...props(styles.rows)}>
+        {[
+          ["28%", "92%", "84%", "61%"],
+          ["36%", "88%", "47%"],
+        ].map((lines) => (
+          <div key={lines[0]} {...props(styles.turn)}>
+            <div {...props(styles.card)} />
+            <div {...props(styles.row)}>
+              {lines.map((width) => (
+                <div key={width} {...props(styles.line(width))} />
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

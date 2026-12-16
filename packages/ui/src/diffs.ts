@@ -1,4 +1,5 @@
 export {
+  compileSearchQuery,
   DEFAULT_CODE_VIEW_LAYOUT,
   getFiletypeFromFileName,
   getHighlighterIfLoaded,
@@ -10,13 +11,15 @@ export {
 
 export type {
   CodeViewLineSelection,
-  CodeViewSearch,
   FileContents,
   FileDiffLoadedFiles,
   FileDiffMetadata,
   FileDiffOptions,
   LineAnnotation,
   PostRenderPhase,
+  SearchPanelMode,
+  SearchPanelView,
+  SearchSession,
   SelectedLineRange,
   SupportedLanguages,
   TokenEventBase,

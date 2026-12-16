@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { appendFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const log = process.env.FAKE_CODEX_LOG;
@@ -53,13 +54,14 @@ const say = (threadId, id, text) => {
   notify("item/agentMessage/delta", { threadId, itemId: id, delta: text });
   item(threadId, "completed", { type: "agentMessage", id, text });
 };
-const command = (threadId, id, line) => {
+const command = (threadId, id, line, extra = {}) => {
   const value = {
     type: "commandExecution",
     id,
     command: `/bin/zsh -lc '${line}'`,
     cwd: threads.get(threadId),
     status: "inProgress",
+    ...extra,
   };
 
   item(threadId, "started", value);
@@ -126,6 +128,76 @@ async function runTurn(threadId, turnId, text) {
     });
 
     say(threadId, `msg-${n}-asked`, `You chose ${answer.answers.color.answers.join(",")}`);
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text.includes("inspect")) {
+    command(threadId, `exec-inspect-${n}`, "cat a.txt && rg foo src", {
+      commandActions: [
+        { type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" },
+        { type: "search", command: "rg foo src", query: "foo", path: "src" },
+      ],
+    })("a\n", "completed", 0);
+    say(threadId, `msg-${n}-inspected`, "Inspected.");
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text.includes("patch")) {
+    const cwd = threads.get(threadId);
+    const value = {
+      type: "fileChange",
+      id: `patch-${n}`,
+      status: "inProgress",
+      changes: [
+        { path: join(cwd, "edit.txt"), kind: { type: "update", move_path: null }, diff: "" },
+        { path: "added.txt", kind: { type: "add" }, diff: "" },
+        { path: join(cwd, "gone.txt"), kind: { type: "delete" }, diff: "" },
+        {
+          path: join(cwd, "old-name.txt"),
+          kind: { type: "update", move_path: join(cwd, "new-name.txt") },
+          diff: "",
+        },
+      ],
+    };
+
+    item(threadId, "started", value);
+    await ask("item/fileChange/requestApproval", { threadId, itemId: value.id });
+    writeFileSync(join(cwd, "edit.txt"), "one\nTWO\n");
+    writeFileSync(join(cwd, "added.txt"), "fresh\n");
+    rmSync(join(cwd, "gone.txt"));
+    rmSync(join(cwd, "old-name.txt"));
+    writeFileSync(join(cwd, "new-name.txt"), "moved\n");
+    item(threadId, "completed", { ...value, status: "completed" });
+    say(threadId, `msg-${n}-patched`, "Patched.");
+    complete(threadId, turnId, "completed");
+
+    return;
+  }
+
+  if (text.includes("plan")) {
+    notify("turn/plan/updated", {
+      threadId,
+      turnId,
+      explanation: "Two steps.",
+      plan: [
+        { step: "Read the code", status: "completed" },
+        { step: "Fix the bug", status: "inProgress" },
+      ],
+    });
+    notify("turn/plan/updated", {
+      threadId,
+      turnId,
+      explanation: null,
+      plan: [
+        { step: "Read the code", status: "completed" },
+        { step: "Fix the bug", status: "completed" },
+      ],
+    });
+    say(threadId, `msg-${n}-planned`, "Planned.");
     complete(threadId, turnId, "completed");
 
     return;

@@ -14,10 +14,14 @@ const FLUSH_DEBOUNCE_MS = 200;
 
 const STORED_IMAGE_LIMIT = 256 * 1024;
 
+/**
+ * Whose draft it is: a chat's, or a New Chat's by its draft ID, under the `tab:` key it had when
+ * New Chats were tabs.
+ */
 export type DraftOwner = `chat:${string}` | `tab:${string}`;
 
 /**
- * What the person chose for the chat a New Chat tab starts: its model with a thinking level, and
+ * What the person chose for the chat a New Chat starts: its model with a thinking level, and
  * whether Chat or Code answers. What they left alone is absent, and follows the server's default.
  */
 export interface DraftStart {
@@ -31,7 +35,7 @@ const NO_START: DraftStart = {};
 export interface KeptDraft {
   readonly draft: ComposerDraft;
   readonly updatedAt: number;
-  /** The chat a New Chat tab's uploads go under: the one its first send creates. */
+  /** The chat a New Chat's uploads go under: the one its first send creates. */
   readonly chat?: IdChat;
   readonly start?: DraftStart;
 }
@@ -151,7 +155,7 @@ function blobDataUrl(blob: Blob): Promise<string> {
 
 /**
  * Adapted from the old `drafts/drafts.ts`: what the person typed and attached, kept per chat and
- * per New Chat tab across switching away and relaunching. Writes wait briefly and go out when the
+ * per New Chat across switching away and relaunching. Writes wait briefly and go out when the
  * page hides. Attachments are already on the server, so a kept draft holds their paths; an image
  * keeps its preview when it is small enough to store, and comes back as a file chip when not.
  */
@@ -210,7 +214,7 @@ export class ComposerDrafts {
     return draft;
   }
 
-  /** The chat a New Chat tab's uploads go under, claimed once and kept with the draft. */
+  /** The chat a New Chat's uploads go under, claimed once and kept with the draft. */
   claimChat(owner: DraftOwner): IdChat {
     const previous = this.kept.get(owner);
 
@@ -223,12 +227,12 @@ export class ComposerDrafts {
     return chat;
   }
 
-  /** What a New Chat tab's chat starts with, where the person chose it. */
+  /** What a New Chat's chat starts with, where the person chose it. */
   start(owner: DraftOwner): DraftStart {
     return this.kept.get(owner)?.start ?? NO_START;
   }
 
-  /** Keeps a choice for the chat a New Chat tab starts, for that tab alone. */
+  /** Keeps a choice for the chat a New Chat starts, for that New Chat alone. */
   choose(owner: DraftOwner, choice: DraftStart): void {
     const previous = this.kept.get(owner);
     this.kept.set(owner, {
@@ -251,10 +255,15 @@ export class ComposerDrafts {
     this.changed(owner, persistedDraft(previous.draft), EMPTY_DRAFT.composer);
   }
 
-  /** Drops the drafts of New Chat tabs that are no longer open. */
-  keepTabs(open: ReadonlySet<string>): void {
-    for (const owner of this.kept.keys()) {
-      if (owner.startsWith("tab:") && !open.has(owner.slice(4))) this.forget(owner);
+  /**
+   * Drops what New Chats no pane shows kept without anything typed. A typed draft stays, listed in
+   * the sidebar, until it is sent or deleted.
+   */
+  keepDrafts(open: ReadonlySet<string>): void {
+    for (const [owner, kept] of this.kept) {
+      if (owner.startsWith("tab:") && !open.has(owner.slice(4)) && !draftHasContent(kept.draft)) {
+        this.forget(owner);
+      }
     }
   }
 

@@ -9,7 +9,7 @@ import {
   formatTokens,
 } from "@nyte-ai/sdk/view";
 import { useConnection } from "../computers/host-context.tsx";
-import { iconSizes, sizes, space, useTheme } from "../ui/theme.ts";
+import { iconSizes, space, useTheme } from "../ui/theme.ts";
 
 /**
  * How much of its model's context window the chat's latest response took, as "42% used · 84K /
@@ -36,18 +36,15 @@ export function ContextRow({
   const detail = `${formatTokens(context.tokens)} / ${formatTokens(context.window)}`;
 
   return (
-    <Host matchContents={{ horizontal: true }} style={contextHost} ignoreSafeArea="all">
+    <Host matchContents ignoreSafeArea="all">
       <HStack
-        spacing={space.tight}
-        modifiers={[
-          frame({ minHeight: sizes.target }),
-          accessibilityLabel(`Context ${used}, ${detail} tokens`),
-        ]}
+        spacing={space.glyphLabel}
+        modifiers={[accessibilityLabel(`Context ${used}, ${detail} tokens`)]}
       >
         <Image
           systemName={near ? "gauge.high" : "gauge.medium"}
-          size={iconSizes.chevron}
-          modifiers={[foregroundStyle(tone)]}
+          size={iconSizes.chip}
+          modifiers={[foregroundStyle(tone), frame({ width: iconSizes.status })]}
         />
         <Text modifiers={[font(chipFont), foregroundStyle(tone)]}>{used}</Text>
         <Text modifiers={[font(detailFont), foregroundStyle(theme.tertiaryLabel)]}>{detail}</Text>
@@ -59,5 +56,3 @@ export function ContextRow({
 const chipFont = { textStyle: "footnote", weight: "medium" } as const;
 
 const detailFont = { textStyle: "footnote" } as const;
-
-const contextHost = { minHeight: sizes.target } as const;

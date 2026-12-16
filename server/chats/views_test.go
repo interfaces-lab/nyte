@@ -1,6 +1,7 @@
 package chats_test
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -557,6 +558,42 @@ func TestBriefWorkHoldsABusyTurnInOnePageWithoutWhatItsCallsDid(t *testing.T) {
 	again := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn, "brief": true, "before": full[40]["key"]}).Decode[workPage]("")
 	if keys := len(again.Steps); keys != 40 || again.Earlier != "" || !reflect.DeepEqual(again.Steps, brief.Steps[:40]) {
 		t.Errorf("a brief page before step 40 has %d steps and earlier %q, want the 40 steps before it as the first page had them", keys, again.Earlier)
+	}
+}
+
+func TestATurnLongerThanTheChatReadsAtOnceCarriesTheStepsWorkListHas(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("go", "steer")
+	s.claims()
+	for i := range 140 {
+		call := fmt.Sprintf("c%d", i)
+		s.held.Append(enginetest.ToolCall(call, "read", params{"path": fmt.Sprintf("file%d.go", i)})).AssertOK()
+		s.held.Respond(call, strings.Repeat("line\n", 200))
+	}
+	s.held.Reply("Read them all.")
+	s.held.Finish()
+
+	for _, brief := range []bool{false, true} {
+		read := s.Owner().Call("chats.read", params{"chat": s.chat, "brief": brief}).JSON()
+		listed := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn, "brief": brief}).JSON()
+
+		if got, want := read.Raw("turns.0.steps"), listed.Raw("steps"); !bytes.Equal(got, want) {
+			t.Errorf("brief %v: chats.read's turn carries %d bytes of steps, want work.list's %d", brief, len(got), len(want))
+		}
+		got := read.Decode[struct {
+			Earlier string `json:"earlier_steps"`
+		}]("turns.0").Earlier
+		want := listed.Decode[struct {
+			Earlier string `json:"earlier"`
+		}]("").Earlier
+		if got != want {
+			t.Errorf("brief %v: chats.read's turn has earlier_steps %q, want work.list's earlier %q", brief, got, want)
+		}
+		if !brief && want == "" {
+			t.Error("the full steps fit one page, so the test shows nothing about a turn with older steps")
+		}
 	}
 }
 

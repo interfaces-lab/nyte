@@ -766,7 +766,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const PROBE_MS = 3000;
+const PROBE_MS = 15_000;
 const LONGEST_FIRST_RETRY_MS = 300;
 
 test("a stream opens again when wake finds a server that stopped answering and never said it closed", async () => {

@@ -75,7 +75,7 @@ function fakeConnection(options: {
 
       if (answered !== undefined) return Promise.resolve(answered);
 
-      return Promise.resolve({ chats: [], steps: [] });
+      return Promise.resolve({ chats: [] });
     },
   };
 
@@ -98,6 +98,7 @@ function turnFor(text: string, run: string): ChatsChange["turns"][number] {
     sequence: "1",
     text,
     work: {},
+    steps: [],
   };
 }
 

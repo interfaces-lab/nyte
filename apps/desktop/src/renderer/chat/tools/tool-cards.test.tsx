@@ -167,14 +167,6 @@ const QUESTIONS: Partial<ChatsStep> = {
 };
 
 function transcript(question: Partial<ChatsStep>, status: ChatsRunView["status"]): string {
-  const turn: ChatsTurn = {
-    id: "turn_1",
-    run: "run_1",
-    created_at: "2026-12-11T16:58:00.000Z",
-    sequence: "1",
-    text: "Rename the setting and ask me which default to ship.",
-    work: { steps: 2, calls: 2 },
-  };
   const read = step({
     name: "read",
     tool: { kind: "read", title: "Read" },
@@ -182,12 +174,21 @@ function transcript(question: Partial<ChatsStep>, status: ChatsRunView["status"]
     result: "entry_r",
     outcome: "ok",
   });
+  const turn: ChatsTurn = {
+    id: "turn_1",
+    run: "run_1",
+    created_at: "2026-12-11T16:58:00.000Z",
+    sequence: "1",
+    text: "Rename the setting and ask me which default to ship.",
+    work: { steps: 2, calls: 2 },
+    steps: [read, step(question)],
+  };
 
   return renderToStaticMarkup(
     <ChatTranscript
       turns={[turn]}
       runs={[{ id: "run_1", status, created_at: "2026-12-11T16:58:00.000Z" }]}
-      work={new Map([[turn.id, { status: "ready", data: { steps: [read, step(question)] } }]])}
+      work={new Map([[turn.id, { status: "ready", data: { steps: turn.steps } }]])}
     />,
   );
 }

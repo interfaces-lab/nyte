@@ -1,57 +1,52 @@
 import { props } from "@stylexjs/stylex";
+import type { SettingsSection as DeclaredSection } from "@nyte-ai/sdk/server";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
 import { sidebarStyles as rail } from "../sidebar/sidebar.stylex.ts";
-import {
-  SETTINGS_SECTIONS as SETTINGS_PAGES,
-  customSection,
-  settingsSectionGroups,
-} from "./sections.ts";
-import type { OpenSection, SectionInfo as PageInfo } from "./sections.ts";
+import type { SettingsGroup } from "./placement.ts";
+import { settingsNavigation } from "./sections.ts";
+import type { NavigationEntry, OpenSection } from "./sections.ts";
 import { settingsStyles as styles } from "./settings.stylex.ts";
 
 export function SettingsNavigation({
   section,
   customPages,
+  sections,
   onSection,
   onClose,
 }: {
   readonly section: OpenSection;
   /** The pages the server's settings named, in the order first named. */
-  readonly customPages: readonly string[];
+  readonly customPages: ReadonlyMap<string, readonly SettingsGroup[]>;
+  /** The icons the server and its extensions gave their sections. */
+  readonly sections: readonly DeclaredSection[];
   readonly onSection: (section: OpenSection) => void;
   readonly onClose: () => void;
 }): ReactElement {
-  const sectionGroups = settingsSectionGroups();
   const searchRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [highlight, setHighlight] = useState(0);
 
+  const navigation = settingsNavigation(customPages, sections);
   const query = search.trim().toLocaleLowerCase();
 
   const results =
     query === ""
       ? undefined
-      : sectionGroups.flat().filter((id) => {
-          const { title, keywords } = SETTINGS_PAGES[id];
-
-          return (
-            title.toLocaleLowerCase().includes(query) ||
-            keywords.some((keyword) => keyword.includes(query))
+      : navigation
+          .flat()
+          .filter(
+            ({ title, keywords }) =>
+              title.toLocaleLowerCase().includes(query) ||
+              keywords.some((keyword) => keyword.includes(query)),
           );
-        });
 
   const highlighted = results === undefined ? undefined : Math.min(highlight, results.length - 1);
-  const groups = results === undefined ? sectionGroups : [results];
-
-  const pages = customPages.filter(
-    (title) => query === "" || title.toLocaleLowerCase().includes(query),
-  );
+  const groups = results === undefined ? navigation : [results];
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Escape") {
@@ -78,16 +73,11 @@ export function SettingsNavigation({
       if (target === undefined) return;
       event.preventDefault();
       setSearch("");
-      onSection(target);
+      onSection(target.to);
     }
   };
 
-  const pageRow = (
-    to: OpenSection,
-    icon: IconName,
-    title: string,
-    highlighted = false,
-  ): ReactElement => (
+  const pageRow = ({ to, icon, title }: NavigationEntry, highlighted: boolean): ReactElement => (
     <Row
       key={to}
       interactive
@@ -140,20 +130,11 @@ export function SettingsNavigation({
       </InputGroup>
       <div {...props(styles.navGroups)}>
         {groups.map((group) => (
-          <div key={group[0] ?? "no-matches"} {...props(styles.navList)}>
-            {group.map((id, index) => {
-              const page: PageInfo = SETTINGS_PAGES[id];
-
-              return pageRow(id, page.icon, page.title, index === highlighted);
-            })}
+          <div key={group[0]?.to ?? "no-matches"} {...props(styles.navList)}>
+            {group.map((entry, index) => pageRow(entry, index === highlighted))}
           </div>
         ))}
-        {pages.length > 0 && (
-          <div {...props(styles.navList)}>
-            {pages.map((title) => pageRow(customSection(title), "cube", title))}
-          </div>
-        )}
-        {results?.length === 0 && pages.length === 0 && (
+        {results?.length === 0 && (
           <span {...props(text.sm, styles.emptyNavigation)}>No matching settings</span>
         )}
       </div>

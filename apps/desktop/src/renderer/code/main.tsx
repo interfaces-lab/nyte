@@ -82,6 +82,8 @@ const sidebar = query.get("sidebar");
 const tab = query.get("tab");
 
 if (container !== null) {
+  if (import.meta.env.DEV) void import("react-grab");
+
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const connection = open(webSocketDial(`${protocol}//${location.host}/api/control`));
 

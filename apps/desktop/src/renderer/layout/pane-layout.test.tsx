@@ -376,7 +376,7 @@ test("a split and a close go to the layout's owner; with no owner for it, a clos
   expect(hosts()).toEqual(["a"]);
 });
 
-test("the layout places its parts and leaves their look to its owner: the hosts and the overlay take the owner's styles, the sash takes the gap", () => {
+test("the layout places its parts and leaves their look to its owner: the hosts and the overlay take the owner's styles, and the sash takes the gap and draws no rule unless asked", () => {
   owner = {
     metrics: { gap: 12, min: METRICS.min },
     paneStyle: looks.pane,
@@ -401,5 +401,13 @@ test("the layout places its parts and leaves their look to its owner: the hosts 
   expect(classed(overlay, looks.pane)).toBe(false);
   expect(overlay?.dataset.nyteDropPreview).toBe("end");
   expect(sash?.style.inlineSize).toBe("12px");
+
+  const bare = [...(sash?.classList ?? [])];
+
+  act(() => root.render(<Harness owned={{ ...owner, separatorRule: "always" }} />));
+  const ruled = [...(document.querySelector('[role="separator"]')?.classList ?? [])];
+
+  expect(bare.every((name) => ruled.includes(name))).toBe(true);
+  expect(ruled.length).toBeGreaterThan(bare.length);
   expect(sash?.style.insetInlineStart).toMatch(/ - 0px\)$/);
 });

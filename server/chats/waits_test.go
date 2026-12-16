@@ -146,8 +146,8 @@ func TestAToolTheEngineRunsShowsByNameBeforeItsCallIsSaved(t *testing.T) {
 		t.Errorf("work.watch shows the running tool as %+v, want c1, named shell, labelled $ make test, with its input", shown)
 	}
 	brief := items(following.Until(func(j *nytetest.JSON) bool { return len(items(j)) == 1 }))[0]
-	if brief.Name != "shell" || brief.Label != "$ make test" || brief.Input != nil {
-		t.Errorf("turns.watch shows the running tool as %+v, want its name and label without its input", brief)
+	if brief.Name != "shell" || brief.Label != "$ make test" || brief.Input == nil || brief.Input.Command != "make test" {
+		t.Errorf("turns.watch shows the running tool as %+v, want its name, label and input", brief)
 	}
 
 	s.held.Progress("c1", "tool", "ok 3 tests\n")

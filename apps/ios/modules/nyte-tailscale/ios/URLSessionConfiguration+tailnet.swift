@@ -17,7 +17,9 @@ extension URLSessionConfiguration {
     configuration.proxyConfigurations = [proxy]
     configuration.waitsForConnectivity = false
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-    configuration.timeoutIntervalForRequest = 30
+    // URLSession fails a WebSocket task that hears nothing for this long. The connection's own
+    // heartbeat decides when a quiet socket is dead, so this only has to outlast it.
+    configuration.timeoutIntervalForRequest = 120
 
     return configuration
   }

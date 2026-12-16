@@ -4,8 +4,12 @@ import type { HostStatus } from "./host-status.ts";
 import type { Reachability } from "./network.ts";
 import type { TailnetGate } from "./tailnet-gate.ts";
 
-/** How long a loss shows nothing, from its first drop; and how long an open must hold to end one on screen. */
-export const STATUS_GRACE_MS = 1000;
+/**
+ * How long a loss shows nothing, from its first drop; and how long an open must hold to end one on
+ * screen. A redial over a relayed tailnet path takes about this long, and the screen keeps what it
+ * had meanwhile.
+ */
+export const STATUS_GRACE_MS = 3000;
 
 /** How long a lost host reads as reconnecting before it reads as unreachable. */
 export const UNREACHABLE_MS = 10_000;
@@ -38,11 +42,11 @@ export interface PresentationSources {
 export const selectLive = (shown: HostPresentation): boolean => shown.status.kind === "live";
 
 /**
- * The host as indicators draw it, publishing only when that changes. Offline, blocked and an
- * unstable connection show at once. Any other loss leaves the screen as it was for a second from
- * its first drop, then reads reconnecting, and unreachable at ten. Only an open that holds five
- * seconds ends the loss, so a flapping connection reads as one loss; and a loss on screen stays
- * until an open has held a second.
+ * The host as indicators draw it, publishing only when that changes. Blocked and an unstable
+ * connection show at once. Any other loss, offline included, leaves the screen as it was for three
+ * seconds from its first drop, then reads reconnecting or offline, and unreachable at ten. Only an
+ * open that holds five seconds ends the loss, so a flapping connection reads as one loss; and a
+ * loss on screen stays until an open has held three seconds.
  */
 export function presentHost(sources: PresentationSources): HostPresentationStore {
   const listeners = new Set<() => void>();
@@ -76,6 +80,8 @@ export function presentHost(sources: PresentationSources): HostPresentationStore
         return loss;
       case "away":
         return raw.phase === "reconnecting" ? loss : raw;
+      case "offline":
+        return lostFor < STATUS_GRACE_MS ? shown.status : raw;
       default:
         return raw;
     }

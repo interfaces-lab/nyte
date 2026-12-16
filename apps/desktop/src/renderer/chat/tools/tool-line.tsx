@@ -25,7 +25,10 @@ import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
 
-type LineToolClass = Extract<ToolClass, { readonly kind: "read" | "list" | "custom" | "delegate" }>;
+type LineToolClass = Extract<
+  ToolClass,
+  { readonly kind: "read" | "list" | "search" | "custom" | "delegate" }
+>;
 
 const COLOR_TRANSITION = {
   transitionProperty: "color",
@@ -97,6 +100,7 @@ export const toolLineStyles = create({
     ...COLOR_TRANSITION,
   },
   strong: { color: "var(--_action)", ...COLOR_TRANSITION },
+  code: { fontFamily: type.fontMono, fontSize: type.fontCode, letterSpacing: "normal" },
   outcome: { flexShrink: 0, color: role.contentSecondary },
   chevron: {
     color: "var(--_chevron-color)",
@@ -157,6 +161,14 @@ function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: Tool
       };
     }
 
+    case "search": {
+      const place = toolClass.path === undefined ? undefined : placeName(toolClass.path, cwd);
+
+      return tense === "none"
+        ? { verbs: toolVerbs(toolClass), detail: `${toolClass.query} ${toolNoun(toolClass) ?? ""}` }
+        : { verbs: toolVerbs(toolClass), name: toolClass.query, server: place };
+    }
+
     case "delegate": {
       const subject = delegateSubject(toolClass);
 
@@ -169,9 +181,9 @@ function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: Tool
     case "custom": {
       const tool = customTool(toolClass.label);
 
-      return tense === "none" && tool.name === undefined
-        ? { ...tool, detail: toolClass.label }
-        : tool;
+      if (tense === "none" && tool.name === undefined) return { ...tool, detail: toolClass.label };
+
+      return toolClass.detail === undefined ? tool : { ...tool, detail: toolClass.detail };
     }
 
     default: {
@@ -266,7 +278,13 @@ function ToolLineRow({
       )}
       {hasDetails && (
         <span {...props(toolLineStyles.details)}>
-          {copy.name !== undefined && <span {...props(toolLineStyles.strong)}>{copy.name}</span>}
+          {copy.name !== undefined && (
+            <span
+              {...props(toolLineStyles.strong, toolClass.kind === "search" && toolLineStyles.code)}
+            >
+              {copy.name}
+            </span>
+          )}
           {copy.server !== undefined && ` in ${copy.server}`}
           {copy.name === undefined && copy.detail}
         </span>

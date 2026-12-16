@@ -100,9 +100,7 @@ type requested struct {
 }
 
 type pairs struct {
-	path     string
-	paired   func(devices []string)
-	notifyMu sync.Mutex
+	path string
 
 	mu      sync.Mutex
 	devices map[string]PairedDevice
@@ -126,10 +124,9 @@ type asking struct {
 	answer  chan Answer
 }
 
-func newPairs(dir string, paired func(devices []string)) *pairs {
+func newPairs(dir string) *pairs {
 	return &pairs{
 		path:    filepath.Join(dir, "devices.json"),
-		paired:  paired,
 		devices: map[string]PairedDevice{},
 		open:    map[string]map[uint64]context.CancelCauseFunc{},
 		live:    map[string]int{},
@@ -193,22 +190,6 @@ func (p *pairs) present(key string) func() {
 		}
 		p.wake()
 	}
-}
-
-// notifyPaired invokes the Paired callback outside p.mu, serialized by notifyMu
-// so concurrent confirm/remove calls deliver snapshots in order without holding p.mu.
-func (p *pairs) notifyPaired() {
-	if p.paired == nil {
-		return
-	}
-	p.notifyMu.Lock()
-	defer p.notifyMu.Unlock()
-
-	p.mu.Lock()
-	keys := slices.Sorted(maps.Keys(p.devices))
-	p.mu.Unlock()
-
-	p.paired(keys)
 }
 
 func (p *pairs) wake() {
@@ -355,7 +336,6 @@ func (t *Node) confirmPairing(_ context.Context, _ api.Owner, params deviceParam
 	p.shut(AnswerClosed)
 	p.mu.Unlock()
 
-	p.notifyPaired()
 	return api.None{}, nil
 }
 
@@ -404,7 +384,6 @@ func (t *Node) removePairing(_ context.Context, _ api.Owner, params deviceParams
 	p.wake()
 	p.mu.Unlock()
 
-	p.notifyPaired()
 	return api.None{}, nil
 }
 

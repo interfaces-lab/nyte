@@ -1,6 +1,7 @@
 package chats_test
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -1546,6 +1547,43 @@ func TestTheChatListComesAPageAtATime(t *testing.T) {
 	s.Owner().Watch("chats.watch", params{}).Next().Count("chats", 50).Equals("more", true)
 }
 
+func TestBusySubagentsLeaveTheChatListEveryRootChat(t *testing.T) {
+	t.Parallel()
+
+	s := start(t)
+	roots := map[string]bool{}
+	for range 30 {
+		roots[s.create()] = true
+	}
+	parent := s.create()
+	roots[parent] = true
+
+	for i := range 50 {
+		side := newID("chat")
+		s.Owner().Call("chats.create", params{"id": side, "side_of": parent, "title": fmt.Sprintf("%03d %s", i, strings.Repeat("t", 190))}).AssertOK()
+		s.send(side, "go", "")
+		run := s.engine.Claim()
+		run.Call("runs.progress", params{"item": "call", "kind": "tool", "name": "bash", "input": params{"command": strings.Repeat("c", 480)}}).AssertOK()
+	}
+
+	listed := s.Owner().Watch("chats.watch", params{}).Until(func(j *nytetest.JSON) bool {
+		return len(j.Decode[[]struct{}]("chats")) > len(roots)
+	}).Decode[[]struct {
+		ID     string `json:"id"`
+		Parent string `json:"parent"`
+	}]("chats")
+
+	shown := 0
+	for _, chat := range listed {
+		if chat.Parent == "" && roots[chat.ID] {
+			shown++
+		}
+	}
+	if shown != len(roots) {
+		t.Errorf("chats.watch listed %d of the %d root chats while 50 subagents worked, want every one", shown, len(roots))
+	}
+}
+
 func TestRestartQueuesOrEndsTheRunsTheServerLeft(t *testing.T) {
 	t.Parallel()
 
@@ -1814,6 +1852,7 @@ func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
 
 			turn := s.read(s.chat).Turns[0].ID
 			watching := s.Owner().Watch("turns.watch", params{"chat": s.chat})
+			briefly := s.Owner().Watch("turns.watch", params{"chat": s.chat, "brief": true})
 			working := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
 			showing := func(item string) func(*nytetest.JSON) bool {
 				return func(j *nytetest.JSON) bool {
@@ -1825,7 +1864,8 @@ func TestAToolsOutputShowsUntilItsResultLands(t *testing.T) {
 
 			c.show(s, tool)
 
-			watching.Until(showing("c1")).Equals("live.items.0.kind", "tool").Equals("live.items.0.text", "")
+			watching.Until(showing("c1")).Equals("live.items.0.kind", "tool").Equals("live.items.0.text", "partial")
+			briefly.Until(showing("c1")).Equals("live.items.0.kind", "tool").Equals("live.items.0.text", "")
 			working.Until(showing("c1")).Equals("live.items.0.kind", "tool").Equals("live.items.0.text", "partial")
 
 			c.result(s, tool, running)
@@ -2080,13 +2120,16 @@ func TestATurnFoldsItsWork(t *testing.T) {
 			Has("answer.created_at")
 	})
 
-	for _, hidden := range []string{"hmm", "opaque", "the file\n", "let me read it"} {
-		if strings.Contains(string(read.Raw("")), hidden) {
-			t.Errorf("chats.read carries %q, which is the turn's work", hidden)
-		}
+	if strings.Contains(string(read.Raw("")), "opaque") {
+		t.Error("chats.read carries the thinking's signature")
 	}
 
-	work := s.Owner().Call("work.list", params{"chat": s.chat, "turn": message}).Decode[workChange]("")
+	listed := s.Owner().Call("work.list", params{"chat": s.chat, "turn": message}).JSON()
+	if got, want := read.Raw("turns.0.steps"), listed.Raw("steps"); !bytes.Equal(got, want) {
+		t.Errorf("chats.read's turn carries the steps %s, want work.list's %s", got, want)
+	}
+
+	work := listed.Decode[workChange]("")
 
 	kinds := make([]string, len(work.Steps))
 	for i, done := range work.Steps {

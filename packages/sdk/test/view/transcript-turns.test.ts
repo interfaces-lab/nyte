@@ -12,7 +12,7 @@ import { visitBoundary } from "../../src/view/transcript-unread.ts";
 const AT = "2026-12-11T16:58:01.000Z";
 
 function turn(id: string, run: string, extra: Partial<ChatsTurn> = {}): ChatsTurn {
-  return { id, run, created_at: AT, sequence: "1", text: id, work: {}, ...extra };
+  return { id, run, created_at: AT, sequence: "1", text: id, work: {}, steps: [], ...extra };
 }
 
 function run(id: string, status: ChatsRunView["status"]): ChatsRunView {

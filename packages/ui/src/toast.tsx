@@ -46,6 +46,14 @@ const COLLAPSED =
 const EXPANDED =
   "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) + var(--toast-offset-y) + var(--toast-index) * var(--_gap)))";
 
+const AT_CORNER = "translateY(16px) scale(0.92)";
+
+const COLLAPSED_UP =
+  "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-index) * var(--_peek))) scale(var(--_scale))";
+
+const EXPANDED_UP =
+  "translateX(var(--toast-swipe-movement-x)) translateY(calc(var(--toast-swipe-movement-y) - var(--toast-offset-y) - var(--toast-index) * var(--_gap)))";
+
 const bumpOdd = keyframes({ "0%": { scale: 1 }, "50%": { scale: 1.02 }, "100%": { scale: 1 } });
 
 const bumpEven = keyframes({ from: { scale: 1 }, "50%": { scale: 1.02 }, to: { scale: 1 } });
@@ -68,6 +76,29 @@ const styles = create({
     insetInlineEnd: `anchor(end, ${space.s4})`,
     positionTryFallbacks: "flip-inline",
     positionTryOrder: "most-inline-size",
+  },
+  cornered: {
+    insetBlockEnd: space.s5,
+    insetInlineEnd: space.s5,
+  },
+  rootCornered: {
+    transformOrigin: "bottom center",
+    transform: {
+      default: COLLAPSED_UP,
+      "[data-expanded]": EXPANDED_UP,
+      "[data-starting-style]": AT_CORNER,
+      "[data-ending-style]": {
+        default: AT_CORNER,
+        "[data-swipe-direction='right']": "translateX(calc(var(--toast-swipe-movement-x) + 110%))",
+        "[data-swipe-direction='down']": "translateY(calc(var(--toast-swipe-movement-y) + 110%))",
+      },
+    },
+  },
+  bridgeCornered: {
+    "::before": {
+      insetBlockStart: "auto",
+      insetBlockEnd: "100%",
+    },
   },
   hidden: { display: "none" },
   root: {
@@ -280,7 +311,13 @@ function CopyButton({ value }: { readonly value: string }): ReactElement {
   );
 }
 
-function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactElement[] {
+function ToastCards({
+  anchor,
+  cornered,
+}: {
+  readonly anchor: string | undefined;
+  readonly cornered: boolean;
+}): ReactElement[] {
   return useToasts().map((item) => {
     const copy = item.type === "error" ? copyText(item.title, item.description) : undefined;
     const count = item.data?.count ?? 1;
@@ -297,14 +334,15 @@ function ToastCards({ anchor }: { readonly anchor: string | undefined }): ReactE
       <Toast.Root
         key={item.id}
         toast={item}
-        swipeDirection={["up", "right"]}
+        swipeDirection={[cornered ? "down" : "up", "right"]}
         data-slot="toast"
         {...props(
           styles.root,
-          styles.placed,
+          cornered ? [styles.cornered, styles.rootCornered] : styles.placed,
           anchor !== undefined && styles.anchored(anchor),
           count > 1 && styles.bump(count % 2 === 1),
           styles.bridge,
+          cornered && styles.bridgeCornered,
           hairline.floatingRing,
         )}
       >
@@ -493,13 +531,20 @@ function registerStack(id: string): () => void {
   };
 }
 
+/**
+ * Where the toasts show. They hang under `anchor`; with `placement="corner"` they stack up from
+ * the window's bottom end corner instead, for when the anchor is out of sight.
+ */
 export function ToastStack({
   anchor,
+  placement = "anchor",
   hidden = false,
 }: {
   readonly anchor?: string;
+  readonly placement?: "anchor" | "corner";
   readonly hidden?: boolean;
 }): ReactElement | null {
+  const cornered = placement === "corner";
   const id = useId();
   const owner = useSyncExternalStore(
     subscribeStacks,
@@ -517,12 +562,12 @@ export function ToastStack({
         data-slot="toast-viewport"
         {...props(
           styles.viewport,
-          styles.placed,
+          cornered ? styles.cornered : styles.placed,
           anchor !== undefined && styles.anchored(anchor),
           hidden && styles.hidden,
         )}
       >
-        <ToastCards anchor={anchor} />
+        <ToastCards anchor={anchor} cornered={cornered} />
       </Toast.Viewport>
     </Toast.Portal>
   );

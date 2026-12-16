@@ -6,7 +6,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { defaultUrlTransform, Markdown } from "@nyte-ai/ui/words/react";
 import type { Components } from "@nyte-ai/ui/words/react";
 import { props } from "@stylexjs/stylex";
-import { createContext, use, useRef, useState } from "react";
+import { createContext, use, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
@@ -90,15 +90,26 @@ const OPAQUE_ISLAND = '[data-nyte-island]:not([data-nyte-island="table"])';
 
 const LINKED_CODE = "<code data-nyte-linked ";
 
-const componentsByFiles = new WeakMap<readonly MentionFile[], Components>();
+const CITE_CODE = "data-nyte-cite";
+
+const CITE_LINK = "data-nyte-cite-link";
+
+function fileCitations(initial: readonly MentionFile[]) {
+  let current = initial;
+  const files = (): readonly MentionFile[] => current;
+
+  return {
+    files,
+    setFiles: (next: readonly MentionFile[]): void => {
+      current = next;
+    },
+    components: proseComponents(files),
+  };
+}
 
 // WARNING: cite paths in the HTML Words writes. Words strips whatever is patched onto a streaming block.
-function proseComponents(files: readonly MentionFile[]): Components {
-  const known = componentsByFiles.get(files);
-
-  if (known !== undefined) return known;
-
-  const built = {
+function proseComponents(files: () => readonly MentionFile[]): Components {
+  return {
     p: styled("p", props(proseStyles.paragraph)),
     h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
     h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
@@ -108,8 +119,8 @@ function proseComponents(files: readonly MentionFile[]): Components {
     h6: styled("h6", props(proseStyles.heading, proseStyles.h6)),
     strong: styled("strong", props(proseStyles.strong)),
     // WARNING: keep `a` before `inlineCode`, so code inside a link is marked and stays uncited.
-    a: (html: string) => linkHook(html, files),
-    inlineCode: (html: string) => codeHook(html, files),
+    a: (html: string) => linkHook(html, files()),
+    inlineCode: (html: string) => codeHook(html, files()),
     ul: styled("ul", props(proseStyles.list, proseStyles.unorderedList)),
     ol: styled("ol", props(proseStyles.list, proseStyles.orderedList)),
     li: styled("li", props(proseStyles.listItem)),
@@ -121,24 +132,6 @@ function proseComponents(files: readonly MentionFile[]): Components {
     // WARNING: keep `table` last. Words applies components in order, so its cells arrive styled.
     table: tableIsland,
   } satisfies Components;
-
-  componentsByFiles.set(files, built);
-
-  return built;
-}
-
-const generations = new WeakMap<readonly MentionFile[], number>();
-
-let lastGeneration = 0;
-
-function filesGeneration(files: readonly MentionFile[]): number {
-  const known = generations.get(files);
-
-  if (known !== undefined) return known;
-  lastGeneration += 1;
-  generations.set(files, lastGeneration);
-
-  return lastGeneration;
 }
 
 const webLink = styled("a", props(intent.primary, proseStyles.link, proseStyles.webLink));
@@ -172,6 +165,15 @@ export function Prose({
 }: ProseProps): ReactElement {
   const [islands, setIslands] = useState<readonly MountedIsland[]>([]);
   const [watcher] = useState(() => watchIslands(setIslands));
+  const root = useRef<HTMLDivElement | null>(null);
+  const [citing] = useState(() => fileCitations(files));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the folder's files can arrive after the reply has drawn; its paths are cited again in place, before paint, without drawing it again
+  useLayoutEffect(() => {
+    if (citing.files() === files) return;
+    citing.setFiles(files);
+    if (root.current !== null) citeFiles(root.current, files);
+  }, [citing, files]);
   const [tip, setTip] = useState<Tip>();
   const timer = useRef<number | undefined>(undefined);
   const closedAt = useRef(0);
@@ -207,7 +209,11 @@ export function Prose({
   return (
     // oxlint-disable-next-line nyte-primitives/no-clickable-non-control -- delegates clicks from the native links and file paths that Words renders inside
     <div
-      ref={(element) => (element === null ? undefined : watcher.attach(element))}
+      ref={(element) => {
+        root.current = element;
+
+        return element === null ? undefined : watcher.attach(element);
+      }}
       {...props(proseStyles.root)}
       onClick={(event) => {
         const action = clickAction(event.target, onOpenFile, onOpenUrl);
@@ -222,10 +228,9 @@ export function Prose({
       onBlur={(event) => leave(event.target, event.relatedTarget)}
     >
       <Markdown
-        key={filesGeneration(files)}
         isAnimating={streaming}
         animated
-        components={proseComponents(files)}
+        components={citing.components}
         controls={false}
         lineNumbers={false}
         urlTransform={urlTransform}
@@ -573,24 +578,71 @@ function linkHook(html: string, files: readonly MentionFile[]): string {
   }
 
   const linked = webLink(`${tag}>${inner.replaceAll("<code ", LINKED_CODE)}</a>`);
-  const reference = href === "" ? undefined : linkReference(decodeHtml(href), files);
+  const target = decodeHtml(href);
 
-  if (reference?.kind !== "file") return linked;
+  if (href === "") return linked;
+
+  if (linkReference(target, NO_FILES) !== undefined || /^[a-z][a-z\d+-]*:/iu.test(target)) {
+    return citedLink(linked, linkReference(target, NO_FILES));
+  }
+
   const open = linked.indexOf(">");
 
-  return `${linked.slice(0, open)}${citationAttributes(reference)}>${citationIcon(reference)}${linked.slice(open + 1)}`;
+  return citedLink(
+    `${linked.slice(0, open)} ${CITE_LINK}${linked.slice(open)}`,
+    linkReference(target, files),
+  );
+}
+
+function citedLink(html: string, reference: MessageReference | undefined): string {
+  if (reference?.kind !== "file") return html;
+  const open = html.indexOf(">");
+
+  return `${html.slice(0, open)}${citationAttributes(reference)}>${citationIcon(reference)}${html.slice(open + 1)}`;
 }
 
 function codeHook(html: string, files: readonly MentionFile[]): string {
   const open = html.indexOf(">");
-  const rest = html.slice(open);
-  const reference = html.startsWith(LINKED_CODE)
-    ? undefined
-    : inlineCodeReference(decodeHtml(html.slice(open + 1, html.lastIndexOf("</code>"))), files);
+  const text = html.slice(open + 1, html.lastIndexOf("</code>"));
 
-  if (reference?.kind !== "file") return `<code class="${inlineCodeClass}"${html.slice(5)}`;
+  if (html.startsWith(LINKED_CODE)) return `<code class="${inlineCodeClass}"${html.slice(5)}`;
 
-  return `<a href="#" class="${citedCodeClass}"${html.slice(5, open)}${citationAttributes(reference)}>${citationIcon(reference)}${rest.slice(1, -"</code>".length)}</a>`;
+  return citedCode(text, inlineCodeReference(decodeHtml(text), files));
+}
+
+function citedCode(text: string, reference: MessageReference | undefined): string {
+  return reference?.kind === "file"
+    ? `<a href="#" class="${citedCodeClass}" ${CITE_CODE}${citationAttributes(reference)}>${citationIcon(reference)}<code>${text}</code></a>`
+    : `<code class="${inlineCodeClass}" ${CITE_CODE}>${text}</code>`;
+}
+
+function citeFiles(root: HTMLElement, files: readonly MentionFile[]): void {
+  for (const element of root.querySelectorAll<HTMLElement>(`[${CITE_CODE}]`)) {
+    const code = element.localName === "code" ? element : element.querySelector("code");
+    const text = code?.innerHTML ?? "";
+    const reference = inlineCodeReference(decodeHtml(code?.textContent ?? ""), files);
+
+    if ((reference?.kind === "file") !== element.hasAttribute("data-citation")) {
+      element.outerHTML = citedCode(text, reference);
+    }
+  }
+
+  for (const link of root.querySelectorAll<HTMLAnchorElement>(`a[${CITE_LINK}]`)) {
+    const reference = linkReference(decodeHtml(link.getAttribute("href") ?? ""), files);
+
+    if ((reference?.kind === "file") === link.hasAttribute("data-citation")) continue;
+    link.querySelector(`.${iconClass.split(" ")[0] ?? ""}`)?.remove();
+    for (const name of [
+      "data-citation",
+      "data-tip",
+      "data-path",
+      "data-line-start",
+      "data-line-end",
+    ]) {
+      link.removeAttribute(name);
+    }
+    link.outerHTML = citedLink(link.outerHTML, reference);
+  }
 }
 
 function citationAttributes(reference: FileReference): string {

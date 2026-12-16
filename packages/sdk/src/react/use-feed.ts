@@ -149,19 +149,23 @@ export function useChatsFeed(
   ]);
 }
 
-/**
- * A chat's latest turns, from `turns.watch`. A new `attempt` starts the watch again from loading,
- * as trying again does after the watch ended in an error.
- */
 export function useTurnsFeed(
   connection: Connection,
   chatId: IdChat | undefined,
   attempt = 0,
+  { brief = false }: WorkReadOptions = {},
 ): FeedState<ChatsChange> {
   return useSnapshotFeed(
-    chatId === undefined ? undefined : `turns.watch:${chatId}:${String(attempt)}`,
-    (signal) => connection.watch("turns.watch", { chat: chatId ?? "" }, { signal }),
-    [connection, chatId],
+    chatId === undefined
+      ? undefined
+      : `turns.watch:${chatId}:${String(attempt)}${brief ? ":brief" : ""}`,
+    (signal) =>
+      connection.watch(
+        "turns.watch",
+        brief ? { chat: chatId ?? "", brief } : { chat: chatId ?? "" },
+        { signal },
+      ),
+    [connection, chatId, brief],
   );
 }
 

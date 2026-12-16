@@ -107,6 +107,27 @@ func TestAToolRunInsideACallShowsAsItsCall(t *testing.T) {
 	shown(s.work().Has("steps.0.result"))
 }
 
+func TestTheChatShowsACallMadeInsideARunningToolAsItIsMade(t *testing.T) {
+	t.Parallel()
+	s := runScript(t, "")
+	following := s.app.Owner().Watch("turns.watch", params{"chat": s.run.Chat})
+
+	count := func(j *nytetest.JSON, path string) int { return len(j.Decode[[]any](path)) }
+
+	following.Until(func(j *nytetest.JSON) bool { return count(j, "turns.0.steps") == 1 }).
+		Equals("turns.0.steps.0.key", "call:c1").
+		Missing("turns.0.steps.0.calls")
+
+	s.nest("echo", params{"text": "hi"}).AssertOK()
+
+	called := func(j *nytetest.JSON) []map[string]any {
+		return j.Decode[[]map[string]any]("turns.0.steps.0.calls")
+	}
+	following.Until(func(j *nytetest.JSON) bool { return len(called(j)) == 1 && called(j)[0]["outcome"] == "ok" }).
+		Equals("turns.0.steps.0.calls.0.id", "c1:0").
+		Equals("turns.0.steps.0.calls.0.label", "echo hi")
+}
+
 func TestANestedCallIsRefusedOutsideItsParent(t *testing.T) {
 	t.Parallel()
 	s := runScript(t, "")

@@ -11,11 +11,10 @@ import { persisted } from "../lib/persisted.ts";
 import { SidebarRail } from "../sidebar/rail.tsx";
 import { shellLayoutStyles as styles } from "./layout.stylex.ts";
 import { cardSurface } from "./pane-chrome.tsx";
-import type { TabStripProps } from "./tab-strip.tsx";
 import { titlebarStyles } from "./titlebar.stylex.ts";
-import { TabRow, WindowHead } from "./titlebar.tsx";
+import { SidebarHead, WindowHead } from "./titlebar.tsx";
 
-export const SIDEBAR_DEFAULT_WIDTH = 256;
+export const SIDEBAR_DEFAULT_WIDTH = 240;
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_MAX_WIDTH = 420;
 const SIDEBAR_STEP = 16;
@@ -43,11 +42,12 @@ export interface ShellLayoutProps {
   readonly onToggleSidebar: () => void;
   readonly onSidebarWidthChange: (width: number) => void;
   readonly mac: boolean;
-  readonly tabStrip: Omit<TabStripProps, "mac">;
   /** The switch to Nyte Code, where the client has it. */
   readonly codeSwitch?: ReactNode;
   /** The Needs You bell. */
   readonly bell?: ReactNode;
+  /** A chat waits on the person: marks the sidebar toggle while the sidebar, and the bell, is hidden. */
+  readonly attention?: boolean;
   /** The content draws its own cards on the window, as chat panes and their workbench do. Otherwise one card holds it. */
   readonly cards?: boolean;
   readonly sidebar: ReactNode;
@@ -59,8 +59,14 @@ export interface ShellLayoutProps {
 
 /**
  * The window: the sidebar, then the stage, whose cards sit straight on the window with no bar
- * above them. The first card row is level with the traffic lights, and the window's head lies over
- * its start. A second tab adds a row for the tabs above the cards, level with the lights instead.
+ * above them. The first card row is level with the traffic lights, and the window's head lies
+ * over its start.
+ *
+ * Hiding the sidebar is focus mode: the stage slides over it, and the switch and the bell at its
+ * head are covered with it. Only the lights and the toggle stay.
+ *
+ * The head comes last in the tree, after every drag strip it lies over: where app regions overlap,
+ * Electron takes the later one, so a strip after the head would drag the window from its buttons.
  */
 export function ShellLayout({
   sidebarOpen,
@@ -68,9 +74,9 @@ export function ShellLayout({
   onSidebarWidthChange,
   onToggleSidebar,
   mac,
-  tabStrip,
   codeSwitch,
   bell,
+  attention = false,
   cards = false,
   sidebar,
   banner,
@@ -80,44 +86,37 @@ export function ShellLayout({
 }: ShellLayoutProps): ReactElement {
   const [dragWidth, setDragWidth] = useState<number | undefined>();
   const width = clampSidebarWidth(dragWidth ?? sidebarWidth);
-  const tabRow = tabStrip.tabs.length > 1;
-  const headControls = [codeSwitch, bell].filter((control) => control !== undefined).length + 1;
 
   return (
     <TooltipProvider>
       <ToastProvider>
         <div
           data-nyte-shell
-          {...props(
-            styles.shell,
-            titlebarStyles.headControls(headControls),
-            !sidebarOpen && !tabRow && titlebarStyles.leadClear,
-          )}
+          {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}
         >
           <div aria-hidden {...props(styles.dragBand)} />
-          <WindowHead
-            sidebarOpen={sidebarOpen}
-            sidebarWidth={width}
-            mac={mac}
-            onToggleSidebar={onToggleSidebar}
-            codeSwitch={codeSwitch}
-            bell={bell}
-          />
           <div
             {...props(
               styles.sidebarSeat,
               sidebarOpen ? styles.sidebarSeatWidth(width) : styles.sidebarSeatHidden,
+              dragWidth !== undefined && styles.sidebarSeatDragging,
             )}
           >
-            <div aria-hidden {...props(styles.sidebarHead)} />
+            <SidebarHead open={sidebarOpen} width={width}>
+              {codeSwitch}
+              {bell}
+            </SidebarHead>
             <div {...props(styles.railSeat)}>
-              <SidebarRail open={sidebarOpen} width={width}>
-                {sidebar}
-              </SidebarRail>
+              <div {...props(styles.railClip)}>
+                <SidebarRail open={sidebarOpen} width={width}>
+                  {sidebar}
+                </SidebarRail>
+              </div>
               {sidebarOpen && (
                 <Sash
                   orientation="vertical"
                   label="Resize sidebar"
+                  rule="none"
                   value={{ now: width, min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH }}
                   style={styles.resizeHandle}
                   onDrag={(delta) => setDragWidth(clampSidebarWidth(sidebarWidth + delta))}
@@ -143,11 +142,9 @@ export function ShellLayout({
             </div>
           </div>
           <div {...props(styles.column)}>
-            {tabRow && <TabRow {...tabStrip} mac={mac} sidebarOpen={sidebarOpen} />}
             <main
               {...props(
                 styles.main,
-                tabRow && styles.mainBelowTabRow,
                 !sidebarOpen && styles.mainSidebarHidden,
                 !cards && [cardSurface, styles.mainClip],
               )}
@@ -156,6 +153,12 @@ export function ShellLayout({
               {children}
             </main>
           </div>
+          <WindowHead
+            sidebarOpen={sidebarOpen}
+            mac={mac}
+            onToggleSidebar={onToggleSidebar}
+            attention={attention}
+          />
           {about !== undefined && <AboutDialog info={about} onClose={onCloseAbout} />}
         </div>
       </ToastProvider>

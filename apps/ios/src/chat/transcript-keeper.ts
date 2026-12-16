@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import type { ChatsChange, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import type { ChatsChange, IdChat } from "@nyte-ai/sdk/server";
 import { useHost } from "../computers/host-context.tsx";
 import { debounced } from "../store/kept.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
@@ -29,11 +29,7 @@ export function useKeptTranscript(chat: IdChat): KeptTranscript | undefined {
  * moment, at most every few seconds while it streams, and whenever the screen goes away or the
  * app leaves the foreground. Nothing is kept until the server's snapshot has arrived.
  */
-export function useKeepTranscript(
-  chat: IdChat,
-  feed: FeedState<ChatsChange>,
-  work: ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>>,
-): void {
+export function useKeepTranscript(chat: IdChat, feed: FeedState<ChatsChange>): void {
   const { store } = useHost();
   const [keeper] = useState(() => debounced({ wait: KEEP_WAIT_MS, maxWait: KEEP_MAX_WAIT_MS }));
   const snapshot = feed.status === "ready" ? feed.data : undefined;
@@ -43,7 +39,7 @@ export function useKeepTranscript(
     const storage = store.kept;
 
     keeper.schedule(() => {
-      writeKeptTranscript(storage, chat, keptTranscript({ snapshot, work }));
+      writeKeptTranscript(storage, chat, keptTranscript({ snapshot }));
     });
   });
 

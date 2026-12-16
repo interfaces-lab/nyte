@@ -349,6 +349,7 @@ test("a thought the server cut short is read whole, and takes its title from the
         created_at: "2026-12-11T16:58:00.000Z",
         sequence: "1",
         work: {},
+        steps: [],
         answer: {
           id: "entry_3",
           created_at: "2026-12-11T16:58:03.000Z",

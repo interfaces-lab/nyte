@@ -189,14 +189,8 @@ export function ChatScreen({
 
   const activeRun = snapshot?.runs.find((run) => runIsActive(run));
   const shown = useTranscriptTurns(connection, chatId, snapshot);
-  const { work, loadEarlier: loadEarlierSteps } = useTurnSteps(
-    connection,
-    chatId,
-    shown.turns.map((turn) => turn.id),
-  );
-  const latestWork = work.get(shown.turns.at(-1)?.id ?? "");
-  const live =
-    (latestWork?.status === "ready" ? latestWork.data.live : undefined) ?? snapshot?.live;
+  const { work, loadEarlier: loadEarlierSteps } = useTurnSteps(connection, chatId, shown.turns);
+  const live = snapshot?.live;
   const catalog = useCatalogFeed(connection, folder);
   const catalogued = useSuggestionCatalog(connection, catalog);
   const sideHost =
@@ -308,7 +302,7 @@ export function ChatScreen({
         record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
       ),
     ),
-    open: (child, parent, row) => onOpenChat?.(child, parent, row, "next-to-parent"),
+    open: (child, parent, row) => onOpenChat?.(child, parent, row),
     models: modelsView,
   };
 

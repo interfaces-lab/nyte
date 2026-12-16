@@ -1,21 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FeedState } from "@nyte-ai/sdk/react";
 import type {
   ChatsChange,
   ChatsRow,
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
-  ChatsWorkChange,
 } from "@nyte-ai/sdk/server";
 import { transcriptTurns } from "@nyte-ai/sdk/view";
 import {
   keptTranscript,
   readKeptTranscript,
-  withKeptWork,
   writeKeptTranscript,
 } from "../src/chat/kept-transcript.ts";
-import type { KeptTranscript } from "../src/chat/kept-transcript.ts";
 import { createTranscriptItems } from "../src/chat/transcript-items.ts";
 import { readKeptChats, writeKeptChats } from "../src/inbox/kept-chats.ts";
 import { debounced, keptGroup } from "../src/store/kept.ts";
@@ -46,7 +42,16 @@ function storage(): FakeStorage {
 }
 
 function turn(id: string, run: string, extra: Partial<ChatsTurn> = {}): ChatsTurn {
-  return { id, run, created_at: AT, sequence: "1", text: `prompt ${id}`, work: {}, ...extra };
+  return {
+    id,
+    run,
+    created_at: AT,
+    sequence: "1",
+    text: `prompt ${id}`,
+    work: {},
+    steps: [],
+    ...extra,
+  };
 }
 
 function run(id: string, status: ChatsRunView["status"]): ChatsRunView {
@@ -67,12 +72,6 @@ function change(turns: ChatsTurn[], runs: ChatsRunView[], extra: Partial<ChatsCh
     ...extra,
   } satisfies ChatsChange;
 }
-
-function ready(data: ChatsWorkChange): FeedState<ChatsWorkChange> {
-  return { status: "ready", data };
-}
-
-const LOADING: FeedState<ChatsWorkChange> = { status: "loading" };
 
 describe("a kept group", () => {
   const group = (version = "1") =>
@@ -191,111 +190,72 @@ describe("debounced writes", () => {
 });
 
 describe("a kept transcript", () => {
-  const working = change(
-    [turn("entry_1", "run_1"), turn("entry_2", "run_2")],
-    [run("run_1", "completed"), run("run_2", "running")],
-    { live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Half a sen" }] } },
-  );
-  const work = new Map([
-    ["entry_1", ready({ steps: [step("s1", "entry_1", "Read the logs")] })],
-    [
-      "entry_2",
-      ready({
-        steps: [step("s2", "entry_2", "Try the fix")],
-        live: { run: "run_2", items: [{ id: "live_2", kind: "thinking", text: "Hmm" }] },
-      }),
-    ],
-  ]);
+  const turns = [
+    turn("entry_1", "run_1", { steps: [step("s1", "entry_1", "Read the logs")] }),
+    turn("entry_2", "run_2", {
+      steps: [step("s2", "entry_2", "Try the fix")],
+      earlier_steps: "s2",
+    }),
+  ];
+  const runs = [run("run_1", "completed"), run("run_2", "running")];
+  const working = change(turns, runs, {
+    live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Half a sen" }] },
+  });
 
-  it("leaves out what was still streaming and reads back as it was written", () => {
-    const kept = keptTranscript({ snapshot: working, work });
+  it("leaves out what was still streaming, keeps each turn's steps, and reads back as it was written", () => {
+    const kept = keptTranscript({ snapshot: working });
     const store = storage();
 
-    expect(kept.snapshot.live).toBeUndefined();
-    expect(kept.work.map((one) => one.data.live)).toEqual([undefined, undefined]);
+    expect(kept).toStrictEqual({ snapshot: change(turns, runs) });
     expect(writeKeptTranscript(store, "chat_1", kept)).toBe(true);
-    expect(readKeptTranscript(store, "chat_1")).toEqual(kept);
+    expect(readKeptTranscript(store, "chat_1")).toEqual({ snapshot: change(turns, runs) });
   });
 
-  it("keeps only the newest turns that fit, with no earlier page", () => {
-    const turns = Array.from({ length: 40 }, (_, index) =>
-      turn(`entry_${String(index)}`, `run_${String(index)}`, { text: "x".repeat(1000) }),
+  it("keeps only the newest whole turns, steps counted, that fit, with no earlier page", () => {
+    const long = Array.from({ length: 40 }, (_, index) =>
+      turn(`entry_${String(index)}`, `run_${String(index)}`, {
+        steps: [step(`s${String(index)}`, `entry_${String(index)}`, "x".repeat(1000))],
+      }),
     );
     const snapshot = change(
-      turns,
-      turns.map((one) => run(one.run, "completed")),
+      long,
+      long.map((one) => run(one.run, "completed")),
       { earlier: "entry_older" },
     );
-    const kept = keptTranscript({ snapshot, work: new Map(), maxBytes: 20_000 });
+    const kept = keptTranscript({ snapshot, maxBytes: 20_000 });
+    const count = kept.snapshot.turns.length;
 
-    expect(kept.snapshot.turns.length).toBeGreaterThan(5);
-    expect(kept.snapshot.turns.length).toBeLessThan(40);
-    expect(kept.snapshot.turns.at(-1)?.id).toBe("entry_39");
+    expect(count).toBeGreaterThan(5);
+    expect(count).toBeLessThan(40);
+    expect(kept.snapshot.turns).toEqual(long.slice(40 - count));
     expect(kept.snapshot.earlier).toBeUndefined();
     expect(JSON.stringify(kept).length).toBeLessThan(20_000);
-
-    const whole = keptTranscript({ snapshot, work: new Map() });
-    expect(whole.snapshot.turns).toHaveLength(40);
-    expect(whole.snapshot.earlier).toBe("entry_older");
-  });
-});
-
-describe("kept steps under the server's", () => {
-  const kept: KeptTranscript = {
-    snapshot: change([turn("entry_1", "run_1")], [run("run_1", "completed")]),
-    work: [{ turn: "entry_1", data: { steps: [step("s1", "entry_1", "kept")] } }],
-  };
-
-  it("draws kept steps for a turn the server hasn't read yet", () => {
-    const merged = withKeptWork(new Map([["entry_1", LOADING]]), kept);
-
-    expect(merged.kept).toBe(true);
-    expect(merged.work.get("entry_1")).toEqual({
-      status: "ready",
-      data: { steps: [step("s1", "entry_1", "kept")] },
-    });
   });
 
-  it("replaces them turn by turn as the server's arrive", () => {
-    const live = ready({ steps: [step("s1", "entry_1", "live")] });
-    const failed: FeedState<ChatsWorkChange> = { status: "error", message: "gone" };
+  it("keeps the earlier page when every turn fits", () => {
+    const snapshot = change(turns, runs, { earlier: "entry_older" });
 
-    const merged = withKeptWork(
-      new Map([
-        ["entry_1", live],
-        ["entry_2", LOADING],
-      ]),
-      kept,
-    );
-    expect(merged.kept).toBe(false);
-    expect(merged.work.get("entry_1")).toBe(live);
-    expect(merged.work.get("entry_2")).toBe(LOADING);
-
-    expect(withKeptWork(new Map([["entry_1", failed]]), kept).work.get("entry_1")).toBe(failed);
-  });
-
-  it("leaves the server's steps alone without a kept transcript", () => {
-    const live = new Map([["entry_1", LOADING]]);
-
-    expect(withKeptWork(live, undefined)).toEqual({ work: live, kept: false });
+    expect(keptTranscript({ snapshot })).toStrictEqual({ snapshot });
   });
 });
 
 describe("a kept working turn", () => {
   const snapshot = change(
-    [turn("entry_1", "run_1")],
+    [turn("entry_1", "run_1", { steps: [step("s1", "entry_1", "Thinking")] })],
     [{ ...run("run_1", "running"), retry: { attempt: 2, until: AT, reason: "overloaded" } }],
   );
-  const kept = keptTranscript({
-    snapshot,
-    work: new Map([["entry_1", ready({ steps: [step("s1", "entry_1", "Thinking")] })]]),
-  });
+  const kept = keptTranscript({ snapshot });
 
   function workRow(fresh: boolean) {
     const views = transcriptTurns({
       turns: kept.snapshot.turns,
       runs: kept.snapshot.runs,
-      work: withKeptWork(new Map([["entry_1", LOADING]]), kept).work,
+      work: new Map(
+        kept.snapshot.turns.map((one) => [
+          one.id,
+          { status: "ready" as const, data: { steps: one.steps } },
+        ]),
+      ),
       live: kept.snapshot.live,
     });
     const items = createTranscriptItems()({

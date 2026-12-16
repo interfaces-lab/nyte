@@ -1,10 +1,20 @@
+import {
+  createLayout as createTree,
+  findPane,
+  focusedPane,
+  listPanes,
+  reduceLayout,
+} from "../layout/tree.ts";
+import type { Edge, Layout, LayoutAction, PaneNode } from "../layout/tree.ts";
+import { baseName } from "./format.ts";
+
 export type SplitDirection = "right" | "down";
 
-export type PaneDropEdge = "left" | "right" | "top" | "bottom";
+export { findPane, focusedPane, listPanes };
 
 export type DiffStyle = "unified" | "split";
 
-export type Tab =
+export type DocumentTab =
   | {
       readonly kind: "file";
       readonly path: string;
@@ -18,84 +28,93 @@ export type Tab =
       readonly preview?: boolean;
     };
 
-export interface TabTransfer {
-  readonly folder: string;
-  readonly tab: Tab;
+/** A shell in a tab. It lives in its window: it moves between panes, not between windows. */
+export interface TerminalTab {
+  readonly kind: "terminal";
+  readonly id: string;
+  readonly title: string;
 }
 
-export interface Pane {
-  readonly kind: "pane";
-  readonly id: string;
+export type Tab = DocumentTab | TerminalTab;
+
+export interface TabTransfer {
+  readonly folder: string;
+  readonly tab: DocumentTab;
+}
+
+/** What an editor pane holds: its open files, diffs and terminals, and the one that shows. */
+export interface PaneTabs {
   readonly tabs: readonly Tab[];
   readonly activeKey: string | null;
 }
 
-export interface SplitChild {
-  readonly node: LayoutNode;
-  readonly weight: number;
-}
+export type Pane = PaneNode<PaneTabs>;
 
-export interface Split {
-  readonly kind: "split";
-  readonly id: string;
-  readonly direction: SplitDirection;
-  readonly children: readonly [SplitChild, SplitChild, ...SplitChild[]];
-}
-
-export type LayoutNode = Pane | Split;
-
-export interface SplitLayout {
-  readonly root: LayoutNode;
-  readonly focusedId: string;
-  readonly zoomedId: string | null;
-}
+/** The editor's panes, on the pane tree every layout in the app shares. */
+export type SplitLayout = Layout<PaneTabs>;
 
 export const MAX_PANES = 6;
 
-export function tabKey(tab: Pick<Tab, "kind" | "path">): string {
-  return `${tab.kind}:${tab.path}`;
+const EMPTY: PaneTabs = { tabs: [], activeKey: null };
+
+const NO_NEW_ID = (): string => "";
+
+/** Applies a tree action. Only one that makes a split, an open or a move beside a pane, needs `newId`. */
+export function applyLayoutAction(
+  layout: SplitLayout,
+  action: LayoutAction<PaneTabs>,
+  newId: () => string = NO_NEW_ID,
+): SplitLayout {
+  return reduceLayout(layout, action, { identify: () => undefined, newId, canPlace: () => true });
+}
+
+export function tabKey(
+  tab: Pick<DocumentTab, "kind" | "path"> | Pick<TerminalTab, "kind" | "id">,
+): string {
+  return tab.kind === "terminal" ? `terminal:${tab.id}` : `${tab.kind}:${tab.path}`;
+}
+
+/** The tab's name on its strip: the file's name, or the terminal's title. */
+export function tabTitle(tab: Tab): string {
+  return tab.kind === "terminal" ? tab.title : baseName(tab.path);
+}
+
+export function terminalTabs(layout: SplitLayout): readonly TerminalTab[] {
+  return listPanes(layout.root).flatMap((pane) =>
+    pane.content.tabs.filter((tab) => tab.kind === "terminal"),
+  );
 }
 
 export function createLayout(newId: () => string): SplitLayout {
-  const id = newId();
-
-  return {
-    root: { kind: "pane", id, tabs: [], activeKey: null },
-    focusedId: id,
-    zoomedId: null,
-  };
-}
-
-export function listPanes(node: LayoutNode): readonly Pane[] {
-  return node.kind === "pane" ? [node] : node.children.flatMap((child) => listPanes(child.node));
+  return createTree(EMPTY, newId());
 }
 
 export function totalTabCount(layout: SplitLayout): number {
-  return listPanes(layout.root).reduce((sum, pane) => sum + pane.tabs.length, 0);
-}
-
-export function findPane(layout: SplitLayout, paneId: string): Pane | undefined {
-  return listPanes(layout.root).find((pane) => pane.id === paneId);
-}
-
-export function focusedPane(layout: SplitLayout): Pane {
-  return findPane(layout, layout.focusedId) ?? firstPane(layout.root);
+  return listPanes(layout.root).reduce((sum, pane) => sum + pane.content.tabs.length, 0);
 }
 
 export function activeTab(pane: Pane): Tab | undefined {
-  if (pane.activeKey === null) return undefined;
+  const { tabs, activeKey } = pane.content;
 
-  return pane.tabs.find((tab) => tabKey(tab) === pane.activeKey);
+  if (activeKey === null) return undefined;
+
+  return tabs.find((tab) => tabKey(tab) === activeKey);
 }
 
-export function focusPane(layout: SplitLayout, paneId: string): SplitLayout {
-  if (layout.focusedId === paneId || findPane(layout, paneId) === undefined) return layout;
+function setTabs(layout: SplitLayout, paneId: string, content: PaneTabs): SplitLayout {
+  return applyLayoutAction(layout, { kind: "replace", pane: paneId, content });
+}
 
-  return { ...layout, focusedId: paneId };
+function setTabsFocused(layout: SplitLayout, paneId: string, content: PaneTabs): SplitLayout {
+  return applyLayoutAction(setTabs(layout, paneId, content), { kind: "focus", pane: paneId });
+}
+
+function previews(tab: Tab): boolean {
+  return tab.kind !== "terminal" && tab.preview === true;
 }
 
 function asPermanent(tab: Tab): Tab {
-  if (tab.preview !== true) return tab;
+  if (tab.kind === "terminal" || tab.preview !== true) return tab;
 
   return tab.kind === "file"
     ? tab.line === undefined
@@ -107,53 +126,52 @@ function asPermanent(tab: Tab): Tab {
 export function openTab(layout: SplitLayout, tab: Tab, paneId?: string): SplitLayout {
   const target =
     (paneId === undefined ? undefined : findPane(layout, paneId)) ?? focusedPane(layout);
+  const current = target.content.tabs;
   const key = tabKey(tab);
-  const existingIndex = target.tabs.findIndex((existing) => tabKey(existing) === key);
+  const existingIndex = current.findIndex((existing) => tabKey(existing) === key);
 
   if (existingIndex !== -1) {
-    const existing = target.tabs[existingIndex];
-    const stayPreview = existing?.preview === true && tab.preview === true;
-    const nextTab = stayPreview ? { ...tab, preview: true } : asPermanent(tab);
-    const tabs = target.tabs.map((item, index) => (index === existingIndex ? nextTab : item));
+    const existing = current[existingIndex];
+    const stayPreview = existing !== undefined && previews(existing) && previews(tab);
+    const nextTab = stayPreview ? tab : asPermanent(tab);
+    const tabs = current.map((item, index) => (index === existingIndex ? nextTab : item));
 
-    return replacePane({ ...layout, focusedId: target.id }, { ...target, tabs, activeKey: key });
+    return setTabsFocused(layout, target.id, { tabs, activeKey: key });
   }
 
-  const normalized = tab.preview === true ? tab : asPermanent(tab);
+  const normalized = previews(tab) ? tab : asPermanent(tab);
 
-  if (normalized.preview === true) {
-    const previewIndex = target.tabs.findIndex((existing) => existing.preview === true);
+  if (previews(normalized)) {
+    const previewIndex = current.findIndex(previews);
 
     if (previewIndex !== -1) {
-      const tabs = target.tabs.map((item, index) => (index === previewIndex ? normalized : item));
+      const tabs = current.map((item, index) => (index === previewIndex ? normalized : item));
 
-      return replacePane({ ...layout, focusedId: target.id }, { ...target, tabs, activeKey: key });
+      return setTabsFocused(layout, target.id, { tabs, activeKey: key });
     }
   }
 
-  const tabs = [...target.tabs, normalized];
-
-  return replacePane({ ...layout, focusedId: target.id }, { ...target, tabs, activeKey: key });
+  return setTabsFocused(layout, target.id, { tabs: [...current, normalized], activeKey: key });
 }
 
 export function pinTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
   const pane = findPane(layout, paneId);
 
   if (pane === undefined) return layout;
-  const target = pane.tabs.find((tab) => tabKey(tab) === key);
+  const target = pane.content.tabs.find((tab) => tabKey(tab) === key);
 
-  if (target?.preview !== true) return layout;
-  const tabs = pane.tabs.map((tab) => (tabKey(tab) === key ? asPermanent(tab) : tab));
+  if (target === undefined || !previews(target)) return layout;
+  const tabs = pane.content.tabs.map((tab) => (tabKey(tab) === key ? asPermanent(tab) : tab));
 
-  return replacePane(layout, { ...pane, tabs });
+  return setTabs(layout, paneId, { ...pane.content, tabs });
 }
 
 export function activateTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
   const pane = findPane(layout, paneId);
 
-  if (pane === undefined || !pane.tabs.some((tab) => tabKey(tab) === key)) return layout;
+  if (pane === undefined || !pane.content.tabs.some((tab) => tabKey(tab) === key)) return layout;
 
-  return replacePane({ ...layout, focusedId: paneId }, { ...pane, activeKey: key });
+  return setTabsFocused(layout, paneId, { ...pane.content, activeKey: key });
 }
 
 export function setTabDiffStyle(
@@ -165,26 +183,37 @@ export function setTabDiffStyle(
   const pane = findPane(layout, paneId);
 
   if (pane === undefined) return layout;
-  const tabs = pane.tabs.map((tab) =>
+  const tabs = pane.content.tabs.map((tab) =>
     tabKey(tab) === key && tab.kind === "diff" ? { ...tab, style } : tab,
   );
 
-  return replacePane(layout, { ...pane, tabs });
+  return setTabs(layout, paneId, { ...pane.content, tabs });
 }
 
 export function closeTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
   const pane = findPane(layout, paneId);
 
   if (pane === undefined) return layout;
-  const index = pane.tabs.findIndex((tab) => tabKey(tab) === key);
+  const index = pane.content.tabs.findIndex((tab) => tabKey(tab) === key);
 
   if (index === -1) return layout;
-  const tabs = pane.tabs.filter((tab) => tabKey(tab) !== key);
+  const tabs = pane.content.tabs.filter((tab) => tabKey(tab) !== key);
   const fallback = tabs[index] ?? tabs[index - 1];
-  const nextActive =
-    pane.activeKey !== key ? pane.activeKey : fallback === undefined ? null : tabKey(fallback);
+  const activeKey =
+    pane.content.activeKey !== key
+      ? pane.content.activeKey
+      : fallback === undefined
+        ? null
+        : tabKey(fallback);
 
-  return replacePane(layout, { ...pane, tabs, activeKey: nextActive });
+  return setTabs(layout, paneId, { tabs, activeKey });
+}
+
+/** Closes a tab from its strip. A terminal's pane closes with its last tab; a file's stays, empty. */
+export function dismissTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
+  return key.startsWith("terminal:")
+    ? detachTab(layout, paneId, key)
+    : closeTab(layout, paneId, key);
 }
 
 export function insertTab(
@@ -196,17 +225,18 @@ export function insertTab(
   const pane = findPane(layout, paneId);
 
   if (pane === undefined) return layout;
+  const current = pane.content.tabs;
   const normalized = asPermanent(tab);
   const key = tabKey(normalized);
-  const existingIndex = pane.tabs.findIndex((item) => tabKey(item) === key);
+  const existingIndex = current.findIndex((item) => tabKey(item) === key);
 
   if (existingIndex !== -1 && beforeKey === key) {
-    const tabs = pane.tabs.map((item, idx) => (idx === existingIndex ? normalized : item));
+    const tabs = current.map((item, idx) => (idx === existingIndex ? normalized : item));
 
-    return replacePane({ ...layout, focusedId: pane.id }, { ...pane, tabs, activeKey: key });
+    return setTabsFocused(layout, pane.id, { tabs, activeKey: key });
   }
 
-  const without = pane.tabs.filter((item) => tabKey(item) !== key);
+  const without = current.filter((item) => tabKey(item) !== key);
   const insertIndex =
     beforeKey === undefined ? -1 : without.findIndex((item) => tabKey(item) === beforeKey);
   const tabs =
@@ -214,17 +244,21 @@ export function insertTab(
       ? [...without, normalized]
       : [...without.slice(0, insertIndex), normalized, ...without.slice(insertIndex)];
 
-  return replacePane({ ...layout, focusedId: pane.id }, { ...pane, tabs, activeKey: key });
+  return setTabsFocused(layout, pane.id, { tabs, activeKey: key });
 }
 
 export function detachTab(layout: SplitLayout, paneId: string, key: string): SplitLayout {
   const pane = findPane(layout, paneId);
 
-  if (pane === undefined || !pane.tabs.some((tab) => tabKey(tab) === key)) return layout;
+  if (pane === undefined || !pane.content.tabs.some((tab) => tabKey(tab) === key)) return layout;
   const closed = closeTab(layout, paneId, key);
   const updated = findPane(closed, paneId);
 
-  if (updated !== undefined && updated.tabs.length === 0 && listPanes(closed.root).length > 1) {
+  if (
+    updated !== undefined &&
+    updated.content.tabs.length === 0 &&
+    listPanes(closed.root).length > 1
+  ) {
     return closePane(closed, paneId);
   }
 
@@ -239,7 +273,7 @@ export function moveTab(
   beforeKey?: string,
 ): SplitLayout {
   const fromPane = findPane(layout, fromPaneId);
-  const tab = fromPane?.tabs.find((item) => tabKey(item) === key);
+  const tab = fromPane?.content.tabs.find((item) => tabKey(item) === key);
   const toPane = findPane(layout, toPaneId);
 
   if (fromPane === undefined || tab === undefined || toPane === undefined) return layout;
@@ -249,31 +283,34 @@ export function moveTab(
   return detachTab(inserted, fromPaneId, key);
 }
 
+function openBeside(
+  layout: SplitLayout,
+  targetPaneId: string,
+  edge: Edge,
+  newId: () => string,
+  seed: Tab | undefined,
+): SplitLayout {
+  const content: PaneTabs = seed === undefined ? EMPTY : { tabs: [seed], activeKey: tabKey(seed) };
+
+  return applyLayoutAction(
+    applyLayoutAction(layout, { kind: "zoom", pane: null }),
+    { kind: "open", content, place: { kind: "beside", target: targetPaneId, edge } },
+    newId,
+  );
+}
+
 export function splitPaneAtEdge(
   layout: SplitLayout,
   targetPaneId: string,
-  edge: PaneDropEdge,
+  edge: Edge,
   newId: () => string,
   tab: Tab,
 ): SplitLayout {
   if (listPanes(layout.root).length >= MAX_PANES) {
     return insertTab(layout, targetPaneId, tab);
   }
-  const target = findPane(layout, targetPaneId);
 
-  if (target === undefined) return layout;
-  const seed = asPermanent(tab);
-  const created: Pane = {
-    kind: "pane",
-    id: newId(),
-    tabs: [seed],
-    activeKey: tabKey(seed),
-  };
-  const direction: SplitDirection = edge === "left" || edge === "right" ? "right" : "down";
-  const place: "before" | "after" = edge === "left" || edge === "top" ? "before" : "after";
-  const root = insertSplit(layout.root, targetPaneId, created, direction, newId, place);
-
-  return { root, focusedId: created.id, zoomedId: null };
+  return openBeside(layout, targetPaneId, edge, newId, asPermanent(tab));
 }
 
 export function moveTabToSplit(
@@ -281,29 +318,31 @@ export function moveTabToSplit(
   fromPaneId: string,
   key: string,
   targetPaneId: string,
-  edge: PaneDropEdge,
+  edge: Edge,
   newId: () => string,
 ): SplitLayout {
   const fromPane = findPane(layout, fromPaneId);
-  const tab = fromPane?.tabs.find((item) => tabKey(item) === key);
+  const tab = fromPane?.content.tabs.find((item) => tabKey(item) === key);
   const targetPane = findPane(layout, targetPaneId);
 
   if (fromPane === undefined || tab === undefined || targetPane === undefined) return layout;
-  if (fromPaneId === targetPaneId && fromPane.tabs.length <= 1) return layout;
+  const only = fromPane.content.tabs.length <= 1;
 
-  if (fromPaneId !== targetPaneId && fromPane.tabs.length === 1) {
-    const detached = detachTab(layout, fromPaneId, key);
+  if (fromPaneId === targetPaneId && only) return layout;
 
-    return splitPaneAtEdge(detached, targetPaneId, edge, newId, tab);
+  if (fromPaneId !== targetPaneId && only) {
+    return applyLayoutAction(
+      pinTab(layout, fromPaneId, key),
+      { kind: "move", pane: fromPaneId, place: { kind: "beside", target: targetPaneId, edge } },
+      newId,
+    );
   }
 
   if (listPanes(layout.root).length >= MAX_PANES) {
     return fromPaneId === targetPaneId ? layout : moveTab(layout, fromPaneId, key, targetPaneId);
   }
 
-  const split = splitPaneAtEdge(layout, targetPaneId, edge, newId, tab);
-
-  return closeTab(split, fromPaneId, key);
+  return closeTab(splitPaneAtEdge(layout, targetPaneId, edge, newId, tab), fromPaneId, key);
 }
 
 export function splitPane(
@@ -317,64 +356,81 @@ export function splitPane(
   const source = findPane(layout, paneId);
 
   if (source === undefined) return layout;
-  const rawSeed = initialTab ?? activeTab(source);
-  const seed = rawSeed === undefined ? undefined : asPermanent(rawSeed);
-  const created: Pane = {
-    kind: "pane",
-    id: newId(),
-    tabs: seed === undefined ? [] : [seed],
-    activeKey: seed === undefined ? null : tabKey(seed),
-  };
+  const shown = activeTab(source);
+  const seed = initialTab ?? (shown?.kind === "terminal" ? undefined : shown);
 
-  const root = insertSplit(layout.root, paneId, created, direction, newId);
+  return openBeside(
+    layout,
+    paneId,
+    direction === "right" ? "end" : "bottom",
+    newId,
+    seed === undefined ? undefined : asPermanent(seed),
+  );
+}
 
-  return { root, focusedId: created.id, zoomedId: null };
+const TERMINAL_SHARE = 0.5;
+
+/**
+ * Shows terminals in a pane of their own along the layout's bottom edge, from where they drag to
+ * any pane or edge. A layout already at its most panes takes them in the focused pane.
+ */
+export function showTerminals(
+  layout: SplitLayout,
+  tabs: readonly TerminalTab[],
+  newId: () => string,
+): SplitLayout {
+  const last = tabs.at(-1);
+
+  if (last === undefined) return layout;
+
+  if (listPanes(layout.root).length >= MAX_PANES) {
+    return tabs.reduce((next, tab) => insertTab(next, next.focus[0], tab), layout);
+  }
+
+  return applyLayoutAction(
+    applyLayoutAction(layout, { kind: "zoom", pane: null }),
+    {
+      kind: "open",
+      content: { tabs, activeKey: tabKey(last) },
+      place: { kind: "beside", target: layout.root.id, edge: "bottom", size: TERMINAL_SHARE },
+    },
+    newId,
+  );
+}
+
+/** Takes every terminal out of the layout; a pane that held nothing else closes. */
+export function hideTerminals(layout: SplitLayout): SplitLayout {
+  return listPanes(layout.root).reduce(
+    (next, pane) =>
+      pane.content.tabs
+        .filter((tab) => tab.kind === "terminal")
+        .reduce((inner, tab) => detachTab(inner, pane.id, tabKey(tab)), next),
+    layout,
+  );
+}
+
+export function renameTerminal(layout: SplitLayout, id: string, title: string): SplitLayout {
+  const key = tabKey({ kind: "terminal", id });
+  const pane = listPanes(layout.root).find((candidate) =>
+    candidate.content.tabs.some((tab) => tabKey(tab) === key && tabTitle(tab) !== title),
+  );
+
+  if (pane === undefined) return layout;
+  const tabs = pane.content.tabs.map((tab) =>
+    tab.kind === "terminal" && tab.id === id ? { ...tab, title } : tab,
+  );
+
+  return setTabs(layout, pane.id, { ...pane.content, tabs });
 }
 
 export function closePane(layout: SplitLayout, paneId: string): SplitLayout {
-  if (listPanes(layout.root).length <= 1) return layout;
-  const nextRoot = removePane(layout.root, paneId);
-
-  if (nextRoot === undefined) return layout;
-  const panes = listPanes(nextRoot);
-  const focusedId =
-    layout.focusedId === paneId || !panes.some((pane) => pane.id === layout.focusedId)
-      ? (panes[0]?.id ?? firstPane(nextRoot).id)
-      : layout.focusedId;
-  const zoomedId = panes.length <= 1 || layout.zoomedId === paneId ? null : layout.zoomedId;
-
-  return { root: nextRoot, focusedId, zoomedId };
+  return applyLayoutAction(layout, { kind: "close", pane: paneId });
 }
 
 export function toggleZoomPane(layout: SplitLayout, paneId: string): SplitLayout {
-  if (listPanes(layout.root).length <= 1 || findPane(layout, paneId) === undefined) {
-    return layout;
-  }
+  if (listPanes(layout.root).length <= 1) return layout;
 
-  return {
-    ...layout,
-    focusedId: paneId,
-    zoomedId: layout.zoomedId === paneId ? null : paneId,
-  };
-}
-
-export function resizeSplit(
-  layout: SplitLayout,
-  splitId: string,
-  weights: readonly number[],
-): SplitLayout {
-  const root = mapSplit(layout.root, splitId, (split) => {
-    if (weights.length !== split.children.length) return split;
-    const children = split.children.map((child, index) => ({
-      node: child.node,
-      weight: Math.max(0.15, weights[index] ?? child.weight),
-    }));
-    const valid = atLeastTwo(children);
-
-    return valid === undefined ? split : { ...split, children: valid };
-  });
-
-  return root === layout.root ? layout : { ...layout, root };
+  return applyLayoutAction(layout, { kind: "zoom", pane: layout.zoom === paneId ? null : paneId });
 }
 
 export function updateRenamedTabs(layout: SplitLayout, from: string, to: string): SplitLayout {
@@ -390,20 +446,20 @@ export function updateRenamedTabs(layout: SplitLayout, from: string, to: string)
         ? `${cleanTo}${path.slice(cleanFrom.length)}`
         : null;
 
-  const rewrite = (node: LayoutNode): LayoutNode => {
-    if (node.kind === "split") return mapChildren(node, rewrite);
+  return listPanes(layout.root).reduce((next, pane) => {
     let changed = false;
-    let nextActiveKey = node.activeKey;
+    let activeKey = pane.content.activeKey;
     const seen = new Set<string>();
-    const nextTabs: Tab[] = [];
+    const tabs: Tab[] = [];
 
-    for (const tab of node.tabs) {
-      const nextPath = renamePath(tab.path);
-      const updated = nextPath === null ? tab : { ...tab, path: nextPath };
+    for (const tab of pane.content.tabs) {
+      const nextPath = tab.kind === "terminal" ? null : renamePath(tab.path);
+      const updated =
+        nextPath === null || tab.kind === "terminal" ? tab : { ...tab, path: nextPath };
 
       if (nextPath !== null) {
         changed = true;
-        if (node.activeKey === tabKey(tab)) nextActiveKey = tabKey(updated);
+        if (pane.content.activeKey === tabKey(tab)) activeKey = tabKey(updated);
       }
       const key = tabKey(updated);
 
@@ -412,154 +468,9 @@ export function updateRenamedTabs(layout: SplitLayout, from: string, to: string)
         continue;
       }
       seen.add(key);
-      nextTabs.push(updated);
+      tabs.push(updated);
     }
 
-    return changed ? { ...node, tabs: nextTabs, activeKey: nextActiveKey } : node;
-  };
-
-  const root = rewrite(layout.root);
-
-  return root === layout.root ? layout : { ...layout, root };
-}
-
-function firstPane(node: LayoutNode): Pane {
-  return node.kind === "pane" ? node : firstPane(node.children[0].node);
-}
-
-function replacePane(layout: SplitLayout, pane: Pane): SplitLayout {
-  const root = mapPane(layout.root, pane);
-
-  return root === layout.root ? layout : { ...layout, root };
-}
-
-function mapPane(node: LayoutNode, pane: Pane): LayoutNode {
-  if (node.kind === "pane") return node.id === pane.id ? pane : node;
-
-  return mapChildren(node, (child) => mapPane(child, pane));
-}
-
-function mapSplit(node: LayoutNode, splitId: string, update: (split: Split) => Split): LayoutNode {
-  if (node.kind === "pane") return node;
-  if (node.id === splitId) return update(node);
-
-  return mapChildren(node, (child) => mapSplit(child, splitId, update));
-}
-
-function insertSplit(
-  node: LayoutNode,
-  targetId: string,
-  created: Pane,
-  direction: SplitDirection,
-  newId: () => string,
-  place: "before" | "after" = "after",
-): LayoutNode {
-  if (node.kind === "pane") {
-    if (node.id !== targetId) return node;
-
-    return {
-      kind: "split",
-      id: newId(),
-      direction,
-      children:
-        place === "before"
-          ? [
-              { node: created, weight: 1 },
-              { node, weight: 1 },
-            ]
-          : [
-              { node, weight: 1 },
-              { node: created, weight: 1 },
-            ],
-    };
-  }
-
-  const index = node.children.findIndex(
-    (child) => child.node.kind === "pane" && child.node.id === targetId,
-  );
-  const existing = node.children[index];
-
-  if (node.direction === direction && existing !== undefined) {
-    const half = existing.weight / 2;
-    const pair: readonly SplitChild[] =
-      place === "before"
-        ? [
-            { node: created, weight: half },
-            { node: existing.node, weight: half },
-          ]
-        : [
-            { node: existing.node, weight: half },
-            { node: created, weight: half },
-          ];
-    const children = atLeastTwo([
-      ...node.children.slice(0, index),
-      ...pair,
-      ...node.children.slice(index + 1),
-    ]);
-
-    return children === undefined ? node : { ...node, children };
-  }
-
-  return mapChildren(node, (child) =>
-    insertSplit(child, targetId, created, direction, newId, place),
-  );
-}
-
-function removePane(node: LayoutNode, paneId: string): LayoutNode | undefined {
-  if (node.kind === "pane") return node.id === paneId ? undefined : node;
-
-  const kept = node.children.flatMap((child): SplitChild[] => {
-    const next = removePane(child.node, paneId);
-
-    return next === undefined ? [] : [{ node: next, weight: child.weight }];
-  });
-
-  if (kept.length === 0) return undefined;
-  if (kept.length === 1) return kept[0]?.node;
-  const flattened = flatten(node.direction, kept);
-  const children = atLeastTwo(flattened);
-
-  return children === undefined ? undefined : { ...node, children };
-}
-
-function flatten(
-  direction: SplitDirection,
-  children: readonly SplitChild[],
-): readonly SplitChild[] {
-  return children.flatMap((child): SplitChild[] => {
-    if (child.node.kind !== "split" || child.node.direction !== direction) return [child];
-    const total = child.node.children.reduce((sum, item) => sum + item.weight, 0);
-
-    return child.node.children.map((item) => ({
-      node: item.node,
-      weight: total > 0 ? (item.weight / total) * child.weight : item.weight,
-    }));
-  });
-}
-
-function mapChildren(split: Split, update: (child: LayoutNode) => LayoutNode): Split {
-  let changed = false;
-  const children = split.children.map((child) => {
-    const next = update(child.node);
-
-    if (next !== child.node) changed = true;
-
-    return next === child.node ? child : { node: next, weight: child.weight };
-  });
-
-  if (!changed) return split;
-  const valid = atLeastTwo(children);
-
-  return valid === undefined ? split : { ...split, children: valid };
-}
-
-function atLeastTwo(
-  children: readonly SplitChild[],
-): readonly [SplitChild, SplitChild, ...SplitChild[]] | undefined {
-  const first = children[0];
-  const second = children[1];
-
-  return first === undefined || second === undefined
-    ? undefined
-    : [first, second, ...children.slice(2)];
+    return changed ? setTabs(next, pane.id, { tabs, activeKey }) : next;
+  }, layout);
 }

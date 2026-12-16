@@ -198,6 +198,7 @@ function turn(
     created_at: at(seconds),
     sequence: String(seconds),
     work: { steps: 12, calls: 8, failed: 1 },
+    steps: [],
     ...extra,
   };
 }

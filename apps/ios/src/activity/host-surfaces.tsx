@@ -8,13 +8,10 @@ import { glanceWork } from "./activity-glance.ts";
 import { useWorkActivity } from "./activity-sync.ts";
 import { openPendingLink } from "./host-link.tsx";
 import { publishIntentCatalog } from "./intent-catalog.ts";
-import { useAlertTaps } from "./push-alerts.ts";
-import { usePushRegistration } from "./push-registration.ts";
 
 /**
  * The active server's system surfaces, from the feeds the app already watches: its Live
- * Activity, its push registration, the chat cards and alert taps, the Shortcuts catalog and the
- * link held across a server switch.
+ * Activity, the chat cards, the Shortcuts catalog and the link held across a server switch.
  */
 export function HostSurfaces() {
   const { host, hosts, store } = useHost();
@@ -37,8 +34,6 @@ export function HostSurfaces() {
       : undefined,
     !unreachable,
   );
-  usePushRegistration();
-  useAlertTaps();
   useChatNotifications();
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- shares the current server's chats and folders with App Intents

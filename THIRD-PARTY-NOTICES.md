@@ -144,9 +144,9 @@ Silvia O'Dwyer.
 ## Pierre
 
 - Repository: https://github.com/pierrecomputer/pierre
-- Packages: `@pierre/diffs` 1.3.1, `@pierre/trees` 1.0.0-beta.4, with
-  `@pierre/theme` 2.0.0 and `@pierre/theming` 1.0.0 pulled transitively by the
-  diff renderer.
+- Packages: `@pierre/diffs` 1.7.3, `@pierre/trees` 1.3.0, `@pierre/theme`
+  2.1.0, `@pierre/highlights` 0.7.0 and `@pierre/words` 0.3.0, with
+  `@pierre/theming` 1.0.2 pulled transitively by the diff renderer.
 - What: the desktop app uses `@pierre/diffs` as a lazy leaf renderer for
   unified patches and uses `@pierre/trees` only for its complete file-icon
   resolver and sprite. The TUI's palettes (`packages/tui/src/lib/theme.ts`) take

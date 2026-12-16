@@ -72,7 +72,6 @@ interface WarmSession extends WarmEntry {
 
 interface ActiveToolCall {
   readonly name: string;
-  readonly isNyteTool: boolean;
   content: readonly ToolContent[];
   rawOutput?: unknown;
   streamedOutput: string;
@@ -682,12 +681,10 @@ function createToolCallTracker(
 
       if (active === undefined) {
         const rawName = call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool";
-        const matchedNyteTool =
-          nyteToolNames === undefined ? undefined : matchNyteToolName(rawName, nyteToolNames);
-
         active = {
-          name: matchedNyteTool ?? rawName,
-          isNyteTool: matchedNyteTool !== undefined,
+          name:
+            (nyteToolNames === undefined ? undefined : matchNyteToolName(rawName, nyteToolNames)) ??
+            rawName,
           content: [],
           streamedOutput: "",
           isComplete: false,
@@ -724,7 +721,6 @@ function createToolCallTracker(
         text: formatToolResultText(textOutput, active.rawOutput, edits),
         outcome: call.status === "failed" ? "error" : "ok",
         edits,
-        fromNyteTools: active.isNyteTool,
       });
     },
 

@@ -2,6 +2,7 @@ import {
   condensedCommand,
   customTool,
   delegateSubject,
+  placeName,
   tidyPath,
   toolNoun,
   toolVerbs,
@@ -10,15 +11,17 @@ import type { ToolTense } from "./tool-words.ts";
 import type { ToolClass } from "./work-to-messages.ts";
 
 /**
- * A tool call's line in words, "Read src/app.ts", "Ran npm test" or "app.ts read": its verb in
- * the call's tense, the path, command or agent it acted on, and the noun a verbless line ends with
- * so the tool stays named.
+ * A tool call's line in words, "Read src/app.ts", "Ran npm test", "Searched useState in src" or
+ * "app.ts read": its verb in the call's tense, the path, command, pattern or agent it acted on,
+ * where it did, and the noun a verbless line ends with so the tool stays named.
  */
 export interface ToolLineWords {
   readonly verb: string | undefined;
   readonly subject: string | undefined;
-  /** The subject is a path or a command, which a line sets in mono. */
+  /** The subject is a path, a command or a pattern, which a line sets in mono. */
   readonly code: boolean;
+  /** The folder a search looked in, which a line reads after its subject as "in <place>". */
+  readonly place?: string;
   readonly noun: string | undefined;
 }
 
@@ -41,12 +44,22 @@ export function toolLineWords(
 
       return tense === "none"
         ? { verb: named ?? toolClass.label, subject: undefined, code: false, noun: undefined }
-        : { verb, subject: named ?? tool.detail, code: false, noun: undefined };
+        : { verb, subject: named ?? toolClass.detail ?? tool.detail, code: false, noun: undefined };
     }
     case "delegate":
       return { verb, subject: delegateSubject(toolClass), code: false, noun };
     case "shell":
       return { verb, subject: condensedCommand(toolClass.command, cwd), code: true, noun };
+    case "search":
+      return toolClass.path === undefined
+        ? { verb, subject: toolClass.query, code: true, noun }
+        : {
+            verb,
+            subject: toolClass.query,
+            code: true,
+            place: placeName(toolClass.path, cwd),
+            noun,
+          };
     case "read":
     case "list":
     case "edit":
@@ -56,5 +69,12 @@ export function toolLineWords(
 
 /** The line as one phrase, as a screen reader says it. */
 export function toolLineText(words: ToolLineWords): string {
-  return [words.verb, words.subject, words.noun].filter((part) => part !== undefined).join(" ");
+  return [
+    words.verb,
+    words.subject,
+    words.place === undefined ? undefined : `in ${words.place}`,
+    words.noun,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
 }

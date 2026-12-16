@@ -50,15 +50,10 @@ export interface Subagents {
   readonly family: FamilyRows;
   readonly blocked: ReadonlySet<IdChat>;
   /**
-   * Opens a child chat, with its row when one was read: `"next-to-parent"` in the one preview tab
-   * right after its parent's, as the transcript opens it, and otherwise in a tab of its own.
+   * Opens a child chat, with its row when one was read, in place of the focused pane, whose
+   * header then offers the way back to the parent.
    */
-  readonly open: (
-    child: IdChat,
-    parent: IdChat,
-    row: ChatsRow | undefined,
-    intent?: "next-to-parent",
-  ) => void;
+  readonly open: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
   /** The models the server offers, which name an agent's model beside its title. */
   readonly models: ModelsView | undefined;
 }

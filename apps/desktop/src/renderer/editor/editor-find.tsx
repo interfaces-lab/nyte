@@ -1,7 +1,7 @@
-import type { CodeViewSearch } from "@nyte-ai/ui/diffs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useRef, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
+import type { CodeViewFind } from "./code-view-find.ts";
 import { FindWidget } from "../workbench/find-widget.tsx";
 import type { FindWidgetHandle } from "../workbench/find-widget.tsx";
 
@@ -9,7 +9,7 @@ export function EditorFind({
   search,
   onClose,
 }: {
-  readonly search: CodeViewSearch | undefined;
+  readonly search: CodeViewFind | undefined;
   readonly onClose: () => void;
 }): ReactElement | null {
   const open = useSyncExternalStore(
@@ -28,17 +28,17 @@ function OpenFind({
   search,
   onClose,
 }: {
-  readonly search: CodeViewSearch;
+  readonly search: CodeViewFind;
   readonly onClose: () => void;
 }): ReactElement {
   const snapshot = useSyncExternalStore(search.subscribe, search.getSnapshot);
   const widget = useRef<FindWidgetHandle>(null);
 
   useMountEffect(() => {
-    let revision = search.getSnapshot().openRevision;
+    let revision = search.getSnapshot().focusRevision;
 
     return search.subscribe(() => {
-      const next = search.getSnapshot().openRevision;
+      const next = search.getSnapshot().focusRevision;
 
       if (next === revision) return;
       revision = next;

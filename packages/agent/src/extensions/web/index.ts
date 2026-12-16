@@ -6,6 +6,7 @@ import {
   SEARCH_PROVIDER_SETTING,
   searchKeySetting,
   searchParameters,
+  searchSections,
   searchSettings,
   WEB_FETCH_TOOL,
   WEB_SEARCH_TOOL,
@@ -54,6 +55,7 @@ export const webExtension = (
       title: "Web",
       description: "Lets agents search the web and read pages.",
       settings: searchSettings,
+      settings_sections: searchSections,
       tools: [
         {
           name: WEB_SEARCH_TOOL,

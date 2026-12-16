@@ -46,6 +46,7 @@ function turns(count: number, unanswered: boolean): readonly ChatsTurn[] {
     sequence: String(index * 10),
     text: `Question ${String(index)}`,
     work: { steps: 1 },
+    steps: [],
     ...(unanswered && index === count - 1
       ? {}
       : {
@@ -163,8 +164,12 @@ export async function run(): Promise<string> {
   const root = createRoot(host);
   const show = (count: number, tray: boolean): void =>
     flushSync(() => root.render(<Chat count={count} tray={tray} />));
+  const mounted = async (count: number): Promise<void> => {
+    while (host.querySelectorAll("[data-turn-id]").length < count) await painted();
+  };
   const open = async (mount: string, shown: Shown): Promise<void> => {
     flushSync(() => root.render(<Chat key={mount} {...shown} />));
+    await mounted(shown.count);
     await painted();
     await painted();
   };
@@ -173,6 +178,7 @@ export async function run(): Promise<string> {
 
   try {
     show(6, true);
+    await mounted(6);
     await painted();
     await painted();
 

@@ -186,10 +186,6 @@ func SetRunStatus(ctx context.Context, tx *Tx, run Run, status RunStatus, reason
 	if err := tx.write.SetRunStatus(ctx, db.SetRunStatusParams{ID: run.ID, Status: string(status), Reason: reason, Failure: string(failure), EndedAt: ended, Sequence: sequence}); err != nil {
 		return err
 	}
-	if !status.Live() {
-		run.Status, run.Error, run.Failure = status, reason, failure
-		tx.ended = append(tx.ended, run)
-	}
 	return nil
 }
 

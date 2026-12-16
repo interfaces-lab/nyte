@@ -186,12 +186,12 @@ test("a drop before the connection carried traffic for 5 s waits to dial again; 
   connection.close();
 });
 
-test("a dial that never opens is given up after 8 s and tried again", async () => {
+test("a dial that never opens is given up after 15 s and tried again", async () => {
   const host = fakeHost();
   host.opens = false;
   const connection = open(host.dial);
 
-  await tick(7999);
+  await tick(14_999);
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([0]);
   await tick(1);
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([3]);
@@ -200,16 +200,16 @@ test("a dial that never opens is given up after 8 s and tried again", async () =
   connection.close();
 });
 
-test("a wake gives up on a dial pending more than a second and dials again", async () => {
+test("a wake gives up on a dial pending more than 5 s, which a slow relayed handshake stays under, and dials again", async () => {
   const host = fakeHost();
   host.opens = false;
   const connection = open(host.dial);
 
-  await tick(500);
+  await tick(4900);
   connection.wake();
   await tick();
   expect(host.sockets).toHaveLength(1);
-  await tick(600);
+  await tick(200);
   connection.wake();
   await tick();
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 0]);
@@ -283,7 +283,7 @@ test("wakes in a row send one probe, a quiet wake sends none, and a late probe s
 
   await tick(1000);
   await connection.call("chats.list", {});
-  await tick(2000);
+  await tick(15_000);
   expect(connection.state.get().kind).toBe("open");
   expect(host.sockets).toHaveLength(1);
 
@@ -453,3 +453,63 @@ function closingSocket(reason: string): WebSocketLike {
     },
   };
 }
+
+test("an idle connection asks the server every 10 s, so the server always hears it, and drops one that stopped answering", async () => {
+  const host = fakeHost();
+  let answering = true;
+  host.reply = (socket, request) => {
+    if (answering) socket.answer(request.id, request.method === "server.version" ? INFO : {});
+  };
+  const connection = open(host.dial);
+
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+  await tick(60_000);
+  expect(asked(host.sockets[0], "server.version")).toBe(1 + 6);
+  expect(host.sockets).toHaveLength(1);
+
+  answering = false;
+  await tick(10_000 + 15_000);
+  expect(host.sockets[0]?.readyState).toBe(3);
+  connection.close();
+});
+
+test("a wake after 45 s with nothing heard, longer than the server keeps a silent connection, redials at once without a probe", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+
+  vi.setSystemTime(Date.now() + 46_000);
+  connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(1);
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a stream goes out with the handshake instead of a round trip after it, and a message waits for the server to say who it is", async () => {
+  const host = fakeHost();
+  let versionAsked: FakeSocket | undefined;
+  host.reply = (socket, request) => {
+    if (request.method === "server.version") versionAsked = socket;
+    else socket.answer(request.id, {});
+  };
+  const connection = open(host.dial);
+  const glances = connection.watch("models.watch", {})[Symbol.asyncIterator]();
+  void glances.next();
+  void connection
+    .call("chats.send", { chat: "chat_1", id: "entry_1", text: "hi" })
+    .catch(() => undefined);
+
+  await tick();
+  expect(host.sockets[0]?.requests.map((request) => request.method)).toEqual([
+    "server.version",
+    "models.watch",
+  ]);
+  versionAsked?.answer(host.sockets[0]?.requests[0]?.id ?? "", INFO);
+  await tick();
+  expect(host.sockets[0]?.requests.map((request) => request.method)).toContain("chats.send");
+  connection.close();
+});

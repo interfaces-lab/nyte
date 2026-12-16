@@ -14,7 +14,8 @@ import { props } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { EDITOR_KEYMAP } from "./editor-keymap.ts";
-import { colorChanges, editorWidgetSheet } from "./editor-view-options.ts";
+import { colorChanges, editorWidgetSheet, paintEditorTheme } from "./editor-view-options.ts";
+import type { ThemedFile } from "./editor-view-options.ts";
 import { flatLength } from "./file-document.ts";
 import type { DocumentEditor, FileBuffer } from "./file-document.ts";
 import type { FileTab } from "./file-store.ts";
@@ -113,11 +114,12 @@ export function FileCodeView(input: {
  */
 export function viewerHandlers(latest: () => { readonly pointer: Pointer }) {
   return {
-    onPostRender: (...[node, data, phase]: [HTMLElement, unknown, PostRenderPhase]): void => {
-      colorChanges(node, data, phase);
+    onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
+      colorChanges(node, file, phase);
 
       if (phase === "unmount") return;
       adoptSheet(node, editorWidgetSheet());
+      paintEditorTheme(node, file);
     },
     ...tokenHooks({
       enter: (word, event) => latest().pointer.enter(word, event),

@@ -2,13 +2,13 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffectEvent } from "react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { ShellMenuCommand } from "../lib/shell-bridge.ts";
-import { resolveTabShortcut } from "./tab-state.ts";
-import type { TabAction } from "./tab-state.ts";
+import { resolveLayoutShortcut } from "./chat-layout.ts";
+import type { ChatLayoutAction } from "./chat-layout.ts";
 
 /** What the window does for each app menu command and keyboard shortcut. */
 export interface WindowCommands {
   readonly onMenuCommand: (command: ShellMenuCommand) => void;
-  readonly onTabAction: (action: TabAction) => void;
+  readonly onLayoutAction: (action: ChatLayoutAction) => void;
   /** A folder opened in Nyte from Finder or the Dock. */
   readonly onOpenFolder: (folder: string) => void;
 }
@@ -27,7 +27,7 @@ const SHORTCUT_COMMANDS: Readonly<Record<string, ShellMenuCommand>> = {
  */
 export function useWindowCommands(commands: WindowCommands, mac: boolean): void {
   const runMenuCommand = useEffectEvent(commands.onMenuCommand);
-  const runTabAction = useEffectEvent(commands.onTabAction);
+  const runLayoutAction = useEffectEvent(commands.onLayoutAction);
   const openFolder = useEffectEvent(commands.onOpenFolder);
 
   useMountEffect(() => {
@@ -36,10 +36,10 @@ export function useWindowCommands(commands: WindowCommands, mac: boolean): void 
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.isComposing) return;
-      const tabAction = resolveTabShortcut(event, mac);
-      if (tabAction !== undefined) {
+      const layoutAction = resolveLayoutShortcut(event, mac);
+      if (layoutAction !== undefined) {
         event.preventDefault();
-        runTabAction(tabAction);
+        runLayoutAction(layoutAction);
         return;
       }
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;

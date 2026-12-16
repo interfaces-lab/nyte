@@ -3,14 +3,14 @@ import type { DynamicLiveActivityProps } from "@use-voltra/ios";
 // WARNING: the Live Activity's entry imports this, so it must stay free of React Native and app modules.
 
 /**
- * The Dynamic Live Activity both the app and the server's pushes drive. Its id names the
- * ActivityKit attributes type the server starts by push, so renaming it strands every build.
+ * The Dynamic Live Activity the app drives. Its id names the ActivityKit attributes type, so
+ * renaming it strands every build.
  */
 export const WORK_ACTIVITY = "nyte_work";
 
 /**
- * The name of a server's Live Activity, its static `name` attribute. Each paired server pushes to
- * its own, so two Macs never draw over each other's.
+ * The name of a server's Live Activity, its static `name` attribute. Each paired server has its
+ * own, so two Macs never draw over each other's.
  */
 export function workActivityName(server: string): string {
   return `nyte-work-${server}`;
@@ -33,8 +33,7 @@ export interface WorkingChat {
 }
 
 /**
- * What the Live Activity shows, in the shape of the `props` the server's `push.register` docs
- * describe: up to three chats of each kind, with the counts of all of them.
+ * What the Live Activity shows: up to three chats of each kind, with the counts of all of them.
  */
 export interface WorkProps {
   /** The server's id, as `server.version` reports it; links open the chats on it. */

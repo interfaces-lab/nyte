@@ -25,6 +25,7 @@ interface Work {
   readonly changed: ReadonlySet<string>;
   readonly read: ReadonlySet<string>;
   readonly listed: ReadonlySet<string>;
+  readonly searches: number;
   readonly commands: number;
   readonly tools: number;
 }
@@ -131,6 +132,7 @@ function settledSummary(messages: readonly StepMessage[], durationMs: number) {
       work.listed.size > 0
         ? `${count(work.listed.size, "directory", "directories")} listed`
         : undefined,
+      work.searches > 0 ? `${count(work.searches, "search", "searches")} succeeded` : undefined,
       work.commands > 0 ? `${count(work.commands, "command")} succeeded` : undefined,
       work.tools > 0 ? `${count(work.tools, "tool")} succeeded` : undefined,
     ].filter((text) => text !== undefined);
@@ -151,7 +153,7 @@ function leadingWork(calls: readonly ToolMessage[]): Lead {
 
   if (kinds.has("edit")) return "edit";
 
-  return kinds.has("read") || kinds.has("list") ? "explore" : "run";
+  return kinds.has("read") || kinds.has("list") || kinds.has("search") ? "explore" : "run";
 }
 
 function tallyWork(calls: readonly ToolMessage[]): Work {
@@ -159,11 +161,20 @@ function tallyWork(calls: readonly ToolMessage[]): Work {
     new Set(
       calls.flatMap((call) => (call.state.class.kind === kind ? [call.state.class.path] : [])),
     );
+  const changed = new Set(
+    calls.flatMap(({ state }) => {
+      if (state.class.kind !== "edit") return [];
+      const edited = state.phase === "settled" ? state.edits.map((edit) => edit.path) : [];
+
+      return edited.length > 1 ? edited : [state.class.path];
+    }),
+  );
 
   return {
-    changed: paths("edit"),
+    changed,
     read: paths("read"),
     listed: paths("list"),
+    searches: calls.filter((call) => call.state.class.kind === "search").length,
     commands: calls.filter((call) => call.state.class.kind === "shell").length,
     tools: calls.filter((call) => ["delegate", "custom"].includes(call.state.class.kind)).length,
   };
@@ -190,7 +201,9 @@ function workDetail(work: Work, lead: Lead): string {
   const directories =
     work.listed.size > 0 ? count(work.listed.size, "directory", "directories") : undefined;
 
-  const explored = [directories, files].filter((text) => text !== undefined).join(", ");
+  const searches = work.searches > 0 ? count(work.searches, "search", "searches") : undefined;
+
+  const explored = [directories, files, searches].filter((text) => text !== undefined).join(", ");
 
   const ran = [
     work.commands > 0 ? count(work.commands, "command") : undefined,

@@ -14,7 +14,14 @@ import { Marker, MarkerContent, MarkerIcon } from "@nyte-ai/ui/marker";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { Fragment, useImperativeHandle, useState } from "react";
+import {
+  Fragment,
+  startTransition,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useState,
+} from "react";
 import type { ReactElement, Ref } from "react";
 import { flushSync } from "react-dom";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
@@ -61,6 +68,7 @@ import type {
   TurnView,
   UserContent,
 } from "@nyte-ai/sdk/view";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useTranscriptScroll } from "./scroll/use-transcript-scroll.ts";
 import { UserMessageView } from "./user-message.tsx";
 import { TranscriptCanvasView } from "../canvas/transcript-canvas.tsx";
@@ -194,6 +202,22 @@ function TurnPart({
   }
 }
 
+const FIRST_CHARS = 2400;
+
+function lastScreens(spans: readonly PromptSpan[]): readonly PromptSpan[] {
+  let from = spans.length;
+  let chars = 0;
+
+  while (from > 0 && chars < FIRST_CHARS) {
+    from -= 1;
+    for (const { turn } of spans[from]?.turns ?? []) {
+      chars += (turn.text?.length ?? 0) + (turn.answer?.text.length ?? 0);
+    }
+  }
+
+  return spans.slice(from);
+}
+
 function spanSections(
   spans: readonly PromptSpan[],
   waiting: readonly StoreItem[],
@@ -242,12 +266,23 @@ export function ChatTranscript({
   onOpenUrl,
   loadPatch,
 }: ChatTranscriptProps): ReactElement {
+  const [mountedAll, setMountedAll] = useState(false);
   const scroll = useTranscriptScroll({
     chat: transcriptScope?.chatId,
     ready: !loading,
     dock: dock?.element ?? null,
-    loadEarlier,
+    loadEarlier: mountedAll ? loadEarlier : undefined,
   });
+
+  useMountEffect(() => startTransition(() => setMountedAll(true)));
+
+  const settleMounted = useEffectEvent(() => scroll.onResize());
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the turns mounted above the first ones grow the transcript, and it has to be back at its end in the commit that adds them
+  useLayoutEffect(() => {
+    if (mountedAll) settleMounted();
+  }, [mountedAll]);
+
   useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
 
   const leadRow = (
@@ -297,6 +332,8 @@ export function ChatTranscript({
     whole: whole.texts,
   });
 
+  const everySpan = promptSpans(shownTurns);
+  const spans = mountedAll || !scroll.openedAtEnd ? everySpan : lastScreens(everySpan);
   const latestTurn = shownTurns.at(-1);
   const changes =
     latestTurn === undefined
@@ -340,7 +377,7 @@ export function ChatTranscript({
               )}
             >
               <div ref={scroll.content} {...props(text.lg, transcriptStyles.column)}>
-                {loadEarlier !== undefined && (
+                {loadEarlier !== undefined && mountedAll && (
                   <div data-row-key="earlier">
                     <Marker role="status" {...props(transcriptStyles.statusMarker)}>
                       {scroll.earlierStalled ? (
@@ -379,7 +416,7 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {spanSections(promptSpans(shownTurns), steered, (shown) => {
+                {spanSections(spans, steered, (shown) => {
                   if ("delivery" in shown) {
                     return (
                       <Fragment key={shown.id}>

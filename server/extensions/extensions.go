@@ -82,6 +82,7 @@ type Manifest struct {
 	Tools       []Tool                 `json:"tools,omitzero"`
 	Commands    []Command              `json:"commands,omitzero"`
 	Settings    []settings.Declaration `json:"settings,omitzero"`
+	Sections    []settings.Section     `json:"settings_sections,omitzero" jsonschema:"icons for the sections its settings name"`
 	Prompts     []Prompt               `json:"prompts,omitzero" jsonschema:"sections of every run's system prompt, each ID unique in the extension"`
 	Skills      []string               `json:"skills,omitzero" jsonschema:"absolute paths of skill folders, each holding a SKILL.md; folders inside one that hold their own are skills too"`
 }
@@ -333,8 +334,8 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		e.mu.Unlock()
 	}()
 
-	if len(m.Settings) > 0 {
-		withdraw, err := e.settings.Declare(m.Name, m.Settings)
+	if len(m.Settings) > 0 || len(m.Sections) > 0 {
+		withdraw, err := e.settings.Declare(m.Name, m.Settings, m.Sections)
 		if err != nil {
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 		}

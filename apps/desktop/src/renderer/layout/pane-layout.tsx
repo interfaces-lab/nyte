@@ -12,7 +12,7 @@ import { createPressFocus } from "./press-focus.ts";
 import { measureSeparator, sizesAfterMove } from "./resize.ts";
 import type { Frame } from "./resize.ts";
 import { Sash } from "./sash.tsx";
-import type { SashStep } from "./sash.tsx";
+import type { SashRule, SashStep } from "./sash.tsx";
 import {
   findGroup,
   findNode,
@@ -80,7 +80,7 @@ export interface DropPreview {
  * keeps it; this view shows it and reports actions.
  *
  * The layout is headless: it places the hosts, the separators and the drop overlay, and draws
- * nothing else. What a pane looks like is its owner's: `paneStyle` and `dropStyle` dress the host
+ * nothing else, not even a line on a separator unless `separatorRule` asks for one. What a pane looks like is its owner's: `paneStyle` and `dropStyle` dress the host
  * and the overlay, and whatever `renderPane` returns reads its pane with `usePane` and asks for
  * changes by name through `usePaneActions`.
  *
@@ -97,7 +97,8 @@ export interface PaneLayoutProps<C> {
   readonly metrics: PaneMetrics;
   /** Names the separators, as "Resize chat panes". */
   readonly separatorLabel: string;
-  readonly separatorRule?: "hover" | "always";
+  /** The line each separator draws: none in a gap that parts the panes, `always` between panes that share a surface. */
+  readonly separatorRule?: SashRule;
   readonly drop?: DropPreview | null;
   /** Makes the content of a new pane beside `pane`; without it no pane offers a split. */
   readonly onSplit?: (pane: string, edge: Edge) => void;
@@ -177,7 +178,7 @@ export function PaneLayout<C>({
   paneLabel,
   metrics,
   separatorLabel,
-  separatorRule = "hover",
+  separatorRule = "none",
   drop = null,
   onSplit,
   onClose,
@@ -452,7 +453,7 @@ interface LayoutSashProps {
   readonly root: { readonly current: HTMLDivElement | null };
   readonly metrics: PaneMetrics;
   readonly label: string;
-  readonly rule: "hover" | "always";
+  readonly rule: SashRule;
   readonly onResize: (split: string, sizes: readonly PaneSize[]) => void;
 }
 
