@@ -32,15 +32,9 @@ const syntaxThemeNames = new Map<string, string>();
 
 const syntaxListeners = new Set<() => void>();
 
-let codeOptions: HighlighterOptions = {
-  ...PIERRE_HIGHLIGHTER_OPTIONS,
-  preferredHighlighter: "highlights",
-};
+let codeOptions: HighlighterOptions = PIERRE_HIGHLIGHTER_OPTIONS;
 
-let editorOptions: HighlighterOptions = {
-  ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
-  preferredHighlighter: "highlights",
-};
+let editorOptions: HighlighterOptions = PIERRE_EDITOR_HIGHLIGHTER_OPTIONS;
 
 let started = false;
 
