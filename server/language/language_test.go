@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/client"
@@ -127,7 +128,7 @@ func TestALanguageServerAnswersForFilesAsTheirEditorsShareThem(t *testing.T) {
 
 // TestMain runs the test binary as a language server when a test starts it
 // as one: a server that is asked for diagnostics, as tsgo is, and never
-// publishes them on its own.
+// publishes them on its own, and that takes changes as edits.
 func TestMain(m *testing.M) {
 	if os.Getenv("NYTE_TEST_LANGUAGE_SERVER") == "pull" {
 		servePulledDiagnostics(os.Stdin, os.Stdout)
@@ -146,11 +147,21 @@ func servePulledDiagnostics(in io.Reader, out io.Writer) {
 				Text string `json:"text"`
 			} `json:"textDocument"`
 			ContentChanges []struct {
+				Range *struct {
+					Start position `json:"start"`
+					End   position `json:"end"`
+				} `json:"range"`
 				Text string `json:"text"`
 			} `json:"contentChanges"`
 		} `json:"params"`
 	}
 	texts := map[string]string{}
+	wholes := 0
+	offset := func(text string, at position) int {
+		lines := strings.SplitAfter(text, "\n")
+		start := len(strings.Join(lines[:min(at.Line, len(lines))], ""))
+		return start + len(string(utf16.Decode(utf16.Encode([]rune(text[start:]))[:at.Character])))
+	}
 	reader := bufio.NewReader(in)
 	for {
 		var length int
@@ -179,19 +190,25 @@ func servePulledDiagnostics(in io.Reader, out io.Writer) {
 		case "exit":
 			return
 		case "initialize":
-			result = map[string]any{"capabilities": map[string]any{"textDocumentSync": 1, "diagnosticProvider": map[string]any{}}}
+			result = map[string]any{"capabilities": map[string]any{"textDocumentSync": map[string]any{"openClose": true, "change": 2}, "diagnosticProvider": map[string]any{}}}
 		case "textDocument/didOpen":
 			texts[got.Params.TextDocument.URI] = got.Params.TextDocument.Text
 		case "textDocument/didChange":
 			for _, change := range got.Params.ContentChanges {
-				texts[got.Params.TextDocument.URI] = change.Text
+				text := texts[got.Params.TextDocument.URI]
+				if change.Range == nil {
+					wholes++
+					texts[got.Params.TextDocument.URI] = change.Text
+					continue
+				}
+				texts[got.Params.TextDocument.URI] = text[:offset(text, change.Range.Start)] + change.Text + text[offset(text, change.Range.End):]
 			}
 		case "textDocument/diagnostic":
 			items := []any{}
 			for line, text := range strings.Split(texts[got.Params.TextDocument.URI], "\n") {
 				if strings.Contains(text, "wrong") {
 					at := map[string]int{"line": line, "character": 0}
-					items = append(items, map[string]any{"range": map[string]any{"start": at, "end": at}, "message": "wrong"})
+					items = append(items, map[string]any{"range": map[string]any{"start": at, "end": at}, "message": fmt.Sprintf("wrong, after %d whole texts", wholes)})
 				}
 			}
 			result = map[string]any{"kind": "full", "items": items}
@@ -230,32 +247,47 @@ func TestDiagnosticsFollowUnsavedTextAnEditorSharesAfterTheyBegan(t *testing.T) 
 		}
 	}
 
-	wrongLines := func(snapshot *nytetest.JSON) []int {
-		var lines []int
-		for _, diagnostic := range snapshot.Decode[struct {
-			Diagnostics []struct {
-				Range struct {
-					Start position `json:"start"`
-				} `json:"range"`
-			} `json:"diagnostics"`
-		}]("").Diagnostics {
-			lines = append(lines, diagnostic.Range.Start.Line)
+	type said struct {
+		Diagnostics []struct {
+			Range struct {
+				Start position `json:"start"`
+			} `json:"range"`
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	wrong := func(lines []int, message string) func(*nytetest.JSON) bool {
+		return func(snapshot *nytetest.JSON) bool {
+			var got []int
+			for _, diagnostic := range snapshot.Decode[said]("").Diagnostics {
+				if diagnostic.Message != message {
+					return false
+				}
+				got = append(got, diagnostic.Range.Start.Line)
+			}
+			return slices.Equal(got, lines)
 		}
-		return lines
 	}
 
 	owner := nytetest.New(t).Owner()
 	diagnostics := owner.Watch("language.diagnostics", params{"folder": dir, "path": "app/main.go"})
-	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return len(wrongLines(snapshot)) == 0 })
+	diagnostics.Until(wrong(nil, ""))
 
-	owner.Call("documents.change", params{
-		"folder": dir, "path": "app/main.go", "version": 1,
-		"changes": []params{{"text": "package main\n\nvar wrong = 1\n"}},
-	}).AssertOK()
-	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return slices.Equal(wrongLines(snapshot), []int{2}) })
+	at := params{"folder": dir, "path": "app/main.go"}
+	change := func(version int, changes ...params) {
+		owner.Call("documents.change", params{"folder": dir, "path": "app/main.go", "version": version, "changes": changes}).AssertOK()
+	}
+	change(1, params{"text": "package main\n\nvar wrong = 1\n"})
+	diagnostics.Until(wrong([]int{2}, "wrong, after 1 whole texts"))
 
-	owner.Call("documents.reload", params{"folder": dir, "path": "app/main.go"}).AssertOK()
-	diagnostics.Until(func(snapshot *nytetest.JSON) bool { return len(wrongLines(snapshot)) == 0 })
+	change(2, params{"range": params{"start": params{"line": 2, "character": 4}, "end": params{"line": 2, "character": 9}}, "text": "right"})
+	change(3, params{"range": params{"start": params{"line": 3, "character": 0}, "end": params{"line": 3, "character": 0}}, "text": "// 😀 wrong\n"}, params{"range": params{"start": params{"line": 3, "character": 3}, "end": params{"line": 3, "character": 5}}, "text": "smile"})
+	diagnostics.Until(wrong([]int{3}, "wrong, after 1 whole texts"))
+	if text := owner.Call("documents.read", at).Decode[string]("text"); text != "package main\n\nvar right = 1\n// smile wrong\n" {
+		t.Fatalf("the document holds %q", text)
+	}
+
+	owner.Call("documents.reload", at).AssertOK()
+	diagnostics.Until(wrong(nil, ""))
 }
 
 func TestTokensTellAPackageFromATypeAndAParameterFromAField(t *testing.T) {

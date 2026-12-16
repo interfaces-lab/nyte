@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/abs"
@@ -103,7 +104,12 @@ type revised struct {
 	Version int `json:"version"`
 }
 
+// documentIDs numbers the documents a server opens, so a version of one is
+// never taken for the same version of another that held the same file.
+var documentIDs atomic.Uint64
+
 type document struct {
+	id                 uint64
 	key, path          string
 	tree               *tree
 	mu                 sync.Mutex
@@ -135,7 +141,7 @@ func (w *Workspace) document(folder, path string) (*document, *os.Root, func(), 
 			return nil, nil, nil, err
 		}
 		read := &document{
-			key: file, path: path, tree: t, text: text, base: text, disk: ver,
+			id: documentIDs.Add(1), key: file, path: path, tree: t, text: text, base: text, disk: ver,
 			version: 1, seen: seen, woken: make(chan struct{}),
 		}
 		w.mu.Lock()
@@ -405,12 +411,12 @@ func (d *document) since(last Opened) ([]Opened, <-chan struct{}) {
 		}
 		return []Opened{{Version: d.version, From: d.version, docState: state}}, d.woken
 	}
-	first := slices.IndexFunc(d.steps, func(s step) bool { return s.version > last.Version })
-	if last.Version == 0 || first < 0 || d.steps[first].version != last.Version+1 {
+	steps, ok := d.stepsAfter(last.Version)
+	if last.Version == 0 || !ok {
 		return []Opened{{Version: d.version, Text: d.text, docState: state}}, d.woken
 	}
 	var events []Opened
-	for _, s := range d.steps[first:] {
+	for _, s := range steps {
 		if n := len(events); n > 0 && events[n-1].Origin == s.origin {
 			events[n-1].Version = s.version
 			events[n-1].Edits = append(events[n-1].Edits, s.edits...)
@@ -424,6 +430,16 @@ func (d *document) since(last Opened) ([]Opened, <-chan struct{}) {
 		events = append(events, Opened{Version: s.version, From: from, Edits: slices.Clone(s.edits), docState: state})
 	}
 	return events, d.woken
+}
+
+// stepsAfter returns the kept steps after version, and false when the step
+// right after it is no longer kept.
+func (d *document) stepsAfter(version int) ([]step, bool) {
+	first := slices.IndexFunc(d.steps, func(s step) bool { return s.version > version })
+	if first < 0 || d.steps[first].version != version+1 {
+		return nil, false
+	}
+	return d.steps[first:], true
 }
 
 // offset is where a position falls in text: a line counted from 0 and a
@@ -476,20 +492,46 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-func (w *Workspace) Text(folder, path string) (string, string, <-chan struct{}, error) {
+// Shared is a file's text as its editors share it, as Text answers.
+type Shared struct {
+	Text string
+	// Version names the text: a version of the file's document, or the
+	// file's version on disk.
+	Version string
+	// Edits make Text from the text of the version Text was asked about,
+	// applied in order as documents.change applies changes, when that is an
+	// earlier version of the same document whose edits are kept. Otherwise
+	// Edits is nil.
+	Edits []Edit
+	// Changed is closed when the text may have changed.
+	Changed <-chan struct{}
+}
+
+// Text returns the text of path in folder as its editors share it, and the
+// edits that made it from the version since, a Version Text answered before.
+func (w *Workspace) Text(folder, path, since string) (Shared, error) {
 	t, root, done, err := w.opened(folder)
 	if err != nil {
-		return "", "", nil, err
+		return Shared{}, err
 	}
 	defer done()
 	changed := t.wait()
 	if doc := w.loaded(t.root, path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		return doc.text, "document " + strconv.Itoa(doc.version), doc.woken, nil
+		shared := Shared{Text: doc.text, Version: fmt.Sprintf("document %d.%d", doc.id, doc.version), Changed: doc.woken}
+		if was, ok := strings.CutPrefix(since, fmt.Sprintf("document %d.", doc.id)); ok {
+			if version, err := strconv.Atoi(was); err == nil {
+				steps, _ := doc.stepsAfter(version)
+				for _, s := range steps {
+					shared.Edits = append(shared.Edits, s.edits...)
+				}
+			}
+		}
+		return shared, nil
 	}
 	text, ver, _, err := onDisk(root, path)
-	return text, ver, changed, err
+	return Shared{Text: text, Version: ver, Changed: changed}, err
 }
 
 func (w *Workspace) ReadText(folder, path string) (string, error) {

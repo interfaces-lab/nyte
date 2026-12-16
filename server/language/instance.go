@@ -28,6 +28,9 @@ import (
 const (
 	saidLimit      = 4 << 10
 	methodNotFound = -32601
+	// incrementalSync is the TextDocumentSyncKind of a server that takes a
+	// change to a document as the edits that made it.
+	incrementalSync = 2
 )
 
 var capabilities = jsontext.Value(`{
@@ -62,9 +65,10 @@ type instance struct {
 	trees  *tree.Ledger
 
 	ready, done chan struct{}
-	// pulling and legend are written once by initialize before ready closes.
-	pulling bool
-	legend  legend
+	// pulling, incremental and legend are written once by initialize before
+	// ready closes. incremental says the server takes a change as edits.
+	pulling, incremental bool
+	legend               legend
 
 	writing sync.Mutex
 	stdin   io.WriteCloser
@@ -208,6 +212,7 @@ func (in *instance) initialize(ctx context.Context) {
 	})
 	var answer struct {
 		Capabilities struct {
+			TextDocumentSync       jsontext.Value `json:"textDocumentSync"`
 			DiagnosticProvider     jsontext.Value `json:"diagnosticProvider"`
 			SemanticTokensProvider struct {
 				Legend legend `json:"legend"`
@@ -230,6 +235,14 @@ func (in *instance) initialize(ctx context.Context) {
 
 	in.pulling = len(answer.Capabilities.DiagnosticProvider) > 0 && !bytes.Equal(answer.Capabilities.DiagnosticProvider, []byte("null"))
 	in.legend = answer.Capabilities.SemanticTokensProvider.Legend
+	// textDocumentSync is a TextDocumentSyncKind, or options whose change is one.
+	var sync struct {
+		Change int `json:"change"`
+	}
+	if json.Unmarshal(answer.Capabilities.TextDocumentSync, &sync.Change) != nil {
+		_ = json.Unmarshal(answer.Capabilities.TextDocumentSync, &sync)
+	}
+	in.incremental = sync.Change == incrementalSync
 
 	in.mu.Lock()
 	if in.state == StateStarting {
@@ -469,14 +482,17 @@ func (in *instance) sync(files *workspace.Workspace, t target) (<-chan struct{},
 	return changed, nil
 }
 
+// show shows the server path's text as its editors share it: whole when the
+// server hasn't seen it, and as the edits since the version it saw when the
+// server takes edits and they are kept.
 func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct{}, error) {
-	text, version, changed, err := files.Text(in.root, path)
+	was, opened := in.shown[path]
+	shared, err := files.Text(in.root, path, was.version)
 	if err != nil {
 		return nil, err
 	}
 	uri := fileURI(filepath.Join(in.root, path))
-	was, opened := in.shown[path]
-	now := shown{version: version, number: was.number + 1}
+	now := shown{version: shared.Version, number: was.number + 1}
 
 	switch {
 	case !opened:
@@ -488,26 +504,27 @@ func (in *instance) show(files *workspace.Workspace, path string) (<-chan struct
 		}
 		err = in.notify("textDocument/didOpen", struct {
 			TextDocument doc `json:"textDocument"`
-		}{TextDocument: doc{URI: uri, LanguageID: in.server.language(path), Version: now.number, Text: text}})
-	case was.version != version:
+		}{TextDocument: doc{URI: uri, LanguageID: in.server.language(path), Version: now.number, Text: shared.Text}})
+	case was.version != shared.Version:
 		type doc struct {
 			URI     string `json:"uri"`
 			Version int    `json:"version"`
 		}
-		type change struct {
-			Text string `json:"text"`
+		changes := []workspace.Edit{{Text: shared.Text}}
+		if in.incremental && shared.Edits != nil {
+			changes = shared.Edits
 		}
 		err = in.notify("textDocument/didChange", struct {
-			TextDocument   doc      `json:"textDocument"`
-			ContentChanges []change `json:"contentChanges"`
-		}{TextDocument: doc{URI: uri, Version: now.number}, ContentChanges: []change{{Text: text}}})
+			TextDocument   doc              `json:"textDocument"`
+			ContentChanges []workspace.Edit `json:"contentChanges"`
+		}{TextDocument: doc{URI: uri, Version: now.number}, ContentChanges: changes})
 	default:
-		return changed, nil
+		return shared.Changed, nil
 	}
 	if err == nil {
 		in.shown[path] = now
 	}
-	return changed, err
+	return shared.Changed, err
 }
 
 func (in *instance) call(ctx context.Context, method string, params any) (jsontext.Value, error) {
