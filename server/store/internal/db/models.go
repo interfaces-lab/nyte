@@ -96,7 +96,6 @@ type Entry struct {
 	Run      id.Run
 	At       string
 	Body     string
-	Snapshot string
 	Sequence int64
 	Role     string
 }
@@ -119,7 +118,6 @@ type Inbox struct {
 	Source   *id.Chat
 	Files    string
 	Place    int64
-	Held     bool
 	Ended    string
 	Question sql.NullString
 }

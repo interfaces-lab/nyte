@@ -62,11 +62,6 @@ type File struct {
 	Size int64  `json:"size"`
 }
 
-type Option struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
 func Enqueue(ctx context.Context, tx *Tx, chat id.Chat, item Item) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err

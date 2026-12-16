@@ -39,13 +39,19 @@ func (StepType) JSONSchema() *jsonschema.Schema {
 // Step is one step of a sign-in, as accounts.login sends it.
 type Step struct {
 	api.Object
-	Type        StepType       `json:"type"`
-	Message     string         `json:"message,omitzero"`
-	URL         string         `json:"url,omitzero"`
-	Code        string         `json:"code,omitzero"`
-	Placeholder string         `json:"placeholder,omitzero"`
-	Secret      bool           `json:"secret,omitzero"`
-	Options     []store.Option `json:"options,omitzero"`
+	Type        StepType `json:"type"`
+	Message     string   `json:"message,omitzero"`
+	URL         string   `json:"url,omitzero"`
+	Code        string   `json:"code,omitzero"`
+	Placeholder string   `json:"placeholder,omitzero"`
+	Secret      bool     `json:"secret,omitzero"`
+	Options     []Option `json:"options,omitzero"`
+}
+
+// Option is one of the choices a step of type choose offers.
+type Option struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 type publishParams struct {

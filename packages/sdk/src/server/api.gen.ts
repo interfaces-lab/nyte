@@ -716,6 +716,10 @@ export interface ModelsModel {
   cost?: ModelsCost;
   status?: string;
 }
+export interface ModelsOption {
+  id: string;
+  label: string;
+}
 export interface ModelsProblem {
   provider?: string;
   message: string;
@@ -743,7 +747,7 @@ export interface ModelsStep {
   code?: string;
   placeholder?: string;
   secret?: boolean;
-  options?: StoreOption[];
+  options?: ModelsOption[];
 }
 export type ModelsStepType = "open" | "paste" | "choose" | "waiting" | "done" | "failed";
 export interface ModelsView {
@@ -909,10 +913,6 @@ export interface StoreListing {
 export interface StoreModel {
   provider: string;
   id: string;
-}
-export interface StoreOption {
-  id: string;
-  label: string;
 }
 export interface StoreParent {
   chat: IdChat;
@@ -3225,4 +3225,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "75eae002df3c";
+export const schemaHash = "3b88805a678e";

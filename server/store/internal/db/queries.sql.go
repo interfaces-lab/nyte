@@ -831,7 +831,7 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 }
 
 const entriesAfter = `-- name: EntriesAfter :many
-SELECT id, chat, number, parent, run, at, body, snapshot, sequence, role FROM entries WHERE chat = ?1 AND sequence > ?2 ORDER BY number
+SELECT id, chat, number, parent, run, at, body, sequence, role FROM entries WHERE chat = ?1 AND sequence > ?2 ORDER BY number
 `
 
 type EntriesAfterParams struct {
@@ -856,7 +856,6 @@ func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]E
 			&i.Run,
 			&i.At,
 			&i.Body,
-			&i.Snapshot,
 			&i.Sequence,
 			&i.Role,
 		); err != nil {
@@ -874,7 +873,7 @@ func (q *Queries) EntriesAfter(ctx context.Context, arg EntriesAfterParams) ([]E
 }
 
 const entriesByID = `-- name: EntriesByID :many
-SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.snapshot, entries.sequence, entries.role
+SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.sequence, entries.role
 FROM json_each(CAST(?1 AS TEXT)) AS wanted
 CROSS JOIN entries ON entries.id = wanted.value AND +entries.chat = ?2
 `
@@ -901,7 +900,6 @@ func (q *Queries) EntriesByID(ctx context.Context, arg EntriesByIDParams) ([]Ent
 			&i.Run,
 			&i.At,
 			&i.Body,
-			&i.Snapshot,
 			&i.Sequence,
 			&i.Role,
 		); err != nil {
@@ -1111,7 +1109,7 @@ func (q *Queries) GetSetting(ctx context.Context, name string) (string, error) {
 }
 
 const inbox = `-- name: Inbox :many
-SELECT position, id, chat, delivery, text, source, files, place, held, ended, question FROM inbox WHERE chat = ?1 ORDER BY place, position
+SELECT position, id, chat, delivery, text, source, files, place, ended, question FROM inbox WHERE chat = ?1 ORDER BY place, position
 `
 
 func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
@@ -1132,7 +1130,6 @@ func (q *Queries) Inbox(ctx context.Context, chat id.Chat) ([]Inbox, error) {
 			&i.Source,
 			&i.Files,
 			&i.Place,
-			&i.Held,
 			&i.Ended,
 			&i.Question,
 		); err != nil {
@@ -1484,7 +1481,7 @@ func (q *Queries) LiveRunIn(ctx context.Context, chats []id.Chat) (Run, error) {
 }
 
 const lookupEntry = `-- name: LookupEntry :one
-SELECT id, chat, number, parent, run, at, body, snapshot, sequence, role FROM entries WHERE id = ?1
+SELECT id, chat, number, parent, run, at, body, sequence, role FROM entries WHERE id = ?1
 `
 
 func (q *Queries) LookupEntry(ctx context.Context, argID id.Entry) (Entry, error) {
@@ -1498,7 +1495,6 @@ func (q *Queries) LookupEntry(ctx context.Context, argID id.Entry) (Entry, error
 		&i.Run,
 		&i.At,
 		&i.Body,
-		&i.Snapshot,
 		&i.Sequence,
 		&i.Role,
 	)
@@ -1813,7 +1809,7 @@ WITH RECURSIVE path (id, parent, depth) AS (
 	FROM path
 	CROSS JOIN entries ON entries.id = path.parent AND entries.chat = ?1
 )
-SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.snapshot, entries.sequence, entries.role
+SELECT entries.id, entries.chat, entries.number, entries.parent, entries.run, entries.at, entries.body, entries.sequence, entries.role
 FROM path
 CROSS JOIN entries ON entries.id = path.id
 ORDER BY path.depth DESC
@@ -1841,7 +1837,6 @@ func (q *Queries) Path(ctx context.Context, arg PathParams) ([]Entry, error) {
 			&i.Run,
 			&i.At,
 			&i.Body,
-			&i.Snapshot,
 			&i.Sequence,
 			&i.Role,
 		); err != nil {
@@ -2237,7 +2232,7 @@ func (q *Queries) RootUserSiblings(ctx context.Context, chat id.Chat) ([]EntryOu
 }
 
 const runEntries = `-- name: RunEntries :many
-SELECT id, chat, number, parent, run, at, body, snapshot, sequence, role FROM entries WHERE run = ?1 ORDER BY number
+SELECT id, chat, number, parent, run, at, body, sequence, role FROM entries WHERE run = ?1 ORDER BY number
 `
 
 func (q *Queries) RunEntries(ctx context.Context, run id.Run) ([]Entry, error) {
@@ -2257,7 +2252,6 @@ func (q *Queries) RunEntries(ctx context.Context, run id.Run) ([]Entry, error) {
 			&i.Run,
 			&i.At,
 			&i.Body,
-			&i.Snapshot,
 			&i.Sequence,
 			&i.Role,
 		); err != nil {
@@ -2940,7 +2934,7 @@ func (q *Queries) UserSiblings(ctx context.Context, arg UserSiblingsParams) ([]E
 }
 
 const waiting = `-- name: Waiting :one
-SELECT position, id, chat, delivery, text, source, files, place, held, ended, question FROM inbox WHERE id = ?1
+SELECT position, id, chat, delivery, text, source, files, place, ended, question FROM inbox WHERE id = ?1
 `
 
 func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
@@ -2955,7 +2949,6 @@ func (q *Queries) Waiting(ctx context.Context, argID id.Entry) (Inbox, error) {
 		&i.Source,
 		&i.Files,
 		&i.Place,
-		&i.Held,
 		&i.Ended,
 		&i.Question,
 	)

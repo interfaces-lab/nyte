@@ -5197,6 +5197,11 @@
       },
       "required": ["id", "name"]
     },
+    "models.Option": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
+      "required": ["id", "label"]
+    },
     "models.Problem": {
       "type": "object",
       "properties": { "provider": { "type": "string" }, "message": { "type": "string" } },
@@ -5235,7 +5240,7 @@
         "code": { "type": "string" },
         "placeholder": { "type": "string" },
         "secret": { "type": "boolean" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
+        "options": { "type": "array", "items": { "$ref": "#/$defs/models.Option" } }
       },
       "required": ["type"]
     },
@@ -5641,11 +5646,6 @@
       "type": "object",
       "properties": { "provider": { "type": "string" }, "id": { "type": "string" } },
       "required": ["provider", "id"]
-    },
-    "store.Option": {
-      "type": "object",
-      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
-      "required": ["id", "label"]
     },
     "store.Parent": {
       "type": "object",
@@ -6433,7 +6433,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "75eae002df3c",
+  "hash": "3b88805a678e",
   "services": {
     "type": "object",
     "properties": {

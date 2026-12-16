@@ -1,0 +1,2 @@
+ALTER TABLE entries DROP COLUMN snapshot;
+ALTER TABLE inbox DROP COLUMN held;

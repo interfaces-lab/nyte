@@ -1,5 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { ModelsStep, StoreOption } from "@nyte-ai/sdk/server";
+import type { ModelsOption, ModelsStep } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
 import { openExternal } from "../lib/open-external.ts";
 import { listenerSet } from "../lib/listener-set.ts";
@@ -67,7 +67,7 @@ type LoginAsked =
       readonly kind: "choice";
       readonly step: number;
       readonly message: string | undefined;
-      readonly options: readonly StoreOption[];
+      readonly options: readonly ModelsOption[];
     }
   | {
       readonly kind: "prompt";
