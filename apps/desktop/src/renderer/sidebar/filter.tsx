@@ -1,5 +1,3 @@
-import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { useId } from "react";
 import { create, props } from "@stylexjs/stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -80,7 +78,6 @@ const STATUS_ICONS = {
 
 interface WorkspaceControlsProps {
   readonly value: SessionViewSettings;
-  readonly filterDisabled: boolean;
   readonly homeVisible: boolean;
   readonly onHomeVisibleChange: (visible: boolean) => void;
   readonly onChange: (value: SessionViewSettings) => void;
@@ -90,7 +87,6 @@ interface WorkspaceControlsProps {
 
 export function WorkspaceControls({
   value,
-  filterDisabled,
   homeVisible,
   onHomeVisibleChange,
   onChange,
@@ -98,22 +94,15 @@ export function WorkspaceControls({
   onCollapseAll,
 }: WorkspaceControlsProps): ReactElement {
   const filtersActive = hasSessionFilters(value);
-  const loadingReasonId = useId();
 
   return (
     <span {...props(styles.controls)}>
-      <Menu
-        onOpenChange={(open, details) => {
-          if (open && filterDisabled) details.cancel();
-        }}
-      >
+      <Menu>
         <MenuTrigger
           render={
             <Toggle
               size="sm"
               iconOnly
-              aria-disabled={filterDisabled || undefined}
-              aria-describedby={filterDisabled ? loadingReasonId : undefined}
               aria-label="Customize sidebar"
               pressed={filtersActive}
               onPressedChange={() => undefined}
@@ -278,11 +267,6 @@ export function WorkspaceControls({
           </MenuItem>
         </MenuContent>
       </Menu>
-      {filterDisabled && (
-        <span id={loadingReasonId} {...props(srOnly)}>
-          Chats are loading
-        </span>
-      )}
       {onOpenFolder !== undefined && (
         <Tooltip>
           <TooltipTrigger

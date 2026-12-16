@@ -16,7 +16,12 @@ import {
   backgroundAsk,
   backgroundByParent,
   chatDisplayTitle,
+  findWorkspace,
+  folderView,
   formatTimeAgo,
+  groupByWorkspace,
+  listChats,
+  localSessions,
   parseTimestampMs,
   rowFailure,
   rowMark,
@@ -26,14 +31,7 @@ import { useNowMinute } from "../lib/use-now-minute.ts";
 import { TaskMark } from "../shared/task-mark.tsx";
 import type { TaskState } from "@nyte-ai/sdk/view";
 import { ChatsSection } from "./chats-section.tsx";
-import {
-  ChatListContext,
-  useDrafts,
-  useFlatList,
-  useFolderEntries,
-  useOpenWorkspaceId,
-  useShowDrafts,
-} from "./hooks.ts";
+import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
 import type { WorkspaceChange } from "./hooks.ts";
 import { PinnedSection } from "./lists.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
@@ -500,13 +498,25 @@ export function Sidebar({
   onOpenExternal,
 }: SidebarProps): ReactElement {
   const now = useNowMinute();
-  const archivedView = usePersisted(preferences.sidebarView).archived;
+  const view = usePersisted(preferences.sidebarView);
+  const homeVisible = usePersisted(preferences.homeVisible);
   const background = backgroundByParent(chats, blockedChatIds);
   const rowState = (chat: ChatsRow): TaskState =>
     rowMark(taskStateForChat(chat, blockedChatIds, jobChatIds), background.get(chat.id));
-  const pages: ChatPages = archivedView
+  const pages: ChatPages = view.archived
     ? (archivedChats ?? { rows: undefined, more: false, loadMore: () => undefined })
     : { rows: chats, more, loadMore: () => onLoadMore?.() };
+  const roots = (pages.rows ?? []).filter((chat) => chat.parent === undefined);
+  const rail = (workspaces ?? []).map((workspace) => ({
+    ...workspace,
+    available: workspace.exists,
+  }));
+  const groups = groupByWorkspace(roots, rail);
+  const homeSessions = localSessions(groups, null);
+  const homeListed =
+    homeVisible &&
+    homeSessions !== undefined &&
+    folderView(homeSessions, view, now, rowState).some((group) => group.sessions.length > 0);
 
   const renderChat = (chat: ChatsRow, showUpdated: boolean): ReactElement => {
     const mark = rowState(chat);
@@ -536,13 +546,18 @@ export function Sidebar({
   return (
     <ChatListContext
       value={{
-        roots: (pages.rows ?? []).filter((chat) => chat.parent === undefined),
-        workspaces,
+        roots,
+        groups,
+        listed: listChats({ groups, view, now, chats: rowState }),
+        entries: [
+          ...(homeListed ? [{ kind: "home" } as const] : []),
+          ...rail.map((workspace) => ({ kind: "workspace", ...workspace }) as const),
+        ],
+        openWorkspace: findWorkspace(openFolder, rail)?.id ?? null,
         marks: rowState,
         selectedChatId: activeDraftId === undefined ? selectedChatId : undefined,
         drafts,
         activeDraftId,
-        openFolder,
         more: pages.more,
         loadMore: pages.loadMore,
         renderChat,
@@ -598,11 +613,9 @@ export function Sidebar({
 function SidebarActions(
   input: Omit<Parameters<typeof PrimaryActions>[0], "newChatActive">,
 ): ReactElement {
-  const { drafts, activeDraftId } = useDrafts();
+  const { drafts, activeDraftId, entries, openWorkspace } = useChatListContext();
   const showDrafts = useShowDrafts();
   const flat = useFlatList();
-  const entries = useFolderEntries();
-  const openWorkspace = useOpenWorkspaceId();
 
   const listsDrafts =
     showDrafts &&
