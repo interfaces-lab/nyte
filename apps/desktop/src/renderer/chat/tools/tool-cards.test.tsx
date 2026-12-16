@@ -235,14 +235,21 @@ test("a question still waiting is one line that needs input, and a dismissed one
   );
 });
 
-function browsed(calls: readonly (readonly [action: string, input: ChatsStep["input"]])[]) {
+type Called = (action: string, input: ChatsStep["input"]) => Pick<ChatsStep, "name" | "input">;
+
+const ONE_TOOL: Called = (action, input) => ({ name: "browser", input: { action, ...input } });
+const TOOL_PER_ACTION: Called = (action, input) => ({ name: `browser_${action}`, input });
+
+function browsed(
+  calls: readonly (readonly [action: string, input: ChatsStep["input"]])[],
+  called: Called,
+) {
   const messages = stepMessages({
     steps: calls.map(([action, input], index) =>
       step({
         key: `call:b${String(index)}`,
-        name: `browser_${action}`,
+        ...called(action, input),
         tool: { kind: "browse", extension: "browser" },
-        input,
         result: "entry_2",
         outcome: "ok",
       }),
@@ -266,22 +273,33 @@ function browsed(calls: readonly (readonly [action: string, input: ChatsStep["in
   return host;
 }
 
-test("browser calls in a row are one card: the page, how many steps, and each step with what it acted on", () => {
-  const card = browsed([
-    ["open", { url: "http://localhost:5173/chat" }],
-    ["click", { ref: "e14" }],
-    ["type", { ref: "e22", text: "hello", submit: true }],
-    ["capture", {}],
-  ]).querySelector('[role="group"][aria-label="Browser"]');
+test.each([
+  ["the browser tool", ONE_TOOL],
+  ["the browser_ tools of older chats", TOOL_PER_ACTION],
+])(
+  "calls of %s in a row are one card: the page, how many steps, and each step with what it acted on",
+  (_, called) => {
+    const card = browsed(
+      [
+        ["open", { url: "http://localhost:5173/chat" }],
+        ["click", { ref: "e14" }],
+        ["type", { ref: "e22", text: "hello", submit: true }],
+        ["capture", {}],
+      ],
+      called,
+    ).querySelector('[role="group"][aria-label="Browser"]');
 
-  expect(words(card?.querySelector("button") ?? null)).toBe("Browsed localhost:5173/chat 4 steps");
-  expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
-    "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
-  );
-});
+    expect(words(card?.querySelector("button") ?? null)).toBe(
+      "Browsed localhost:5173/chat 4 steps",
+    );
+    expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
+      "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
+    );
+  },
+);
 
 test("one browser call alone is a line, not a card", () => {
-  const row = browsed([["scroll", { direction: "down" }]]);
+  const row = browsed([["scroll", { direction: "down" }]], ONE_TOOL);
 
   expect(row.querySelector('[role="group"]')).toBeNull();
   expect(words(row)).toBe("Scrolled down");

@@ -170,6 +170,11 @@ test.each<[string, ChatsStep, string]>([
     step("mcp__nyte__browser_click", { ref: "e1" }),
     "Clicked",
   ],
+  [
+    "the browser tool reads by its action",
+    step("mcp__nyte__browser", { action: "click", ref: "e1" }),
+    "Clicked",
+  ],
 ])("%s", (_name, called, expected) => {
   expect(line(called)).toBe(expected);
 });
@@ -248,6 +253,7 @@ test("a harness call's message carries Nyte's name and keys, so its card and gro
     steps: [
       step("mcp__nyte__browser_open", { url: "https://a.dev" }, { outcome: "ok", result: "e2" }),
       step("browser_click", { ref: "e1" }, { tool: { kind: "browse" }, outcome: "ok" }),
+      step("browser", { action: "type", ref: "e1", text: "hi" }, { outcome: "ok" }),
       step("WebSearch", { query: "nyte" }, { outcome: "ok" }),
     ],
     live: [{ id: "live-1", kind: "tool", text: "", name: "Read", input: { file_path: "a.ts" } }],
@@ -259,10 +265,12 @@ test("a harness call's message carries Nyte's name and keys, so its card and gro
   expect(tools.map((message) => message.state.name)).toEqual([
     "browser_open",
     "browser_click",
+    "browser_type",
     "web_search",
     "read",
   ]);
-  expect(tools[3]?.state.args).toEqual({ file_path: "a.ts" });
+  expect(tools[2]?.state.args).toEqual({ ref: "e1", text: "hi" });
+  expect(tools[4]?.state.args).toEqual({ file_path: "a.ts" });
   expect(stepEntries(tools, true).map((entry) => entry.kind)).toEqual(["browser", "tool", "tool"]);
 });
 
