@@ -94,7 +94,7 @@ import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
 import { absolutePath } from "../workbench/paths.ts";
 import { PaneWhenFocused } from "../layout/pane-layout.tsx";
-import { publishChatStage } from "./published-stage.ts";
+import { usePublishedChatStage } from "./published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
 import {
   askOnTheSide,
@@ -206,13 +206,11 @@ export function ChatScreen({
   );
   const parent = snapshot?.chat.parent;
   const context = chatContext(snapshot?.chat.context, snapshot?.chat.model, modelsView);
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the workbench beside the chat panes opens this chat's folder and shows its runs' cost and its context
-  useEffect(
-    () =>
-      sideOf === undefined
-        ? publishChatStage(chatId, { folder, runs: shown.runs, parent, context })
-        : undefined,
-    [chatId, folder, shown.runs, parent, context, sideOf],
+  usePublishedChatStage(
+    chatId,
+    sideOf === undefined && snapshot !== undefined
+      ? { folder, runs: shown.runs, parent, context }
+      : undefined,
   );
   const mentions = useMentionFiles(connection, folder);
   const mentionFiles = { ...composerSource(mentions.data, mentions.isError), load: mentions.load };

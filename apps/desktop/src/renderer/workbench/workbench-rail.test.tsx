@@ -5,8 +5,9 @@ import type { ChatsUsageList, IdChat, WorkspaceChange } from "@nyte-ai/sdk/serve
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { publishChatStage } from "../screens/published-stage.ts";
+import { usePublishedChatStage } from "../screens/published-stage.ts";
 import type { ChatStage } from "../screens/published-stage.ts";
 import { SideChatHostContext } from "../side-chat/side-chats.ts";
 import type { SideChatHost } from "../side-chat/side-chats.ts";
@@ -84,11 +85,17 @@ const STARTED: ChatStage = {
   context: { tokens: 84_000, window: 200_000 },
 };
 
-let unpublish = (): void => undefined;
+let published: Root | undefined;
+
+function Publisher({ stage }: { readonly stage: ChatStage }): null {
+  usePublishedChatStage(CHAT, stage);
+
+  return null;
+}
 
 function publish(stage: Partial<ChatStage>): void {
-  unpublish();
-  unpublish = publishChatStage(CHAT, { ...STARTED, ...stage });
+  published ??= createRoot(document.createElement("div"));
+  act(() => published?.render(<Publisher stage={{ ...STARTED, ...stage }} />));
 }
 
 function fakeConnection(git: WorkspaceChange): Connection {
@@ -120,7 +127,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  unpublish();
+  act(() => published?.unmount());
+  published = undefined;
   vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = undefined;

@@ -1,6 +1,7 @@
 import type { ChatsRunView, IdChat, StoreParent } from "@nyte-ai/sdk/server";
 import type { ChatContext } from "@nyte-ai/sdk/view";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { RefObject } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 
 /**
@@ -14,28 +15,62 @@ export interface ChatStage {
   readonly context: ChatContext | undefined;
 }
 
-const published = new Map<IdChat, ChatStage>();
+const publishers = new Map<IdChat, readonly RefObject<ChatStage | undefined>[]>();
 
 const listeners = listenerSet();
 
 /**
- * Hands a chat's folder and runs to the workbench, which sits beside the chat panes rather than
- * inside a chat. Each chat on screen publishes its own until it unmounts.
+ * Hands a chat's folder, runs, parent and context to the workbench, which sits beside the chat
+ * panes rather than inside a chat, while the calling screen is on show. Undefined publishes
+ * nothing yet, as before the chat's first snapshot. A stage equal to the one held keeps its
+ * identity, so a streamed token renders nothing that reads it. With several screens on one chat,
+ * the stage of the last one shown is read, and the others' are kept until they go.
  */
-export function publishChatStage(chat: IdChat, stage: ChatStage): () => void {
-  published.set(chat, stage);
-  listeners.notify();
+export function usePublishedChatStage(chat: IdChat, stage: ChatStage | undefined): void {
+  const publisher = useRef<ChatStage | undefined>(undefined);
 
-  return () => {
-    if (published.get(chat) !== stage) return;
-    published.delete(chat);
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- a screen on show is one of its chat's publishers until it is hidden or unmounts
+  useEffect(() => {
+    const held = publishers.get(chat) ?? [];
+    publishers.set(chat, [...held, publisher]);
     listeners.notify();
-  };
+
+    return () => {
+      const left = (publishers.get(chat) ?? []).filter((each) => each !== publisher);
+      if (left.length === 0) publishers.delete(chat);
+      else publishers.set(chat, left);
+      listeners.notify();
+    };
+  }, [chat, publisher]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the stage changes with the chat's snapshot, and only a change by value is told
+  useEffect(() => {
+    const held = publisher.current;
+
+    if (
+      held === stage ||
+      (held !== undefined &&
+        stage !== undefined &&
+        held.folder === stage.folder &&
+        held.parent === stage.parent &&
+        held.context?.tokens === stage.context?.tokens &&
+        held.context?.window === stage.context?.window &&
+        held.runs.length === stage.runs.length &&
+        held.runs.every((run, index) => run === stage.runs[index]))
+    ) {
+      return;
+    }
+    publisher.current = stage;
+    listeners.notify();
+  });
 }
 
-/** The stage the chat on screen published, or undefined while it hasn't. */
+/** The stage a screen on show published for the chat, or undefined while none has. */
 export function useChatStage(chat: IdChat | undefined): ChatStage | undefined {
-  const read = (): ChatStage | undefined => (chat === undefined ? undefined : published.get(chat));
+  const read = (): ChatStage | undefined =>
+    chat === undefined
+      ? undefined
+      : publishers.get(chat)?.findLast((each) => each.current !== undefined)?.current;
 
   return useSyncExternalStore(listeners.subscribe, read, read);
 }
