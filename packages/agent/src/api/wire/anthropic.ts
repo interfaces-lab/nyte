@@ -1,3 +1,4 @@
+import type { Model } from "@nyte-ai/ai/model";
 import { num, record, str } from "../../read.ts";
 import type { Json } from "../../read.ts";
 import { resolveThinkingEffort } from "../types.ts";
@@ -7,7 +8,6 @@ import type {
   Failure,
   ImagePart,
   Message,
-  Model,
   ModelRequest,
   TextPart,
   ThinkingPart,

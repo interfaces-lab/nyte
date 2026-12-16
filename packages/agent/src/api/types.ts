@@ -1,32 +1,8 @@
+import type { Mode, Model, TokenRates } from "@nyte-ai/ai/model";
 import type { ApiJSONObject, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { pickThinking, THINKING_LEVELS } from "../thinking.ts";
 
-export type Api = "anthropic-messages" | "openai-responses" | "openai-completions";
-
-export const APIS: readonly Api[] = [
-  "anthropic-messages",
-  "openai-responses",
-  "openai-completions",
-];
-
 export const OPENAI_ORIGINATOR = "nyte";
-
-export type Mode = "fast" | "daybreak";
-
-export const MODES: readonly Mode[] = ["fast", "daybreak"];
-
-export interface TokenRates {
-  readonly input: number;
-  readonly output: number;
-  readonly cacheRead: number;
-  readonly cacheWrite: number;
-}
-
-export interface ModelPricing extends TokenRates {
-  readonly tiers?: readonly (TokenRates & { readonly inputTokensAbove: number })[];
-}
-
-export type ThinkingLevelMap = Readonly<Partial<Record<StoreThinking, string | null>>>;
 
 /** The compatibility flags the wires read. The model catalog's cache keeps only these. */
 export const COMPAT_KEYS = [
@@ -44,28 +20,6 @@ export const COMPAT_KEYS = [
   "supportsReasoningEffort",
   "supportsUsageInStreaming",
 ] as const;
-
-type Compat = Readonly<Partial<Record<(typeof COMPAT_KEYS)[number], unknown>>>;
-
-export interface Model {
-  readonly id: string;
-  readonly name: string;
-  readonly provider: string;
-  readonly api: Api;
-  readonly baseUrl: string;
-  readonly reasoning: boolean;
-  readonly thinkingLevels?: ThinkingLevelMap;
-  readonly images: boolean;
-  readonly cost: ModelPricing;
-  readonly contextWindow: number;
-  readonly maxTokens: number;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly compat?: Compat;
-  readonly params?: Readonly<Record<string, unknown>>;
-  readonly modes?: readonly Mode[];
-  readonly serviceTiers?: Readonly<Record<string, number>>;
-  readonly status?: string;
-}
 
 export interface TextPart {
   readonly type: "text";
@@ -189,10 +143,10 @@ export function extractText(
 }
 
 export function supportedThinkingLevels(
-  model: Pick<Model, "reasoning" | "thinkingLevels">,
+  model: Pick<Model, "reasoning" | "thinkingLevelMap">,
 ): StoreThinking[] {
   if (!model.reasoning) return [];
-  const levels = model.thinkingLevels ?? {};
+  const levels = model.thinkingLevelMap ?? {};
   return THINKING_LEVELS.filter((level) =>
     level === "xhigh" || level === "max"
       ? typeof levels[level] === "string"
@@ -201,11 +155,11 @@ export function supportedThinkingLevels(
 }
 
 export function resolveThinkingEffort(
-  model: Pick<Model, "reasoning" | "thinkingLevels">,
+  model: Pick<Model, "reasoning" | "thinkingLevelMap">,
   level: StoreThinking | undefined,
 ): string | undefined {
   if (!model.reasoning) return undefined;
-  const levels = model.thinkingLevels ?? {};
+  const levels = model.thinkingLevelMap ?? {};
   if (level === undefined || level === "off") {
     return typeof levels.off === "string" ? levels.off : undefined;
   }

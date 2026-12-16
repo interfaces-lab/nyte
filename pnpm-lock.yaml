@@ -699,6 +699,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@8.1.1)(zod@4.6.7)
+      '@nyte-ai/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@nyte-ai/sdk':
         specifier: workspace:*
         version: link:../sdk

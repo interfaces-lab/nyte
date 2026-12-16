@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { unpublishable } from "../src/catalog/config.ts";
-import { readCatalog } from "../src/catalog/schemas.ts";
+import { readCatalog, unpublishable } from "../src/catalog.ts";
 import { CatalogObject } from "../worker/catalog-object.ts";
 import { ACP_REGISTRY_URL, generateCatalog, MODELS_DEV_API_URL } from "../worker/generate.ts";
 
@@ -42,8 +41,8 @@ const REGISTRY = { version: "1.0.0", agents: [] };
 describe("the catalog Worker", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("writes a row for every models.dev provider over a wire format Nyte speaks", () => {
-    const { catalog } = generateCatalog({
+  it("writes a row for every models.dev provider over a wire format Nyte speaks, as a client reads it", () => {
+    const { catalog, refused } = generateCatalog({
       modelsDev: MODELS_DEV,
       registry: REGISTRY,
       now: new Date("2026-12-05"),
@@ -59,15 +58,18 @@ describe("the catalog Worker", () => {
       },
     });
 
-    expect(catalog.providers.map(({ row }) => [row.id, row.api])).toEqual([
+    const read = readCatalog(JSON.parse(JSON.stringify(catalog)));
+
+    expect(refused).toEqual([]);
+    expect(read?.map(({ id, api }) => [id, api])).toEqual([
       ["native", "openai-responses"],
       ["extra", "openai-responses"],
     ]);
-    expect(catalog.providers[0]?.row).toMatchObject({
+    expect(read?.[0]).toMatchObject({
       signIn: [{ method: "api_key", env: ["NATIVE_KEY"] }],
-      headers: { "X-Plan": "team" },
+      models: [{ id: "a", contextWindow: 100_000, headers: { "X-Plan": "team" } }],
     });
-    expect(catalog.providers[1]?.models).toMatchObject([
+    expect(read?.[1]?.models).toMatchObject([
       { id: "x", baseUrl: "https://extra.test/v1", contextWindow: 50_000 },
     ]);
   });
@@ -132,6 +134,6 @@ describe("the catalog Worker", () => {
       headers: { "If-None-Match": etag },
     });
     expect(renamed.status).toBe(200);
-    expect(readCatalog(await renamed.json())?.providers[0]?.models[0]?.name).toBe("Renamed");
+    expect(readCatalog(await renamed.json())?.[0]?.models[0]?.name).toBe("Renamed");
   });
 });

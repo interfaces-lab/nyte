@@ -3,6 +3,8 @@ import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Api, Mode, Model } from "@nyte-ai/ai/model";
+import type { Provider } from "@nyte-ai/ai/provider";
 import type {
   ChatsMessage,
   ModelsLimits,
@@ -28,15 +30,14 @@ import type { Turn } from "../turn.ts";
 import { accountStore, activeAccount } from "./accounts.ts";
 import type { Account, Accounts } from "./accounts.ts";
 import {
-  applyModelsJson,
   CATALOG_URL,
+  configureCatalog,
   downloadCatalog,
   expandEnv,
   MODELS_JSON,
   resolveHeaders,
   resolveValue,
 } from "./catalog.ts";
-import type { ApiProvider } from "./catalog.ts";
 import { runLoop } from "./loop.ts";
 import type { Clock, LoopHost } from "./loop.ts";
 import { OAUTH_FLOWS_BY_ID } from "./oauth.ts";
@@ -53,13 +54,10 @@ import {
 } from "./transcript.ts";
 import { extractText, supportedThinkingLevels } from "./types.ts";
 import type {
-  Api,
   AssistantMessage,
   Auth,
   DeltaHandler,
   Failure,
-  Mode,
-  Model,
   ModelRequest,
   Tool,
   Wire,
@@ -94,7 +92,7 @@ const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
 
 function findModel(
-  provider: ApiProvider,
+  provider: Provider,
   id: string,
 ): { readonly model: Model; readonly modes: readonly Mode[] } | undefined {
   const exact = provider.models.find((model) => model.id === id);
@@ -118,7 +116,7 @@ function toModelsModel(model: Model): ModelsModel {
     name: model.name,
     context_window: model.contextWindow,
     max_tokens: model.maxTokens,
-    images: model.images ? true : undefined,
+    images: model.input.includes("image") ? true : undefined,
     thinking: thinking.length === 0 ? undefined : thinking,
     modes: model.modes === undefined ? undefined : [...model.modes],
     steer: true,
@@ -185,8 +183,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     { readonly fetchedAtMs: number; readonly limits?: ModelsLimits }
   >();
   const shutdownController = new AbortController();
-  let catalog: readonly ApiProvider[] = [];
-  let providers: readonly ApiProvider[] = [];
+  let catalog: readonly Provider[] = [];
+  let providers: readonly Provider[] = [];
   let listing: Listing = { providers: [], problems: [] };
   let initialLoad: Promise<void> | undefined;
   let fileWatcher: FSWatcher | undefined;
@@ -200,12 +198,12 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     "openai-completions": completionsWire(fetcher),
   };
 
-  const findOAuthFlow = (provider: ApiProvider): OAuthFlow | undefined => {
+  const findOAuthFlow = (provider: Provider): OAuthFlow | undefined => {
     const method = provider.signIn.find((each) => each.method === "oauth");
     return method?.method === "oauth" ? OAUTH_FLOWS_BY_ID.get(method.flow) : undefined;
   };
 
-  const findEnvApiKey = (provider: ApiProvider): string | undefined => {
+  const findEnvApiKey = (provider: Provider): string | undefined => {
     for (const method of provider.signIn) {
       if (method.method !== "api_key") continue;
       for (const name of method.env) {
@@ -280,7 +278,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         });
       }
     }
-    const configured = applyModelsJson(catalog, fileContent, reserved);
+    const configured = configureCatalog(catalog, fileContent, reserved);
     providers = configured.providers;
     configuredOnce = true;
     await publishAndRefreshLimits([...problems, ...configured.problems], signal);
@@ -318,7 +316,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     }
   };
 
-  const requireProvider = (id: string): ApiProvider => {
+  const requireProvider = (id: string): Provider => {
     const found = providers.find((each) => each.id === id);
     if (found === undefined) throw new Error(`There is no provider ${id}.`);
     return found;
@@ -331,7 +329,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     );
 
   const refreshOAuthAccount = async (
-    provider: ApiProvider,
+    provider: Provider,
     signal: AbortSignal,
     rejectedAccessToken?: string,
   ): Promise<Account | undefined> => {
@@ -381,7 +379,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     const headers = await resolveHeaders(model.headers, env, signal);
     const stored = activeAccount(await store.read(provider.id, signal));
     if (stored?.credential.type === "api_key") {
-      return { via: "api_key", key: stored.credential.key, bearer: provider.bearer, headers };
+      return { via: "api_key", key: stored.credential.key, bearer: provider.authHeader, headers };
     }
     if (stored?.credential.type === "oauth") {
       const account = await refreshOAuthAccount(provider, signal, rejectedAccessToken);
@@ -403,7 +401,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         `Nyte has no key for ${provider.name}. Sign in to it in Settings, then send again.`,
       );
     }
-    return { via: "api_key", key, bearer: provider.bearer, headers };
+    return { via: "api_key", key, bearer: provider.authHeader, headers };
   };
 
   const refreshUsageLimits = async (staleMs = LIMITS_FRESH_MS): Promise<void> => {
@@ -566,7 +564,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   };
 
   const probeProvider = async (
-    provider: ApiProvider,
+    provider: Provider,
     key: string | undefined,
     signal: AbortSignal,
   ): Promise<Probed> => {
@@ -577,7 +575,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         address: firstModel?.baseUrl ?? "",
         api: firstModel?.api ?? provider.api,
         key,
-        bearer: provider.bearer,
+        bearer: provider.authHeader,
         headers,
       },
       fetcher,

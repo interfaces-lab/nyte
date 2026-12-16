@@ -1,5 +1,5 @@
 import { nonEmpty, record } from "../read.ts";
-import type { Api } from "./types.ts";
+import type { Api } from "@nyte-ai/ai/model";
 
 export interface Probe {
   readonly address: string;

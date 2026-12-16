@@ -1,10 +1,10 @@
+import type { Model } from "@nyte-ai/ai/model";
 import { list, num, record, str } from "../../read.ts";
 import { extractText, resolveThinkingEffort } from "../types.ts";
 import type {
   Auth,
   Failure,
   ImagePart,
-  Model,
   ModelRequest,
   TextPart,
   ThinkingPart,
@@ -118,7 +118,7 @@ function buildRequestBody(model: Model, request: ModelRequest): WireItem {
     },
   }));
   return {
-    ...model.params,
+    ...model.samplingParams,
     model: model.id,
     stream: true,
     stream_options:

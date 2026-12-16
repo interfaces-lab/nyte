@@ -624,6 +624,11 @@ test("models.json hot-reloads replacements, custom providers, command keys, and 
     ["/v1/chat/completions", "r-1", "Bearer stale", undefined],
     ["/v1/chat/completions", "r-1", "Bearer fresh", undefined],
   ]);
+  const broken = await configure(`{ "providers": { "x": { "apiKey": "${FILE_SECRET}" `, (each) =>
+    (each.problems ?? []).some((problem) => problem.message.includes("isn't valid JSON")),
+  );
+  expect(broken.problems?.[0]?.message).toMatch(/isn't valid JSON \(line 1 column \d+\)/u);
+  expect(JSON.stringify(broken)).not.toContain(FILE_SECRET);
   const cleared = await configure(
     "",
     (each) =>

@@ -1,3 +1,4 @@
+import type { Model } from "@nyte-ai/ai/model";
 import type { StoreFailure } from "@nyte-ai/sdk/server";
 import { errorMessage, num, parseJson, record, str, withTimeout } from "../../read.ts";
 import type { Json } from "../../read.ts";
@@ -7,7 +8,6 @@ import type {
   AssistantMessage,
   Failure,
   ImagePart,
-  Model,
   ModelRequest,
   StopReason,
   TextPart,
