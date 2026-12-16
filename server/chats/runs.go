@@ -273,35 +273,42 @@ func (c *Chats) ensureSynced(ctx context.Context, from store.Reader, run id.Run,
 	return nil
 }
 
-func (c *Chats) commitEntry(locked, claimed *working, node *store.Node[Message], forgetCall string, prevChat, prevGlobal, nextSeq store.Sequence, usage *store.Usage, updatedAt time.Time) {
+// commitEntry records node, which tx appends to claimed's run, in claimed
+// once tx commits: as its head, in its mirror of the run when locked is
+// the one that wrote it, and among the entries a watch reads from memory.
+// It drops the live item of forgetCall, the call node answers, and takes
+// usage as the run's when it isn't nil.
+func (c *Chats) commitEntry(tx *store.Tx, locked, claimed *working, node store.Node[Message], forgetCall string, usage *store.Usage) {
 	if claimed == nil {
 		return
 	}
-	entry := entryFrom(*node)
-	c.mu.Lock()
-	claimed.head = node.ID
-	if claimed == locked && claimed.synced {
-		claimed.record(entry)
-	} else {
-		claimed.synced = false
-	}
-	if forgetCall != "" {
-		claimed.draft.forget(forgetCall)
-	}
-	if usage != nil {
-		claimed.usage = usage
-	}
-	if len(node.Body.Edits) == 0 {
-		claimed.pushCommitted(committedAppend{
-			prevChatSeq:   prevChat,
-			prevGlobalSeq: prevGlobal,
-			nextSeq:       nextSeq,
-			node:          node,
-			usage:         usage,
-			updatedAt:     updatedAt,
-		})
-	}
-	c.mu.Unlock()
+	tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
+		entry := entryFrom(node)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		claimed.head = node.ID
+		if claimed == locked && claimed.synced {
+			claimed.record(entry)
+		} else {
+			claimed.synced = false
+		}
+		if forgetCall != "" {
+			claimed.draft.forget(forgetCall)
+		}
+		if usage != nil {
+			claimed.usage = usage
+		}
+		if len(node.Body.Edits) == 0 {
+			claimed.pushCommitted(committedAppend{
+				prevChatSeq:   prevChat,
+				prevGlobalSeq: prevGlobal,
+				nextSeq:       tx.Sequence(),
+				node:          &node,
+				usage:         usage,
+				updatedAt:     tx.NowTime(),
+			})
+		}
+	})
 }
 
 func (c *Chats) committedSince(work *working, fromSeq, toSeq store.Sequence, dst []*store.Node[Message]) ([]*store.Node[Message], *store.Usage, bool) {
@@ -814,10 +821,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 					return err
 				}
 			}
-			committedNode := node
-			tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
-				c.commitEntry(locked, work, &committedNode, "", prevChat, prevGlobal, tx.Sequence(), newUsage, tx.NowTime())
-			})
+			c.commitEntry(tx, locked, work, node, "", newUsage)
 			return nil
 		})
 		if errors.Is(err, errEntryExists) && tryFast {
@@ -938,10 +942,7 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			return err
 		}
 		result.Entry = entryFrom(node)
-		committedNode := node
-		tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
-			c.commitEntry(locked, work, &committedNode, p.Call, prevChat, prevGlobal, tx.Sequence(), nil, tx.NowTime())
-		})
+		c.commitEntry(tx, locked, work, node, p.Call, nil)
 		return nil
 	})
 	if locked != nil {

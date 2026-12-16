@@ -371,10 +371,7 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 			return err
 		}
 		entry = entryFrom(node)
-		committedNode := node
-		tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
-			t.chats.commitEntry(t.work, t.work, &committedNode, t.ID, prevChat, prevGlobal, tx.Sequence(), nil, tx.NowTime())
-		})
+		t.chats.commitEntry(tx, t.work, t.work, node, t.ID, nil)
 		return nil
 	})
 	if err == nil {
