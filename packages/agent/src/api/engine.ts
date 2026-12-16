@@ -75,7 +75,6 @@ export interface ApiEngineOptions {
   readonly reserved?: ReadonlyMap<string, string>;
   readonly fetch?: typeof fetch;
   readonly catalogUrl?: string;
-  readonly instructions?: (turn: Turn) => string;
   readonly clock?: Clock;
   readonly log?: (line: string) => void;
 }
@@ -164,7 +163,7 @@ function toPublishedModels(provider: ApiProvider): ModelsModel[] {
   ]);
 }
 
-function defaultInstructions(turn: Turn): string {
+function systemPrompt(turn: Turn): string {
   const { sections = [], system, append } = turn.instructions ?? {};
   const folder = turn.chat.folder;
   const builtinSections: ResourcesSection[] = [
@@ -785,8 +784,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       ),
     async run(turn, signal) {
       await initialLoad;
-      if (turn.model === undefined) throw new Error("The run names no model.");
-      const targetProvider = providers.find((each) => each.id === turn.model?.provider);
+      const targetProvider = providers.find((each) => each.id === turn.model.provider);
       const resolved =
         targetProvider === undefined ? undefined : findModel(targetProvider, turn.model.id);
       if (resolved === undefined) {
@@ -815,7 +813,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         );
         return;
       }
-      const system = (options.instructions ?? defaultInstructions)(turn);
+      const system = systemPrompt(turn);
       const tools = (await turn.tools())
         .filter((tool) => tool.exposure !== "code")
         .map((tool): Tool => ({

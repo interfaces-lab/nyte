@@ -1,3 +1,4 @@
+import type { XStatic } from "typebox/schema";
 import type { SettingsDeclaration, SettingsSection } from "@nyte-ai/sdk/server";
 
 export const WEB_SEARCH_TOOL = "web_search";
@@ -55,7 +56,7 @@ export const searchParameters = {
   properties: {
     query: { type: "string", minLength: 1, description: "What to search the web for." },
   },
-};
+} as const;
 
 export const fetchParameters = {
   type: "object",
@@ -75,15 +76,11 @@ export const fetchParameters = {
       description: `Seconds to wait; default ${DEFAULT_FETCH_SECONDS}.`,
     },
   },
-};
+} as const;
 
 export type Format = "markdown" | "text" | "html";
 
-export interface FetchInput {
-  readonly url: string;
-  readonly format?: Format;
-  readonly timeout?: number;
-}
+export type FetchInput = XStatic<typeof fetchParameters>;
 
 export interface SearchResult {
   readonly url: string;

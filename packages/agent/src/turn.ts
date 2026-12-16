@@ -54,7 +54,7 @@ export interface Turn {
   readonly input: IdEntry;
   readonly chat: StoreChat;
   readonly history: readonly ChatsEntry[];
-  readonly model?: StoreModel;
+  readonly model: StoreModel;
   readonly thinking?: StoreThinking;
   readonly instructions?: ResourcesInstructions;
   readonly compaction?: StoreCompaction;
@@ -87,7 +87,7 @@ export interface OpenTurn {
 
 export function openTurn(
   server: Server,
-  claimed: Events<"runs.claim">,
+  claimed: Events<"runs.claim"> & { readonly model: StoreModel },
   claimSignal: AbortSignal,
 ): OpenTurn {
   const runId = claimed.run.id;

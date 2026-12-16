@@ -168,7 +168,6 @@ export async function connectAcp(options: {
 }): Promise<AcpClient> {
   const sessions = new Map<string, SessionRegistration>();
   const rpc = await spawnRpcProcess(options.command, {
-    name: options.command.name ?? options.command.command,
     includeJsonRpcVersion: true,
     onNotification(method, params) {
       if (method !== "session/update") return;

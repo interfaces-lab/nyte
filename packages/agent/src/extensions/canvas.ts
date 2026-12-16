@@ -1,8 +1,9 @@
 import type { ApiJSONObject, Extension, Server } from "@nyte-ai/sdk/server";
 import { CANVAS_PREVIEW_WIDTHS, describeCanvasPreview } from "./canvas-preview.ts";
+import { toolInput } from "../read.ts";
 import { answerImages } from "./images.ts";
 
-const str = { type: "string" };
+const str = { type: "string" } as const;
 const SOURCE_LIMIT = 65_536;
 const RENDER_INPUT = {
   type: "object",
@@ -19,7 +20,7 @@ const RENDER_INPUT = {
     canvas: { ...str, description: "The id of a canvas to replace in place." },
     height: { type: "integer", minimum: 80, maximum: 2000, description: "Initial height in px." },
   },
-};
+} as const;
 
 const PREVIEW_INPUT = {
   type: "object",
@@ -34,7 +35,7 @@ const PREVIEW_INPUT = {
       description: "The theme to preview in; default the owner's.",
     },
   },
-};
+} as const;
 
 const KIT_GUIDE = [
   'Layout: Stack {direction, gap 0-6, align, justify, wrap}, Grid {columns | "auto", minWidth, gap}, Card {title, description, padding}, Section {title, description}, Panes {areas: string[], rows} with Pane {area, title, height}, Divider',
@@ -62,42 +63,6 @@ const CANVAS_DESCRIPTION = [
   "Answers with the canvas's id; pass it as `canvas` to replace that canvas in place. What fails to compile or render comes back as the call's error, for you to fix.",
 ].join("\n");
 
-function parseRenderInput(input: ApiJSONObject) {
-  const fail = () => new Error("The input doesn't fit canvas_render.");
-  const { title, source, files: raw, height, canvas } = input;
-  if (Object.keys(input).some((k) => !Object.hasOwn(RENDER_INPUT.properties, k))) throw fail();
-  if (typeof title !== "string" || title === "" || title.length > 120) throw fail();
-  if (typeof source !== "string" || source.length > SOURCE_LIMIT) throw fail();
-  if (canvas !== undefined && typeof canvas !== "string") throw fail();
-  if (height !== undefined) {
-    if (typeof height !== "number" || !Number.isInteger(height)) throw fail();
-    if (height < 80 || height > 2000) throw fail();
-  }
-  if (raw === undefined) return { title, source, height, canvas };
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw fail();
-  const files: Record<string, string> = {};
-  for (const [path, code] of Object.entries(raw)) {
-    if (typeof code !== "string" || code.length > SOURCE_LIMIT) throw fail();
-    files[path] = code;
-  }
-  return { title, source, files, height, canvas };
-}
-
-function parsePreviewInput(input: ApiJSONObject) {
-  const fail = () => new Error("The input doesn't fit canvas_preview.");
-  const { source, files: raw, theme } = input;
-  if (Object.keys(input).some((k) => !Object.hasOwn(PREVIEW_INPUT.properties, k))) throw fail();
-  if (typeof source !== "string" || source.length > SOURCE_LIMIT) throw fail();
-  if (theme !== undefined && theme !== "light" && theme !== "dark") throw fail();
-  const { files } =
-    raw === undefined ? {} : parseRenderInput({ title: "Preview", source, files: raw });
-  return {
-    source,
-    ...(files === undefined ? {} : { files }),
-    ...(theme === undefined ? {} : { theme }),
-  };
-}
-
 async function previewCanvas(
   server: Server,
   args: { readonly chat: string; readonly run: string; readonly input: ApiJSONObject },
@@ -106,7 +71,7 @@ async function previewCanvas(
   const { chat, run } = args;
   const answer = await server.call(
     "canvas.preview",
-    { chat, run, ...parsePreviewInput(args.input) },
+    { chat, run, ...toolInput(args.input, PREVIEW_INPUT) },
     { signal },
   );
   if (answer.errors !== undefined && answer.errors.length > 0) {
@@ -151,7 +116,7 @@ export const canvasExtension = (): Extension => ({
   },
   async tool({ tool, chat, run, call, input }, { server, signal }) {
     if (tool === "canvas_preview") return previewCanvas(server, { chat, run, input }, signal);
-    const args = { chat, run, call, ...parseRenderInput(input) };
+    const args = { chat, run, call, ...toolInput(input, RENDER_INPUT) };
     const { canvas, errors = [] } = await server.call("canvas.render", args, { signal });
     if (errors.length > 0) {
       const text =

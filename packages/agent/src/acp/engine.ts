@@ -98,7 +98,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
   const probeTimeoutMs = options.probeTimeoutMs ?? SETUP_TIMEOUT_MS;
   const warmPool = createWarmPool<WarmSession>(warmMs);
 
-  const requireAgent = (providerId: string | undefined): AcpAgent => {
+  const requireAgent = (providerId: string): AcpAgent => {
     const agent = agents.find((known) => known.id === providerId);
 
     if (agent === undefined) throw new Error(`The ACP engine has no agent ${providerId}.`);
@@ -434,14 +434,11 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
 
       try {
         const callOptions = setupCallOptions(stopSignal);
-        const modelSelected = await activeWarm.session.selectModel(
-          turn.model?.id ?? "",
-          callOptions,
-        );
+        const modelSelected = await activeWarm.session.selectModel(turn.model.id, callOptions);
 
         if (!modelSelected) {
           throw new Error(
-            `${agent.name} no longer offers the model ${turn.model?.id}. Choose another model, then send again.`,
+            `${agent.name} no longer offers the model ${turn.model.id}. Choose another model, then send again.`,
           );
         }
         await activeWarm.session.applyThinking(turn.thinking, callOptions);
@@ -531,7 +528,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
           throw requiresSignIn(error) ? markSignedOutFailure(agent) : error;
         });
 
-      await session.selectModel(turn.model?.id ?? "", setupCallOptions(stopSignal));
+      await session.selectModel(turn.model.id, setupCallOptions(stopSignal));
       const writer = agentWriter(turn, { textOnly: true });
       const unsubscribe = session.subscribe({
         update(update) {
@@ -644,7 +641,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
     },
 
     async run(turn, claimSignal) {
-      const agent = requireAgent(turn.model?.provider);
+      const agent = requireAgent(turn.model.provider);
 
       assertAllToolKinds(turn, agent.name);
       const listed = probeCache.get(agent.id)?.listed;

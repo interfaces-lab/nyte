@@ -21,15 +21,6 @@ export interface AgentExit {
   readonly stderr: string;
 }
 
-export interface AgentProcess {
-  readonly messages: AsyncIterable<unknown>;
-  readonly exited: Promise<AgentExit>;
-  readonly hasExited: boolean;
-  write(message: unknown): Promise<void>;
-  closeStdin(): void;
-  kill(): Promise<void>;
-}
-
 export class RpcError extends Error {
   readonly code: number;
   readonly reason: string;
@@ -50,19 +41,18 @@ export interface RpcCallOptions {
 }
 
 export interface RpcOptions {
-  readonly name?: string;
+  /** Whether each message carries `"jsonrpc": "2.0"`. Codex's app-server leaves it out. */
   readonly includeJsonRpcVersion: boolean;
   onNotification(method: string, params: unknown): void;
   onRequest(method: string, params: unknown): Promise<unknown>;
 }
 
-export interface Rpc {
+/** An agent process that speaks JSON-RPC over its stdin and stdout, one message per line. */
+export interface RpcProcess {
   request(method: string, params: unknown, options?: RpcCallOptions): Promise<unknown>;
   notify(method: string, params: unknown): Promise<void>;
+  /** Settles once stdout has ended and every pending request has been rejected. */
   readonly closed: Promise<void>;
-}
-
-export interface RpcProcess extends Rpc {
   readonly exited: Promise<AgentExit>;
   readonly hasExited: boolean;
   closeStdin(): void;
@@ -89,8 +79,14 @@ function waitForExitOrTimeout(
   ]).finally(() => clearTimeout(timer));
 }
 
-/** Records split on LF only: U+2028 and U+2029 are valid inside JSON strings. */
-export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
+/**
+ * Starts an agent and speaks JSON-RPC with it. Messages are split on LF only, because U+2028 and
+ * U+2029 are valid inside JSON strings, and a line that isn't JSON is dropped.
+ */
+export async function spawnRpcProcess(
+  command: AgentCommand,
+  options: RpcOptions,
+): Promise<RpcProcess> {
   const child: ChildProcessWithoutNullStreams = spawn(command.command, [...command.args], {
     cwd: command.cwd,
     env: command.env,
@@ -104,6 +100,9 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
   });
 
   const name = command.name ?? path.basename(command.command);
+  const envelope = options.includeJsonRpcVersion ? { jsonrpc: "2.0" } : {};
+  const pendingRequests = new Map<number, PendingRequest>();
+  let nextRequestId = 0;
   let stderr = "";
   let hasExited = false;
 
@@ -130,7 +129,35 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
     }
   };
 
-  async function* readMessages(): AsyncGenerator {
+  const write = async (message: unknown): Promise<void> => {
+    const writeError =
+      hasExited || child.stdin.destroyed
+        ? new Error("The agent's process has gone.")
+        : await new Promise<Error | undefined>((resolve) => {
+            child.stdin.write(`${JSON.stringify(message)}\n`, (error) => resolve(error ?? undefined));
+          });
+
+    if (writeError === undefined) return;
+    const exit = await waitForExitOrTimeout(exited, WRITE_FAILED_WAIT_MS);
+
+    throw exit === undefined ? writeError : new Error(exitReason(name, exit), { cause: writeError });
+  };
+
+  const answer = async (id: unknown, method: string, params: unknown): Promise<void> => {
+    try {
+      const result = await options.onRequest(method, params);
+
+      await write({ ...envelope, id, result: result ?? null });
+    } catch (error) {
+      const code = error instanceof RpcError ? error.code : -32_603;
+
+      await write({ ...envelope, id, error: { code, message: errorMessage(error) } }).catch(
+        () => undefined,
+      );
+    }
+  };
+
+  const closed = (async () => {
     let buffer = "";
 
     child.stdout.setEncoding("utf8");
@@ -143,115 +170,45 @@ export async function startAgent(command: AgentCommand): Promise<AgentProcess> {
 
         buffer = buffer.slice(end + 1);
         if (line.trim() === "") continue;
+        let message: Record<string, unknown> | undefined;
 
         try {
-          yield JSON.parse(line);
+          message = record(JSON.parse(line));
         } catch {}
-      }
-    }
-  }
 
-  return {
-    messages: readMessages(),
-    exited,
+        if (message === undefined) continue;
+        const { id, method } = message;
 
-    get hasExited() {
-      return hasExited;
-    },
+        if (typeof method === "string") {
+          if (id === undefined || id === null) options.onNotification(method, message["params"]);
+          else void answer(id, method, message["params"]);
 
-    async write(message) {
-      const writeError =
-        hasExited || child.stdin.destroyed
-          ? new Error("The agent's process has gone.")
-          : await new Promise<Error | undefined>((resolve) => {
-              child.stdin.write(`${JSON.stringify(message)}\n`, (error) =>
-                resolve(error ?? undefined),
-              );
-            });
+          continue;
+        }
 
-      if (writeError === undefined) return;
-      const exit = await waitForExitOrTimeout(exited, WRITE_FAILED_WAIT_MS);
+        if (typeof id !== "number") continue;
+        const pending = pendingRequests.get(id);
 
-      throw exit === undefined
-        ? writeError
-        : new Error(exitReason(name, exit), { cause: writeError });
-    },
+        if (pending === undefined) continue;
+        pendingRequests.delete(id);
+        const errorPayload = record(message["error"]);
 
-    closeStdin() {
-      child.stdin.end();
-    },
-
-    async kill() {
-      if (hasExited) return;
-      signalGroup("SIGTERM");
-      const timer = setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS).unref();
-
-      await exited;
-      clearTimeout(timer);
-    },
-  };
-}
-
-export function connectRpc(agentProcess: AgentProcess, options: RpcOptions): Rpc {
-  const name = options.name ?? "Agent";
-  const pendingRequests = new Map<number, PendingRequest>();
-  const envelope = options.includeJsonRpcVersion ? { jsonrpc: "2.0" } : {};
-  let nextRequestId = 0;
-
-  const handleIncomingRequest = async (
-    id: unknown,
-    method: string,
-    params: unknown,
-  ): Promise<void> => {
-    try {
-      const result = await options.onRequest(method, params);
-
-      await agentProcess.write({ ...envelope, id, result: result ?? null });
-    } catch (error) {
-      const code = error instanceof RpcError ? error.code : -32_603;
-
-      await agentProcess
-        .write({ ...envelope, id, error: { code, message: errorMessage(error) } })
-        .catch(() => undefined);
-    }
-  };
-
-  const closed = (async () => {
-    for await (const raw of agentProcess.messages) {
-      const message = record(raw);
-
-      if (message === undefined) continue;
-      const { id, method } = message;
-
-      if (typeof method === "string") {
-        if (id === undefined || id === null) options.onNotification(method, message["params"]);
-        else void handleIncomingRequest(id, method, message["params"]);
-
-        continue;
-      }
-
-      if (typeof id !== "number") continue;
-      const pending = pendingRequests.get(id);
-
-      if (pending === undefined) continue;
-      pendingRequests.delete(id);
-      const errorPayload = record(message["error"]);
-
-      if (errorPayload === undefined) {
-        pending.resolve(message["result"]);
-      } else {
-        pending.reject(
-          new RpcError(
-            pending.method,
-            num(errorPayload["code"]) ?? -32_603,
-            str(errorPayload["message"]) ?? "The request failed.",
-            errorPayload["data"],
-          ),
-        );
+        if (errorPayload === undefined) {
+          pending.resolve(message["result"]);
+        } else {
+          pending.reject(
+            new RpcError(
+              pending.method,
+              num(errorPayload["code"]) ?? -32_603,
+              str(errorPayload["message"]) ?? "The request failed.",
+              errorPayload["data"],
+            ),
+          );
+        }
       }
     }
 
-    const exit = await agentProcess.exited;
+    const exit = await exited;
 
     for (const pending of pendingRequests.values()) {
       pending.reject(new Error(exitReason(name, exit)));
@@ -261,6 +218,11 @@ export function connectRpc(agentProcess: AgentProcess, options: RpcOptions): Rpc
 
   return {
     closed,
+    exited,
+
+    get hasExited() {
+      return hasExited;
+    },
 
     async request(method, params, callOptions = {}) {
       const { signal, timeoutMs } = callOptions;
@@ -289,7 +251,7 @@ export function connectRpc(agentProcess: AgentProcess, options: RpcOptions): Rpc
       signal?.addEventListener("abort", onAbort, { once: true });
 
       try {
-        await agentProcess.write({ ...envelope, id, method, params });
+        await write({ ...envelope, id, method, params });
 
         return await deferred.promise;
       } finally {
@@ -300,31 +262,21 @@ export function connectRpc(agentProcess: AgentProcess, options: RpcOptions): Rpc
     },
 
     notify(method, params) {
-      return agentProcess.write({ ...envelope, method, params });
+      return write({ ...envelope, method, params });
     },
-  };
-}
 
-export async function spawnRpcProcess(
-  command: AgentCommand,
-  options: RpcOptions,
-): Promise<RpcProcess> {
-  const agentProcess = await startAgent(command);
-  const rpc = connectRpc(agentProcess, {
-    ...options,
-    name: options.name ?? command.name ?? path.basename(command.command),
-  });
-
-  return {
-    request: (method, params, callOptions) => rpc.request(method, params, callOptions),
-    notify: (method, params) => rpc.notify(method, params),
-    closed: rpc.closed,
-    exited: agentProcess.exited,
-    get hasExited() {
-      return agentProcess.hasExited;
+    closeStdin() {
+      child.stdin.end();
     },
-    closeStdin: () => agentProcess.closeStdin(),
-    kill: () => agentProcess.kill(),
+
+    async kill() {
+      if (hasExited) return;
+      signalGroup("SIGTERM");
+      const timer = setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS).unref();
+
+      await exited;
+      clearTimeout(timer);
+    },
   };
 }
 

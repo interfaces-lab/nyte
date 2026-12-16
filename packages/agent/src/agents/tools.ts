@@ -21,7 +21,6 @@ export interface AgentTools {
   readonly url: string;
   readonly token: string;
   readonly names: ReadonlySet<string>;
-  attach(turn: Pick<Turn, "run" | "runTool"> | undefined): void;
   withTurn<Result>(
     turn: Pick<Turn, "run" | "runTool">,
     work: () => Promise<Result>,
@@ -149,10 +148,6 @@ export async function serveTools(
     url: `http://127.0.0.1:${address.port}/mcp`,
     token,
     names: new Set(servedTools.map((tool) => tool.name)),
-
-    attach(turn) {
-      activeTurn = turn;
-    },
 
     async withTurn(turn, work) {
       activeTurn = turn;

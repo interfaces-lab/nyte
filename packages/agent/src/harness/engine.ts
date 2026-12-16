@@ -362,11 +362,11 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
 
     async run(turn, signal) {
       const requestedModel = turn.model;
-      const harness = harnesses.find((offered) => offered.id === requestedModel?.provider);
+      const harness = harnesses.find((offered) => offered.id === requestedModel.provider);
 
-      if (requestedModel === undefined || harness === undefined) {
+      if (harness === undefined) {
         throw new Error(
-          `The agent ${requestedModel?.provider ?? "of this chat"} isn't available on this computer. Choose another model.`,
+          `The agent ${requestedModel.provider} isn't available on this computer. Choose another model.`,
         );
       }
 

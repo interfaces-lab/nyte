@@ -126,7 +126,7 @@ async function connect(
   signal?.throwIfAborted();
   const rpcProcess = await spawnRpcProcess(
     { name: "Codex", command, args: ["app-server"], cwd, env },
-    { name: "Codex", includeJsonRpcVersion: false, ...handlers },
+    { includeJsonRpcVersion: false, ...handlers },
   );
 
   try {

@@ -1,6 +1,8 @@
 import { randomUUIDv7 } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ActivityAct, ActivityQuestion, ApiJSONObject, Extension } from "@nyte-ai/sdk/server";
+import type { ActivityAct, ActivityQuestion, Extension } from "@nyte-ai/sdk/server";
+import type { XStatic } from "typebox/schema";
+import { toolInput } from "../read.ts";
 
 export const QUESTION_TOOL = "question";
 
@@ -8,7 +10,7 @@ const MAX_ITEMS = 32;
 
 const WAIT_MS = 120_000;
 
-const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` };
+const nonBlank = { type: "string", minLength: 1, pattern: String.raw`\S` } as const;
 
 export const questionParameters = {
   type: "object",
@@ -49,44 +51,9 @@ export const questionParameters = {
       },
     },
   },
-};
+} as const;
 
-interface QuestionInfo {
-  readonly question: string;
-  readonly header: string;
-  readonly options: readonly { readonly label: string; readonly description: string }[];
-  readonly multiple: boolean;
-}
-
-const holdsFields = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function parseQuestionInput(input: ApiJSONObject): readonly QuestionInfo[] {
-  const fail = (why = "") => new Error(`The input doesn't fit ${QUESTION_TOOL}.${why}`);
-  const text = (value: unknown): value is string => typeof value === "string" && /\S/u.test(value);
-  const { questions } = input;
-  if (Object.keys(input).some((k) => k !== "questions")) throw fail();
-  if (!Array.isArray(questions) || questions.length === 0 || questions.length > MAX_ITEMS) {
-    throw fail();
-  }
-  return questions.map((item: unknown): QuestionInfo => {
-    if (!holdsFields(item)) throw fail();
-    const { question, header, options, multiple } = item;
-    if (!text(question) || !text(header) || header.length > 30) throw fail();
-    if (multiple !== undefined && typeof multiple !== "boolean") throw fail();
-    if (!Array.isArray(options) || options.length > MAX_ITEMS) throw fail();
-    const parsed = options.map((option: unknown) => {
-      if (!holdsFields(option)) throw fail();
-      const { label, description } = option;
-      if (!text(label) || typeof description !== "string") throw fail();
-      return { label, description };
-    });
-    if (new Set(parsed.map((option) => option.label.trim())).size !== parsed.length) {
-      throw fail(" Question option labels must be distinct.");
-    }
-    return { question, header, options: parsed, multiple: multiple === true };
-  });
-}
+type QuestionInfo = XStatic<typeof questionParameters>["questions"][number];
 
 function normalizeAnswers(
   items: readonly QuestionInfo[],
@@ -96,7 +63,7 @@ function normalizeAnswers(
     const selected = (supplied[index] ?? []).map((answer) => answer.trim()).filter(Boolean);
     const unique = [...new Set(selected)];
 
-    return item.multiple ? unique.toSorted() : unique.slice(0, 1);
+    return item.multiple === true ? unique.toSorted() : unique.slice(0, 1);
   });
 }
 
@@ -143,7 +110,18 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
     ],
   },
   async tool({ chat, run, input }, { server, signal }) {
-    const items = parseQuestionInput(input);
+    const items = toolInput(input, questionParameters).questions;
+
+    if (
+      items.some(
+        (item) =>
+          new Set(item.options.map((option) => option.label.trim())).size !== item.options.length,
+      )
+    ) {
+      throw new Error(
+        `The input doesn't fit ${QUESTION_TOOL}. Question option labels must be distinct.`,
+      );
+    }
     const questions = items.map((item): ActivityQuestion => ({
       header: item.header,
       question: item.question,
@@ -155,7 +133,7 @@ export const questionExtension = (options: QuestionOptions = {}): Extension => (
               ...(option.description === "" ? {} : { description: option.description }),
             })),
           }),
-      ...(item.multiple ? { multiple: true } : {}),
+      ...(item.multiple === true ? { multiple: true } : {}),
     }));
 
     const id = `${run}/question_${randomUUIDv7()}`;
