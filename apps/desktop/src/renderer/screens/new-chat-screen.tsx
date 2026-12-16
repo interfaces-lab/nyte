@@ -157,20 +157,22 @@ export function NewChatScreen({
 
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
     const chatId = claimChat();
+    const chat = {
+      id: chatId,
+      ...(folder !== undefined ? { folder } : {}),
+      ...(sentModel !== undefined ? { model: sentModel } : {}),
+      ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
+      ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
+    };
+    const entry = {
+      chat: chatId,
+      id: `entry_${crypto.randomUUID()}`,
+      text: payload.text,
+      files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
+    } as const;
     try {
-      await connection.call("chats.create", {
-        id: chatId,
-        ...(folder !== undefined ? { folder } : {}),
-        ...(sentModel !== undefined ? { model: sentModel } : {}),
-        ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
-        ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
-      });
-      await connection.call("chats.send", {
-        chat: chatId,
-        id: `entry_${crypto.randomUUID()}`,
-        text: payload.text,
-        files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
-      });
+      await connection.call("chats.create", chat);
+      await connection.call("chats.send", entry);
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
       setFailure(undefined);

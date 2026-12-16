@@ -165,10 +165,9 @@ export const appearance = {
   subscribe: listeners.subscribe,
 };
 
+const unrenderedAppearance = (): Appearance =>
+  (unrendered ??= readAppearance({ dark: false, reducesTransparency: false }));
+
 export function useAppearance(): Appearance {
-  return useSyncExternalStore(
-    appearance.subscribe,
-    appearance.get,
-    () => (unrendered ??= readAppearance({ dark: false, reducesTransparency: false })),
-  );
+  return useSyncExternalStore(appearance.subscribe, appearance.get, unrenderedAppearance);
 }

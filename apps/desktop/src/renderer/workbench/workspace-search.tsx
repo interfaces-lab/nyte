@@ -75,20 +75,19 @@ function useWorkspaceSearch(
         )
         [Symbol.asyncIterator]();
 
-      for (let next = await events.next(); ; next = await events.next()) {
+      let next = await events.next();
+
+      while (next.done !== true) {
         if (stop.signal.aborted) return;
-
-        if (next.done === true) {
-          setHeld({
-            key,
-            searched: { kind: "done", files, truncated: next.value?.truncated === true },
-          });
-
-          return;
-        }
         files.push(next.value);
         setHeld({ key, searched: { kind: "searching", files: [...files] } });
+        next = await events.next();
       }
+      if (stop.signal.aborted) return;
+      setHeld({
+        key,
+        searched: { kind: "done", files, truncated: next.value?.truncated === true },
+      });
     })().catch((cause: unknown) => {
       if (stop.signal.aborted) return;
       setHeld({
