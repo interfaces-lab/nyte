@@ -67,7 +67,10 @@ export type ComposerSuggestionCatalog = ComposerSource<{
   readonly skills: readonly ResourcesSkill[];
 }>;
 
-export type ComposerMentionFiles = ComposerSource<readonly MentionFile[]>;
+/** A folder's files for mentions, and `load`, which lists them once the person starts a mention. */
+export type ComposerMentionFiles = ComposerSource<readonly MentionFile[]> & {
+  readonly load?: () => void;
+};
 
 export function composerSource<T>(data: T | undefined, failed: boolean): ComposerSource<T> {
   if (data !== undefined) return { status: "ready", data };
@@ -633,7 +636,8 @@ export function useComposerSuggestions({
         !open || activeSuggestion === undefined ? undefined : `${popupId}-${String(activeIndex)}`,
     },
     files,
-    onCompletionChange: (completion, document) =>
+    onCompletionChange: (completion, document) => {
+      if (completion?.kind === "@") mentionFiles.load?.();
       dispatch({
         kind: "token",
         token:
@@ -645,7 +649,8 @@ export function useComposerSuggestions({
                 end: completion.end,
                 query: completion.query,
               },
-      }),
+      });
+    },
     onKeyDown,
     insertTrigger: (trigger) => {
       const editor = editorRef.current;

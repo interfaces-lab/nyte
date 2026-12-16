@@ -40,7 +40,7 @@ import type { Answerer } from "../composer/harness.ts";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
-import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
+import { TrustDialogHost, TrustOffer } from "./folder-trust.tsx";
 
 const styles = create({
   screen: {
@@ -240,7 +240,10 @@ export function NewChatScreen({
               ? { status: "ready", data: { ...suggestionCatalog.data, commands: [] } }
               : suggestionCatalog
           }
-          mentionFiles={composerSource(mentions.data, mentions.isError)}
+          mentionFiles={{
+            ...composerSource(mentions.data, mentions.isError),
+            load: mentions.load,
+          }}
           folder={folder}
           inputRef={inputRef}
           scope={
@@ -274,11 +277,9 @@ export function NewChatScreen({
           </div>
         )}
       </div>
-      {folder !== undefined &&
-        catalog.status === "ready" &&
-        trustWithheld(folder, catalog.data, mentions.data) && (
-          <TrustOffer key={folder} connection={connection} folder={folder} />
-        )}
+      {folder !== undefined && catalog.status === "ready" && !catalog.data.trusted && (
+        <TrustOffer key={folder} connection={connection} folder={folder} catalog={catalog.data} />
+      )}
       <TrustDialogHost />
     </div>
   );

@@ -82,7 +82,7 @@ import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
-import { TrustOffer, trustWithheld } from "./folder-trust.tsx";
+import { TrustOffer } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
@@ -213,7 +213,11 @@ export function ChatScreen({
     [chatId, folder, shown.runs, sideOf],
   );
   const mentions = useMentionFiles(connection, folder);
-  const mentionFiles = composerSource(mentions.data, mentions.isError);
+  const mentionFiles = { ...composerSource(mentions.data, mentions.isError), load: mentions.load };
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the transcript links the folder's files it cites, so a folder no chat has listed yet is listed once the chat has drawn
+  useEffect(() => {
+    if (mentions.data === undefined && !mentions.isError) mentions.load();
+  }, [mentions]);
   const gitFeed = useGitFeed(connection, folder);
 
   const hasSnapshot = snapshot !== undefined;
@@ -766,8 +770,8 @@ export function ChatScreen({
       {sideOf === undefined &&
         folder !== undefined &&
         catalog.status === "ready" &&
-        trustWithheld(folder, catalog.data, mentions.data) && (
-          <TrustOffer key={folder} connection={connection} folder={folder} />
+        !catalog.data.trusted && (
+          <TrustOffer key={folder} connection={connection} folder={folder} catalog={catalog.data} />
         )}
       {stage !== null && (
         <FileDrop element={stage} onFiles={(files) => inputRef?.current?.takeFiles(files)} />
