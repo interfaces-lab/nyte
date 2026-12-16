@@ -4,11 +4,10 @@ import { create, keyframes, props } from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactElement, RefObject } from "react";
 import type {
-  BrowserBridge,
   BrowserDesignChange,
   BrowserNavigationAction,
 } from "../../shared/browser-contract.ts";
-import { NO_DESIGN } from "../../shared/browser-contract.ts";
+import { NO_DESIGN, webUrl } from "../../shared/browser-contract.ts";
 import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -21,12 +20,12 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { displayAddress, parseWebUrl } from "./browser-address.ts";
+import { displayAddress } from "./browser-address.ts";
 import { AddressField } from "./browser-address-field.tsx";
 import type { AddressFieldHandle } from "./browser-address-field.tsx";
 import { useBrowserHistory } from "./browser-history.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { browserBridge as findBrowserBridge } from "./browser-bridge.ts";
+import { browserBridge } from "./browser-bridge.ts";
 import { errorMessage } from "../../shared/error-message.ts";
 import { useAgentDriving } from "./browser-agents.ts";
 import { focusGuest, placeGuest } from "./browser-guests.tsx";
@@ -170,18 +169,10 @@ interface SurfaceHold {
   released: boolean;
 }
 
-function browserBridge(): BrowserBridge {
-  const browser = findBrowserBridge();
-
-  if (browser === undefined) throw new Error("This host does not provide browser tabs");
-
-  return browser;
-}
-
 function releaseSurface(surface: string): void {
   forgetBrowserSurface(surface);
   void browserBridge()
-    .close({ surface })
+    ?.close({ surface })
     .catch(() => undefined);
 }
 
@@ -334,7 +325,7 @@ export function BrowserPanel({
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const stateUrl = state?.url;
-  const blank = parseWebUrl(url) === undefined;
+  const blank = webUrl(url) === undefined;
   const currentUrl = stateUrl ?? (blank ? "" : url);
   const hasPage = state !== undefined && state.url !== "";
   const design = state?.design ?? NO_DESIGN;
@@ -360,7 +351,7 @@ export function BrowserPanel({
   useEffect(() => {
     const hold = holdRef.current;
 
-    if (hold === undefined || parseWebUrl(url) === undefined) return;
+    if (hold === undefined || webUrl(url) === undefined) return;
 
     if (hold.opened && (url === stateUrl || url === hold.url)) {
       hold.url = url;
@@ -374,7 +365,7 @@ export function BrowserPanel({
 
     claimBrowserSurface(surface);
     void browserBridge()
-      .open({ surface, url, owner })
+      ?.open({ surface, url, owner })
       .then(
         (openState) => {
           if (hold.released || superseded) return;
@@ -395,7 +386,7 @@ export function BrowserPanel({
   useEffect(() => {
     if (!visible) return;
 
-    return () => browserBridge().setFocus({ surface, focused: false });
+    return () => browserBridge()?.setFocus({ surface, focused: false });
   }, [surface, visible]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- key events forwarded from the native surface, resubscribed per surface
@@ -420,19 +411,19 @@ export function BrowserPanel({
 
   const navigate = (action: BrowserNavigationAction): void => {
     void browserBridge()
-      .navigate({ surface, action })
+      ?.navigate({ surface, action })
       .catch(() => undefined);
   };
 
   const focusControls = (): void => {
     page.cancelFocus();
-    browserBridge().setFocus({ surface, focused: true });
+    browserBridge()?.setFocus({ surface, focused: true });
   };
 
   const changeDesign = (change: BrowserDesignChange): void => {
     setFailure(undefined);
     void browserBridge()
-      .design({ surface, change })
+      ?.design({ surface, change })
       .catch((cause: unknown) => setFailure(errorMessage(cause)));
 
     if (change.kind === "on") focusGuest(surface);
@@ -502,7 +493,7 @@ export function BrowserPanel({
 
   const forget = (entry: string): void => {
     void browserBridge()
-      .forgetHistory({ owner, url: entry })
+      ?.forgetHistory({ owner, url: entry })
       .catch((cause: unknown) => setFailure(errorMessage(cause)));
   };
 
@@ -510,7 +501,7 @@ export function BrowserPanel({
     const rect = event.currentTarget.getBoundingClientRect();
     setFailure(undefined);
     void browserBridge()
-      .menu({
+      ?.menu({
         surface,
         bookmarksVisible: bookmarks.visible,
         x: Math.round(rect.left),
@@ -521,7 +512,7 @@ export function BrowserPanel({
         if (action === "toggle-bookmarks") toggleBookmarkBar();
         else if (action === "hard-reload") navigate(action);
         else if (action !== undefined) {
-          await browserBridge().perform({ surface, action, owner });
+          await browserBridge()?.perform({ surface, action, owner });
         }
       })
       .catch((cause: unknown) => setFailure(errorMessage(cause)));
@@ -546,7 +537,7 @@ export function BrowserPanel({
         const next = event.relatedTarget;
 
         if (next instanceof Node && event.currentTarget.contains(next)) return;
-        browserBridge().setFocus({ surface, focused: false });
+        browserBridge()?.setFocus({ surface, focused: false });
       }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;

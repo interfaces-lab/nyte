@@ -8,8 +8,8 @@ import {
   rememberPressedKey,
   takePressedKey,
   uniqueDownloadName,
-  webUrl,
 } from "./browser-policy.ts";
+import { webUrl } from "../../shared/browser-contract.ts";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
 
 describe("browser policy", () => {

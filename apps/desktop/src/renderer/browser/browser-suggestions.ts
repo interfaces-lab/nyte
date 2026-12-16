@@ -1,5 +1,6 @@
 import type { BrowserHistoryEntry } from "../../shared/browser-contract.ts";
-import { parseWebUrl, resolveBrowserAddress, searchAddress } from "./browser-address.ts";
+import { webUrl } from "../../shared/browser-contract.ts";
+import { resolveBrowserAddress, searchAddress } from "./browser-address.ts";
 
 export interface BrowserSuggestion {
   readonly kind: "go" | "search" | "history" | "bookmark";
@@ -139,7 +140,7 @@ export function browserSuggestions(input: {
   const address = resolved === search.url ? undefined : resolved;
   const accepted = input.accepted?.text === input.text ? input.accepted.url : undefined;
   const target = accepted ?? completion?.url ?? address;
-  const guess = target ?? (/\s/.test(query) ? undefined : parseWebUrl(`https://${query}`));
+  const guess = target ?? (/\s/.test(query) ? undefined : webUrl(`https://${query}`));
 
   const go: readonly BrowserSuggestion[] =
     guess === undefined ? [] : [{ kind: "go", url: guess, label: completion?.text ?? query }];

@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import type { WebContents } from "electron";
 import { test } from "vitest";
-import type { BrowserEvent } from "../shared/browser-contract.ts";
-import { holderKey } from "../shared/browser-agent.ts";
-import type { BrowserHolder } from "../shared/browser-agent.ts";
-import { NO_WINDOW } from "./browser/browser-agent-surface.ts";
-import type { AgentSurfaces } from "./browser/browser-agent-surface.ts";
-import { createSurfaceRuntime } from "./browser/browser-runtime.ts";
-import type { Surface } from "./browser/browser-surface.ts";
-import { agentBrowserPages } from "./browser-service.ts";
-import type { BrowserPages } from "./browser-service.ts";
+import type { BrowserEvent } from "../../shared/browser-contract.ts";
+import { holderKey } from "../../shared/browser-agent.ts";
+import type { BrowserHolder } from "../../shared/browser-agent.ts";
+import { agentBrowserPages, NO_WINDOW } from "./agent-pages.ts";
+import type { AgentSurfaces, BrowserPages } from "./agent-pages.ts";
+import type { Surface } from "./browser-surface.ts";
 
 interface Sent {
   readonly method: string;
@@ -62,7 +59,7 @@ function fakeSurfaces(guest: WebContents | undefined) {
         ({
           id,
           holders: new Map(),
-          runtime: createSurfaceRuntime(),
+          consoleLines: [],
           guest: undefined,
           address: undefined,
           error: undefined,

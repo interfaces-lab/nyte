@@ -1,4 +1,5 @@
 import type { IpcMainEvent, WebContents } from "electron";
+import { webUrl } from "../../shared/browser-contract.ts";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
 import { BROWSER_PAGE_KEY_CHANNEL } from "../../shared/browser-page.ts";
 import {
@@ -8,13 +9,13 @@ import {
   onLocalNetwork,
   rememberPressedKey,
   takePressedKey,
-  webUrl,
 } from "./browser-policy.ts";
 import { wireDesign } from "./browser-design.ts";
-import { attachConsoleCapture } from "./browser-runtime.ts";
 import { followsTabPolicy } from "./browser-surface.ts";
 import type { Surface, SurfaceRegistry } from "./browser-surface.ts";
 import { browserKey } from "../../shared/browser-inputs.ts";
+
+const CONSOLE_LINES = 500;
 
 export function guardGuest(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -332,5 +333,8 @@ export function wireSurface(
   wireFullscreen(registry, surface, contents);
   wireNavigation(registry, surface, contents);
   wireFailures(registry, surface, contents);
-  attachConsoleCapture(contents, surface.runtime);
+  contents.on("console-message", ({ level, message }) => {
+    surface.consoleLines.push(`[${level}] ${message}`);
+    surface.consoleLines.splice(0, surface.consoleLines.length - CONSOLE_LINES);
+  });
 }

@@ -11,8 +11,8 @@ import type {
 } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
-import { agentBrowserPages } from "./browser-service.ts";
-import type { BrowserPages } from "./browser-service.ts";
+import { agentBrowserPages } from "./browser/agent-pages.ts";
+import type { BrowserPages } from "./browser/agent-pages.ts";
 import { registerCanvasPreview, withoutPreviews } from "./canvas-preview.ts";
 import { codeMenuTemplate } from "./code-menu.ts";
 import { startCodeWindows } from "./code-windows.ts";

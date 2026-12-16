@@ -25,7 +25,7 @@ interface GuestSessionsOptions {
 
 export class GuestSessions {
   private readonly options: GuestSessionsOptions;
-  private readonly sessions = new Map<string, GuestSession>();
+  private guest: GuestSession | undefined;
   private blocker: Blocker | undefined;
   private blockerReady: Promise<void> | undefined;
   private settled = false;
@@ -64,27 +64,23 @@ export class GuestSessions {
     return this.blocking(url) === "on" ? (this.blocker?.stylesFor(url) ?? "") : "";
   }
 
+  /** Whether a guest may attach with `partition`: only the configured agent session's. */
   hosts(partition: string): boolean {
-    return this.sessions.has(partition);
+    return this.guest?.partition === partition;
   }
 
+  /** The session every page shares, configured on first use. */
   shared(): GuestSession {
-    const existing = this.sessions.get(PARTITION);
-
-    if (existing !== undefined) return existing;
-
+    if (this.guest !== undefined) return this.guest;
     void this.ensureBlocker();
-
-    const guestSession: GuestSession = {
+    this.guest = {
       session: session.fromPartition(PARTITION),
       partition: PARTITION,
       trustedCertificateHosts: new Set(),
     };
+    this.configure(this.guest);
 
-    this.configure(guestSession);
-    this.sessions.set(PARTITION, guestSession);
-
-    return guestSession;
+    return this.guest;
   }
 
   private configure(guestSession: GuestSession): void {

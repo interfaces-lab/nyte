@@ -14,18 +14,16 @@ import type {
   BrowserShownMessage,
   BrowserSurfaceState,
 } from "../../shared/browser-contract.ts";
-import { NO_DESIGN } from "../../shared/browser-contract.ts";
+import { NO_DESIGN, webUrl } from "../../shared/browser-contract.ts";
 import { holderKey, ownerPath } from "../../shared/browser-agent.ts";
 import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
-import type { AgentSurfaces } from "./browser-agent-surface.ts";
+import type { AgentSurfaces } from "./agent-pages.ts";
 import { BrowserDownloads } from "./browser-downloads.ts";
 import { GuestSessions } from "./browser-guest-session.ts";
 import { changeDesign } from "./browser-design.ts";
-import { nextZoomFactor, webUrl } from "./browser-policy.ts";
-import { createSurfaceRuntime } from "./browser-runtime.ts";
+import { nextZoomFactor } from "./browser-policy.ts";
 import {
   dropHolder,
-  dropWindowHolders,
   followsTabPolicy,
   leaveWindow,
   liveGuest,
@@ -43,24 +41,8 @@ const GUEST_WAIT_MS = 10_000;
 
 const UNBOUND_GUEST_MS = 5000;
 
-function readOwner(path: string | null | undefined): BrowserOwner {
+export function readOwner(path: string | null | undefined): BrowserOwner {
   return path === null || path === undefined ? { kind: "home" } : { kind: "project", path };
-}
-
-function reclaimable(surface: Surface): boolean {
-  return (
-    surface.operations === 0 &&
-    surface.captures === 0 &&
-    !surface.visible &&
-    [...surface.holders.values()].every((holder) => holder.kind === "session") &&
-    liveGuest(surface)?.isLoading() !== true
-  );
-}
-
-function pinPreferences(preferences: WebPreferences, forced: WebPreferences): void {
-  // oxlint-disable-next-line no-restricted-globals -- genuine reflection: it drops keys the type does not name, such as Electron's disablePopups
-  for (const key of Reflect.ownKeys(preferences)) Reflect.deleteProperty(preferences, key);
-  Object.assign(preferences, forced);
 }
 
 /** Every page the window renderers host: the Browser tabs' and the agents'. Main owns the list; the renderer mounts each as a `<webview>`. */
@@ -225,7 +207,14 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
   reclaimIdle(): void {
     const idle = [...this.surfaces.values()]
-      .filter(reclaimable)
+      .filter(
+        (surface) =>
+          surface.operations === 0 &&
+          surface.captures === 0 &&
+          !surface.visible &&
+          [...surface.holders.values()].every((holder) => holder.kind === "session") &&
+          liveGuest(surface)?.isLoading() !== true,
+      )
       .sort((a, b) => a.lastUse - b.lastUse);
 
     for (const surface of idle.slice(0, Math.max(0, idle.length - WARM_POOL_LIMIT))) {
@@ -379,7 +368,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
   close(input: { readonly surface: string }, window: HostWindow): void {
     const surface = this.surfaces.get(input.surface);
 
-    if (surface !== undefined) this.released(surface, dropWindowHolders(surface, window));
+    if (surface !== undefined) this.released(surface, dropHolder(surface, { kind: "tab", window }));
   }
 
   design(input: { readonly surface: string; readonly change: BrowserDesignChange }): void {
@@ -429,16 +418,6 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
 
     if (input.credentials === undefined) answer();
     else answer(input.credentials.username, input.credentials.password);
-  }
-
-  history(input: Parameters<BrowserBridge["history"]>[0]): ReturnType<BrowserBridge["history"]> {
-    return this.dependencies.history.entries(readOwner(input.owner));
-  }
-
-  forgetHistory(
-    input: Parameters<BrowserBridge["forgetHistory"]>[0],
-  ): ReturnType<BrowserBridge["forgetHistory"]> {
-    return this.dependencies.history.remove(readOwner(input.owner), input.url);
   }
 
   /** Changes the ad blocker's switches; the panel reloads the page so they apply to it. */
@@ -540,7 +519,14 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
         disableHtmlFullscreenWindowResize: true,
       } satisfies WebPreferences;
 
-      pinPreferences(webPreferences, forced);
+      // oxlint-disable-next-line no-restricted-globals -- genuine reflection: it drops keys the type does not name, such as Electron's disablePopups
+      const keys = Reflect.ownKeys(webPreferences);
+
+      for (const key of keys) {
+        // oxlint-disable-next-line no-restricted-globals -- as above
+        Reflect.deleteProperty(webPreferences, key);
+      }
+      Object.assign(webPreferences, forced);
     });
     window.webContents.on("did-attach-webview", (_event, contents) => {
       guardGuest(contents);
@@ -643,7 +629,7 @@ export class BrowserSurfaces implements SurfaceRegistry, AgentSurfaces {
     const surface: Surface = {
       id,
       holders: new Map(),
-      runtime: createSurfaceRuntime(),
+      consoleLines: [],
       guestSession: this.guestSessions.shared(),
       guest: undefined,
       waiting: new Set(),

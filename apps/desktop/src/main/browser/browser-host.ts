@@ -6,7 +6,7 @@ import type { BrowserEvent } from "../../shared/browser-contract.ts";
 import type { HostWindow } from "../../shared/browser-agent.ts";
 import { BROWSER_CALL_INPUTS, browserFocus, browserShown } from "../../shared/browser-inputs.ts";
 import { resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
-import { BrowserSurfaces } from "./browser.ts";
+import { BrowserSurfaces, readOwner } from "./browser.ts";
 import { BrowserHistoryStore } from "./browser-history.ts";
 import { BrowserShieldStore } from "./browser-shield.ts";
 import { menuItemForKey, menuItemRepeats, performMenuRole } from "./browser-keys.ts";
@@ -104,58 +104,36 @@ export function startBrowserHost(): BrowserHost {
     return id;
   };
 
-  ipcMain.handle(BROWSER_CHANNELS.open, (event, input: unknown) =>
-    surfaces.open(BROWSER_CALL_INPUTS.open.Parse(input), sender(event)),
-  );
-  ipcMain.handle(BROWSER_CHANNELS.navigate, (event, input: unknown) => {
-    sender(event);
-    surfaces.navigate(BROWSER_CALL_INPUTS.navigate.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.menu, (event, input: unknown) =>
-    surfaces.menu(BROWSER_CALL_INPUTS.menu.Parse(input), sender(event)),
-  );
-  ipcMain.handle(BROWSER_CHANNELS.perform, (event, input: unknown) =>
-    surfaces.perform(BROWSER_CALL_INPUTS.perform.Parse(input), sender(event)),
-  );
-  ipcMain.handle(BROWSER_CHANNELS.find, (event, input: unknown) => {
-    sender(event);
+  const handled: string[] = [];
+  const handle = <Input>(
+    name: keyof typeof BROWSER_CALL_INPUTS,
+    validator: { Parse(input: unknown): Input },
+    call: (input: Input, window: HostWindow) => unknown,
+  ): void => {
+    handled.push(BROWSER_CHANNELS[name]);
+    ipcMain.handle(BROWSER_CHANNELS[name], (event, input: unknown) =>
+      call(validator.Parse(input), sender(event)),
+    );
+  };
+  const inputs = BROWSER_CALL_INPUTS;
 
-    return surfaces.find(BROWSER_CALL_INPUTS.find.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.cancelDownload, (event, input: unknown) => {
-    sender(event);
-    surfaces.cancelDownload(BROWSER_CALL_INPUTS.cancelDownload.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.login, (event, input: unknown) => {
-    sender(event);
-    surfaces.login(BROWSER_CALL_INPUTS.login.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.history, (event, input: unknown) => {
-    sender(event);
-
-    return surfaces.history(BROWSER_CALL_INPUTS.history.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.forgetHistory, (event, input: unknown) => {
-    sender(event);
-
-    return surfaces.forgetHistory(BROWSER_CALL_INPUTS.forgetHistory.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.shield, (event, input: unknown) => {
-    sender(event);
-
-    return surfaces.shield(BROWSER_CALL_INPUTS.shield.Parse(input));
-  });
-  ipcMain.handle(BROWSER_CHANNELS.close, (event, input: unknown) =>
-    surfaces.close(BROWSER_CALL_INPUTS.close.Parse(input), sender(event)),
+  handle("open", inputs.open, (input, window) => surfaces.open(input, window));
+  handle("navigate", inputs.navigate, (input) => surfaces.navigate(input));
+  handle("menu", inputs.menu, (input, window) => surfaces.menu(input, window));
+  handle("perform", inputs.perform, (input, window) => surfaces.perform(input, window));
+  handle("find", inputs.find, (input) => surfaces.find(input));
+  handle("cancelDownload", inputs.cancelDownload, (input) => surfaces.cancelDownload(input));
+  handle("login", inputs.login, (input) => surfaces.login(input));
+  handle("history", inputs.history, ({ owner }) => history.entries(readOwner(owner)));
+  handle("forgetHistory", inputs.forgetHistory, ({ owner, url }) =>
+    history.remove(readOwner(owner), url),
   );
-  ipcMain.handle(BROWSER_CHANNELS.design, (event, input: unknown) => {
-    sender(event);
-    surfaces.design(BROWSER_CALL_INPUTS.design.Parse(input));
-  });
+  handle("shield", inputs.shield, (input) => surfaces.shield(input));
+  handle("close", inputs.close, (input, window) => surfaces.close(input, window));
+  handle("design", inputs.design, (input) => surfaces.design(input));
+  handle("attach", inputs.attach, (input, window) => surfaces.attach(input, window));
+  handled.push(BROWSER_CHANNELS.guests);
   ipcMain.handle(BROWSER_CHANNELS.guests, (event) => surfaces.guests(sender(event)));
-  ipcMain.handle(BROWSER_CHANNELS.attach, (event, input: unknown) =>
-    surfaces.attach(BROWSER_CALL_INPUTS.attach.Parse(input), sender(event)),
-  );
   ipcMain.on(BROWSER_CHANNELS.setShown, (event, message: unknown) => {
     if (windows.has(event.sender.id) && browserShown.Check(message)) {
       surfaces.setShown(message, event.sender.id);
@@ -185,24 +163,7 @@ export function startBrowserHost(): BrowserHost {
       });
     },
     stop() {
-      for (const channel of [
-        BROWSER_CHANNELS.open,
-        BROWSER_CHANNELS.navigate,
-        BROWSER_CHANNELS.menu,
-        BROWSER_CHANNELS.perform,
-        BROWSER_CHANNELS.close,
-        BROWSER_CHANNELS.design,
-        BROWSER_CHANNELS.find,
-        BROWSER_CHANNELS.cancelDownload,
-        BROWSER_CHANNELS.login,
-        BROWSER_CHANNELS.history,
-        BROWSER_CHANNELS.forgetHistory,
-        BROWSER_CHANNELS.shield,
-        BROWSER_CHANNELS.guests,
-        BROWSER_CHANNELS.attach,
-      ]) {
-        ipcMain.removeHandler(channel);
-      }
+      for (const channel of handled) ipcMain.removeHandler(channel);
       ipcMain.removeAllListeners(BROWSER_CHANNELS.setShown);
       ipcMain.removeAllListeners(BROWSER_CHANNELS.setFocus);
 

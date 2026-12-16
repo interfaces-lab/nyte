@@ -234,3 +234,10 @@ export const BROWSER_CHANNELS = {
 export function agentSurface(chat: string, page: string): string {
   return `agent:${chat}:${page}`;
 }
+
+/** The address as an http or https URL, or undefined when it is no web address. */
+export function webUrl(input: string): string | undefined {
+  const url = URL.parse(input.trim());
+
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
+}

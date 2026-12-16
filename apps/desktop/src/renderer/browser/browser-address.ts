@@ -1,10 +1,6 @@
+import { webUrl } from "../../shared/browser-contract.ts";
+
 const SEARCH_URL = "https://duckduckgo.com/?q=";
-
-export function parseWebUrl(value: string): string | undefined {
-  const url = URL.parse(value);
-
-  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
-}
 
 function looksLikeHost(value: string): boolean {
   if (/\s/.test(value)) return false;
@@ -21,14 +17,14 @@ export function resolveBrowserAddress(input: string): string | undefined {
   const value = input.trim();
 
   if (value === "") return undefined;
-  const direct = parseWebUrl(value);
+  const direct = webUrl(value);
 
   if (direct !== undefined) return direct;
 
   if (looksLikeHost(value)) {
     const scheme = value.startsWith("localhost") || /^\d/.test(value) ? "http://" : "https://";
 
-    return parseWebUrl(`${scheme}${value}`);
+    return webUrl(`${scheme}${value}`);
   }
 
   return searchAddress(value);

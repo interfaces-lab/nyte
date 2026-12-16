@@ -1,10 +1,5 @@
-import type {
-  Event,
-  NativeImage,
-  Rectangle,
-  WebContents,
-  WebContentsConsoleMessageEventParams,
-} from "electron";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { NativeImage, Rectangle, WebContents } from "electron";
 
 interface CdpKeyDescriptor {
   readonly key: string;
@@ -115,26 +110,6 @@ const HOST_FOCUS_MS = 500;
 
 const FOCUS_ARRIVAL_MS = 500;
 
-const CONSOLE_LINES = 500;
-
-export interface SurfaceRuntime {
-  readonly consoleLines: string[];
-}
-
-export function createSurfaceRuntime(): SurfaceRuntime {
-  return { consoleLines: [] };
-}
-
-export function attachConsoleCapture(contents: WebContents, runtime: SurfaceRuntime): void {
-  contents.on("console-message", (details: Event<WebContentsConsoleMessageEventParams>) => {
-    runtime.consoleLines.push(`[${details.level}] ${details.message}`);
-
-    if (runtime.consoleLines.length > CONSOLE_LINES) {
-      runtime.consoleLines.splice(0, runtime.consoleLines.length - CONSOLE_LINES);
-    }
-  });
-}
-
 export function ensureDebugger(contents: WebContents): void {
   if (contents.isDestroyed() || contents.debugger.isAttached()) return;
 
@@ -197,12 +172,6 @@ export async function cdpPress(contents: WebContents, expression: string): Promi
   await cdpKey(contents, descriptor, parsed.modifiers);
 
   return true;
-}
-
-export async function cdpEnter(contents: WebContents): Promise<void> {
-  const enter = KEY_MAP.get("Enter");
-
-  if (enter !== undefined) await cdpKey(contents, enter);
 }
 
 const SAVE_HOST_FOCUS = `(() => {
@@ -340,22 +309,4 @@ export async function capturePageRetrying(
   }
 
   return undefined;
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve();
-
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
