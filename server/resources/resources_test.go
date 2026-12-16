@@ -36,7 +36,7 @@ func seed(t *testing.T, home string) world {
 	for path, content := range map[string]string{
 		w.home + "/.nyte/AGENTS.md":                   "User rules.\n",
 		w.home + "/.nyte/SYSTEM.md":                   "User system.\n",
-		w.home + "/.nyte/skills/review/SKILL.md":      "---\nname: review\ndescription: \"Reviews diffs.\"\n---\n\nUse review.\n",
+		w.home + "/.nyte/skills/review/SKILL.md":      "---\nname: review\ndescription:\n  \"Reviews diffs.\"\n---\n\nUse review.\n",
 		w.home + "/.agents/skills/shared/SKILL.md":    "---\nname: shared\ndescription: >-\n  The home's,\n  folded.\nmetadata:\n  owner: ada\n---\n",
 		w.work + "/CLAUDE.md":                         "Work claude.\n",
 		w.work + "/AGENTS.md":                         "Work rules.\n",

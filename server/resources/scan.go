@@ -480,11 +480,14 @@ func frontmatter(content string) map[string]string {
 		}
 		value := strings.TrimSpace(pair[2])
 		if value == "" {
+			// A scalar can start on the next line.
+			for len(more) > 0 && more[0] == "" {
+				more = more[1:]
+			}
 			if len(more) == 0 {
 				continue
 			}
-			// A plain scalar that starts on the next line folds like >.
-			value = ">"
+			value, more = more[0], more[1:]
 		}
 		if text := scalar(value, more); text != "" {
 			fields[pair[1]] = text

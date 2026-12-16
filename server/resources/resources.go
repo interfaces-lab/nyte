@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -203,9 +204,16 @@ func (r *Resources) Instructions(ctx context.Context, folder string) (Instructio
 			}
 			description := cmp.Or(s.Description, "(no description)")
 			if len(description) > descriptionLimit {
-				if space := strings.LastIndexByte(description[:descriptionLimit], ' '); space > 0 {
-					description = strings.TrimRight(description[:space], " ,;:") + "…"
+				// Cut at the last space, unless text without spaces, such as
+				// Chinese or a URL, puts it far back: then at a character.
+				end := strings.LastIndexByte(description[:descriptionLimit], ' ')
+				if end < descriptionLimit/2 {
+					end = descriptionLimit
+					for !utf8.RuneStart(description[end]) {
+						end--
+					}
 				}
+				description = strings.TrimRight(description[:end], " ,;:") + "…"
 			}
 			b.WriteString(": ")
 			b.WriteString(description)
