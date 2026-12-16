@@ -1,17 +1,17 @@
 import { traceHook } from "./chat-switch-hook.ts";
 import { createRoot } from "react-dom/profiling";
-import { MarkdownAnswer } from "../chat/markdown-answer.tsx";
-import { StepEntryView, StepGroupFactsView } from "../chat/steps/group.tsx";
-import { ChatTranscript } from "../chat/transcript.tsx";
-import { UserMessageView } from "../chat/user-message.tsx";
-import { Prose } from "../shared/prose.tsx";
+import { MarkdownAnswer } from "../../src/renderer/chat/markdown-answer.tsx";
+import { StepEntryView, StepGroupFactsView } from "../../src/renderer/chat/steps/group.tsx";
+import { ChatTranscript } from "../../src/renderer/chat/transcript.tsx";
+import { UserMessageView } from "../../src/renderer/chat/user-message.tsx";
+import { Prose } from "../../src/renderer/shared/prose.tsx";
 import type { Fiber } from "./chat-switch-hook.ts";
 import { openPage, scenario } from "./chat-switch-measure.tsx";
 import { place, timeCallbacks } from "./chat-switch-timing.ts";
 import type { FiberCommit, Page, Run, Visit } from "./chat-switch-measure.tsx";
-import { ChatScreen } from "./chat-screen.tsx";
+import { ChatScreen } from "../../src/renderer/screens/chat-screen.tsx";
 import { chat } from "./chat-switch-server.ts";
-import { ChatStage } from "./chat-stage.tsx";
+import { ChatStage } from "../../src/renderer/screens/chat-stage.tsx";
 
 const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
 const HOOK_TAGS = new Set([0, 11, 15]);

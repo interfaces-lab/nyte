@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { testRenderer } from "../../../test/renderer.ts";
+import { testRenderer } from "../../test/renderer.ts";
 import type { Report, Run, Scenario, Visit } from "./chat-switch.browser-test.tsx";
 import { TURNS } from "./chat-switch-server.ts";
 

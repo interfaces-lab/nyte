@@ -9,11 +9,11 @@ import { Profiler, StrictMode } from "react";
 import type { ProfilerOnRenderCallback, ReactElement, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
-import "../theme/faces.ts";
-import "../theme/global.css";
-import "../theme/tokens.stylex.ts";
-import { useDeferred } from "../markdown/lazy-modules.tsx";
-import { ChatScreen } from "./chat-screen.tsx";
+import "../../src/renderer/theme/faces.ts";
+import "../../src/renderer/theme/global.css";
+import "../../src/renderer/theme/tokens.stylex.ts";
+import { useDeferred } from "../../src/renderer/markdown/lazy-modules.tsx";
+import { ChatScreen } from "../../src/renderer/screens/chat-screen.tsx";
 import { fakeServer, FOLDER, NORMAL } from "./chat-switch-server.ts";
 import {
   describe,
@@ -28,8 +28,8 @@ import type { Callback } from "./chat-switch-timing.ts";
 import type { Answering, Chat, FakeServer, Served } from "./chat-switch-server.ts";
 import { rowsInFrame, scrollToMiddle, turnOrder } from "./chat-switch-rows.ts";
 import type { LeftReading, RowsInFrame } from "./chat-switch-rows.ts";
-import { ChatStage } from "./chat-stage.tsx";
-import { TrustDialogHost } from "./folder-trust.tsx";
+import { ChatStage } from "../../src/renderer/screens/chat-stage.tsx";
+import { TrustDialogHost } from "../../src/renderer/screens/folder-trust.tsx";
 
 export const QUIET_MS = 300;
 export const GIVE_UP_MS = 15_000;

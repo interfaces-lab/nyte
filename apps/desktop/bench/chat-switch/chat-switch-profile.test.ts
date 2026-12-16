@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { testRenderer } from "../../../test/renderer.ts";
+import { testRenderer } from "../../test/renderer.ts";
 
 const MEASURE_MS = 180_000;
 
