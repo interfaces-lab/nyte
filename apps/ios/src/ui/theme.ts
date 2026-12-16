@@ -407,8 +407,12 @@ export const typeScale = {
   /** The host's name in the header's host pill. */
   hostName: { fontSize: 16, lineHeight: 20, fontWeight: 600 },
   body: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
-  /** Body type with the open leading long transcript paragraphs need. */
-  reading: { fontSize: 17, lineHeight: 26, fontWeight: 400 },
+  /** Body type for transcript paragraphs. */
+  reading: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
+  /** A second-level heading in a transcript reply. */
+  readingSection: { fontSize: 20, lineHeight: 26, fontWeight: 600, letterSpacing: -0.2 },
+  /** A third-level heading in a transcript reply. */
+  readingSubsection: { fontSize: 18, lineHeight: 24, fontWeight: 600 },
   rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: 500 },
   rowLabel: { fontSize: 17, lineHeight: 24, fontWeight: 400 },
   content: { fontSize: 15, lineHeight: 20, fontWeight: 400 },

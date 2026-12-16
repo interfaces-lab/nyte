@@ -3,6 +3,7 @@ import { View, useColorScheme } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { setStringAsync } from "expo-clipboard";
 import { css, html } from "react-strict-dom";
+import { useReadingColumn } from "../ui/layout.tsx";
 import { Loader } from "../ui/loader.tsx";
 import { useTheme, typeScale, iconSizes, space, textStyles, textTones } from "../ui/theme.ts";
 import { useTranscriptFont } from "../settings/preferences.ts";
@@ -11,6 +12,8 @@ import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
 import { fileName } from "./link-targets.ts";
 import { useReplyLinks } from "./reply-links.tsx";
+import { skillLinks } from "./skill-links.ts";
+import type { SkillLinks } from "./skill-links.ts";
 import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
 
 export function Markdown(props: {
@@ -29,10 +32,19 @@ export function Markdown(props: {
   const transcriptFont = useTranscriptFont();
   const links = useReplyLinks();
   const [measuredWidth, setMeasuredWidth] = useState(0);
+  const columnWidth = useReadingColumn().width - space.gutter * 2;
+  const width = measuredWidth > 0 ? measuredWidth : columnWidth;
   const images = useReplyImages();
-  const markdown = streaming && measuredWidth > 0 ? streamingMarkdown(text) : text;
+  const markdown = streaming ? streamingMarkdown(text) : text;
   const hasImages = text.includes("![");
-  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, links.loading?.url);
+  const [skills, setSkills] = useState<SkillLinks>(NO_SKILLS);
+  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, {
+    busy: links.loading?.url,
+    skills: Object.keys(skills),
+  });
+  const skillPills = Object.fromEntries(
+    Object.entries(skills).map(([url, name]) => [url, { label: name }]),
+  );
 
   const minHeight =
     transcriptFont.value === "monospaced"
@@ -42,42 +54,52 @@ export function Markdown(props: {
   return (
     <View
       style={{ width: "100%", minHeight }}
-      onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
+      onLayout={(event) => {
+        if (event.nativeEvent.layout.width !== width) {
+          setMeasuredWidth(event.nativeEvent.layout.width);
+        }
+      }}
     >
-      {measuredWidth > 0 ? (
-        <EnrichedMarkdownText
-          markdown={markdown}
-          markdownStyle={style}
-          flavor="github"
-          streamingAnimation={streaming}
-          enableTaskListItemToggle={false}
-          enableCodeBlockWrapToggle={false}
-          selectable
-          contextMenuItems={
-            copyMessage && !streaming
-              ? [
-                  {
-                    text: "Copy Message",
-                    icon: "doc.on.doc",
-                    onPress: () => void setStringAsync(text),
-                  },
-                  ...(onViewActivity === undefined
-                    ? []
-                    : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
-                  ...(onFork === undefined
-                    ? []
-                    : [{ text: "Fork From Here", icon: "arrow.branch", onPress: onFork }]),
-                ]
-              : undefined
-          }
-          containerStyle={{ width: measuredWidth }}
-          linkContextMenuItems={links.menus}
-          onLinkPress={({ url }) => links.open(url)}
-          renderers={hasImages ? images.renderers : undefined}
-          resolveImageSource={hasImages ? images.resolveSource : undefined}
-          onImagePress={images.press}
-        />
-      ) : null}
+      <EnrichedMarkdownText
+        markdown={markdown}
+        markdownStyle={style}
+        flavor="github"
+        streamingAnimation={streaming}
+        enableTaskListItemToggle={false}
+        enableCodeBlockWrapToggle={false}
+        selectable
+        contextMenuItems={
+          copyMessage && !streaming
+            ? [
+                {
+                  text: "Copy Message",
+                  icon: "doc.on.doc",
+                  onPress: () => void setStringAsync(text),
+                },
+                ...(onViewActivity === undefined
+                  ? []
+                  : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
+                ...(onFork === undefined
+                  ? []
+                  : [{ text: "Fork From Here", icon: "arrow.branch", onPress: onFork }]),
+              ]
+            : undefined
+        }
+        containerStyle={{ width }}
+        linkContextMenuItems={links.menus}
+        linkPillContent={skillPills}
+        onLinksChange={(found) => {
+          const next = skillLinks(found);
+
+          setSkills((current) =>
+            JSON.stringify(current) === JSON.stringify(next) ? current : next,
+          );
+        }}
+        onLinkPress={({ url }) => links.open(url)}
+        renderers={hasImages ? images.renderers : undefined}
+        resolveImageSource={hasImages ? images.resolveSource : undefined}
+        onImagePress={images.press}
+      />
       {images.viewer}
       {links.loading === undefined ? null : (
         <html.div role="status" style={styles.loading}>
@@ -90,6 +112,8 @@ export function Markdown(props: {
     </View>
   );
 }
+
+const NO_SKILLS: SkillLinks = {};
 
 const INLINE_REPAIR = { images: false, links: false, katex: false } as const;
 
