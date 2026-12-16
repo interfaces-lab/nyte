@@ -2,9 +2,8 @@ import { CodeRenderable, LineNumberRenderable, pathToFiletype } from "@opentui/c
 import type { SimpleHighlight, DiffRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid";
 import { diffWordsWithSpace } from "diff";
-import { createEffect, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, For, on, onCleanup } from "solid-js";
 import { useApp } from "../../app/context.tsx";
-import { unchangedLinesLabel } from "../../lib/format.ts";
 import type { ChangedLinePair, OutputDiff } from "../../lib/output-diff.ts";
 import { displayWidth } from "../../lib/width.ts";
 
@@ -101,39 +100,32 @@ export function DiffView(props: { readonly diff: OutputDiff }): JSX.Element {
   return (
     <For each={props.diff.sections}>
       {(hunk) => (
-        <>
-          <Show when={hunk.omittedBefore > 0}>
-            <text fg={theme().dim} selectable={false}>
-              {unchangedLinesLabel(hunk.omittedBefore)}
-            </text>
-          </Show>
-          <diff
-            ref={(node: DiffRenderable) => {
-              mounted.add(node);
-              onCleanup(() => mounted.delete(node));
+        <diff
+          ref={(node: DiffRenderable) => {
+            mounted.add(node);
+            onCleanup(() => mounted.delete(node));
 
-              if (hunk.pair !== undefined) markChangedWords(node, hunk.pair);
-            }}
-            diff={hunk.patch}
-            view="unified"
-            showLineNumbers={props.diff.numbered}
-            filetype={filetype() ?? (hunk.pair === undefined ? undefined : "text")}
-            syntaxStyle={syntax().normal}
-            wrapMode="none"
-            fg={theme().foreground}
-            addedBg={theme().diffAddedBackground}
-            removedBg={theme().diffRemovedBackground}
-            addedLineNumberBg={theme().diffAddedGutterBackground}
-            removedLineNumberBg={theme().diffRemovedGutterBackground}
-            addedSignColor={theme().diffAdded}
-            removedSignColor={theme().diffRemoved}
-            lineNumberFg={theme().dim}
-            selectionBg={theme().selectionBackground}
-            selectionFg={theme().selectionForeground}
-            minHeight={hunk.rows > 0 ? hunk.rows : undefined}
-            width="100%"
-          />
-        </>
+            if (hunk.pair !== undefined) markChangedWords(node, hunk.pair);
+          }}
+          diff={hunk.patch}
+          view="unified"
+          showLineNumbers={props.diff.numbered}
+          filetype={filetype() ?? (hunk.pair === undefined ? undefined : "text")}
+          syntaxStyle={syntax().normal}
+          wrapMode="none"
+          fg={theme().foreground}
+          addedBg={theme().diffAddedBackground}
+          removedBg={theme().diffRemovedBackground}
+          addedLineNumberBg={theme().diffAddedGutterBackground}
+          removedLineNumberBg={theme().diffRemovedGutterBackground}
+          addedSignColor={theme().diffAdded}
+          removedSignColor={theme().diffRemoved}
+          lineNumberFg={theme().dim}
+          selectionBg={theme().selectionBackground}
+          selectionFg={theme().selectionForeground}
+          minHeight={hunk.rows > 0 ? hunk.rows : undefined}
+          width="100%"
+        />
       )}
     </For>
   );

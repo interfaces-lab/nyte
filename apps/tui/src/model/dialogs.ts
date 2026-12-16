@@ -941,8 +941,26 @@ function loginFrame(dialog: Extract<Dialog, { readonly kind: "login" }>): Dialog
   }
 }
 
-export function listDialog(purpose: ListPurpose, filterable: boolean): List {
-  return { kind: "list", purpose, filter: filterable ? "" : null, selected: 0 };
+const FILTERABLE_LISTS: ReadonlySet<ListPurpose["kind"]> = new Set([
+  "commands",
+  "chats",
+  "tree",
+  "messages",
+  "models",
+  "accounts",
+  "settings",
+  "devices",
+  "search",
+  "refs",
+]);
+
+export function listDialog(purpose: ListPurpose): List {
+  return {
+    kind: "list",
+    purpose,
+    filter: FILTERABLE_LISTS.has(purpose.kind) ? "" : null,
+    selected: 0,
+  };
 }
 
 export function changesDialog(state: State): List | null {
@@ -951,17 +969,14 @@ export function changesDialog(state: State): List | null {
 
   if (run === null || changes?.before === undefined || changes.after === undefined) return null;
 
-  return listDialog(
-    {
-      kind: "changes",
-      run: run.id,
-      folder: chatFolder(state),
-      old: changes.before,
-      new: changes.after,
-      files: null,
-    },
-    false,
-  );
+  return listDialog({
+    kind: "changes",
+    run: run.id,
+    folder: chatFolder(state),
+    old: changes.before,
+    new: changes.after,
+    files: null,
+  });
 }
 
 /** The latest answer on the transcript, which may be only the start of its text. */

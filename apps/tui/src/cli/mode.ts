@@ -19,12 +19,12 @@ export interface Terminal {
   readonly stderr: { readonly isTTY?: boolean };
 }
 
-export function resolveMode(terminal: Terminal, json: boolean): Mode {
+export function resolveMode(terminal: Terminal, format: "text" | "json" = "text"): Mode {
   const variable = terminal.env["CI"];
   const ci = variable !== undefined && variable !== "" && variable !== "0" && variable !== "false";
 
   const interactive =
-    terminal.stdin.isTTY === true && terminal.stderr.isTTY === true && !ci && !json;
+    terminal.stdin.isTTY === true && terminal.stderr.isTTY === true && !ci && format !== "json";
 
   return {
     interactive,
@@ -40,7 +40,7 @@ export function resolveMode(terminal: Terminal, json: boolean): Mode {
   };
 }
 
-export function resolvePresentation(
+function resolvePresentation(
   env: Terminal["env"],
   stream: { readonly isTTY?: boolean },
 ): Presentation {

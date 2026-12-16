@@ -3,12 +3,7 @@ import type { JSX } from "@opentui/solid";
 import { createMemo, Show } from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp, useClock } from "../../app/context.tsx";
-import {
-  ACTIVITY_THINKING_LABEL,
-  ACTIVITY_WORKED_LABEL,
-  GLYPHS,
-  WORKING_LABEL,
-} from "../../lib/constants.ts";
+import { GLYPHS } from "../../lib/constants.ts";
 import type { CliTheme } from "../../lib/theme.ts";
 import type { TurnStatus } from "../../model/transcript.ts";
 import { Hints } from "../chrome/hints.tsx";
@@ -26,7 +21,7 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
   switch (status.kind) {
     case "working":
       return {
-        text: ` ${status.activity ?? WORKING_LABEL} · ${formatDuration(now - status.startedAt)}`,
+        text: ` ${status.activity ?? "Working"} · ${formatDuration(now - status.startedAt)}`,
         color: theme.dim,
         spinner: theme.running,
       };
@@ -38,7 +33,7 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
       };
     case "thinking":
       return {
-        text: `${ACTIVITY_THINKING_LABEL} ${formatDuration(now - status.startedAt)}`,
+        text: ` Thinking… ${formatDuration(now - status.startedAt)}`,
         color: theme.thinking,
         spinner: theme.thinking,
       };
@@ -56,7 +51,7 @@ export function statusLine(status: TurnStatus, theme: CliTheme, now: number): Li
       }
 
       return {
-        text: status.durationMs === null ? ACTIVITY_WORKED_LABEL : workedFor(status.durationMs),
+        text: status.durationMs === null ? "Worked" : workedFor(status.durationMs),
         color: theme.dim,
         spinner: null,
       };

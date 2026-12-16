@@ -8,7 +8,6 @@ import {
   waitingLabel,
 } from "@nyte-ai/sdk/view";
 import type { Message, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
-import { MIN_REPORTED_DURATION_MS } from "../lib/constants.ts";
 import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { toolCard } from "../lib/tool-card.ts";
@@ -76,6 +75,10 @@ export interface TranscriptInput {
 }
 
 const NO_CHATS: ReadonlySet<string> = new Set();
+
+const MIN_REPORTED_DURATION_MS = 60_000;
+
+const NO_STEPS: ReadonlyMap<string, ChatsStep> = new Map();
 
 const stepBlocks = new WeakMap<
   ChatsStep,
@@ -209,7 +212,10 @@ function turnBlocks(
     });
   }
 
-  const stepsByKey = new Map((work?.steps ?? []).map((step) => [step.key, step]));
+  const stepsByKey =
+    work === null || work.steps.length === 0
+      ? NO_STEPS
+      : new Map(work.steps.map((step) => [step.key, step]));
 
   for (const message of turnView.messages) {
     const step = stepsByKey.get(message.id);

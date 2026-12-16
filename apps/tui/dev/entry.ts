@@ -24,7 +24,7 @@ export async function run(): Promise<number> {
         ? cause
         : new CliError("internal_error", cause instanceof Error ? cause.message : String(cause));
 
-    process.stderr.write(`${formatError(error, resolveMode(process, false).stderr)}\n`);
+    process.stderr.write(`${formatError(error, resolveMode(process).stderr)}\n`);
 
     return exitCode(error.reason);
   }

@@ -40,27 +40,22 @@ export function open(state: State, name: DialogName): Step {
   switch (name) {
     case "commands":
     case "chats":
-      return show(listDialog({ kind: name }, true));
-    case "messages":
-      return show(listDialog({ kind: "messages", action: "edit" }, true));
-    case "fork":
-      return show(listDialog({ kind: "messages", action: "fork" }, true));
     case "models":
     case "accounts":
-      return show(listDialog({ kind: name }, true));
     case "thinking":
-      return show(listDialog({ kind: name }, false));
     case "settings":
-      return show(listDialog({ kind: name }, true));
+    case "inbox":
+      return show(listDialog({ kind: name }));
+    case "messages":
+      return show(listDialog({ kind: "messages", action: "edit" }));
+    case "fork":
+      return show(listDialog({ kind: "messages", action: "fork" }));
     case "tree":
       return openTree(state);
-
-    case "inbox":
-      return show(listDialog({ kind: "inbox" }, false));
     case "remote":
-      return show(listDialog({ kind: "remote" }, false), { kind: "watch-remote", open: true });
+      return show(listDialog({ kind: "remote" }), { kind: "watch-remote", open: true });
     case "git":
-      return show(listDialog({ kind: "git", folder: chatFolder(state) }, false));
+      return show(listDialog({ kind: "git", folder: chatFolder(state) }));
     case "changes": {
       const dialog = changesDialog(state);
 
@@ -75,11 +70,10 @@ export function open(state: State, name: DialogName): Step {
 
       return purpose.kind === "changes"
         ? show(dialog, {
-            kind: "load-changes",
-            run: purpose.run,
-            folder: purpose.folder,
-            old: purpose.old,
-            new: purpose.new,
+            kind: "call",
+            method: "git.changes",
+            params: { folder: purpose.folder, old: purpose.old, new: purpose.new },
+            reply: { run: purpose.run },
           })
         : show(dialog);
     }
@@ -233,9 +227,9 @@ export function close(state: State): Step {
     dialog.kind !== "list"
       ? dialog.back
       : dialog.purpose.kind === "provider"
-        ? listDialog({ kind: "accounts" }, true)
+        ? listDialog({ kind: "accounts" })
         : dialog.purpose.kind === "devices"
-          ? listDialog({ kind: "remote" }, false)
+          ? listDialog({ kind: "remote" })
           : null;
 
   const remote =
@@ -255,7 +249,7 @@ export function accept(state: State): Step {
 
   if (dialog.kind === "login") return acceptLogin(state, dialog);
 
-  if (dialog.kind === "pair") return answerPairing(state, dialog, true);
+  if (dialog.kind === "pair") return answerPairing(state, dialog, "confirm");
 
   if (dialog.kind === "joining") return stay(state);
 
@@ -337,10 +331,13 @@ function acceptPrompt(state: State, dialog: Extract<Dialog, { readonly kind: "pr
       return stay(
         {
           ...state,
-          dialog: listDialog(
-            { kind: "search", folder: purpose.folder, query: value, matches: [], searching: true },
-            true,
-          ),
+          dialog: listDialog({
+            kind: "search",
+            folder: purpose.folder,
+            query: value,
+            matches: [],
+            searching: true,
+          }),
         },
         { kind: "search", folder: purpose.folder, query: value },
       );
@@ -413,17 +410,17 @@ function acceptItem(state: State, dialog: List, id: string): Step {
     case "thinking":
       return stay({ ...closed, thinking: readThinking(id) ?? null }, FOCUS);
     case "settings":
-      return stay({ ...state, dialog: listDialog({ kind: "setting", id }, false) });
+      return stay({ ...state, dialog: listDialog({ kind: "setting", id }) });
     case "setting": {
       const value: unknown = JSON.parse(id);
 
       return stay(
-        { ...state, dialog: listDialog({ kind: "settings" }, true) },
+        { ...state, dialog: listDialog({ kind: "settings" }) },
         call("settings.set", { id: purpose.id, value }),
       );
     }
     case "accounts":
-      return stay({ ...state, dialog: listDialog({ kind: "provider", provider: id }, false) });
+      return stay({ ...state, dialog: listDialog({ kind: "provider", provider: id }) });
     case "provider":
       return providerAction(state, purpose.provider, id);
     case "tree": {
@@ -451,7 +448,7 @@ function acceptItem(state: State, dialog: List, id: string): Step {
       return listKey(state, dialog, " ");
     case "refs":
       return stay(
-        { ...state, dialog: listDialog({ kind: "git", folder: purpose.folder }, false) },
+        { ...state, dialog: listDialog({ kind: "git", folder: purpose.folder }) },
         call("git.checkout", { folder: purpose.folder, branch: id }, `Switched to ${id}.`),
       );
     case "search": {
@@ -549,13 +546,13 @@ function providerAction(state: State, provider: string, id: string): Step {
 export function answerPairing(
   state: State,
   dialog: Extract<Dialog, { readonly kind: "pair" }>,
-  pair: boolean,
+  decision: "confirm" | "reject",
 ): Step {
   const asking = dialog.requests[0];
 
   if (asking === undefined || dialog.ended) return stay(state);
 
-  if (!pair) {
+  if (decision === "reject") {
     return stay(
       { ...state, dialog: { ...dialog, requests: dialog.requests.slice(1) } },
       call("server.pairing.reject", { device: asking.device }, `Turned ${asking.name} away.`),
@@ -595,7 +592,7 @@ function remoteAction(state: State, id: string): Step {
     case "hostname":
       return prompt(state, { kind: "hostname" }, remote?.hostname ?? "");
     case "devices":
-      return stay({ ...state, dialog: listDialog({ kind: "devices" }, true) });
+      return stay({ ...state, dialog: listDialog({ kind: "devices" }) });
     case "pair":
       return stay(
         { ...state, dialog: { kind: "pair", qr: null, link: null, requests: [], ended: false } },
@@ -660,7 +657,12 @@ function runCommand(state: State, id: string): Step {
           )
         : stay(
             state,
-            { kind: "read-entry", chat: state.chat.id, entry: reply.id, purpose: "copy" },
+            {
+              kind: "call",
+              method: "entries.read",
+              params: { chat: state.chat.id, entry: reply.id },
+              reply: { purpose: "copy" },
+            },
             FOCUS,
           );
     }
@@ -804,9 +806,9 @@ export function listKey(state: State, dialog: List, key: string): Step {
       return stay(
         {
           ...state,
-          dialog: listDialog({ kind: "refs", folder, branches: null, current: null }, true),
+          dialog: listDialog({ kind: "refs", folder, branches: null, current: null }),
         },
-        { kind: "load-refs", folder },
+        { kind: "call", method: "git.refs", params: { folder }, reply: null },
       );
     default:
       return stay(state);

@@ -1,15 +1,7 @@
 import { pathToFiletype } from "@opentui/core";
 import { toolLineText, toolLineWords, toolOutput, toolStatus } from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolMessage, ToolTone } from "@nyte-ai/sdk/view";
-import {
-  EXPAND_KEY,
-  GLYPHS,
-  READ_PREVIEW_LINES,
-  RESULT_PREVIEW_LINES,
-  RESULT_TAIL_LINES,
-  RESULT_TAIL_ONLY_LINES,
-  TOOL_INLINE_PREVIEW_LENGTH,
-} from "./constants.ts";
+import { GLYPHS } from "./constants.ts";
 import { earlierLinesLabel, omittedLabel, previewLines, resultSummary } from "./format.ts";
 import type { PreviewCut } from "./format.ts";
 import { editDiff } from "./output-diff.ts";
@@ -49,6 +41,8 @@ const NONE: CardBody = { kind: "none" };
 
 const DIFF_PREVIEW_ROWS = 12;
 
+const INLINE_PREVIEW_MAX = 96;
+
 function text(args: ToolMessage["state"]["args"], key: string): string | undefined {
   const value = args?.[key];
 
@@ -58,7 +52,7 @@ function text(args: ToolMessage["state"]["args"], key: string): string | undefin
 function inlinePreview(output: string): string | undefined {
   const value = output.trim();
 
-  if (value === "" || value.includes("\n") || displayWidth(value) > TOOL_INLINE_PREVIEW_LENGTH) {
+  if (value === "" || value.includes("\n") || displayWidth(value) > INLINE_PREVIEW_MAX) {
     return undefined;
   }
 
@@ -75,7 +69,7 @@ export function toolOutputPreview(output: string, expanded: boolean, cut: Previe
   const omission =
     cut.kind === "tail" ? earlierLinesLabel(preview.omitted) : omittedLabel(preview.omitted);
 
-  return preview.text.replace(omission, `${omission} · ${EXPAND_KEY} expand`);
+  return preview.text.replace(omission, `${omission} · ctrl+o expand`);
 }
 
 function textBody(
@@ -87,10 +81,10 @@ function textBody(
 ): CardBody {
   const cut: PreviewCut =
     cls.kind === "shell"
-      ? { kind: "tail", max: RESULT_TAIL_ONLY_LINES }
+      ? { kind: "tail", max: 3 }
       : cls.kind === "read"
-        ? { kind: "head", max: READ_PREVIEW_LINES }
-        : { kind: "head-tail", head: RESULT_PREVIEW_LINES, tail: RESULT_TAIL_LINES };
+        ? { kind: "head", max: 5 }
+        : { kind: "head-tail", head: 3, tail: 3 };
   const preview = toolOutputPreview(output, expanded, cut);
   const cutOff =
     clipped === null
@@ -121,7 +115,7 @@ function diffBody(diff: OutputDiff, expanded: boolean): CardBody {
   return {
     kind: "diff",
     diff: { ...diff, sections },
-    more: left === 0 ? null : `${omittedLabel(left)} · ${EXPAND_KEY} expand`,
+    more: left === 0 ? null : `${omittedLabel(left)} · ctrl+o expand`,
   };
 }
 

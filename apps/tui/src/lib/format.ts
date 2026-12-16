@@ -58,12 +58,6 @@ export function earlierLinesLabel(omitted: number): string {
     : `${GLYPHS.ellipsis} ${String(omitted)} earlier lines`;
 }
 
-export function unchangedLinesLabel(omitted: number): string {
-  return omitted === 1
-    ? `${GLYPHS.ellipsis} 1 unchanged line`
-    : `${GLYPHS.ellipsis} ${String(omitted)} unchanged lines`;
-}
-
 export interface PowerlineState {
   readonly workspace: string;
   readonly branch?: string;

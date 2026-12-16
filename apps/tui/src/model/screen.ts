@@ -11,7 +11,6 @@ import {
   settingValue,
 } from "@nyte-ai/sdk/view";
 import { drawQR } from "../lib/qr.ts";
-import { relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
 import type { PowerlineState } from "../lib/format.ts";
@@ -420,8 +419,4 @@ export function programStatus(state: State): ProgramStatus {
             },
     }),
   };
-}
-
-export function shownPath(folder: string, path: string): string {
-  return relativeTo(folder, path);
 }

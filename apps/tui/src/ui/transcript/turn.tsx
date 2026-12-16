@@ -2,12 +2,7 @@ import type { JSX } from "@opentui/solid";
 import { createMemo, For, Match, Show, Switch } from "solid-js";
 import type { Accessor } from "solid-js";
 import { useApp } from "../../app/context.tsx";
-import {
-  ACTIVITY_THOUGHT_LABEL,
-  GLYPHS,
-  RESULT_PREVIEW_LINES,
-  RESULT_TAIL_LINES,
-} from "../../lib/constants.ts";
+import { GLYPHS } from "../../lib/constants.ts";
 import { toolOutputPreview } from "../../lib/tool-card.ts";
 import type { Span } from "../../lib/mentions.ts";
 import type { Block, TurnModel, TurnStatus } from "../../model/transcript.ts";
@@ -104,8 +99,8 @@ function Thought(props: {
       ? props.block.text
       : toolOutputPreview(props.block.text, props.expanded, {
           kind: "head-tail",
-          head: RESULT_PREVIEW_LINES,
-          tail: RESULT_TAIL_LINES,
+          head: 3,
+          tail: 3,
         }),
   );
 
@@ -113,7 +108,7 @@ function Thought(props: {
     <box id={`thought:${props.block.key}`} flexDirection="column" width="100%">
       <Show when={!props.block.live}>
         <text fg={theme().thinking} wrapMode="none" selectable={false}>
-          {`${GLYPHS.diamond}${ACTIVITY_THOUGHT_LABEL}`}
+          {`${GLYPHS.diamond} Thought`}
         </text>
       </Show>
       <Markdown content={text()} streaming={props.block.live} subtle />

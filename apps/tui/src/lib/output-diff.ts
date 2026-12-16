@@ -9,7 +9,6 @@ export interface ChangedLinePair {
 
 export interface DiffSection {
   readonly patch: string;
-  readonly omittedBefore: number;
   readonly rows: number;
   readonly pair: ChangedLinePair | undefined;
 }
@@ -40,19 +39,11 @@ function changedLinePair(lines: readonly string[]): ChangedLinePair | undefined 
 }
 
 function patchSections(file: StructuredPatch): readonly DiffSection[] {
-  let previousEnd = 1;
-
-  return file.hunks.map((hunk) => {
-    const omittedBefore = Math.max(0, hunk.newStart - previousEnd);
-    previousEnd = hunk.newStart + hunk.newLines;
-
-    return {
-      patch: formatPatch({ ...file, hunks: [hunk] }, OMIT_HEADERS),
-      omittedBefore,
-      rows: hunk.lines.filter((line) => !line.startsWith("\\")).length,
-      pair: changedLinePair(hunk.lines),
-    };
-  });
+  return file.hunks.map((hunk) => ({
+    patch: formatPatch({ ...file, hunks: [hunk] }, OMIT_HEADERS),
+    rows: hunk.lines.filter((line) => !line.startsWith("\\")).length,
+    pair: changedLinePair(hunk.lines),
+  }));
 }
 
 export function editDiff(path: string, before: string, after: string): OutputDiff {
@@ -69,7 +60,7 @@ export function editDiff(path: string, before: string, after: string): OutputDif
 
   return {
     path,
-    sections: patchSections(file).map((section) => ({ ...section, omittedBefore: 0 })),
+    sections: patchSections(file),
     numbered: before === "",
     added,
     removed,

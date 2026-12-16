@@ -1,10 +1,10 @@
-import type { NewFile } from "@nyte-ai/sdk/connect";
+import type { Connection, NewFile } from "@nyte-ai/sdk/connect";
 import type { IdChat, IdEntry, Result } from "@nyte-ai/sdk/server";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { entryText } from "@nyte-ai/sdk/view";
-import type { Effect } from "../model/effect.ts";
+import type { Effect, RepliedCall } from "../model/effect.ts";
 import { CHAT_PAGE } from "../model/state.ts";
-import type { Msg } from "../model/msg.ts";
+import type { Fact, Msg } from "../model/msg.ts";
 import type { Ports } from "./ports.ts";
 
 export interface Runner {
@@ -25,6 +25,40 @@ async function unlessChatMovedOn(read: () => Promise<void>): Promise<void> {
     await read();
   } catch (cause) {
     if (!(cause instanceof ServerError && cause.code === "conflict")) throw cause;
+  }
+}
+
+async function callReply(connection: Connection, effect: RepliedCall): Promise<Fact> {
+  const rpc = connection.call.bind(connection);
+
+  switch (effect.method) {
+    case "work.list":
+      return {
+        kind: "work-event",
+        chat: effect.params.chat,
+        turn: effect.params.turn,
+        generation: effect.reply.generation,
+        event: await rpc(effect.method, effect.params),
+      };
+    case "turns.list":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "entries.read":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "entries.list":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "catalog.read":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "files.list":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "git.changes":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    case "git.refs":
+      return { ...effect, kind: "replied", result: await rpc(effect.method, effect.params) };
+    default: {
+      const _exhaustive: never = effect;
+
+      return _exhaustive;
+    }
   }
 }
 
@@ -163,20 +197,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
 
     "watch-chats": ({ limit }) => watchChats(limit),
 
-    "load-turns": ({ chat, before, generation }) =>
-      unlessChatMovedOn(async () => {
-        const page = await connection.call("turns.list", { chat, before });
-
-        dispatch({ kind: "turns-loaded", chat, generation, before, page });
-      }),
-
-    "load-work": ({ chat, turn, generation }) =>
-      unlessChatMovedOn(async () => {
-        const event = await connection.call("work.list", { chat, turn });
-
-        dispatch({ kind: "work-event", chat, generation, turn, event });
-      }),
-
     async "watch-work"({ chat, turn, generation }) {
       const signal = onlyStream("work");
 
@@ -191,12 +211,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       });
     },
 
-    async "read-entry"({ chat, entry, purpose }) {
-      const read = await connection.call("entries.read", { chat, entry });
-
-      dispatch({ kind: "entry-read", chat, entry: read.entry, purpose });
-    },
-
     async "read-whole"({ chat, entries }) {
       const texts = await Promise.all(
         entries.map((entry) =>
@@ -208,12 +222,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       );
 
       dispatch({ kind: "whole-read", chat, texts: texts.flat() });
-    },
-
-    async "read-tree"({ chat }) {
-      const tree = await connection.call("entries.list", { chat });
-
-      dispatch({ kind: "tree-read", chat, tree });
     },
 
     send({ chat, create, text, delivery }) {
@@ -244,11 +252,21 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
     },
 
     async call(effect) {
-      await connection.call(effect.method, effect.params);
+      if (effect.reply === undefined) {
+        await connection.call(effect.method, effect.params);
 
-      if (effect.done !== null) dispatch({ kind: "notice", tone: "ok", text: effect.done });
+        if (effect.done !== null) dispatch({ kind: "notice", tone: "ok", text: effect.done });
 
-      if (effect.next !== null) run(effect.next);
+        return;
+      }
+
+      const send = async (): Promise<void> => dispatch(await callReply(connection, effect));
+
+      if (effect.method === "turns.list" || effect.method === "work.list") {
+        await unlessChatMovedOn(send);
+      } else {
+        await send();
+      }
     },
 
     async compact(effect) {
@@ -291,18 +309,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       );
 
       for await (const step of steps) dispatch({ kind: "login-step", id, step });
-    },
-
-    async "read-skills"(effect) {
-      const catalog = await connection.call("catalog.read", { folder: effect.folder });
-
-      dispatch({ kind: "skills", folder: effect.folder, list: catalog.skills });
-    },
-
-    async "list-files"(effect) {
-      const listed = await connection.call("files.list", { folder: effect.folder });
-
-      dispatch({ kind: "files", folder: effect.folder, paths: listed.files });
     },
 
     async "watch-git"(effect) {
@@ -429,16 +435,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
       if (!life.signal.aborted) dispatch({ kind: "folder-resolved", folder });
     },
 
-    async "load-changes"(effect) {
-      const { files } = await connection.call("git.changes", {
-        folder: effect.folder,
-        old: effect.old,
-        new: effect.new,
-      });
-
-      dispatch({ kind: "changes-loaded", run: effect.run, files });
-    },
-
     async "load-patch"(effect) {
       const { folder, old, path } = effect;
 
@@ -475,12 +471,6 @@ export function createRunner(ports: Ports, dispatch: (msg: Msg) => void): Runner
               ? "A binary file."
               : `${side.text ?? ""}${side.truncated === true ? "\n… cut here: the file is longer than the server sends." : ""}`,
       });
-    },
-
-    async "load-refs"(effect) {
-      const refs = await connection.call("git.refs", { folder: effect.folder });
-
-      dispatch({ kind: "refs-loaded", folder: effect.folder, refs });
     },
 
     async search(effect) {

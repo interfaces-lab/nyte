@@ -22,8 +22,6 @@ import { nextJson, paint, printable } from "./cli/report.ts";
 import type { Flags } from "./flags.ts";
 import { encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
-import { applyChatEvent } from "./model/chat.ts";
-import type { ChatView } from "./model/chat.ts";
 import { openReachableServer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
 import { attachmentsFor, remoteUploader, startFolder } from "./server/remote-files.ts";
@@ -388,7 +386,6 @@ export async function printRun(options: PrintOptions): Promise<number> {
       argv: ["nyte", ...endpointArgs(flags), "--chat", chat],
     };
 
-    let view: ChatView | null = null;
     let mine: ChatsTurn | null = null;
     let ended: ChatsRunView | null = null;
     let followed: IdRun | null = null;
@@ -482,8 +479,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
     report({ state: "working", msg: "Working" });
 
     for await (const event of server.watch("turns.watch", { chat }, { signal: watching.signal })) {
-      view = applyChatEvent(view, event);
-      mine = view.turns.find((turn) => turn.id === sent) ?? mine;
+      mine = event.turns?.find((turn) => turn.id === sent) ?? mine;
 
       if (mine === null) continue;
       const turnRun = mine.run;
@@ -497,7 +493,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
         process.stderr.write(`  ${printable(last)}\n`);
         progress = last;
       }
-      const run = view.runs.get(turnRun);
+      const run = event.runs?.find((candidate) => candidate.id === turnRun);
 
       if (run?.status !== undefined && !runIsActive(run)) {
         ended = run;

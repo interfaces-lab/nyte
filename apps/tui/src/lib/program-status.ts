@@ -15,7 +15,7 @@ export type ProgramState =
 
 export type ProgramStatus = ProgramState & { readonly title: string | null };
 
-export interface RunFacts {
+interface RunFacts {
   readonly running: boolean;
   readonly last: {
     readonly end: "completed" | "failed" | "stopped";

@@ -6,7 +6,7 @@ import type { ChatView } from "./chat.ts";
 import { dialogItems } from "./dialogs.ts";
 import { expandMentions, shownMentions } from "../lib/mentions.ts";
 import type { Effect } from "./effect.ts";
-import type { Fact, Intent, Msg } from "./msg.ts";
+import type { Fact, Intent, Msg, ReplyFact } from "./msg.ts";
 import {
   accept,
   answerPairing,
@@ -47,50 +47,26 @@ export function reduce(state: State, msg: Msg): Step {
 
 function reduceMsg(state: State, msg: Msg): Step {
   switch (msg.kind) {
-    case "connection":
-    case "focus":
-    case "chats-event":
-    case "chat-event":
-    case "turns-loaded":
-    case "work-event":
-    case "entry-read":
-    case "tree-read":
-    case "chat-missing":
-    case "files":
-    case "skills":
-    case "git-event":
-    case "remote":
-    case "whole-read":
-    case "pair-opened":
-    case "pairing":
-    case "pair-failed":
-    case "join-host":
-    case "join-code":
-    case "join-failed":
-    case "folder-resolved":
-    case "chat-created":
-    case "send-refused":
-    case "models":
-    case "settings":
-    case "activity":
-    case "login-started":
-    case "login-step":
-    case "blank":
-    case "forked":
-    case "outbox":
-    case "notice":
-    case "changes-loaded":
-    case "text-loaded":
-    case "refs-loaded":
-    case "search-matches":
-    case "search-done":
-    case "edited":
-      return fact(state, msg);
     case "interrupt":
     case "seen":
       return intent(state, msg);
-    default:
+    case "draft":
+    case "submit":
+    case "cancel":
+    case "open":
+    case "move":
+    case "accept":
+    case "close":
+    case "typed":
+    case "key":
+    case "toggle-tools":
+    case "read-earlier":
+    case "edit-last":
+    case "editor":
+    case "scroll":
       return intent(state.escaped ? { ...state, escaped: false } : state, msg);
+    default:
+      return fact(state, msg);
   }
 }
 
@@ -104,22 +80,14 @@ function fact(state: State, msg: Fact): Step {
       return chatsArrived(state, msg.event.chats, msg.event.more === true);
     case "chat-event":
       return msg.chat === state.chat.id ? landed(chatArrived(state, msg)) : stay(state);
-    case "turns-loaded":
-      return turnsArrived(state, msg);
     case "work-event":
       return workArrived(state, msg);
-    case "entry-read":
-      return entryArrived(state, msg);
-    case "tree-read":
-      return msg.chat === state.chat.id ? treeArrived(state, msg.tree) : stay(state);
+    case "replied":
+      return replied(state, msg);
     case "chat-missing":
       return msg.chat === state.chat.id
         ? stay({ ...state, notice: { tone: "error", text: msg.message } })
         : stay(state);
-    case "files":
-      return stay({ ...state, files: { folder: msg.folder, paths: msg.paths } });
-    case "skills":
-      return stay({ ...state, skills: { folder: msg.folder, list: msg.list } });
     case "git-event":
       return stay({ ...state, git: gitAfter(msg) });
     case "whole-read":
@@ -268,16 +236,6 @@ function fact(state: State, msg: Fact): Step {
 
     case "notice":
       return stay({ ...state, notice: { tone: msg.tone, text: msg.text } });
-    case "changes-loaded":
-      return stay(
-        withList(state, (dialog) => {
-          const { purpose } = dialog;
-
-          return purpose.kind === "changes" && purpose.run === msg.run
-            ? { ...dialog, purpose: { ...purpose, files: msg.files } }
-            : dialog;
-        }),
-      );
     case "text-loaded":
       return stay({
         ...state,
@@ -289,23 +247,6 @@ function fact(state: State, msg: Fact): Step {
           back: state.dialog,
         },
       });
-    case "refs-loaded":
-      return stay(
-        withList(state, (dialog) => {
-          const { purpose } = dialog;
-
-          return purpose.kind === "refs"
-            ? {
-                ...dialog,
-                purpose: {
-                  ...purpose,
-                  branches: msg.refs.branches.map((branch) => branch.name),
-                  current: msg.refs.branch ?? null,
-                },
-              }
-            : dialog;
-        }),
-      );
     case "search-matches":
       return stay(
         withList(state, (dialog) => {
@@ -333,6 +274,52 @@ function fact(state: State, msg: Fact): Step {
           kind: "composer",
           op: { kind: "set", text: msg.text, cursor: msg.text.length },
         },
+      );
+    default: {
+      const _exhaustive: never = msg;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function replied(state: State, msg: ReplyFact): Step {
+  switch (msg.method) {
+    case "turns.list":
+      return turnsArrived(state, msg);
+    case "entries.read":
+      return entryArrived(state, msg);
+    case "entries.list":
+      return msg.params.chat === state.chat.id ? treeArrived(state, msg.result) : stay(state);
+    case "files.list":
+      return stay({ ...state, files: { folder: msg.params.folder, paths: msg.result.files } });
+    case "catalog.read":
+      return stay({
+        ...state,
+        skills: { folder: msg.params.folder ?? chatFolder(state), list: msg.result.skills },
+      });
+    case "git.changes":
+      return stay(
+        withList(state, (dialog) =>
+          dialog.purpose.kind === "changes" && dialog.purpose.run === msg.reply.run
+            ? { ...dialog, purpose: { ...dialog.purpose, files: msg.result.files } }
+            : dialog,
+        ),
+      );
+    case "git.refs":
+      return stay(
+        withList(state, (dialog) =>
+          dialog.purpose.kind === "refs"
+            ? {
+                ...dialog,
+                purpose: {
+                  ...dialog.purpose,
+                  branches: msg.result.branches.map((branch) => branch.name),
+                  current: msg.result.branch ?? null,
+                },
+              }
+            : dialog,
+        ),
       );
     default: {
       const _exhaustive: never = msg;
@@ -454,6 +441,7 @@ function connected(state: State, connection: ConnectionState): Step {
 }
 
 function landed({ state, effects }: Step): Step {
+  if (!state.unsent.some((one) => one.state === "sent")) return { state, effects };
   const view = state.chat.view;
   const shown = new Set<string>([
     ...(view?.turns.map((turn) => turn.id) ?? []),
@@ -548,7 +536,12 @@ function workToFollow(chat: string, before: ChatView | null, view: ChatView): re
 
   const reads = view.turns
     .filter((turn) => turn !== latest && (!held.has(turn.id) || turn.id === was?.id))
-    .map((turn): Effect => ({ kind: "load-work", chat, turn: turn.id, generation }));
+    .map((turn): Effect => ({
+      kind: "call",
+      method: "work.list",
+      params: { chat, turn: turn.id },
+      reply: { generation },
+    }));
 
   return [...reads, { kind: "watch-work", chat, turn: latest.id, generation }];
 }
@@ -563,18 +556,21 @@ function withView(state: State, view: ChatView): State {
   return { ...state, chat: { ...state.chat, view } };
 }
 
-function turnsArrived(state: State, msg: Extract<Fact, { readonly kind: "turns-loaded" }>): Step {
-  const view = viewFor(state, msg.chat, msg.generation);
+function turnsArrived(
+  state: State,
+  msg: Extract<ReplyFact, { readonly method: "turns.list" }>,
+): Step {
+  const view = viewFor(state, msg.params.chat, msg.reply.generation);
 
-  if (view === null || view.earlier !== msg.before) return stay(state);
-  const reads = msg.page.turns.map((turn): Effect => ({
-    kind: "load-work",
-    chat: msg.chat,
-    turn: turn.id,
-    generation: msg.generation,
+  if (view === null || view.earlier !== msg.params.before) return stay(state);
+  const reads = msg.result.turns.map((turn): Effect => ({
+    kind: "call",
+    method: "work.list",
+    params: { chat: msg.params.chat, turn: turn.id },
+    reply: { generation: msg.reply.generation },
   }));
 
-  return stay(withView(state, applyTurnsPage(view, msg.page)), ...reads);
+  return stay(withView(state, applyTurnsPage(view, msg.result)), ...reads);
 }
 
 function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-event" }>): Step {
@@ -597,20 +593,24 @@ function wholeArrived(state: State, msg: Extract<Fact, { readonly kind: "whole-r
   return stay({ ...state, whole });
 }
 
-function entryArrived(state: State, msg: Extract<Fact, { readonly kind: "entry-read" }>): Step {
-  if (msg.chat !== state.chat.id) return stay(state);
-  const text = entryText(msg.entry, undefined);
+function entryArrived(
+  state: State,
+  msg: Extract<ReplyFact, { readonly method: "entries.read" }>,
+): Step {
+  if (msg.params.chat !== state.chat.id) return stay(state);
+  const { entry } = msg.result;
+  const text = entryText(entry, undefined);
 
-  if (msg.purpose === "copy") {
+  if (msg.reply.purpose === "copy") {
     return stay(
       { ...state, notice: { tone: "ok", text: "Copied the last reply." } },
       { kind: "copy", text },
     );
   }
-  if (msg.purpose === "edit") return editWith({ ...state, notice: null }, msg.entry.id, text);
+  if (msg.reply.purpose === "edit") return editWith({ ...state, notice: null }, entry.id, text);
 
   const draft = shownMentions(text, chatFolder(state)).text;
-  const parent = msg.entry.parent;
+  const parent = entry.parent;
 
   return stay(
     state,
@@ -677,7 +677,7 @@ function intent(state: State, msg: Intent): Step {
           );
         }
 
-        return msg.key === "n" ? answerPairing(state, state.dialog, false) : stay(state);
+        return msg.key === "n" ? answerPairing(state, state.dialog, "reject") : stay(state);
       }
 
       return state.dialog?.kind === "list" ? listKey(state, state.dialog, msg.key) : stay(state);
@@ -731,10 +731,12 @@ function drafted(state: State, text: string, cursor: number): Step {
 
   return stay(
     next,
-    ...(state.skills?.folder === folder ? [] : [{ kind: "read-skills", folder } as const]),
+    ...(state.skills?.folder === folder
+      ? []
+      : [{ kind: "call", method: "catalog.read", params: { folder }, reply: null } as const]),
     ...(trigger === "/" || state.files?.folder === folder
       ? []
-      : [{ kind: "list-files", folder } as const]),
+      : [{ kind: "call", method: "files.list", params: { folder }, reply: null } as const]),
   );
 }
 

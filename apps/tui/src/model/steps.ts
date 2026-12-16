@@ -74,13 +74,11 @@ export const call = <M extends Method>(
   method: M,
   params: Params<M>,
   done: string | null = null,
-  next: Effect | null = null,
 ): Effect => ({
   kind: "call",
   method,
   params,
   done,
-  next,
 });
 
 export const FOCUS: Effect = { kind: "composer", op: { kind: "focus" } };
@@ -190,10 +188,10 @@ export function openTree(state: State): Step {
   return stay(
     {
       ...state,
-      dialog: listDialog({ kind: "tree", tree: null, mine: false, folded: new Set() }, true),
+      dialog: listDialog({ kind: "tree", tree: null, mine: false, folded: new Set() }),
       completion: null,
     },
-    { kind: "read-tree", chat: state.chat.id },
+    { kind: "call", method: "entries.list", params: { chat: state.chat.id }, reply: null },
   );
 }
 
@@ -216,7 +214,12 @@ export function beginEdit(state: State, turn: string): Step {
   if (found === undefined || found.clipped !== undefined) {
     return stay(
       { ...state, dialog: null, notice: { tone: "dim", text: "Reading the whole message…" } },
-      { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "edit" },
+      {
+        kind: "call",
+        method: "entries.read",
+        params: { chat: state.chat.id, entry: turn },
+        reply: { purpose: "edit" },
+      },
     );
   }
 
@@ -229,7 +232,12 @@ export function beginFork(state: State, turn: string): Step {
 
   return stay(
     { ...state, dialog: null, notice: { tone: "dim", text: "Forking the chat…" } },
-    { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "fork" },
+    {
+      kind: "call",
+      method: "entries.read",
+      params: { chat: state.chat.id, entry: turn },
+      reply: { purpose: "fork" },
+    },
   );
 }
 
@@ -279,7 +287,12 @@ export function followWork(chat: string, view: ChatView): readonly Effect[] {
   return [
     ...view.turns
       .filter((turn) => turn !== latest)
-      .map((turn): Effect => ({ kind: "load-work", chat, turn: turn.id, generation })),
+      .map((turn): Effect => ({
+        kind: "call",
+        method: "work.list",
+        params: { chat, turn: turn.id },
+        reply: { generation },
+      })),
     { kind: "watch-work", chat, turn: latest?.id ?? null, generation },
   ];
 }
@@ -332,10 +345,10 @@ export function readEarlier(state: State): Step {
   if (view === null || view.earlier === null) return stay(state);
 
   return stay(state, {
-    kind: "load-turns",
-    chat: state.chat.id,
-    before: view.earlier,
-    generation: view.generation,
+    kind: "call",
+    method: "turns.list",
+    params: { chat: state.chat.id, before: view.earlier },
+    reply: { generation: view.generation },
   });
 }
 

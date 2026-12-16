@@ -143,12 +143,19 @@ function build(): State {
   }
 
   apply({
-    kind: "files",
-    folder: "/work",
-    paths: Array.from(
-      { length: 50_000 },
-      (_, i) => `src/dir${String(i % 500)}/file${String(i)}.ts`,
-    ),
+    kind: "replied",
+    method: "files.list",
+    params: { folder: "/work" },
+    reply: null,
+    result: {
+      cursor: "",
+      root: "/work",
+      ignored: [],
+      files: Array.from(
+        { length: 50_000 },
+        (_, i) => `src/dir${String(i % 500)}/file${String(i)}.ts`,
+      ),
+    },
   });
 
   return state;

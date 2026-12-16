@@ -7,7 +7,7 @@ class WallClock extends SystemClock {
   }
 }
 
-export const TUI_RENDERER_CONFIG = {
+const TUI_RENDERER_CONFIG = {
   maxFps: 60,
   exitSignals: ["SIGQUIT", "SIGABRT", "SIGBUS"],
   clock: new WallClock(),
