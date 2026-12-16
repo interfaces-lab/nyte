@@ -1,5 +1,5 @@
 import type { ChatsActivity, ChatsRow } from "../server/client.ts";
-import { condensedCommand, customTool, placeName, toolVerbs } from "./tool-words.ts";
+import { condensedCommand, placeName, toolVerbs } from "./tool-words.ts";
 import { toolClass } from "./work-to-messages.ts";
 import type { ToolClass } from "./work-to-messages.ts";
 
@@ -21,13 +21,12 @@ function activityDetail(
         : `${called.query} in ${placeName(called.path, cwd)}`;
     case "delegate":
       return called.title ?? rows.find((row) => row.id === called.child)?.title ?? "subagent";
-    case "custom": {
-      const custom = customTool(called.label);
-
-      if (custom.name === undefined) return called.detail ?? custom.detail;
-
-      return custom.server === undefined ? custom.name : `${custom.name} in ${custom.server}`;
-    }
+    case "script":
+      return undefined;
+    case "mcp":
+      return `${called.title} in ${called.server}`;
+    case "custom":
+      return called.verbs === undefined ? called.name : called.detail;
     default: {
       const _exhaustive: never = called;
 

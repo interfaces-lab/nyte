@@ -1,6 +1,5 @@
 import {
   condensedCommand,
-  customTool,
   delegateSubject,
   placeName,
   tidyPath,
@@ -35,17 +34,24 @@ export function toolLineWords(
   const noun = tense === "none" ? toolNoun(toolClass) : undefined;
 
   switch (toolClass.kind) {
-    case "custom": {
-      const tool = customTool(toolClass.label);
-      const named =
-        tool.name === undefined
-          ? undefined
-          : `${tool.name}${tool.server === undefined ? "" : ` · ${tool.server}`}`;
+    case "script":
+      return { verb: verb ?? "Script", subject: undefined, code: false, noun };
+    case "mcp": {
+      const named = `${toolClass.title} · ${toolClass.server}`;
 
       return tense === "none"
-        ? { verb: named ?? toolClass.label, subject: undefined, code: false, noun: undefined }
-        : { verb, subject: named ?? toolClass.detail ?? tool.detail, code: false, noun: undefined };
+        ? { verb: named, subject: undefined, code: false, noun }
+        : { verb, subject: named, code: false, noun };
     }
+    case "custom":
+      return tense === "none"
+        ? { verb: toolClass.name, subject: undefined, code: false, noun }
+        : {
+            verb,
+            subject: toolClass.verbs === undefined ? toolClass.name : toolClass.detail,
+            code: false,
+            noun,
+          };
     case "delegate":
       return { verb, subject: delegateSubject(toolClass), code: false, noun };
     case "shell":

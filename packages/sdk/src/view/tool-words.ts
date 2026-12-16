@@ -103,18 +103,18 @@ const DELEGATE_NOUNS = {
   stop: "stop",
 } as const satisfies Readonly<Record<DelegateRole, string>>;
 
-/** A tool outside the built-in classes, as its line names it. */
-export interface CustomTool {
+/** The words a tool has of its own; see {@linkcode namedTool}. */
+export interface ToolWords {
   readonly verbs: ToolVerbs;
-  readonly name?: string;
-  readonly server?: string;
+  /** What its line reads after the verb when a call names nothing. */
   readonly detail?: string;
   /** The input key naming what a call of the tool acted on, which its line reads after the verb. */
   readonly subject?: string;
 }
 
-const NAMED_TOOLS = new Map<string, CustomTool>([
-  ["codemode", { verbs: { running: "Running script", past: "Ran script" } }],
+const SCRIPT_VERBS: ToolVerbs = { running: "Running script", past: "Ran script" };
+
+const NAMED_TOOLS = new Map<string, ToolWords>([
   ["tool_search", { verbs: { running: "Exploring", past: "Explored" }, detail: "available tools" }],
   ["websearch", { verbs: { running: "Searching web", past: "Searched web" } }],
   ["web_search", { verbs: { running: "Searching web", past: "Searched web" } }],
@@ -141,62 +141,13 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["ExitPlanMode", { verbs: { running: "Proposing plan", past: "Proposed plan" } }],
   ["Skill", { verbs: { running: "Using skill", past: "Used skill" }, subject: "skill" }],
   ["AskUserQuestion", { verbs: { running: "Asking", past: "Asked" } }],
+  ["canvas_render", { verbs: { running: "Rendering", past: "Rendered" }, subject: "title" }],
+  ["canvas_preview", { verbs: { running: "Previewing canvas", past: "Previewed canvas" } }],
 ]);
 
 /** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
-export function namedTool(name: string): CustomTool | undefined {
+export function namedTool(name: string): ToolWords | undefined {
   return NAMED_TOOLS.get(name);
-}
-
-const MCP_LABEL = /^(?<server>[^:\s]+): (?<name>.+)$/u;
-
-const MCP_NAME = /^mcp__(?<server>.+?)__(?<name>.+)$/u;
-
-/**
- * Reads a custom tool's label: a built-in's own words, an MCP tool's name and
- * server, a phrase used as its own verb, or a bare name that "Ran".
- *
- * @category presentation
- */
-export function customTool(label: string): CustomTool {
-  const named = namedTool(label);
-
-  if (named !== undefined) return named;
-  const mcp = (MCP_LABEL.exec(label) ?? MCP_NAME.exec(label))?.groups;
-
-  if (mcp?.server !== undefined && mcp.name !== undefined) {
-    return { verbs: RAN, name: mcp.name, server: mcp.server };
-  }
-
-  if (/\s/u.test(label)) return { verbs: { running: label, past: label } };
-
-  return { verbs: RAN, name: label };
-}
-
-/**
- * An MCP call's server and tool title, or null when the tool isn't an MCP tool. The server names
- * MCP tools `mcp__<server>__<tool>`, which the transcript labels `<server>: <title>`; older chats
- * name them `mcp_<server>_<tool>`.
- *
- * @category presentation
- */
-export function readMcpCall(
-  name: string,
-  label: string,
-): { readonly server: string; readonly title: string } | null {
-  const at = label.indexOf(": ");
-
-  if (name.startsWith("mcp_") && !name.startsWith("mcp__") && at > 0) {
-    return { server: label.slice(0, at), title: label.slice(at + 2) };
-  }
-
-  const named = MCP_NAME.exec(name)?.groups;
-
-  if (named?.server === undefined || named.name === undefined) return null;
-
-  return at > 0
-    ? { server: label.slice(0, at), title: label.slice(at + 2) }
-    : { server: named.server, title: named.name };
 }
 
 /** The verbs a tool line uses for its class. */
@@ -211,8 +162,12 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
       return SEARCH_VERBS[toolClass.files ? "files" : "text"];
     case "delegate":
       return DELEGATE_VERBS[toolClass.role];
+    case "script":
+      return SCRIPT_VERBS;
+    case "mcp":
+      return RAN;
     case "custom":
-      return customTool(toolClass.label).verbs;
+      return toolClass.verbs ?? RAN;
     default: {
       const _exhaustive: never = toolClass;
 
@@ -237,6 +192,8 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
     case "delegate":
       return DELEGATE_NOUNS[toolClass.role];
     case "shell":
+    case "script":
+    case "mcp":
     case "custom":
       return undefined;
     default: {

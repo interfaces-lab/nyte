@@ -40,7 +40,7 @@ test("a canvas shows right after the call that first drew it, and a call that re
   expect(messages.map((message) => message.partKind)).toEqual(["tool", "canvas", "tool", "tool"]);
   expect(messages[1]).toMatchObject({ id: "canvas:cv_0a1b2c3d4e", state: revenue });
   expect(messages[0]).toMatchObject({
-    state: { class: { kind: "custom", label: "Rendering Revenue" } },
+    state: { class: { kind: "custom", name: "Canvas", detail: "Revenue" } },
   });
   expect(displayTranscriptParts(messages).map((part) => part.kind)).toEqual([
     "step",
@@ -92,6 +92,6 @@ test("the transcript holds a canvas's place at its height while its code is read
       />,
     );
 
-  expect(transcript([revenue])).toMatch(/Rendering Revenue[\s\S]*height:212px/u);
+  expect(transcript([revenue])).toMatch(/Revenue[\s\S]*height:212px/u);
   expect(transcript()).not.toContain("height:212px");
 });

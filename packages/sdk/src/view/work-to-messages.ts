@@ -12,6 +12,7 @@ import type {
 import { parseTimestampMs } from "./format.ts";
 import { partKeys } from "./part-keys.ts";
 import { namedTool } from "./tool-words.ts";
+import type { ToolVerbs } from "./tool-words.ts";
 
 /**
  * NEW GLUE, not a port. Reads one `work.watch`/`work.list` snapshot of a turn, with the live run's
@@ -41,10 +42,15 @@ export type ToolClass =
       readonly title: string | null;
       readonly child: IdChat | null;
     }
+  | { readonly kind: "script" }
+  | { readonly kind: "mcp"; readonly server: string; readonly title: string }
   | {
       readonly kind: "custom";
-      readonly label: string;
-      /** What the call acted on, for a tool whose words have no subject of their own. */
+      /** What the line calls the tool: its title, or its name. */
+      readonly name: string;
+      /** Its own words, such as "Searching web". Without them its line reads "Ran <name>". */
+      readonly verbs?: ToolVerbs;
+      /** What the call acted on, read after its verb. */
       readonly detail?: string;
     };
 
@@ -141,7 +147,12 @@ const OLD_TOOL_KINDS = new Map<string, string>([
   ["create", "delegate"],
   ["canvas_render", "render"],
   ["find_files", "search"],
+  ["codemode", "script"],
 ]);
+
+const MCP_NAME = /^mcp__(?<server>.+?)__(?<title>.+)$/u;
+
+const UPDATE_VERBS: ToolVerbs = { running: "Updating", past: "Updated" };
 
 const DELEGATE_TOOLS = new Map<string, DelegateRole>([
   ["task", "task"],
@@ -254,14 +265,7 @@ function toolClassFor(
       };
     }
     case "script":
-      return { kind: "custom", label: "codemode" };
-    case "render": {
-      if (name === "canvas_preview") return { kind: "custom", label: "Previewing canvas" };
-      const title = inputText(input, "title") ?? labelSubject(step, " ");
-      if (title === undefined) break;
-      const updates = typeof input?.["canvas"] === "string";
-      return { kind: "custom", label: `${updates ? "Updating" : "Rendering"} ${title}` };
-    }
+      return { kind: "script" };
     default:
       break;
   }
@@ -269,26 +273,45 @@ function toolClassFor(
   const extension = tool?.extension;
   if (extension?.startsWith("mcp_") === true) {
     const named = name.startsWith(extension) ? name.slice(extension.length) : name;
-    const server = extension.replace(/^mcp_+/u, "");
-    return { kind: "custom", label: `${server}: ${tool?.title ?? named.replace(/^_+/u, "")}` };
+    return {
+      kind: "mcp",
+      server: extension.replace(/^mcp_+/u, ""),
+      title: tool?.title ?? named.replace(/^_+/u, ""),
+    };
   }
-  const named = namedTool(name);
-  const title = tool?.title;
-  if (title !== undefined && named === undefined) return { kind: "custom", label: title };
-  const label = name === "" ? (step.label ?? "tool") : name;
-  const detail = named?.subject === undefined ? undefined : inputText(input, named.subject);
-  return detail === undefined ? { kind: "custom", label } : { kind: "custom", label, detail };
+  const mcp = MCP_NAME.exec(name)?.groups;
+  if (mcp?.server !== undefined && mcp.title !== undefined) {
+    return { kind: "mcp", server: mcp.server, title: mcp.title };
+  }
+  const words = namedTool(name);
+  if (words === undefined) {
+    const title = tool?.title;
+    return title === undefined
+      ? { kind: "custom", name: name === "" ? (step.label ?? "tool") : name }
+      : { kind: "custom", name: title, verbs: { running: title, past: title } };
+  }
+  const verbs =
+    name === "canvas_render" && typeof input?.["canvas"] === "string" ? UPDATE_VERBS : words.verbs;
+  const detail =
+    words.subject === undefined
+      ? words.detail
+      : (inputText(input, words.subject) ?? labelSubject(step, " ") ?? words.detail);
+  const shown = tool?.title ?? name;
+  return detail === undefined
+    ? { kind: "custom", name: shown, verbs }
+    : { kind: "custom", name: shown, verbs, detail };
 }
 
 /**
- * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
+ * The class of a tool step, read from the server's `tool.kind`, the tool name and its small
  * input. An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's
  * own does. The browser tool's call reads as its action, such as `browser_open`. A `list` with no
  * path lists the chat's folder. A delegate is titled as the server titles its chat, by its `title`
- * or its task's first line cut to 60 characters, so a card and the chat's row agree. A tool with
- * no words of its own reads by the title its extension gave it, and a step the server can't
- * classify (an engine's own tool that no extension presents) falls back to its name, which reads
- * as "Ran <name>".
+ * or its task's first line cut to 60 characters, so a card and the chat's row agree. An MCP tool
+ * reads as its title in its server, from its extension or from its `mcp__<server>__<tool>` name.
+ * A tool with words of its own reads by them, and one without reads as the title its extension
+ * gave it. A step the server can't classify (an engine's own tool that no extension presents)
+ * falls back to its name, which reads as "Ran <name>".
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,

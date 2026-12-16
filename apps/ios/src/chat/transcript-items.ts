@@ -518,8 +518,17 @@ function sameToolClass(a: ToolClass, b: ToolClass): boolean {
       return (
         b.kind === "delegate" && a.role === b.role && a.title === b.title && a.child === b.child
       );
+    case "script":
+      return b.kind === "script";
+    case "mcp":
+      return b.kind === "mcp" && a.server === b.server && a.title === b.title;
     case "custom":
-      return b.kind === "custom" && a.label === b.label && a.detail === b.detail;
+      return (
+        b.kind === "custom" &&
+        a.name === b.name &&
+        a.detail === b.detail &&
+        a.verbs?.running === b.verbs?.running
+      );
     default: {
       const exhaustive: never = a;
       return exhaustive;

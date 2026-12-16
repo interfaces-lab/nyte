@@ -1,5 +1,14 @@
 import { expect, test } from "vitest";
+import type { ChatsStep } from "../../src/server/client.ts";
 import { toolLineText, toolLineWords } from "../../src/view/tool-line-words.ts";
+import type { ToolTense } from "../../src/view/tool-words.ts";
+import { toolClass } from "../../src/view/work-to-messages.ts";
+
+const CANVAS: Partial<ChatsStep> = {
+  name: "canvas_render",
+  tool: { kind: "render", title: "Canvas", extension: "canvas" },
+  input: { title: "Revenue" },
+};
 
 test("a call reads its verb, then what it acted on relative to the folder", () => {
   expect(toolLineWords({ kind: "read", path: "/repo/src/app.ts" }, "past", "/repo")).toEqual({
@@ -30,17 +39,52 @@ test("a call that didn't finish has no verb and ends on its tool's noun", () => 
   ).toBe("Review agent");
 });
 
-test("a custom tool reads its own words, an MCP tool its name and server", () => {
-  expect(toolLineWords({ kind: "custom", label: "websearch" }, "past", undefined)).toMatchObject({
-    verb: "Searched web",
-    subject: undefined,
+test.each<[string, Partial<ChatsStep>, ToolTense, string]>([
+  ["a tool with words of its own reads by them", { name: "thread_start" }, "past", "Started chat"],
+  [
+    "one whose words name a subject reads it",
+    { name: "Skill", input: { skill: "a" } },
+    "past",
+    "Used skill a",
+  ],
+  [
+    "an MCP tool reads its title in its server",
+    {
+      name: "mcp__linear__list_issues",
+      tool: { kind: "other", title: "List issues", extension: "mcp__linear" },
+    },
+    "past",
+    "Ran List issues · linear",
+  ],
+  [
+    "a tool without words reads as its extension's title",
+    { name: "deploy_preview", tool: { kind: "other", title: "Deploy preview", extension: "ship" } },
+    "past",
+    "Deploy preview",
+  ],
+  ["any other tool reads as ran, by its name", { name: "grep" }, "past", "Ran grep"],
+  ["a canvas reads its title while it renders", CANVAS, "running", "Rendering Revenue"],
+  [
+    "a call that redraws a canvas updates it",
+    { ...CANVAS, input: { title: "Revenue", canvas: "cv_1" } },
+    "past",
+    "Updated Revenue",
+  ],
+  ["a call that didn't finish reads as its tool's title", CANVAS, "none", "Canvas"],
+  [
+    "a script that didn't finish reads as a script",
+    { name: "codemode", tool: { kind: "script" } },
+    "none",
+    "Script",
+  ],
+])("%s", (_, step, tense, line) => {
+  const called = toolClass({
+    key: "call:a",
+    entry: "entry_1",
+    created_at: "",
+    kind: "tool",
+    ...step,
   });
-  expect(
-    toolLineText(
-      toolLineWords({ kind: "custom", label: "linear: list_issues" }, "past", undefined),
-    ),
-  ).toBe("Ran list_issues · linear");
-  expect(
-    toolLineWords({ kind: "custom", label: "Previewing canvas" }, "none", undefined).verb,
-  ).toBe("Previewing canvas");
+
+  expect(toolLineText(toolLineWords(called, tense, undefined))).toBe(line);
 });

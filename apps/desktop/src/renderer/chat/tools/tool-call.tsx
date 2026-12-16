@@ -1,6 +1,6 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { PLAN_TOOL, QUESTION_TOOL, SECRET_TOOL, readMcpCall } from "@nyte-ai/sdk/view";
+import { PLAN_TOOL, QUESTION_TOOL, SECRET_TOOL } from "@nyte-ai/sdk/view";
 import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
 import { EditCallView } from "./edit-call.tsx";
 import { McpCallView } from "./mcp-call.tsx";
@@ -32,8 +32,12 @@ export function ToolCallView({
       return <EditCallsView message={message} toolClass={toolClass} cwd={cwd} />;
     case "delegate":
       return <SubagentLineView toolClass={toolClass} message={message} />;
+    case "script":
+      return <ScriptCallView message={message} calls={calls} />;
+    case "mcp":
+      return <McpCallView message={message} server={toolClass.server} title={toolClass.title} />;
     case "custom":
-      return <CustomCallView message={message} toolClass={toolClass} calls={calls} cwd={cwd} />;
+      return <CustomCallView message={message} toolClass={toolClass} cwd={cwd} />;
     case "read":
     case "list":
     case "search":
@@ -81,19 +85,13 @@ function EditCallsView({
 function CustomCallView({
   message,
   toolClass,
-  calls,
   cwd,
 }: {
   readonly message: ToolMessage;
   readonly toolClass: Extract<ToolClass, { readonly kind: "custom" }>;
-  readonly calls: readonly ToolMessage[];
   readonly cwd: string | undefined;
 }): ReactElement {
-  const name = message.state.name;
-
-  if (toolClass.label === "codemode") return <ScriptCallView message={message} calls={calls} />;
-
-  switch (name) {
+  switch (message.state.name) {
     case QUESTION_TOOL:
       return <QuestionCallView message={message} toolClass={toolClass} cwd={cwd} />;
     case "web_search":
@@ -104,14 +102,7 @@ function CustomCallView({
       return <SecretCallView message={message} />;
     case PLAN_TOOL:
       return <PlanCallView message={message} toolClass={toolClass} cwd={cwd} />;
-    default: {
-      const mcp = readMcpCall(name, toolClass.label);
-
-      return mcp === null ? (
-        <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />
-      ) : (
-        <McpCallView message={message} server={mcp.server} title={mcp.title} />
-      );
-    }
+    default:
+      return <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />;
   }
 }

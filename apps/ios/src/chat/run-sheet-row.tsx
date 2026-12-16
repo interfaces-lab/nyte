@@ -101,7 +101,11 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
   const status = toolStatus(message);
   const toolClass = message.state.class;
   const showsOutput =
-    toolClass.kind === "shell" || toolClass.kind === "custom" || status.tone === "failure";
+    toolClass.kind === "shell" ||
+    toolClass.kind === "script" ||
+    toolClass.kind === "mcp" ||
+    toolClass.kind === "custom" ||
+    status.tone === "failure";
   const tool = useWholeResult(scope.chat, message, showsOutput);
   const glyph = toneGlyph(status.tone, scope.frozen);
   const icon =

@@ -59,12 +59,17 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   [
     "a search that names no pattern reads by its title",
     tool("find_text", { tool: { kind: "search", title: "Find text" }, input: {} }),
-    { kind: "custom", label: "Find text" },
+    { kind: "custom", name: "Find text", verbs: { running: "Find text", past: "Find text" } },
   ],
   [
     "a tool whose words name a subject reads it from the input",
     tool("Skill", { input: { skill: "unslop" } }),
-    { kind: "custom", label: "Skill", detail: "unslop" },
+    {
+      kind: "custom",
+      name: "Skill",
+      verbs: { running: "Using skill", past: "Used skill" },
+      detail: "unslop",
+    },
   ],
   [
     "an old create is a delegate that creates its child",
@@ -100,7 +105,19 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   [
     "an MCP tool reads as its title in its server",
     tool("mcp__paper__get_screenshot", { tool: { kind: "other", extension: "mcp__paper" } }),
-    { kind: "custom", label: "paper: get_screenshot" },
+    { kind: "mcp", server: "paper", title: "get_screenshot" },
+  ],
+  [
+    "an older chat's MCP tool reads its server from its extension too",
+    tool("mcp_paper_get_selection", {
+      tool: { kind: "other", title: "Get selection", extension: "mcp_paper" },
+    }),
+    { kind: "mcp", server: "paper", title: "Get selection" },
+  ],
+  [
+    "an MCP tool no extension presents reads its server and title from its name",
+    tool("mcp__linear__list_issues"),
+    { kind: "mcp", server: "linear", title: "list_issues" },
   ],
   [
     "a canvas preview reads as previewing, with no title to draw",
@@ -108,7 +125,11 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
       tool: { kind: "render", extension: "canvas" },
       input: { source: "x" },
     }),
-    { kind: "custom", label: "Previewing canvas" },
+    {
+      kind: "custom",
+      name: "canvas_preview",
+      verbs: { running: "Previewing canvas", past: "Previewed canvas" },
+    },
   ],
   [
     "a list with no path lists the chat's folder, as the server does",
@@ -118,23 +139,31 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   [
     "a read with no path is no read of the chat's folder",
     tool("read", { tool: { kind: "read", title: "Read" } }),
-    { kind: "custom", label: "Read" },
+    { kind: "custom", name: "Read", verbs: { running: "Read", past: "Read" } },
   ],
   [
     "a tool with no words of its own reads by its extension's title",
     tool("deploy_preview", { tool: { kind: "other", title: "Deploy preview", extension: "ship" } }),
-    { kind: "custom", label: "Deploy preview" },
+    {
+      kind: "custom",
+      name: "Deploy preview",
+      verbs: { running: "Deploy preview", past: "Deploy preview" },
+    },
   ],
   [
-    "a tool with words of its own keeps its name, which finds them",
+    "a tool with words of its own reads by them, and is named by its title",
     tool("thread_start", { tool: { kind: "other", title: "Start chat" } }),
-    { kind: "custom", label: "thread_start" },
+    {
+      kind: "custom",
+      name: "Start chat",
+      verbs: { running: "Starting chat", past: "Started chat" },
+    },
   ],
-  ["an unknown tool keeps its name", tool("grep"), { kind: "custom", label: "grep" }],
+  ["an unknown tool keeps its name", tool("grep"), { kind: "custom", name: "grep" }],
   [
     "a script reads as the codemode card's class, whatever its tool is named",
     tool("run_js", { tool: { kind: "script", title: "Script", extension: "codemode" } }),
-    { kind: "custom", label: "codemode" },
+    { kind: "script" },
   ],
 ])("%s", (_name, step, expected) => {
   expect(toolClass(step)).toEqual(expected);
@@ -240,7 +269,7 @@ test("a script's calls become its nested messages, settled, failed or still runn
   ).toEqual([
     {
       id: "toolu_1:0",
-      class: { kind: "custom", label: "paper: Get selection" },
+      class: { kind: "mcp", server: "paper", title: "Get selection" },
       phase: "ok",
       output: "",
     },

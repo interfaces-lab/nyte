@@ -30,7 +30,7 @@ function settledTool(id: string, toolClass: ToolClass, text = ""): ToolMessage {
 const read = (id: string) => settledTool(id, { kind: "read", path: "src/a.ts" });
 
 function script(id: string, calls: readonly ToolMessage[]): ToolMessage {
-  const message = settledTool(id, { kind: "custom", label: "codemode" });
+  const message = settledTool(id, { kind: "script" });
 
   return { ...message, state: { ...message.state, name: "codemode" }, calls };
 }
