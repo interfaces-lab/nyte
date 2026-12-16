@@ -162,11 +162,11 @@ func TestDesksWatchFollowsTheDesksInTheirOrder(t *testing.T) {
 		Equals("tabs.0.layout.root.kind", "pane").Equals("tabs.0.layout.root.id", "p1").
 		Equals("tabs.0.layout.root.content.kind", "draft").Equals("tabs.0.layout.root.content.draft", "r1").
 		Count("benches", 0).Equals("revision", 1)
-	made := created.Decode[map[string]any]("")
+	first := created.Decode[map[string]any]("")
 	owner.Call("desks.create", params{"id": "d2", "label": "Play", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertOK()
 	again := owner.Call("desks.create", params{"id": "d1", "label": "Work", "tab": "t9", "pane": "p9", "draft": "r9"}).Decode[map[string]any]("")
-	if !reflect.DeepEqual(again, made) {
-		t.Errorf("desks.create again answered %s, want the desk as it was, %s", encode(again), encode(made))
+	if !reflect.DeepEqual(again, first) {
+		t.Errorf("desks.create again answered %s, want the desk as it was, %s", encode(again), encode(first))
 	}
 	owner.Call("desks.create", params{"id": "d1", "label": "Other", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertCode(api.CodeIDInUse)
 	owner.Call("desks.create", params{"id": "d3", "label": " ", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertCode(api.CodeInvalid)

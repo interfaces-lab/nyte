@@ -139,21 +139,21 @@ func read(ctx context.Context, from store.Reader) ([]Desk, error) {
 	}
 	desks := make([]Desk, len(rows))
 	for i, row := range rows {
-		var kept body
-		if err := json.Unmarshal([]byte(row.Body), &kept); err != nil {
+		var b body
+		if err := json.Unmarshal([]byte(row.Body), &b); err != nil {
 			return nil, err
 		}
-		desks[i] = Desk{ID: row.ID, Label: row.Label, Revision: row.Revision, Tabs: kept.Tabs, Benches: kept.Benches}
+		desks[i] = Desk{ID: row.ID, Label: row.Label, Revision: row.Revision, Tabs: b.Tabs, Benches: b.Benches}
 	}
 	return desks, nil
 }
 
 func put(ctx context.Context, tx *store.Tx, desk Desk, position int) error {
-	kept, err := json.Marshal(body{Tabs: desk.Tabs, Benches: desk.Benches})
+	data, err := json.Marshal(body{Tabs: desk.Tabs, Benches: desk.Benches})
 	if err != nil {
 		return err
 	}
-	return store.PutDesk(ctx, tx, store.Desk{ID: desk.ID, Label: desk.Label, Position: position, Revision: desk.Revision, Body: string(kept)})
+	return store.PutDesk(ctx, tx, store.Desk{ID: desk.ID, Label: desk.Label, Position: position, Revision: desk.Revision, Body: string(data)})
 }
 
 // edit runs change on the desks in tx, and saves those whose revision it
@@ -173,7 +173,7 @@ func (d *Desks) edit(ctx context.Context, change func([]Desk) ([]Desk, error)) e
 			reordered = reordered || now[i].ID != was[i].ID
 		}
 		for _, desk := range was {
-			if !slices.ContainsFunc(now, func(kept Desk) bool { return kept.ID == desk.ID }) {
+			if !slices.ContainsFunc(now, func(have Desk) bool { return have.ID == desk.ID }) {
 				if err := store.DeleteDesk(ctx, tx, desk.ID); err != nil {
 					return err
 				}
@@ -215,20 +215,20 @@ func (d *Desks) create(ctx context.Context, _ api.Owner, p createParams) (deskRe
 	if p.Tab == p.Pane {
 		return deskResult{}, fail(api.CodeIDInUse, "the tab and the pane need IDs of their own")
 	}
-	var made Desk
+	var desk Desk
 	err := d.edit(ctx, func(desks []Desk) ([]Desk, error) {
 		if at := slices.IndexFunc(desks, func(have Desk) bool { return have.ID == p.ID }); at >= 0 {
 			if desks[at].Label != p.Label {
 				return nil, fail(api.CodeIDInUse, "the ID %q is already a desk's, with another label; make a new ID for each desk", p.ID)
 			}
-			made = desks[at]
+			desk = desks[at]
 			return desks, nil
 		}
 		pane := Node{Kind: KindPane, ID: p.Pane, Content: Content{Kind: ContentDraft, Draft: p.Draft, StartedAt: time.Now().UnixMilli()}}
-		made = Desk{ID: p.ID, Label: p.Label, Revision: 1, Tabs: []Tab{{ID: p.Tab, Layout: Layout{Root: pane}}}, Benches: []Bench{}}
-		return append(desks, made), nil
+		desk = Desk{ID: p.ID, Label: p.Label, Revision: 1, Tabs: []Tab{{ID: p.Tab, Layout: Layout{Root: pane}}}, Benches: []Bench{}}
+		return append(desks, desk), nil
 	})
-	return deskResult{Desk: made}, err
+	return deskResult{Desk: desk}, err
 }
 
 func (d *Desks) rename(ctx context.Context, _ api.Owner, p renameParams) (api.None, error) {

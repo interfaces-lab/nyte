@@ -329,9 +329,9 @@ func (r rule) canPlace(root Node, source string, place Place) bool {
 	if place.Kind == Into {
 		return r.into
 	}
-	own, ok := findGroup(root, source)
+	group, ok := findGroup(root, source)
 	added := 1
-	if ok && own.Kind == KindPane {
+	if ok && group.Kind == KindPane {
 		added = 0
 	}
 	return len(listGroups(root))+added <= r.groups
@@ -475,11 +475,11 @@ func checkPlace(l Layout, r rule, pane string, place Place, moving bool) (Node, 
 		return Node{}, fail(api.CodeInvalid, "a place beside a node needs an edge")
 	}
 	if moving {
-		own, _ := findGroup(l.Root, pane)
-		if place.Kind == Beside && own.Kind == KindPane && target.ID == own.ID {
+		group, _ := findGroup(l.Root, pane)
+		if place.Kind == Beside && group.Kind == KindPane && target.ID == group.ID {
 			return Node{}, fail(api.CodeRefused, "pane %s can't go beside itself", pane)
 		}
-		if into, found := findGroup(l.Root, place.Target); place.Kind == Into && found && into.ID == own.ID {
+		if into, found := findGroup(l.Root, place.Target); place.Kind == Into && found && into.ID == group.ID {
 			return Node{}, fail(api.CodeRefused, "pane %s is in that group already", pane)
 		}
 	}
@@ -739,14 +739,14 @@ func openBench(d *Desk, op Op) error {
 		if err := checkLayout(*b.Layout, benchRule, inUse); err != nil {
 			return err
 		}
-		shown := map[string]bool{}
+		visible := map[string]bool{}
 		for _, pane := range listPanes(b.Layout.Root) {
-			if !slots[pane.Content.Slot] || shown[pane.Content.Slot] {
+			if !slots[pane.Content.Slot] || visible[pane.Content.Slot] {
 				return fail(api.CodeInvalid, "a bench's layout has a pane for each slot of its tabs, and only one")
 			}
-			shown[pane.Content.Slot] = true
+			visible[pane.Content.Slot] = true
 		}
-		if len(shown) != len(slots) {
+		if len(visible) != len(slots) {
 			return fail(api.CodeInvalid, "a bench's layout has a pane for each slot of its tabs, and only one")
 		}
 		normalized := normalize(*b.Layout)
@@ -803,8 +803,8 @@ func addBenchTab(d *Desk, op Op) error {
 	kind := slotKind(b.Tabs, slot)
 	groups := listGroups(b.Layout.Root)
 	group := groups[0]
-	if shown := visibleGroups(*b.Layout); len(shown) > 0 {
-		group = shown[0]
+	if visible := visibleGroups(*b.Layout); len(visible) > 0 {
+		group = visible[0]
 	}
 	if kin := slices.IndexFunc(groups, func(g Node) bool {
 		return slices.ContainsFunc(listPanes(g), func(p Node) bool { return slotKind(b.Tabs, p.Content.Slot) == kind })
@@ -827,12 +827,12 @@ func closeBenchTab(b *Bench, tab string) error {
 		return nil
 	}
 	panes := listPanes(b.Layout.Root)
-	shown := slices.IndexFunc(panes, func(p Node) bool { return p.Content.Slot == slot })
+	i := slices.IndexFunc(panes, func(p Node) bool { return p.Content.Slot == slot })
 	if len(panes) == 1 {
 		b.Layout = nil
 		return nil
 	}
-	root, _ := removePane(b.Layout.Root, panes[shown].ID)
+	root, _ := removePane(b.Layout.Root, panes[i].ID)
 	normalized := normalize(Layout{Root: root, Zoom: b.Layout.Zoom})
 	b.Layout = &normalized
 	return nil
