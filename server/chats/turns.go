@@ -1,11 +1,9 @@
 package chats
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -210,45 +208,7 @@ func tail(text []byte, limit int) (offset, used int) {
 	return 0, used
 }
 
-type labelFields struct {
-	Command string `json:"command"`
-	Task    string `json:"task"`
-	Title   string `json:"title"`
-	Prompt  string `json:"prompt"`
-	Path    string `json:"path"`
-	Pattern string `json:"pattern"`
-}
-
 func label(name, subject string, input []byte) string {
-	trimmed := bytes.TrimSpace(input)
-	line := name
-	if len(trimmed) > 2 {
-		var f labelFields
-		if err := json.Unmarshal(trimmed, &f); err == nil {
-			switch {
-			case f.Command != "":
-				line = "$ " + f.Command
-			case f.Task != "" && f.Title != "":
-				line = name + ": " + f.Title
-			case f.Task != "" || f.Prompt != "":
-				line = name + ": " + f.Task + f.Prompt
-			case f.Path != "":
-				line = name + " " + f.Path
-			case f.Pattern != "":
-				line = name + " " + f.Pattern
-			default:
-				line = labelFallback(name, subject, input)
-			}
-		} else {
-			line = labelFallback(name, subject, input)
-		}
-	}
-	line, _, _ = strings.Cut(line, "\n")
-	line, _ = clip(strings.TrimSuffix(line, "\r"), labelLimit)
-	return line
-}
-
-func labelFallback(name, subject string, input []byte) string {
 	var fields map[string]jsontext.Value
 	_ = json.Unmarshal(input, &fields)
 
@@ -260,24 +220,26 @@ func labelFallback(name, subject string, input []byte) string {
 		return value
 	}
 
+	line := name
 	switch {
 	case text("command") != "":
-		return "$ " + text("command")
+		line = "$ " + text("command")
 	case text("task") != "" && text("title") != "":
-		return name + ": " + text("title")
+		line = name + ": " + text("title")
 	case text("task") != "" || text("prompt") != "":
-		return name + ": " + text("task") + text("prompt")
+		line = name + ": " + text("task") + text("prompt")
 	case text("path") != "":
-		return name + " " + text("path")
+		line = name + " " + text("path")
 	case text("pattern") != "":
-		return name + " " + text("pattern")
+		line = name + " " + text("pattern")
 	case subject != "" && text(subject) != "":
-		return name + " " + text(subject)
+		line = name + " " + text(subject)
 	case len(fields) > 0:
-		return name + " " + string(input)
-	default:
-		return name
+		line = name + " " + string(input)
 	}
+	line, _, _ = strings.Cut(line, "\n")
+	line, _ = clip(strings.TrimSuffix(line, "\r"), labelLimit)
+	return line
 }
 
 func fileJSONSize(f store.File) int {
@@ -407,121 +369,62 @@ func rowJSONSize(r *Row) int {
 	return size
 }
 
-// briefMessage unmarshals a Message while skipping tool-result parts and edits
-// that brief views discard.
+// briefMessage reads a Message without a tool result's parts and edits,
+// which brief views leave out. It takes the role to come before them, as a
+// Message marshals.
 type briefMessage Message
 
 func (m *briefMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	tok, err := dec.ReadToken()
-	if err != nil {
+	if _, err := dec.ReadToken(); err != nil {
 		return err
 	}
-	if tok.Kind() != '{' {
-		return fmt.Errorf("expected object, got %v", tok.Kind())
-	}
 	for dec.PeekKind() != '}' {
-		keyTok, keyErr := dec.ReadToken()
-		if keyErr != nil {
-			return keyErr
+		name, err := dec.ReadToken()
+		if err != nil {
+			return err
 		}
-		switch keyTok.String() {
+		key := name.String()
+		var field any
+		switch key {
 		case "role":
-			if dec.PeekKind() == '"' {
-				v, err := dec.ReadToken()
-				if err != nil {
-					return err
-				}
-				m.Role = Role(v.String())
-			} else if err := json.UnmarshalDecode(dec, &m.Role); err != nil {
-				return err
-			}
+			field = &m.Role
 		case "parts":
-			if m.Role == RoleTool {
-				if err := dec.SkipValue(); err != nil {
-					return err
-				}
-			} else if err := json.UnmarshalDecode(dec, &m.Parts); err != nil {
-				return err
-			}
+			field = &m.Parts
 		case "edits":
-			if m.Role == RoleTool {
-				if err := dec.SkipValue(); err != nil {
-					return err
-				}
-			} else if err := json.UnmarshalDecode(dec, &m.Edits); err != nil {
-				return err
-			}
+			field = &m.Edits
 		case "child":
-			if err := json.UnmarshalDecode(dec, &m.Child); err != nil {
-				return err
-			}
+			field = &m.Child
 		case "call":
-			if dec.PeekKind() == '"' {
-				v, err := dec.ReadToken()
-				if err != nil {
-					return err
-				}
-				m.Call = v.String()
-			} else if err := json.UnmarshalDecode(dec, &m.Call); err != nil {
-				return err
-			}
+			field = &m.Call
 		case "name":
-			if dec.PeekKind() == '"' {
-				v, err := dec.ReadToken()
-				if err != nil {
-					return err
-				}
-				m.Name = v.String()
-			} else if err := json.UnmarshalDecode(dec, &m.Name); err != nil {
-				return err
-			}
+			field = &m.Name
 		case "outcome":
-			if dec.PeekKind() == '"' {
-				v, err := dec.ReadToken()
-				if err != nil {
-					return err
-				}
-				m.Outcome = Outcome(v.String())
-			} else if err := json.UnmarshalDecode(dec, &m.Outcome); err != nil {
-				return err
-			}
+			field = &m.Outcome
 		case "from":
-			if err := json.UnmarshalDecode(dec, &m.From); err != nil {
-				return err
-			}
+			field = &m.From
 		case "end":
-			if dec.PeekKind() == '"' {
-				v, err := dec.ReadToken()
-				if err != nil {
-					return err
-				}
-				m.End = store.End(v.String())
-			} else if err := json.UnmarshalDecode(dec, &m.End); err != nil {
-				return err
-			}
+			field = &m.End
 		case "answers":
-			if err := json.UnmarshalDecode(dec, &m.Answers); err != nil {
-				return err
-			}
+			field = &m.Answers
 		case "usage":
-			if err := json.UnmarshalDecode(dec, &m.Usage); err != nil {
-				return err
-			}
+			field = &m.Usage
 		case "calls":
-			if err := json.UnmarshalDecode(dec, &m.Calls); err != nil {
-				return err
-			}
+			field = &m.Calls
+		case "more_calls":
+			field = &m.MoreCalls
 		case "spans":
-			if err := json.UnmarshalDecode(dec, &m.Spans); err != nil {
-				return err
-			}
-		default:
-			if err := dec.SkipValue(); err != nil {
-				return err
-			}
+			field = &m.Spans
+		}
+		if field == nil || m.Role == RoleTool && (key == "parts" || key == "edits") {
+			err = dec.SkipValue()
+		} else {
+			err = json.UnmarshalDecode(dec, field)
+		}
+		if err != nil {
+			return err
 		}
 	}
-	_, err = dec.ReadToken()
+	_, err := dec.ReadToken()
 	return err
 }
 
@@ -529,36 +432,22 @@ func readEntries(ctx context.Context, from store.Reader, chat id.Chat, ids []id.
 	if detail == stepFull {
 		return store.EntriesByID[Message](ctx, from, chat, ids)
 	}
-	raw, err := store.EntriesByID[briefMessage](ctx, from, chat, ids)
-	if err != nil {
-		return nil, err
-	}
-	nodes := make([]store.Node[Message], len(raw))
-	for i, n := range raw {
-		nodes[i] = store.Node[Message]{
-			ID: n.ID, Chat: n.Chat, Number: n.Number, Parent: n.Parent,
-			Run: n.Run, At: n.At, Sequence: n.Sequence, Body: Message(n.Body),
-		}
-	}
-	return nodes, nil
+	return briefly(store.EntriesByID[briefMessage](ctx, from, chat, ids))
 }
 
 func readEntriesAfter(ctx context.Context, from store.Reader, chat id.Chat, after store.Sequence, detail stepDetail) ([]store.Node[Message], error) {
 	if detail == stepFull {
 		return store.EntriesAfter[Message](ctx, from, chat, after)
 	}
-	raw, err := store.EntriesAfter[briefMessage](ctx, from, chat, after)
-	if err != nil {
-		return nil, err
+	return briefly(store.EntriesAfter[briefMessage](ctx, from, chat, after))
+}
+
+func briefly(read []store.Node[briefMessage], err error) ([]store.Node[Message], error) {
+	nodes := make([]store.Node[Message], len(read))
+	for i, n := range read {
+		nodes[i] = store.Node[Message]{ID: n.ID, Chat: n.Chat, Number: n.Number, Parent: n.Parent, Run: n.Run, At: n.At, Sequence: n.Sequence, Body: Message(n.Body)}
 	}
-	nodes := make([]store.Node[Message], len(raw))
-	for i, n := range raw {
-		nodes[i] = store.Node[Message]{
-			ID: n.ID, Chat: n.Chat, Number: n.Number, Parent: n.Parent,
-			Run: n.Run, At: n.At, Sequence: n.Sequence, Body: Message(n.Body),
-		}
-	}
-	return nodes, nil
+	return nodes, err
 }
 
 func lastCall(message Message) (Part, bool) {
