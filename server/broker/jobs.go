@@ -88,8 +88,8 @@ func (b *Broker) followJob(ctx context.Context, job id.Terminal, holder *activit
 }
 
 type jobInput struct {
-	ID   id.Terminal `json:"id" jsonschema:"the job, by the ID shell answered with"`
-	Stop bool        `json:"stop,omitzero" jsonschema:"end the job first"`
+	ID   id.Terminal `json:"id" jsonschema:"the job's ID, as shell answered"`
+	Stop bool        `json:"stop,omitzero" jsonschema:"end the job first, and answer once it has exited"`
 }
 
 func (b *Broker) job(ctx context.Context, call *chats.ToolCall, input jobInput) (string, chats.Outcome) {

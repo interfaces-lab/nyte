@@ -38,20 +38,20 @@ type (
 )
 
 type symbolAt struct {
-	Path   string     `json:"path" jsonschema:"The file, relative to the workspace root."`
-	Line   lineNumber `json:"line" jsonschema:"The 1-based line the symbol is on."`
-	Symbol symbolName `json:"symbol" jsonschema:"The symbol's name as written on that line; its first occurrence there is used."`
+	Path   string     `json:"path" jsonschema:"the file, relative to the workspace root"`
+	Line   lineNumber `json:"line" jsonschema:"the line the symbol is on, from 1"`
+	Symbol symbolName `json:"symbol" jsonschema:"the symbol's name as written on that line; its first occurrence there is used"`
 }
 
 type inFile struct {
-	Path string `json:"path" jsonschema:"The file, relative to the workspace root."`
+	Path string `json:"path" jsonschema:"the file, relative to the workspace root"`
 }
 
 type renameInput struct {
-	Path    string     `json:"path" jsonschema:"The file, relative to the workspace root."`
-	Line    lineNumber `json:"line" jsonschema:"The 1-based line the symbol is on."`
-	Symbol  symbolName `json:"symbol" jsonschema:"The symbol's name as written on that line; its first occurrence there is used."`
-	NewName symbolName `json:"newName" jsonschema:"The new name."`
+	Path    string     `json:"path" jsonschema:"the file, relative to the workspace root"`
+	Line    lineNumber `json:"line" jsonschema:"the line the symbol is on, from 1"`
+	Symbol  symbolName `json:"symbol" jsonschema:"the symbol's name as written on that line; its first occurrence there is used"`
+	NewName symbolName `json:"newName" jsonschema:"the new name"`
 }
 
 type lspPosition struct {

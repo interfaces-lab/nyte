@@ -31,7 +31,7 @@ const (
 )
 
 type readInput struct {
-	Path   string `json:"path" jsonschema:"the file, as an absolute path, relative to the chat's folder, or starting with ~ for the owner's home"`
+	Path   string `json:"path" jsonschema:"the file: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~"`
 	Offset int    `json:"offset,omitzero" jsonschema:"the first line to read, counting from 1; 1 when left out"`
 	Limit  int    `json:"limit,omitzero" jsonschema:"how many lines to read; 2000 when left out"`
 }
@@ -200,7 +200,7 @@ func cutLine(line []byte, cut int) string {
 }
 
 type listInput struct {
-	Path  string `json:"path,omitzero" jsonschema:"the folder to list, as an absolute path, relative to the chat's folder, or starting with ~ for the owner's home; the chat's folder when left out"`
+	Path  string `json:"path,omitzero" jsonschema:"the folder: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~; the chat's folder when left out"`
 	Limit int    `json:"limit,omitzero" jsonschema:"how many entries to show; 500 when left out"`
 }
 

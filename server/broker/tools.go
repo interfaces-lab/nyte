@@ -19,11 +19,11 @@ import (
 )
 
 type delegateInput struct {
-	Task       string       `json:"task" jsonschema:"what the other agent is asked to do, with everything it needs to know"`
-	Title      string       `json:"title,omitzero" jsonschema:"a short name for the other agent, a few words"`
-	Model      *chats.Model `json:"model,omitzero" jsonschema:"the model that works on the task, by its provider and its id there; this chat's own when left out"`
-	Background bool         `json:"background,omitzero" jsonschema:"return at once and get the report later as a message"`
-	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the other agent work in a copy of this folder, so its writes stay apart from yours until it is done"`
+	Task       string       `json:"task" jsonschema:"everything the agent is told: what to do and what it needs to know"`
+	Title      string       `json:"title,omitzero" jsonschema:"a few words the owner reads in place of the task"`
+	Model      *chats.Model `json:"model,omitzero" jsonschema:"the model to work on it, by its provider and its ID there; this chat's when left out"`
+	Background bool         `json:"background,omitzero" jsonschema:"return at once with the agent's chat ID, and get the report later as a message"`
+	Isolated   bool         `json:"isolated,omitzero" jsonschema:"have the agent work in a git work tree copied from the folder as it is now, so its writes stay apart from yours until it is done"`
 }
 
 func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input delegateInput) (string, chats.Outcome) {
@@ -91,19 +91,16 @@ func (b *Broker) delegate(ctx context.Context, call *chats.ToolCall, input deleg
 }
 
 type editInput struct {
-	Path string `json:"path" jsonschema:"the file, as an absolute path or relative to the chat's folder"`
-	Old  string `json:"old,omitzero" jsonschema:"the text to replace, exactly as the file has it; leave it out to make a new file"`
+	Path string `json:"path" jsonschema:"the file: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~"`
+	Old  string `json:"old,omitzero" jsonschema:"the text to replace, exactly as the file has it, once unless all is set; leave it out to make a file"`
 	New  string `json:"new" jsonschema:"the text to put in its place, or the whole text of a new file"`
-	All  bool   `json:"all,omitzero" jsonschema:"replace every place old appears; without it old has to appear once"`
+	All  bool   `json:"all,omitzero" jsonschema:"replace every place old appears"`
 }
 
 func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) (string, chats.Outcome) {
-	path := input.Path
-	if !filepath.IsAbs(path) {
-		if call.Folder == "" {
-			return fmt.Sprintf("path is %q and this chat has no folder; give an absolute path", path), chats.OutcomeError
-		}
-		path = filepath.Join(call.Folder, path)
+	path, refused := b.resolve(call, input.Path)
+	if refused != "" {
+		return refused, chats.OutcomeError
 	}
 
 	replaced := 0
@@ -150,7 +147,7 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 type shellInput struct {
 	Command    string `json:"command" jsonschema:"the command line to run"`
 	Dir        string `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
-	Background bool   `json:"background,omitzero" jsonschema:"run it as a job that goes on after a second, and after this run"`
+	Background bool   `json:"background,omitzero" jsonschema:"let it go on as a job"`
 }
 
 func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
@@ -191,7 +188,7 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 }
 
 type sendInput struct {
-	Chat id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
+	Chat id.Chat `json:"chat" jsonschema:"the subagent's chat ID"`
 	Text string  `json:"text" jsonschema:"the message"`
 }
 
@@ -203,8 +200,8 @@ func (b *Broker) send(ctx context.Context, call *chats.ToolCall, input sendInput
 }
 
 type awaitInput struct {
-	Chat    id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
-	Timeout int     `json:"timeout,omitzero" jsonschema:"seconds to wait; without it, until the subagent is done"`
+	Chat    id.Chat `json:"chat" jsonschema:"the subagent's chat ID"`
+	Timeout int     `json:"timeout,omitzero" jsonschema:"seconds to wait; until it is done when left out"`
 }
 
 func (b *Broker) await(ctx context.Context, call *chats.ToolCall, input awaitInput) (string, chats.Outcome) {
@@ -219,7 +216,7 @@ func (b *Broker) await(ctx context.Context, call *chats.ToolCall, input awaitInp
 }
 
 type agentInput struct {
-	Chat id.Chat `json:"chat" jsonschema:"the subagent, by the ID delegate answered with"`
+	Chat id.Chat `json:"chat" jsonschema:"the subagent's chat ID"`
 }
 
 const (
