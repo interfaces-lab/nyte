@@ -103,13 +103,16 @@ func (m *Models) setListings(ctx context.Context, _ api.Owner, p setListingsPara
 }
 
 func (m *Models) setEnabled(ctx context.Context, _ api.Owner, p setEnabledParams) (api.None, error) {
+	var switchable []string
 	m.mu.Lock()
-	switchable := slices.ContainsFunc(m.providers, func(provider Provider) bool {
-		return provider.ID == p.Provider && (provider.Kind == KindHarness || provider.Kind == KindACP)
-	})
+	for _, provider := range m.providers {
+		if provider.Kind == KindHarness || provider.Kind == KindACP {
+			switchable = append(switchable, provider.ID)
+		}
+	}
 	m.mu.Unlock()
-	if !switchable {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("no harness or ACP agent %s is listed; models.list names the ones there are", p.Provider)}
+	if !slices.Contains(switchable, p.Provider) {
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("no harness or ACP agent %s is listed; those listed are %s", p.Provider, named(switchable))}
 	}
 
 	err := m.store.Write(ctx, func(tx *store.Tx) error {

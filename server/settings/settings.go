@@ -276,7 +276,7 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 
 	source, ok := s.sources[p.ID]
 	if !ok {
-		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("settings.set: no setting %q is declared now; settings.watch names them", p.ID)}
+		return api.None{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("settings.set: no setting %q is declared now; those declared are %s", p.ID, strings.Join(slices.Sorted(maps.Keys(s.sources)), ", "))}
 	}
 	items := s.declared[source].items
 	d := items[slices.IndexFunc(items, func(d Declaration) bool { return d.ID == p.ID })]

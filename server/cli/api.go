@@ -21,7 +21,7 @@ import (
 func apiCommand(e *env) *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List the running server's API methods",
+		Short: "List the running server's API methods, each in a sentence",
 		Args:  noArgs,
 		RunE:  func(*cobra.Command, []string) error { return e.apiList() },
 	}
@@ -31,7 +31,7 @@ func apiCommand(e *env) *cobra.Command {
 		list,
 		&cobra.Command{
 			Use:   "describe <METHOD>",
-			Short: "Print one method's description, its params and result schemas, and the types they name",
+			Short: "Print a method's whole description and its schemas",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 {
 					return nil
@@ -101,7 +101,11 @@ func (e *env) apiList() error {
 	}
 	for _, name := range names {
 		m := found.Methods[name]
-		if _, err := fmt.Fprintln(w, prefix+name+"\t"+strings.Join(m.Callers, ", ")+"\t"+m.Description); err != nil {
+		summary := m.Description
+		if first, _, more := strings.Cut(summary, ". "); more {
+			summary = first + "."
+		}
+		if _, err := fmt.Fprintln(w, prefix+name+"\t"+strings.Join(m.Callers, ", ")+"\t"+summary); err != nil {
 			return err
 		}
 	}
