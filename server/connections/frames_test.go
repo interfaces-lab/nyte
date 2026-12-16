@@ -205,11 +205,11 @@ func snapshot(text string, items ...string) string {
 	return fmt.Sprintf(`{"title":"A chat","items":[%s],"text":%q}`, strings.Join(list, ","), text)
 }
 
-func TestAStreamSendsPatchesToAClientThatTakesThem(t *testing.T) {
+func TestAStreamSendsPatchesToABinaryClient(t *testing.T) {
 	t.Parallel()
 
 	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
-	conn := dialQuery(t, socket, "?patch=1")
+	conn := dialQuery(t, socket, "")
 	r := newReader(t, conn)
 
 	reply := strings.Repeat("The reply streams in. ", 8)
@@ -233,7 +233,7 @@ func TestAStreamSendsPatchesToAClientThatTakesThem(t *testing.T) {
 			built = f.payload
 		case connections.TagPatch:
 			var err error
-			if built, err = connections.ApplyPatch(built, f.payload); err != nil {
+			if built, err = api.ApplyPatch(built, f.payload); err != nil {
 				t.Fatalf("event %d: %v", i, err)
 			}
 		}
@@ -258,25 +258,29 @@ func TestAStreamSendsPatchesToAClientThatTakesThem(t *testing.T) {
 	}
 }
 
-func TestOnlyAClientThatAsksGetsPatchesOrDeflatedFrames(t *testing.T) {
+func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testing.T) {
 	t.Parallel()
 
 	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
 	long := strings.Repeat("text that compresses well ", 60)
 	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
 
-	for _, query := range []string{"", "?compress=1", "?patch=0&deflate=yes"} {
+	// A client that still asks for patches with patch=1 gets what every binary
+	// client gets.
+	for _, query := range []string{"", "?compress=1", "?patch=1", "?patch=0&deflate=yes"} {
 		conn := dialQuery(t, socket, query)
 		r := newReader(t, conn)
 		playScript(t, conn, 1, events)
-		for i := range len(events) + 1 {
-			if f := r.next(t); f.deflated || f.tag == connections.TagPatch {
-				t.Errorf("with the query %q frame %d came tagged %d, deflated %v", query, i, f.tag, f.deflated)
-			}
+		if f := r.next(t); f.deflated || f.tag != connections.TagEvent {
+			t.Errorf("with the query %q the first frame came tagged %d, deflated %v", query, f.tag, f.deflated)
 		}
+		if f := r.next(t); f.deflated || f.tag != connections.TagPatch {
+			t.Errorf("with the query %q the second frame came tagged %d, deflated %v", query, f.tag, f.deflated)
+		}
+		r.next(t)
 	}
 
-	conn := dialQuery(t, socket, "?patch=1&deflate=1")
+	conn := dialQuery(t, socket, "?deflate=1")
 	send(t, conn, websocket.MessageText, `{"type":"request","id":"a","method":"test.play","params":{"events":[`+strings.Join(events, ",")+`]}}`)
 	for i := range events {
 		if got, want := next(t, conn), "event a "+event(events[i]); got != want {
@@ -369,7 +373,7 @@ func TestDeflatedFramesFromManyCallsInflateInOrder(t *testing.T) {
 			built[f.id] = f.payload
 		case connections.TagPatch:
 			var err error
-			if built[f.id], err = connections.ApplyPatch(built[f.id], f.payload); err != nil {
+			if built[f.id], err = api.ApplyPatch(built[f.id], f.payload); err != nil {
 				t.Fatalf("call %d event %d: %v", f.id, seen[f.id], err)
 			}
 		case connections.TagResponse:
@@ -436,8 +440,8 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 		return api.None{}, nil
 	}))
 
-	// Patch-capable client receives [TagEvent, TagPatch, TagPatch, TagEvent, TagPatch, TagResponseEmpty].
-	conn := dialQuery(t, socket, "?patch=1&deflate=1")
+	// A binary client gets [TagEvent, TagPatch, TagPatch, TagEvent, TagPatch, TagResponseEmpty].
+	conn := dialQuery(t, socket, "?deflate=1")
 	r := newReader(t, conn)
 	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.direct", nil, false)); err != nil {
 		t.Fatal(err)
@@ -453,7 +457,7 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 			built = f.payload
 		} else {
 			var err error
-			if built, err = connections.ApplyPatch(built, f.payload); err != nil {
+			if built, err = api.ApplyPatch(built, f.payload); err != nil {
 				t.Fatalf("event %d apply patch: %v", i, err)
 			}
 		}
@@ -465,20 +469,13 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 		t.Errorf("final frame tag = %d, want TagResponseEmpty", resp.tag)
 	}
 
-	// Non-patch binary client receives every step via fallback as full TagEvent.
+	// A text request gets every event whole.
 	plain := dialQuery(t, socket, "")
-	pr := newReader(t, plain)
-	if err := plain.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(1, 0, "test.direct", nil, false)); err != nil {
-		t.Fatal(err)
-	}
+	send(t, plain, websocket.MessageText, `{"type":"request","id":"a","method":"test.direct"}`)
 	for i, want := range wantSeq {
-		f := pr.next(t)
-		if f.tag != connections.TagEvent || !bytes.Equal(f.payload, want) {
-			t.Errorf("non-patch event %d = (tag %d, %s), want TagEvent %s", i, f.tag, f.payload, want)
+		if got := next(t, plain); got != "event a "+string(want) {
+			t.Errorf("a text request's event %d is %.120s, want it whole", i, got)
 		}
-	}
-	if resp := pr.next(t); resp.tag != connections.TagResponseEmpty {
-		t.Errorf("non-patch final frame tag = %d, want TagResponseEmpty", resp.tag)
 	}
 }
 

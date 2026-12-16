@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 	kflate "github.com/klauspost/compress/flate"
 
+	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/connections"
 	"github.com/interfaces-lab/nyte/server/nytetest"
 	"github.com/interfaces-lab/nyte/server/nytetest/enginetest"
@@ -114,7 +115,7 @@ func (w *watcher) follow() {
 			call.events = append(call.events, f.payload)
 		case connections.TagPatch:
 			call.patches++
-			event, err := connections.ApplyPatch(call.events[len(call.events)-1], f.payload)
+			event, err := api.ApplyPatch(call.events[len(call.events)-1], f.payload)
 			if err != nil {
 				w.mu.Unlock()
 				w.fail(err)
@@ -201,9 +202,9 @@ type budget struct {
 }
 
 // TestAPhoneReadsWithinItsWireBudget follows a run streaming in a long chat,
-// as a phone watching turns.watch with brief does, with every mix of patches
-// and deflate, and holds the bytes each phone reads to its budget. Run it with
-// -v for the numbers.
+// as a phone watching turns.watch with brief does, with deflate and without,
+// and holds the bytes each phone reads to its budget. Run it with -v for the
+// numbers.
 func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 	t.Parallel()
 
@@ -211,10 +212,8 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		name, query string
 		budget
 	}{
-		{"full events", "", budget{open: 150_000, perSecond: 3_100_000, reopen: 190_000}},
-		{"patch", "?patch=1", budget{open: 150_000, perSecond: 5_700, reopen: 190_000}},
-		{"deflate", "?deflate=1", budget{open: 12_500, perSecond: 260_000, reopen: 17_000}},
-		{"patch and deflate", "?patch=1&deflate=1", budget{open: 12_500, perSecond: 3_900, reopen: 17_000}},
+		{"patch", "", budget{open: 150_000, perSecond: 5_700, reopen: 190_000}},
+		{"patch and deflate", "?deflate=1", budget{open: 12_500, perSecond: 3_900, reopen: 17_000}},
 	}
 
 	app := nytetest.New(t)
@@ -302,7 +301,7 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 			if left <= 0 {
 				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[mismatch].name, phones[mismatch].latest(watchTurns), want)
 			}
-			var ticks [4]<-chan struct{}
+			var ticks [2]<-chan struct{}
 			moved := false
 			for j, phone := range phones {
 				phone.mu.Lock()
@@ -323,8 +322,6 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 			select {
 			case <-ticks[0]:
 			case <-ticks[1]:
-			case <-ticks[2]:
-			case <-ticks[3]:
 			case <-timer.C:
 				timer.Stop()
 				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[mismatch].name, phones[mismatch].latest(watchTurns), want)
@@ -415,8 +412,8 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 }
 
 // TestALongReplyPatchesAsItSnapshots streams a reply past what live shows of
-// it, so its tail slides on, and checks a phone that takes patches rebuilds
-// every snapshot a phone without them reads.
+// it, so its tail slides on, and checks a phone rebuilds from patches the
+// snapshot chats.read reads.
 func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 	t.Parallel()
 
@@ -428,9 +425,8 @@ func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 	owner.Call("chats.send", nytetest.Params{"chat": chat, "id": nytetest.NewID("entry"), "text": "Write a long reply."}).AssertOK()
 	run := engine.Claim()
 
-	whole, patched := watch(t, owner.Socket(), "whole", "", chat), watch(t, owner.Socket(), "patched", "?patch=1", chat)
-	whole.opened(t)
-	opened := patched.opened(t)
+	phone := watch(t, owner.Socket(), "phone", "", chat)
+	opened := phone.opened(t)
 
 	var sent strings.Builder
 	chunk := strings.Repeat(`Ünïcödé 🚀 "quotes", \slashes and tabs	`, 20)
@@ -439,7 +435,7 @@ func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 		sent.WriteString(chunk)
 		deadline := time.Now().Add(nytetest.Patience)
 		for {
-			got, want := patched.latest(watchTurns), whole.latest(watchTurns)
+			got := phone.latest(watchTurns)
 			var shown struct {
 				Live struct {
 					Items []struct {
@@ -448,21 +444,31 @@ func TestALongReplyPatchesAsItSnapshots(t *testing.T) {
 					} `json:"items"`
 				} `json:"live"`
 			}
-			if err := json.Unmarshal(want, &shown); err != nil {
+			if err := json.Unmarshal(got, &shown); err != nil {
 				t.Fatal(err)
 			}
-			items := shown.Live.Items
-			if bytes.Equal(got, want) && len(items) == 1 && items[0].Offset+len(items[0].Text) == sent.Len() {
+			if items := shown.Live.Items; len(items) == 1 && items[0].Offset+len(items[0].Text) == sent.Len() {
+				var rebuilt any
+				if err := json.Unmarshal(got, &rebuilt); err != nil {
+					t.Fatal(err)
+				}
+				sorted, err := json.Marshal(rebuilt, json.Deterministic(true))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := owner.Call("chats.read", nytetest.Params{"chat": chat, "brief": true}).JSON().Raw(""); !bytes.Equal(sorted, want) {
+					t.Fatalf("chunk %d: the phone rebuilt\n%.300s\nwant\n%.300s", i, sorted, want)
+				}
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("chunk %d: the patched phone rebuilt\n%.300s\nwant\n%.300s", i, got, want)
+				t.Fatalf("chunk %d: the phone rebuilt\n%.300s", i, got)
 			}
 			time.Sleep(time.Millisecond)
 		}
 	}
 	// Each patch carries the chunk it added, not the 16 KB shown.
-	if read := patched.read.Load() - opened; read > 3*int64(sent.Len()) {
-		t.Errorf("the patched phone read %d bytes for %d streamed", read, sent.Len())
+	if read := phone.read.Load() - opened; read > 3*int64(sent.Len()) {
+		t.Errorf("the phone read %d bytes for %d streamed", read, sent.Len())
 	}
 }

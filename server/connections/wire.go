@@ -14,13 +14,11 @@ import (
 // TagRequestRef, TagCancel and TagAck; the server answers a binary request with
 // binary frames: tag | uvarint id | payload.
 //
-// Two kinds of frame are sent only to a client that asked for them in the
-// query of GET /api/control:
-//
-// With patch=1, an event of a stream may come as TagPatch: 9 | uvarint id |
-// patch, where the patch is JSON that turns the call's previous event, as the
-// client rebuilt it, into this one. A call's first event is always a full
-// TagEvent, and responses are never patched. A patch P on a base B is one of:
+// An event of a stream the manifest marks repeatable may come as TagPatch: 9 |
+// uvarint id | patch, where the patch is JSON that turns the call's previous
+// event, as the client rebuilt it, into this one; api.ApplyPatch rebuilds it.
+// A call's first event is always a full TagEvent, and responses are never
+// patched. A patch P on a base B is one of:
 //
 //	[0, V]           V.
 //	[1, M, R?, O?]   B is an object. M maps a key to the patch of its value; a
@@ -34,19 +32,21 @@ import (
 //	[3, F, K, S]     B is a string: B[F:F+K] + S, offsets in UTF-16 code
 //	                 units as JavaScript counts them.
 //
-// With deflate=1, the server keeps one DEFLATE stream for the connection's
-// life: raw DEFLATE (RFC 1951, no zlib or gzip header, a 32 KB window) that it
-// never resets and never ends with a final block, so each frame compresses
-// against the frames before it. A binary frame of at least deflateFrom (64)
-// bytes, patches included, is written whole into the stream, tag and id and
-// payload, and sync-flushed; the bytes that write and flush made, ending in
-// the empty stored block 00 00 ff ff, go as one message: TagDeflated (10) |
-// those bytes. Frames enter the stream in the order they go on the socket. The
-// client inflates the bytes after the tag of every TagDeflated message, in the
-// order they arrive, with one inflater it keeps for the connection, and gets
-// exactly the one frame. Shorter binary frames, and every text frame, go as
-// they are and never enter the stream. iOS's WebSocket refuses
-// permessage-deflate, so the app inflates these in its own socket.
+// A client that asks for it with deflate=1 in the query of GET /api/control
+// gets its binary frames through one DEFLATE stream the server keeps for the
+// connection's life: raw DEFLATE (RFC 1951, no zlib or gzip header, a 32 KB
+// window) that it never resets and never ends with a final block, so each
+// frame compresses against the frames before it. A binary frame of at least
+// deflateFrom (64) bytes, patches included, is written whole into the
+// stream, tag and id and payload, and sync-flushed; the bytes that write and
+// flush made, ending in the empty stored block 00 00 ff ff, go as one
+// message: TagDeflated (10) | those bytes. Frames enter the stream in the
+// order they go on the socket. The client inflates the bytes after the tag of
+// every TagDeflated message, in the order they arrive, with one inflater it
+// keeps for the connection, and gets exactly the one frame. Shorter binary
+// frames, and every text frame, go as they are and never enter the stream.
+// iOS's WebSocket refuses permessage-deflate, so the app inflates these in
+// its own socket.
 const (
 	TagRequest       byte = 1
 	TagCancel        byte = 2
@@ -142,7 +142,7 @@ func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 		return BinaryFrame{}, err
 	}
 	switch tag {
-	case TagEvent, TagResponse:
+	case TagEvent, TagPatch, TagResponse:
 		return BinaryFrame{Tag: tag, ID: id, Payload: jsontext.Value(rest)}, nil
 	case TagResponseEmpty:
 		return BinaryFrame{Tag: TagResponse, ID: id, Payload: binaryEmptyJSON}, nil

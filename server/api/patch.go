@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json/jsontext"
+	"fmt"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -285,6 +286,194 @@ func (d *differ) text(base, next []byte) bool {
 	d.out = quoted
 	d.out = append(d.out, ']')
 	return true
+}
+
+// ApplyPatch turns base into the value patch, which DiffJSON made from base,
+// says: what a client that takes patches rebuilds a stream's event with. It
+// refuses a patch that doesn't fit base.
+func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
+	out, ok := appendPatched(nil, base, patch)
+	if !ok {
+		return nil, fmt.Errorf("api: the patch %.80s doesn't fit %.40s", patch, base)
+	}
+	return out, nil
+}
+
+// appendPatched appends base with patch applied to dst.
+func appendPatched(dst, base, patch []byte) ([]byte, bool) {
+	var buf [5][]byte
+	p, ok := splitArray(patch, buf[:0])
+	if !ok || len(p) < 2 {
+		return nil, false
+	}
+	if string(p[0]) == "0" {
+		return append(dst, p[1]...), len(p) == 2
+	}
+	if len(base) == 0 {
+		return nil, false
+	}
+	switch {
+	case string(p[0]) == "1" && len(p) <= 4 && base[0] == '{':
+		return appendObject(dst, base, p)
+	case string(p[0]) == "2" && len(p) >= 3 && len(p) <= 5 && base[0] == '[':
+		return appendArray(dst, base, p)
+	case string(p[0]) == "3" && len(p) == 4 && base[0] == '"':
+		return appendText(dst, base, p)
+	}
+	return nil, false
+}
+
+// appendObject applies [1, M, R?, O?] to base.
+func appendObject(dst, base []byte, p [][]byte) ([]byte, bool) {
+	var wasBuf, changesBuf [16]member
+	was, ok := splitObject(base, wasBuf[:0])
+	if !ok {
+		return nil, false
+	}
+	changes, ok := splitObject(p[1], changesBuf[:0])
+	if !ok {
+		return nil, false
+	}
+	var removed, order [][]byte
+	if len(p) > 2 {
+		if removed, ok = names(p[2]); !ok {
+			return nil, false
+		}
+	}
+	if len(p) > 3 {
+		if order, ok = names(p[3]); !ok {
+			return nil, false
+		}
+	} else {
+		for _, m := range was {
+			if !slices.ContainsFunc(removed, func(name []byte) bool { return bytes.Equal(name, m.name) }) {
+				order = append(order, m.name)
+			}
+		}
+		for _, m := range changes {
+			if named(was, m.name) < 0 {
+				order = append(order, m.name)
+			}
+		}
+	}
+	dst = append(dst, '{')
+	for i, name := range order {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		at, change := named(was, name), named(changes, name)
+		switch {
+		case change >= 0:
+			var value []byte
+			if at >= 0 {
+				value = was[at].value
+			}
+			dst = append(append(dst, changes[change].key...), ':')
+			if dst, ok = appendPatched(dst, value, changes[change].value); !ok {
+				return nil, false
+			}
+		case at >= 0:
+			dst = append(append(append(dst, was[at].key...), ':'), was[at].value...)
+		default:
+			return nil, false
+		}
+	}
+	return append(dst, '}'), true
+}
+
+// names reads an array of strings.
+func names(raw []byte) ([][]byte, bool) {
+	quoted, ok := splitArray(raw, nil)
+	if !ok {
+		return nil, false
+	}
+	out := make([][]byte, len(quoted))
+	for i, q := range quoted {
+		if out[i], ok = unquote(q); !ok || q[0] != '"' {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// appendArray applies [2, F, K, M?, T?] to base.
+func appendArray(dst, base []byte, p [][]byte) ([]byte, bool) {
+	was, ok := splitArray(base, nil)
+	from, fromErr := strconv.Atoi(string(p[1]))
+	n, nErr := strconv.Atoi(string(p[2]))
+	if !ok || fromErr != nil || nErr != nil || from < 0 || n < 0 || from+n > len(was) {
+		return nil, false
+	}
+	kept := was[from : from+n]
+	patches := make([][]byte, n)
+	if len(p) > 3 {
+		changes, ok := splitObject(p[3], nil)
+		if !ok {
+			return nil, false
+		}
+		for _, m := range changes {
+			i, err := strconv.Atoi(string(m.name))
+			if err != nil || i < 0 || i >= n {
+				return nil, false
+			}
+			patches[i] = m.value
+		}
+	}
+	var tail [][]byte
+	if len(p) > 4 {
+		if tail, ok = splitArray(p[4], nil); !ok {
+			return nil, false
+		}
+	}
+	dst = append(dst, '[')
+	for i, element := range slices.Concat(kept, tail) {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		switch {
+		case i < n && patches[i] != nil:
+			if dst, ok = appendPatched(dst, element, patches[i]); !ok {
+				return nil, false
+			}
+		default:
+			dst = append(dst, element...)
+		}
+	}
+	return append(dst, ']'), true
+}
+
+// appendText applies [3, F, K, S] to base, counting in UTF-16 code units.
+func appendText(dst, base []byte, p [][]byte) ([]byte, bool) {
+	was, ok := unquote(base)
+	from, fromErr := strconv.Atoi(string(p[1]))
+	n, nErr := strconv.Atoi(string(p[2]))
+	if !ok || fromErr != nil || nErr != nil || from < 0 || n < 0 || p[3][0] != '"' {
+		return nil, false
+	}
+	rest, ok := unquote(p[3])
+	start, startOK := utf16Offset(was, from)
+	end, endOK := utf16Offset(was[start:], n)
+	if !ok || !startOK || !endOK {
+		return nil, false
+	}
+	text := slices.Concat(was[start:start+end], rest)
+	dst, err := jsontext.AppendQuote(dst, text)
+	return dst, err == nil
+}
+
+// utf16Offset is where in text, valid UTF-8, the first units UTF-16 code
+// units end, and whether that falls between characters inside text.
+func utf16Offset(text []byte, units int) (int, bool) {
+	at := 0
+	for units > 0 && at < len(text) {
+		r, size := utf8.DecodeRune(text[at:])
+		units--
+		if r >= 0x10000 {
+			units--
+		}
+		at += size
+	}
+	return at, units == 0
 }
 
 // identity is what an array patch aligns an element by: an object's id or key

@@ -137,6 +137,8 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 		return c.lost(ctx, method, err)
 	}
 
+	// last is the call's latest event, which a TagPatch patches.
+	var last jsontext.Value
 	for {
 		waiting.mu.Lock()
 		frames := waiting.frames
@@ -145,9 +147,17 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 
 		for _, reply := range frames {
 			switch {
-			case reply.Tag == connections.TagEvent && onEvent == nil:
-			case reply.Tag == connections.TagEvent:
-				if err := onEvent(reply.Payload); err != nil {
+			case (reply.Tag == connections.TagEvent || reply.Tag == connections.TagPatch) && onEvent == nil:
+			case reply.Tag == connections.TagEvent || reply.Tag == connections.TagPatch:
+				event := reply.Payload
+				if reply.Tag == connections.TagPatch {
+					if event, err = api.ApplyPatch(last, event); err != nil {
+						c.cancel(id)
+						return fmt.Errorf("%s: %w", method, err)
+					}
+				}
+				last = event
+				if err := onEvent(event); err != nil {
 					c.cancel(id)
 					return err
 				}

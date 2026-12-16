@@ -142,9 +142,8 @@ type session struct {
 	caller   api.Caller
 	closed   chan struct{}
 
-	// patch says the client takes TagPatch, and deflate, when it takes
-	// TagDeflated, is the connection's DEFLATE stream.
-	patch   bool
+	// deflate, when the client takes TagDeflated, is the connection's DEFLATE
+	// stream.
 	deflate *stream
 
 	// flowControl turns on once the client sends its first TagAck so binary
@@ -331,7 +330,6 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 			closed:   make(chan struct{}),
 			acks:     map[uint64]chan struct{}{},
 			calls:    map[string]*outgoing{},
-			patch:    query.Get("patch") == "1",
 		}
 		if query.Get("deflate") == "1" {
 			s.deflate = newStream()
@@ -562,11 +560,9 @@ func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
 				}
 			} else {
 				var last jsontext.Value
-				if s.patch {
-					callCtx = api.WithPatchEmitter(running, func(patch jsontext.Value) error {
-						return s.writePatch(running, key, &last, ackCh, patch)
-					})
-				}
+				callCtx = api.WithPatchEmitter(running, func(patch jsontext.Value) error {
+					return s.writePatch(running, key, &last, ackCh, patch)
+				})
 				emit = func(event jsontext.Value) error {
 					return s.writeEvent(running, key, &last, ackCh, event)
 				}
@@ -620,15 +616,13 @@ func (s *session) sendResponse(id callID, result jsontext.Value, refused *api.Er
 }
 
 // writeEvent sends a binary snapshot stream's event, as a patch on last when
-// the client takes patches and the patch is clearly smaller.
+// the patch is clearly smaller.
 func (s *session) writeEvent(ctx context.Context, id callID, last *jsontext.Value, ackCh <-chan struct{}, event jsontext.Value) error {
-	if s.patch {
-		before := *last
-		*last = event
-		if len(before) > 0 && len(event) >= patchFrom {
-			if patch := api.DiffJSON(before, event); len(patch) < len(event)/4*3 {
-				return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
-			}
+	before := *last
+	*last = event
+	if len(before) > 0 && len(event) >= patchFrom {
+		if patch := api.DiffJSON(before, event); len(patch) < len(event)/4*3 {
+			return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagPatch, id.number, patch, nil))
 		}
 	}
 	return s.writeAcked(ctx, ackCh, appendBinaryReply(nil, TagEvent, id.number, event, nil))

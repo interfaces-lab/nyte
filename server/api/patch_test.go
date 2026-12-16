@@ -1,47 +1,18 @@
-package connections
+package api_test
 
 import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
-
-// ApplyPatch turns base into the event a TagPatch frame carries, as a client
-// does, but written apart from the diff, on jsontext's own reading of JSON.
-func ApplyPatch(base, patch jsontext.Value) (jsontext.Value, error) {
-	var p []jsontext.Value
-	if err := json.Unmarshal(patch, &p); err != nil || len(p) == 0 {
-		return nil, fmt.Errorf("patch %s isn't an array: %w", patch, err)
-	}
-	var kind int
-	if err := json.Unmarshal(p[0], &kind); err != nil {
-		return nil, err
-	}
-	if kind != 0 && len(base) == 0 {
-		return nil, fmt.Errorf("patch %s has nothing to patch", patch)
-	}
-	switch {
-	case kind == 0 && len(p) == 2:
-		return p[1], nil
-	case kind == 1 && len(p) >= 2 && len(p) <= 4 && base.Kind() == '{':
-		return applyObject(base, p)
-	case kind == 2 && len(p) >= 3 && len(p) <= 5 && base.Kind() == '[':
-		return applyArray(base, p)
-	case kind == 3 && len(p) == 4 && base.Kind() == '"':
-		return applyString(base, p)
-	}
-	return nil, fmt.Errorf("patch %s doesn't apply to %.40s", patch, base)
-}
 
 type pair struct {
 	name  string
@@ -75,127 +46,6 @@ func items(raw jsontext.Value) ([]jsontext.Value, error) {
 	return out, err
 }
 
-func applyObject(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error) {
-	was, err := pairs(base)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := pairs(p[1])
-	if err != nil {
-		return nil, err
-	}
-	var removed, order []string
-	if len(p) > 2 {
-		err = json.Unmarshal(p[2], &removed)
-		if err != nil {
-			return nil, err
-		}
-	}
-	values := map[string]jsontext.Value{}
-	for _, m := range was {
-		values[m.name] = m.value
-	}
-	if len(p) > 3 {
-		err = json.Unmarshal(p[3], &order)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		for _, m := range was {
-			if !slices.Contains(removed, m.name) {
-				order = append(order, m.name)
-			}
-		}
-		for _, m := range changes {
-			if _, had := values[m.name]; !had {
-				order = append(order, m.name)
-			}
-		}
-	}
-	for _, m := range changes {
-		if values[m.name], err = ApplyPatch(values[m.name], m.value); err != nil {
-			return nil, err
-		}
-	}
-	out := []byte{'{'}
-	for i, name := range order {
-		value, ok := values[name]
-		if !ok {
-			return nil, fmt.Errorf("the order names %q, which the object doesn't have", name)
-		}
-		if i > 0 {
-			out = append(out, ',')
-		}
-		out, _ = jsontext.AppendQuote(out, name)
-		out = append(append(out, ':'), value...)
-	}
-	return append(out, '}'), nil
-}
-
-func applyArray(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error) {
-	was, err := items(base)
-	if err != nil {
-		return nil, err
-	}
-	var from, n int
-	if err := errors.Join(json.Unmarshal(p[1], &from), json.Unmarshal(p[2], &n)); err != nil {
-		return nil, err
-	}
-	if from < 0 || n < 0 || from+n > len(was) {
-		return nil, fmt.Errorf("[%d, %d) is outside an array of %d", from, from+n, len(was))
-	}
-	now := append([]jsontext.Value{}, was[from:from+n]...)
-	if len(p) > 3 {
-		changes, err := pairs(p[3])
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range changes {
-			i, err := strconv.Atoi(m.name)
-			if err != nil || i < 0 || i >= n {
-				return nil, fmt.Errorf("index %q is outside the %d kept", m.name, n)
-			}
-			if now[i], err = ApplyPatch(now[i], m.value); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if len(p) > 4 {
-		tail, err := items(p[4])
-		if err != nil {
-			return nil, err
-		}
-		now = append(now, tail...)
-	}
-	out := []byte{'['}
-	for i, element := range now {
-		if i > 0 {
-			out = append(out, ',')
-		}
-		out = append(out, element...)
-	}
-	return append(out, ']'), nil
-}
-
-func applyString(base jsontext.Value, p []jsontext.Value) (jsontext.Value, error) {
-	var (
-		was, rest string
-		from, n   int
-	)
-	if err := errors.Join(json.Unmarshal(base, &was), json.Unmarshal(p[1], &from), json.Unmarshal(p[2], &n), json.Unmarshal(p[3], &rest)); err != nil {
-		return nil, err
-	}
-	units := utf16.Encode([]rune(was))
-	if from < 0 || n < 0 || from+n > len(units) {
-		return nil, fmt.Errorf("[%d, %d) is outside a string of %d", from, from+n, len(units))
-	}
-	kept := units[from : from+n]
-	if n > 0 && (kept[0] >= 0xdc00 && kept[0] < 0xe000 || kept[n-1] >= 0xd800 && kept[n-1] < 0xdc00) {
-		return nil, fmt.Errorf("[%d, %d) splits a surrogate pair", from, from+n)
-	}
-	return jsontext.AppendQuote(nil, string(utf16.Decode(kept))+rest)
-}
-
 // normal writes raw the one way jsontext writes it, keeping its order.
 func normal(tb testing.TB, raw []byte) string {
 	tb.Helper()
@@ -222,7 +72,7 @@ func roundTrip(t *testing.T, base, next string) string {
 	if !patch.IsValid() {
 		t.Fatalf("the patch %s isn't JSON", patch)
 	}
-	got, err := ApplyPatch(jsontext.Value(base), patch)
+	got, err := api.ApplyPatch(jsontext.Value(base), patch)
 	if err != nil {
 		t.Fatalf("patch %s on %s: %v", patch, base, err)
 	}
@@ -516,4 +366,28 @@ func BenchmarkPatchSnapshot(b *testing.B) {
 			b.Fatalf("the patch is %d bytes", len(patch))
 		}
 	}
+}
+
+func FuzzPatch(f *testing.F) {
+	long := `the model writes on and on; the model writes on and on; the model writes on and on`
+	f.Add([]byte(`{"a":1,"b":"x"}`), []byte(`{"b":"x","c":[1,2]}`))
+	f.Add([]byte(`[{"id":"a","n":1},{"id":"b"}]`), []byte(`[{"id":"b","n":2},{"id":"c"}]`))
+	f.Add([]byte(`{"text":"`+long+`"}`), []byte(`{"text":"`+long+` 😀 more"}`))
+	f.Add([]byte(`"0123é`+long+`"`), []byte(`"3é`+long+`\n\u00e9"`))
+	f.Add([]byte(`["a","b","c"]`), []byte(`["b","c","d"]`))
+	f.Add([]byte(`{"\u0061":1, "b" : [ 1 , 2 ]}`), []byte(`{"b":[2],"a":1}`))
+
+	f.Fuzz(func(t *testing.T, base, next []byte) {
+		if !jsontext.Value(base).IsValid() || !jsontext.Value(next).IsValid() {
+			return
+		}
+		patch := api.DiffJSON(base, next)
+		got, err := api.ApplyPatch(base, patch)
+		if err != nil {
+			t.Fatalf("patch %s on %s: %v", patch, base, err)
+		}
+		if normal(t, got) != normal(t, next) {
+			t.Fatalf("patch %s on %s made %s, want %s", patch, base, got, next)
+		}
+	})
 }
