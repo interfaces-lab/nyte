@@ -393,6 +393,18 @@ func loginShell() string {
 	return "/bin/zsh"
 }
 
+// newScreen makes the emulator that follows a terminal's output and draws the screen a reset
+// sends. It clusters graphemes, as the clients' emulators do, so a screen restored from its
+// snapshot lays out an emoji with a modifier as the bytes draw it there.
+func newScreen(columns, rows uint16) (*libghostty.Terminal, error) {
+	return libghostty.NewTerminal(
+		libghostty.WithSize(columns, rows),
+		libghostty.WithMaxScrollbackBytes(logLimit),
+		libghostty.WithContinuationMaxBytes(continuationLimit),
+		libghostty.WithModeDefault(libghostty.ModeGraphemeCluster, true),
+	)
+}
+
 func launch(ctx context.Context, listed Terminal, dir, program string, args []string) (*terminal, error) {
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), program, args...) //nolint:gosec // Running the owner's shell and commands is what a terminal is for.
 	cmd.Dir = dir
@@ -402,7 +414,7 @@ func launch(ctx context.Context, listed Terminal, dir, program string, args []st
 	started := tree.Tree{Tag: listed.ID.String() + "/" + strconv.FormatInt(listed.Epoch, 10)}
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=Nyte", started.Env())
 
-	screen, err := libghostty.NewTerminal(libghostty.WithSize(listed.Columns, listed.Rows), libghostty.WithMaxScrollbackBytes(logLimit), libghostty.WithContinuationMaxBytes(continuationLimit))
+	screen, err := newScreen(listed.Columns, listed.Rows)
 	if err != nil {
 		return nil, err
 	}
