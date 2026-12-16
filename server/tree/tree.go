@@ -1,3 +1,6 @@
+// Package tree ends the processes a command started, even those that left
+// its process group, by the session they run in or the tag in their
+// environment.
 package tree
 
 import (

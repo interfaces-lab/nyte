@@ -1,3 +1,6 @@
+// Package keepalive watches a WebSocket the server accepted: it pings a
+// peer that has gone quiet and closes a connection whose writes stall,
+// without dropping one whose machine was asleep.
 package keepalive
 
 import (
@@ -13,11 +16,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Limits configures idle ping and stalled-write timeouts for a WebSocket connection.
+// Limits are the times a watched connection waits.
 type Limits struct {
-	Quiet  time.Duration
+	// Quiet is how long the peer may send nothing before it is pinged.
+	Quiet time.Duration
+	// Answer is how long a ping waits for its pong.
 	Answer time.Duration
-	Stall  time.Duration
+	// Stall is how long a write may move no bytes before the connection
+	// is closed.
+	Stall time.Duration
 
 	asleep func() time.Duration
 }

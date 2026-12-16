@@ -1,3 +1,5 @@
+// Package id defines the server's typed IDs: a prefix naming the kind, an
+// underscore and a lowercase UUIDv7, as in chat_01890a5d-ac96-774b-bcce-b302099a8057.
 package id
 
 import (
@@ -42,6 +44,7 @@ func (push) spec() (string, string)      { return "push", "id.Push" }
 func (terminal) spec() (string, string)  { return "term", "id.Terminal" }
 func (workspace) spec() (string, string) { return "workspace", "id.Workspace" }
 
+// NewChat, NewRun, NewEntry and NewTerminal make a new ID of their kind.
 func NewChat() Chat         { return Chat{value: uuid.NewV7()} }
 func NewRun() Run           { return Run{value: uuid.NewV7()} }
 func NewEntry() Entry       { return Entry{value: uuid.NewV7()} }
