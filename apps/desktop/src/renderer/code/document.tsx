@@ -1,5 +1,4 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { ServerError } from "@nyte-ai/sdk/server";
 import type { Events } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
@@ -181,6 +180,7 @@ function createDocument(input: {
   let applying = false;
   let pending: { readonly range: EditorChange["range"]; readonly text: string }[] = [];
   let sending: Promise<void> | undefined;
+  let stale = false;
   let first = true;
   let latestText = "";
   let markers: Marker[] = [];
@@ -208,6 +208,7 @@ function createDocument(input: {
 
   const take = (text: string): void => {
     latestText = text;
+    pending = [];
     const current = input.editor();
 
     if (current === undefined) return;
@@ -235,7 +236,13 @@ function createDocument(input: {
 
   const send = async (): Promise<void> => {
     try {
-      while (pending.length > 0 && !stop.signal.aborted) {
+      while ((pending.length > 0 || stale) && !stop.signal.aborted) {
+        if (stale) {
+          stale = false;
+          await resync().catch(() => undefined);
+          continue;
+        }
+
         const changes = pending;
 
         pending = [];
@@ -248,12 +255,8 @@ function createDocument(input: {
           );
 
           version = revised.version;
-        } catch (cause: unknown) {
-          if (stop.signal.aborted) return;
-          pending = [];
-          if (cause instanceof ServerError && cause.code === "conflict") {
-            await resync().catch(() => undefined);
-          }
+        } catch {
+          stale = true;
         }
       }
     } finally {
@@ -364,10 +367,16 @@ function createDocument(input: {
 
     const current = input.editor();
 
+    if (sending !== undefined) {
+      stale = true;
+
+      return;
+    }
+
     if (event.from === undefined) {
       version = event.version;
       take(event.text ?? "");
-    } else if (event.from !== version || sending !== undefined || current === undefined) {
+    } else if (event.from !== version || current === undefined) {
       void resync().catch(() => undefined);
 
       return;
