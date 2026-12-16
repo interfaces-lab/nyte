@@ -179,7 +179,8 @@ function createDocument(input: {
   let seeded = false;
   let version = 0;
   let applying = false;
-  let sending = Promise.resolve();
+  let pending: { readonly range: EditorChange["range"]; readonly text: string }[] = [];
+  let sending: Promise<void> | undefined;
   let first = true;
   let latestText = "";
   let markers: Marker[] = [];
@@ -232,43 +233,45 @@ function createDocument(input: {
     input.onSymbolsStale();
   };
 
+  const send = async (): Promise<void> => {
+    try {
+      while (pending.length > 0 && !stop.signal.aborted) {
+        const changes = pending;
+
+        pending = [];
+
+        try {
+          const revised = await input.connection.call(
+            "documents.change",
+            { folder: input.folder, path: input.path, version, origin, changes },
+            { signal: stop.signal },
+          );
+
+          version = revised.version;
+        } catch (cause: unknown) {
+          if (stop.signal.aborted) return;
+          pending = [];
+          if (cause instanceof ServerError && cause.code === "conflict") {
+            await resync().catch(() => undefined);
+          }
+        }
+      }
+    } finally {
+      sending = undefined;
+    }
+  };
+
   const opened: DocumentHandle = {
     edited(changes) {
       if (applying || stop.signal.aborted) return;
-      const base = version;
-      version += 1;
-
-      sending = sending
-        .then(() => {
-          if (stop.signal.aborted) return undefined;
-
-          return input.connection.call(
-            "documents.change",
-            {
-              folder: input.folder,
-              path: input.path,
-              version: base,
-              origin,
-              changes: changes
-                .toSorted((firstChange, secondChange) => secondChange.start - firstChange.start)
-                .map((change) => ({ range: change.range, text: change.text })),
-            },
-            { signal: stop.signal },
-          );
-        })
-        .then(
-          () => undefined,
-          (cause: unknown) => {
-            if (stop.signal.aborted) return undefined;
-            if (cause instanceof ServerError && cause.code === "conflict") {
-              return resync().catch(() => undefined);
-            }
-
-            return undefined;
-          },
-        );
+      pending.push(
+        ...changes
+          .toSorted((firstChange, secondChange) => secondChange.start - firstChange.start)
+          .map((change) => ({ range: change.range, text: change.text })),
+      );
+      sending ??= send();
     },
-    flush: () => sending,
+    flush: () => sending ?? Promise.resolve(),
     async save(overwrite) {
       await sending;
       if (stop.signal.aborted) return;
