@@ -1,3 +1,4 @@
+import { findModel } from "@nyte-ai/sdk/view";
 import {
   changesDialog,
   dialogItems,
@@ -698,9 +699,10 @@ export function listKey(state: State, dialog: List, key: string): Step {
 
   if (purpose.kind === "models" && selected !== undefined) {
     const model = readModelKey(selected);
-
+    const listed = findModel(state.models ?? undefined, model);
+    const base = listed === undefined ? model : { provider: model.provider, id: listed.model.id };
     const listing = state.models?.listings.find(
-      (candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id,
+      (candidate) => candidate.model.provider === base.provider && candidate.model.id === base.id,
     );
 
     if (key === "^d") {
@@ -711,11 +713,14 @@ export function listKey(state: State, dialog: List, key: string): Step {
     }
 
     if (key === "^s") {
-      return stay(state, call("models.set_listing", { model, starred: listing?.starred !== true }));
+      return stay(
+        state,
+        call("models.set_listing", { model: base, starred: listing?.starred !== true }),
+      );
     }
 
     return key === "^x"
-      ? stay(state, call("models.set_listing", { model, hidden: true }))
+      ? stay(state, call("models.set_listing", { model: base, hidden: true }))
       : stay(state);
   }
 

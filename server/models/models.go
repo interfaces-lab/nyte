@@ -210,6 +210,18 @@ func (m *Models) Restore(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// A list published before a model carried its modes also listed each
+		// set of them as a model of its own, such as opus-fast. The model
+		// that runs it with its modes on answers for it now.
+		for i, provider := range providers {
+			var kept []Model
+			for _, model := range provider.Models {
+				if !slices.ContainsFunc(provider.Models, func(other Model) bool { return other.ID != model.ID && other.runs(model.ID) }) {
+					kept = append(kept, model)
+				}
+			}
+			providers[i].Models = kept
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.providers, m.remembered = providers, providers

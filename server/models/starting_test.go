@@ -166,3 +166,22 @@ func TestAModelRunsWithItsModesOnUnderItsIDAndTheirs(t *testing.T) {
 		owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: id}}).AssertCode(api.CodeBadRequest)
 	}
 }
+
+func TestAListPublishedWithAModelPerModeSetIsRestoredWithoutThem(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	wide := offering("acme", "api",
+		offered("wide-1-fast", nil),
+		offered("wide-1", params{"modes": []string{"fast"}}),
+		offered("narrow-1", nil),
+	)
+	app.Engine().Call("engine.publish", params{"providers": []params{wide}}).AssertOK()
+	app.Restart()
+
+	app.Owner().Call("models.list", params{}).JSON().
+		Count("providers.0.models", 2).
+		Equals("providers.0.models.0.id", "wide-1").
+		Equals("providers.0.models.1.id", "narrow-1").
+		Equals("default.model", model{Provider: "acme", ID: "wide-1"})
+}

@@ -1,4 +1,5 @@
 import type { ModelsView, StoreModel } from "../server/client.ts";
+import { findModel } from "./model-catalog.ts";
 
 /** How much of its model's context window the chat's latest response took. */
 export interface ChatContext {
@@ -18,9 +19,7 @@ export function chatContext(
   const ref = model ?? modelsView?.default.model;
 
   if (tokens === undefined || ref === undefined) return undefined;
-  const window = modelsView?.providers
-    .find((provider) => provider.id === ref.provider)
-    ?.models.find((option) => option.id === ref.id)?.context_window;
+  const window = findModel(modelsView, ref)?.model.context_window;
 
   return window === undefined ? undefined : { tokens, window };
 }

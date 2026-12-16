@@ -1,4 +1,5 @@
 import type { ModelsView, StoreDelivery as Delivery, StoreModel } from "@nyte-ai/sdk/server";
+import { findModel } from "@nyte-ai/sdk/view";
 
 type RunningMessagePreference = Delivery;
 
@@ -125,12 +126,9 @@ export function runningPreference(
   models: ModelsView | undefined,
   model: StoreModel | undefined,
 ): RunningMessagePreference {
-  const ref = model ?? models?.default.model;
-  const steers = models?.providers
-    .find((provider) => provider.id === ref?.provider)
-    ?.models.find((option) => option.id === ref?.id)?.steer;
-
-  return steers === false ? "queue" : "steer";
+  return findModel(models, model ?? models?.default.model)?.model.steer === false
+    ? "queue"
+    : "steer";
 }
 
 type ComposerSituation =

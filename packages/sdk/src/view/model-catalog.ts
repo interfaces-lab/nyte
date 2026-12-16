@@ -7,7 +7,7 @@ import type {
   StoreModel,
   StoreThinking as Thinking,
 } from "../server/client.ts";
-import type { ModelInfo } from "./model-modes.ts";
+import type { ModelInfo, ModelMode } from "./model-modes.ts";
 
 /** A provider as `models.watch` lists it, with whether it is configured. */
 export type ProviderStatus = ModelsProvider;
@@ -37,6 +37,8 @@ export interface ModelOption {
   readonly info: ModelInfo;
   readonly listing: ModelListing;
   readonly listed: boolean;
+  /** Set when the model is not a plain release, such as `beta` or `deprecated`. */
+  readonly status?: string;
 }
 
 /** The models a picker offers, by provider; see {@linkcode toModelCatalog}. */
@@ -51,7 +53,11 @@ export interface ModelCatalog {
   readonly models: readonly ModelOption[];
 }
 
-function modeVariants(provider: string, model: ModelsModel): ModelInfo["variants"] {
+/**
+ * The models that run `model` with some of its modes on: each set of its modes, under its ID and
+ * theirs joined by dashes in the order it lists them, such as `opus-fast-daybreak`.
+ */
+export function modelVariants(provider: string, model: ModelsModel): ModelInfo["variants"] {
   const modes = model.modes ?? [];
 
   return Array.from({ length: 2 ** modes.length - 1 }, (_, set) => {
@@ -62,9 +68,31 @@ function modeVariants(provider: string, model: ModelsModel): ModelInfo["variants
 }
 
 /**
- * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows. A model's
- * variants are each set of its modes, under its ID and theirs joined by dashes in the order it
- * lists them, such as `opus-fast-daybreak`.
+ * The model `ref` names in a `models.watch` snapshot, and the modes it turns on: a model by its own
+ * ID, or one of its {@linkcode modelVariants}. A chat that names a variant, such as `opus-fast`,
+ * reads its context window, price and traits from the model it runs.
+ */
+export function findModel(
+  view: Pick<ModelsView, "providers"> | undefined,
+  ref: StoreModel | undefined,
+): { readonly model: ModelsModel; readonly modes: readonly ModelMode[] } | undefined {
+  if (ref === undefined) return undefined;
+  const models = view?.providers.find((provider) => provider.id === ref.provider)?.models ?? [];
+  const exact = models.find((model) => model.id === ref.id);
+
+  if (exact !== undefined) return { model: exact, modes: [] };
+  for (const model of models) {
+    const variant = modelVariants(ref.provider, model).find((each) => each.ref.id === ref.id);
+
+    if (variant !== undefined) return { model, modes: variant.modes };
+  }
+
+  return undefined;
+}
+
+/**
+ * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows, each model with
+ * its {@linkcode modelVariants}.
  */
 export function toModelCatalog(view: ModelsView): ModelCatalog {
   const listings = new Map(
@@ -95,10 +123,11 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
           defaultThinking: model.default_thinking ?? "off",
           info: {
             ref: { provider: provider.id, id: model.id },
-            variants: modeVariants(provider.id, model),
+            variants: modelVariants(provider.id, model),
           },
           listing,
           listed: provider.configured && !off && savedListing?.hidden !== true,
+          ...(model.status === undefined ? {} : { status: model.status }),
         },
       ];
     });

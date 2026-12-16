@@ -11,6 +11,7 @@ import type {
 import {
   basename,
   chatModelChoice,
+  MODE_LABELS,
   MODEL_THINKING_LEVELS,
   runsOwnLoop,
   sessionModel,
@@ -329,44 +330,54 @@ function kindLabel(kind: ModelsKind | undefined): string | null {
   return kind === "harness" ? "harness" : kind === "acp" ? "ACP agent" : null;
 }
 
+function modelKey(model: StoreModel | undefined): string | undefined {
+  return model === undefined ? undefined : `${model.provider}/${model.id}`;
+}
+
 function modelItems(state: State): readonly Item[] {
   const view = state.models;
 
   if (view === null) return [];
   const catalog = toModelCatalog(view);
   const providers = new Map(catalog.providers.map((provider) => [provider.id, provider]));
-  const choice = chatModelChoice(view.default, {
-    model: state.model ?? undefined,
-    thinking: state.thinking ?? undefined,
-  });
-  const chosenKey = sessionModel(catalog, choice).option?.key;
-  const defaultKey = sessionModel(catalog, {
-    model: view.default.model,
-    thinking: view.default.thinking,
-  }).option?.key;
+  const chosenKey = modelKey(
+    chatModelChoice(view.default, { model: state.model ?? undefined }).model,
+  );
+  const defaultKey = modelKey(view.default.model);
 
   return catalog.models
     .filter((option) => !catalog.disabled.includes(option.provider) && option.listing !== "hidden")
-    .map((option) => {
+    .flatMap((option) => {
       const provider = providers.get(option.provider);
       const starred = option.listing === "favorite";
       const configured = provider?.configured === true;
+      const rows = [
+        { ref: option.info.ref, name: option.name },
+        ...option.info.variants.map((variant) => ({
+          ref: variant.ref,
+          name: [option.name, ...variant.modes.map((mode) => MODE_LABELS[mode])].join(" "),
+        })),
+      ];
 
-      const item: Item = {
-        id: option.key,
-        label: `${starred ? "★ " : ""}${option.name}`,
-        detail: [
-          provider?.name ?? option.provider,
-          kindLabel(option.kind),
-          defaultKey === option.key ? "the default" : null,
-          configured ? null : "not signed in",
-        ]
-          .filter((part) => part !== null)
-          .join(" · "),
-        tone: chosenKey === option.key ? "accent" : "foreground",
-      };
+      return rows.map(({ ref, name }) => {
+        const id = `${ref.provider}/${ref.id}`;
+        const item: Item = {
+          id,
+          label: `${starred ? "★ " : ""}${name}`,
+          detail: [
+            provider?.name ?? option.provider,
+            kindLabel(option.kind),
+            defaultKey === id ? "the default" : null,
+            configured ? null : "not signed in",
+            option.status ?? null,
+          ]
+            .filter((part) => part !== null)
+            .join(" · "),
+          tone: chosenKey === id ? "accent" : "foreground",
+        };
 
-      return { rank: starred ? 0 : configured ? 1 : 2, item };
+        return { rank: starred ? 0 : configured ? 1 : 2, item };
+      });
     })
     .toSorted((a, b) => a.rank - b.rank)
     .map((row) => row.item);
