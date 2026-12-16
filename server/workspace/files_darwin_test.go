@@ -648,6 +648,28 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	late.Next().Equals("text", whole).Missing("from").Missing("edits")
 }
 
+func TestAnEditPastTheEndOfALineReachesFollowersWhereItLanded(t *testing.T) {
+	t.Parallel()
+
+	dir := realTempDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "crlf.txt"), []byte("abc\r\ndef\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := params{"folder": dir, "path": "crlf.txt"}
+	change := func(character int) params {
+		return params{"folder": dir, "path": "crlf.txt", "version": 1, "changes": []params{{"range": params{"start": params{"line": 0, "character": character}, "end": params{"line": 0, "character": character}}, "text": "X"}}}
+	}
+
+	server := nytetest.New(t).Owner()
+	follower := server.Watch("documents.open", at)
+	follower.Next()
+
+	server.Call("documents.change", change(-1)).AssertCode(api.CodeBadRequest)
+	server.Call("documents.change", change(99)).AssertOK()
+	follower.Next().Equals("edits", []params{{"range": params{"start": params{"line": 0, "character": 3}, "end": params{"line": 0, "character": 3}}, "text": "X"}})
+	server.Call("documents.read", at).JSON().Equals("text", "abcX\r\ndef\r\n")
+}
+
 func uploading(t *testing.T, server *nytetest.Client, dir, head string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 

@@ -369,24 +369,29 @@ func onDisk(root *os.Root, path string) (string, string, fs.FileInfo, error) {
 
 func (d *document) apply(edits []Edit, origin string) error {
 	text := d.text
-	for _, edit := range edits {
+	applied := make([]Edit, len(edits))
+	for i, edit := range edits {
 		start, end := 0, len(text)
 		if edit.Range != nil {
-			start, end = offset(text, edit.Range.Start), offset(text, edit.Range.End)
+			var from, to Position
+			start, from = offset(text, edit.Range.Start)
+			end, to = offset(text, edit.Range.End)
 			if start < 0 || end < start {
 				return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s has no span from line %d to line %d at version %d", d.path, edit.Range.Start.Line, edit.Range.End.Line, d.version)}
 			}
+			edit.Range = &Span{Start: from, End: to}
 		}
 		if len(text)-(end-start)+len(edit.Text) > contentLimit {
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be over %d bytes, the most a document holds; nothing was changed", d.path, contentLimit)}
 		}
 		text = text[:start] + edit.Text + text[end:]
+		applied[i] = edit
 	}
 	d.text, d.dirty = text, text != d.base
 	d.version++
 	d.origin = origin
-	s := step{version: d.version, origin: origin, edits: edits}
-	for _, edit := range edits {
+	s := step{version: d.version, origin: origin, edits: applied}
+	for _, edit := range applied {
 		s.size += len(edit.Text)
 	}
 	d.steps = append(d.steps, s)
@@ -446,33 +451,35 @@ func (d *document) stepsAfter(version int) ([]step, bool) {
 	return d.steps[first:], true
 }
 
-// offset is where a position falls in text: a line counted from 0 and a
-// character counted in UTF-16 units, held to the end of its line.
-func offset(text string, at Position) int {
-	if at.Line < 0 {
-		return -1
+// offset is where a position falls in text, and the position it is: a line
+// counted from 0 and a character counted in UTF-16 units, held to the end of
+// its line, before a line break of \r\n. A position on no line of text, or at
+// a negative character, is at -1.
+func offset(text string, at Position) (int, Position) {
+	if at.Line < 0 || at.Character < 0 {
+		return -1, at
 	}
 	start := 0
 	for range at.Line {
 		next := strings.IndexByte(text[start:], '\n')
 		if next < 0 {
-			return -1
+			return -1, at
 		}
 		start += next + 1
 	}
 	line := text[start:]
 	if end := strings.IndexByte(line, '\n'); end >= 0 {
-		line = line[:end]
+		line = strings.TrimSuffix(line[:end], "\r")
 	}
-	i := 0
-	for counted := 0; counted < at.Character && i < len(line); counted++ {
+	i, counted := 0, 0
+	for ; counted < at.Character && i < len(line); counted++ {
 		r, size := utf8.DecodeRuneInString(line[i:])
 		i += size
 		if r > 0xFFFF {
 			counted++
 		}
 	}
-	return start + i
+	return start + i, Position{Line: at.Line, Character: counted}
 }
 
 func (d *document) setBase(base, disk string, seen fs.FileInfo) {
