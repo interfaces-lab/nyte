@@ -12,7 +12,6 @@ import type {
   StoreItem,
 } from "@nyte-ai/sdk/server";
 import { runIsActive } from "@nyte-ai/sdk/view";
-import { keepSame } from "../lib/same.ts";
 
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
@@ -41,8 +40,8 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
 
   if (info === undefined) throw new Error("Each chat snapshot must carry the chat.");
 
-  const sent = keepSame(view?.turns ?? [], event.turns ?? [], (turn) => turn.id);
-  const sentRuns = keepSame(view?.runs.values() ?? [], event.runs ?? [], (run) => run.id);
+  const sent = event.turns ?? [];
+  const sentRuns = event.runs ?? [];
   const start = sent[0]?.id ?? null;
   const base = {
     info,
@@ -51,7 +50,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
     inbox: event.inbox ?? [],
     waiting: event.waiting ?? 0,
     waitingIds: event.waiting_ids ?? [],
-    live: liveFrom(event.live, view?.live ?? null),
+    live: event.live ?? null,
   };
 
   if (view === null || view.start !== start) {
@@ -100,29 +99,12 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-export function applyWorkEvent(event: ChatsWorkChange, before: TurnWork | null = null): TurnWork {
+export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   return {
-    steps: keepSame(before?.steps ?? [], event.steps ?? [], (step) => step.key),
+    steps: event.steps ?? [],
     earlier: event.earlier ?? null,
-    live: liveFrom(event.live, before?.live ?? null),
+    live: event.live ?? null,
   };
-}
-
-function liveFrom(next: ChatsLive | undefined, before: ChatsLive | null): ChatsLive | null {
-  if (next === undefined) return null;
-
-  const items = keepSame(
-    before?.run === next.run ? before.items : [],
-    next.items,
-    (item) => item.id,
-  );
-
-  return before !== null &&
-    before.run === next.run &&
-    before.items.length === items.length &&
-    before.items.every((item, index) => item === items[index])
-    ? before
-    : { run: next.run, items };
 }
 
 export function liveRun(view: ChatView | null): ChatsRunView | null {

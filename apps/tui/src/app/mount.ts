@@ -6,6 +6,7 @@ import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import type { Ports } from "../effects/ports.ts";
 import { createRunner } from "../effects/runner.ts";
 import type { Runner } from "../effects/runner.ts";
+import type { ProgramStatus } from "../lib/program-status.ts";
 import { themeFor } from "../lib/theme.ts";
 import type { CliTheme } from "../lib/theme.ts";
 import { initialState } from "../model/state.ts";
@@ -63,6 +64,15 @@ function syntaxStyles(theme: CliTheme, renderer: CliRenderer): Syntax {
   return { normal: style(false), subtle: style(true) };
 }
 
+function sameProgramStatus(a: ProgramStatus, b: ProgramStatus): boolean {
+  return (
+    a.state === b.state &&
+    a.msg === b.msg &&
+    a.title === b.title &&
+    (a.state !== "blocked" || (b.state === "blocked" && a.kind === b.kind))
+  );
+}
+
 export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): MountedApp {
   return createRoot((dispose) => {
     const runner = createRunner(ports, (msg) => store.dispatch(msg));
@@ -89,13 +99,19 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
 
     renderer.on(CliRenderEvents.THEME_MODE, onTheme);
 
-    createEffect(() => {
-      const { title } = store.screen();
-
-      ports.terminal.setTitle(title === "" ? "Nyte" : `Nyte - ${title}`);
+    const title = createMemo(() => store.screen().title);
+    const program = createMemo(() => store.screen().program, undefined, {
+      equals: sameProgramStatus,
     });
-    createEffect(() => ports.terminal.programStatus(store.screen().program));
-    createEffect(() => ports.terminal.programResume(store.screen().resume));
+    const resume = createMemo(() => store.screen().resume);
+
+    createEffect(() => {
+      const value = title();
+
+      ports.terminal.setTitle(value === "" ? "Nyte" : `Nyte - ${value}`);
+    });
+    createEffect(() => ports.terminal.programStatus(program()));
+    createEffect(() => ports.terminal.programResume(resume()));
 
     const onFocus = (): void => {
       ports.connection.wake();

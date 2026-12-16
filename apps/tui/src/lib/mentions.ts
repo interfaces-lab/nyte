@@ -18,6 +18,16 @@ const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s]+/g
 
 const TRAILING = /[.,;:!?)]+$/u;
 
+const CACHE_LIMIT = 256;
+
+const shownCache = new Map<string, { readonly text: string; readonly mentions: readonly Span[] }>();
+
+const codeCache = new Map<string, string>();
+
+function cacheKey(folder: string, text: string): string {
+  return `${folder}\0${text}`;
+}
+
 function sentAs(typed: string, known: Mentionable): string | null {
   const name = typed.slice(1);
   const skill = known.skills.get(name);
@@ -89,6 +99,11 @@ export function shownMentions(
   text: string,
   folder: string,
 ): { readonly text: string; readonly mentions: readonly Span[] } {
+  if (!text.includes("@file://") && !text.includes("[$")) return { text, mentions: [] };
+  const key = cacheKey(folder, text);
+  const cached = shownCache.get(key);
+
+  if (cached !== undefined) return cached;
   const mentions: Span[] = [];
   let out = "";
   let at = 0;
@@ -100,10 +115,20 @@ export function shownMentions(
     at = match.index + match[0].length;
   }
 
-  return { text: out + text.slice(at), mentions };
+  const result = { text: out + text.slice(at), mentions };
+
+  if (shownCache.size >= CACHE_LIMIT) shownCache.clear();
+  shownCache.set(key, result);
+
+  return result;
 }
 
 export function codeMentions(text: string, folder: string): string {
+  if (!text.includes("@file://") && !text.includes("[$")) return text;
+  const key = cacheKey(folder, text);
+  const cached = codeCache.get(key);
+
+  if (cached !== undefined) return cached;
   let out = "";
   let at = 0;
 
@@ -112,5 +137,10 @@ export function codeMentions(text: string, folder: string): string {
     at = match.index + match[0].length;
   }
 
-  return out + text.slice(at);
+  const result = out + text.slice(at);
+
+  if (codeCache.size >= CACHE_LIMIT) codeCache.clear();
+  codeCache.set(key, result);
+
+  return result;
 }

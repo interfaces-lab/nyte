@@ -104,7 +104,9 @@ function textBody(
 }
 
 function diffBody(diff: OutputDiff, expanded: boolean): CardBody {
-  if (expanded) return { kind: "diff", diff, more: null };
+  if (expanded) {
+    return { kind: "diff", diff: { ...diff, sections: [...diff.sections] }, more: null };
+  }
   const sections = [];
   let rows = 0;
 

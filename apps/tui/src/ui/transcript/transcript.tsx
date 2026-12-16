@@ -1,9 +1,10 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid";
-import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { createComputed, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { useApp } from "../../app/context.tsx";
 import { GLYPHS } from "../../lib/constants.ts";
-import { createKeyed } from "../keyed.ts";
+import type { TranscriptModel } from "../../model/transcript.ts";
 import { Column } from "./block.tsx";
 import { TurnView } from "./turn.tsx";
 
@@ -11,12 +12,13 @@ export function Transcript(): JSX.Element {
   const app = useApp();
   const { theme, screen } = app;
   let box: ScrollBoxRenderable | undefined;
-  const transcript = createMemo(() => screen().transcript);
   const expanded = createMemo(() => screen().expanded);
-  const turns = createKeyed(
-    () => transcript().turns,
-    (turn) => turn.key,
-  );
+  const derived = createMemo(() => screen().transcript);
+  const [transcript, setTranscript] = createStore<TranscriptModel>({ turns: [], earlier: false });
+
+  createComputed(() => {
+    setTranscript(reconcile(derived(), { key: "key", merge: true }));
+  });
 
   onMount(() => {
     const detach = app.attach.scroll((to) => {
@@ -60,13 +62,13 @@ export function Transcript(): JSX.Element {
       }}
     >
       <Column>
-        <Show when={transcript().earlier}>
+        <Show when={transcript.earlier}>
           <text fg={theme().dim} selectable={false} wrapMode="none">
             {`${GLYPHS.steer} earlier turns · ctrl+home to read them`}
           </text>
         </Show>
-        <For each={turns.keys()}>
-          {(key) => <TurnView turn={turns.item(key)} expanded={expanded()} />}
+        <For each={transcript.turns}>
+          {(turn) => <TurnView turn={turn} expanded={expanded()} />}
         </For>
       </Column>
     </scrollbox>

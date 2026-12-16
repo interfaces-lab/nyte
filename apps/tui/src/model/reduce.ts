@@ -582,7 +582,7 @@ function workArrived(state: State, msg: Extract<Fact, { readonly kind: "work-eve
 
   if (view === null || !view.turns.some((turn) => turn.id === msg.turn)) return stay(state);
   const work = new Map(view.work);
-  const turnWork = applyWorkEvent(msg.event, view.work.get(msg.turn) ?? null);
+  const turnWork = applyWorkEvent(msg.event);
   work.set(msg.turn, turnWork);
 
   return readWhole(withView(state, { ...view, work }));

@@ -11,7 +11,6 @@ import {
 import { toolOutputPreview } from "../../lib/tool-card.ts";
 import type { Span } from "../../lib/mentions.ts";
 import type { Block, TurnModel, TurnStatus } from "../../model/transcript.ts";
-import { createKeyed } from "../keyed.ts";
 import { Column } from "./block.tsx";
 import { CardView } from "./card.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -186,10 +185,6 @@ export function TurnView(props: {
   readonly turn: TurnModel;
   readonly expanded: boolean;
 }): JSX.Element {
-  const blocks = createKeyed(
-    () => props.turn.blocks,
-    (block) => block.key,
-  );
   const { theme } = useApp();
   const worked = (): string | null => {
     const status = props.turn.status;
@@ -203,12 +198,12 @@ export function TurnView(props: {
 
   return (
     <Column id={`turn:${props.turn.key}`}>
-      <For each={blocks.keys()}>
-        {(key) => (
+      <For each={props.turn.blocks}>
+        {(block, index) => (
           <BlockView
-            block={blocks.item(key)}
+            block={block}
             expanded={props.expanded}
-            suffix={key === props.turn.blocks.at(-1)?.key ? worked() : null}
+            suffix={index() === props.turn.blocks.length - 1 ? worked() : null}
           />
         )}
       </For>
