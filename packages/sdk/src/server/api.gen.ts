@@ -711,7 +711,6 @@ export interface ModelsModel {
   thinking?: StoreThinking[];
   default_thinking?: StoreThinking;
   modes?: ModelsMode[];
-  variant?: ModelsVariant;
   steer?: boolean;
   cost?: ModelsCost;
   status?: string;
@@ -746,10 +745,6 @@ export interface ModelsStep {
   options?: StoreOption[];
 }
 export type ModelsStepType = "open" | "paste" | "choose" | "waiting" | "done" | "failed";
-export interface ModelsVariant {
-  base: string;
-  modes: ModelsMode[];
-}
 export interface ModelsView {
   connected: boolean;
   providers: ModelsProvider[];
@@ -3214,4 +3209,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "70bd0266dc8e";
+export const schemaHash = "c4ec30b0b54b";

@@ -88,21 +88,10 @@ interface Caller {
   ): Promise<AssistantMessage>;
 }
 
-const MODE_NAMES: Readonly<Record<Mode, string>> = { fast: "Fast", daybreak: "Daybreak" };
 const CHARACTERS_PER_TOKEN = 2;
 const SUMMARY_PART_CHARS = 2000;
 const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
-
-function modeCombinations(modes: readonly Mode[]): Mode[][] {
-  return Array.from({ length: 2 ** modes.length - 1 }, (_, index) =>
-    modes.filter((_, bit) => Math.floor((index + 1) / 2 ** bit) % 2 === 1),
-  );
-}
-
-function variantId(baseId: string, modes: readonly Mode[]): string {
-  return [baseId, ...modes].join("-");
-}
 
 function findModel(
   provider: ApiProvider,
@@ -111,28 +100,27 @@ function findModel(
   const exact = provider.models.find((model) => model.id === id);
   if (exact !== undefined) return { model: exact, modes: [] };
   for (const model of provider.models) {
-    const modes = modeCombinations(model.modes ?? []).find(
-      (each) => variantId(model.id, each) === id,
-    );
-    if (modes !== undefined) return { model, modes };
+    if (!id.startsWith(`${model.id}-`)) continue;
+    const named = id.slice(model.id.length + 1).split("-");
+    const modes = (model.modes ?? []).filter((mode) => named.includes(mode));
+    if (modes.length > 0 && modes.join("-") === named.join("-")) return { model, modes };
   }
   return undefined;
 }
 
-function toModelsModel(model: Model, modes: readonly Mode[]): ModelsModel {
+function toModelsModel(model: Model): ModelsModel {
   const thinking = supportedThinkingLevels(model);
   const { cost } = model;
   const isFree =
     !cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length;
   return {
-    id: variantId(model.id, modes),
-    name: [model.name, ...modes.map((mode) => MODE_NAMES[mode])].join(" "),
+    id: model.id,
+    name: model.name,
     context_window: model.contextWindow,
     max_tokens: model.maxTokens,
     images: model.images ? true : undefined,
     thinking: thinking.length === 0 ? undefined : thinking,
-    modes: modes.length === 0 && model.modes !== undefined ? [...model.modes] : undefined,
-    variant: modes.length === 0 ? undefined : { base: model.id, modes: [...modes] },
+    modes: model.modes === undefined ? undefined : [...model.modes],
     steer: true,
     cost: isFree
       ? undefined
@@ -151,16 +139,6 @@ function toModelsModel(model: Model, modes: readonly Mode[]): ModelsModel {
         },
     status: model.status,
   };
-}
-
-function toPublishedModels(provider: ApiProvider): ModelsModel[] {
-  const existingIds = new Set(provider.models.map((model) => model.id));
-  return provider.models.flatMap((model) => [
-    toModelsModel(model, []),
-    ...modeCombinations(model.modes ?? [])
-      .filter((modes) => !existingIds.has(variantId(model.id, modes)))
-      .map((modes) => toModelsModel(model, modes)),
-  ]);
 }
 
 function systemPrompt(turn: Turn): string {
@@ -266,7 +244,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           method: account.credential.type,
           active: account.id === active?.id ? true : undefined,
         })),
-        models: signedIn ? toPublishedModels(provider) : [],
+        models: signedIn ? provider.models.map(toModelsModel) : [],
         offers: provider.models.length,
       };
     });
@@ -743,7 +721,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         request.signal,
       );
     },
-    offered: (id) => toPublishedModels(requireProvider(id)),
+    offered: (id) => requireProvider(id).models.map(toModelsModel),
     probe,
     addProvider,
     selectAccount: ({ provider: id, account }, signal) =>

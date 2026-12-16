@@ -117,15 +117,10 @@ type (
 		Images          bool             `json:"images,omitzero"`
 		Thinking        []store.Thinking `json:"thinking,omitzero"`
 		DefaultThinking store.Thinking   `json:"default_thinking,omitzero"`
-		Modes           []Mode           `json:"modes,omitzero"`
-		Variant         *Variant         `json:"variant,omitzero"`
+		Modes           []Mode           `json:"modes,omitzero" jsonschema:"switches the model offers; it runs with some on under its ID and theirs, in this order, such as opus-fast or opus-fast-daybreak"`
 		Steer           *bool            `json:"steer,omitzero"`
 		Cost            *Cost            `json:"cost,omitzero"`
 		Status          string           `json:"status,omitzero"`
-	}
-	Variant struct {
-		Base  string `json:"base"`
-		Modes []Mode `json:"modes"`
 	}
 	// Cost is in dollars per million tokens.
 	Cost struct {
@@ -260,7 +255,7 @@ func (m *Models) Starting(chosen store.Default, listings []store.Listing, disabl
 			}
 			for _, offered := range provider.Models {
 				model := store.Model{Provider: provider.ID, ID: offered.ID}
-				if offered.Variant != nil || offered.Status != "" || slices.ContainsFunc(listings, func(listed store.Listing) bool { return listed.Hidden && listed.Model == model }) {
+				if offered.Status != "" || slices.ContainsFunc(listings, func(listed store.Listing) bool { return listed.Hidden && listed.Model == model }) {
 					continue
 				}
 				thinking := offered.DefaultThinking
@@ -274,11 +269,33 @@ func (m *Models) Starting(chosen store.Default, listings []store.Listing, disabl
 	return chosen
 }
 
-// offers reports whether a published provider lists model. m.mu is held.
+// offers reports whether a published provider lists model, or a model whose
+// modes it turns on. m.mu is held.
 func (m *Models) offers(model store.Model) bool {
 	return slices.ContainsFunc(m.providers, func(provider Provider) bool {
-		return provider.ID == model.Provider && slices.ContainsFunc(provider.Models, func(offered Model) bool { return offered.ID == model.ID })
+		return provider.ID == model.Provider && slices.ContainsFunc(provider.Models, func(offered Model) bool { return offered.runs(model.ID) })
 	})
+}
+
+// runs reports whether id names m, or m with some of its modes on: its ID
+// and theirs, joined by dashes in the order m lists them.
+func (m Model) runs(id string) bool {
+	if id == m.ID {
+		return true
+	}
+	rest, ok := strings.CutPrefix(id, m.ID+"-")
+	if !ok {
+		return false
+	}
+	modes := m.Modes
+	for mode := range strings.SplitSeq(rest, "-") {
+		at := slices.Index(modes, Mode(mode))
+		if at < 0 {
+			return false
+		}
+		modes = modes[at+1:]
+	}
+	return true
 }
 
 // written is how many bytes text takes inside a JSON string.

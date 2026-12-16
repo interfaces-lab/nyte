@@ -51,32 +51,20 @@ export interface ModelCatalog {
   readonly models: readonly ModelOption[];
 }
 
-type ModelVariant = ModelInfo["variants"][number];
+function modeVariants(provider: string, model: ModelsModel): ModelInfo["variants"] {
+  const modes = model.modes ?? [];
 
-function groupVariantsByBase(
-  providerId: string,
-  models: readonly ModelsModel[],
-): ReadonlyMap<string, readonly ModelVariant[]> {
-  const grouped = new Map<string, ModelVariant[]>();
+  return Array.from({ length: 2 ** modes.length - 1 }, (_, set) => {
+    const on = modes.filter((_mode, bit) => ((set + 1) >> bit) % 2 === 1);
 
-  for (const model of models) {
-    if (model.variant === undefined) continue;
-    const entry: ModelVariant = {
-      modes: model.variant.modes,
-      ref: { provider: providerId, id: model.id },
-    };
-    const existing = grouped.get(model.variant.base);
-
-    if (existing === undefined) grouped.set(model.variant.base, [entry]);
-    else existing.push(entry);
-  }
-
-  return grouped;
+    return { modes: on, ref: { provider, id: [model.id, ...on].join("-") } };
+  });
 }
 
 /**
- * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows; variants fold
- * into their base model.
+ * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows. A model's
+ * variants are each set of its modes, under its ID and theirs joined by dashes in the order it
+ * lists them, such as `opus-fast-daybreak`.
  */
 export function toModelCatalog(view: ModelsView): ModelCatalog {
   const listings = new Map(
@@ -84,10 +72,8 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
   );
   const models = view.providers.flatMap((provider) => {
     const off = view.disabled.includes(provider.id);
-    const variantsByBase = groupVariantsByBase(provider.id, provider.models);
 
     return provider.models.flatMap((model): ModelOption[] => {
-      if (model.variant !== undefined) return [];
       const key = `${provider.id}/${model.id}`;
       const savedListing = listings.get(key);
       const listing =
@@ -109,7 +95,7 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
           defaultThinking: model.default_thinking ?? "off",
           info: {
             ref: { provider: provider.id, id: model.id },
-            variants: variantsByBase.get(model.id) ?? [],
+            variants: modeVariants(provider.id, model),
           },
           listing,
           listed: provider.configured && !off && savedListing?.hidden !== true,

@@ -5181,8 +5181,11 @@
         "images": { "type": "boolean" },
         "thinking": { "type": "array", "items": { "$ref": "#/$defs/store.Thinking" } },
         "default_thinking": { "$ref": "#/$defs/store.Thinking" },
-        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } },
-        "variant": { "$ref": "#/$defs/models.Variant" },
+        "modes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/models.Mode" },
+          "description": "switches the model offers; it runs with some on under its ID and theirs, in this order, such as opus-fast or opus-fast-daybreak"
+        },
         "steer": { "type": "boolean" },
         "cost": { "$ref": "#/$defs/models.Cost" },
         "status": { "type": "string" }
@@ -5234,14 +5237,6 @@
     "models.StepType": {
       "type": "string",
       "enum": ["open", "paste", "choose", "waiting", "done", "failed"]
-    },
-    "models.Variant": {
-      "type": "object",
-      "properties": {
-        "base": { "type": "string" },
-        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } }
-      },
-      "required": ["base", "modes"]
     },
     "models.View": {
       "type": "object",
@@ -6393,7 +6388,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "70bd0266dc8e",
+  "hash": "c4ec30b0b54b",
   "services": {
     "type": "object",
     "properties": {

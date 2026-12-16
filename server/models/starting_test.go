@@ -48,8 +48,7 @@ func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing
 	harness := offering("claude-code", "harness", offered("opus", nil))
 	acme := offering("acme", "api",
 		offered("old-1", params{"status": "deprecated"}),
-		offered("wide-fast", params{"variant": params{"base": "wide-1", "modes": []string{"fast"}}}),
-		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low"}),
+		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low", "modes": []string{"fast", "daybreak"}}),
 		offered("narrow-1", nil),
 	)
 	wide, narrow, opus := model{Provider: "acme", ID: "wide-1"}, model{Provider: "acme", ID: "narrow-1"}, model{Provider: "claude-code", ID: "opus"}
@@ -150,4 +149,20 @@ func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
 	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
 	app.Engine().Call("engine.publish", params{"providers": []params{acme}}).AssertOK()
 	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
+}
+
+func TestAModelRunsWithItsModesOnUnderItsIDAndTheirs(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	acme := offering("acme", "api", offered("wide-1", params{"modes": []string{"fast", "daybreak"}}))
+	app.Engine().Call("engine.publish", params{"providers": []params{acme}}).AssertOK()
+
+	for _, id := range []string{"wide-1", "wide-1-fast", "wide-1-daybreak", "wide-1-fast-daybreak"} {
+		owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: id}}).AssertOK()
+	}
+	for _, id := range []string{"wide-1-daybreak-fast", "wide-1-fast-fast", "wide-1-turbo", "wide-1-"} {
+		owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: id}}).AssertCode(api.CodeBadRequest)
+	}
 }

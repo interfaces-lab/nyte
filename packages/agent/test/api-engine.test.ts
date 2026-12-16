@@ -277,7 +277,7 @@ test("every provider is an api provider with one ID, and one that can't be signe
     ]),
   ).toEqual([
     ["acme-messages", "api", true, ["m-1", "m-2"]],
-    ["acme-responses", "api", true, ["r-1", "r-1-fast"]],
+    ["acme-responses", "api", true, ["r-1"]],
     ["acme-completions", "api", true, ["c-1"]],
     ["unsigned", "api", false, []],
     ["claude", "api", false, []],
@@ -288,16 +288,18 @@ test("every provider is an api provider with one ID, and one that can't be signe
     { method: "oauth", name: "Claude Pro or Max", subscription: true },
     { method: "api_key", name: "API key" },
   ]);
-  expect(providers.find((each) => each.id === "acme-responses")?.models[1]).toMatchObject({
-    name: "R-1 Fast",
-    variant: { base: "r-1", modes: ["fast"] },
+  expect(providers.find((each) => each.id === "acme-responses")?.models[0]).toMatchObject({
+    modes: ["fast"],
   });
 });
 
 test("every model listed does a turn, honoring thinking level, fast mode, and auth headers", async () => {
-  const listed = (await view()).providers.flatMap((each) =>
-    each.models.map((offered) => [each.id, offered.id] as const),
-  );
+  const listed = [
+    ...(await view()).providers.flatMap((each) =>
+      each.models.map((offered) => [each.id, offered.id] as const),
+    ),
+    ["acme-responses", "r-1-fast"] as const,
+  ];
   expect(listed.length).toBeGreaterThan(5);
   for (const [providerId, modelId] of listed) {
     const { run, landed } = await say(
