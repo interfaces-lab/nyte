@@ -256,7 +256,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       let prompted = false;
       const work = async (): Promise<TurnOutcome> => {
         if (warm !== undefined) {
-          await session.configure(model.id, pickThinking(turn.thinking, model.thinking));
+          await session.configure(model.id, pickThinking(turn.thinking, model.thinking), signal);
         }
         const prompt = await buildAgentPrompt(userEntriesForTurn(turn), turn, { images });
         const replay = opened.fresh ? formatReplayPreamble(turn) : undefined;

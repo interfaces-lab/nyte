@@ -55,7 +55,11 @@ export interface TurnSink {
 export interface HarnessSession {
   readonly id: string | undefined;
   readonly hasExited: boolean;
-  configure(model: string, thinking: StoreThinking | undefined): Promise<void>;
+  configure(
+    model: string,
+    thinking: StoreThinking | undefined,
+    signal?: AbortSignal,
+  ): Promise<void>;
   prompt(input: AgentPrompt, sink: TurnSink): Promise<void>;
   steer(input: AgentPrompt): Promise<boolean>;
   interrupt(): Promise<void>;

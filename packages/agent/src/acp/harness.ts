@@ -150,7 +150,7 @@ export function acpHarness(
           signedOut,
         });
 
-        await opened.configure(model, thinking);
+        await opened.configure(model, thinking, signal);
 
         return opened;
       } catch (error) {
@@ -216,8 +216,8 @@ function openSession(
       return client.hasExited;
     },
 
-    async configure(model, thinking) {
-      const setup = { timeoutMs: SETUP_TIMEOUT_MS };
+    async configure(model, thinking, signal) {
+      const setup = { signal, timeoutMs: SETUP_TIMEOUT_MS };
 
       if (!(await session.selectModel(model, setup))) {
         throw new Error(
