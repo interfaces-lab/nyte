@@ -151,7 +151,7 @@ func (e *env) forward(target string, localPort int) error {
 	}()
 	context.AfterFunc(ctx, func() { _ = listener.Close() })
 
-	carried := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port}
+	f := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port}
 	var wg sync.WaitGroup
 	for {
 		accepted, err := listener.Accept()
@@ -165,7 +165,7 @@ func (e *env) forward(target string, localPort int) error {
 				_ = conn.SetLinger(0)
 				_ = conn.Close()
 			})()
-			carried.carry(ctx, stop, conn)
+			f.carry(ctx, stop, conn)
 		})
 	}
 	wg.Wait()

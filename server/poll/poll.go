@@ -99,11 +99,11 @@ func (g *Group[K, V]) join(key K) (*feed[V], uint64) {
 
 	f, ok := g.feeds[key]
 	if !ok {
-		looking, stop := context.WithCancel(context.Background()) //nolint:gosec // G118: leave calls stop once the last watcher has gone.
+		ctx, stop := context.WithCancel(context.Background()) //nolint:gosec // G118: leave calls stop once the last watcher has gone.
 		f = &feed[V]{stop: stop, done: make(chan struct{}), kick: make(chan struct{}, 1), woken: make(chan struct{})}
 		g.feeds[key] = f
 
-		go g.run(looking, key, f)
+		go g.run(ctx, key, f)
 	} else {
 		f.nudge()
 	}

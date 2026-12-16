@@ -24,14 +24,14 @@ func OpenLedger(dir string, grace time.Duration) (*Ledger, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	recorded, err := os.ReadDir(dir)
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 
 	var ending sync.WaitGroup
-	errs := make([]error, len(recorded))
-	for i, file := range recorded {
+	errs := make([]error, len(files))
+	for i, file := range files {
 		ending.Go(func() {
 			path := filepath.Join(dir, file.Name())
 			tag, err := os.ReadFile(path) //nolint:gosec // The ledger reads only its own directory.

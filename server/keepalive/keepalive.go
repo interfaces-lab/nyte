@@ -74,12 +74,12 @@ func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOption
 	if limits.asleep == nil {
 		limits.asleep = asleep
 	}
-	taken := &hijacker{ResponseWriter: w, limits: limits}
-	ws, err := websocket.Accept(taken, r, opts)
+	h := &hijacker{ResponseWriter: w, limits: limits}
+	ws, err := websocket.Accept(h, r, opts)
 	if err != nil {
 		return nil, err
 	}
-	go taken.conn.keepalive(ws, limits)
+	go h.conn.keepalive(ws, limits)
 	return ws, nil
 }
 

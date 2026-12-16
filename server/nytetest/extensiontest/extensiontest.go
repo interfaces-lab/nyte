@@ -162,7 +162,7 @@ func (e *Extension) answer(ctx context.Context, method string, params jsontext.V
 		}
 	}
 
-	if err, failed := result.(error); failed {
+	if err, ok := result.(error); ok {
 		return nil, err
 	}
 

@@ -244,9 +244,9 @@ func at(value any, path string) (any, bool) {
 	}
 
 	for key := range strings.SplitSeq(path, ".") {
-		switch held := value.(type) {
+		switch v := value.(type) {
 		case map[string]any:
-			next, ok := held[key]
+			next, ok := v[key]
 			if !ok {
 				return nil, false
 			}
@@ -254,11 +254,11 @@ func at(value any, path string) (any, bool) {
 			value = next
 		case []any:
 			i, err := strconv.Atoi(key)
-			if err != nil || i < 0 || i >= len(held) {
+			if err != nil || i < 0 || i >= len(v) {
 				return nil, false
 			}
 
-			value = held[i]
+			value = v[i]
 		default:
 			return nil, false
 		}

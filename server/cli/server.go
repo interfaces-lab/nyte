@@ -151,8 +151,8 @@ func (e *env) run(opts *runOptions) error {
 	}
 
 	// Started in the background, the server writes its own log as stderr.
-	held, err := os.Stat(p.log)
-	logged := err == nil && stderrIs(held)
+	info, err := os.Stat(p.log)
+	logged := err == nil && stderrIs(info)
 	signals := stopSignals
 	var hangups chan os.Signal
 	if logged {
@@ -176,12 +176,12 @@ func (e *env) run(opts *runOptions) error {
 	// Servers on one machine differ by their homes, so one outside the usual
 	// home is named after its folder too: ~/.nyte-dev is dev. Each then asks
 	// the tailnet for a name of its own instead of sharing one it numbers.
-	called := machine.Name()
-	asks := called + "-nyte"
+	name := machine.Name()
+	hostname := name + "-nyte"
 	usual, _ := filepath.EvalSymlinks(filepath.Join(home, ".nyte"))
 	if here, _ := filepath.EvalSymlinks(p.home); here != usual {
 		apart := strings.TrimPrefix(strings.TrimPrefix(filepath.Base(here), "."), "nyte-")
-		called, asks = called+" ("+apart+")", asks+"-"+apart
+		name, hostname = name+" ("+apart+")", hostname+"-"+apart
 	}
 
 	server, err := app.New(ctx, app.Options{
@@ -194,8 +194,8 @@ func (e *env) run(opts *runOptions) error {
 		Secrets:     filepath.Join(p.server, "secrets"),
 		Trees:       filepath.Join(p.server, "trees"),
 		Home:        home,
-		Name:        called,
-		Hostname:    dnsname.SanitizeHostname(asks),
+		Name:        name,
+		Hostname:    dnsname.SanitizeHostname(hostname),
 		Log:         log,
 		Stop:        stop,
 	})
@@ -207,7 +207,7 @@ func (e *env) run(opts *runOptions) error {
 	if err = server.Tailscale.Serve(ctx, remote); err != nil {
 		return errors.Join(err, server.Close())
 	}
-	log.Info("nyte server is running", "version", e.version, "build", build, "name", called, "owner", p.owner, "engine", p.engine)
+	log.Info("nyte server is running", "version", e.version, "build", build, "name", name, "owner", p.owner, "engine", p.engine)
 
 	var engine, upkeep sync.WaitGroup
 	if opts.engine {
@@ -534,7 +534,7 @@ func startServer(p paths, opts *runOptions) error {
 	if err := os.MkdirAll(p.server, 0o700); err != nil {
 		return err
 	}
-	if kept, err := os.Stat(p.log); err == nil && kept.Size() > logLimit {
+	if info, err := os.Stat(p.log); err == nil && info.Size() > logLimit {
 		_ = os.Rename(p.log, p.log+".1")
 	}
 	logFile, err := os.OpenFile(filepath.Clean(p.log), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
