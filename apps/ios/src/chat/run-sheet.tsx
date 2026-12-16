@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { LegendList } from "@legendapp/list/react-native";
 import { css, html } from "react-strict-dom";
@@ -51,7 +51,7 @@ type RunSheetLoad =
  */
 export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) {
   const connection = useConnection();
-  const turns = useTurnsFeed(connection, chat);
+  const turns = useTurnsFeed(connection, chat, 0, { brief: true });
   const work = useWorkFeed(connection, chat, turn);
   const { agents, frozen } = useChildTasks(chat);
   const snapshot = turns.status === "ready" ? turns.data : undefined;
@@ -181,9 +181,10 @@ function runSheetLoad(
 }
 
 function RunStatus({ run, frozen }: { run: ChatsRunView; frozen: boolean }) {
+  const focused = useIsFocused();
   const state = runAgentState(run, frozen);
   const retry = state === "retrying" ? run.retry : undefined;
-  const now = useSecondClock(running(state));
+  const now = useSecondClock(focused && running(state));
   const status = agentStatus({ state, ...runSpan(run), now });
   const failure = runFailure(run);
   const note =

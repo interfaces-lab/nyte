@@ -32,6 +32,10 @@ final class TailnetWebSocket: @unchecked Sendable {
 
   private static let protocolError = 1002
 
+  /// RFC 6455 §5.5 caps a control frame payload at 125 bytes: 2 for the status code and 123 for
+  /// the UTF-8 reason.
+  private static let maxCloseReasonBytes = 123
+
   /// Set when the socket asked for deflated messages. Touched only on `queue`.
   private let inflater: FrameInflater?
 
@@ -42,6 +46,9 @@ final class TailnetWebSocket: @unchecked Sendable {
   private var task: URLSessionWebSocketTask?
   private var opened = false
   private var closing: (code: Int, reason: String)?
+  /// The peer's close frame, kept until `receive` drains any trailing buffered messages and the
+  /// task completes.
+  private var peerClose: (code: Int, reason: String)?
   /// The first receive or send failure, reported if nothing better explains the end.
   private var failure: Error?
   private var ended = false
@@ -72,9 +79,38 @@ final class TailnetWebSocket: @unchecked Sendable {
       end(code: code, reason: reason)
       return
     }
-    let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure
-    closing = (code, reason)
-    task.cancel(with: closeCode, reason: Data(reason.utf8))
+    let closeCode = Self.wireCloseCode(code)
+    let reasonBytes = Self.clampedCloseReason(reason)
+    let clampedReason = String(decoding: reasonBytes, as: UTF8.self)
+    closing = (closeCode.rawValue, clampedReason)
+    task.cancel(with: closeCode, reason: reasonBytes)
+  }
+
+  /// Preserves valid RFC 6455 close codes including application-defined codes (3000-4999) such as
+  /// 4012 without collapsing them to `.normalClosure`.
+  private static func wireCloseCode(_ code: Int) -> URLSessionWebSocketTask.CloseCode {
+    let valid: Int
+    switch code {
+    case 1000...1003, 1007...1014, 3000...4999:
+      valid = code
+    default:
+      valid = URLSessionWebSocketTask.CloseCode.normalClosure.rawValue
+    }
+    return URLSessionWebSocketTask.CloseCode(rawValue: valid)
+      ?? unsafeBitCast(valid, to: URLSessionWebSocketTask.CloseCode.self)
+  }
+
+  /// Truncates `reason` to at most `maxCloseReasonBytes` bytes on a UTF-8 scalar boundary.
+  private static func clampedCloseReason(_ reason: String) -> Data {
+    let utf8 = reason.utf8
+    if utf8.count <= maxCloseReasonBytes {
+      return Data(utf8)
+    }
+    var end = utf8.index(utf8.startIndex, offsetBy: maxCloseReasonBytes)
+    while end > utf8.startIndex, (utf8[end] & 0xC0) == 0x80 {
+      end = utf8.index(before: end)
+    }
+    return Data(utf8[..<end])
   }
 
   private func open(_ url: URL, _ subprotocol: String?) {
@@ -192,10 +228,16 @@ final class TailnetWebSocket: @unchecked Sendable {
     }
   }
 
-  /// The peer's close frame, or the echo of this side's.
+  /// Records the peer's close frame (or the echo of this side's) without canceling the task, so
+  /// any trailing messages already buffered before the close frame drain through `receive` first.
   func handleClose(code: Int, reason: String) {
     queue.async {
-      self.end(code: code, reason: reason)
+      guard !self.ended else {
+        return
+      }
+      if self.peerClose == nil {
+        self.peerClose = (code, reason)
+      }
     }
   }
 
@@ -210,7 +252,9 @@ final class TailnetWebSocket: @unchecked Sendable {
         TailnetSessionPool.shared.retire(session)
       }
 
-      if let task = self.task, task.closeCode != .invalid {
+      if let peerClose = self.peerClose {
+        self.end(code: peerClose.code, reason: peerClose.reason)
+      } else if let task = self.task, task.closeCode != .invalid {
         let reason = task.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         self.end(code: task.closeCode.rawValue, reason: reason)
       } else if let closing = self.closing {

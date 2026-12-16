@@ -1,7 +1,7 @@
 import { Pressable } from "react-native";
 import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { useActiveChat } from "../chat/active-chat.tsx";
+import { useChatStructure } from "../chat/active-chat.tsx";
 import { ContextRow } from "../chat/context-row.tsx";
 import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { Glyph } from "../ui/glyph.tsx";
@@ -56,7 +56,7 @@ export function ComposerNotes() {
 }
 
 function ChatContext() {
-  const chat = useActiveChat().snapshot?.chat;
+  const chat = useChatStructure().header;
 
   return <ContextRow tokens={chat?.context} model={chat?.model} />;
 }

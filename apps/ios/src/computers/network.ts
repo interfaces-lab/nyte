@@ -16,12 +16,16 @@ const wakes = new Set<() => void>();
 
 let reachability: Reachability = ONLINE;
 
+const NODE_WAKE_BUDGET_MS = 1500;
+
 const resume = createResume({
   backgrounded: AppState.currentState === "background",
+  usesNode: () => tailnet.snapshot().route === "builtIn",
   wakeNode: () => tailnet.wake(),
   wake: () => {
     for (const wake of wakes) wake();
   },
+  nodeWakeBudgetMs: NODE_WAKE_BUDGET_MS,
 });
 
 networkPaths.addListener("onChange", (path) => {

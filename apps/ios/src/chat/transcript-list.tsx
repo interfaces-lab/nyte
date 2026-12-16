@@ -4,16 +4,19 @@ import { useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { IdRun } from "@nyte-ai/sdk/server";
 import { firstUnread, taskEnded, visitBoundary } from "@nyte-ai/sdk/view";
+import type { Reply, TurnView } from "@nyte-ai/sdk/view";
 import { AskCards, useAsking } from "../answers/ask-cards.tsx";
 import { ChangesStrip } from "../changes/changes-strip.tsx";
 import { useScreenInsets } from "../ui/layout.tsx";
 import { space } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useActiveChat, useChatStructure } from "./active-chat.tsx";
 import type { ActiveChat } from "./active-chat.tsx";
 import { useChatTasks } from "./chat-tasks.tsx";
 import { MessageScroller } from "./message-scroller.tsx";
 import { TranscriptEntry } from "./transcript-entry.tsx";
 import { createTranscriptItems } from "./transcript-items.ts";
+
+const NO_REPORTS: ReadonlySet<IdRun> = new Set();
 
 /**
  * The chat's rows in a list that follows new ones, with older turns read as it nears the top. The
@@ -69,16 +72,22 @@ export function Transcript() {
 }
 
 function endedJobRuns(jobs: ReturnType<typeof useChatTasks>["jobs"]): ReadonlySet<IdRun> {
-  return new Set(
-    jobs.flatMap((job) => (job.run !== undefined && taskEnded(job.state) ? [job.run] : [])),
-  );
+  if (jobs.length === 0) return NO_REPORTS;
+  let ended: Set<IdRun> | undefined;
+  for (let i = 0; i < jobs.length; i += 1) {
+    const job = jobs[i];
+    if (job !== undefined && job.run !== undefined && taskEnded(job.state)) {
+      ended ??= new Set();
+      ended.add(job.run);
+    }
+  }
+  return ended ?? NO_REPORTS;
 }
 
 function TranscriptFooter() {
-  const active = useActiveChat();
+  const chat = useChatStructure();
   const asking = useAsking();
-  const latest = active.turns.at(-1);
-  const card = latest?.run?.changes;
+  const card = chat.latestTurnChanges;
 
   if (asking) {
     return (
@@ -88,22 +97,48 @@ function TranscriptFooter() {
     );
   }
 
-  if (latest === undefined || latest.working || card === undefined || card.files.length === 0) {
+  if (chat.latestTurnWorking || card === undefined || card.files.length === 0) {
     return null;
   }
 
-  return <ChangesStrip card={card} chat={active.id} />;
+  return <ChangesStrip card={card} chat={chat.id} />;
+}
+
+function allTurnsLoaded(turns: readonly TurnView[]): boolean {
+  for (let i = 0; i < turns.length; i += 1) {
+    const turn = turns[i];
+    if (turn !== undefined && !turn.loaded) return false;
+  }
+  return true;
+}
+
+function finiteReplies(turns: readonly TurnView[]): Reply[] {
+  const replies: Reply[] = [];
+  for (let i = 0; i < turns.length; i += 1) {
+    const turn = turns[i];
+    if (turn === undefined) continue;
+    for (let j = 0; j < turn.replies.length; j += 1) {
+      const reply = turn.replies[j];
+      if (reply !== undefined && Number.isFinite(reply.at)) replies.push(reply);
+    }
+  }
+  return replies;
 }
 
 function useUnreadRow(active: ActiveChat, looking: boolean): string | undefined {
   const [visit, setVisit] = useState<number | null>();
-  const replies = active.turns
-    .flatMap((turn) => turn.replies)
-    .filter((reply) => Number.isFinite(reply.at));
+
+  if (visit === null && looking) return undefined;
+
+  const readThrough = active.snapshot?.read_through;
+  const settled = active.fresh && allTurnsLoaded(active.turns);
+  if ((!settled || readThrough === undefined) && visit == null) return undefined;
+
+  const replies = finiteReplies(active.turns);
   const observed = visitBoundary({
     visit,
-    readThrough: active.snapshot?.read_through,
-    settled: active.fresh && active.turns.every((turn) => turn.loaded),
+    readThrough,
+    settled,
     looking,
     replies,
   });

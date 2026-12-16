@@ -9,12 +9,23 @@ export interface ResumeOptions {
   readonly wakeNode: () => Promise<void>;
   /** Wakes the host connections, once the node is back. */
   readonly wake: () => void;
+  /**
+   * Whether the active route uses the embedded node; when false, `wake` runs immediately without
+   * waiting on `wakeNode`.
+   */
+  readonly usesNode?: () => boolean;
+  /**
+   * Maximum milliseconds to wait on `wakeNode` before waking connections anyway, so a slow STUN
+   * probe cannot stall recovery for tens of seconds.
+   */
+  readonly nodeWakeBudgetMs?: number;
 }
 
 /**
  * When host connections recover. A return from the background, the phone coming back online, or a
  * move to other interfaces wakes the node and then the connections, once; a trigger while that
- * runs joins it. A sheet, Face ID or Control Center over the app, or a repeated path, does nothing.
+ * runs queues one follow-up pass so a path change mid-wake is never dropped. A sheet, Face ID or
+ * Control Center over the app, or a repeated path, does nothing.
  */
 export interface Resume {
   /** Whether the app is in front: anything but the background. */
@@ -29,15 +40,51 @@ export function createResume(options: ResumeOptions): Resume {
   let { backgrounded } = options;
   let last: NetworkPath | undefined;
   let recovering: Promise<void> | undefined;
+  let pending = false;
 
-  const recover = (): void => {
-    recovering ??= options
+  const run = (): Promise<void> => {
+    if (options.usesNode !== undefined && !options.usesNode()) {
+      recovering = undefined;
+      pending = false;
+      options.wake();
+      return Promise.resolve();
+    }
+
+    let budget: ReturnType<typeof setTimeout> | undefined;
+    if (options.nodeWakeBudgetMs !== undefined) {
+      budget = setTimeout(() => {
+        budget = undefined;
+        if (!backgrounded) options.wake();
+      }, options.nodeWakeBudgetMs);
+    }
+
+    return options
       .wakeNode()
       .catch(() => undefined)
       .then(() => {
+        if (budget !== undefined) {
+          clearTimeout(budget);
+          budget = undefined;
+        }
+        if (pending) {
+          pending = false;
+          return run();
+        }
         recovering = undefined;
         options.wake();
       });
+  };
+
+  const recover = (): void => {
+    if (recovering !== undefined) {
+      pending = true;
+      return;
+    }
+    if (options.usesNode !== undefined && !options.usesNode()) {
+      options.wake();
+      return;
+    }
+    recovering = run();
   };
 
   return {

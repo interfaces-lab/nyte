@@ -27,13 +27,14 @@ final class TailnetWaker: @unchecked Sendable {
   }
 
   private func run() {
+    TailnetSessionPool.shared.retireCurrent()
+
     var failure: Error?
     do {
       try TailnetCore.wake()
     } catch {
       failure = error
     }
-    TailnetSessionPool.shared.retireCurrent()
 
     lock.lock()
     let promises = waiting ?? []

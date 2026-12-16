@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { View, useColorScheme } from "react-native";
+import { StyleSheet, View, useColorScheme } from "react-native";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { setStringAsync } from "expo-clipboard";
 import { css, html } from "react-strict-dom";
@@ -11,8 +10,6 @@ import type { MarkdownInk } from "./markdown-style.ts";
 import { useReplyImages } from "./reply-image.tsx";
 import { fileName } from "./link-targets.ts";
 import { useReplyLinks } from "./reply-links.tsx";
-import { sameSkillLinks, skillLinks } from "./skill-links.ts";
-import type { SkillLinks } from "./skill-links.ts";
 import remend, { isWithinCodeBlock, isWithinMathBlock } from "remend";
 
 export function Markdown(props: {
@@ -30,18 +27,10 @@ export function Markdown(props: {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const transcriptFont = useTranscriptFont();
   const links = useReplyLinks();
-  const [measuredWidth, setMeasuredWidth] = useState(0);
   const images = useReplyImages();
-  const markdown = streaming && measuredWidth > 0 ? streamingMarkdown(text) : text;
+  const markdown = streaming ? streamingMarkdown(text) : text;
   const hasImages = text.includes("![");
-  const [skills, setSkills] = useState<SkillLinks>(NO_SKILLS);
-  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, {
-    busy: links.loading?.url,
-    skills: Object.keys(skills),
-  });
-  const skillPills = Object.fromEntries(
-    Object.entries(skills).map(([url, name]) => [url, { label: name }]),
-  );
+  const style = markdownStyle(theme, transcriptFont.value, scheme, ink, links.loading?.url);
 
   const minHeight =
     transcriptFont.value === "monospaced"
@@ -49,50 +38,39 @@ export function Markdown(props: {
       : typeScale.reading.lineHeight;
 
   return (
-    <View
-      style={{ width: "100%", minHeight }}
-      onLayout={(event) => setMeasuredWidth(Math.max(0, event.nativeEvent.layout.width))}
-    >
-      {measuredWidth > 0 ? (
-        <EnrichedMarkdownText
-          markdown={markdown}
-          markdownStyle={style}
-          flavor="github"
-          streamingAnimation={streaming}
-          enableTaskListItemToggle={false}
-          enableCodeBlockWrapToggle={false}
-          selectable
-          contextMenuItems={
-            copyMessage && !streaming
-              ? [
-                  {
-                    text: "Copy Message",
-                    icon: "doc.on.doc",
-                    onPress: () => void setStringAsync(text),
-                  },
-                  ...(onViewActivity === undefined
-                    ? []
-                    : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
-                  ...(onFork === undefined
-                    ? []
-                    : [{ text: "Fork From Here", icon: "arrow.branch", onPress: onFork }]),
-                ]
-              : undefined
-          }
-          containerStyle={{ width: measuredWidth }}
-          linkContextMenuItems={links.menus}
-          linkPillContent={skillPills}
-          onLinksChange={(found) => {
-            const next = skillLinks(found);
-
-            setSkills((current) => (sameSkillLinks(current, next) ? current : next));
-          }}
-          onLinkPress={({ url }) => links.open(url)}
-          renderers={hasImages ? images.renderers : undefined}
-          resolveImageSource={hasImages ? images.resolveSource : undefined}
-          onImagePress={images.press}
-        />
-      ) : null}
+    <View style={[frame.root, { minHeight }]}>
+      <EnrichedMarkdownText
+        markdown={markdown}
+        markdownStyle={style}
+        flavor="github"
+        streamingAnimation={streaming}
+        enableTaskListItemToggle={false}
+        enableCodeBlockWrapToggle={false}
+        selectable
+        contextMenuItems={
+          copyMessage && !streaming
+            ? [
+                {
+                  text: "Copy Message",
+                  icon: "doc.on.doc",
+                  onPress: () => void setStringAsync(text),
+                },
+                ...(onViewActivity === undefined
+                  ? []
+                  : [{ text: "View Activity", icon: "list.bullet", onPress: onViewActivity }]),
+                ...(onFork === undefined
+                  ? []
+                  : [{ text: "Fork From Here", icon: "arrow.branch", onPress: onFork }]),
+              ]
+            : undefined
+        }
+        containerStyle={frame.markdown}
+        linkContextMenuItems={links.menus}
+        onLinkPress={({ url }) => links.open(url)}
+        renderers={hasImages ? images.renderers : undefined}
+        resolveImageSource={hasImages ? images.resolveSource : undefined}
+        onImagePress={images.press}
+      />
       {images.viewer}
       {links.loading === undefined ? null : (
         <html.div role="status" style={styles.loading}>
@@ -106,8 +84,6 @@ export function Markdown(props: {
   );
 }
 
-const NO_SKILLS: SkillLinks = {};
-
 const INLINE_REPAIR = { images: false, links: false, katex: false } as const;
 
 function streamingMarkdown(text: string): string {
@@ -117,17 +93,51 @@ function streamingMarkdown(text: string): string {
   const tail = text.slice(start);
   if (!/[*_`~]/u.test(tail)) return text;
 
-  if (/```|~~~|\$\$/u.test(text)) {
-    const end = text.length - 1;
-    if (isWithinCodeBlock(text, end) || isWithinMathBlock(text, end)) return text;
-    if (start > 0 && (isWithinCodeBlock(text, start) || isWithinMathBlock(text, start))) {
-      return remend(text, INLINE_REPAIR);
+  const tailHasFence = tail.includes("```") || tail.includes("~~~") || tail.includes("$$");
+  if (!tailHasFence) {
+    const repaired = remend(tail, INLINE_REPAIR);
+    if (repaired === tail) return text;
+
+    const hasCodeFence = text.includes("```") || text.includes("~~~");
+    const hasMathFence = text.includes("$$");
+    if (hasCodeFence || hasMathFence) {
+      const end = text.length - 1;
+      if (
+        (hasCodeFence && isWithinCodeBlock(text, end)) ||
+        (hasMathFence && isWithinMathBlock(text, end))
+      ) {
+        return text;
+      }
     }
+
+    return text.slice(0, start) + repaired;
+  }
+
+  const hasCodeFence = text.includes("```") || text.includes("~~~");
+  const hasMathFence = text.includes("$$");
+  const end = text.length - 1;
+  if (
+    (hasCodeFence && isWithinCodeBlock(text, end)) ||
+    (hasMathFence && isWithinMathBlock(text, end))
+  ) {
+    return text;
+  }
+  if (
+    start > 0 &&
+    ((hasCodeFence && isWithinCodeBlock(text, start)) ||
+      (hasMathFence && isWithinMathBlock(text, start)))
+  ) {
+    return remend(text, INLINE_REPAIR);
   }
 
   const repaired = remend(tail, INLINE_REPAIR);
   return repaired === tail ? text : text.slice(0, start) + repaired;
 }
+
+const frame = StyleSheet.create({
+  root: { width: "100%" },
+  markdown: { width: "100%", flexShrink: 1, minWidth: 0 },
+});
 
 const styles = css.create({
   loading: {

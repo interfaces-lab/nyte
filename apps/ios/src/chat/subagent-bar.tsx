@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runIsActive, runSpan } from "@nyte-ai/sdk/view";
@@ -28,9 +28,10 @@ export function SubagentBar({
   /** The chat's latest run, from `turns.watch`. */
   run: ChatsRunView | undefined;
 }) {
+  const focused = useIsFocused();
   const frozen = !useHostLive();
   const state = runAgentState(run, frozen);
-  const now = useSecondClock(running(state));
+  const now = useSecondClock(focused && running(state));
   const status = agentStatus({
     state,
     ...(run === undefined ? { startedAt: undefined, endedAt: undefined } : runSpan(run)),

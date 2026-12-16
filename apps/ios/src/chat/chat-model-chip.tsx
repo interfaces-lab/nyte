@@ -3,16 +3,16 @@ import { router } from "expo-router";
 import { chatModelChoice } from "@nyte-ai/sdk/view";
 import { ModelChip } from "../composer/model-chip.tsx";
 import { modelChipLabel, useModels } from "../composer/remote-models.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useChatStructure } from "./active-chat.tsx";
 
 /**
  * The chat's model and effort on its composer's line: its own, else the server's default. A tap
  * opens the model sheet for this chat, as the header's Model… does.
  */
 export function ChatModelChip() {
-  const active = useActiveChat();
+  const active = useChatStructure();
   const models = useModels();
-  const chat = active.snapshot?.chat;
+  const chat = active.header;
   const defaults = models.kind === "ready" ? models.defaults : undefined;
   const choice = chat === undefined ? undefined : chatModelChoice(defaults, chat);
 

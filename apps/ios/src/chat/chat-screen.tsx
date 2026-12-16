@@ -8,7 +8,7 @@ import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { tokens } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
-import { ChatProvider, useActiveChat } from "./active-chat.tsx";
+import { ChatProvider, useChatStructure } from "./active-chat.tsx";
 import { ChatDock } from "./chat-dock.tsx";
 import { ChatHeader } from "./chat-header.tsx";
 import { ChatTasksProvider } from "./chat-tasks.tsx";
@@ -45,16 +45,16 @@ function useArrivedInPlace() {
 }
 
 function ChatBody() {
-  const { feed, snapshot, away, started } = useActiveChat();
+  const { feedError, hasSnapshot, away, started } = useChatStructure();
 
-  if (snapshot !== undefined || started) return <ChatContent />;
+  if (hasSnapshot || started) return <ChatContent />;
 
-  if (feed.status === "error") {
+  if (feedError !== undefined) {
     return (
       <Screen centered readingColumn>
         <Unavailable
           title="Couldn't load this chat"
-          description={feed.message}
+          description={feedError}
           systemImage="exclamationmark.bubble"
         />
       </Screen>
