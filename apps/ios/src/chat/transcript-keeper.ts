@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { FeedState } from "@nyte-ai/sdk/react";
-import type { ChatsChange, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sdk/server";
-import { useHost } from "../computers/host-context.tsx";
+import type { ChatsChange, ChatsRow, ChatsWorkChange, IdChat, IdEntry } from "@nyte-ai/sdk/server";
+import { useHost, useHostLive } from "../computers/host-context.tsx";
 import { debounced } from "../store/kept.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { keptTranscript, readKeptTranscript, writeKeptTranscript } from "./kept-transcript.ts";
 import type { KeptTranscript } from "./kept-transcript.ts";
+import { WARM_CHATS, createTranscriptWarmer, readFirstSnapshot } from "./warm-transcripts.ts";
 
 const KEEP_WAIT_MS = 1500;
 
@@ -51,4 +52,26 @@ export function useKeepTranscript(
   useEffect(() => schedule());
 
   useSaveWhenQuiet(() => keeper.flush());
+}
+
+/** Keeps the newest of `rows` ready to open while the host answers. */
+export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
+  const { connection, store } = useHost();
+  const live = useHostLive();
+  const [warmer] = useState(() =>
+    createTranscriptWarmer({ storage: store.kept, read: readFirstSnapshot(connection) }),
+  );
+  const key = rows
+    .slice(0, WARM_CHATS)
+    .map((row) => `${row.id}@${row.updated_at}`)
+    .join(",");
+  const start = useEffectEvent(() => warmer.warm(rows));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the newest chats' transcripts off screen while the host answers, and stops when it doesn't
+  useEffect(() => {
+    if (!live || key === "") return;
+    void start();
+
+    return () => warmer.stop();
+  }, [warmer, live, key]);
 }

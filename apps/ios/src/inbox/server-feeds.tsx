@@ -16,6 +16,7 @@ import type {
   ModelsView,
   WorkspacesWorkspaceList,
 } from "@nyte-ai/sdk/server";
+import { useWarmTranscripts } from "../chat/transcript-keeper.ts";
 import { useHost } from "../computers/host-context.tsx";
 import { debounced } from "../store/kept.ts";
 import { saveWhenBackgrounded } from "../store/quiet.ts";
@@ -62,6 +63,8 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
   const activity = useActivityFeed(connection);
   const workspaces = useWorkspacesFeed(connection);
   const models = useModelsFeed(connection);
+  const listed = shownChats === undefined ? NO_CHATS : withPinned(shownChats);
+  useWarmTranscripts(chats.status === "ready" ? listed : NO_CHATS);
 
   return (
     <Feeds
@@ -69,7 +72,7 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
         connection,
         chats,
         shownChats,
-        listed: shownChats === undefined ? [] : withPinned(shownChats),
+        listed,
         activity,
         workspaces,
         models,
@@ -81,6 +84,8 @@ export function ServerFeedsProvider({ children }: { children: ReactNode }) {
     </Feeds>
   );
 }
+
+const NO_CHATS: readonly ChatsRow[] = [];
 
 const KEEP_WAIT_MS = 1500;
 
