@@ -85,6 +85,28 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 	return c.Stream(ctx, method, params, nil, result)
 }
 
+// errRead ends a call once First has its event.
+var errRead = errors.New("read the first event")
+
+// First calls method, which streams, decodes its first event into event and
+// cancels the call: a watch read once, as a list. A call that answers before
+// it sends an event is an error.
+func (c *Client) First(ctx context.Context, method string, params, event any) error {
+	err := c.Stream(ctx, method, params, func(first jsontext.Value) error {
+		if err := json.Unmarshal(first, event); err != nil {
+			return fmt.Errorf("%s: decode event: %w", method, err)
+		}
+		return errRead
+	}, nil)
+	switch {
+	case errors.Is(err, errRead):
+		return nil
+	case err == nil:
+		return fmt.Errorf("%s answered before its first event", method)
+	}
+	return err
+}
+
 // Stream calls method with params, passes each event it sends to onEvent, and
 // decodes its result into result. Canceling ctx cancels the call.
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {

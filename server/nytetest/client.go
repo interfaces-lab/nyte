@@ -81,6 +81,21 @@ func (c *Client) Call(method string, params any) *Result {
 	return c.answered(method, answer, err)
 }
 
+// First reads the first event of a call that streams as its answer, as a
+// client reads a watch once, and cancels the call.
+func (c *Client) First(method string, params any) *Result {
+	c.app.t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), Patience)
+	defer cancel()
+
+	var event jsontext.Value
+
+	err := c.current().First(ctx, method, params, &event)
+
+	return c.answered(method, event, err)
+}
+
 func (c *Client) answered(method string, answer jsontext.Value, err error) *Result {
 	r := &Result{t: c.app.t, method: method, raw: answer}
 

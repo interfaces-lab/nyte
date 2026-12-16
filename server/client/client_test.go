@@ -155,6 +155,24 @@ func TestClient(t *testing.T) {
 		}
 	})
 
+	t.Run("First reads one event and cancels the stream", func(t *testing.T) {
+		t.Parallel()
+
+		socket, canceled := serve(t)
+		c := dial(t, socket)
+
+		var got text
+		if err := c.First(t.Context(), "test.hold", text{Text: "once"}, &got); err != nil || got.Text != "once" {
+			t.Fatalf("First of test.hold = %q, %v; want once", got.Text, err)
+		}
+		if said := <-canceled; said != "once" {
+			t.Fatalf("server canceled %q, want once", said)
+		}
+		if err := c.First(t.Context(), "test.echo", text{Text: "hi"}, &got); err == nil {
+			t.Fatal("First of test.echo, which answers with no event, returned no error")
+		}
+	})
+
 	t.Run("closing ends every call still waiting", func(t *testing.T) {
 		t.Parallel()
 

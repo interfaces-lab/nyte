@@ -51,6 +51,21 @@ export interface Server {
   close(): void;
 }
 
+/**
+ * Reads a watch once: the stream's first event, after which the call is canceled. A stream that
+ * ends before its first event throws, as does a signal that aborts the read.
+ */
+export async function first<M extends Stream>(
+  server: Pick<Server, "watch">,
+  method: M,
+  params: Params<M>,
+  options?: CallOptions,
+): Promise<Events<M>> {
+  for await (const event of server.watch(method, params, options)) return event;
+  options?.signal?.throwIfAborted();
+  throw new ServerError("unknown", `${method} ended before its first event`);
+}
+
 export interface Answering<E> {
   readonly signal: AbortSignal;
   readonly server: Server;

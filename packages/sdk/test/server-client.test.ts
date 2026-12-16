@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { connect, errorCodes, ServerError } from "../src/server/client.ts";
+import { connect, errorCodes, first, ServerError } from "../src/server/client.ts";
 import type { ServerSocket } from "../src/server/client.ts";
 
 const encode = new TextEncoder();
@@ -74,6 +74,21 @@ it("yields the events that arrive with the response while the consumer is busy w
   await watching;
 
   expect(seen).toEqual(["first.ts", "last.ts"]);
+});
+
+it("reads a watch once: its first event, or an error when it answers without one", async () => {
+  const { socket, deliver } = mockSocket();
+  const server = connect(socket);
+
+  const read = first(server, "files.search", { folder: "/repo", query: "hi" });
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
+  await expect(read).resolves.toEqual({ path: "a.ts", matches: [] });
+
+  const empty = first(server, "files.search", { folder: "/repo", query: "none" });
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "2", type: "response", result: {} }));
+  await expect(empty).rejects.toThrow("files.search ended before its first event");
 });
 
 it("returns the final streaming result from a JSON response frame", async () => {
