@@ -285,6 +285,17 @@ func (a *App) dial(socket string, answer client.Answer, services ...string) *cli
 	for {
 		c, err := client.DialServing(a.t.Context(), socket, answer, services...)
 		if err == nil {
+			// The server takes up the services a connection offers just after the handshake answers, so
+			// a call on another connection could still find them unserved. An answer on this connection
+			// comes after they are taken up.
+			if len(services) > 0 {
+				ctx, cancel := context.WithTimeout(a.t.Context(), Patience)
+				answered := c.Call(ctx, "server.version", struct{}{}, nil)
+				cancel()
+				if answered != nil {
+					a.t.Fatalf("the server didn't answer a connection serving %v: %v", services, answered)
+				}
+			}
 			a.mu.Lock()
 			a.dialed = append(a.dialed, c)
 			a.mu.Unlock()
