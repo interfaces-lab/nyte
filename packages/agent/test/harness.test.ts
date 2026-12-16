@@ -215,8 +215,6 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
       {
         id: "fake-mini",
         name: "Fake Mini",
-        context_window: 0,
-        max_tokens: 0,
         images: true,
         thinking: ["low", "medium", "high"],
         default_thinking: "low",
@@ -225,8 +223,6 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
       {
         id: "fake-max",
         name: "Fake Max",
-        context_window: 0,
-        max_tokens: 0,
         thinking: ["low", "xhigh"],
         default_thinking: "xhigh",
         steer: true,

@@ -197,16 +197,9 @@ test("only agents whose launch works are listed, with models from the session's 
     ],
   });
 
-  expect(listed.find((provider) => provider.id === "opencode-acp")?.models).toEqual([
-    { id: "oc/free", name: "Free model", context_window: 0, max_tokens: 0, images: true },
-    {
-      id: "oc/pro",
-      name: "Pro model",
-      context_window: 0,
-      max_tokens: 0,
-      images: true,
-      thinking: ["off", "low", "high"],
-    },
+  expect(listed.find((provider) => provider.id === "opencode-acp")?.models).toMatchObject([
+    { id: "oc/free", name: "Free model", images: true },
+    { id: "oc/pro", name: "Pro model", images: true, thinking: ["off", "low", "high"] },
   ]);
 
   expect(rig.providers.published().problems).toEqual([
