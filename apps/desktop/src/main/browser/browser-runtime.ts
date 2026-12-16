@@ -137,7 +137,7 @@ export async function cdpClick(
   }
 }
 
-export async function cdpKey(
+async function cdpKey(
   contents: WebContents,
   descriptor: CdpKeyDescriptor,
   modifiers = 0,

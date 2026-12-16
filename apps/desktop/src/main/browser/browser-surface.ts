@@ -35,7 +35,7 @@ export interface BrowserSurfacesDependencies {
   }) => void;
 }
 
-export interface HostingWindow {
+interface HostingWindow {
   readonly id: HostWindow;
   readonly window: BrowserWindow;
 }

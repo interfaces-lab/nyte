@@ -25,13 +25,9 @@ export function rememberAgentParent(chat: string, parent: string | undefined): v
   listeners.notify();
 }
 
-export function agentChat(surface: string): string | undefined {
-  return AGENT_SURFACE.exec(surface)?.groups?.["chat"];
-}
-
 /** Whether the chat that opened this page, or the parent its side chat works for, has a run at work. */
 export function agentDriving(surface: string): boolean {
-  const chat = agentChat(surface);
+  const chat = AGENT_SURFACE.exec(surface)?.groups?.["chat"];
 
   if (chat === undefined) return false;
   const parent = parents.get(chat);

@@ -15,7 +15,7 @@ export interface BrowserSurfaceState {
   readonly design: BrowserDesign;
 }
 
-export interface BrowserPageError {
+interface BrowserPageError {
   readonly code: number;
   readonly description: string;
   /** A local host whose certificate this computer doesn't trust, which the person may trust for this run. */

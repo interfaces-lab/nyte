@@ -23,7 +23,7 @@ declare global {
   }
 }
 
-export interface GuestRect {
+interface GuestRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
