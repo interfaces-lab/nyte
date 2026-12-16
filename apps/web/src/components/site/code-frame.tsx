@@ -1,15 +1,8 @@
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
-import { Tabs } from "@nyte-ai/ui/tabs";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { create } from "@stylexjs/stylex";
-import { createContext, use, useRef, useState, useSyncExternalStore } from "react";
-import type { ComponentProps, ReactNode } from "react";
-
-export type CodeFrameProps = ComponentProps<"pre"> & {
-  title?: string;
-  icon?: unknown;
-};
+import { useRef, useState } from "react";
+import type { ComponentProps } from "react";
 
 function LabelIcon({ label }: { label: string }) {
   if (!/\.[a-z0-9]+$/i.test(label) || /^[A-Z][a-z]+\.js$/.test(label)) return null;
@@ -17,37 +10,13 @@ function LabelIcon({ label }: { label: string }) {
   return <FileTypeIcon path={label} />;
 }
 
-const InCodeTabs = createContext(false);
-
-const groupChoices = new Map<string, string>();
-
-const groupListeners = new Set<() => void>();
-
-function subscribeToGroups(listener: () => void) {
-  groupListeners.add(listener);
-
-  return () => groupListeners.delete(listener);
-}
-
-function chooseInGroup(groupId: string, value: string) {
-  groupChoices.set(groupId, value);
-
-  for (const listener of groupListeners) listener();
-}
-
-function useGroupChoice(groupId: string | undefined) {
-  return useSyncExternalStore(
-    subscribeToGroups,
-    () => (groupId ? groupChoices.get(groupId) : undefined),
-    () => undefined,
-  );
-}
-
-const styles = create({
-  list: { gap: 0 },
-});
-
-export function CodeFrame({ title, icon: _icon, children, className, ...props }: CodeFrameProps) {
+export function CodeFrame({
+  title,
+  icon: _icon,
+  children,
+  className,
+  ...props
+}: ComponentProps<"pre"> & { title?: string; icon?: unknown }) {
   const body = useRef<HTMLPreElement>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -65,115 +34,40 @@ export function CodeFrame({ title, icon: _icon, children, className, ...props }:
     }
   };
 
-  const code = (
-    <div className="doc-code-body">
-      <pre ref={body} className={className} {...props}>
-        {children}
-      </pre>
-      <span className="doc-code-copy">
-        <Button
-          iconOnly
-          pill
-          icon={copyStatus === "copied" ? "checkmark" : "copy"}
-          aria-label={copyStatus === "copied" ? "Copied" : "Copy code"}
-          onClick={() => void copy()}
-        />
-      </span>
-      <p
-        role="status"
-        className={copyStatus === "error" ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}
-      >
-        {copyStatus === "error"
-          ? "Couldn’t copy code. Select the code and copy it manually."
-          : copyStatus === "copied"
-            ? "Code copied."
-            : ""}
-      </p>
-    </div>
-  );
-
-  if (use(InCodeTabs)) return code;
-
   return (
     <figure className="doc-code">
       {title ? (
-        <div className="doc-code-tabs">
-          <span className="doc-code-tab" data-active="">
+        <div className="doc-code-head">
+          <span className="doc-code-title">
             <LabelIcon label={title} />
             {title}
           </span>
         </div>
       ) : null}
-      {code}
+      <div className="doc-code-body">
+        <pre ref={body} className={className} {...props}>
+          {children}
+        </pre>
+        <span className="doc-code-copy">
+          <Button
+            iconOnly
+            pill
+            icon={copyStatus === "copied" ? "checkmark" : "copy"}
+            aria-label={copyStatus === "copied" ? "Copied" : "Copy code"}
+            onClick={() => void copy()}
+          />
+        </span>
+        <p
+          role="status"
+          className={copyStatus === "error" ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}
+        >
+          {copyStatus === "error"
+            ? "Couldn’t copy code. Select the code and copy it manually."
+            : copyStatus === "copied"
+              ? "Code copied."
+              : ""}
+        </p>
+      </div>
     </figure>
   );
-}
-
-export function CodeBlockTabs({
-  defaultValue,
-  groupId,
-  children,
-}: {
-  defaultValue?: string;
-  groupId?: string;
-  persist?: boolean;
-  children?: ReactNode;
-}) {
-  const chosen = useGroupChoice(groupId);
-
-  return (
-    <InCodeTabs value>
-      <figure className="doc-code">
-        {groupId ? (
-          <Tabs.Root
-            value={chosen ?? defaultValue}
-            onValueChange={(value) => chooseInGroup(groupId, String(value))}
-          >
-            {children}
-          </Tabs.Root>
-        ) : (
-          <Tabs.Root defaultValue={defaultValue}>{children}</Tabs.Root>
-        )}
-      </figure>
-    </InCodeTabs>
-  );
-}
-
-export function GroupPanel({
-  groupId,
-  value,
-  defaultValue,
-  children,
-}: {
-  groupId: string;
-  value: string;
-  defaultValue: string;
-  children?: ReactNode;
-}) {
-  const chosen = useGroupChoice(groupId) ?? defaultValue;
-
-  return chosen === value ? children : null;
-}
-
-export function CodeBlockTabsList({ children }: { children?: ReactNode }) {
-  return (
-    <div className="doc-code-tabs">
-      <Tabs.List xstyle={styles.list}>{children}</Tabs.List>
-    </div>
-  );
-}
-
-export function CodeBlockTabsTrigger({ value, children }: { value: string; children?: ReactNode }) {
-  return (
-    <Tabs.Tab variant="bare" value={value}>
-      <span className="doc-code-tab">
-        <LabelIcon label={value} />
-        {children}
-      </span>
-    </Tabs.Tab>
-  );
-}
-
-export function CodeBlockTab({ value, children }: { value: string; children?: ReactNode }) {
-  return <Tabs.Panel value={value}>{children}</Tabs.Panel>;
 }

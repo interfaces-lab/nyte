@@ -2,22 +2,13 @@ import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
 import type { MDXComponents } from "mdx/types";
 import { Link } from "@tanstack/react-router";
-import type { ComponentProps, ReactNode } from "react";
-import {
-  CodeBlockTab,
-  CodeBlockTabs,
-  CodeBlockTabsList,
-  CodeBlockTabsTrigger,
-  CodeFrame,
-  GroupPanel,
-} from "~/components/site/code-frame";
+import type { ComponentProps } from "react";
+import { CodeFrame } from "~/components/site/code-frame";
 import { splitHref } from "~/lib/href";
 import { componentsMdxComponents } from "~/components/components/mdx";
 import { foundationsMdxComponents } from "~/components/design/mdx";
 import { fieldTripsMdxComponents } from "~/components/field-trips/mdx";
-import { DocCard } from "~/components/mdx/doc-card";
 import { DesktopDownload } from "~/components/mdx/install";
-import { Mermaid } from "~/components/mdx/mermaid";
 
 function Anchor({ href = "", className, ...rest }: ComponentProps<"a">) {
   const scopedClass = [props(intent.primary).className, className].filter(Boolean).join(" ");
@@ -34,10 +25,6 @@ function ScrollTable(props: ComponentProps<"table">) {
   );
 }
 
-function Cards({ children }: { children?: ReactNode }) {
-  return <div className="docs-cards">{children}</div>;
-}
-
 export const mdxComponents = {
   a: Anchor,
   pre: CodeFrame,
@@ -45,15 +32,7 @@ export const mdxComponents = {
   ...componentsMdxComponents,
   ...foundationsMdxComponents,
   ...fieldTripsMdxComponents,
-  Cards,
-  CodeBlockTab,
-  CodeBlockTabs,
-  CodeBlockTabsList,
-  CodeBlockTabsTrigger,
-  DocCard,
   DesktopDownload,
-  GroupPanel,
-  Mermaid,
 } satisfies MDXComponents;
 
 declare global {

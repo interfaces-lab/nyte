@@ -1,5 +1,5 @@
 import { defineConfig } from "fumadocs-mdx/config";
-import { rehypeCodeDefaultOptions, remarkMdxMermaid } from "fumadocs-core/mdx-plugins";
+import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import { model, modelId } from "./src/lib/shared";
 
 interface MarkdownNode {
@@ -24,7 +24,9 @@ const remarkModel = () => fillModel;
  */
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: (plugins) => [remarkModel, remarkMdxMermaid, ...plugins],
+    remarkPlugins: (plugins) => [remarkModel, ...plugins],
+    remarkCodeTabOptions: false,
+    remarkNpmOptions: false,
     rehypeCodeOptions: {
       ...rehypeCodeDefaultOptions,
       themes: {
