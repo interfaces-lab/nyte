@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { decodeSemanticTokens, semanticColor, shiftSemanticLines } from "./semantic-tokens.ts";
-import type { SemanticLines, SemanticToken } from "./semantic-tokens.ts";
+import type { SemanticToken } from "./semantic-tokens.ts";
 
 const LEGEND = {
   types: ["namespace", "type", "parameter", "keyword", "function", "variable"],
   modifiers: ["declaration", "readonly", "defaultLibrary"],
 };
 
-function names(lines: SemanticLines): Record<number, string[]> {
+function names(lines: ReadonlyMap<number, readonly SemanticToken[]>): Record<number, string[]> {
   return Object.fromEntries(
     [...lines].map(([line, tokens]) => [
       line,
@@ -34,21 +34,31 @@ describe("decodeSemanticTokens", () => {
 
 describe("shiftSemanticLines", () => {
   const token: SemanticToken = { character: 0, length: 1, type: "variable", modifiers: [] };
-  const lines: SemanticLines = new Map([0, 2, 3, 6].map((line) => [line, [token]]));
+  const lines = (): Map<number, readonly SemanticToken[]> =>
+    new Map([0, 2, 3, 6].map((line) => [line, [token]]));
 
   test("drops the lines an edit touched and moves the lines after it by the lines it added", () => {
-    const shifted = shiftSemanticLines(lines, [
+    const typed = lines();
+    const broken = lines();
+
+    shiftSemanticLines(typed, [
+      { range: { start: { line: 2, character: 4 }, end: { line: 2, character: 4 } }, text: "x" },
+    ]);
+    shiftSemanticLines(broken, [
       {
         range: { start: { line: 2, character: 4 }, end: { line: 2, character: 4 } },
         text: "x\ny\n",
       },
     ]);
 
-    expect([...shifted.keys()]).toStrictEqual([0, 5, 8]);
+    expect([...typed.keys()]).toStrictEqual([0, 3, 6]);
+    expect([...broken.keys()]).toStrictEqual([0, 5, 8]);
   });
 
   test("applies several edits, each measured against the text before all of them", () => {
-    const shifted = shiftSemanticLines(lines, [
+    const shifted = lines();
+
+    shiftSemanticLines(shifted, [
       {
         range: { start: { line: 4, character: 0 }, end: { line: 5, character: 0 } },
         text: "",

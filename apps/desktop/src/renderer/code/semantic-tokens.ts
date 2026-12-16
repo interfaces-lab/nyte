@@ -13,8 +13,6 @@ export interface SemanticToken {
   readonly modifiers: readonly string[];
 }
 
-export type SemanticLines = ReadonlyMap<number, readonly SemanticToken[]>;
-
 export type SemanticColors = Readonly<Record<string, unknown>>;
 
 const NAMES = new Set([
@@ -39,7 +37,9 @@ const NAMES = new Set([
 
 const HEX = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/iu;
 
-export function decodeSemanticTokens(encoded: EncodedSemanticTokens): SemanticLines {
+export function decodeSemanticTokens(
+  encoded: EncodedSemanticTokens,
+): Map<number, readonly SemanticToken[]> {
   const lines = new Map<number, SemanticToken[]>();
   const { data, types, modifiers } = encoded;
   let line = 0;
@@ -73,10 +73,15 @@ export function decodeSemanticTokens(encoded: EncodedSemanticTokens): SemanticLi
   return lines;
 }
 
+/**
+ * Moves a document's tokens past edits to it, in place: the lines an edit touched lose their tokens
+ * until the server answers again, and the lines after it move by the lines it added. An edit that
+ * adds or removes no line, as typing within a line does, costs only the lines it touched.
+ */
 export function shiftSemanticLines(
-  lines: SemanticLines,
+  lines: Map<number, readonly SemanticToken[]>,
   changes: readonly Pick<EditorChange, "range" | "text">[],
-): SemanticLines {
+): void {
   const spans = changes
     .map((change) => ({
       start: change.range.start.line,
@@ -85,9 +90,19 @@ export function shiftSemanticLines(
     }))
     .toSorted((left, right) => left.start - right.start);
 
-  const shifted = new Map<number, readonly SemanticToken[]>();
+  if (spans.every((span) => span.delta === 0)) {
+    for (const span of spans) {
+      for (let line = span.start; line <= span.end; line += 1) lines.delete(line);
+    }
 
-  for (const [line, tokens] of lines) {
+    return;
+  }
+
+  const before = [...lines];
+
+  lines.clear();
+
+  for (const [line, tokens] of before) {
     let delta = 0;
     let touched = false;
 
@@ -102,10 +117,8 @@ export function shiftSemanticLines(
       delta += span.delta;
     }
 
-    if (!touched) shifted.set(line + delta, tokens);
+    if (!touched) lines.set(line + delta, tokens);
   }
-
-  return shifted;
 }
 
 export function semanticColor(

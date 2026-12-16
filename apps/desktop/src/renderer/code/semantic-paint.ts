@@ -3,12 +3,7 @@ import { getHighlighterIfLoaded } from "@nyte-ai/ui/diffs";
 import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import { decodeSemanticTokens, semanticColor, shiftSemanticLines } from "./semantic-tokens.ts";
-import type {
-  EncodedSemanticTokens,
-  SemanticColors,
-  SemanticLines,
-  SemanticToken,
-} from "./semantic-tokens.ts";
+import type { EncodedSemanticTokens, SemanticColors, SemanticToken } from "./semantic-tokens.ts";
 
 const REFRESH_MS = 250;
 
@@ -35,7 +30,7 @@ export interface SemanticSource {
 export class SemanticColoring {
   private readonly source: SemanticSource;
 
-  private lines: SemanticLines = new Map();
+  private lines = new Map<number, readonly SemanticToken[]>();
 
   private root: ShadowRoot | undefined;
 
@@ -75,7 +70,7 @@ export class SemanticColoring {
   }
 
   edited(changes: readonly Pick<EditorChange, "range" | "text">[]): void {
-    this.lines = shiftSemanticLines(this.lines, changes);
+    shiftSemanticLines(this.lines, changes);
     this.schedulePaint();
     this.refresh();
   }
