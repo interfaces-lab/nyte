@@ -91,26 +91,26 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 	}
 
 	replaced := 0
-	before, after, err := b.files.Edit(path, func(held []byte) ([]byte, error) {
+	before, after, err := b.files.Edit(path, func(data []byte) ([]byte, error) {
 		switch {
-		case input.Old == "" && held != nil:
+		case input.Old == "" && data != nil:
 			return nil, errors.New("it is already there; give old to change it")
 		case input.Old == "":
 			return []byte(input.New), nil
-		case held == nil:
+		case data == nil:
 			return nil, errors.New("it is not there; leave old out to make it")
-		case !utf8.Valid(held):
+		case !utf8.Valid(data):
 			return nil, errors.New("it is not text")
 		}
 
-		replaced = bytes.Count(held, []byte(input.Old))
+		replaced = bytes.Count(data, []byte(input.Old))
 		switch {
 		case replaced == 0:
 			return nil, errors.New("old doesn't appear in it; give the text exactly as the file has it")
 		case replaced > 1 && !input.All:
 			return nil, fmt.Errorf("old appears %d times in it; give more of the text around it, or all to replace every one", replaced)
 		}
-		return bytes.ReplaceAll(held, []byte(input.Old), []byte(input.New)), nil
+		return bytes.ReplaceAll(data, []byte(input.Old), []byte(input.New)), nil
 	})
 	if err != nil {
 		return fmt.Sprintf("Couldn't edit %s: %v", path, err), chats.OutcomeError
@@ -146,10 +146,10 @@ func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInp
 		return b.startJob(ctx, call, dir, input.Command)
 	}
 
-	shown := newStreamed(call)
-	defer shown.stop()
+	progress := newStreamed(call)
+	defer progress.stop()
 
-	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: shown, Ledger: b.chats.Trees})
+	exit, err := supervisor.Run(ctx, supervisor.Command{Path: "/bin/sh", Args: []string{"-c", input.Command}, Dir: dir, Output: progress, Ledger: b.chats.Trees})
 	if err != nil {
 		return "Couldn't run the command: " + err.Error(), chats.OutcomeError
 	}
@@ -216,17 +216,17 @@ func (b *Broker) readAgent(ctx context.Context, call *chats.ToolCall, input agen
 	}
 
 	transcript := supervisor.Clip{Head: transcriptHead, Tail: transcriptTail}
-	for _, said := range path {
-		for _, part := range said.Parts {
+	for _, m := range path {
+		for _, part := range m.Parts {
 			switch {
-			case said.Role == chats.RoleTool:
-				fmt.Fprintf(&transcript, "← %s (%s): %s\n", said.Name, cmp.Or(said.Outcome, chats.OutcomeOK), truncate(part.Text, transcriptPart))
+			case m.Role == chats.RoleTool:
+				fmt.Fprintf(&transcript, "← %s (%s): %s\n", m.Name, cmp.Or(m.Outcome, chats.OutcomeOK), truncate(part.Text, transcriptPart))
 			case part.Type == chats.PartToolCall:
 				fmt.Fprintf(&transcript, "→ %s %s\n", part.Name, truncate(string(part.Input), transcriptPart))
 			case part.Type == chats.PartFile:
-				fmt.Fprintf(&transcript, "%s: [file %s]\n", said.Role, part.Path)
+				fmt.Fprintf(&transcript, "%s: [file %s]\n", m.Role, part.Path)
 			case part.Type == chats.PartText:
-				fmt.Fprintf(&transcript, "%s: %s\n", said.Role, part.Text)
+				fmt.Fprintf(&transcript, "%s: %s\n", m.Role, part.Text)
 			}
 		}
 	}

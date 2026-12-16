@@ -131,14 +131,14 @@ func (b *Broker) codeFile(call *chats.ToolCall, path string) (codeFile, string) 
 }
 
 func readText(path, shown string) (string, error) {
-	held, err := os.ReadFile(path) //nolint:gosec // G304: the agent names the file to read.
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the agent names the file to read.
 	if err != nil {
 		return "", err
 	}
-	if !utf8.Valid(held) {
+	if !utf8.Valid(data) {
 		return "", fmt.Errorf("%s is not a text file", shown)
 	}
-	return string(held), nil
+	return string(data), nil
 }
 
 func unavailable(err error) string {
@@ -372,8 +372,8 @@ func (b *Broker) codeRename(ctx context.Context, call *chats.ToolCall, input ren
 		count += change.edits
 	}
 	for _, change := range planned {
-		_, _, err := b.files.Edit(change.path, func(held []byte) ([]byte, error) {
-			if string(held) != change.before {
+		_, _, err := b.files.Edit(change.path, func(data []byte) ([]byte, error) {
+			if string(data) != change.before {
 				return nil, errors.New("changed")
 			}
 			return []byte(change.after), nil

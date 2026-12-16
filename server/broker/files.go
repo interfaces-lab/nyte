@@ -73,11 +73,11 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 		if err != nil {
 			return failed(err)
 		}
-		said, err := call.Image(data, filepath.Base(path))
+		note, err := call.Image(data, filepath.Base(path))
 		if err != nil {
 			return fmt.Sprintf("%s is an image, %s, that can't be shown: %v.", input.Path, mime, err), chats.OutcomeError
 		}
-		return strings.TrimSpace(fmt.Sprintf("%s is an image, %s, %d bytes. %s", input.Path, mime, len(data), said)), chats.OutcomeOK
+		return strings.TrimSpace(fmt.Sprintf("%s is an image, %s, %d bytes. %s", input.Path, mime, len(data), note)), chats.OutcomeOK
 	}
 	if bytes.IndexByte(head, 0) >= 0 {
 		return fmt.Sprintf("%s is not text: it is %d bytes of binary data, and read shows only text.", input.Path, info.Size()), chats.OutcomeError

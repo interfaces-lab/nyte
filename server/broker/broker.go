@@ -124,7 +124,7 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 		jobs:       map[id.Terminal]id.Chat{},
 	}
 
-	for _, known := range []tool{
+	for _, t := range []tool{
 		bind(extensions.Tool{Name: "delegate", Kind: chats.ToolDelegate, Title: "Delegate", Subject: "task", Description: "Hand a task to another agent, which works on it in a chat of its own with the same folder. The result is its report: the last thing it wrote, and an error if it failed. Without background, the call waits for the report until the owner sends a message, then says the agent is still working, and the report arrives later as a message. With isolated, when a call that waited ends, the copy's changes are applied to this folder, except files changed here meanwhile, which the result names. Stopping this run stops the agents it delegated to. In a reply, link an agent as [short title](agent:<chat ID>), which the owner can open."}, b.delegate),
 		bind(extensions.Tool{Name: "send", Kind: chats.ToolDelegate, Title: "Send", Subject: "chat", Description: "Send a message to a subagent this chat started. It joins the subagent's run if it is working, or starts one. Its report arrives as a message, unless await takes it. Stopping this run stops the subagent."}, b.send),
 		bind(extensions.Tool{Name: "await", Kind: chats.ToolDelegate, Title: "Await", Subject: "chat", Description: "Wait for a subagent this chat started to finish, and answer with its report. If timeout passes or the owner sends a message first, it answers that the subagent is still working, and the report arrives later as a message. A report await took doesn't also arrive as a message."}, b.await),
@@ -142,9 +142,9 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 		bind(extensions.Tool{Name: "code_diagnostics", Kind: chats.ToolRead, Title: "Check diagnostics", Subject: "path", Description: "List the compiler and analyzer errors and warnings for a file as it is on disk."}, b.codeDiagnostics),
 		bind(extensions.Tool{Name: "code_rename", Kind: chats.ToolEdit, Title: "Rename symbol", Subject: "path", Description: "Rename a symbol everywhere the language servers find it, and write the edited files. Changes nothing when a file changed since a server read it."}, b.codeRename),
 	} {
-		b.tools[known.meta.Name] = known
-		b.listed = append(b.listed, known.meta)
-		ext.Reserve(known.meta.Name)
+		b.tools[t.meta.Name] = t
+		b.listed = append(b.listed, t.meta)
+		ext.Reserve(t.meta.Name)
 	}
 
 	c.Present(b)
@@ -183,12 +183,12 @@ func reachesChats(name string, kind chats.ToolKind) bool {
 }
 
 func (b *Broker) Present(name string) (chats.ToolView, bool) {
-	if known, ok := b.tools[name]; ok {
-		return chats.ToolView{Kind: known.meta.Kind, Title: known.meta.Title, Subject: known.meta.Subject}, true
+	if t, ok := b.tools[name]; ok {
+		return chats.ToolView{Kind: t.meta.Kind, Title: t.meta.Title, Subject: t.meta.Subject}, true
 	}
-	for _, added := range b.extensions.Tools() {
-		if added.Name == name {
-			return chats.ToolView{Kind: added.Kind, Title: added.Title, Extension: added.Extension, Subject: added.Subject}, true
+	for _, t := range b.extensions.Tools() {
+		if t.Name == name {
+			return chats.ToolView{Kind: t.Kind, Title: t.Title, Extension: t.Extension, Subject: t.Subject}, true
 		}
 	}
 	return chats.ToolView{}, false
@@ -240,15 +240,15 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 			return fmt.Sprintf("Only a chat the owner started can use %s, not a subagent or a side chat. Do the work here instead.", name), chats.OutcomeError
 		}
 	}
-	if known, ok := b.tools[name]; ok {
-		return known.run(call.Context, call, input)
+	if t, ok := b.tools[name]; ok {
+		return t.run(call.Context, call, input)
 	}
 
-	shown := newStreamed(call)
-	defer shown.stop()
+	progress := newStreamed(call)
+	defer progress.stop()
 
 	result, ok := b.extensions.Run(call.Context, extensions.Call{Tool: name, Input: input, Chat: call.Chat(), Run: call.Run(), Call: call.ID, Folder: call.Folder}, func(chunk string) {
-		_, _ = shown.Write([]byte(chunk))
+		_, _ = progress.Write([]byte(chunk))
 	})
 	if !ok {
 		return fmt.Sprintf("The server runs no tool named %q, and no extension registered one.", name), chats.OutcomeError
@@ -256,19 +256,19 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 	for _, edit := range result.Edits {
 		call.Wrote(edit)
 	}
-	said := []string{result.Output}
-	for _, returned := range result.Images {
-		data, err := base64.StdEncoding.DecodeString(returned.Data)
+	lines := []string{result.Output}
+	for _, img := range result.Images {
+		data, err := base64.StdEncoding.DecodeString(img.Data)
 		line := ""
 		if err == nil {
-			line, err = call.Image(data, returned.Name)
+			line, err = call.Image(data, img.Name)
 		}
 		if err != nil {
 			line = fmt.Sprintf("[An image the tool returned was left out: %v.]", err)
 		}
-		said = append(said, line)
+		lines = append(lines, line)
 	}
-	return strings.Join(slices.DeleteFunc(said, func(line string) bool { return line == "" }), "\n\n"), result.Outcome
+	return strings.Join(slices.DeleteFunc(lines, func(line string) bool { return line == "" }), "\n\n"), result.Outcome
 }
 
 // bind makes a tool of run, whose input is I: the model is offered I's JSON
