@@ -10,23 +10,30 @@ import { MOBILE_GLYPH_NAMES } from "../apps/ios/scripts/icon-set/names.mjs";
 import * as mobileLucide from "../apps/ios/scripts/icon-set/lucide.mjs";
 /* oxlint-enable nyte-code/no-cross-package-relative-imports, import/no-namespace */
 
-const require = createRequire(new URL("../packages/ui/package.json", import.meta.url));
+// WARNING: each package pins its own React, and a glyph renders only with the React its Lucide imports.
+function renderer(packageJson) {
+  const require = createRequire(new URL(packageJson, import.meta.url));
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
 
-const { createElement } = require("react");
+  return (glyph) => renderToStaticMarkup(createElement(glyph, { size: 16 }));
+}
 
-const { renderToStaticMarkup } = require("react-dom/server");
+const ui = renderer("../packages/ui/package.json");
+
+const mobile = renderer("../apps/ios/package.json");
 
 const names = [
-  ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name]]),
-  ...uiNames.FILLED_ICON_NAMES.map((name) => ["ui filled", name, uiLucide.FILLED_GLYPHS[name]]),
-  ...MOBILE_GLYPH_NAMES.map((name) => ["mobile", name, mobileLucide.glyphs[name]]),
+  ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name], ui]),
+  ...uiNames.FILLED_ICON_NAMES.map((name) => ["ui filled", name, uiLucide.FILLED_GLYPHS[name], ui]),
+  ...MOBILE_GLYPH_NAMES.map((name) => ["mobile", name, mobileLucide.glyphs[name], mobile]),
 ];
 
 void describe(`every icon name has a Lucide glyph (${names.length} names)`, () => {
-  for (const [source, name, glyph] of names) {
+  for (const [source, name, glyph, render] of names) {
     void test(`${source}: ${name}`, () => {
       assert.equal(typeof glyph, "function", `${source} "${name}" has no Lucide glyph`);
-      const markup = renderToStaticMarkup(createElement(glyph, { size: 16 }));
+      const markup = render(glyph);
       assert.match(markup, /^<svg[\s>]/u, `${source} "${name}" didn't render an <svg>`);
       assert.match(markup, /<(path|circle|rect|line|polyline|polygon|ellipse)\b/u);
 
