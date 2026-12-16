@@ -108,7 +108,7 @@ export type OpenSection = SettingsSection | CustomSection;
 
 const CUSTOM = "page:";
 
-export function customSection(title: string): CustomSection {
+function customSection(title: string): CustomSection {
   return `${CUSTOM}${title}`;
 }
 
@@ -120,7 +120,7 @@ export function readCustomSection(section: CustomSection): string {
   return section.slice(CUSTOM.length);
 }
 
-export function namesSettingsSection(value: string): value is SettingsSection {
+function namesSettingsSection(value: string): value is SettingsSection {
   return Object.hasOwn(SETTINGS_SECTIONS, value);
 }
 

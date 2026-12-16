@@ -433,7 +433,7 @@ export function focusTerminal(id: string): void {
   if (view?.element.checkVisibility()) view.focus();
 }
 
-export function copyTerminal(id: string): void {
+function copyTerminal(id: string): void {
   const selection = views.get(id)?.surface.terminal.selectionText();
 
   if (selection) {

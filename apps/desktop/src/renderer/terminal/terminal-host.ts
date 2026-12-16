@@ -15,8 +15,7 @@ export interface TerminalHost {
 
 const hosts = new WeakMap<Connection, TerminalHost>();
 
-/** The URL the window's control socket dials, with `path` in place of `/api/control`. */
-export function serverSocketUrl(path: string, search: string, location: Location): string {
+function serverSocketUrl(path: string, search: string, location: Location): string {
   const override = new URLSearchParams(search).get("ws");
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const url = new URL(

@@ -27,12 +27,8 @@ export function applyPointerCursors(enabled: boolean): void {
   toggle(arrow, !enabled);
 }
 
-export function windowHasVibrancy(): boolean {
-  return document.documentElement.dataset["platform"] === "darwin";
-}
-
 export function applyTransparency(reduced: boolean): void {
-  toggle(opaque, reduced || !windowHasVibrancy());
+  toggle(opaque, reduced || document.documentElement.dataset["platform"] !== "darwin");
 }
 
 export function applyFocusModality(modality: "keyboard" | "pointer"): void {

@@ -39,7 +39,7 @@ import { signInPanel } from "../account/sign-in-panels.tsx";
 import { formatTokens, listingParams, modelSummary, runsOwnLoop } from "@nyte-ai/sdk/view";
 import { Notice } from "./usage-parts.tsx";
 
-export const popularProviders = [
+const popularProviders = [
   { id: "opencode-go", description: "Low-cost subscription for everyday use", recommended: true },
   {
     id: "opencode",

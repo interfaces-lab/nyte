@@ -24,7 +24,7 @@ import type { SkillAnchors } from "./skill-places.ts";
 import { SkillsTab } from "./skills.tsx";
 import { customizeDensity, customizeStyles as styles } from "./customize.stylex.ts";
 
-export const CUSTOMIZE_TABS = [
+const CUSTOMIZE_TABS = [
   { id: "mcp", label: "MCP servers" },
   { id: "skills", label: "Skills" },
 ] as const;

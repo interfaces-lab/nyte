@@ -60,7 +60,7 @@ function grant(connection: Connection, folder: string): void {
   );
 }
 
-export function observeTrust(connection: Connection, path: string): void {
+function observeTrust(connection: Connection, path: string): void {
   if (offered.has(path)) return;
   offered.add(path);
   setPrompt({ connection, path });

@@ -145,7 +145,7 @@ export function commitActionDisabledReason(
   return undefined;
 }
 
-export function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
+function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
   return (
     (commitActionPlan(action).commit && (state.fileCount === 0 || state.message.trim() === "")) ||
     commitActionDisabledReason(action, state) !== undefined
