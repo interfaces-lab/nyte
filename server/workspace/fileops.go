@@ -52,9 +52,14 @@ type Content struct {
 	Limit   int    `json:"limit,omitzero"`
 }
 
+// followParams lists readParams' fields again: the API builds a schema only
+// from exported fields, and an unexported embedded struct's aren't.
 type followParams struct {
-	readParams
-	Version string `json:"version,omitzero"`
+	api.Object
+	Folder  abs.Path `json:"folder"`
+	Path    string   `json:"path"`
+	Base64  bool     `json:"base64,omitzero"`
+	Version string   `json:"version,omitzero"`
 }
 
 type writeParams struct {
@@ -97,6 +102,7 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 		return api.None{}, err
 	}
 	defer done()
+	reading := readParams{Folder: p.Folder, Path: p.Path, Base64: p.Base64}
 	ver, size := p.Version, int64(-1)
 	var last fs.FileInfo
 	for {
@@ -110,7 +116,7 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 		case sameStat(info, last):
 			now.Version, now.Size = ver, size
 		default:
-			if now, _, err = p.read(root); err != nil {
+			if now, _, err = reading.read(root); err != nil {
 				return api.None{}, err
 			}
 		}

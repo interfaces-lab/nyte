@@ -1108,7 +1108,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "base64": { "type": "boolean" },
             "version": { "type": "string" }
@@ -6433,7 +6433,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "2a7bee467bff",
+  "hash": "11ae9c8488d8",
   "services": {
     "type": "object",
     "properties": {

@@ -1664,7 +1664,7 @@ export interface Methods {
   };
   "files.follow": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       base64?: boolean;
       version?: string;
@@ -3225,4 +3225,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "2a7bee467bff";
+export const schemaHash = "11ae9c8488d8";
