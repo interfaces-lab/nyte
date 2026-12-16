@@ -147,18 +147,6 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 	return api.None{}, ended(p.Run, "ending")
 }
 
-func (c *Chats) extendDraft(run store.Run, item string, kind LiveKind, text string) {
-	c.mu.Lock()
-	work := c.working[run.ID]
-	if work == nil {
-		c.mu.Unlock()
-		return
-	}
-	_ = work.draft.append(work.head, progressParams{Item: item, Kind: kind, Text: text})
-	c.mu.Unlock()
-	c.store.Wake(run.Chat)
-}
-
 // retry is the notice the run is waiting out before its next attempt, while
 // no entry has followed it. The caller holds c.mu.
 func (w *working) retry() *Retry {

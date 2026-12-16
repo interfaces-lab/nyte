@@ -287,9 +287,19 @@ func (t *ToolCall) Writes() []Write { return t.writes }
 
 // Progress shows output as the call's live output.
 func (t *ToolCall) Progress(output string) {
-	if t.ID != "" && t.parent == nil {
-		t.chats.extendDraft(t.run, t.ID, LiveTool, output)
+	if t.ID == "" || t.parent != nil {
+		return
 	}
+	c := t.chats
+	c.mu.Lock()
+	work := c.working[t.run.ID]
+	if work == nil {
+		c.mu.Unlock()
+		return
+	}
+	_ = work.draft.append(work.head, progressParams{Item: t.ID, Kind: LiveTool, Text: output})
+	c.mu.Unlock()
+	c.store.Wake(t.run.Chat)
 }
 
 // Wrote records a file the call wrote. A nested call's writes are its
@@ -326,14 +336,6 @@ func (t *ToolCall) Settle(text string, outcome Outcome) {
 	t.chats.mu.Unlock()
 }
 
-// nested is what t holds of the calls made inside it now. A call still
-// running reads unknown.
-func (t *ToolCall) nested() ([]NestedCall, int) {
-	t.chats.mu.Lock()
-	defer t.chats.mu.Unlock()
-	return settledCalls(t.nest.calls), t.nest.more
-}
-
 func settledCalls(running []NestedCall) []NestedCall {
 	kept := slices.Clone(running)
 	for i := range kept {
@@ -360,8 +362,8 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		}
 		message := resultMessage(t.Part, text, outcome, t.edits)
 		message.Child = t.child
-		message.Calls, message.MoreCalls = t.nested()
 		t.chats.mu.Lock()
+		message.Calls, message.MoreCalls = settledCalls(t.nest.calls), t.nest.more
 		message.Parts = append(message.Parts, t.images...)
 		t.chats.mu.Unlock()
 		node, err := t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)

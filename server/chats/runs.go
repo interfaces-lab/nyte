@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -828,8 +829,13 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 }
 
 func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultParams) (entryResult, error) {
-	if err := checkWrites(p.Edits); err != nil {
-		return entryResult{}, err
+	for i, w := range p.Edits {
+		if !filepath.IsAbs(w.Path) {
+			return entryResult{}, apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: path is %q; give an absolute path", i, w.Path)
+		}
+		if w.OldText == nil && w.NewText == nil {
+			return entryResult{}, apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: give old_text, new_text or both; a write with neither changed no file", i)
+		}
 	}
 
 	var edits []Edit
@@ -1162,10 +1168,21 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 	if err != nil || live == nil {
 		return result, err
 	}
-	if p.Force {
-		return api.None{}, c.forceStop(ctx, *live)
+	if !p.Force {
+		return api.None{}, c.stop(ctx, *live)
 	}
-	return api.None{}, c.stop(ctx, *live)
+	// A forced stop kills the process trees of the run's holds and of every
+	// run it delegated to, without waiting for the engine, and answers once
+	// they are gone.
+	s, err := c.halt(ctx, *live)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err := c.force(context.WithoutCancel(ctx), live.ID); err != nil {
+		return api.None{}, err
+	}
+	<-s.done
+	return api.None{}, s.err
 }
 
 // settling is a run on its way to its end. Whatever ends the run shares it,
@@ -1202,21 +1219,6 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 			return apiErrf(api.CodeConflict, "run %s is unresponsive: %s", run.ID, unresponsiveReason)
 		}
 	}
-	return s.err
-}
-
-// forceStop kills the process trees of run's holds and of every run it
-// delegated to, without waiting for the engine, and answers once they are
-// gone.
-func (c *Chats) forceStop(ctx context.Context, run store.Run) error {
-	s, err := c.halt(ctx, run)
-	if err != nil {
-		return err
-	}
-	if err := c.force(context.WithoutCancel(ctx), run.ID); err != nil {
-		return err
-	}
-	<-s.done
 	return s.err
 }
 

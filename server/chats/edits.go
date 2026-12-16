@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -49,18 +48,6 @@ type Edit struct {
 }
 
 type trees struct{ before, after string }
-
-func checkWrites(writes []Write) error {
-	for i, w := range writes {
-		if !filepath.IsAbs(w.Path) {
-			return apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: path is %q; give an absolute path", i, w.Path)
-		}
-		if w.OldText == nil && w.NewText == nil {
-			return apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: give old_text, new_text or both; a write with neither changed no file", i)
-		}
-	}
-	return nil
-}
 
 func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edit {
 	edits := make([]Edit, 0, len(writes))
