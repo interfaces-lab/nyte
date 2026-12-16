@@ -1,36 +1,7 @@
 import { Button } from "@base-ui/react/button";
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
-import { cn } from "cn";
 import { buttonStyle } from "./button.tsx";
 import type { ButtonSize, ButtonVariant } from "./button.tsx";
 import { mergeStyleProps } from "./style.ts";
-
-const chatButtonVariants = cva("cn-button", {
-  variants: {
-    variant: {
-      default: "cn-button-variant-default",
-      outline: "cn-button-variant-outline",
-      secondary: "cn-button-variant-secondary",
-      ghost: "cn-button-variant-ghost",
-      destructive: "cn-button-variant-destructive",
-      link: "cn-button-variant-link",
-    },
-    size: {
-      default: "cn-button-size-default",
-      xs: "cn-button-size-xs",
-      sm: "cn-button-size-sm",
-      lg: "cn-button-size-lg",
-      icon: "cn-button-size-icon",
-      "icon-xs": "cn-button-size-icon-xs",
-      "icon-sm": "cn-button-size-icon-sm",
-      "icon-lg": "cn-button-size-icon-lg",
-    },
-  },
-  defaultVariants: { variant: "default", size: "default" },
-});
-
-export type ChatButtonProps = Button.Props & VariantProps<typeof chatButtonVariants>;
 
 const variants = {
   default: "solid",
@@ -39,7 +10,7 @@ const variants = {
   ghost: "ghost",
   destructive: "solid",
   link: "link",
-} as const satisfies Record<NonNullable<ChatButtonProps["variant"]>, ButtonVariant>;
+} as const satisfies Record<string, ButtonVariant>;
 
 const sizes = {
   default: "md",
@@ -50,7 +21,12 @@ const sizes = {
   "icon-xs": "xs",
   "icon-sm": "sm",
   "icon-lg": "lg",
-} as const satisfies Record<NonNullable<ChatButtonProps["size"]>, ButtonSize>;
+} as const satisfies Record<string, ButtonSize>;
+
+export type ChatButtonProps = Button.Props & {
+  variant?: keyof typeof variants;
+  size?: keyof typeof sizes;
+};
 
 export function ChatButton({
   variant = "default",
@@ -62,25 +38,18 @@ export function ChatButton({
 }: ChatButtonProps) {
   const appearance =
     render === undefined
-      ? buttonStyle(variants[variant ?? "ghost"], sizes[size ?? "default"], {
-          iconOnly: size?.startsWith("icon") ?? false,
+      ? buttonStyle(variants[variant], sizes[size], {
+          iconOnly: size.startsWith("icon"),
           tone: variant === "destructive" ? "danger" : "neutral",
         })
-      : undefined;
+      : {};
 
   return (
     <Button
       data-slot="button"
       {...props}
       render={render}
-      {...mergeStyleProps(
-        {
-          className: cn(appearance?.className, chatButtonVariants({ variant, size })),
-          style: appearance?.style,
-        },
-        className,
-        style,
-      )}
+      {...mergeStyleProps(appearance, className, style)}
     />
   );
 }

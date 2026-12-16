@@ -1,8 +1,6 @@
 import type { CSSProperties } from "react";
 import type { CompiledStyles, InlineStyles, StyleXArray, props } from "@stylexjs/stylex";
 
-export { cn } from "cn";
-
 export type XStyle = StyleXArray<
   null | undefined | boolean | CompiledStyles | readonly [CompiledStyles, InlineStyles]
 >;
