@@ -110,8 +110,8 @@ func TestClient(t *testing.T) {
 		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled stream = %v, want context.Canceled", err)
 		}
-		if said := <-canceled; said != "open" {
-			t.Fatalf("server canceled %q, want open", said)
+		if got := <-canceled; got != "open" {
+			t.Fatalf("server canceled %q, want open", got)
 		}
 	})
 

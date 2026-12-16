@@ -77,8 +77,8 @@ func TestStartKeepsTheLogBoundedAndStatusSaysWhetherTheEngineIsThere(t *testing.
 		t.Errorf("engine status with models served = %q, want connected", got)
 	}
 
-	if kept, err := os.ReadFile(log + ".1"); err != nil || !bytes.Equal(kept, old) {
-		t.Errorf("old log at %s.1 has %d bytes (%v), want %d", log, len(kept), err, len(old))
+	if aside, err := os.ReadFile(log + ".1"); err != nil || !bytes.Equal(aside, old) {
+		t.Errorf("old log at %s.1 has %d bytes (%v), want %d", log, len(aside), err, len(old))
 	}
 	if written, err := os.ReadFile(log); err != nil || !strings.Contains(string(written), `level=DEBUG msg="a call" method=server.version`) || strings.Contains(string(written), "an old line") {
 		t.Errorf("new log:\n%s\nwant fresh debug log", written)

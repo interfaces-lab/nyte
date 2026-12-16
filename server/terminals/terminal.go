@@ -397,9 +397,9 @@ func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emi
 		term.mu.Lock()
 		output, err := term.next(watching, &scratch)
 		ended := term.done && watching.at == term.end
-		var wrote <-chan struct{}
+		var wait <-chan struct{}
 		if err != nil || (output.Data == "" && !output.Reset) {
-			wrote = term.waitChan()
+			wait = term.waitChan()
 		}
 		term.mu.Unlock()
 
@@ -420,7 +420,7 @@ func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emi
 		}
 
 		select {
-		case <-wrote:
+		case <-wait:
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		}

@@ -495,24 +495,24 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
 			if now.Self == nil {
 				continue
 			}
-			called := strings.TrimSuffix(now.Self.DNSName, ".")
-			before := admit.host.Swap(&called)
+			host := strings.TrimSuffix(now.Self.DNSName, ".")
+			before := admit.host.Swap(&host)
 			switch {
 			case !listening:
 				listening = true
 				serving.Go(func() { t.secure(ctx, node, client, server, fail) })
-			case *before != called:
+			case *before != host:
 				// The first device to dial the new name would wait for its
 				// certificate, so ask for it now.
 				serving.Go(func() {
 					within, cancel := context.WithTimeout(ctx, certWithin)
 					defer cancel()
-					if _, _, err := client.CertPair(within, called); err != nil && ctx.Err() == nil {
-						t.opts.Log.Info("no certificate for the server's new tailnet name yet", "name", called, "error", err)
+					if _, _, err := client.CertPair(within, host); err != nil && ctx.Err() == nil {
+						t.opts.Log.Info("no certificate for the server's new tailnet name yet", "name", host, "error", err)
 					}
 				})
 			}
-			status.State, status.DNSName = StateRunning, called
+			status.State, status.DNSName = StateRunning, host
 			status.LoginName = now.User[now.Self.UserID].LoginName
 		}
 

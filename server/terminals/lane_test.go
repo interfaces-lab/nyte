@@ -349,9 +349,9 @@ func TestARerunStartsTheCommandAgainInPlace(t *testing.T) {
 	again := connect(t, owner, term, "phone", "iPhone", v.epoch, v.at)
 	again.until("the second exit", func() bool { return again.exited })
 
-	shown := screenOf(t, base64.StdEncoding.EncodeToString(again.snapshot), string(again.out))
-	if again.snapshots != 1 || again.epoch == v.epoch || strings.Count(shown, "ran") != 1 || again.code == nil || *again.code != 3 {
-		t.Errorf("after a rerun the lane sent %d snapshots for epoch %d (was %d), a screen of %q and code %v; want one snapshot of a new epoch showing ran once, and 3", again.snapshots, again.epoch, v.epoch, shown, again.code)
+	screen := screenOf(t, base64.StdEncoding.EncodeToString(again.snapshot), string(again.out))
+	if again.snapshots != 1 || again.epoch == v.epoch || strings.Count(screen, "ran") != 1 || again.code == nil || *again.code != 3 {
+		t.Errorf("after a rerun the lane sent %d snapshots for epoch %d (was %d), a screen of %q and code %v; want one snapshot of a new epoch showing ran once, and 3", again.snapshots, again.epoch, v.epoch, screen, again.code)
 	}
 }
 

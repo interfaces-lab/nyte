@@ -50,16 +50,16 @@ func attachment(t *testing.T, h *nytetest.App, method, chat string, query url.Va
 func upload(t *testing.T, h *nytetest.App, chat, name, content string) string {
 	t.Helper()
 
-	status, said := attachment(t, h, http.MethodPut, chat, url.Values{"id": {uuid.NewV7().String()}, "name": {name}}, []byte(content))
+	status, body := attachment(t, h, http.MethodPut, chat, url.Values{"id": {uuid.NewV7().String()}, "name": {name}}, []byte(content))
 	if status != http.StatusOK {
-		t.Fatalf("the upload of %s answered %d: %s", name, status, said)
+		t.Fatalf("the upload of %s answered %d: %s", name, status, body)
 	}
 
 	var landed struct {
 		Path string `json:"path"`
 	}
 
-	if err := json.Unmarshal(said, &landed); err != nil {
+	if err := json.Unmarshal(body, &landed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,8 +206,8 @@ func TestMaintenanceKeepsWhatChatsNameAndRemovesWhatNothingDoes(t *testing.T) {
 		t.Errorf("the upload no message carries is still there (%v)", err)
 	}
 
-	if status, said := attachment(t, h, http.MethodGet, chat, url.Values{"path": {sent}}, nil); status != http.StatusOK || string(said) != "a file sent with a message" {
-		t.Errorf("the file sent with the message answers %d %q after maintenance, want it whole", status, said)
+	if status, body := attachment(t, h, http.MethodGet, chat, url.Values{"path": {sent}}, nil); status != http.StatusOK || string(body) != "a file sent with a message" {
+		t.Errorf("the file sent with the message answers %d %q after maintenance, want it whole", status, body)
 	}
 
 	if info, err := os.Stat(filepath.Join(h.Home(), "nyte.db-wal")); err == nil && info.Size() != 0 {

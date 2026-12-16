@@ -28,9 +28,9 @@ type renameParams struct {
 	Name string `json:"name" jsonschema:"what to call the server, 64 bytes at most; empty puts back the name it started with"`
 }
 
-func loadName(ctx context.Context, records *store.Store, first string) (*name, error) {
-	n := &name{store: records, first: first, changed: make(chan struct{})}
-	err := records.Read(ctx, func(from *store.Snapshot) error {
+func loadName(ctx context.Context, s *store.Store, first string) (*name, error) {
+	n := &name{store: s, first: first, changed: make(chan struct{})}
+	err := s.Read(ctx, func(from *store.Snapshot) error {
 		var err error
 		n.given, err = store.Setting[string](ctx, from, nameKept)
 		return err

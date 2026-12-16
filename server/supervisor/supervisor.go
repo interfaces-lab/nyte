@@ -69,8 +69,8 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	if err != nil {
 		return Exit{}, err
 	}
-	letGo := sync.OnceFunc(func() { _ = hold.Close() })
-	defer letGo()
+	release := sync.OnceFunc(func() { _ = hold.Close() })
+	defer release()
 
 	output := &Clip{Head: OutputHead, Tail: OutputTail}
 	var printed io.Writer = output
@@ -107,7 +107,7 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	case err = <-exited:
 	case <-ctx.Done():
 		killed = true
-		letGo()
+		release()
 		err = <-exited
 	}
 

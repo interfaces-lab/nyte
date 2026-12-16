@@ -57,9 +57,9 @@ type Ports struct {
 }
 
 // New constructs a Ports service backed by channel for forwarded streams.
-func New(channel *data.Server) *Ports {
+func New(data *data.Server) *Ports {
 	return &Ports{
-		data: channel,
+		data: data,
 		watching: poll.New(
 			func(context.Context, struct{}) (Listening, error) { return look() },
 			func(changed bool, last time.Duration) time.Duration {

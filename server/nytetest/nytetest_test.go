@@ -67,21 +67,21 @@ func TestAFailureNamesThePathThatDidNotMatch(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		said := failed(t, func(tb testing.TB) {
+		messages := failed(t, func(tb testing.TB) {
 			tb.Helper()
 			c.assert(nytetest.NewJSON(tb, "the read", []byte(read)))
 		})
 
-		if len(said) != 1 || !strings.HasPrefix(said[0], c.want) {
-			t.Errorf("%s failed with %q, want %q", c.name, said, c.want)
+		if len(messages) != 1 || !strings.HasPrefix(messages[0], c.want) {
+			t.Errorf("%s failed with %q, want %q", c.name, messages, c.want)
 		}
 	}
 
-	if said := failed(t, func(tb testing.TB) {
+	if messages := failed(t, func(tb testing.TB) {
 		tb.Helper()
 		nytetest.NewJSON(tb, "the read", []byte(read)).Equals("chat", map[string]any{"title": "Plans"}).Count("runs", 2).Where("runs.0.status", func(s string) bool { return s == "completed" })
-	}); len(said) != 0 {
-		t.Errorf("assertions that hold failed with %q", said)
+	}); len(messages) != 0 {
+		t.Errorf("assertions that hold failed with %q", messages)
 	}
 }
 

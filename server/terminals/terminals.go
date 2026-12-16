@@ -137,14 +137,14 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
-func New(records *store.Store, channel *data.Server, log *slog.Logger) *Terminals {
+func New(s *store.Store, data *data.Server, log *slog.Logger) *Terminals {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	t := &Terminals{store: records, data: channel, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
-	if records != nil {
-		t.unwatch = records.OnDelete(t.releaseChats)
+	t := &Terminals{store: s, data: data, log: log, machine: machine.Name(), terminals: map[id.Terminal]*terminal{}, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{})}
+	if s != nil {
+		t.unwatch = s.OnDelete(t.releaseChats)
 	}
 
 	return t

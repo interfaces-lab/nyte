@@ -116,21 +116,21 @@ func parseHello(raw []byte) (hello, error) {
 }
 
 func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messages) {
-	asked, err := parseHello(raw)
+	hello, err := parseHello(raw)
 	if err != nil {
 		conn.Reset(err.Error())
 		return
 	}
 
-	term, err := t.find(asked.terminal)
+	term, err := t.find(hello.terminal)
 	if err != nil {
 		conn.Reset(err.Error())
 		return
 	}
 
-	l := &lane{client: asked.client, name: asked.name, at: -1, acknowledged: make(chan struct{}, 1)}
-	if asked.after >= 0 && asked.epoch == term.Epoch {
-		l.at, l.acked = asked.after, asked.after
+	l := &lane{client: hello.client, name: hello.name, at: -1, acknowledged: make(chan struct{}, 1)}
+	if hello.after >= 0 && hello.epoch == term.Epoch {
+		l.at, l.acked = hello.after, hello.after
 	}
 
 	term.mu.Lock()

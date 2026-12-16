@@ -43,7 +43,7 @@ func (c *Clock) Pass(wait time.Duration) {
 	for {
 		c.mu.Lock()
 		armed, passed := c.armed, false
-		kept := c.waiting[:0]
+		rest := c.waiting[:0]
 		for _, w := range c.waiting {
 			if w.wait <= wait {
 				w.fire <- time.Now()
@@ -51,9 +51,9 @@ func (c *Clock) Pass(wait time.Duration) {
 
 				continue
 			}
-			kept = append(kept, w)
+			rest = append(rest, w)
 		}
-		c.waiting = kept
+		c.waiting = rest
 		c.mu.Unlock()
 
 		if passed {

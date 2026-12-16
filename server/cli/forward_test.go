@@ -84,8 +84,8 @@ func TestForwardCarriesARequestUntilInterrupted(t *testing.T) {
 	if err := f.cmd.Wait(); err != nil {
 		t.Errorf("after SIGINT nyte forward exited with %v, want 0:\n%s", err, f.told.String())
 	}
-	if told := f.told.String(); len(rest) != 0 || !strings.Contains(told, "Forwarding "+f.address+" to port "+port) || !strings.HasSuffix(told, "Stopped forwarding.\n") {
-		t.Errorf("unexpected stdout %q or stderr:\n%s", rest, told)
+	if stderr := f.told.String(); len(rest) != 0 || !strings.Contains(stderr, "Forwarding "+f.address+" to port "+port) || !strings.HasSuffix(stderr, "Stopped forwarding.\n") {
+		t.Errorf("unexpected stdout %q or stderr:\n%s", rest, stderr)
 	}
 }
 

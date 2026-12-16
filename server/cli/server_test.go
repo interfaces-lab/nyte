@@ -129,7 +129,7 @@ func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 
 			server := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$")
 			server.Env = append(os.Environ(), stopping+"=1")
-			said, err := server.StdoutPipe()
+			stdout, err := server.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = server.Process.Kill() })
 
-			lines := bufio.NewScanner(said)
+			lines := bufio.NewScanner(stdout)
 			expect := func(line string) {
 				t.Helper()
 				if !lines.Scan() || lines.Text() != line {

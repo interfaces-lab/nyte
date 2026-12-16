@@ -388,13 +388,13 @@ func TestAResetSendsTheScreenAsItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shown, err := formatter.FormatString()
+	text, err := formatter.FormatString()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; shown != want {
-		t.Errorf("the snapshot shows %q, want %q", shown, want)
+	if want := "TOP\n\n\n\n\n\n\n\n\n    MIDDLE"; text != want {
+		t.Errorf("the snapshot shows %q, want %q", text, want)
 	}
 }
 
@@ -920,12 +920,12 @@ func screenOf(t *testing.T, snapshot, data string) string {
 		t.Fatal(err)
 	}
 
-	shown, err := formatter.FormatString()
+	text, err := formatter.FormatString()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return shown
+	return text
 }
 
 func printedUpTo(t *testing.T, r *nytetest.Client, term string, end int64) int64 {

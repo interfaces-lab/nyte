@@ -369,15 +369,15 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 				return about(), nil
 			}, api.Repeatable),
 			api.Stream("server.watch", "Follow what server.version reports. The first event is that, and another comes whenever the server's name or its tailnet address changes. A device that saved the server keeps both as the last event has them, so a server renamed on its machine reads the same everywhere and one whose address changed is still reached. Cancel the request to stop.", func(ctx context.Context, _ api.Caller, _ api.None, emit func(versionResult) error) (api.None, error) {
-				var told versionResult
+				var last versionResult
 				for {
 					_, renamed := s.name.now()
 					_, moved := s.tailscale.Address()
-					if now := about(); now != told {
+					if now := about(); now != last {
 						if err := emit(now); err != nil {
 							return api.None{}, err
 						}
-						told = now
+						last = now
 					}
 					select {
 					case <-renamed:

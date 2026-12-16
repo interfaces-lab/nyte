@@ -57,7 +57,7 @@ func TestALongToolResultIsCutAndKeptWholeInAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status, said := attachment(t, h, http.MethodGet, chat, url.Values{"path": {file.Path}}, nil); status != http.StatusOK || string(said) != output {
-		t.Errorf("the result's file answers %d with %d bytes after maintenance, want the whole output of %d", status, len(said), len(output))
+	if status, body := attachment(t, h, http.MethodGet, chat, url.Values{"path": {file.Path}}, nil); status != http.StatusOK || string(body) != output {
+		t.Errorf("the result's file answers %d with %d bytes after maintenance, want the whole output of %d", status, len(body), len(output))
 	}
 }

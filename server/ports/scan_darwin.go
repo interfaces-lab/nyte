@@ -71,11 +71,11 @@ func scan() (Listening, error) {
 	socket := make([]byte, socketInfoSize)
 	var fdBuf []fdInfo
 
-	for i, owned := range pids {
+	for i, p := range pids {
 		if i > 0 && i%16 == 0 {
 			runtime.Gosched()
 		}
-		pid := int32(owned) //nolint:gosec // G115: a pid is 32 bits.
+		pid := int32(p) //nolint:gosec // G115: a pid is 32 bits.
 		var fds []fdInfo
 		var complete bool
 		fds, fdBuf, complete = listFDs(pid, fdBuf)
@@ -112,14 +112,14 @@ func scan() (Listening, error) {
 			}
 
 			if len(found.Ports) == first {
-				argv, _ := procinfo.Argv(owned)
+				argv, _ := procinfo.Argv(p)
 				command = strings.Join(argv, " ")
 			}
 
 			found.Ports = append(found.Ports, Port{
 				Port:    int(binary.BigEndian.Uint16(socket[offsetLocalPort:])),
 				Address: address.String(),
-				PID:     owned,
+				PID:     p,
 				Command: command,
 			})
 		}

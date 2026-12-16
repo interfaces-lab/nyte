@@ -76,8 +76,8 @@ func runServerWithFakeEngine(t *testing.T, extraFiles []fakeFile, env []string, 
 			engineEnv[k] = v
 		}
 	}
-	if said, err := os.ReadFile(filepath.Join(home, "engine-argv")); err == nil {
-		argv = strings.Fields(string(said))
+	if argvText, err := os.ReadFile(filepath.Join(home, "engine-argv")); err == nil {
+		argv = strings.Fields(string(argvText))
 	}
 
 	return home, engineEnv, argv

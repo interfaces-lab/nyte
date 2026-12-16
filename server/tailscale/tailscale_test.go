@@ -568,9 +568,9 @@ func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //noli
 		t.Errorf("the connection open before the rename answered %v, want it kept", err)
 	}
 
-	kept := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
-	if kept.Hostname != "studio-nyte" {
-		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", kept.Hostname)
+	off := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
+	if off.Hostname != "studio-nyte" {
+		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", off.Hostname)
 	}
 }
 
