@@ -127,7 +127,7 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	read := &status{repository: Repository{Root: r.root}}
 	if err == nil {
 		for _, m := range operationMarkers {
-			if _, statErr := os.Lstat(joinRoot(r.gitDir, m.file)); statErr == nil {
+			if _, err := os.Lstat(joinRoot(r.gitDir, m.file)); err == nil {
 				read.repository.Operation = m.op
 				break
 			}

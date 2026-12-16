@@ -37,8 +37,8 @@ func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) 
 	flags := os.O_WRONLY | os.O_TRUNC
 	if before == nil {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
-		if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr != nil { //nolint:gosec // G301: folders as files.write makes them.
-			return nil, nil, mkErr
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // G301: folders as files.write makes them.
+			return nil, nil, err
 		}
 	}
 	file, err := os.OpenFile(path, flags, 0o644) //nolint:gosec // G302: a file as files.write makes it.
@@ -46,8 +46,8 @@ func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) 
 		return nil, nil, err
 	}
 	_, wrote := file.Write(after)
-	if closeErr := errors.Join(wrote, file.Close()); closeErr != nil {
-		return nil, nil, closeErr
+	if err := errors.Join(wrote, file.Close()); err != nil {
+		return nil, nil, err
 	}
 	return before, after, nil
 }
@@ -81,13 +81,13 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 				continue
 			}
 			mode := "100644"
-			if info, statErr := os.Stat(p); statErr == nil && info.Mode()&0o111 != 0 {
+			if info, err := os.Stat(p); err == nil && info.Mode()&0o111 != 0 {
 				mode = "100755"
 			}
 			listed = fmt.Appendf(listed, "%s %s\t%s\x00", mode, id, inside)
 		}
 		if len(listed) > 0 {
-			if _, listErr := ask(within, r.root, env, listed, "update-index", "-z", "--index-info"); listErr != nil {
+			if _, err := ask(within, r.root, env, listed, "update-index", "-z", "--index-info"); err != nil {
 				return ""
 			}
 		}

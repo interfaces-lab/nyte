@@ -74,7 +74,7 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 	}
 	w.mu.Unlock()
 
-	if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
 	}
 	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
@@ -138,14 +138,14 @@ func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams,
 				event.Folders = changedFolders(sent, now)
 			}
 			if sent == nil || len(event.Folders) > 0 {
-				if emitErr := emit(event); emitErr != nil {
-					return api.None{}, emitErr
+				if err := emit(event); err != nil {
+					return api.None{}, err
 				}
 			}
 		}
 		sent = now
-		if waitErr := waitSettled(ctx, wake); waitErr != nil {
-			return api.None{}, waitErr
+		if err := waitSettled(ctx, wake); err != nil {
+			return api.None{}, err
 		}
 	}
 }
@@ -292,8 +292,8 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]struct{}) (*listing, bool, error) {
 	var present []seenPath
 	for changed := range paths {
-		info, statErr := os.Lstat(joinRoot(t.root, changed))
-		if statErr != nil {
+		info, err := os.Lstat(joinRoot(t.root, changed))
+		if err != nil {
 			continue
 		}
 		if info.IsDir() && hasSorted(held.ignored, changed+"/") || !info.IsDir() && (hasSorted(held.files, changed) || hasSorted(held.ignored, changed)) {

@@ -27,9 +27,9 @@ var userGit = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if libexec, execErr := exec.CommandContext(context.Background(), found, "--exec-path").Output(); execErr == nil {
+	if libexec, err := exec.CommandContext(context.Background(), found, "--exec-path").Output(); err == nil {
 		direct := filepath.Join(strings.TrimSpace(string(libexec)), "git")
-		if _, statErr := os.Stat(direct); statErr == nil {
+		if _, err := os.Stat(direct); err == nil {
 			return direct, nil
 		}
 	}

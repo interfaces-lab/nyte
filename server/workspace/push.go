@@ -88,9 +88,9 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			if record.Outcome != "" {
 				return record, nil
 			}
-			exit, runErr := startGit(ctx, record.Root, "ls-remote", record.Remote, record.Ref)
-			if runErr != nil {
-				return Push{}, runErr
+			exit, err := startGit(ctx, record.Root, "ls-remote", record.Remote, record.Ref)
+			if err != nil {
+				return Push{}, err
 			}
 			if exit.Code != 0 {
 				record.Outcome, record.Detail = OutcomeUnknown, "the remote couldn't be asked: "+strings.TrimSpace(exit.Output)
@@ -132,13 +132,13 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			if old, unknown := repo.git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", upstream[2]); unknown == nil {
 				record.Old = strings.TrimSpace(string(old))
 			}
-		} else if remotes, remErr := repo.remotes(ctx); remErr != nil {
-			return Push{}, remErr
+		} else if remotes, err := repo.remotes(ctx); err != nil {
+			return Push{}, err
 		} else if len(remotes) == 1 {
 			record.Remote = remotes[0]
 		}
-		if saveErr := pushes.append(record); saveErr != nil {
-			return Push{}, saveErr
+		if err := pushes.append(record); err != nil {
+			return Push{}, err
 		}
 		exit, err := startGit(ctx, record.Root, "push", "--porcelain", record.Remote, record.New+":"+record.Ref)
 		if err != nil {
@@ -163,8 +163,8 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			}
 			break
 		}
-		if saveErr := pushes.append(record); saveErr != nil {
-			return Push{}, saveErr
+		if err := pushes.append(record); err != nil {
+			return Push{}, err
 		}
 		if (record.Outcome == OutcomePushed || record.Outcome == OutcomeUpToDate) && head.Upstream == nil {
 			_, _ = runGit(ctx, repo.root, "branch", "-q", "--set-upstream-to="+record.Remote+"/"+strings.TrimPrefix(record.Ref, "refs/heads/"), record.Branch)
@@ -189,16 +189,16 @@ func (w *Workspace) journal() (*journal, error) {
 	}
 	opened := &journal{file: file, records: map[id.Push]Push{}, running: map[id.Push]struct{}{}}
 	for lines := bufio.NewReader(file); ; {
-		line, readErr := lines.ReadBytes('\n')
+		line, err := lines.ReadBytes('\n')
 		var record Push
 		if json.Unmarshal(bytes.TrimSpace(line), &record) == nil {
 			opened.records[record.ID] = record
 		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
+		if err != nil {
+			if errors.Is(err, io.EOF) {
 				break
 			}
-			return nil, errors.Join(readErr, file.Close())
+			return nil, errors.Join(err, file.Close())
 		}
 	}
 	w.pushes = opened

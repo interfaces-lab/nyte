@@ -183,10 +183,10 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 		if checkDisk {
 			disk = doc.tree.wait()
 			doc.mu.Lock()
-			var lookErr error
+			var err error
 			if info, statErr := root.Stat(doc.path); statErr != nil || !sameStat(info, doc.seen) {
 				var text, ver string
-				if text, ver, info, lookErr = onDisk(root, doc.path); lookErr == nil {
+				if text, ver, info, err = onDisk(root, doc.path); err == nil {
 					doc.seen = info
 					switch {
 					case ver == doc.disk:
@@ -197,30 +197,30 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 						doc.conflict = true
 						doc.wake()
 					default:
-						if lookErr = doc.apply([]Edit{{Text: text}}, "disk"); lookErr == nil {
+						if err = doc.apply([]Edit{{Text: text}}, "disk"); err == nil {
 							doc.base, doc.disk, doc.dirty = text, ver, false
 						}
 					}
 				}
 			}
 			doc.mu.Unlock()
-			if lookErr != nil {
-				return api.None{}, lookErr
+			if err != nil {
+				return api.None{}, err
 			}
 			checkDisk = false
 		}
 		revision, changed := doc.snapshot()
 		if revision.Version != sent.Version || revision.Disk != sent.Disk || revision.Dirty != sent.Dirty || revision.Conflict != sent.Conflict {
-			if emitErr := emit(revision); emitErr != nil {
-				return api.None{}, emitErr
+			if err := emit(revision); err != nil {
+				return api.None{}, err
 			}
 			sent = revision
 		}
 		select {
 		case <-changed:
 		case <-disk:
-			if waitErr := sleepCtx(ctx, settleFor); waitErr != nil {
-				return api.None{}, waitErr
+			if err := sleepCtx(ctx, settleFor); err != nil {
+				return api.None{}, err
 			}
 			checkDisk = true
 		case <-ctx.Done():
@@ -270,14 +270,14 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 		}
 		text, origin := theirs, "disk"
 		if p.Merge && doc.dirty {
-			dir, tmpErr := os.MkdirTemp("", "nyte-merge-")
-			if tmpErr != nil {
-				return revised{}, tmpErr
+			dir, err := os.MkdirTemp("", "nyte-merge-")
+			if err != nil {
+				return revised{}, err
 			}
 			defer os.RemoveAll(dir)
 			for name, body := range map[string]string{"unsaved": doc.text, "base": doc.base, "disk": theirs} {
-				if writeErr := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); writeErr != nil {
-					return revised{}, writeErr
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+					return revised{}, err
 				}
 			}
 			merged, mergeErr := ask(ctx, dir, nil, nil, "merge-file", "--stdout", "unsaved", "base", "disk")
@@ -289,8 +289,8 @@ func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadPar
 			}
 			text, origin = string(merged), "merge"
 		}
-		if applyErr := doc.apply([]Edit{{Text: text}}, origin); applyErr != nil {
-			return revised{}, applyErr
+		if err := doc.apply([]Edit{{Text: text}}, origin); err != nil {
+			return revised{}, err
 		}
 		doc.conflict = false
 		if origin == "disk" {

@@ -141,8 +141,8 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	if err != nil {
 		return searched{}, err
 	}
-	if startErr := cmd.Start(); startErr != nil {
-		return searched{}, startErr
+	if err := cmd.Start(); err != nil {
+		return searched{}, err
 	}
 	result, err := scanSearch(out, cmp.Or(p.Limit, searchDefault), parse, emit)
 	stop()
@@ -168,8 +168,8 @@ func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Fou
 		if path, match, ok := parse(line); ok {
 			path = strings.TrimPrefix(path, "./")
 			if path != found.Path && len(found.Matches) > 0 {
-				if emitErr := emit(found); emitErr != nil {
-					return searched{}, emitErr
+				if err := emit(found); err != nil {
+					return searched{}, err
 				}
 				found.Matches = nil
 			}

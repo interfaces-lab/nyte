@@ -61,17 +61,17 @@ func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, er
 		if _, err := runGit(ctx, source.root, "worktree", "add", "-q", "--detach", made.root, head); err != nil {
 			return nil, err
 		}
-		if _, fillErr := withRepo(ctx, w, made.root, func(copied *repository) (struct{}, error) {
-			_, kept, restoreErr := copied.restore(ctx, head, made.base)
-			if restoreErr != nil {
-				return struct{}{}, restoreErr
+		if _, err := withRepo(ctx, w, made.root, func(copied *repository) (struct{}, error) {
+			_, kept, err := copied.restore(ctx, head, made.base)
+			if err != nil {
+				return struct{}{}, err
 			}
 			if len(kept) > 0 {
 				return struct{}{}, fmt.Errorf("the copy at %s is missing %d of the source folder's changes", made.root, len(kept))
 			}
 			return struct{}{}, nil
-		}); fillErr != nil {
-			return nil, errors.Join(fillErr, w.discardCopy(context.WithoutCancel(ctx), made))
+		}); err != nil {
+			return nil, errors.Join(err, w.discardCopy(context.WithoutCancel(ctx), made))
 		}
 		return made, nil
 	})
@@ -98,14 +98,14 @@ func (w *Workspace) Apply(ctx context.Context, copied *Copy) (Applied, error) {
 		return Applied{}, err
 	}
 	return withRepo(ctx, w, copied.source, func(source *repository) (Applied, error) {
-		restored, kept, restoreErr := source.restore(ctx, copied.base, result)
-		if restoreErr != nil {
-			return Applied{}, restoreErr
+		restored, kept, err := source.restore(ctx, copied.base, result)
+		if err != nil {
+			return Applied{}, err
 		}
 		applied := Applied{Changed: restored, Kept: kept, Folder: copied.Folder}
 		if len(kept) == 0 {
-			if rmErr := w.discardCopy(ctx, copied); rmErr != nil {
-				return applied, rmErr
+			if err := w.discardCopy(ctx, copied); err != nil {
+				return applied, err
 			}
 			applied.Folder = ""
 		}

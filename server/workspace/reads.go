@@ -186,9 +186,9 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 			}
 		}
 		if len(tracked) > 0 {
-			args, argErr := r.diffArgs(ctx, c)
-			if argErr != nil {
-				return patchesResult{}, argErr
+			args, err := r.diffArgs(ctx, c)
+			if err != nil {
+				return patchesResult{}, err
 			}
 			out, diffErr := r.git(ctx, slices.Concat(patchFlags, args, paths)...)
 			if diffErr != nil {
@@ -227,12 +227,12 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 			slots <- struct{}{}
 			group.Go(func() {
 				defer func() { <-slots }()
-				out, diffErr := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
-				if exit, ok := errors.AsType[*gitError](diffErr); ok && exit.code == 1 {
-					diffErr = nil
+				out, err := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
+				if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
+					err = nil
 				}
 				wanted[i].setPatch(string(out))
-				failed[i] = diffErr
+				failed[i] = err
 			})
 		}
 		group.Wait()
@@ -390,7 +390,7 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, held, file.Path)}
 			if file.stamp.size > patchLimit {
 				d.Limit = patchLimit
-			} else if data, readErr := readWorktree(r.root, file.Path); readErr == nil {
+			} else if data, err := readWorktree(r.root, file.Path); err == nil {
 				if binary(data) {
 					d.Binary = true
 				} else if d.Added = bytes.Count(data, []byte("\n")); len(data) > 0 && data[len(data)-1] != '\n' {
@@ -478,8 +478,8 @@ func readWorktree(dir, path string) ([]byte, error) {
 	case err != nil:
 		return nil, fs.ErrNotExist
 	case info.Mode()&fs.ModeSymlink != 0:
-		target, linkErr := root.Readlink(path)
-		return []byte(target), linkErr
+		target, err := root.Readlink(path)
+		return []byte(target), err
 	case !info.Mode().IsRegular():
 		return nil, fs.ErrNotExist
 	}
@@ -544,20 +544,20 @@ func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blame
 			return blameResult{}, err
 		}
 		defer root.Close()
-		switch info, statErr := root.Lstat(p.Path); {
-		case errors.Is(statErr, fs.ErrNotExist) || (statErr == nil && info.IsDir()):
+		switch info, err := root.Lstat(p.Path); {
+		case errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()):
 			return blameResult{}, notFound
-		case statErr != nil:
+		case err != nil:
 			return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not inside %s", p.Path, r.root)}
 		case info.Size() > blameLimit:
 			return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is %d bytes, over the %d-byte blame limit", p.Path, info.Size(), blameLimit)}
 		}
 		bounded := func(input []byte, args ...string) ([]byte, error) {
-			out, askErr := askAtMost(ctx, r.root, r.env, input, blameLimit+1, args...)
-			if askErr == nil && len(out) > blameLimit {
+			out, err := askAtMost(ctx, r.root, r.env, input, blameLimit+1, args...)
+			if err == nil && len(out) > blameLimit {
 				return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("blame output for %q exceeds the %d-byte limit", p.Path, blameLimit)}
 			}
-			return out, askErr
+			return out, err
 		}
 		out, err := bounded(nil, "blame", "--porcelain", "--", p.Path)
 		if _, ok := errors.AsType[*gitError](err); ok {

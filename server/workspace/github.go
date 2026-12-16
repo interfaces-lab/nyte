@@ -244,7 +244,7 @@ func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, err
 		var parts []string
 		if scp := scpRemote.FindStringSubmatch(fields[1]); scp != nil {
 			parts = scp[1:]
-		} else if u, parseErr := url.Parse(fields[1]); parseErr == nil && strings.EqualFold(u.Hostname(), "github.com") {
+		} else if u, err := url.Parse(fields[1]); err == nil && strings.EqualFold(u.Hostname(), "github.com") {
 			parts = strings.FieldsFunc(u.Path, func(c rune) bool { return c == '/' })
 		}
 		if len(parts) != 2 {
@@ -436,13 +436,13 @@ func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openPara
 			for line := range strings.Lines(string(ran.stdout)) {
 				link := safeURL(strings.TrimSpace(line), "github.com")
 				_, last, _ := strings.Cut(link, "/pull/")
-				if number, numErr := strconv.Atoi(last); numErr == nil {
+				if number, err := strconv.Atoi(last); err == nil {
 					return PullRequestOpened{Outcome: OpenedCreated, Number: number, URL: link, Title: title}, nil
 				}
 			}
 		}
 		if strings.Contains(strings.ToLower(ran.stderr), "already exists") {
-			if open, readErr := pullRequest(ctx, r.root, into, head); readErr == nil && open != nil {
+			if open, err := pullRequest(ctx, r.root, into, head); err == nil && open != nil {
 				return PullRequestOpened{Outcome: OpenedExists, Number: open.Number, URL: open.URL, Title: open.Title}, nil
 			}
 		}

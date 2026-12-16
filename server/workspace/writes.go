@@ -86,14 +86,14 @@ func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (wr
 			}
 		}
 		if len(untracked) > 0 {
-			root, openErr := os.OpenRoot(r.root)
-			if openErr != nil {
-				return written{}, openErr
+			root, err := os.OpenRoot(r.root)
+			if err != nil {
+				return written{}, err
 			}
 			defer root.Close()
 			for _, p := range untracked {
-				if rmErr := root.RemoveAll(p); rmErr != nil {
-					return written{}, rmErr
+				if err := root.RemoveAll(p); err != nil {
+					return written{}, err
 				}
 			}
 		}

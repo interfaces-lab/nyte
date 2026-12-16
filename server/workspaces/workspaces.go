@@ -200,16 +200,16 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 		}
 		realPath := r.Path
 
-		if info, statErr := os.Stat(r.Path); statErr == nil && info.IsDir() {
+		if info, err := os.Stat(r.Path); err == nil && info.IsDir() {
 			row.Exists = true
 
-			if resolved, resolveErr := filepath.EvalSymlinks(r.Path); resolveErr == nil {
+			if resolved, err := filepath.EvalSymlinks(r.Path); err == nil {
 				realPath = resolved
 			}
 
-			isGit, main, worktrees, gitErr := w.probeGit(ctx, realPath)
-			if gitErr != nil {
-				return WorkspaceList{}, gitErr
+			isGit, main, worktrees, err := w.probeGit(ctx, realPath)
+			if err != nil {
+				return WorkspaceList{}, err
 			}
 
 			row.Git, row.Main = isGit, main
@@ -245,14 +245,14 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	// Stamp what git reads to list the worktrees: the git directory, the
 	// config, the worktrees folder and each linked worktree's gitdir file.
 	paths := []string{g.Dir, filepath.Join(g.Common, "config"), filepath.Join(g.Common, "worktrees")}
-	if linked, readErr := os.ReadDir(paths[2]); readErr == nil {
+	if linked, err := os.ReadDir(paths[2]); err == nil {
 		for _, e := range linked {
 			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
 		}
 	}
 	stamps := make([]fileStamp, len(paths))
 	for i, path := range paths {
-		if info, statErr := os.Stat(path); statErr == nil {
+		if info, err := os.Stat(path); err == nil {
 			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
 		}
 	}
@@ -361,7 +361,7 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("there are %d workspaces already, the most the server keeps; remove one first", len(records))}
 		}
 
-		if info, statErr := os.Stat(path); statErr != nil || !info.IsDir() {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: %s is no folder", path)}
 		}
 

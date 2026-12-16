@@ -114,13 +114,13 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 			}
 		}
 		if now.Version != held || now.Version == "" && now.Size != size {
-			if emitErr := emit(now); emitErr != nil {
-				return api.None{}, emitErr
+			if err := emit(now); err != nil {
+				return api.None{}, err
 			}
 		}
 		held, size, last = now.Version, now.Size, info
-		if waitErr := waitSettled(ctx, wake); waitErr != nil {
-			return api.None{}, waitErr
+		if err := waitSettled(ctx, wake); err != nil {
+			return api.None{}, err
 		}
 	}
 }
@@ -205,8 +205,8 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	defer func() { _ = root.Remove(spool) }()
 	sum := sha256.New()
 	_, copyErr := io.Copy(io.MultiWriter(file, sum), body)
-	if closeErr := errors.Join(copyErr, file.Close()); closeErr != nil {
-		return wrote{}, closeErr
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		return wrote{}, err
 	}
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -225,17 +225,17 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
 		}
 	case expect != "":
-		held, openErr := root.Open(path)
-		if openErr != nil {
-			if errors.Is(openErr, fs.ErrNotExist) {
+		held, err := root.Open(path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
 				return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is gone since it was read"}
 			}
-			return wrote{}, refusal(openErr, path)
+			return wrote{}, refusal(err, path)
 		}
 		had := sha256.New()
 		_, readErr := io.Copy(had, held)
-		if closeErr := errors.Join(readErr, held.Close()); closeErr != nil {
-			return wrote{}, closeErr
+		if err := errors.Join(readErr, held.Close()); err != nil {
+			return wrote{}, err
 		}
 		if version(had.Sum(nil)) != expect {
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since it was read"}
@@ -271,8 +271,8 @@ func (w *Workspace) mutate(ctx context.Context, folder string, fn func(root *os.
 		return written{}, err
 	}
 	defer done()
-	if fnErr := fn(root, t.root); fnErr != nil {
-		return written{}, fnErr
+	if err := fn(root, t.root); err != nil {
+		return written{}, err
 	}
 	cursor, err := t.settle(ctx)
 	return written{Cursor: cursor}, err
@@ -333,26 +333,26 @@ func copyEntry(root *os.Root, from, to string) error {
 	}
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:
-		target, linkErr := root.Readlink(from)
-		if linkErr != nil {
-			return linkErr
+		target, err := root.Readlink(from)
+		if err != nil {
+			return err
 		}
 		return root.Symlink(target, to)
 	case info.IsDir():
-		if mkErr := root.Mkdir(to, info.Mode().Perm()); mkErr != nil {
-			return mkErr
+		if err := root.Mkdir(to, info.Mode().Perm()); err != nil {
+			return err
 		}
-		dir, openErr := root.Open(from)
-		if openErr != nil {
-			return openErr
+		dir, err := root.Open(from)
+		if err != nil {
+			return err
 		}
 		entries, readErr := dir.ReadDir(-1)
 		if closed := errors.Join(readErr, dir.Close()); closed != nil {
 			return closed
 		}
 		for _, entry := range entries {
-			if copyErr := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); copyErr != nil {
-				return copyErr
+			if err := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -378,12 +378,12 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 		}
 		gone := make([]string, 0, len(p.Paths))
 		for _, path := range p.Paths {
-			if _, statErr := root.Lstat(path); statErr != nil {
-				return refusal(statErr, path)
+			if _, err := root.Lstat(path); err != nil {
+				return refusal(err, path)
 			}
 			gone = append(gone, filepath.Join(dir, path))
 		}
-		if out, runErr := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); runErr != nil { //nolint:gosec // G204: the paths were each found inside the folder.
+		if out, err := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); err != nil { //nolint:gosec // G204: the paths were each found inside the folder.
 			return &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
 		}
 		return nil

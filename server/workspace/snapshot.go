@@ -32,14 +32,14 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	if r.taken != "" && r.takenAt == generation {
 		return r.taken, nil
 	}
-	if data, readErr := os.ReadFile(filepath.Join(r.gitDir, "index")); errors.Is(readErr, fs.ErrNotExist) {
-		if rmErr := os.Remove(r.index); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-			return "", rmErr
+	if data, err := os.ReadFile(filepath.Join(r.gitDir, "index")); errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(r.index); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
 		}
-	} else if readErr != nil {
-		return "", readErr
-	} else if writeErr := os.WriteFile(r.index, data, 0o600); writeErr != nil {
-		return "", writeErr
+	} else if err != nil {
+		return "", err
+	} else if err := os.WriteFile(r.index, data, 0o600); err != nil {
+		return "", err
 	}
 	held, _, err := r.current(ctx)
 	if err != nil {
@@ -96,7 +96,7 @@ func (r *repository) restore(ctx context.Context, from, to string) (restored, ke
 			continue
 		}
 		paths, before[changed], after[changed] = append(paths, changed), blob{f[0], f[2]}, blob{f[1], f[3]}
-		if info, statErr := root.Lstat(changed); statErr == nil && (info.Mode().IsRegular() || info.Mode()&fs.ModeSymlink != 0) {
+		if info, err := root.Lstat(changed); err == nil && (info.Mode().IsRegular() || info.Mode()&fs.ModeSymlink != 0) {
 			present = append(append(present, changed...), 0)
 		}
 	}
@@ -104,9 +104,9 @@ func (r *repository) restore(ctx context.Context, from, to string) (restored, ke
 		if _, err = withIndex("now", present, "update-index", "--add", "--info-only", "-z", "--stdin"); err != nil {
 			return nil, nil, err
 		}
-		listed, lsErr := withIndex("now", nil, "ls-files", "--stage", "-z")
-		if lsErr != nil {
-			return nil, nil, lsErr
+		listed, err := withIndex("now", nil, "ls-files", "--stage", "-z")
+		if err != nil {
+			return nil, nil, err
 		}
 		for record := range strings.SplitSeq(strings.TrimSuffix(string(listed), "\x00"), "\x00") {
 			entry, at, _ := strings.Cut(record, "\t")
@@ -121,8 +121,8 @@ func (r *repository) restore(ctx context.Context, from, to string) (restored, ke
 		case !now[changed].same(before[changed]):
 			kept = append(kept, changed)
 		case after[changed].absent():
-			if rmErr := root.Remove(changed); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
-				return restored, kept, rmErr
+			if err := root.Remove(changed); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return restored, kept, err
 			}
 			for folder := path.Dir(changed); folder != "." && root.Remove(folder) == nil; folder = path.Dir(folder) {
 			}

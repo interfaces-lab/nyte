@@ -94,8 +94,8 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 			return api.None{}, err
 		}
 		if moved {
-			if emitErr := emit(change); emitErr != nil {
-				return api.None{}, emitErr
+			if err := emit(change); err != nil {
+				return api.None{}, err
 			}
 		}
 		var pause <-chan time.Time
@@ -104,8 +104,8 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 		}
 		select {
 		case <-wake:
-			if waitErr := sleepCtx(ctx, settleFor); waitErr != nil {
-				return api.None{}, waitErr
+			if err := sleepCtx(ctx, settleFor); err != nil {
+				return api.None{}, err
 			}
 		case <-pause:
 		case <-ctx.Done():
@@ -131,7 +131,7 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		return Change{}, false, nil, ctx.Err()
 	}
 	if err != nil {
-		if found, locErr := locate(ctx, repo.root); locErr != nil || found.root != repo.root {
+		if found, err := locate(ctx, repo.root); err != nil || found.root != repo.root {
 			w.forget(repo)
 			return following.absent()
 		}
@@ -162,9 +162,9 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		if following.limit == 0 {
 			continue
 		}
-		encoded, marshalErr := json.Marshal(file)
-		if marshalErr != nil {
-			return Change{}, false, nil, marshalErr
+		encoded, err := json.Marshal(file)
+		if err != nil {
+			return Change{}, false, nil, err
 		}
 		if i > 0 {
 			size++
