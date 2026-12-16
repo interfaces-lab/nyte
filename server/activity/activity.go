@@ -88,14 +88,8 @@ type Act struct {
 }
 
 type actParams struct {
-	api.Object
-
-	ID      string     `json:"id"`
-	Action  string     `json:"action,omitzero"`
-	Answers [][]string `json:"answers,omitzero" jsonschema:"one list of selected labels or written answers per question, in order"`
-	Dismiss bool       `json:"dismiss,omitzero"`
-	Text    string     `json:"text,omitzero"`
-	Days    int        `json:"days,omitzero" jsonschema:"days to keep a secret, omitted for no expiry"`
+	ID string `json:"id"`
+	Act
 }
 
 type leaveParams struct {
@@ -180,10 +174,6 @@ func (a *Activity) Hold(record Record) (*Holder, error) {
 }
 
 func (a *Activity) hold(key string, record Record) (*Holder, error) {
-	if problem := recordProblem(record); problem != "" {
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: "activity.notify: " + problem}
-	}
-
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -321,6 +311,9 @@ func (a *Activity) Asking(run id.Run) bool {
 }
 
 func (a *Activity) notify(ctx context.Context, engine api.Engine, record Record, emit func(Act) error) (api.None, error) {
+	if problem := recordProblem(record); problem != "" {
+		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "activity.notify: " + problem}
+	}
 	holder, err := a.hold(fmt.Sprint("engine:", engine.Connection), record)
 	if err != nil {
 		return api.None{}, err
@@ -446,7 +439,7 @@ func (a *Activity) act(ctx context.Context, _ api.Owner, p actParams) (api.None,
 		return api.None{}, refused
 	}
 
-	given := delivery{act: Act{Action: p.Action, Text: p.Text, Days: p.Days, Answers: p.Answers, Dismiss: p.Dismiss}, taken: make(chan error, 1)}
+	given := delivery{act: p.Act, taken: make(chan error, 1)}
 
 	if holder.left && p.Dismiss {
 		a.drop(p.ID)
