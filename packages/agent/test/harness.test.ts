@@ -529,7 +529,7 @@ test("compaction runs an ephemeral summary session and starts the next turn from
   expect(summarizer?.options.persistSession).toBe(false);
   expect(summarizer?.closed).toBe(true);
   expect(summarizer?.prompts[0]).toMatch(
-    /^Summarize the conversation below[\s\S]*What the summary must keep in mind:\nKeep the numbers\.[\s\S]*User: first/u,
+    /^You are summarizing a conversation[\s\S]*The user asked the summary to: Keep the numbers\.[\s\S]*User: first/u,
   );
   expect(entry).toMatchObject({ id, message: { role: "compaction" } });
   expect(JSON.stringify(entry.message)).toContain("Answered: Assistant: Answered: first");

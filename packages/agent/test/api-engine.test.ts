@@ -399,7 +399,7 @@ test("attachments send images as images, other files by name, and missing images
   expect((await rig.ask(chat, events, "and now?")).run).toMatchObject({ status: "completed" });
   expect(JSON.stringify(turns(acme).at(-1)?.body)).toMatch(
     new RegExp(
-      `Attached file ${shot} \\(image/png, ${PNG.length} bytes\\) can no longer be read: `,
+      `Attached file: ${shot} \\(image/png, ${PNG.length} bytes\\), which can no longer be read: `,
       "u",
     ),
   );

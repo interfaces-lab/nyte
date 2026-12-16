@@ -1,6 +1,6 @@
-import type { ChatsEntry, IdEntry } from "@nyte-ai/sdk/server";
+import type { IdEntry } from "@nyte-ai/sdk/server";
+import { renderHistory } from "../history.ts";
 import { nonEmpty, parseJson, str } from "../read.ts";
-import { joinText } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 
 export interface Checkpoint {
@@ -10,7 +10,10 @@ export interface Checkpoint {
 }
 
 const CHECKPOINT_WRITE_TIMEOUT_MS = 5000;
-const MAX_REPLAY_TOOL_RESULT_CHARS = 1000;
+const REPLAY_PART_CHARS = 1000;
+
+/** How much of a chat an external agent is given as text, to go on from or to summarize. */
+export const HISTORY_CHARS = 400_000;
 
 const checkpointBlobName = (provider: string, chatId: string): string =>
   `sessions/${provider}/${chatId}`;
@@ -93,48 +96,16 @@ export function treeTag(session: string, env: NodeJS.ProcessEnv = process.env): 
 
 export function formatReplayPreamble(turn: Turn): string | undefined {
   const inputIndex = turn.history.findLastIndex((entry) => entry.id === turn.input);
-  const lines = (inputIndex > 0 ? turn.history.slice(0, inputIndex) : []).flatMap(
-    formatEntryForReplay,
+  const replay = renderHistory(
+    (inputIndex > 0 ? turn.history.slice(0, inputIndex) : []).map((entry) => entry.message),
+    { partChars: REPLAY_PART_CHARS, totalChars: HISTORY_CHARS },
   );
 
-  if (lines.length === 0) return undefined;
+  if (replay === "") return undefined;
 
   return [
     "This conversation started in another session. What was said so far, for you to go on from:",
-    ...lines,
+    replay,
     "End of the earlier conversation. The user's next message follows.",
   ].join("\n\n");
-}
-
-export function formatWholeTranscript(turn: Turn): string {
-  return turn.history.flatMap(formatEntryForReplay).join("\n\n");
-}
-
-function formatEntryForReplay(entry: ChatsEntry): string[] {
-  const { message } = entry;
-  const text = joinText(message).trim();
-
-  if (message.role === "tool") {
-    return text === "" ? [] : [`Result of ${message.name ?? "a tool"}: ${cut(text)}`];
-  }
-
-  if (message.role === "compaction") {
-    return text === "" ? [] : [`Summary of what came before: ${text}`];
-  }
-
-  const calls = message.parts.flatMap((part) =>
-    part.type === "tool_call"
-      ? [`Assistant called ${part.name ?? "a tool"}: ${cut(JSON.stringify(part.input ?? {}))}`]
-      : [],
-  );
-  const textLines =
-    text === "" ? [] : [`${message.role === "user" ? "User" : "Assistant"}: ${text}`];
-
-  return [...textLines, ...calls];
-}
-
-function cut(text: string): string {
-  return text.length > MAX_REPLAY_TOOL_RESULT_CHARS
-    ? `${text.slice(0, MAX_REPLAY_TOOL_RESULT_CHARS)}… [cut]`
-    : text;
 }

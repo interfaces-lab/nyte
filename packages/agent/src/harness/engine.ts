@@ -19,7 +19,7 @@ import {
   underHold,
   writeCheckpoint,
 } from "../agents/session.ts";
-import { selectThinkingLevel } from "../agents/thinking.ts";
+import { pickThinking } from "../thinking.ts";
 import { serveTools } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
@@ -132,7 +132,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
       : undefined;
     const processTreeTag =
       warmSession?.processTreeTag ?? treeTag(`${harness.id}-${randomUUID()}`, env);
-    const thinking = selectThinkingLevel(turn.thinking, model.thinking, "floor");
+    const thinking = pickThinking(turn.thinking, model.thinking);
 
     await underHold(turn, signal, processTreeTag, async (stopSignal) => {
       let tools = warmSession?.tools;
@@ -302,7 +302,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
           env: agentEnv(env, { NYTE_TREE: processTreeTag }),
           ephemeral: true,
           model: model.id,
-          thinking: selectThinkingLevel(turn.thinking, model.thinking, "floor"),
+          thinking: pickThinking(turn.thinking, model.thinking),
           signal: stopSignal,
           log,
         });

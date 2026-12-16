@@ -7,7 +7,7 @@ import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
-import { parseThinkingLevel } from "../agents/thinking.ts";
+import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import type { AgentToolResult } from "../agents/writer.ts";
 import { list, nonEmpty, num, record, records, str, strings } from "../read.ts";

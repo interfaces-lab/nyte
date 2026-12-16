@@ -1,4 +1,5 @@
 import type { ApiJSONObject, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
+import { pickThinking, THINKING_LEVELS } from "../thinking.ts";
 
 export type Api = "anthropic-messages" | "openai-responses" | "openai-completions";
 
@@ -6,16 +7,6 @@ export const APIS: readonly Api[] = [
   "anthropic-messages",
   "openai-responses",
   "openai-completions",
-];
-
-export const THINKING_LEVELS: readonly StoreThinking[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
 ];
 
 export const OPENAI_ORIGINATOR = "nyte";
@@ -201,14 +192,11 @@ export function resolveThinkingEffort(
   if (level === undefined || level === "off") {
     return typeof levels.off === "string" ? levels.off : undefined;
   }
-  const offered = supportedThinkingLevels(model).filter((each) => each !== "off");
-  const targetIndex = THINKING_LEVELS.indexOf(level);
-  const nearest = offered.toSorted(
-    (left, right) =>
-      Math.abs(THINKING_LEVELS.indexOf(left) - targetIndex) -
-      Math.abs(THINKING_LEVELS.indexOf(right) - targetIndex),
-  )[0];
-  return nearest === undefined ? undefined : (levels[nearest] ?? nearest);
+  const picked = pickThinking(
+    level,
+    supportedThinkingLevels(model).filter((each) => each !== "off"),
+  );
+  return picked === undefined ? undefined : (levels[picked] ?? picked);
 }
 
 export function calculateUsageCost(

@@ -1,12 +1,14 @@
 import type { ChatsEntry, IdEntry } from "@nyte-ai/sdk/server";
+import { renderHistory, summaryInstructions } from "../history.ts";
 import type { Listing } from "../providers/provider.ts";
 import { untilAborted } from "../read.ts";
 import type { Turn } from "../turn.ts";
 import { buildAgentPrompt } from "./prompt.ts";
 import type { AgentPrompt } from "./prompt.ts";
-import { followsEntry, formatWholeTranscript } from "./session.ts";
+import { followsEntry, HISTORY_CHARS } from "./session.ts";
 
 const STOPPED_STEER_SETTLE_MS = 250;
+const SUMMARY_PART_CHARS = 2000;
 
 export type TurnOutcome = "completed" | "stopped";
 
@@ -209,20 +211,14 @@ export function createWarmPool<Entry extends WarmEntry>(idleMs: number): WarmPoo
 }
 
 export function buildCompactionPrompt(turn: Turn): string {
-  const transcript = formatWholeTranscript(turn);
+  const transcript = renderHistory(
+    turn.history.map((entry) => entry.message),
+    { partChars: SUMMARY_PART_CHARS, totalChars: HISTORY_CHARS },
+  );
 
   if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
-  const customInstructions = turn.compaction?.instructions?.trim() ?? "";
 
-  return [
-    "Summarize the conversation below so another session can pick up the work. Keep decisions, file paths, open tasks, and what the user asked for. Answer with only the summary.",
-    customInstructions === ""
-      ? undefined
-      : `What the summary must keep in mind:\n${customInstructions}`,
-    transcript,
-  ]
-    .filter((section) => section !== undefined)
-    .join("\n\n");
+  return `${summaryInstructions(turn)}\n\n${transcript}`;
 }
 
 export async function awaitPromptOrStop(options: {

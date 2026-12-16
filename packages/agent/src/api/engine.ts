@@ -4,12 +4,14 @@ import type { FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  ChatsMessage,
   ModelsLimits,
   ModelsModel,
   ModelsProblem,
   ModelsSignIn,
   ResourcesSection,
 } from "@nyte-ai/sdk/server";
+import { renderHistory, summaryInstructions } from "../history.ts";
 import type { Link } from "../link.ts";
 import { AGENT_NAMES } from "../providers/provider.ts";
 import type {
@@ -44,7 +46,6 @@ import type { Probed } from "./probe.ts";
 import {
   buildTranscript,
   extractSteeredUserMessages,
-  formatTranscriptForSummary,
   summaryMessage,
   titleChat,
   toChatsParts,
@@ -57,7 +58,6 @@ import type {
   Auth,
   DeltaHandler,
   Failure,
-  Message,
   Mode,
   Model,
   ModelRequest,
@@ -81,18 +81,9 @@ export interface ApiEngineOptions {
 
 const MODE_NAMES: Readonly<Record<Mode, string>> = { fast: "Fast", daybreak: "Daybreak" };
 const CHARACTERS_PER_TOKEN = 2;
+const SUMMARY_PART_CHARS = 2000;
 const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
-
-const SUMMARY_INSTRUCTIONS = `You are summarizing a conversation between a user and a coding agent, because it has grown too long for the agent to keep reading. The agent will go on from your summary alone, so write everything it needs and nothing else.
-
-Write:
-- What the user asked for, in their words where they matter, and the latest request in full.
-- What has been done: files read, created and changed, with their paths, commands run and what they showed.
-- What was decided, and why.
-- What is still to do, starting with the very next step.
-
-Write plain text. Do not address the user, and do not call any tool.`;
 
 function modeCombinations(modes: readonly Mode[]): Mode[][] {
   return Array.from({ length: 2 ** modes.length - 1 }, (_, index) =>
@@ -482,34 +473,21 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     return { text: extractText(response.content).trim(), failure: response.failure };
   };
 
-  const summarizeTranscript = async (
+  const summarize = async (
     model: Model,
     turn: Turn,
-    transcript: readonly Message[],
+    messages: readonly ChatsMessage[],
     stepSignal: AbortSignal,
-    instructions = "",
   ): Promise<string> => {
+    const transcript = renderHistory(messages, {
+      partChars: SUMMARY_PART_CHARS,
+      totalChars: model.contextWindow * CHARACTERS_PER_TOKEN,
+    });
     const { text: summary, failure } = await completeText(
       model,
       {
-        system:
-          instructions === ""
-            ? SUMMARY_INSTRUCTIONS
-            : `${SUMMARY_INSTRUCTIONS}\n\nThe user asked the summary to: ${instructions}`,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: formatTranscriptForSummary(
-                  transcript,
-                  model.contextWindow * CHARACTERS_PER_TOKEN,
-                ),
-              },
-            ],
-          },
-        ],
+        system: summaryInstructions(turn),
+        messages: [{ role: "user", content: [{ type: "text", text: transcript }] }],
         session: turn.chat.id,
       },
       stepSignal,
@@ -520,7 +498,6 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         `The chat couldn't be summarized: ${failure?.message ?? "the model wrote no summary"}`,
       );
     }
-    await turn.compact(summary);
     return summary;
   };
 
@@ -532,6 +509,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     tools: readonly Tool[],
   ): LoopHost => {
     const session = turn.chat.id;
+    const messages = turn.history.map((entry) => entry.message);
     let liveItems = new Map<string, string>();
     const showDelta: DeltaHandler = (kind, index, text) => {
       const blockKey = `${kind}:${index}`;
@@ -555,24 +533,36 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         const parts = toChatsParts(message);
         liveItems = new Map();
         if (parts.length > 0) {
-          await turn.append(parts, {
+          const saved = await turn.append(parts, {
             input: message.usage.input,
             output: message.usage.output,
             cache_read: message.usage.cacheRead,
             cache_write: message.usage.cacheWrite,
             cost: message.usage.cost,
           });
+          messages.push(saved.message);
         }
       },
-      callTool: async (call) => toToolResultMessage(await turn.callTool(call.id), turn),
-      async refuseTool(call, reason) {
-        const result = await turn.result({ call: call.id, text: reason, outcome: "error" });
-        return toToolResultMessage(result.message, turn);
+      async callTool(call) {
+        const result = await turn.callTool(call.id);
+        messages.push(result);
+        return toToolResultMessage(result, turn);
       },
-      takeSteered: async () => extractSteeredUserMessages(await turn.take(), turn),
-      async compact(transcript, stepSignal) {
+      async refuseTool(call, reason) {
+        const { message } = await turn.result({ call: call.id, text: reason, outcome: "error" });
+        messages.push(message);
+        return toToolResultMessage(message, turn);
+      },
+      async takeSteered() {
+        const steered = await turn.take();
+        messages.push(...steered.map((entry) => entry.message));
+        return extractSteeredUserMessages(steered, turn);
+      },
+      async compact(stepSignal) {
         turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-        return [summaryMessage(await summarizeTranscript(model, turn, transcript, stepSignal))];
+        const summary = await summarize(model, turn, messages, stepSignal);
+        messages.push((await turn.compact(summary)).message);
+        return [summaryMessage(summary)];
       },
     };
   };
@@ -806,13 +796,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         });
       }
       if (turn.compaction !== undefined) {
-        await summarizeTranscript(
-          model,
-          turn,
-          await buildTranscript(turn.history, turn),
-          signal,
-          turn.compaction.instructions,
-        );
+        const messages = turn.history.map((entry) => entry.message);
+        await turn.compact(await summarize(model, turn, messages, signal));
         return;
       }
       const system = systemPrompt(turn);

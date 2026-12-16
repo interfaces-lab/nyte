@@ -457,7 +457,7 @@ test("compacting asks a new session for the summary, and the next turn starts fr
 
   expect(entry).toMatchObject({ id, message: { role: "compaction" } });
   expect(received("opencode-acp", "session/prompt").map(promptText).at(-1)).toContain(
-    "Summarize the conversation below",
+    "You are summarizing a conversation",
   );
   const after = (await rig.ask(chat, events, "again")).landed.at(-1);
   expect(sessionIn(after)).not.toBe(sessionIn(before));

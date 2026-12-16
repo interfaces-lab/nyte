@@ -212,14 +212,14 @@ test("a first response that says nothing rejects, and a later one ends the loop"
 
 test("a transcript that overflows is compacted once and asked again, then rejects saying so", async () => {
   const overflow = fails({ class: "context_window", message: "prompt is too long" });
-  const compacted: number[] = [];
-  const compact: LoopHost["compact"] = async (transcript) => {
-    compacted.push(transcript.length);
+  let compactions = 0;
+  const compact: LoopHost["compact"] = async () => {
+    compactions += 1;
     return [user("a summary")];
   };
   const fits = host([overflow, says("done")], { compact });
   await runLoop([user("one"), user("two")], fits, going);
-  expect(compacted).toEqual([2]);
+  expect(compactions).toBe(1);
   expect(fits.seen[1]).toEqual([user("a summary")]);
   await expect(
     runLoop([user("go")], host([overflow, overflow], { compact }), going),
@@ -233,15 +233,15 @@ test("a transcript that overflows is compacted once and asked again, then reject
 });
 
 test("a transcript that nearly fills the window is compacted before the next response", async () => {
-  const compacted: number[] = [];
+  let compactions = 0;
   const full = { ...calls("a"), usage: { ...NO_USAGE, input: 900 } };
   const model = host([full, says("done")], {
-    async compact(transcript) {
-      compacted.push(transcript.length);
+    async compact() {
+      compactions += 1;
       return [user("a summary")];
     },
   });
   await runLoop([user("go")], model, going, { contextWindow: 1000 });
-  expect(compacted).toEqual([3]);
+  expect(compactions).toBe(1);
   expect(model.seen[1]).toEqual([user("a summary")]);
 });

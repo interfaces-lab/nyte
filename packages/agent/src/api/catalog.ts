@@ -4,7 +4,8 @@ import type { ModelsProblem, StoreThinking } from "@nyte-ai/sdk/server";
 import type { Link } from "../link.ts";
 import { list, nonEmpty, num, parseJson, record, str, strings } from "../read.ts";
 import type { Json } from "../read.ts";
-import { APIS, MODES, THINKING_LEVELS } from "./types.ts";
+import { THINKING_LEVELS } from "../thinking.ts";
+import { APIS, MODES } from "./types.ts";
 import type { Api, Mode, Model, ModelPricing, ThinkingLevelMap, TokenRates } from "./types.ts";
 
 export type SignInMethod =

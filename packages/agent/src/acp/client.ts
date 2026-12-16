@@ -1,7 +1,7 @@
 import type { ApiJSONObject, ModelsModel, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
 import { RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { AgentCommand, RpcCallOptions, RpcProcess } from "../agents/rpc-process.ts";
-import { parseThinkingLevel, selectThinkingLevel, THINKING_LEVELS } from "../agents/thinking.ts";
+import { parseThinkingLevel, pickThinking, THINKING_LEVELS } from "../thinking.ts";
 import type { Listed } from "../providers/provider.ts";
 import { errorMessage, list, nonEmpty, num, record, records, str, strings } from "../read.ts";
 import { VERSION } from "../version.ts";
@@ -413,7 +413,7 @@ function createSessionHandle(
 
       if (option === undefined) return;
       const offered = readThinkingLevels(option);
-      const selected = selectThinkingLevel(requested, [...offered.keys()], "nearest");
+      const selected = pickThinking(requested, [...offered.keys()]);
       const value = selected === undefined ? undefined : offered.get(selected);
 
       if (value !== undefined && value !== option.current) {

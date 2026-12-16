@@ -18,7 +18,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
-import { parseThinkingLevel } from "../agents/thinking.ts";
+import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import { addUsage, nyteToolName } from "../agents/writer.ts";
 import {
