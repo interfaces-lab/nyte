@@ -297,7 +297,7 @@ func (term *terminal) wheel(w Wheel) ([]byte, error) {
 		return nil, err
 	}
 
-	return bytes.Repeat(arrow, abs(w.Lines)), nil
+	return bytes.Repeat(arrow, max(w.Lines, -w.Lines)), nil
 }
 
 func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
@@ -336,9 +336,5 @@ func (term *terminal) wheelEvents(w Wheel) ([]byte, error) {
 		return nil, err
 	}
 
-	return bytes.Repeat(report, abs(w.Lines)), nil
-}
-
-func abs(n int) int {
-	return max(n, -n)
+	return bytes.Repeat(report, max(w.Lines, -w.Lines)), nil
 }

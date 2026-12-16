@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 )
@@ -50,8 +51,8 @@ type Push struct {
 type (
 	pushParams struct {
 		api.Object
-		Folder string  `json:"folder"`
-		ID     id.Push `json:"id"`
+		Folder abs.Path `json:"folder"`
+		ID     id.Push  `json:"id"`
 	}
 	journal struct {
 		mu      sync.Mutex
@@ -62,7 +63,7 @@ type (
 )
 
 func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, error) {
-	return withRepo(ctx, w, p.Folder, func(repo *repository) (Push, error) {
+	return withRepo(ctx, w, string(p.Folder), func(repo *repository) (Push, error) {
 		pushes, err := w.journal()
 		if err != nil {
 			return Push{}, err

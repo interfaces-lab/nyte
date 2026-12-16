@@ -282,9 +282,7 @@ func (s *Settings) set(ctx context.Context, _ api.Owner, p setParams) (api.None,
 	d := items[slices.IndexFunc(items, func(d Declaration) bool { return d.ID == p.ID })]
 
 	value := jsontext.Value(p.Value)
-	if err := value.Compact(); err != nil {
-		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: "settings.set: value isn't JSON"}
-	}
+	_ = value.Compact() // The API took p.Value only as JSON, which compacts.
 	unset := value.Kind() == 'n'
 	if err := fits(d, value); !unset && err != nil {
 		return api.None{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("settings.set: %s %v", p.ID, err)}

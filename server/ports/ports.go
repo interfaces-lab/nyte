@@ -3,7 +3,6 @@ package ports
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net"
 	"slices"
 	"strconv"
@@ -39,7 +38,7 @@ type Listening struct {
 type forwardParams struct {
 	api.Object
 
-	Port int    `json:"port" jsonschema:"the port to connect to, from 1 to 65535"`
+	Port uint16 `json:"port" jsonschema:"the port to connect to, from 1 to 65535"`
 	Host string `json:"host,omitzero" jsonschema:"the host the server connects to; localhost, the server's own machine, when left out"`
 }
 
@@ -105,10 +104,10 @@ func look() (Listening, error) {
 }
 
 func (p *Ports) forward(ctx context.Context, _ api.Owner, params forwardParams) (Forward, error) {
-	if params.Port < 1 || params.Port > 65535 {
-		return Forward{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("ports.forward: port is %d; give a port from 1 to 65535", params.Port)}
+	if params.Port == 0 {
+		return Forward{}, &api.Error{Code: api.CodeBadRequest, Message: "ports.forward: give a port from 1 to 65535"}
 	}
-	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(params.Port))
+	target := net.JoinHostPort(cmp.Or(params.Host, "localhost"), strconv.Itoa(int(params.Port)))
 	ticket, expires := p.data.Issue(api.Connection(ctx), func(ctx context.Context, stream *data.Stream) {
 		conn, err := (&net.Dialer{Timeout: dialLimit}).DialContext(ctx, "tcp", target)
 		if err != nil {

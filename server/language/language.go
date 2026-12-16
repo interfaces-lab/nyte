@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/tree"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -108,12 +109,12 @@ type (
 
 	fileParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Path   string `json:"path"`
+		Folder abs.Path `json:"folder"`
+		Path   string   `json:"path"`
 	}
 	requestParams struct {
 		api.Object
-		Folder string         `json:"folder"`
+		Folder abs.Path       `json:"folder"`
 		Path   string         `json:"path"`
 		Method string         `json:"method"`
 		Params api.JSONObject `json:"params"`
@@ -229,7 +230,7 @@ func (l *Language) open(ctx context.Context, folder, path string) (t target, in 
 }
 
 func (l *Language) request(ctx context.Context, _ api.Owner, p requestParams) (answered, error) {
-	result, err := l.Request(ctx, p.Folder, p.Path, p.Method, p.Params)
+	result, err := l.Request(ctx, string(p.Folder), p.Path, p.Method, p.Params)
 	if err != nil {
 		return answered{}, err
 	}
@@ -250,12 +251,12 @@ func (l *Language) Request(ctx context.Context, folder, path, method string, par
 // Diagnostics follows the diagnostics for path in folder as
 // language.diagnostics does, calling emit with each list until ctx ends.
 func (l *Language) Diagnostics(ctx context.Context, folder, path string, emit func([]api.JSONObject) error) error {
-	_, err := l.diagnostics(ctx, api.Owner{}, fileParams{Folder: folder, Path: path}, func(d diagnosed) error { return emit(d.Diagnostics) })
+	_, err := l.diagnostics(ctx, api.Owner{}, fileParams{Folder: abs.Path(folder), Path: path}, func(d diagnosed) error { return emit(d.Diagnostics) })
 	return err
 }
 
 func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (tokened, error) {
-	t, in, release, err := l.open(ctx, p.Folder, p.Path)
+	t, in, release, err := l.open(ctx, string(p.Folder), p.Path)
 	if err != nil {
 		return tokened{}, err
 	}
@@ -279,7 +280,7 @@ func (l *Language) tokens(ctx context.Context, _ api.Owner, p fileParams) (token
 }
 
 func (l *Language) diagnostics(ctx context.Context, _ api.Owner, p fileParams, emit func(diagnosed) error) (api.None, error) {
-	t, err := locate(p.Folder, p.Path)
+	t, err := locate(string(p.Folder), p.Path)
 	if err != nil {
 		return api.None{}, err
 	}
@@ -411,7 +412,7 @@ func (l *Language) release(k key, in *instance, path string) {
 }
 
 func (l *Language) status(_ context.Context, _ api.Owner, p fileParams) (statuses, error) {
-	t, err := locate(p.Folder, p.Path)
+	t, err := locate(string(p.Folder), p.Path)
 	if err != nil {
 		return statuses{}, err
 	}
@@ -457,10 +458,10 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 }
 
 func locate(folder, path string) (target, error) {
-	if !filepath.IsAbs(folder) || !filepath.IsLocal(path) {
-		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q and path %q; give an absolute folder and a path inside it", folder, path)}
+	if !filepath.IsLocal(path) {
+		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside folder", path)}
 	}
-	return target{folder: filepath.Clean(folder), path: filepath.Clean(path)}, nil
+	return target{folder: folder, path: filepath.Clean(path)}, nil
 }
 
 func (t target) file() string    { return filepath.Join(t.folder, t.path) }

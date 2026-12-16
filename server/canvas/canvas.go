@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -61,7 +63,14 @@ type PreviewParams struct {
 	Run    id.Run            `json:"run"`
 	Source string            `json:"source" jsonschema:"the entry module, TSX whose default export is a React component"`
 	Files  map[string]string `json:"files,omitzero" jsonschema:"other modules by path, imported as ./path"`
-	Theme  string            `json:"theme,omitzero" jsonschema:"light or dark; the theme the owner's window shows when left out"`
+	Theme  Theme             `json:"theme,omitzero" jsonschema:"the theme the owner's window shows when left out"`
+}
+
+// Theme is the theme a canvas is drawn in: light or dark.
+type Theme string
+
+func (Theme) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{"light", "dark"}}
 }
 
 type ClientPreviewParams struct {
@@ -71,7 +80,7 @@ type ClientPreviewParams struct {
 	Run     id.Run  `json:"run"`
 	Code    string  `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
 	Runtime int     `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
-	Theme   string  `json:"theme,omitzero" jsonschema:"light or dark; the theme the window shows when left out"`
+	Theme   Theme   `json:"theme,omitzero" jsonschema:"the theme the window shows when left out"`
 }
 
 type PreviewHeights struct {
@@ -284,9 +293,6 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 }
 
 func (s *Service) previewCanvas(ctx context.Context, _ api.Engine, p PreviewParams) (PreviewResult, error) {
-	if p.Theme != "" && p.Theme != "light" && p.Theme != "dark" {
-		return PreviewResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("canvas.preview: theme is light or dark, not %q", p.Theme)}
-	}
 	code, runtime, errs := compile(p.Source, p.Files)
 	if len(errs) > 0 {
 		return PreviewResult{Errors: errs}, nil

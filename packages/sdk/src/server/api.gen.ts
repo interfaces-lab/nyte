@@ -1,5 +1,6 @@
 // Generated from server/schema.json. Run `pnpm --dir packages/sdk generate`.
 
+export type AbsPath = string;
 export interface ActivityAct {
   action?: string;
   answers?: string[][];
@@ -52,7 +53,7 @@ export interface CanvasClientPreviewParams {
   run: IdRun;
   code: string;
   runtime: number;
-  theme?: string;
+  theme?: CanvasTheme;
 }
 export interface CanvasClientPreviewResult {
   image: string;
@@ -118,7 +119,7 @@ export interface CanvasPreviewParams {
   run: IdRun;
   source: string;
   files?: { [k: string]: string };
-  theme?: string;
+  theme?: CanvasTheme;
 }
 export interface CanvasPreviewResult {
   errors?: string[];
@@ -139,6 +140,7 @@ export interface CanvasRenderResult {
   canvas?: string;
   errors?: string[];
 }
+export type CanvasTheme = "light" | "dark";
 export interface CanvasView {
   canvas: string;
   call: string;
@@ -602,8 +604,9 @@ export interface ExtensionsListed {
   source: string;
 }
 export type ExtensionsMCPExposure = "direct" | "codemode";
+export type ExtensionsMCPName = string;
 export interface ExtensionsMCPServer {
-  name: string;
+  name: ExtensionsMCPName;
   command?: string;
   args?: string[];
   env?: { [k: string]: string };
@@ -615,7 +618,7 @@ export interface ExtensionsMCPServer {
 }
 export type ExtensionsMCPState = "starting" | "connected" | "needs_sign_in" | "failed" | "off";
 export interface ExtensionsMCPView {
-  name: string;
+  name: ExtensionsMCPName;
   command?: string;
   args?: string[];
   env?: { [k: string]: string };
@@ -629,7 +632,7 @@ export interface ExtensionsMCPView {
   tools: string[];
 }
 export interface ExtensionsManifest {
-  name: string;
+  name: ExtensionsName;
   title?: string;
   version?: string;
   description?: string;
@@ -640,6 +643,7 @@ export interface ExtensionsManifest {
   prompts?: ExtensionsPrompt[];
   skills?: string[];
 }
+export type ExtensionsName = string;
 export interface ExtensionsPrompt {
   id: string;
   order: number;
@@ -805,6 +809,7 @@ export interface ResourcesSkill {
   scope: ResourcesScope;
   path: string;
 }
+export type SecretsName = string;
 export interface SecretsSecret {
   name: string;
   path: string;
@@ -1557,7 +1562,7 @@ export interface Methods {
   };
   "documents.change": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       version: number;
       changes: WorkspaceEdit[];
@@ -1569,7 +1574,7 @@ export interface Methods {
   };
   "documents.open": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     events: WorkspaceRevision;
@@ -1577,14 +1582,14 @@ export interface Methods {
   };
   "documents.read": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     result: WorkspaceRevision;
   };
   "documents.reload": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       merge?: boolean;
     };
@@ -1594,7 +1599,7 @@ export interface Methods {
   };
   "documents.save": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       overwrite?: boolean;
     };
@@ -1639,7 +1644,7 @@ export interface Methods {
   };
   "files.copy": {
     params: {
-      folder: string;
+      folder: AbsPath;
       from: string;
       to: string;
     };
@@ -1659,13 +1664,13 @@ export interface Methods {
   };
   "files.list": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     result: WorkspaceListed;
   };
   "files.mkdir": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     result: {
@@ -1674,7 +1679,7 @@ export interface Methods {
   };
   "files.move": {
     params: {
-      folder: string;
+      folder: AbsPath;
       from: string;
       to: string;
     };
@@ -1684,7 +1689,7 @@ export interface Methods {
   };
   "files.read": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       base64?: boolean;
     };
@@ -1692,7 +1697,7 @@ export interface Methods {
   };
   "files.remove": {
     params: {
-      folder: string;
+      folder: AbsPath;
       paths: string[];
     };
     result: {
@@ -1701,7 +1706,7 @@ export interface Methods {
   };
   "files.search": {
     params: {
-      folder: string;
+      folder: AbsPath;
       query: string;
       regex?: boolean;
       case_sensitive?: boolean;
@@ -1717,20 +1722,20 @@ export interface Methods {
   };
   "files.stat": {
     params: {
-      path: string;
+      path: AbsPath;
     };
     result: WorkspaceStat;
   };
   "files.watch": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     events: WorkspaceFilesChange;
     result: {};
   };
   "files.write": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       text?: string;
       base64?: string;
@@ -1743,7 +1748,7 @@ export interface Methods {
   };
   "git.blame": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     result: {
@@ -1753,7 +1758,7 @@ export interface Methods {
   };
   "git.blob": {
     params: {
-      folder: string;
+      folder: AbsPath;
       id: string;
     };
     result: {
@@ -1762,7 +1767,7 @@ export interface Methods {
   };
   "git.branch": {
     params: {
-      folder: string;
+      folder: AbsPath;
       name: string;
     };
     result: {
@@ -1771,7 +1776,7 @@ export interface Methods {
   };
   "git.changes": {
     params: {
-      folder: string;
+      folder: AbsPath;
       old: string;
       new: string;
       ignore_whitespace?: boolean;
@@ -1782,7 +1787,7 @@ export interface Methods {
   };
   "git.checkout": {
     params: {
-      folder: string;
+      folder: AbsPath;
       branch: string;
     };
     result: {
@@ -1791,7 +1796,7 @@ export interface Methods {
   };
   "git.commit": {
     params: {
-      folder: string;
+      folder: AbsPath;
       message: string;
     };
     result: {
@@ -1800,7 +1805,7 @@ export interface Methods {
   };
   "git.discard": {
     params: {
-      folder: string;
+      folder: AbsPath;
       paths: string[];
     };
     result: {
@@ -1809,7 +1814,7 @@ export interface Methods {
   };
   "git.file": {
     params: {
-      folder: string;
+      folder: AbsPath;
       old: string;
       new: string;
       path: string;
@@ -1821,7 +1826,7 @@ export interface Methods {
   };
   "git.log": {
     params: {
-      folder: string;
+      folder: AbsPath;
       rev?: string;
       skip?: number;
       limit?: number;
@@ -1833,7 +1838,7 @@ export interface Methods {
   };
   "git.patches": {
     params: {
-      folder: string;
+      folder: AbsPath;
       old: string;
       new: string;
       paths: string[];
@@ -1845,14 +1850,14 @@ export interface Methods {
   };
   "git.push": {
     params: {
-      folder: string;
+      folder: AbsPath;
       id: IdPush;
     };
     result: WorkspacePush;
   };
   "git.refs": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     result: {
       head?: string;
@@ -1863,7 +1868,7 @@ export interface Methods {
   };
   "git.stage": {
     params: {
-      folder: string;
+      folder: AbsPath;
       paths: string[];
     };
     result: {
@@ -1872,13 +1877,13 @@ export interface Methods {
   };
   "git.status": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     result: WorkspaceChange;
   };
   "git.unstage": {
     params: {
-      folder: string;
+      folder: AbsPath;
       paths: string[];
     };
     result: {
@@ -1887,14 +1892,14 @@ export interface Methods {
   };
   "git.watch": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     events: WorkspaceChange;
     result: {};
   };
   "github.create_pull_request": {
     params: {
-      folder: string;
+      folder: AbsPath;
       title?: string;
       body?: string;
       draft?: boolean;
@@ -1903,7 +1908,7 @@ export interface Methods {
   };
   "github.status": {
     params: {
-      folder: string;
+      folder: AbsPath;
     };
     result: WorkspaceGitHub;
   };
@@ -1940,7 +1945,7 @@ export interface Methods {
   };
   "language.diagnostics": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     events: {
@@ -1950,7 +1955,7 @@ export interface Methods {
   };
   "language.request": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
       method: string;
       params: ApiJSONObject;
@@ -1961,7 +1966,7 @@ export interface Methods {
   };
   "language.status": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     result: {
@@ -1970,7 +1975,7 @@ export interface Methods {
   };
   "language.tokens": {
     params: {
-      folder: string;
+      folder: AbsPath;
       path: string;
     };
     result: {
@@ -1999,7 +2004,7 @@ export interface Methods {
   "mcp.login": {
     params: {
       id: string;
-      name: string;
+      name: ExtensionsMCPName;
       browser?: string;
     };
     events: ModelsStep;
@@ -2007,19 +2012,19 @@ export interface Methods {
   };
   "mcp.reconnect": {
     params: {
-      name: string;
+      name: ExtensionsMCPName;
     };
     result: {};
   };
   "mcp.remove": {
     params: {
-      name: string;
+      name: ExtensionsMCPName;
     };
     result: {};
   };
   "mcp.report": {
     params: {
-      name: string;
+      name: ExtensionsMCPName;
       state: ExtensionsMCPState;
       error?: string;
     };
@@ -2249,7 +2254,7 @@ export interface Methods {
   };
   "secrets.put": {
     params: {
-      name: string;
+      name: SecretsName;
       value: string;
       days?: number;
     };
@@ -2462,7 +2467,7 @@ export interface Methods {
   "terminals.start": {
     params: {
       id: IdTerminal;
-      folder: string;
+      folder: AbsPath;
       command?: string;
       chat?: IdChat;
       columns: number;
@@ -2590,7 +2595,7 @@ export interface Methods {
   "workspaces.add": {
     params: {
       id: IdWorkspace;
-      path: string;
+      path: AbsPath;
       name?: string;
     };
     result: {
@@ -2694,7 +2699,7 @@ export interface Services {
     "mcp.login": {
       params: {
         id: string;
-        name: string;
+        name: ExtensionsMCPName;
         browser?: string;
       };
       events: ModelsStep;
@@ -2709,7 +2714,7 @@ export interface Services {
     };
     "mcp.reconnect": {
       params: {
-        name: string;
+        name: ExtensionsMCPName;
       };
       result: {};
     };
@@ -3209,4 +3214,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "a4822e9a6b61";
+export const schemaHash = "70bd0266dc8e";

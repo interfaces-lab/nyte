@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -33,8 +34,10 @@ const (
 )
 
 type readParams struct {
-	pathParams
-	Base64 bool `json:"base64,omitzero"`
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	Base64 bool     `json:"base64,omitzero"`
 }
 
 type Content struct {
@@ -54,10 +57,12 @@ type followParams struct {
 }
 
 type writeParams struct {
-	pathParams
-	Text   string `json:"text,omitzero"`
-	Base64 string `json:"base64,omitzero"`
-	Expect string `json:"expect,omitzero"`
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	Text   string   `json:"text,omitzero"`
+	Base64 string   `json:"base64,omitzero"`
+	Expect string   `json:"expect,omitzero"`
 }
 
 type wrote struct {
@@ -68,15 +73,15 @@ type wrote struct {
 
 type moveParams struct {
 	api.Object
-	Folder string `json:"folder"`
-	From   string `json:"from"`
-	To     string `json:"to"`
+	Folder abs.Path `json:"folder"`
+	From   string   `json:"from"`
+	To     string   `json:"to"`
 }
 
 var httpStatuses = map[api.Code]int{api.CodeBadRequest: http.StatusBadRequest, api.CodeNotFound: http.StatusNotFound, api.CodeConflict: http.StatusConflict}
 
 func (w *Workspace) read(_ context.Context, _ api.Owner, p readParams) (Content, error) {
-	root, err := rooted(p.Folder)
+	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return Content{}, err
 	}
@@ -86,7 +91,7 @@ func (w *Workspace) read(_ context.Context, _ api.Owner, p readParams) (Content,
 }
 
 func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emit func(Content) error) (api.None, error) {
-	t, root, done, err := w.opened(p.Folder)
+	t, root, done, err := w.opened(string(p.Folder))
 	if err != nil {
 		return api.None{}, err
 	}
@@ -176,7 +181,7 @@ func (w *Workspace) write(ctx context.Context, _ api.Owner, p writeParams) (wrot
 	if len(data) > contentLimit {
 		return wrote{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be %d bytes, over the limit of %d", p.Path, len(data), contentLimit)}
 	}
-	return w.put(ctx, p.Folder, p.Path, p.Expect, bytes.NewReader(data))
+	return w.put(ctx, string(p.Folder), p.Path, p.Expect, bytes.NewReader(data))
 }
 
 func (w *Workspace) put(ctx context.Context, folder, path, expect string, body io.Reader) (wrote, error) {
@@ -274,13 +279,13 @@ func (w *Workspace) mutate(ctx context.Context, folder string, fn func(root *os.
 }
 
 func (w *Workspace) mkdir(ctx context.Context, _ api.Owner, p pathParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		return refusal(root.MkdirAll(p.Path, 0o755), p.Path)
 	})
 }
 
 func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
 		from, err := root.Lstat(p.From)
@@ -298,7 +303,7 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 }
 
 func (w *Workspace) copy(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
 		if _, err := root.Lstat(p.From); err != nil {
@@ -366,7 +371,7 @@ func copyEntry(root *os.Root, from, to string) error {
 }
 
 func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, dir string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
 		trash, err := exec.LookPath("trash")
 		if err != nil {
 			return &api.Error{Code: api.CodeConflict, Message: "this system has no trash command to remove files with"}

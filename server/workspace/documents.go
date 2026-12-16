@@ -12,24 +12,31 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
 type changeParams struct {
-	pathParams
-	Version int    `json:"version"`
-	Changes []Edit `json:"changes"`
-	Origin  string `json:"origin,omitzero"`
+	api.Object
+	Folder  abs.Path `json:"folder"`
+	Path    string   `json:"path"`
+	Version int      `json:"version"`
+	Changes []Edit   `json:"changes"`
+	Origin  string   `json:"origin,omitzero"`
 }
 
 type saveParams struct {
-	pathParams
-	Overwrite bool `json:"overwrite,omitzero"`
+	api.Object
+	Folder    abs.Path `json:"folder"`
+	Path      string   `json:"path"`
+	Overwrite bool     `json:"overwrite,omitzero"`
 }
 
 type reloadParams struct {
-	pathParams
-	Merge bool `json:"merge,omitzero"`
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	Merge  bool     `json:"merge,omitzero"`
 }
 
 type Position struct {
@@ -151,12 +158,12 @@ func (w *Workspace) loaded(folder, path string) *document {
 }
 
 func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (Revision, error) {
-	root, err := rooted(p.Folder)
+	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return Revision{}, err
 	}
 	defer root.Close()
-	if doc := w.loaded(p.Folder, p.Path); doc != nil {
+	if doc := w.loaded(string(p.Folder), p.Path); doc != nil {
 		revision, _ := doc.snapshot()
 		return revision, nil
 	}
@@ -165,7 +172,7 @@ func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (
 }
 
 func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Revision) error) (api.None, error) {
-	doc, root, done, err := w.document(p.Folder, p.Path)
+	doc, root, done, err := w.document(string(p.Folder), p.Path)
 	if err != nil {
 		return api.None{}, err
 	}
@@ -223,7 +230,7 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams,
 }
 
 func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParams) (revised, error) {
-	return withDoc(w, p.Folder, p.Path, func(doc *document, _ *os.Root) (revised, error) {
+	return withDoc(w, string(p.Folder), p.Path, func(doc *document, _ *os.Root) (revised, error) {
 		if p.Version != doc.version {
 			return revised{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is at version %d, not %d; apply the changes you were sent and make the change again", p.Path, doc.version, p.Version)}
 		}
@@ -235,7 +242,7 @@ func (w *Workspace) changeDocument(_ context.Context, _ api.Owner, p changeParam
 }
 
 func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams) (wrote, error) {
-	return withDoc(w, p.Folder, p.Path, func(doc *document, root *os.Root) (wrote, error) {
+	return withDoc(w, string(p.Folder), p.Path, func(doc *document, root *os.Root) (wrote, error) {
 		expect := doc.disk
 		if p.Overwrite {
 			expect = ""
@@ -256,7 +263,7 @@ func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams)
 }
 
 func (w *Workspace) reloadDocument(ctx context.Context, _ api.Owner, p reloadParams) (revised, error) {
-	return withDoc(w, p.Folder, p.Path, func(doc *document, root *os.Root) (revised, error) {
+	return withDoc(w, string(p.Folder), p.Path, func(doc *document, root *os.Root) (revised, error) {
 		theirs, ver, info, err := onDisk(root, doc.path)
 		if err != nil {
 			return revised{}, err

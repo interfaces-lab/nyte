@@ -75,18 +75,18 @@ func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 }
 
 func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
-	if repo, letGo, err := w.repository(ctx, p.Folder); err == nil {
+	if repo, letGo, err := w.repository(ctx, string(p.Folder)); err == nil {
 		defer letGo()
 		repo.stream.Flush()
 	}
-	following := &follower{folder: p.Folder, failed: true}
+	following := &follower{folder: string(p.Folder), failed: true}
 	defer following.hold(nil)
 	change, _, _, err := w.next(ctx, following)
 	return change, err
 }
 
 func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(Change) error) (api.None, error) {
-	following := &follower{folder: p.Folder, limit: 500}
+	following := &follower{folder: string(p.Folder), limit: 500}
 	defer following.hold(nil)
 	for {
 		change, moved, wake, err := w.next(ctx, following)

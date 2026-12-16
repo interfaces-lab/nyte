@@ -268,6 +268,8 @@ func (w *Workspace) Snapshot(ctx context.Context, folder string) string {
 	return taken
 }
 
+// absFolder cleans folder, which a Go caller or an HTTP request gives
+// unchecked. The API checks a folder it is given against abs.Path's schema.
 func absFolder(folder string) (string, error) {
 	if !filepath.IsAbs(folder) {
 		return "", &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", folder)}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/poll"
@@ -99,7 +100,7 @@ type addParams struct {
 	api.Object
 
 	ID   id.Workspace `json:"id"`
-	Path string       `json:"path"`
+	Path abs.Path     `json:"path"`
 	Name string       `json:"name,omitzero"`
 }
 
@@ -372,15 +373,11 @@ func nearest(folder string, folders []string) int {
 }
 
 func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addParams) (workspaceResult, error) {
-	if !filepath.IsAbs(params.Path) {
-		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: path is %q; give an absolute path", params.Path)}
-	}
-
 	if params.Name != "" && strings.TrimSpace(params.Name) == "" {
 		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.add: give a name"}
 	}
 
-	path := filepath.Clean(params.Path)
+	path := string(params.Path)
 
 	err := w.write(ctx, func(tx *store.Tx) error {
 		records, err := store.Setting[[]workspaceRecord](ctx, tx, workspacesSetting)

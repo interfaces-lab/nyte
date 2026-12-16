@@ -883,7 +883,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "version": { "type": "integer" },
             "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
@@ -908,7 +908,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -926,7 +926,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -944,7 +944,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "merge": { "type": "boolean" }
           },
@@ -968,7 +968,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "overwrite": { "type": "boolean" }
           },
@@ -1084,7 +1084,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "from": { "type": "string" },
             "to": { "type": "string" }
           },
@@ -1130,7 +1130,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1147,7 +1147,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1168,7 +1168,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "from": { "type": "string" },
             "to": { "type": "string" }
           },
@@ -1192,7 +1192,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "base64": { "type": "boolean" }
           },
@@ -1213,7 +1213,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1236,7 +1236,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "query": { "type": "string" },
             "regex": { "type": "boolean" },
             "case_sensitive": { "type": "boolean" },
@@ -1261,7 +1261,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "path": { "type": "string" } },
+          "properties": { "path": { "$ref": "#/$defs/abs.Path" } },
           "required": ["path"],
           "additionalProperties": false
         },
@@ -1278,7 +1278,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1297,7 +1297,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "text": { "type": "string" },
             "base64": { "type": "string" },
@@ -1325,7 +1325,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1349,7 +1349,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "id": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "id": { "type": "string" } },
           "required": ["folder", "id"],
           "additionalProperties": false
         },
@@ -1370,7 +1370,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "name": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "name": { "type": "string" } },
           "required": ["folder", "name"],
           "additionalProperties": false
         },
@@ -1391,7 +1391,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "ignore_whitespace": { "type": "boolean" }
@@ -1418,7 +1418,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "branch": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "branch": { "type": "string" }
+          },
           "required": ["folder", "branch"],
           "additionalProperties": false
         },
@@ -1438,7 +1441,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "message": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "message": { "type": "string" }
+          },
           "required": ["folder", "message"],
           "additionalProperties": false
         },
@@ -1459,7 +1465,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1482,7 +1488,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "path": { "type": "string" }
@@ -1510,7 +1516,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "rev": { "type": "string" },
             "skip": { "type": "integer", "minimum": 0 },
             "limit": { "type": "integer", "minimum": 0 }
@@ -1539,7 +1545,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "paths": { "type": "array", "items": { "type": "string" } },
@@ -1567,7 +1573,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "id": { "$ref": "#/$defs/id.Push" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "id": { "$ref": "#/$defs/id.Push" }
+          },
           "required": ["folder", "id"],
           "additionalProperties": false
         },
@@ -1584,7 +1593,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1611,7 +1620,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1633,7 +1642,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1651,7 +1660,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1673,7 +1682,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1692,7 +1701,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "title": { "type": "string" },
             "body": { "type": "string" },
             "draft": { "type": "boolean" }
@@ -1713,7 +1722,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1816,7 +1825,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1841,7 +1850,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "method": { "type": "string" },
             "params": { "$ref": "#/$defs/api.JSONObject" }
@@ -1861,7 +1870,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1884,7 +1893,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1957,7 +1966,7 @@
           "type": "object",
           "properties": {
             "id": { "type": "string" },
-            "name": { "type": "string" },
+            "name": { "$ref": "#/$defs/extensions.MCPName" },
             "browser": {
               "type": "string",
               "description": "host when the browser is on the server's machine, elsewhere otherwise"
@@ -1980,7 +1989,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "name": { "type": "string" } },
+          "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
           "required": ["name"],
           "additionalProperties": false
         },
@@ -1996,7 +2005,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "name": { "type": "string" } },
+          "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
           "required": ["name"],
           "additionalProperties": false
         },
@@ -2013,7 +2022,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "name": { "type": "string" },
+            "name": { "$ref": "#/$defs/extensions.MCPName" },
             "state": { "$ref": "#/$defs/extensions.MCPState" },
             "error": { "type": "string" }
           },
@@ -2178,7 +2187,12 @@
         "params": {
           "type": "object",
           "properties": {
-            "port": { "type": "integer", "description": "the port to connect to, from 1 to 65535" },
+            "port": {
+              "type": "integer",
+              "description": "the port to connect to, from 1 to 65535",
+              "minimum": 0,
+              "maximum": 65535
+            },
             "host": {
               "type": "string",
               "description": "the host the server connects to; localhost, the server's own machine, when left out"
@@ -2572,14 +2586,13 @@
         "params": {
           "type": "object",
           "properties": {
-            "name": {
-              "type": "string",
-              "description": "letters, digits and underscores, not starting with a digit, such as GITHUB_TOKEN"
-            },
+            "name": { "$ref": "#/$defs/secrets.Name", "description": "such as GITHUB_TOKEN" },
             "value": { "type": "string" },
             "days": {
               "type": "integer",
-              "description": "days to keep this secret, 1 to 30, omitted for no expiry"
+              "description": "days to keep this secret, omitted for no expiry",
+              "minimum": 1,
+              "maximum": 30
             }
           },
           "required": ["name", "value"],
@@ -3116,7 +3129,7 @@
           "type": "object",
           "properties": {
             "id": { "$ref": "#/$defs/id.Terminal" },
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "command": { "type": "string" },
             "chat": { "$ref": "#/$defs/id.Chat" },
             "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
@@ -3451,7 +3464,7 @@
           "type": "object",
           "properties": {
             "id": { "$ref": "#/$defs/id.Workspace" },
-            "path": { "type": "string" },
+            "path": { "$ref": "#/$defs/abs.Path" },
             "name": { "type": "string" }
           },
           "required": ["id", "path"],
@@ -3538,6 +3551,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "abs.Path": { "type": "string", "pattern": "^/" },
     "activity.Act": {
       "type": "object",
       "properties": {
@@ -3628,8 +3642,8 @@
           "description": "minimum canvas shell runtime version required"
         },
         "theme": {
-          "type": "string",
-          "description": "light or dark; the theme the window shows when left out"
+          "$ref": "#/$defs/canvas.Theme",
+          "description": "the theme the window shows when left out"
         }
       },
       "required": ["chat", "run", "code", "runtime"]
@@ -3814,8 +3828,8 @@
           "additionalProperties": { "type": "string" }
         },
         "theme": {
-          "type": "string",
-          "description": "light or dark; the theme the owner's window shows when left out"
+          "$ref": "#/$defs/canvas.Theme",
+          "description": "the theme the owner's window shows when left out"
         }
       },
       "required": ["chat", "run", "source"]
@@ -3873,6 +3887,7 @@
         }
       }
     },
+    "canvas.Theme": { "type": "string", "enum": ["light", "dark"] },
     "canvas.View": {
       "type": "object",
       "properties": {
@@ -4906,13 +4921,11 @@
       "required": ["name", "description", "source"]
     },
     "extensions.MCPExposure": { "type": "string", "enum": ["direct", "codemode"] },
+    "extensions.MCPName": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,34}$" },
     "extensions.MCPServer": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.MCPName" },
         "command": {
           "type": "string",
           "description": "the program that serves MCP over its stdin and stdout; give it or url"
@@ -4948,10 +4961,7 @@
     "extensions.MCPView": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.MCPName" },
         "command": {
           "type": "string",
           "description": "the program that serves MCP over its stdin and stdout; give it or url"
@@ -4993,10 +5003,7 @@
     "extensions.Manifest": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "the extension's name, lowercase letters, digits and underscores, at most 40 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.Name" },
         "title": { "type": "string" },
         "version": { "type": "string" },
         "description": { "type": "string" },
@@ -5021,6 +5028,7 @@
       },
       "required": ["name"]
     },
+    "extensions.Name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
     "extensions.Prompt": {
       "type": "object",
       "properties": {
@@ -5346,6 +5354,7 @@
       },
       "required": ["name", "description", "scope", "path"]
     },
+    "secrets.Name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
     "secrets.Secret": {
       "type": "object",
       "properties": {
@@ -6384,7 +6393,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "a4822e9a6b61",
+  "hash": "70bd0266dc8e",
   "services": {
     "type": "object",
     "properties": {
@@ -6567,7 +6576,7 @@
                 "type": "object",
                 "properties": {
                   "id": { "type": "string" },
-                  "name": { "type": "string" },
+                  "name": { "$ref": "#/$defs/extensions.MCPName" },
                   "browser": {
                     "type": "string",
                     "description": "host when the browser is on the server's machine, elsewhere otherwise"
@@ -6603,7 +6612,7 @@
             "properties": {
               "params": {
                 "type": "object",
-                "properties": { "name": { "type": "string" } },
+                "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
                 "required": ["name"]
               },
               "result": { "type": "object", "properties": {} }

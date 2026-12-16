@@ -43,7 +43,7 @@ func (MCPExposure) JSONSchema() *jsonschema.Schema {
 
 type MCPServer struct {
 	api.Object
-	Name     string            `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"`
+	Name     MCPName           `json:"name"`
 	Command  string            `json:"command,omitzero" jsonschema:"the program that serves MCP over its stdin and stdout; give it or url"`
 	Args     []string          `json:"args,omitzero"`
 	Env      map[string]string `json:"env,omitzero" jsonschema:"variables added to the program's environment"`
@@ -52,6 +52,15 @@ type MCPServer struct {
 	Headers  map[string]string `json:"headers,omitzero" jsonschema:"headers sent with every request to url"`
 	Disabled bool              `json:"disabled,omitzero" jsonschema:"kept, but not started"`
 	Exposure MCPExposure       `json:"exposure,omitzero" jsonschema:"how the model reaches its tools: direct, offered to the model as tools of their own, or codemode, called only from codemode scripts, which find them with searchTools(); codemode when left out"`
+}
+
+// MCPName is an MCP server's name: lowercase letters, digits and
+// underscores, starting with a letter, at most 35 bytes, so that the
+// extension named mcp__ and it has a Name.
+type MCPName string
+
+func (MCPName) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Pattern: "^[a-z][a-z0-9_]{0,34}$"}
 }
 
 type MCPView struct {
@@ -68,12 +77,12 @@ type mcpResult struct {
 
 type mcpNameParams struct {
 	api.Object
-	Name string `json:"name"`
+	Name MCPName `json:"name"`
 }
 
 type mcpReportParams struct {
 	api.Object
-	Name  string   `json:"name"`
+	Name  MCPName  `json:"name"`
 	State MCPState `json:"state"`
 	Error string   `json:"error,omitzero"`
 }
@@ -96,7 +105,7 @@ func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emi
 			view.Exposure = cmp.Or(s.Exposure, MCPCodemode)
 			if s.Disabled {
 				view.State = MCPOff
-			} else if r := e.byName[MCPPrefix+s.Name]; r != nil {
+			} else if r := e.byName[MCPPrefix+string(s.Name)]; r != nil {
 				view.State = MCPConnected
 				for _, tool := range r.tools {
 					view.Tools = append(view.Tools, tool.Name)
@@ -120,10 +129,7 @@ func (e *Extensions) mcpWatch(ctx context.Context, _ api.Caller, _ api.None, emi
 }
 
 func (e *Extensions) mcpAdd(ctx context.Context, _ api.Owner, s MCPServer) (api.None, error) {
-	switch {
-	case !validName(s.Name, nameLimit-len(MCPPrefix), ""):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: name is %q; give lowercase letters, digits and underscores, starting with a letter, at most %d bytes", s.Name, nameLimit-len(MCPPrefix))
-	case (s.Command == "") == (s.URL == ""):
+	if (s.Command == "") == (s.URL == "") {
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
 	}
 	return api.None{}, e.keepMCP(ctx, s.Name, func(kept []MCPServer) []MCPServer {
@@ -141,7 +147,7 @@ func (e *Extensions) mcpRemove(ctx context.Context, _ api.Owner, p mcpNameParams
 	})
 }
 
-func (e *Extensions) keepMCP(ctx context.Context, name string, change func([]MCPServer) []MCPServer) error {
+func (e *Extensions) keepMCP(ctx context.Context, name MCPName, change func([]MCPServer) []MCPServer) error {
 	if err := e.store.Write(ctx, func(tx *store.Tx) error {
 		kept, err := store.Setting[[]MCPServer](ctx, tx, mcpKept)
 		if err != nil {
@@ -170,9 +176,9 @@ func (e *Extensions) mcpReport(_ context.Context, _ api.Engine, p mcpReportParam
 
 type mcpLoginParams struct {
 	api.Object
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Browser string `json:"browser,omitzero" jsonschema:"host when the browser is on the server's machine, elsewhere otherwise"`
+	ID      string  `json:"id"`
+	Name    MCPName `json:"name"`
+	Browser string  `json:"browser,omitzero" jsonschema:"host when the browser is on the server's machine, elsewhere otherwise"`
 }
 
 type mcpAnswerParams struct {
@@ -203,7 +209,7 @@ func newMCPEngine() mcpEngine {
 	}
 }
 
-func (e *Extensions) keptMCP(ctx context.Context, name string) (MCPServer, error) {
+func (e *Extensions) keptMCP(ctx context.Context, name MCPName) (MCPServer, error) {
 	kept, err := store.Setting[[]MCPServer](ctx, e.store, mcpKept)
 	if err != nil {
 		return MCPServer{}, err

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -32,14 +33,14 @@ const (
 type (
 	compareParams struct {
 		api.Object
-		Folder           string `json:"folder"`
-		Old              string `json:"old"`
-		New              string `json:"new"`
-		IgnoreWhitespace bool   `json:"ignore_whitespace,omitzero"`
+		Folder           abs.Path `json:"folder"`
+		Old              string   `json:"old"`
+		New              string   `json:"new"`
+		IgnoreWhitespace bool     `json:"ignore_whitespace,omitzero"`
 	}
 	patchesParams struct {
 		api.Object
-		Folder           string   `json:"folder"`
+		Folder           abs.Path `json:"folder"`
 		Old              string   `json:"old"`
 		New              string   `json:"new"`
 		Paths            []string `json:"paths"`
@@ -47,31 +48,31 @@ type (
 	}
 	fileParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Old    string `json:"old"`
-		New    string `json:"new"`
-		Path   string `json:"path"`
+		Folder abs.Path `json:"folder"`
+		Old    string   `json:"old"`
+		New    string   `json:"new"`
+		Path   string   `json:"path"`
 	}
 	folderParams struct {
 		api.Object
-		Folder string `json:"folder"`
+		Folder abs.Path `json:"folder"`
 	}
 	blobParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		ID     string `json:"id"`
+		Folder abs.Path `json:"folder"`
+		ID     string   `json:"id"`
 	}
 	logParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Rev    string `json:"rev,omitzero"`
-		Skip   uint   `json:"skip,omitzero"`
-		Limit  uint   `json:"limit,omitzero"`
+		Folder abs.Path `json:"folder"`
+		Rev    string   `json:"rev,omitzero"`
+		Skip   uint     `json:"skip,omitzero"`
+		Limit  uint     `json:"limit,omitzero"`
 	}
 	pathParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Path   string `json:"path"`
+		Folder abs.Path `json:"folder"`
+		Path   string   `json:"path"`
 	}
 	changesResult struct {
 		api.Object
@@ -270,7 +271,7 @@ func withCompared[T any](ctx context.Context, w *Workspace, p compareParams, fn 
 	case c.old == "worktree" || (c.new != "worktree" && c.old == "index"):
 		return zero, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s can't be compared with %s: worktree is only ever new, and index is new against a revision or old against worktree", p.Old, p.New)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (T, error) { return fn(r, c) })
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (T, error) { return fn(r, c) })
 }
 
 func (r *repository) base(ctx context.Context, rev string) (string, error) {
@@ -457,7 +458,7 @@ func (w *Workspace) blob(ctx context.Context, _ api.Owner, p blobParams) (blobRe
 	if len(p.ID) != 40 && len(p.ID) != 64 || strings.Trim(p.ID, "0123456789abcdef") != "" {
 		return blobResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q isn't a blob's id; give its 40 or 64 hex digits", p.ID)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (blobResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (blobResult, error) {
 		data, err := askAtMost(ctx, r.root, r.env, nil, patchLimit+1, "cat-file", "blob", p.ID)
 		if err != nil {
 			return blobResult{}, unresolved(err)
@@ -493,7 +494,7 @@ func readWorktree(dir, path string) ([]byte, error) {
 func binary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), binaryWithin)], 0) >= 0 }
 
 func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refsResult, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (refsResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (refsResult, error) {
 		held, _, err := r.current(ctx)
 		if err != nil {
 			return refsResult{}, err
@@ -521,7 +522,7 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 	if strings.HasPrefix(p.Rev, "-") {
 		return logResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q names no revision", p.Rev)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (logResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (logResult, error) {
 		limit := int(cmp.Or(p.Limit, logDefault))
 		out, err := r.git(ctx, "log", "-z", commitFormat, "--skip="+strconv.Itoa(int(p.Skip)), "--max-count="+strconv.Itoa(limit+1), cmp.Or(p.Rev, "HEAD"), "--")
 		if _, ok := errors.AsType[*gitError](err); ok && p.Rev == "" {
@@ -536,7 +537,7 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 }
 
 func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blameResult, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (blameResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (blameResult, error) {
 		notFound := &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s has no file %q to blame", r.root, p.Path)}
 		root, err := os.OpenRoot(r.root)
 		if err != nil {

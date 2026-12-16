@@ -9,11 +9,11 @@ import (
 	"errors"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -23,7 +23,8 @@ const (
 )
 
 type searchParams struct {
-	folderParams
+	api.Object
+	Folder        abs.Path `json:"folder"`
 	Query         string   `json:"query"`
 	Regex         bool     `json:"regex,omitzero"`
 	CaseSensitive bool     `json:"case_sensitive,omitzero"`
@@ -54,7 +55,7 @@ type searched struct {
 type searchLineParser func(line string) (path string, match Match, ok bool)
 
 func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emit func(Found) error) (searched, error) {
-	root, err := rooted(p.Folder)
+	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return searched{}, err
 	}
@@ -133,7 +134,7 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := exec.CommandContext(runCtx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
-	cmd.Dir = filepath.Clean(p.Folder)
+	cmd.Dir = string(p.Folder)
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.StdoutPipe()

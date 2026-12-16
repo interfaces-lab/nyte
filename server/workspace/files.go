@@ -107,7 +107,7 @@ func (w *Workspace) unwatch(t *tree) {
 }
 
 func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (Listed, error) {
-	t, letGo, err := w.tree(p.Folder)
+	t, letGo, err := w.tree(string(p.Folder))
 	if err != nil {
 		return Listed{}, err
 	}
@@ -121,7 +121,7 @@ func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (List
 }
 
 func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
-	t, letGo, err := w.tree(p.Folder)
+	t, letGo, err := w.tree(string(p.Folder))
 	if err != nil {
 		return api.None{}, err
 	}

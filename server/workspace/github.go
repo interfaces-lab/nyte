@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -123,10 +124,10 @@ type PullRequestOpened struct {
 
 type openParams struct {
 	api.Object
-	Folder string `json:"folder"`
-	Title  string `json:"title,omitzero"`
-	Body   string `json:"body,omitzero"`
-	Draft  bool   `json:"draft,omitzero"`
+	Folder abs.Path `json:"folder"`
+	Title  string   `json:"title,omitzero"`
+	Body   string   `json:"body,omitzero"`
+	Draft  bool     `json:"draft,omitzero"`
 }
 
 const (
@@ -384,14 +385,14 @@ func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, st
 }
 
 func (w *Workspace) gitHubStatus(ctx context.Context, _ api.Owner, p folderParams) (GitHub, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (GitHub, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (GitHub, error) {
 		read, _, _, err := r.gitHub(ctx)
 		return read, err
 	})
 }
 
 func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openParams) (PullRequestOpened, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (PullRequestOpened, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (PullRequestOpened, error) {
 		read, _, head, err := r.gitHub(ctx)
 		refused := func(message string) (PullRequestOpened, error) {
 			return PullRequestOpened{}, &api.Error{Code: api.CodeConflict, Message: message}

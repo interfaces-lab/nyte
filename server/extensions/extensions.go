@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -23,12 +23,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-const (
-	nameLimit     = 40
-	toolNameLimit = 64
+var (
+	errWithdrawn = errors.New("the extension's registration ended")
+	toolName     = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 )
-
-var errWithdrawn = errors.New("the extension's registration ended")
 
 type Tool struct {
 	Name        string         `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 64 bytes, unique among the server's tools and every extension's"`
@@ -75,7 +73,7 @@ type Prompt struct {
 
 type Manifest struct {
 	api.Object
-	Name        string                 `json:"name" jsonschema:"the extension's name, lowercase letters, digits and underscores, at most 40 bytes"`
+	Name        Name                   `json:"name"`
 	Title       string                 `json:"title,omitzero"`
 	Version     string                 `json:"version,omitzero"`
 	Description string                 `json:"description,omitzero"`
@@ -85,6 +83,14 @@ type Manifest struct {
 	Sections    []settings.Section     `json:"settings_sections,omitzero" jsonschema:"icons for the sections its settings name"`
 	Prompts     []Prompt               `json:"prompts,omitzero" jsonschema:"sections of every run's system prompt, each ID unique in the extension"`
 	Skills      []string               `json:"skills,omitzero" jsonschema:"absolute paths of skill folders, each holding a SKILL.md; folders inside one that hold their own are skills too"`
+}
+
+// Name is an extension's name: lowercase letters, digits and underscores,
+// starting with a letter, at most 40 bytes.
+type Name string
+
+func (Name) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Pattern: "^[a-z][a-z0-9_]{0,39}$"}
 }
 
 type Registered struct {
@@ -187,7 +193,7 @@ type Extensions struct {
 	byTool    map[string]*registration
 	byCommand map[string]*registration
 	snap      snapshot
-	reports   map[string]mcpReportParams
+	reports   map[MCPName]mcpReportParams
 	changed   chan struct{}
 
 	mcpEngine mcpEngine
@@ -204,7 +210,7 @@ func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *
 		byTool:    map[string]*registration{},
 		byCommand: map[string]*registration{},
 		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
-		reports:   map[string]mcpReportParams{},
+		reports:   map[MCPName]mcpReportParams{},
 		changed:   make(chan struct{}),
 		mcpEngine: newMCPEngine(),
 		signIns:   models.NewSignIns("mcp.login"),
@@ -241,18 +247,16 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: the connection doesn't serve extension; connect with ?serve=extension so the server can run the extension's tools and commands")
 	}
 
-	switch {
-	case !validName(m.Name, nameLimit, ""):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q; give lowercase letters, digits and underscores, starting with a letter, at most %d bytes", m.Name, nameLimit)
-	case m.Name == settings.Server:
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q, which the server's own settings use", m.Name)
+	name := string(m.Name)
+	if name == settings.Server {
+		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q, which the server's own settings use", name)
 	}
-	if err := settings.Check(m.Name, m.Settings); err != nil {
+	if err := settings.Check(name, m.Settings); err != nil {
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 	}
 
 	mine := &registration{
-		name:       m.Name,
+		name:       name,
 		connection: engine.Connection,
 		tools:      make([]Tool, len(m.Tools)),
 		commands:   slices.Clone(m.Commands),
@@ -262,8 +266,8 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	for i, tool := range m.Tools {
 		var schema jsonschema.Schema
 		switch {
-		case !validName(tool.Name, toolNameLimit, ""):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q isn't lowercase letters, digits and underscores, starting with a letter, at most %d bytes", tool.Name, toolNameLimit)
+		case !toolName.MatchString(tool.Name):
+			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q isn't lowercase letters, digits and underscores, starting with a letter, at most 64 bytes", tool.Name)
 		case json.Unmarshal(tool.Input, &schema) != nil || schema.Type != "object":
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that isn't an object's", tool.Name)
 		case mine.accepts[tool.Name] != nil:
@@ -273,14 +277,14 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		if err != nil {
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that doesn't resolve: %v", tool.Name, err)
 		}
-		tool.Extension, tool.Kind = m.Name, cmp.Or(tool.Kind, chats.ToolOther)
+		tool.Extension, tool.Kind = name, cmp.Or(tool.Kind, chats.ToolOther)
 		mine.tools[i], mine.accepts[tool.Name] = tool, resolved
 	}
 	for i, cmd := range m.Commands {
 		mine.commands[i].TakesText = cmd.TakesText || cmd.Hint != "" || len(cmd.Options) > 0
 	}
 	for _, p := range m.Prompts {
-		mine.sections = append(mine.sections, resources.Section{ID: m.Name + "/" + p.ID, Order: p.Order, Text: p.Text})
+		mine.sections = append(mine.sections, resources.Section{ID: name + "/" + p.ID, Order: p.Order, Text: p.Text})
 	}
 	for _, dir := range m.Skills {
 		mine.skills = append(mine.skills, resources.SkillsAt(filepath.Clean(dir))...)
@@ -293,7 +297,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 			if slices.Contains(e.reserved, t.Name) {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own tool %s", t.Name)
 			}
-			if other := e.byTool[t.Name]; other != nil && other.name != m.Name {
+			if other := e.byTool[t.Name]; other != nil && other.name != name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a tool named %s", other.name, t.Name)
 			}
 		}
@@ -301,17 +305,17 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 			if c.Name == compact.Name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own command %s", c.Name)
 			}
-			if other := e.byCommand[c.Name]; other != nil && other.name != m.Name {
+			if other := e.byCommand[c.Name]; other != nil && other.name != name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a command named %s", other.name, c.Name)
 			}
 		}
-		if old := e.byName[m.Name]; old != nil {
+		if old := e.byName[name]; old != nil {
 			e.detachLocked(old)
 		}
 		mine.ctx, mine.cancel = context.WithCancel(context.Background())
-		e.byName[m.Name] = mine
-		for name := range mine.accepts {
-			e.byTool[name] = mine
+		e.byName[name] = mine
+		for tool := range mine.accepts {
+			e.byTool[tool] = mine
 		}
 		for _, c := range mine.commands {
 			e.byCommand[c.Name] = mine
@@ -324,8 +328,8 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	}
 	defer func() {
 		e.mu.Lock()
-		if e.byName[m.Name] == mine {
-			delete(e.byName, m.Name)
+		if e.byName[name] == mine {
+			delete(e.byName, name)
 			e.detachLocked(mine)
 			e.refreshLocked()
 			e.wake()
@@ -334,7 +338,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	}()
 
 	if len(m.Settings) > 0 || len(m.Sections) > 0 {
-		withdraw, err := e.settings.Declare(m.Name, m.Settings, m.Sections)
+		withdraw, err := e.settings.Declare(name, m.Settings, m.Sections)
 		if err != nil {
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 		}
@@ -343,7 +347,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 
 	var sent map[string]api.JSON
 	for {
-		values, changed, err := e.settings.Values(ctx, m.Name)
+		values, changed, err := e.settings.Values(ctx, name)
 		if err != nil {
 			return api.None{}, err
 		}
@@ -357,7 +361,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		case <-mine.ctx.Done():
-			return api.None{}, apiErrorf(api.CodeConflict, "extensions.register: another registration of %s took it over", m.Name)
+			return api.None{}, apiErrorf(api.CodeConflict, "extensions.register: another registration of %s took it over", name)
 		case <-changed:
 		}
 	}
@@ -470,10 +474,6 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 	default:
 		return Result{Output: err.Error(), Outcome: chats.OutcomeError}, true
 	}
-}
-
-func validName(name string, limit int, extra string) bool {
-	return name != "" && len(name) <= limit && name[0] >= 'a' && name[0] <= 'z' && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789_"+extra) == ""
 }
 
 func apiErrorf(code api.Code, format string, args ...any) error {

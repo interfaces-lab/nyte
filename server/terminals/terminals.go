@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"go.mitchellh.com/libghostty"
 	"golang.org/x/sys/unix"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/data"
 	"github.com/interfaces-lab/nyte/server/id"
@@ -95,7 +95,7 @@ type startParams struct {
 	api.Object
 
 	ID      id.Terminal `json:"id"`
-	Folder  string      `json:"folder"`
+	Folder  abs.Path    `json:"folder"`
 	Command string      `json:"command,omitzero"`
 	Chat    *id.Chat    `json:"chat,omitzero"`
 	Columns uint16      `json:"columns"`
@@ -344,10 +344,6 @@ func (t *Terminals) advance() Cursor {
 }
 
 func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (written, error) {
-	if !filepath.IsAbs(p.Folder) {
-		return written{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q; give an absolute path", p.Folder)}
-	}
-
 	if err := requireSize(p.Columns, p.Rows); err != nil {
 		return written{}, err
 	}
@@ -380,12 +376,12 @@ func (t *Terminals) start(ctx context.Context, _ api.Owner, p startParams) (writ
 		program, args = "/bin/sh", []string{"-c", p.Command}
 	}
 
-	term, err := launch(ctx, Terminal{ID: p.ID, Folder: p.Folder, Command: p.Command, Chat: p.Chat, Columns: p.Columns, Rows: p.Rows}, p.Folder, program, args)
+	term, err := launch(ctx, Terminal{ID: p.ID, Folder: string(p.Folder), Command: p.Command, Chat: p.Chat, Columns: p.Columns, Rows: p.Rows}, string(p.Folder), program, args)
 	if err != nil {
 		return written{}, err
 	}
 
-	recorded := store.Terminal{ID: p.ID, Chat: p.Chat, Folder: p.Folder, Command: p.Command, Columns: p.Columns, Rows: p.Rows, PID: term.PID, StartedAt: term.StartedAt}
+	recorded := store.Terminal{ID: p.ID, Chat: p.Chat, Folder: string(p.Folder), Command: p.Command, Columns: p.Columns, Rows: p.Rows, PID: term.PID, StartedAt: term.StartedAt}
 
 	t.mu.Lock()
 	t.starting = term
@@ -732,7 +728,7 @@ func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (writte
 }
 
 func (t *Terminals) Start(ctx context.Context, listed Terminal) error {
-	_, err := t.start(ctx, api.Owner{}, startParams{ID: listed.ID, Folder: listed.Folder, Command: listed.Command, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows})
+	_, err := t.start(ctx, api.Owner{}, startParams{ID: listed.ID, Folder: abs.Path(listed.Folder), Command: listed.Command, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows})
 
 	return err
 }
