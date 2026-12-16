@@ -136,7 +136,7 @@ interface FlowProps {
   readonly direction?: unknown;
 }
 
-export function findEdgeRole(node: ReactNode, edge: "start" | "end"): LayoutRole | undefined {
+function findEdgeRole(node: ReactNode, edge: "start" | "end"): LayoutRole | undefined {
   const role = findLayoutRole(node);
 
   if (!isValidElement<FlowProps>(node) || (role !== "block" && node.type !== Fragment)) return role;
