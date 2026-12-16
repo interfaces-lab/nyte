@@ -8,67 +8,11 @@ export const CANVAS_STARTUP_CONTEXT = "__nyteCanvasContext";
 
 export const CANVAS_LAYOUT_GLOBAL = "__nyteCanvasLayout";
 
-export const KIT_SPECIFIER = "nyte/canvas";
-
-export const CANVAS_ENTRY = "main.tsx";
-
-export const CANVAS_SOURCE_LIMIT = 65_536;
-
-export const CANVAS_CODE_LIMIT = 196_608;
-
 export const CANVAS_MIN_HEIGHT = 48;
 
 export const CANVAS_MAX_HEIGHT = 2000;
 
-export const CANVAS_MIN_HEIGHT_HINT = 80;
-
 export const CANVAS_DEFAULT_HEIGHT = 80;
-
-export const REACT_EXPORTS = [
-  "Activity",
-  "Children",
-  "Component",
-  "Fragment",
-  "Profiler",
-  "PureComponent",
-  "StrictMode",
-  "Suspense",
-  "ViewTransition",
-  "addTransitionType",
-  "cache",
-  "cloneElement",
-  "createContext",
-  "createElement",
-  "createRef",
-  "forwardRef",
-  "isValidElement",
-  "lazy",
-  "memo",
-  "startTransition",
-  "use",
-  "useActionState",
-  "useCallback",
-  "useContext",
-  "useDebugValue",
-  "useDeferredValue",
-  "useEffect",
-  "useEffectEvent",
-  "useId",
-  "useImperativeHandle",
-  "useInsertionEffect",
-  "useLayoutEffect",
-  "useMemo",
-  "useOptimistic",
-  "useReducer",
-  "useRef",
-  "useState",
-  "useSyncExternalStore",
-  "useTransition",
-] as const;
-
-export const JSX_RUNTIME_EXPORTS = ["Fragment", "jsx", "jsxs"] as const;
-
-export const REACT_DOM_EXPORTS = ["createPortal", "flushSync"] as const;
 
 export type CanvasLibrary = keyof typeof CANVAS_LIBRARY_VERSIONS;
 
@@ -85,10 +29,6 @@ export const LIBRARY_VERSIONS: Readonly<Record<string, string>> = CANVAS_LIBRARY
 const FILES_COMMENT = /^\/\*nyte-canvas-files:(\[[^\n]*?\])\*\//u;
 
 export type CanvasFileSpan = readonly [file: string, start: number, lines: number];
-
-export function canvasFilesComment(spans: readonly CanvasFileSpan[]): string {
-  return `/*nyte-canvas-files:${JSON.stringify(spans)}*/`;
-}
 
 export function locateCanvasStack(code: string, stack: string): string | undefined {
   const comment = FILES_COMMENT.exec(code);
@@ -124,100 +64,6 @@ function parseSpans(text: string): readonly CanvasFileSpan[] {
     return [];
   }
 }
-
-export const TINTS = [
-  "blue",
-  "pink",
-  "orange",
-  "teal",
-  "red",
-  "yellow",
-  "purple",
-  "green",
-  "gray",
-  "brown",
-] as const;
-
-export const KIT = {
-  Stack:
-    '{ direction?: "row" | "column" = "column", gap?: 0 | 1 | 2 | 3 | 4 | 6 = 2 (×4 px), align?: "start" | "center" | "end" | "stretch", justify?: "start" | "center" | "end" | "between", wrap?: boolean, children }: flex layout',
-  Grid: '{ columns?: number | "auto" = "auto", minWidth?: number = 160 (px, with "auto"), gap?: 0 | 1 | 2 | 3 | 4 | 6 = 2, children }: equal columns',
-  Divider: "{}: a hairline",
-  Panes:
-    '{ areas: string[], rows?: (number | "auto")[], children: Pane[] }: panes split by hairlines, with no cards, for a dense dashboard. Each string in `areas` is a row of space-separated pane names, as in CSS `grid-template-areas`; `rows` gives each row a height in px. Below 600 px wide the panes stack in source order',
-  Pane: "{ area: string, title?: ReactNode, actions?: ReactNode, flush?: boolean, height?: number, children }: one pane of Panes, with a small header when it has a title or actions. `flush` drops the padding for a chart or list that runs to the edges; `height` is its height in px once the panes stack, which a chart that fills its pane needs",
-  Heading: "{ level?: 1 | 2 | 3 = 2, children }",
-  Text: '{ size?: "xs" | "sm" | "base" | "lg", tone?: "primary" | "secondary" | "tertiary", weight?: "normal" | "medium" | "semibold", mono?: boolean, truncate?: boolean, align?: "start" | "center" | "end", children }',
-  Code: "{ block?: boolean, title?: string, children: string }: monospace, inline or a block; `title` heads a block with the file it came from",
-  FileLink:
-    "{ path: string, line?: number, symbol?: string }: a workspace file, drawn like a file mention in the chat, that opens at `line`; `symbol` names the function there. Use it for every path instead of mono text",
-  Stat: '{ label: string, value: ReactNode, detail?: ReactNode, tone?: "neutral" | "success" | "warning" | "danger", delta?: string | number, invert?: boolean, trend?: number[] }: a labelled number; `delta` adds a change chip coloured by its sign (`invert` when down is good), `trend` a sparkline beside the value',
-  Delta:
-    "{ value: string | number, invert?: boolean }: a change chip, green when the change is good, read from the sign it is written with; a number gets its sign written for it",
-  Badge:
-    '{ tone?: "neutral" | "info" | "success" | "warning" | "danger", dot?: boolean, children }: a short status; `dot` leads it with a status mark',
-  Meter:
-    '{ value: number, max?: number = 100, label?: string, detail?: ReactNode, tone?: "primary" | "success" | "warning" | "danger" = "primary" }: a share of a whole with the percentage beside the label; `detail` names the units, as in "124k of 200k"',
-  Table:
-    '{ columns: { key: string, label: ReactNode, align?: "start" | "end", width?: number | string }[], rows: Record<string, ReactNode>[], caption?: string }: rows are keyed by column key; a cell can hold a Sparkline, Badge, Delta or DiffStat. The edge cells line up with the text around the table, and with the title inside a `padding={0}` Card',
-  KeyValue:
-    "{ items: { label: ReactNode, value: ReactNode }[] }: labelled facts, one per row with the value at the end; use it instead of a two-column Table",
-  DiffStat:
-    "{ added: number, removed: number }: lines added and removed, with five blocks split between them as GitHub draws it",
-  BarList:
-    '{ data: { label: string, value: number }[], format?: (value: number) => string, tint?: Tint = "blue" }: a ranked list, each label on a bar sized to its share of the largest value; for a top-N list instead of a horizontal BarChart',
-  Steps:
-    '{ items: { title: ReactNode, body?: ReactNode, meta?: ReactNode, status?: "done" | "current" | "todo" }[] }: an ordered walk through a process on a numbered rail, instead of a Card per step; `meta` holds a FileLink or a Badge',
-  Tracker:
-    '{ label: string, data: { tone: "success" | "warning" | "danger" | "neutral", label: string }[] }: one cell per run, check or day, coloured by how it went and named on hover',
-  Callout:
-    '{ tone?: "info" | "success" | "warning" | "danger", title?: string, children }: a note in the reading flow, a soft wash led by its tone glyph',
-  Card: "{ title?: ReactNode, description?: ReactNode, actions?: ReactNode, padding?: 0 | 2 | 3 | 4 = 4, children }: a raised surface for one idea; with `padding={0}` its content runs edge to edge under a ruled header",
-  Section:
-    "{ title: ReactNode, description?: ReactNode, actions?: ReactNode, children }: a titled group, the heading with an optional line under it and actions at the end, then the content",
-  StackedBars:
-    "{ label: string, series: { key: string, label: string, tint?: Tint }[], buckets: { key: string, label: string, values: number[] }[], format: (value: number) => string, height?: number = 88, ticks?: number = 5 }: compact stacked bars without axes, a readout on pointer or arrow keys; the numbers live in the copy around it. Two or more series are named above the first bar each appears in; leave `tint` off for context such as a comparison period, which draws in a quiet neutral. `ticks` is the most axis labels; fewer show when they would collide. Preferred beside a Stat or a heading figure",
-  Sparkline:
-    "{ values: number[], tint?: Tint, label?: string, width?: number = 72, height?: number = 20 }: a row's trend scaled to its own peak, for a Table cell beside the row's number",
-  LineChart:
-    '{ series: { id: string, data: { x: number | string, y: number }[], tint?: Tint }[], height?: number = 240, xFormat?: (x) => string, yFormat?: (y) => string, curve?: "linear" | "monotone" | "step", area?: boolean, legend?: boolean }: a full chart with axes and a readout',
-  BarChart:
-    '{ data: Record<string, number | string>[], keys: (string | { key: string, label?: string, tint?: Tint })[], indexBy: string, height?: number = 240, layout?: "vertical" | "horizontal", mode?: "grouped" | "stacked" = "stacked", valueFormat?: (value: number) => string, legend?: boolean }: a full chart with axes and a readout with the total',
-  PieChart:
-    "{ data: { id: string, value: number, label?: string, tint?: Tint }[], height?: number = 240, donut?: boolean, valueFormat?: (value: number) => string, legend?: boolean }",
-  useNivoTheme:
-    "(): { theme, colors: string[] }: the kit charts' nivo theme and series colours for the user's theme, to pass to charts imported from `@nivo/*`",
-  Button:
-    '{ variant?: "solid" | "outline" | "ghost", pill?: boolean, size?: "2xs" | "xs" | "sm" | "md" | "lg" | "xl", tone?: "neutral" | "primary" | "success" | "warning" | "danger", loading?: boolean, disabled?: boolean, onClick, children }',
-  Tabs: "Tabs.Root { value?, defaultValue?, onValueChange? } > Tabs.List { children: Tabs.Tab { value, children }[] } + Tabs.Panel { value, children }: segmented tabs, only to compare views of one subject",
-  Select:
-    "Select { value?, defaultValue?, onValueChange? } > SelectTrigger { children: <SelectValue /> } + SelectContent { children: SelectItem[] }",
-  SelectTrigger: "see Select",
-  SelectValue: "see Select",
-  SelectContent: "see Select",
-  SelectItem: "{ value: string, children }",
-  ToggleGroup:
-    "{ value?: string[], defaultValue?: string[], onValueChange?: (value: string[]) => void, multiple?: boolean, children: Toggle[] }",
-  Toggle: "{ value: string, size?: as Button, tone?: as Button, children }",
-  Switch:
-    "{ label: string, checked?, defaultChecked?, onCheckedChange?: (checked: boolean) => void, disabled? }",
-  Checkbox:
-    "{ checked?, defaultChecked?, indeterminate?, onCheckedChange?: (checked: boolean) => void, disabled? }",
-  Slider:
-    "Slider.Root { value?, defaultValue?, onValueChange?, min?, max?, step? } > Slider.Control > Slider.Track > Slider.Indicator + Slider.Thumb",
-  Tooltip:
-    "Tooltip > TooltipTrigger { render?: ReactElement, children } + TooltipContent { side?, children }",
-  TooltipTrigger: "see Tooltip",
-  TooltipContent: "see Tooltip",
-  Collapsible:
-    "Collapsible.Root { open?, defaultOpen?, onOpenChange? } > Collapsible.Trigger { children } + Collapsible.Panel { children }",
-  Kbd: "{ keys: string[] }",
-  Icon: '{ name: string, size?: "2xs" | "xs" | "sm" | "md" | "lg" = "sm", label?: string }: a glyph from the app\'s icon set in the colour of the text around it; an unknown name draws nothing and logs the closest names',
-  Spinner: "{}",
-  useColorScheme: '(): "light" | "dark"',
-} as const;
-
-export const KIT_EXPORTS: readonly string[] = Object.keys(KIT);
 
 export const CANVAS_VARIABLES = [
   "--nyte-custom-hue",
@@ -393,10 +239,6 @@ export function partStateNotification(state: Json): Json {
 
 export function actRequest(id: JsonRpcId, action: string, input: Json): Json {
   return { jsonrpc: "2.0", id, method: ACT, params: { action, input } };
-}
-
-export function actResult(id: JsonRpcId, outcome: Json): Json {
-  return { jsonrpc: "2.0", id, result: { outcome } };
 }
 
 export function hostContextChangedNotification(context: Partial<CanvasHostContext>): Json {
