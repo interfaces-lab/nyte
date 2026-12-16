@@ -33,6 +33,7 @@ import { opensAsMarkdown } from "./markdown-parse.ts";
 import { findSymbols } from "./outline.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   panel: {
@@ -127,9 +128,7 @@ export function EditorPanel({
     void navigator.clipboard
       .writeText(value)
       .then(() => setCopyError(undefined))
-      .catch((cause: unknown) =>
-        setCopyError(cause instanceof Error ? cause.message : String(cause)),
-      );
+      .catch((cause: unknown) => setCopyError(errorMessage(cause)));
   };
 
   const navigation = (

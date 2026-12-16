@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import type { FileTab } from "./file-store.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** Confirms a discard request, then reloads the file from disk in its editor. */
 export function DiscardChanges({
@@ -37,10 +38,7 @@ export function DiscardChanges({
     const failure =
       editor === undefined
         ? "The file is not ready to reload."
-        : await editor.discard().then(
-            () => undefined,
-            (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
-          );
+        : await editor.discard().then(() => undefined, errorMessage);
 
     setDiscarding(false);
 

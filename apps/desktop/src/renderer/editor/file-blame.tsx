@@ -6,6 +6,7 @@ import { workspaceFile } from "../workbench/paths.ts";
 import { editorSettings, useEditorSetting } from "./editor-settings.ts";
 import { BlameText } from "./file-code-view.tsx";
 import type { FileTab } from "./file-store.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 interface BlameLine {
   readonly author: string;
@@ -78,7 +79,7 @@ export function FileBlame(input: {
             key,
             blame: {
               kind: "failed",
-              message: cause instanceof Error ? cause.message : String(cause),
+              message: errorMessage(cause),
             },
           });
         }

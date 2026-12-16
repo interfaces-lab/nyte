@@ -1,5 +1,6 @@
 import type { FileTree, FileTreeDropResult } from "@nyte-ai/ui/trees";
 import { toast } from "@nyte-ai/ui/toast";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** An entry a drop moved, as paths without a trailing `/`. */
 interface DroppedMove {
@@ -37,7 +38,7 @@ export async function saveDrop(
       toast.add({
         type: "error",
         title: `Couldn't move ${left.length === 1 ? bare(move.path) : `${String(left.length)} items`}`,
-        description: cause instanceof Error ? cause.message : String(cause),
+        description: errorMessage(cause),
       });
       break;
     }
