@@ -1,4 +1,12 @@
-import { BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
+import {
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  Notification,
+  shell,
+} from "electron";
 import type { IpcMainEvent } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type { ShellAppInfo, ShellUpdateStatus } from "../shared/bridge-contract.ts";
@@ -127,7 +135,7 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
 
   handle(SHELL_CHANNELS.notify, (event, input: unknown) => {
     if (typeof input !== "object" || input === null) return;
-    if (!("title" in input) || typeof input.title !== "string") return;
+    if (!("title" in input) || typeof input.title !== "string" || "chatId" in input) return;
     if (!Notification.isSupported() || BrowserWindow.getFocusedWindow() !== null) return;
 
     const body = "body" in input && typeof input.body === "string" ? input.body : undefined;
@@ -153,6 +161,11 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
   handle(SHELL_CHANNELS.checkForUpdates, () => options.checkForUpdates());
 
   handle(SHELL_CHANNELS.listFonts, () => localFonts());
+
+  handle(SHELL_CHANNELS.writeClipboardText, async (_event, text: unknown) => {
+    if (typeof text !== "string") throw new TypeError("Clipboard text must be a string");
+    await clipboard.writeText(text);
+  });
 
   return () => {
     for (const channel of handledChannels) {

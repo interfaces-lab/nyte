@@ -59,6 +59,7 @@ const shell: ShellBridge = {
   getAppInfo: () => ipcRenderer.invoke(SHELL_CHANNELS.getAppInfo),
   checkForUpdates: () => ipcRenderer.invoke(SHELL_CHANNELS.checkForUpdates),
   listFonts: () => ipcRenderer.invoke(SHELL_CHANNELS.listFonts),
+  writeClipboardText: (text) => ipcRenderer.invoke(SHELL_CHANNELS.writeClipboardText, text),
 };
 
 contextBridge.exposeInMainWorld("nyteShell", shell);

@@ -200,6 +200,8 @@ export interface BrowserBridge {
   shield(input: { surface: string; change: BrowserShieldChange }): Promise<void>;
   /** Gives the window's own page the keyboard, as when the person clicks a Browser tab's toolbar after its page had it. */
   focusWindow(): void;
+  /** What a renderer from v0.4.1 or before calls in place of `focusWindow`: `focused` true does what it does. */
+  setFocus(message: { readonly surface: string; readonly focused: boolean }): void;
   guests(): Promise<readonly BrowserGuest[]>;
   attach(input: { surface: string; webContentsId: number; generation: number }): Promise<void>;
   setShown(message: BrowserShownMessage): void;
@@ -224,7 +226,7 @@ export const BROWSER_CHANNELS = {
   attach: "nyte-browser:attach",
   setShown: "nyte-browser:set-shown",
   onEvent: "nyte-browser:event",
-} as const satisfies Record<keyof BrowserBridge, `nyte-browser:${string}`>;
+} as const satisfies Record<Exclude<keyof BrowserBridge, "setFocus">, `nyte-browser:${string}`>;
 
 /** The agent's pages are surfaces named after their chat and page, so the chat's workbench finds them. */
 export function agentSurface(chat: string, page: string): string {

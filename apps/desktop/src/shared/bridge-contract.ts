@@ -65,7 +65,8 @@ export interface ShellBridge {
   onZoomChange(listener: (factor: number) => void): () => void;
   /**
    * Shows a system notification, unless a Nyte window is focused; clicking it brings this window
-   * forward. Main tells of chats itself, once for every window.
+   * forward. Main tells of chats itself, once for every window, so a notification that names a
+   * chat with `chatId`, as a renderer from v0.4.1 or before sends for its alerts, shows nothing.
    */
   notify(input: ShellNotification): Promise<void>;
   /** A clicked notification or a chat picked in the menu bar hands this window the chat to open. */
@@ -76,6 +77,8 @@ export interface ShellBridge {
   getAppInfo(): Promise<ShellAppInfo>;
   checkForUpdates(): Promise<ShellUpdateStatus>;
   listFonts(): Promise<ShellFontCatalog>;
+  /** What a renderer from v0.4.1 or before copies with; newer ones use `navigator.clipboard`. */
+  writeClipboardText(text: string): Promise<void>;
 }
 
 export const SHELL_CHANNELS = {
@@ -98,6 +101,7 @@ export const SHELL_CHANNELS = {
   getAppInfo: "nyte-shell:get-app-info",
   checkForUpdates: "nyte-shell:check-for-updates",
   listFonts: "nyte-shell:list-fonts",
+  writeClipboardText: "nyte-shell:write-clipboard-text",
 } as const satisfies Record<
   Exclude<keyof ShellBridge, "platform" | "pathForFile">,
   `nyte-shell:${string}`

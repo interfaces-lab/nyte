@@ -87,6 +87,7 @@ function createBrowserFallback(): ShellBridge {
     onOpenFolder: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
     listFonts: () => Promise.resolve({ sans: [], monospace: [] }),
+    writeClipboardText: (text) => navigator.clipboard.writeText(text),
   };
 }
 
