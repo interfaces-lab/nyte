@@ -11,7 +11,7 @@ import { loadDemo } from "~/components/components/example";
 import { componentsMdxComponents } from "~/components/components/mdx";
 import { foundationsMdxComponents } from "~/components/design/mdx";
 import { fieldTripsMdxComponents } from "~/components/field-trips/mdx";
-import { DesktopDownload } from "~/components/mdx/install";
+import { DesktopDownload, PlatformIcon } from "~/components/mdx/install";
 
 function Anchor({ href = "", className, ...rest }: ComponentProps<"a">) {
   const scopedClass = [props(intent.primary).className, className].filter(Boolean).join(" ");
@@ -36,6 +36,7 @@ export const mdxComponents = {
   ...foundationsMdxComponents,
   ...fieldTripsMdxComponents,
   DesktopDownload,
+  PlatformIcon,
 } satisfies MDXComponents;
 
 declare global {

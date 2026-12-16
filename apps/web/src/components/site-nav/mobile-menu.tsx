@@ -5,13 +5,10 @@ import { use, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useMatch } from "@tanstack/react-router";
-import { glyphs } from "~/lib/glyphs";
 import { HrefLink } from "~/components/site/href-link";
 import { DocNav } from "~/components/site/sidebar";
 import { pageContent } from "~/lib/content";
 import type { NavSection } from "~/lib/docs";
-
-const { IconBarsTwo, IconCrossSmall } = glyphs;
 
 const subscribeToNothing = () => () => undefined;
 
@@ -135,14 +132,13 @@ export function MobileMenu({
         aria-expanded={open}
         aria-controls="site-menu"
         data-open={open || undefined}
+        icon={open ? "x" : "menu"}
         className={buttonClassName}
         onClick={() => {
           setUsed(true);
           setOpenedOn(open ? null : pathname);
         }}
-      >
-        {open ? <IconCrossSmall size={16} /> : <IconBarsTwo size={16} />}
-      </Button>
+      />
       {open ? <OpenMenu panel={panel} toggle={toggle} onClose={close} /> : null}
       {onClient
         ? createPortal(

@@ -25,7 +25,6 @@
     "cn": "^0.5.2",
     "fumadocs-core": "^16.20.0",
     "fumadocs-mdx": "^16.1.4",
-    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "takumi-js": "^2.22.1",
@@ -43,8 +42,5 @@
     "react-grab": "^0.2.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1"
-  },
-  "optionalDependencies": {
-    "central-icons-site": "npm:@central-icons-react/round-outlined-radius-1-stroke-1.5@^1.2.88"
   }
 }

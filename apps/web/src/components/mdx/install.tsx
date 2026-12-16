@@ -1,13 +1,12 @@
-import { docsIcons, hasDocsIcon } from "~/lib/docs-icons";
+import { Icon } from "@nyte-ai/ui/icon";
+import type { IconName } from "@nyte-ai/ui/icon";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
 
-export function PlatformIcon({ name }: { name: string }) {
-  if (!hasDocsIcon(name)) throw new Error(`Unknown docs icon: ${name}`);
-  const Icon = docsIcons[name];
+export function PlatformIcon({ name }: { name: IconName }) {
   return (
-    <span aria-hidden="true" className="doc-platform-icon">
-      <Icon size="1.2em" />
+    <span className="doc-platform-icon">
+      <Icon name={name} size="lg" />
     </span>
   );
 }

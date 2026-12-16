@@ -32,9 +32,6 @@
         "bench/**/*.test.ts",
       ],
     },
-    "apps/web": {
-      "entry": ["src/lib/icon-set/{central,lucide}.ts"],
-    },
     "apps/ios": {
       "entry": ["plugins/*.cjs", "fingerprint.config.cjs", "scripts/icon-set/*.mjs"],
       "ignoreBinaries": ["eas", "build"],

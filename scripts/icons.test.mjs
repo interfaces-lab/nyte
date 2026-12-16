@@ -3,11 +3,9 @@ import { createRequire } from "node:module";
 import { describe, test } from "node:test";
 
 import { ICON_CONSUMERS, iconSet } from "./icons.mjs";
-/* oxlint-disable nyte-code/no-cross-package-relative-imports, import/no-namespace -- this test covers the Lucide sets of three packages; none of them is a package export, and it compares every export of each module */
+/* oxlint-disable nyte-code/no-cross-package-relative-imports, import/no-namespace -- this test covers the Lucide sets of two packages; neither is a package export, and it compares every export of each module */
 import * as uiNames from "../packages/ui/src/icon-names.ts";
 import * as uiLucide from "../packages/ui/src/glyphs/lucide.ts";
-import * as docsNames from "../apps/web/src/lib/icon-set/names.ts";
-import * as docsLucide from "../apps/web/src/lib/icon-set/lucide.ts";
 import { MOBILE_GLYPH_NAMES } from "../apps/ios/scripts/icon-set/names.mjs";
 import * as mobileLucide from "../apps/ios/scripts/icon-set/lucide.mjs";
 /* oxlint-enable nyte-code/no-cross-package-relative-imports, import/no-namespace */
@@ -21,7 +19,6 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const names = [
   ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name]]),
   ...uiNames.FILLED_ICON_NAMES.map((name) => ["ui filled", name, uiLucide.FILLED_GLYPHS[name]]),
-  ...docsNames.DOCS_GLYPH_NAMES.map((name) => ["docs", name, docsLucide.glyphs[name]]),
   ...MOBILE_GLYPH_NAMES.map((name) => ["mobile", name, mobileLucide.glyphs[name]]),
 ];
 
@@ -45,7 +42,6 @@ void describe("each Lucide set maps exactly its names", () => {
   const sets = [
     ["ui", uiNames.ICON_NAMES, uiLucide.GLYPHS],
     ["ui filled", uiNames.FILLED_ICON_NAMES, uiLucide.FILLED_GLYPHS],
-    ["docs", docsNames.DOCS_GLYPH_NAMES, docsLucide.glyphs],
     ["mobile", MOBILE_GLYPH_NAMES, mobileLucide.glyphs],
   ];
 

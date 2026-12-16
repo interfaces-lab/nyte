@@ -46,7 +46,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         ".env*",
-        "src/lib/icon-set/selected.generated.ts",
         "$TURBO_ROOT$/scripts/icons.mjs",
         "!**/*.test.*",
         "!**/*.browser-test.*",

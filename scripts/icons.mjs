@@ -10,7 +10,6 @@ const root = join(import.meta.dirname, "..");
  *   name: string,
  *   package: string,
  *   central: readonly string[],
- *   bundles?: readonly string[],
  *   selected: string,
  *   sets: Readonly<Record<"central" | "lucide", string>>,
  * }[]}
@@ -22,14 +21,6 @@ export const ICON_CONSUMERS = [
     central: ["central-icons", "central-icons-filled"],
     selected: "src/glyphs/selected.generated.ts",
     sets: { central: "./central.tsx", lucide: "./lucide.ts" },
-  },
-  {
-    name: "docs",
-    package: "apps/web",
-    central: ["central-icons-site"],
-    bundles: ["ui"],
-    selected: "src/lib/icon-set/selected.generated.ts",
-    sets: { central: "./central.ts", lucide: "./lucide.ts" },
   },
   {
     name: "mobile",
@@ -83,26 +74,7 @@ function selectedSource(consumer, set) {
   ].join("\n");
 }
 
-function assertDistinctAliases() {
-  for (const consumer of ICON_CONSUMERS) {
-    for (const bundled of consumer.bundles ?? []) {
-      const inner = ICON_CONSUMERS.find((entry) => entry.name === bundled);
-      const shared = consumer.central.filter((alias) => inner?.central.includes(alias));
-
-      if (shared.length > 0) {
-        throw new Error(
-          `${consumer.package} bundles ${inner?.package} and also declares ${shared.join(", ")}. ` +
-            `The bundler serves one package per bare name, so ${inner?.package} would run against ` +
-            `${consumer.package}'s icons. Give ${consumer.package} its own alias.`,
-        );
-      }
-    }
-  }
-}
-
 export function selectIcons(env = process.env) {
-  assertDistinctAliases();
-
   return ICON_CONSUMERS.map((consumer) => {
     const set = iconSet(consumer.name, env);
     const path = join(root, consumer.package, consumer.selected);
