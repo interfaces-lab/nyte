@@ -38,6 +38,35 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
     { kind: "edit", path: "src/b.ts" },
   ],
   [
+    "a cut-short edit reads the file its result wrote before its label",
+    tool("edit", {
+      tool: { kind: "edit" },
+      label: 'edit {"new":"…',
+      edits: [{ path: "/repo/x.ts", status: "added", added: 1, removed: 0 }],
+    }),
+    { kind: "edit", path: "/repo/x.ts" },
+  ],
+  [
+    "a cut-short command reads it from the label",
+    tool("shell", { tool: { kind: "shell" }, label: "$ pnpm test" }),
+    { kind: "shell", command: "pnpm test" },
+  ],
+  [
+    "a search tool reads as a search when it names its pattern",
+    tool("find_text", { tool: { kind: "search" }, input: { pattern: "foo" } }),
+    { kind: "search", query: "foo", files: false },
+  ],
+  [
+    "a search that names no pattern reads by its title",
+    tool("find_text", { tool: { kind: "search", title: "Find text" }, input: {} }),
+    { kind: "custom", label: "Find text" },
+  ],
+  [
+    "a tool whose words name a subject reads it from the input",
+    tool("Skill", { input: { skill: "unslop" } }),
+    { kind: "custom", label: "Skill", detail: "unslop" },
+  ],
+  [
     "an old create is a delegate that creates its child",
     tool("create", { label: "create: Restructure the plugins\nmore", child: "chat_child" }),
     { kind: "delegate", role: "create", title: "Restructure the plugins", child: "chat_child" },
@@ -109,6 +138,27 @@ test.each<[string, ChatsStep, ReturnType<typeof toolClass>]>([
   ],
 ])("%s", (_name, step, expected) => {
   expect(toolClass(step)).toEqual(expected);
+});
+
+test("the browser tool's call reads as its action, from its input or, when that was left out, its label", () => {
+  const messages = stepMessages({
+    steps: [
+      tool("browser", { key: "call:b1", input: { action: "type", ref: "e1", text: "hi" } }),
+      tool("browser", { key: "call:b2", label: "browser evaluate" }),
+    ],
+    live: [],
+    answer: undefined,
+    run: "completed",
+  });
+
+  expect(
+    messages.map(
+      (message) => message.partKind === "tool" && [message.state.name, message.state.args],
+    ),
+  ).toEqual([
+    ["browser_type", { ref: "e1", text: "hi" }],
+    ["browser_evaluate", null],
+  ]);
 });
 
 test("a call left open by the owner's stop reads as stopped, and a clipped result is elided", () => {

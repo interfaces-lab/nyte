@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { customTool, failureNotice, readMcpCall, workedFor } from "../../src/view/tool-words.ts";
+import {
+  condensedCommand,
+  customTool,
+  failureNotice,
+  readMcpCall,
+  workedFor,
+} from "../../src/view/tool-words.ts";
 
 test.each<[string, string, string, ReturnType<typeof readMcpCall>]>([
   [
@@ -47,6 +53,20 @@ test("the server's chat and job tools read by what they did, not by their names"
   });
   expect(customTool("thread_list").verbs.past).toBe("Listed chats");
   expect(customTool("job").verbs.past).toBe("Checked job");
+});
+
+test.each<[string, string]>([
+  ["/bin/zsh -lc 'pnpm test'", "pnpm test"],
+  ["bash -c 'ls -la'", "ls -la"],
+  [String.raw`sh -c "echo \"hi\" \$HOME"`, 'echo "hi" $HOME'],
+  [String.raw`dash -c 'echo '\''quoted'\'''`, "echo 'quoted'"],
+  ["/bin/zsh -lc 'cd /repo && pnpm test'", "pnpm test"],
+  ["/bin/zsh -lc 'rg -n foo\n  src'", "rg -n foo src"],
+  ["/bin/zsh -lc 'a' && echo b", "/bin/zsh -lc 'a' && echo b"],
+  ["bash script.sh", "bash script.sh"],
+  ["bash -x -c 'ls'", "bash -x -c 'ls'"],
+])("condensedCommand(%j) is %j", (command, expected) => {
+  expect(condensedCommand(command, "/repo")).toBe(expected);
 });
 
 test("names a recovery step for the failures the user can fix", () => {

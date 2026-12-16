@@ -158,6 +158,8 @@ export interface CustomTool {
   readonly name?: string;
   readonly server?: string;
   readonly detail?: string;
+  /** The input key naming what a call of the tool acted on, which its line reads after the verb. */
+  readonly subject?: string;
 }
 
 const NAMED_TOOLS = new Map<string, CustomTool>([
@@ -186,7 +188,7 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
   ["update_plan", { verbs: { running: "Updating plan", past: "Updated plan" } }],
   ["ExitPlanMode", { verbs: { running: "Proposing plan", past: "Proposed plan" } }],
-  ["Skill", { verbs: { running: "Using skill", past: "Used skill" } }],
+  ["Skill", { verbs: { running: "Using skill", past: "Used skill" }, subject: "skill" }],
   ["AskUserQuestion", { verbs: { running: "Asking", past: "Asked" } }],
 ]);
 

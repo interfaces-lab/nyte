@@ -77,3 +77,25 @@ test("a fetch reads as the page it read: its site and path", () => {
   expect(html).toContain(">example.com<");
   expect(html).toContain(">/docs/start<");
 });
+
+const CLAUDE_SEARCH = [
+  'Web search results for query: "electron 45"',
+  "",
+  'Links: [{"title":"Electron releases","url":"https://www.electronjs.org/releases"},{"title":"https://github.com/electron/electron","url":"https://github.com/electron/electron"},{"url":"https://nodejs.org/en"},{"title":"React","url":"https://react.dev/blog"},{"title":"MDN","url":"https://developer.mozilla.org/"}]',
+  "",
+  "Electron 45 shipped in December.",
+  "",
+  'Links: [{"title":"Electron releases","url":"https://www.electronjs.org/releases"}]',
+].join("\n");
+
+test("Claude Code's web search results are read from its Links lines, once each", () => {
+  expect(searchResults(CLAUDE_SEARCH)).toEqual([
+    { url: "https://www.electronjs.org/releases", title: "Electron releases" },
+    { url: "https://github.com/electron/electron", title: undefined },
+    { url: "https://nodejs.org/en", title: undefined },
+    { url: "https://react.dev/blog", title: "React" },
+    { url: "https://developer.mozilla.org/", title: "MDN" },
+  ]);
+  expect(searchResults('Links: [{"title":"cut short","url":"https://a.dev"')).toEqual([]);
+  expect(searchResults('Links: [{"title":"No URL"}, 4, null]')).toEqual([]);
+});

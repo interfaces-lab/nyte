@@ -10,8 +10,6 @@ import type {
   StoreFile,
 } from "../server/client.ts";
 import { parseTimestampMs } from "./format.ts";
-import { FIND_FILES_TOOL, canonicalTool, harnessDetail } from "./harness-tools.ts";
-import type { CanonicalTool } from "./harness-tools.ts";
 import { partKeys } from "./part-keys.ts";
 import { namedTool } from "./tool-words.ts";
 
@@ -198,14 +196,27 @@ function agentTitle(text: string): string {
   return line.length > 60 ? `${line.slice(0, 60).join("").trim()}…` : line.join("");
 }
 
+interface Called {
+  readonly name: string;
+  readonly input: ChatsStep["input"];
+}
+
+function actionCall(name: string, input: ChatsStep["input"], label: string | undefined): Called {
+  if (name !== "browser") return { name, input };
+  if (input === undefined) {
+    const action = label?.split(" ")[1];
+    return { name: action === undefined ? name : `browser_${action}`, input };
+  }
+  const { action, ...args } = input;
+  return typeof action === "string" ? { name: `browser_${action}`, input: args } : { name, input };
+}
+
 function toolClassFor(
-  step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
-  called: CanonicalTool,
+  step: Pick<ChatsStep, "label" | "tool" | "edits" | "child">,
+  { name, input }: Called,
 ): ToolClass {
-  const stored = step.name ?? "";
-  const { name, input } = called;
-  const tool = name === stored ? step.tool : undefined;
-  const path = inputText(input, "path", "file_path", "notebook_path");
+  const { tool } = step;
+  const path = inputText(input, "path");
 
   const kind = tool?.kind ?? OLD_TOOL_KINDS.get(name) ?? name;
 
@@ -218,7 +229,7 @@ function toolClassFor(
     case "search": {
       const query = inputText(input, "query", "pattern");
       if (query === undefined) break;
-      const files = name === FIND_FILES_TOOL;
+      const files = name === "find_files";
       return path === undefined
         ? { kind: "search", query, files }
         : { kind: "search", query, path, files };
@@ -244,12 +255,12 @@ function toolClassFor(
     case "delegate": {
       const role =
         name === "delegate"
-          ? input?.["background"] === true || input?.["run_in_background"] === true
+          ? input?.["background"] === true
             ? "create"
             : "task"
           : DELEGATE_TOOLS.get(name);
       if (role === undefined) break;
-      const task = inputText(input, "title", "description", "task") ?? labelSubject(step, ": ");
+      const task = inputText(input, "title", "task") ?? labelSubject(step, ": ");
       const named = inputText(input, "chat");
       return {
         kind: "delegate",
@@ -277,28 +288,28 @@ function toolClassFor(
     const server = extension.replace(/^mcp_+/u, "");
     return { kind: "custom", label: `${server}: ${tool?.title ?? named.replace(/^_+/u, "")}` };
   }
+  const named = namedTool(name);
   const title = tool?.title;
-  if (title !== undefined && namedTool(name) === undefined) return { kind: "custom", label: title };
+  if (title !== undefined && named === undefined) return { kind: "custom", label: title };
   const label = name === "" ? (step.label ?? "tool") : name;
-  const detail = harnessDetail(called);
+  const detail = named?.subject === undefined ? undefined : inputText(input, named.subject);
   return detail === undefined ? { kind: "custom", label } : { kind: "custom", label, detail };
 }
 
 /**
  * The old class of a tool step, read from the server's `tool.kind`, the tool name and its small
- * input. A harness's call reads as the Nyte tool it stands for (see {@linkcode canonicalTool}),
- * not by the server's view of the harness's name, and with the harness's own keys, such as
- * `file_path` for `path` and `description` for `title`. A `list` with no path lists
- * the chat's folder. A delegate is titled as the server titles its chat, by its `title` or its
- * task's first line cut to 60 characters, so a card and the chat's row agree. A tool with no
- * words of its own reads by the title its extension gave it, and a step the server can't classify
- * (an engine's own tool that no extension presents) falls back to its name, which reads as
- * "Ran <name>".
+ * input. An agent harness's call arrives as the Nyte tool it stands for, so it reads as Nyte's
+ * own does. The browser tool's call reads as its action, such as `browser_open`. A `list` with no
+ * path lists the chat's folder. A delegate is titled as the server titles its chat, by its `title`
+ * or its task's first line cut to 60 characters, so a card and the chat's row agree. A tool with
+ * no words of its own reads by the title its extension gave it, and a step the server can't
+ * classify (an engine's own tool that no extension presents) falls back to its name, which reads
+ * as "Ran <name>".
  */
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
 ): ToolClass {
-  return toolClassFor(step, canonicalTool(step.name ?? "", step.input, step.label));
+  return toolClassFor(step, actionCall(step.name ?? "", step.input, step.label));
 }
 
 /** How the run that wrote a turn ended, or that it still runs. */
@@ -394,7 +405,7 @@ function openStatus(run: RunState): PartStatus {
 }
 
 function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
-  const called = canonicalTool(call.name, call.input, call.label);
+  const called = actionCall(call.name, call.input, call.label);
   const state = {
     call: call.id,
     name: called.name,
@@ -797,7 +808,7 @@ export function stepMessages({
                 kind: "settled",
                 endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
               };
-              const called = canonicalTool(step.name ?? "", step.input, step.label);
+              const called = actionCall(step.name ?? "", step.input, step.label);
               const call: ToolCall = {
                 call: step.key,
                 name: called.name,
@@ -837,7 +848,7 @@ export function stepMessages({
                 kind: "settled",
                 endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
               };
-              const called = canonicalTool(step.name ?? "", step.input, step.label);
+              const called = actionCall(step.name ?? "", step.input, step.label);
               const call: ToolCall = {
                 call: step.key,
                 name: called.name,
@@ -965,7 +976,7 @@ export function stepMessages({
       if (item === undefined || item.kind !== "tool" || item.name === undefined) continue;
       const key = `call:${item.id}`;
       if (saved.has(key)) continue;
-      const called = canonicalTool(item.name, item.input, item.label);
+      const called = actionCall(item.name, item.input, item.label);
       messages.push({
         kind: "part",
         id: key,

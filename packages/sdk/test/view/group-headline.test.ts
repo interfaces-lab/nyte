@@ -128,6 +128,17 @@ test.each<{
     verb: "Explored",
     detail: "1 directory, 1 file",
   },
+  {
+    name: "a finished step counts its searches with what it explored",
+    messages: [
+      call({ kind: "read", path: "/w/a.ts" }, SUCCESS),
+      call({ kind: "read", path: "/w/b.ts" }, SUCCESS),
+      call({ kind: "search", query: "foo", files: false }, SUCCESS),
+      call({ kind: "search", query: "*.ts", files: true }, SUCCESS),
+    ],
+    verb: "Explored",
+    detail: "2 files, 2 searches",
+  },
 ])("$name", (row) => {
   assert.deepEqual(summary(row.messages), { verb: row.verb, detail: row.detail });
 });

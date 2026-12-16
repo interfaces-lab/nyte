@@ -324,3 +324,96 @@ test("tool lines read by what the tool did: a list of the chat's folder, a start
     ),
   ).toBe("Deploy preview");
 });
+
+function line(host: HTMLElement): string {
+  return words(host.querySelector("button"));
+}
+
+const PLAN: Partial<ChatsStep> = {
+  name: "update_plan",
+  outcome: "ok",
+  result: "entry_2",
+  input: {
+    explanation: "Start with the parser.",
+    plan: [
+      { step: "Read the parser", status: "completed" },
+      { step: "Write a failing test", status: "completed" },
+      { step: "Fix the parser", status: "inProgress" },
+      { step: "Run the suite", status: "pending" },
+    ],
+  },
+};
+
+test("a plan is one line saying how far it is, which opens to its steps", () => {
+  const host = mount(PLAN);
+  const trigger = host.querySelector("button");
+
+  expect(line(host)).toBe("Updated plan 2 of 4 done");
+  expect(host.querySelector("[data-tool-body]")?.hasAttribute("hidden")).toBe(true);
+
+  act(() => trigger?.click());
+
+  expect(host.querySelector("[data-tool-body]")?.hasAttribute("hidden")).toBe(false);
+
+  const steps = [...host.querySelectorAll("li")];
+
+  expect(steps.map((item) => words(item))).toEqual([
+    "Read the parser",
+    "Write a failing test",
+    "Fix the parser",
+    "Run the suite",
+  ]);
+  expect(
+    steps.map((item) => item.querySelector('[role="img"]')?.getAttribute("aria-label")),
+  ).toEqual(["Done", "Done", "In progress", "Pending"]);
+  expect(steps[0]?.className).not.toBe(steps[2]?.className);
+  expect(steps[2]?.className).not.toBe(steps[3]?.className);
+});
+
+test("a plan too long for its step reads its steps from its entry", async () => {
+  const entry: ChatsEntry = {
+    id: "entry_1",
+    number: 1,
+    run: "run_1",
+    created_at: "2026-12-11T16:58:01.000Z",
+    message: {
+      role: "assistant",
+      parts: [
+        {
+          type: "tool_call",
+          id: "c1",
+          name: "update_plan",
+          input: { plan: [{ step: "Only step", status: "completed" }] },
+        },
+      ],
+    },
+  };
+  const host = mount({ name: "update_plan", outcome: "ok" }, () => Promise.resolve(entry));
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(line(host)).toBe("Updated plan 1 of 1 done");
+});
+
+test("a plan that stopped reads without a verb", () => {
+  expect(line(mount({ ...PLAN, outcome: "stopped" }))).toBe("Plan 2 of 4 done · Stopped");
+});
+
+test("an edit that changed several files is one edit line per file", () => {
+  const host = mount({
+    name: "edit",
+    tool: { kind: "edit", title: "Edit" },
+    input: { path: "/repo/src/a.ts" },
+    outcome: "ok",
+    edits: [
+      { path: "/repo/src/a.ts", status: "modified", added: 2, removed: 1 },
+      { path: "/repo/src/b.ts", status: "added", added: 5, removed: 0 },
+    ],
+  });
+
+  expect(words(host)).toMatch(/^Edited a\.ts .*Created b\.ts/u);
+  expect(host.querySelector('[aria-label="2 added, 1 removed"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="5 added, 0 removed"]')).not.toBeNull();
+});
