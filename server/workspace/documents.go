@@ -212,10 +212,10 @@ func (w *Workspace) readDocument(_ context.Context, _ api.Owner, p pathParams) (
 	if doc := w.loaded(string(p.Folder), p.Path); doc != nil {
 		doc.mu.Lock()
 		defer doc.mu.Unlock()
-		return Revision{Version: doc.version, Text: doc.text, docState: docState{Origin: doc.origin, Disk: doc.disk, Dirty: doc.dirty, Conflict: doc.conflict}}, nil
+		return Revision{Version: doc.version, Text: doc.text, Origin: doc.origin, Disk: doc.disk, Dirty: doc.dirty, Conflict: doc.conflict}, nil
 	}
 	text, ver, _, err := onDisk(root, p.Path)
-	return Revision{Version: 1, Text: text, docState: docState{Disk: ver}}, err
+	return Revision{Version: 1, Text: text, Disk: ver}, err
 }
 
 func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p pathParams, emit func(Opened) error) (api.None, error) {
