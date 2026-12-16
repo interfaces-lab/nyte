@@ -66,7 +66,9 @@ function syncDiffGutters(diffs: readonly DiffRenderable[]): void {
   const after = gutters.map((gutter) =>
     Math.max(
       0,
-      ...[...gutter.getLineSigns().values()].map((sign) => displayWidth(sign.after ?? "")),
+      ...[...gutter.getLineSigns().entries()]
+        .filter(([line]) => line !== -1)
+        .map(([, sign]) => displayWidth(sign.after ?? "")),
     ),
   );
 
@@ -92,7 +94,7 @@ export function DiffView(props: { readonly diff: OutputDiff }): JSX.Element {
 
   createEffect(
     on(
-      () => props.diff,
+      () => [props.diff.numbered, ...props.diff.sections.map((hunk) => hunk.patch)],
       () => syncDiffGutters([...mounted]),
     ),
   );

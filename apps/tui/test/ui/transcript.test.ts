@@ -1,5 +1,6 @@
 import type { ChatsChange, ChatsStep } from "@nyte-ai/sdk/server";
-import { SyntaxStyle } from "@opentui/core";
+import { DiffRenderable, LineNumberRenderable, SyntaxStyle } from "@opentui/core";
+import type { Renderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { RendererContext, _render, createComponent } from "@opentui/solid";
 import { expect, test } from "bun:test";
@@ -169,5 +170,109 @@ test("a settled command's multi-line output stays on its own card and never leak
     ]);
   } finally {
     await mounted.close();
+  }
+});
+
+function diffGutters(root: Renderable): readonly (string | null)[] {
+  const diffs: DiffRenderable[] = [];
+  const walk = (node: Renderable): void => {
+    if (node instanceof DiffRenderable) diffs.push(node);
+
+    for (const child of node.getChildren()) walk(child);
+  };
+
+  walk(root);
+
+  return diffs.map((diff) => {
+    const gutter = diff.getChildren().find((child) => child instanceof LineNumberRenderable);
+
+    return gutter?.getLineSigns().get(-1)?.after ?? null;
+  });
+}
+
+test("ctrl+o expand and collapse resyncs DiffView gutters to match a fresh mount", async () => {
+  const beforeLines = Array.from(
+    { length: 120 },
+    (_, i) => `const x${String(i + 1)} = ${String(i + 1)};`,
+  );
+  const afterLines = [...beforeLines];
+  afterLines[1] = "const x2 = 999;";
+  afterLines[2] = "const x3 = 999;";
+  afterLines[104] = "const x105 = 999;";
+  afterLines[105] = "const x106 = 999;";
+
+  const chatEvent: ChatsChange = {
+    chat: { id: CHAT, title: "Gutter", folder: "/work", held: false },
+    head: TURN,
+    read_through: "1",
+    turns: [
+      {
+        id: TURN,
+        created_at: AT,
+        sequence: "1",
+        run: RUN,
+        text: "Edit",
+        work: { steps: 1, calls: 1 },
+        steps: [],
+      },
+    ],
+    runs: [{ id: RUN, created_at: AT, ended_at: AT, status: "completed" }],
+    inbox: [],
+  };
+  const step: ChatsStep = {
+    key: "call:edit-multi",
+    created_at: AT,
+    entry: "entry_00000000-0000-7000-8000-000000000002",
+    result: "entry_00000000-0000-7000-8000-000000000003",
+    kind: "tool",
+    name: "edit",
+    tool: { kind: "edit" },
+    input: {
+      path: "/work/src/big.txt",
+      old: beforeLines.join("\n"),
+      new: afterLines.join("\n"),
+    },
+    outcome: "ok",
+    edits: [{ path: "/work/src/big.txt", status: "modified", added: 2, removed: 2 }],
+  };
+
+  const toggled = await mountTranscript({ expanded: false });
+  const freshExpanded = await mountTranscript({ expanded: true });
+
+  try {
+    for (const mounted of [toggled, freshExpanded]) {
+      mounted.store.dispatch({ kind: "chat-event", chat: CHAT, event: chatEvent });
+      const generation = mounted.store.state().chat.view?.generation ?? 1;
+
+      mounted.store.dispatch({
+        kind: "work-event",
+        chat: CHAT,
+        generation,
+        turn: TURN,
+        event: { steps: [step] },
+      });
+      await mounted.setup.renderOnce();
+    }
+
+    const collapsed = diffGutters(toggled.setup.renderer.root);
+    const expectedExpanded = diffGutters(freshExpanded.setup.renderer.root);
+
+    expect(collapsed).toEqual(["  "]);
+    expect(expectedExpanded).toEqual(["    ", "  "]);
+
+    toggled.store.dispatch({ kind: "toggle-tools" });
+    await toggled.setup.renderOnce();
+    expect(diffGutters(toggled.setup.renderer.root)).toEqual(expectedExpanded);
+
+    toggled.store.dispatch({ kind: "toggle-tools" });
+    await toggled.setup.renderOnce();
+    expect(diffGutters(toggled.setup.renderer.root)).toEqual(collapsed);
+
+    toggled.store.dispatch({ kind: "toggle-tools" });
+    await toggled.setup.renderOnce();
+    expect(diffGutters(toggled.setup.renderer.root)).toEqual(expectedExpanded);
+  } finally {
+    await toggled.close();
+    await freshExpanded.close();
   }
 });
