@@ -197,9 +197,23 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 			continue
 		}
 
+		c.mu.Lock()
+		writing := c.writing
+		c.mu.Unlock()
+		if writing {
+			// A write is actively in flight and guarded by stall detection;
+			// calling ws.Ping here would contend on writeFrameMu and risk
+			// coder/websocket's 5s writeControl timeout closing a live link.
+			quiet.Reset(limits.Quiet)
+			continue
+		}
+
+		before := c.progress.Load()
 		pinged := int64(time.Since(c.start))
 		answer, cancel := context.WithTimeout(c.ctx, limits.Answer)
-		if ws.Ping(answer) != nil {
+		pingErr := ws.Ping(answer)
+		earlyFail := pingErr != nil && answer.Err() == nil
+		if earlyFail && c.progress.Load() == before {
 			<-answer.Done()
 		}
 		cancel()
@@ -208,7 +222,11 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 			return
 		}
 		slept := limits.asleep()
-		if c.heard.Load() < pinged && slept-dozed <= jump {
+		c.mu.Lock()
+		writing = c.writing
+		c.mu.Unlock()
+		progressing := c.progress.Load() != before && (earlyFail || writing)
+		if c.heard.Load() < pinged && slept-dozed <= jump && !progressing {
 			_ = ws.CloseNow()
 			return
 		}

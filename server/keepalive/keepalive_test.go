@@ -2,6 +2,7 @@ package keepalive_test
 
 import (
 	"bytes"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,5 +121,83 @@ func TestAPeerSilentAcrossASleepGetsAnotherWindowToAnswer(t *testing.T) {
 	}
 	if got := <-echoed; got != "awake" {
 		t.Errorf("after waking the connection answered %q, want it to echo awake", got)
+	}
+}
+
+type pacedConn struct {
+	net.Conn
+	tick *time.Ticker
+}
+
+func (c *pacedConn) Write(p []byte) (int, error) {
+	<-c.tick.C
+	return c.Conn.Write(p)
+}
+
+type pacedListener struct {
+	net.Listener
+	tick *time.Ticker
+}
+
+func (l *pacedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &pacedConn{Conn: conn, tick: l.tick}, nil
+}
+
+func TestAnActivelyStreamingWriteIsNotDroppedByPing(t *testing.T) {
+	t.Parallel()
+
+	// Each 16 KiB piece takes one 25ms tick, so a 32 KiB fragment holds
+	// writeFrameMu for ~50ms — longer than Answer (40ms) — while steadily
+	// making forward progress well inside Stall (500ms).
+	tick := time.NewTicker(25 * time.Millisecond)
+	t.Cleanup(tick.Stop)
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payload := bytes.Repeat([]byte("s"), 128<<10)
+	writeErr := make(chan error, 1)
+	srv := &httptest.Server{
+		Listener: &pacedListener{Listener: ln, tick: tick},
+		Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ws, acceptErr := keepalive.Accept(w, r, nil, keepalive.Limits{
+				Quiet:  15 * time.Millisecond,
+				Answer: 40 * time.Millisecond,
+				Stall:  500 * time.Millisecond,
+			})
+			if acceptErr != nil {
+				writeErr <- acceptErr
+				return
+			}
+			defer func() { _ = ws.CloseNow() }()
+			ws.CloseRead(r.Context())
+			writeErr <- keepalive.Write(r.Context(), ws, websocket.MessageBinary, payload)
+		})},
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil) //nolint:bodyclose // The connection owns the response of an upgrade.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.CloseNow() })
+	ws.SetReadLimit(int64(len(payload)))
+
+	kind, got, err := ws.Read(t.Context())
+	if err != nil {
+		t.Fatalf("reading streamed payload failed (writeErr=%v): %v", <-writeErr, err)
+	}
+	if kind != websocket.MessageBinary || !bytes.Equal(got, payload) {
+		t.Fatalf("got kind=%v len=%d, want binary len=%d (writeErr=%v)", kind, len(got), len(payload), <-writeErr)
+	}
+	if err := <-writeErr; err != nil {
+		t.Fatalf("server Write failed: %v", err)
 	}
 }

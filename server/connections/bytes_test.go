@@ -285,21 +285,51 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		for i, phone := range phones {
 			seen[i] = phone.await(t, watchTurns, seen[i])
 		}
-		for i := 1; i < len(phones); i++ {
-			got, want := phones[i].latest(watchTurns), phones[0].latest(watchTurns)
-			if bytes.Equal(got, want) {
-				continue
-			}
-			moved := false
-			for j, phone := range phones {
-				if next, ok := phone.within(t, watchTurns, seen[j], 2*time.Second); ok {
-					seen[j], moved = next, true
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			want := phones[0].latest(watchTurns)
+			mismatch := -1
+			for i := 1; i < len(phones); i++ {
+				if !bytes.Equal(phones[i].latest(watchTurns), want) {
+					mismatch = i
+					break
 				}
 			}
-			if !moved {
-				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[i].name, got, want)
+			if mismatch < 0 {
+				return
 			}
-			i = 0
+			left := time.Until(deadline)
+			if left <= 0 {
+				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[mismatch].name, phones[mismatch].latest(watchTurns), want)
+			}
+			var ticks [4]<-chan struct{}
+			moved := false
+			for j, phone := range phones {
+				phone.mu.Lock()
+				got, tick, err := len(phone.calls[watchTurns].events), phone.tick, phone.err
+				phone.mu.Unlock()
+				if err != nil {
+					t.Fatalf("%s: %v", phone.name, err)
+				}
+				if got > seen[j] {
+					seen[j], moved = got, true
+				}
+				ticks[j] = tick
+			}
+			if moved {
+				continue
+			}
+			timer := time.NewTimer(left)
+			select {
+			case <-ticks[0]:
+			case <-ticks[1]:
+			case <-ticks[2]:
+			case <-ticks[3]:
+			case <-timer.C:
+				timer.Stop()
+				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[mismatch].name, phones[mismatch].latest(watchTurns), want)
+			}
+			timer.Stop()
 		}
 	}
 

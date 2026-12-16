@@ -11,7 +11,7 @@ import (
 )
 
 // A binary frame starts with its tag. A client's are TagRequest, TagRequestDef,
-// TagRequestRef and TagCancel; the server answers a binary request with
+// TagRequestRef, TagCancel and TagAck; the server answers a binary request with
 // binary frames: tag | uvarint id | payload.
 //
 // Two kinds of frame are sent only to a client that asked for them in the
@@ -58,6 +58,7 @@ const (
 	TagRequestRef    byte = 8
 	TagPatch         byte = 9
 	TagDeflated      byte = 10
+	TagAck           byte = 12
 
 	maxMethodName = 128
 	maxSlots      = 256
@@ -121,6 +122,12 @@ func EncodeBinaryCancel(id uint64) []byte {
 	return out[:1+binary.PutUvarint(out[1:], id)]
 }
 
+func EncodeBinaryAck(id uint64) []byte {
+	var out [1 + binary.MaxVarintLen64]byte
+	out[0] = TagAck
+	return out[:1+binary.PutUvarint(out[1:], id)]
+}
+
 func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 	tag, id, rest, err := readHeader(raw)
 	if err != nil {
@@ -174,6 +181,8 @@ func decodeBinaryClientFrame(raw []byte, slots map[uint64]string) (callID, inbou
 	switch tag {
 	case TagCancel:
 		return key, inbound{Type: FrameCancel}, nil
+	case TagAck:
+		return key, inbound{Type: FrameAck}, nil
 	case TagRequest:
 		method, rest, err = readMethod(rest)
 	case TagRequestDef, TagRequestRef:

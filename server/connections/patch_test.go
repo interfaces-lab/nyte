@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/interfaces-lab/nyte/server/api"
 )
 
 // ApplyPatch turns base into the event a TagPatch frame carries, as a client
@@ -216,7 +218,7 @@ func normal(tb testing.TB, raw []byte) string {
 // byte, key order included.
 func roundTrip(t *testing.T, base, next string) string {
 	t.Helper()
-	patch := diffJSON(jsontext.Value(base), jsontext.Value(next))
+	patch := api.DiffJSON(jsontext.Value(base), jsontext.Value(next))
 	if !patch.IsValid() {
 		t.Fatalf("the patch %s isn't JSON", patch)
 	}
@@ -311,9 +313,9 @@ func TestPatchRefusesWhatItCantSplit(t *testing.T) {
 		{`{"a":1`, `{"a":2}`},
 		{`"\ud800` + strings.Repeat("x", 64) + `"`, `"\ud800` + strings.Repeat("x", 65) + `"`},
 	} {
-		patch := diffJSON(jsontext.Value(c.base), jsontext.Value(c.next))
+		patch := api.DiffJSON(jsontext.Value(c.base), jsontext.Value(c.next))
 		if want := `[0,` + c.next + `]`; string(patch) != want {
-			t.Errorf("diffJSON(%s, %s) = %s, want %s", c.base, c.next, patch, want)
+			t.Errorf("DiffJSON(%s, %s) = %s, want %s", c.base, c.next, patch, want)
 		}
 	}
 }
@@ -510,7 +512,7 @@ func BenchmarkPatchSnapshot(b *testing.B) {
 	b.SetBytes(int64(len(next)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if patch := diffJSON(base, next); len(patch) > 200 {
+		if patch := api.DiffJSON(base, next); len(patch) > 200 {
 			b.Fatalf("the patch is %d bytes", len(patch))
 		}
 	}

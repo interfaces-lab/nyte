@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -140,6 +141,14 @@ func Connection(ctx context.Context) context.Context {
 	return ctx
 }
 
+type patchEmitterKey struct{}
+
+// WithPatchEmitter returns ctx carrying emitPatch so SnapshotStream handlers
+// can emit a pre-computed TagPatch directly when the client accepts patches.
+func WithPatchEmitter(ctx context.Context, emitPatch func(jsontext.Value) error) context.Context {
+	return context.WithValue(ctx, patchEmitterKey{}, emitPatch)
+}
+
 type ErrorSchema struct {
 	Code        Code   `json:"code"`
 	Description string `json:"description"`
@@ -192,16 +201,18 @@ type MethodSchema struct {
 	Local       bool               `json:"local,omitzero"`
 }
 
-type Option func(*MethodSchema)
+type Option func(*methodCore)
 
 var (
-	Repeatable Option = func(m *MethodSchema) { m.Repeatable = true }
-	Ordered    Option = func(m *MethodSchema) { m.Ordered = true }
-	Local      Option = func(m *MethodSchema) { m.Local = true }
+	Repeatable Option = func(m *methodCore) { m.meta.Repeatable = true }
+	Ordered    Option = func(m *methodCore) { m.meta.Ordered = true }
+	Local      Option = func(m *methodCore) { m.meta.Local = true }
+	Snapshots  Option = func(m *methodCore) { m.snapshots = true }
 )
 
 type methodCore struct {
 	meta       MethodSchema
+	snapshots  bool
 	callerType reflect.Type
 	callers    []CallerSchema
 	eventsType reflect.Type
@@ -237,13 +248,98 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 			if err := mc.decode(raw, &input); err != nil {
 				return nil, err
 			}
+			var last jsontext.Value
 			return handle(ctx, caller.(C), input, func(event E) error {
 				encoded, err := json.Marshal(event)
 				if err != nil {
 					return err
 				}
+				if mc.snapshots {
+					if bytes.Equal(encoded, last) {
+						return nil
+					}
+					if err := emit(encoded); err != nil {
+						return err
+					}
+					last = encoded
+					return nil
+				}
 				return emit(encoded)
 			})
+		})
+}
+
+// Snapshotter emits full snapshots or pre-computed TagPatch deltas for a
+// SnapshotStream call.
+type Snapshotter[E any] struct {
+	emit      func(jsontext.Value) error
+	emitPatch func(jsontext.Value) error
+	last      jsontext.Value
+	sent      bool
+}
+
+// TakesPatch reports whether a baseline has been sent and the client accepts
+// direct TagPatch frames.
+func (s *Snapshotter[E]) TakesPatch() bool {
+	return s.emitPatch != nil && s.sent
+}
+
+// Send marshals event once, skips identical consecutive snapshots, and emits
+// the encoded snapshot.
+func (s *Snapshotter[E]) Send(event E) error {
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	return s.SendRaw(encoded)
+}
+
+// SendRaw emits a pre-encoded snapshot without re-marshaling, skipping
+// identical consecutive snapshots. Callers must not mutate raw after sending.
+func (s *Snapshotter[E]) SendRaw(raw jsontext.Value) error {
+	if s.sent && s.last != nil && bytes.Equal(raw, s.last) {
+		return nil
+	}
+	if err := s.emit(raw); err != nil {
+		return err
+	}
+	s.last = raw
+	s.sent = true
+	return nil
+}
+
+// SendPatch sends patch directly as a TagPatch when the client accepts patches
+// and already received a baseline on this call. Otherwise it calls fallback
+// and emits the full snapshot.
+func (s *Snapshotter[E]) SendPatch(patch jsontext.Value, fallback func() (jsontext.Value, error)) error {
+	if s.emitPatch != nil && s.sent && len(patch) > 0 {
+		if err := s.emitPatch(patch); err != nil {
+			return err
+		}
+		s.last = nil
+		return nil
+	}
+	raw, err := fallback()
+	if err != nil {
+		return err
+	}
+	return s.SendRaw(raw)
+}
+
+// SnapshotStream defines a streaming method whose events are whole-state
+// snapshots, automatically enabling Snapshots and direct patch emission.
+func SnapshotStream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, *Snapshotter[E]) (R, error), options ...Option) Method {
+	opts := make([]Option, len(options)+1)
+	copy(opts, options)
+	opts[len(options)] = Snapshots
+	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), opts,
+		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, emit func(jsontext.Value) error) (any, error) {
+			var input P
+			if err := mc.decode(raw, &input); err != nil {
+				return nil, err
+			}
+			emitPatch, _ := ctx.Value(patchEmitterKey{}).(func(jsontext.Value) error)
+			return handle(ctx, caller.(C), input, &Snapshotter[E]{emit: emit, emitPatch: emitPatch})
 		})
 }
 
@@ -276,23 +372,23 @@ func defineMethod(
 	checkTypes("method", name, description, paramsType, eventsType, resultType)
 
 	callers, names := callersFor(callerType)
-	meta := MethodSchema{Name: name, Description: description, Callers: names}
-	for _, option := range options {
-		option(&meta)
-	}
-	if meta.Ordered && eventsType != nil {
-		panic(fmt.Sprintf("api: method %q: a stream can't be ordered: it would hold every ordered call after it until it ended", name))
-	}
-
-	return Method{core: &methodCore{
-		meta:       meta,
+	core := &methodCore{
+		meta:       MethodSchema{Name: name, Description: description, Callers: names},
 		callerType: callerType,
 		callers:    callers,
 		eventsType: eventsType,
 		resultType: resultType,
 		params:     validator{t: paramsType},
 		invoke:     invoke,
-	}}
+	}
+	for _, option := range options {
+		option(core)
+	}
+	if core.meta.Ordered && eventsType != nil {
+		panic(fmt.Sprintf("api: method %q: a stream can't be ordered: it would hold every ordered call after it until it ended", name))
+	}
+
+	return Method{core: core}
 }
 
 // checkTypes panics when a method or callback's name, description or types can't be described.
@@ -494,6 +590,16 @@ func (r *Registry) Manifest() Manifest {
 func (r *Registry) Ordered(name string) bool {
 	mc := r.methods[name]
 	return mc != nil && mc.meta.Ordered
+}
+
+func (r *Registry) Repeatable(name string) bool {
+	mc := r.methods[name]
+	return mc != nil && mc.meta.Repeatable
+}
+
+func (r *Registry) Snapshots(name string) bool {
+	mc := r.methods[name]
+	return mc != nil && mc.snapshots
 }
 
 type Described struct {

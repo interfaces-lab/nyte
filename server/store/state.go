@@ -26,6 +26,7 @@ func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error
 	}
 
 	tx.listed = true
+	tx.marked = append(tx.marked, chat)
 
 	return tx.write.MarkRead(ctx, db.MarkReadParams{ID: chat, Through: int64(through), Sequence: sequence})
 }
@@ -112,4 +113,8 @@ func Deleted(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
 	count, err := from.queries().Deleted(ctx, chat)
 
 	return count > 0, err
+}
+
+func DeletedAfter(ctx context.Context, from Reader, after Sequence) ([]id.Chat, error) {
+	return from.queries().DeletedAfter(ctx, int64(after))
 }

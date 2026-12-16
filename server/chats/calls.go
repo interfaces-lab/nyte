@@ -184,6 +184,7 @@ func (c *Chats) bindTool(ctx context.Context, work *working, started *ToolCall) 
 			outer.nest.more++
 		}
 		outer.nest.inside.Add(1)
+		work.nestedGen.Add(1)
 	}
 	work.tools.Add(1)
 
@@ -204,12 +205,19 @@ func (c *Chats) bindTool(ctx context.Context, work *working, started *ToolCall) 
 			if registered {
 				delete(work.calls, started.ID)
 			}
+			nestedChanged := outer != nil || started.child != nil
 			if !started.direct && !started.saved && len(started.nest.calls)+started.nest.more > 0 {
 				work.unsaved[started.ID] = unsavedCalls{calls: started.nest.calls, more: started.nest.more}
+				nestedChanged = true
 			}
-			work.draft.forget(started.ID)
+			if nestedChanged {
+				work.nestedGen.Add(1)
+			}
+			forgot := work.draft.forget(started.ID)
 			c.mu.Unlock()
-			c.store.Wake(started.run.Chat)
+			if forgot || nestedChanged || !started.saved {
+				c.store.Wake(started.run.Chat)
+			}
 		}
 		if outer != nil {
 			outer.nest.inside.Done()
@@ -237,6 +245,7 @@ func (t *ToolCall) delegatedTo(child id.Chat) {
 	if t.record >= 0 && t.parent != nil {
 		t.parent.nest.calls[t.record].Child = t.child
 	}
+	t.work.nestedGen.Add(1)
 	t.chats.mu.Unlock()
 	t.chats.store.Wake(t.run.Chat)
 }
@@ -300,6 +309,7 @@ func (t *ToolCall) Settle(text string, outcome Outcome) {
 	t.chats.mu.Lock()
 	kept := &t.parent.nest.calls[t.record]
 	kept.Outcome, kept.Text, kept.Child = outcome, text[from:], t.child
+	t.work.nestedGen.Add(1)
 	t.chats.mu.Unlock()
 }
 
@@ -340,12 +350,19 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		t.chats.mu.Lock()
 		message.Parts = append(message.Parts, t.images...)
 		t.chats.mu.Unlock()
-		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
-		return err
+		node, err := t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
+		if err != nil {
+			return err
+		}
+		entry = entryFrom(node)
+		committedNode := node
+		tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
+			t.chats.commitEntry(t.work, t.work, &committedNode, t.ID, prevChat, prevGlobal, tx.Sequence(), nil, tx.NowTime())
+		})
+		return nil
 	})
 	if err == nil {
 		t.saved = true
-		t.chats.commitEntry(t.work, t.work, entry, "")
 	}
 	t.work.writeMu.Unlock()
 	return entry, err

@@ -3424,6 +3424,10 @@
             "brief": {
               "type": "boolean",
               "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+            },
+            "after": {
+              "$ref": "#/$defs/store.Sequence",
+              "description": "the chat sequence the caller already holds; when the chat hasn't moved and has no run going, the watch waits without resending the opening snapshot"
             }
           },
           "required": ["chat"],
@@ -4090,6 +4094,7 @@
       "type": "object",
       "properties": {
         "read_through": { "$ref": "#/$defs/store.Sequence" },
+        "sequence": { "$ref": "#/$defs/store.Sequence" },
         "chat": { "$ref": "#/$defs/chats.ChatHeader" },
         "head": { "$ref": "#/$defs/id.Entry" },
         "turns": { "type": "array", "items": { "$ref": "#/$defs/chats.Turn" } },
@@ -6491,7 +6496,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "42fc05651a8b",
+  "hash": "102f44111760",
   "services": {
     "type": "object",
     "properties": {

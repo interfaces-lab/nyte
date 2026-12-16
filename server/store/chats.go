@@ -51,11 +51,14 @@ type Chat struct {
 	Fork        *Fork    `json:"-"`
 	ReadThrough Sequence `json:"-"`
 	Sequence    Sequence `json:"-"`
+	MarkedAt    Sequence `json:"-"`
 	Side        *Side    `json:"side,omitzero"`
 	// Tools names the tool kinds the chat's runs may use, or is nil when they
 	// may use every kind.
 	Tools []string `json:"-"`
 }
+
+func (c Chat) Version() Sequence { return max(c.Sequence, c.MarkedAt) }
 
 type Fork struct {
 	Chat  id.Chat   `json:"chat"`
@@ -275,11 +278,12 @@ func RenameChat(ctx context.Context, tx *Tx, chat id.Chat, title string) error {
 }
 
 func MoveHead(ctx context.Context, tx *Tx, chat id.Chat, head id.Entry) error {
-	if err := tx.touch(ctx, chat); err != nil {
+	sequence, err := tx.stampUpdated(ctx, chat)
+	if err != nil {
 		return err
 	}
 
-	return tx.write.MoveHead(ctx, db.MoveHeadParams{ID: chat, Head: &head})
+	return tx.write.MoveHead(ctx, db.MoveHeadParams{ID: chat, Head: &head, Sequence: sequence, UpdatedAt: tx.now})
 }
 
 func SetHeld(ctx context.Context, tx *Tx, chat id.Chat, held bool) error {
@@ -304,7 +308,7 @@ func chatFrom(row db.Chat) (Chat, error) {
 	chat := Chat{
 		ID: row.ID, Title: row.Title, Folder: row.Folder,
 		Thinking: Thinking(row.Thinking), Head: row.Head, Held: row.Held, Archived: row.Archived,
-		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough), Sequence: Sequence(row.Sequence),
+		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough), Sequence: Sequence(row.Sequence), MarkedAt: Sequence(row.MarkedAt),
 	}
 
 	if row.Model != "" {
