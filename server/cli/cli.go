@@ -54,6 +54,7 @@ type env struct {
 	stderr  *os.File
 	home    string
 	json    bool
+	first   bool
 }
 
 // Main runs the nyte CLI and returns its process exit code.
