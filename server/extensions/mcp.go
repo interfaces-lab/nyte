@@ -13,22 +13,34 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// MCPState says how an MCP server is doing.
 type MCPState string
 
 const (
-	mcpKept   = "mcp"
+	mcpKept = "mcp"
+	// MCPPrefix starts the name of the extension that registers an MCP
+	// server's tools. The server's name follows it.
 	MCPPrefix = "mcp__"
 
-	MCPStarting    MCPState = "starting"
-	MCPConnected   MCPState = "connected"
+	// MCPStarting is a server the engine is starting.
+	MCPStarting MCPState = "starting"
+	// MCPConnected is a server whose tools are offered.
+	MCPConnected MCPState = "connected"
+	// MCPNeedsSignIn is a server that asks for an OAuth sign-in, which
+	// mcp.login does.
 	MCPNeedsSignIn MCPState = "needs_sign_in"
-	MCPFailed      MCPState = "failed"
-	MCPOff         MCPState = "off"
+	// MCPFailed is a server that failed, with the reason in its view's Error.
+	MCPFailed MCPState = "failed"
+	// MCPOff is a server the owner disabled.
+	MCPOff MCPState = "off"
 
-	MCPDirect   MCPExposure = "direct"
+	// MCPDirect offers a server's tools to the model as tools of their own.
+	MCPDirect MCPExposure = "direct"
+	// MCPCodemode leaves a server's tools to codemode scripts.
 	MCPCodemode MCPExposure = "codemode"
 )
 
+// JSONSchema returns the JSON Schema the API checks an MCPState against.
 func (MCPState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{MCPStarting, MCPConnected, MCPNeedsSignIn, MCPFailed, MCPOff}}
 }
@@ -36,10 +48,13 @@ func (MCPState) JSONSchema() *jsonschema.Schema {
 // MCPExposure says how a model reaches an MCP server's tools.
 type MCPExposure string
 
+// JSONSchema returns the JSON Schema the API checks an MCPExposure against.
 func (MCPExposure) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{MCPDirect, MCPCodemode}}
 }
 
+// MCPServer is an MCP server the owner added: a command that speaks MCP over
+// its stdin and stdout, or a URL that speaks it over HTTP.
 type MCPServer struct {
 	api.Object
 	Name     MCPName           `json:"name"`
@@ -54,14 +69,16 @@ type MCPServer struct {
 }
 
 // MCPName is an MCP server's name: lowercase letters, digits and
-// underscores, starting with a letter, at most 35 bytes, so that the
-// extension named mcp__ and it has a Name.
+// underscores, starting with a letter, at most 35 bytes. MCPPrefix and the
+// name make the Name of the extension that registers its tools.
 type MCPName string
 
+// JSONSchema returns the JSON Schema the API checks an MCPName against.
 func (MCPName) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: "^[a-z][a-z0-9_]{0,34}$"}
 }
 
+// MCPView is an MCP server with how it is doing, as mcp.watch sends it.
 type MCPView struct {
 	MCPServer
 	State MCPState `json:"state" jsonschema:"starting; connected; needs_sign_in, when the server asks for an OAuth sign-in, done with mcp.login; failed; or off, when it is disabled"`

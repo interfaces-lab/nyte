@@ -19,31 +19,41 @@ const inputDescription = "Type into a terminal, one part after another in a sing
 
 var errRemoved = errors.New("the terminal was removed")
 
+// Mod is a modifier key held with a key press.
 type Mod string
 
 const (
+	// ModShift is the Shift key.
 	ModShift Mod = "shift"
-	ModCtrl  Mod = "ctrl"
-	ModAlt   Mod = "alt"
+	// ModCtrl is the Control key.
+	ModCtrl Mod = "ctrl"
+	// ModAlt is the Option key on a Mac, Alt elsewhere.
+	ModAlt Mod = "alt"
+	// ModSuper is the Command key on a Mac, Super elsewhere.
 	ModSuper Mod = "super"
 )
 
+// JSONSchema returns the JSON Schema the API checks a Mod against.
 func (Mod) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ModShift, ModCtrl, ModAlt, ModSuper}}
 }
 
+// Key is a key press, as terminals.input takes it.
 type Key struct {
 	Name string `json:"name" jsonschema:"libghostty's name for the key, such as enter, arrow_up or key_c"`
 	Mods []Mod  `json:"mods,omitzero" jsonschema:"the modifiers held"`
 	Text string `json:"text,omitzero" jsonschema:"what the key types with those modifiers, if anything"`
 }
 
+// Wheel is a scroll over the screen, as terminals.input takes it.
 type Wheel struct {
 	Lines  int    `json:"lines" jsonschema:"how far, negative up and positive down"`
 	Column uint16 `json:"column,omitzero" jsonschema:"the column under the finger, from 0"`
 	Row    uint16 `json:"row,omitzero" jsonschema:"the row under the finger, from 0"`
 }
 
+// InputPart is one part of what terminals.input types: text, a paste, a key
+// or a scroll.
 type InputPart struct {
 	Text  string `json:"text,omitzero" jsonschema:"typed as it is"`
 	Paste string `json:"paste,omitzero" jsonschema:"pasted, as the program asked for pastes"`
@@ -58,6 +68,7 @@ type inputParams struct {
 	Parts []InputPart `json:"parts"`
 }
 
+// Typed answers terminals.input with how many bytes reached the terminal.
 type Typed struct {
 	api.Object
 

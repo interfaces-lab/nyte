@@ -9,6 +9,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
+// Listed is a command as commands.list lists it, with where it comes from.
 type Listed struct {
 	Command
 	Completes bool   `json:"completes,omitzero" jsonschema:"the command offers argument suggestions in options"`

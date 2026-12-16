@@ -1,3 +1,10 @@
+// Package terminals runs the terminals of the owner's machine: a shell or a
+// command on a pseudo-terminal, whose screen libghostty keeps. Clients start
+// terminals, type into them, resize them and follow their output over the
+// data lane or the control socket. A terminal outlives the clients that
+// follow it. When the server starts, it lists the terminals a server before
+// it left, and starts the agents that ran in them again in new shells. The
+// broker runs background jobs as terminals.
 package terminals
 
 import (
@@ -39,6 +46,7 @@ const (
 	drainFor = 250 * time.Millisecond
 )
 
+// Terminals is the service that runs the terminals.
 type Terminals struct {
 	store   *store.Store
 	data    *data.Server
@@ -57,6 +65,7 @@ type Terminals struct {
 	running sync.WaitGroup
 }
 
+// Terminal is a terminal as terminals.watch lists it.
 type Terminal struct {
 	ID        id.Terminal `json:"id"`
 	Folder    string      `json:"folder"`
@@ -73,12 +82,16 @@ type Terminal struct {
 	Exit      *Exit       `json:"exit,omitzero"`
 }
 
+// Exit is how a terminal's process ended. Code is absent when nobody saw it
+// end, as for a terminal a server before this one ran.
 type Exit struct {
 	Code *int `json:"code,omitzero"`
 }
 
+// Cursor marks a version of the list of terminals.
 type Cursor = api.Cursor
 
+// Listed is the list of terminals, as terminals.watch sends it.
 type Listed struct {
 	api.Object
 
@@ -137,6 +150,8 @@ type written struct {
 	Cursor Cursor `json:"cursor"`
 }
 
+// New returns the service. It keeps the terminals in s, serves their lanes on
+// data and logs to log, which may be nil.
 func New(s *store.Store, data *data.Server, log *slog.Logger) *Terminals {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -150,6 +165,9 @@ func New(s *store.Store, data *data.Server, log *slog.Logger) *Terminals {
 	return t
 }
 
+// Recover lists the terminals a server before this one left. It ends what
+// they left running, and starts each agent that was working in one again,
+// resuming its session in a new shell.
 func (t *Terminals) Recover(ctx context.Context) error {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
@@ -214,6 +232,7 @@ func (t *Terminals) Recover(ctx context.Context) error {
 	return nil
 }
 
+// Close hangs up every terminal and waits for their processes to exit.
 func (t *Terminals) Close() error {
 	t.mutation.Lock()
 	defer t.mutation.Unlock()
@@ -262,6 +281,7 @@ func (t *Terminals) releaseChats(chats []id.Chat) {
 	}
 }
 
+// Methods returns the API methods the service serves.
 func (t *Terminals) Methods() []api.Method {
 	const changed = " The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change."
 
@@ -718,12 +738,17 @@ func (t *Terminals) remove(ctx context.Context, _ api.Owner, p idParams) (writte
 	return written{Cursor: t.advance()}, nil
 }
 
+// Start starts a terminal as terminals.start does: listed's ID, folder,
+// command, chat and size.
 func (t *Terminals) Start(ctx context.Context, listed Terminal) error {
 	_, err := t.start(ctx, api.Owner{}, startParams{ID: listed.ID, Folder: abs.Path(listed.Folder), Command: listed.Command, Chat: listed.Chat, Columns: listed.Columns, Rows: listed.Rows})
 
 	return err
 }
 
+// Exited returns two channels for the terminal: returned closes when its
+// process exits, and exited once the server has ended what the process left
+// running and recorded how it ended.
 func (t *Terminals) Exited(termID id.Terminal) (returned, exited <-chan struct{}, err error) {
 	term, err := t.find(termID)
 	if err != nil {
@@ -733,6 +758,8 @@ func (t *Terminals) Exited(termID id.Terminal) (returned, exited <-chan struct{}
 	return term.returned, term.exited, nil
 }
 
+// Text returns the terminal's screen and scrollback as plain text, and how it
+// ended, or nil while it runs.
 func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 	term, err := t.find(termID)
 	if err != nil {
@@ -759,6 +786,8 @@ func (t *Terminals) Text(termID id.Terminal) (string, *Exit, error) {
 	return text, ex, err
 }
 
+// Stop ends the terminal's process as terminals.stop does, and returns once
+// it has exited.
 func (t *Terminals) Stop(ctx context.Context, termID id.Terminal) error {
 	_, err := t.stop(ctx, api.Owner{}, idParams{ID: termID})
 

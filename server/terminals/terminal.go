@@ -102,6 +102,8 @@ type outputParams struct {
 	Epoch *int64      `json:"epoch,omitzero"`
 }
 
+// Output is a stretch of a terminal's output, as terminals.attach and
+// terminals.read send it.
 type Output struct {
 	api.Object
 
