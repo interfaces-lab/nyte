@@ -23,7 +23,7 @@ const swapOut = keyframes({ from: shown, to: hidden });
 
 const fadeIn = keyframes({ from: { opacity: 0 } });
 
-const fadeOut = keyframes({ to: { opacity: 0 } });
+const fadeOut = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 
 const styles = create({
   frame: {
@@ -88,6 +88,7 @@ const styles = create({
     animationTimingFunction: motion.easeOutQuint,
   },
   swapOut: {
+    opacity: 0,
     animationName: { default: swapOut, "@media (prefers-reduced-motion: reduce)": fadeOut },
     animationDuration: { default: "300ms", "@media (prefers-reduced-motion: reduce)": "150ms" },
     animationTimingFunction: motion.easeOutQuint,
