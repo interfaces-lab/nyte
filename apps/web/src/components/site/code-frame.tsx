@@ -1,6 +1,6 @@
 import { Button } from "@nyte-ai/ui/button";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useRef, useState } from "react";
+import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
+import { useRef } from "react";
 import type { ComponentProps } from "react";
 
 export function CodeFrame({
@@ -11,21 +11,7 @@ export function CodeFrame({
   ...props
 }: ComponentProps<"pre"> & { title?: string; icon?: unknown }) {
   const body = useRef<HTMLPreElement>(null);
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useMountEffect(() => () => clearTimeout(reset.current));
-
-  const copy = async () => {
-    clearTimeout(reset.current);
-    try {
-      await navigator.clipboard.writeText(body.current?.textContent ?? "");
-      setCopyStatus("copied");
-      reset.current = setTimeout(() => setCopyStatus("idle"), 1300);
-    } catch {
-      setCopyStatus("error");
-    }
-  };
+  const { status, copy } = useCopyConfirmation();
 
   return (
     <figure className="doc-code">
@@ -42,18 +28,18 @@ export function CodeFrame({
           <Button
             iconOnly
             pill
-            icon={copyStatus === "copied" ? "checkmark" : "copy"}
-            aria-label={copyStatus === "copied" ? "Copied" : "Copy code"}
-            onClick={() => void copy()}
+            icon={status === "copied" ? "checkmark" : "copy"}
+            aria-label={status === "copied" ? "Copied" : "Copy code"}
+            onClick={() => copy(body.current?.textContent ?? "")}
           />
         </span>
         <p
           role="status"
-          className={copyStatus === "error" ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}
+          className={status === "failed" ? "px-4 py-3 text-sm text-muted-foreground" : "sr-only"}
         >
-          {copyStatus === "error"
+          {status === "failed"
             ? "Couldn’t copy code. Select the code and copy it manually."
-            : copyStatus === "copied"
+            : status === "copied"
               ? "Code copied."
               : ""}
         </p>

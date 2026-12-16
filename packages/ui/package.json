@@ -279,6 +279,11 @@
       "types": "./dist/editor/symbol-kind.d.ts",
       "default": "./dist/editor/symbol-kind.js"
     },
+    "./use-copy-confirmation": {
+      "nyte-source": "./src/use-copy-confirmation.ts",
+      "types": "./dist/use-copy-confirmation.d.ts",
+      "default": "./dist/use-copy-confirmation.js"
+    },
     "./use-mount-effect": {
       "nyte-source": "./src/use-mount-effect.ts",
       "types": "./dist/use-mount-effect.d.ts",

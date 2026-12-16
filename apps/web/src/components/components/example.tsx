@@ -1,11 +1,11 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
-import { Suspense, createElement, use, useRef, useState } from "react";
+import { Suspense, createElement, use, useState } from "react";
 import type { ComponentType } from "react";
 
 interface ExampleSource {
@@ -65,6 +65,7 @@ export function Example({
 }) {
   const [source, setSource] = useState<ExampleSource>();
   const [open, setOpen] = useState(false);
+  const { status, copy } = useCopyConfirmation();
 
   const toggle = async (next: boolean) => {
     if (next && !source) setSource(await loadSource(name));
@@ -84,7 +85,13 @@ export function Example({
             <Collapsible.Chevron />
             {open ? "Hide code" : "Show code"}
           </Collapsible.Trigger>
-          <CopyButton text={async () => (await loadSource(name)).code} />
+          <Button
+            iconOnly
+            pill
+            icon={status === "copied" ? "checkmark" : "copy"}
+            aria-label={status === "copied" ? "Copied" : "Copy code"}
+            onClick={() => copy(loadSource(name).then((loaded) => loaded.code))}
+          />
         </div>
         <Collapsible.Panel>
           {source ? (
@@ -96,30 +103,6 @@ export function Example({
         </Collapsible.Panel>
       </Collapsible.Root>
     </figure>
-  );
-}
-
-function CopyButton({ text }: { text: () => Promise<string> }) {
-  const [copied, setCopied] = useState(false);
-  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useMountEffect(() => () => clearTimeout(reset.current));
-
-  const copy = async () => {
-    clearTimeout(reset.current);
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": text() })]);
-    setCopied(true);
-    reset.current = setTimeout(() => setCopied(false), 1300);
-  };
-
-  return (
-    <Button
-      iconOnly
-      pill
-      icon={copied ? "checkmark" : "copy"}
-      aria-label={copied ? "Copied" : "Copy code"}
-      onClick={() => void copy()}
-    />
   );
 }
 
