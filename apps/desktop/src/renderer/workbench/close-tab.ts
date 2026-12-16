@@ -1,4 +1,5 @@
-import { errorMessage, getTerminal, terminalActions } from "../terminal/terminal-store.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { getTerminal, terminalActions } from "../terminal/terminal-store.ts";
 import { forgetTerminalTab } from "../terminal/terminal-tabs.ts";
 import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewKey } from "./model.ts";
 import { workbench } from "./store.ts";

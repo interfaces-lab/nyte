@@ -27,12 +27,12 @@ import type { AddressFieldHandle } from "./browser-address-field.tsx";
 import { useBrowserHistory } from "./browser-history.ts";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { browserBridge as findBrowserBridge } from "./browser-bridge.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useAgentDriving } from "./browser-agents.ts";
 import { focusGuest, placeGuest } from "./browser-guests.tsx";
 import {
   applyBrowserEvent,
   claimBrowserSurface,
-  errorMessage,
   forgetBrowserSurface,
   onBrowserKey,
   onBrowserPick,

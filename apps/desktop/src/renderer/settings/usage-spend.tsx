@@ -5,9 +5,9 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { PointerEvent, ReactElement } from "react";
+import { formatTokens } from "@nyte-ai/sdk/view";
 import {
   formatPercent,
-  formatTokens,
   formatUsd,
   formatUsdPrecise,
   formatUsdShort,

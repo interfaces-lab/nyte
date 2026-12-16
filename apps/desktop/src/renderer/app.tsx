@@ -62,6 +62,7 @@ import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
 import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
+import { errorMessage } from "../shared/error-message.ts";
 
 const styles = create({
   screen: { display: "contents" },
@@ -592,7 +593,7 @@ export function App({
                     toast.add({
                       type: "error",
                       title: "Couldn't change the folder.",
-                      description: cause instanceof Error ? cause.message : String(cause),
+                      description: errorMessage(cause),
                     }),
                   )
               }
@@ -609,7 +610,7 @@ export function App({
                   toast.add({
                     type: "error",
                     title: "Couldn't delete the chat.",
-                    description: cause instanceof Error ? cause.message : String(cause),
+                    description: errorMessage(cause),
                   }),
                 );
               }}

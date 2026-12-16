@@ -2,6 +2,7 @@ import type { ServerActivity, UpdateState } from "../../shared/update-state.ts";
 import type { MessageBoxOptions } from "electron";
 import type { AppUpdater } from "electron-updater";
 import { runningWork } from "../../shared/update-activity.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { compareVersions } from "../../shared/versions.ts";
 
 const RELAUNCH_CLEANUP_TIMEOUT_MS = 10_000;
@@ -72,7 +73,7 @@ export function createUpdateController({
         return { kind: "current" };
       }
     } catch (cause) {
-      return { kind: "failed", title: "Couldn't check for updates", detail: errorMessage(cause) };
+      return { kind: "failed", title: "Couldn't check for updates", detail: firstLine(cause) };
     }
 
     log("update-available", { targetVersion: version });
@@ -81,7 +82,7 @@ export function createUpdateController({
     try {
       await updater.downloadUpdate();
     } catch (cause) {
-      const detail = errorMessage(cause);
+      const detail = firstLine(cause);
       set({ kind: "failed", version, message: detail });
 
       return { kind: "failed", title: `Couldn't download Nyte ${version}`, detail };
@@ -122,7 +123,7 @@ export function createUpdateController({
         () => ({ event: "relaunch-cleanup-completed", details: {} }),
         (cause: unknown) => ({
           event: "relaunch-cleanup-failed",
-          details: { message: errorMessage(cause) },
+          details: { message: firstLine(cause) },
         }),
       ),
       new Promise((resolve) => {
@@ -185,6 +186,6 @@ export function createUpdateController({
   };
 }
 
-function errorMessage(cause: unknown): string {
-  return (cause instanceof Error ? cause.message : String(cause)).split("\n", 1)[0] ?? "";
+function firstLine(cause: unknown): string {
+  return errorMessage(cause).split("\n", 1)[0] ?? "";
 }

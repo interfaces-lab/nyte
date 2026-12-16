@@ -105,6 +105,7 @@ import {
   useSideChatList,
   withSideChatCommand,
 } from "../side-chat/side-chats.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   stage: {
@@ -120,9 +121,6 @@ const styles = create({
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
-
-const errorText = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
 
 export interface ChatScreenProps {
   readonly connection: Connection;
@@ -282,7 +280,7 @@ export function ChatScreen({
           stepPrompts({
             kind: "prompts-failed",
             token: effect.token,
-            message: `Couldn't read earlier prompts: ${errorText(cause)}`,
+            message: `Couldn't read earlier prompts: ${errorMessage(cause)}`,
           }),
       );
     }
@@ -394,7 +392,7 @@ export function ChatScreen({
         patchDraft({ kind: "edit", item: whole });
         inputRef?.current?.focus();
       },
-      (cause: unknown) => notify(`Couldn't read the message: ${errorText(cause)}`),
+      (cause: unknown) => notify(`Couldn't read the message: ${errorMessage(cause)}`),
     );
   };
 
@@ -427,7 +425,7 @@ export function ChatScreen({
           : undefined;
 
       patchDraft({ kind: ended === undefined ? "refused" : "lost" });
-      notify(ended ?? errorText(cause));
+      notify(ended ?? errorMessage(cause));
     }
     inputRef?.current?.focus({ preventScroll: true });
   };
@@ -472,7 +470,7 @@ export function ChatScreen({
     fire(
       sent.catch((cause: unknown) => {
         patchDraft({ kind: "unsent", view: sentView });
-        notify(errorText(cause));
+        notify(errorMessage(cause));
       }),
     );
   };

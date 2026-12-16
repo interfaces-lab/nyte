@@ -4,6 +4,7 @@ import { ServerError } from "@nyte-ai/sdk/server";
 import { applyDeskOps, rebase } from "../layout/desk.ts";
 import type { Desk, DeskOp } from "../layout/desk.ts";
 import { readDesk, writeOp } from "../layout/desk-wire.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** What a window shows of its desk: the server's latest, with this window's unconfirmed edits on top. */
 export type DeskSnapshot =
@@ -89,7 +90,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
         draft: options.createId(),
       })
       .catch((cause: unknown) => {
-        failure = cause instanceof Error ? cause.message : String(cause);
+        failure = errorMessage(cause);
         publish();
       });
   };

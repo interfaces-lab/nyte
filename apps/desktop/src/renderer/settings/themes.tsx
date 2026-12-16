@@ -16,6 +16,7 @@ import { findTheme, parseThemeFile, themeSwatch } from "../theme/vscode-theme.ts
 import type { ColorScheme, ThemeChoice, VscodeTheme } from "../theme/vscode-theme.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { SettingsRow, SettingsSection } from "./rows.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const SLOTS = [
   { scheme: "light", title: "Light mode" },
@@ -223,7 +224,7 @@ async function importTheme(file: File): Promise<void> {
     toast.add({
       type: "error",
       title: `Couldn't use ${file.name}`,
-      description: cause instanceof Error ? cause.message : String(cause),
+      description: errorMessage(cause),
     });
   }
 }

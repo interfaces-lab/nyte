@@ -10,6 +10,7 @@ import { createTerminalReader } from "./terminal-output.ts";
 import type { OscNotice } from "./terminal-notifications.ts";
 import type { ProgramRecord } from "./terminal-program-status.ts";
 import type { TerminalHost } from "./terminal-host.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 type ShellTerminalState =
   | { readonly kind: "starting" }
@@ -133,10 +134,6 @@ const feeds = new Map<WorkbenchTabId, Feed>();
 const typedAhead = new Map<WorkbenchTabId, Uint8Array[]>();
 
 const creating = new Map<WorkbenchTabId, Promise<void>>();
-
-export function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 function publish(tabs: ReadonlyMap<WorkbenchTabId, TerminalTab>): void {
   snapshot = { tabs };

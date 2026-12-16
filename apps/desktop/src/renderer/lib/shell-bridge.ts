@@ -90,6 +90,13 @@ function createBrowserFallback(): ShellBridge {
   };
 }
 
+/** What a menu calls showing a file in the system's file manager, on `platform`. */
+export function revealLabel(platform: string): string {
+  if (platform === "darwin") return "Reveal in Finder";
+
+  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
+}
+
 let browserFallback: ShellBridge | undefined;
 
 export function getShellBridge(): ShellBridge {

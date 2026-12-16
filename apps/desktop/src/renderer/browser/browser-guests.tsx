@@ -9,7 +9,8 @@ import { BROWSER_PAGE_PRESS_CHANNEL } from "../../shared/browser-contract.ts";
 import type { BrowserBridge, BrowserEvent, BrowserGuest } from "../../shared/browser-contract.ts";
 import { keyOwner } from "../lib/focus-owner.ts";
 import { browserBridge } from "./browser-bridge.ts";
-import { errorMessage, useBrowserSurface } from "./browser-surfaces.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { useBrowserSurface } from "./browser-surfaces.ts";
 
 declare global {
   interface HTMLWebViewElement {

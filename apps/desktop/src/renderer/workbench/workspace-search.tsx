@@ -14,6 +14,7 @@ import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { SearchOptions } from "./find-widget.tsx";
 import { workbench } from "./tokens.stylex.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const DEBOUNCE_MS = 250;
 
@@ -94,7 +95,7 @@ function useWorkspaceSearch(
         key,
         searched: {
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         },
       });
     });

@@ -14,6 +14,7 @@ import type { KeyboardEvent, ReactElement } from "react";
 import { Tray } from "../chat/trays/tray.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { tray } from "../theme/schema.stylex.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const PRIMARY = '[data-slot="row-primary"]';
 
@@ -88,10 +89,6 @@ export function placement(
   return { before: at < 0 ? undefined : order[at + 1] };
 }
 
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 /**
  * Adapted from the old `composer-queue.tsx` `usePendingRows`: the tray's in-flight row actions.
  * `steerNext` steers the first queued message not already busy. A held inbox has nothing to steer
@@ -128,7 +125,7 @@ export function useQueuedRows(
         if (cleared) setRow(item.id, null);
       },
       (cause: unknown) =>
-        setRow(item.id, { kind: "failed", message: `Couldn't ${verb}: ${errorText(cause)}` }),
+        setRow(item.id, { kind: "failed", message: `Couldn't ${verb}: ${errorMessage(cause)}` }),
     );
   };
 

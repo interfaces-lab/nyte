@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   popup: {
@@ -59,7 +60,7 @@ function grant(connection: Connection, folder: string): void {
     toast.add({
       type: "error",
       title: "Couldn't trust this folder",
-      description: cause instanceof Error ? cause.message : String(cause),
+      description: errorMessage(cause),
     }),
   );
 }

@@ -32,10 +32,6 @@ let views: ReadonlyMap<string, BrowserSurfaceView> = new Map();
 
 const listeners = new Set<() => void>();
 
-export function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 function surfaceListeners<T>() {
   const bySurface = new Map<string, (value: T) => void>();
 

@@ -41,6 +41,7 @@ import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
 import { TrustDialogHost, TrustOffer } from "./folder-trust.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   screen: {
@@ -175,7 +176,7 @@ export function NewChatScreen({
       setFailure(undefined);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
-      setFailure({ cause: cause instanceof Error ? cause.message : String(cause), payload });
+      setFailure({ cause: errorMessage(cause), payload });
     }
   };
 
@@ -197,7 +198,7 @@ export function NewChatScreen({
                 toast.add({
                   type: "error",
                   title: "Couldn’t switch that agent on or off.",
-                  description: error instanceof Error ? error.message : String(error),
+                  description: errorMessage(error),
                 }),
               )
           }

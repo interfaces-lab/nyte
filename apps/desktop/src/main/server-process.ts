@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
+import { errorMessage } from "../shared/error-message.ts";
 
 const execute = promisify(execFile);
 
@@ -117,7 +118,7 @@ export async function ensureServer(
 
     return { kind: "replaced" };
   } catch (cause) {
-    return { kind: "failed", message: cause instanceof Error ? cause.message : String(cause) };
+    return { kind: "failed", message: errorMessage(cause) };
   }
 }
 
