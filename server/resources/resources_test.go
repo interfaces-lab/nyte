@@ -160,9 +160,9 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 		Sections: []resources.Section{
 			{ID: "project-context", Order: 10, Text: "Instructions from the user and the project, in order; later files are more specific:\n\n" +
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules."},
-			{ID: "skills", Order: 90, Text: "Skills: read a skill's file when its description matches the task.\n" +
-				"- review: Reviews diffs. (" + w.home + "/.nyte/skills/review/SKILL.md)\n" +
-				"- shared: The home's, folded. (" + w.home + "/.agents/skills/shared/SKILL.md)"},
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
+				"In ~/.agents/skills:\n- shared: The home's, folded.\n" +
+				"In ~/.nyte/skills:\n- review: Reviews diffs."},
 		},
 		System: "User system.\n",
 	}
@@ -177,10 +177,10 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules.\n\n" +
 				"# " + w.work + "/AGENTS.md\n\nWork rules.\n\n" +
 				"# " + w.project + "/AGENTS.override.md\n\nProject override."},
-			{ID: "skills", Order: 90, Text: "Skills: read a skill's file when its description matches the task.\n" +
-				"- lint: (no description) (" + w.project + "/.nyte/skills/lint/SKILL.md)\n" +
-				"- review: Reviews diffs. (" + w.home + "/.nyte/skills/review/SKILL.md)\n" +
-				"- shared: The project's. (" + w.project + "/.agents/skills/shared/SKILL.md)"},
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
+				"In " + w.project + "/.agents/skills:\n- shared: The project's.\n" +
+				"In " + w.project + "/.nyte/skills:\n- lint: (no description)\n" +
+				"In ~/.nyte/skills:\n- review: Reviews diffs."},
 		},
 		System: "User system.\n",
 		Append: "Project append.\n",

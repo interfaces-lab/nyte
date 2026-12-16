@@ -5,7 +5,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +19,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-const lookEvery = time.Second
+const (
+	lookEvery = time.Second
+
+	// descriptionLimit is how many bytes of a skill's description a run's
+	// prompt carries. The catalog keeps the whole of it.
+	descriptionLimit = 250
+)
 
 // Resources serves folder catalogs, trust decisions, and run instructions.
 type Resources struct {
@@ -151,16 +159,38 @@ func (r *Resources) Instructions(ctx context.Context, folder string) (Instructio
 	}
 	out.Sections = append(out.Sections, r.added().Sections...)
 	if len(found.preloaded) > 0 {
+		// List the skills under the folder that holds them, so a skill is
+		// named by its own folder and no line repeats a path. A skill whose
+		// name isn't its folder's has the name after the folder.
+		skills := slices.Clone(found.preloaded)
+		slices.SortStableFunc(skills, func(a, b Skill) int {
+			return cmp.Or(cmp.Compare(a.Scope, b.Scope), cmp.Compare(filepath.Dir(filepath.Dir(a.Path)), filepath.Dir(filepath.Dir(b.Path))))
+		})
 		var b strings.Builder
-		b.WriteString("Skills: read a skill's file when its description matches the task.")
-		for _, s := range found.preloaded {
-			b.WriteString("\n- ")
-			b.WriteString(s.Name)
+		b.WriteString("Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.")
+		var group string
+		for _, s := range skills {
+			dir := filepath.Dir(s.Path)
+			if parent := filepath.Dir(dir); parent != group {
+				group = parent
+				if rest, ok := strings.CutPrefix(parent, r.home+string(filepath.Separator)); ok && r.home != "" {
+					parent = "~/" + rest
+				}
+				fmt.Fprintf(&b, "\nIn %s:", parent)
+			}
+			folder := filepath.Base(dir)
+			fmt.Fprintf(&b, "\n- %s", folder)
+			if path.Base(s.Name) != folder {
+				fmt.Fprintf(&b, " (%s)", s.Name)
+			}
+			description := cmp.Or(s.Description, "(no description)")
+			if len(description) > descriptionLimit {
+				if space := strings.LastIndexByte(description[:descriptionLimit], ' '); space > 0 {
+					description = strings.TrimRight(description[:space], " ,;:") + "…"
+				}
+			}
 			b.WriteString(": ")
-			b.WriteString(cmp.Or(s.Description, "(no description)"))
-			b.WriteString(" (")
-			b.WriteString(s.Path)
-			b.WriteByte(')')
+			b.WriteString(description)
 		}
 		out.Sections = append(out.Sections, Section{ID: "skills", Order: 90, Text: b.String()})
 	}

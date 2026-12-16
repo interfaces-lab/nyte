@@ -488,7 +488,11 @@ func frontmatter(content string) map[string]string {
 		}
 		value := strings.TrimSpace(pair[2])
 		if value == "" {
-			continue
+			if len(more) == 0 {
+				continue
+			}
+			// A plain scalar that starts on the next line folds like >.
+			value = ">"
 		}
 		if text := scalar(value, more); text != "" {
 			fields[pair[1]] = text
