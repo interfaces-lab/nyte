@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { mentionPath, mentionPaths } from "@nyte-ai/sdk/view";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { useSyncExternalStore } from "react";
@@ -54,12 +55,10 @@ function folderFiles(connection: Connection, folder: string): FolderFiles {
             return;
           }
           listed = next;
-          const data = next.files.map((path) =>
-            mentionFile(next.root, {
-              path: path.replace(/\/$/u, ""),
-              kind: path.endsWith("/") ? "directory" : "file",
-            }),
-          );
+          const data = mentionPaths(next.root, next.files).map((mention) => ({
+            ...mention,
+            url: fileUrl(mention.path),
+          }));
           current = { data, isError: false, load };
         },
         () => {
@@ -106,28 +105,30 @@ export function mentionFile(
   root: string,
   entry: { readonly path: string; readonly kind: "file" | "directory" },
 ): MentionFile {
-  const kind = entry.kind === "directory" ? "folder" : "file";
+  const mention = mentionPath(root, entry);
 
-  return {
-    ...mentionFileAt(`${root.replace(/\/$/u, "")}/${entry.path}`, kind),
-    displayPath: kind === "folder" ? `${entry.path}/` : entry.path,
-  };
+  return { ...mention, url: fileUrl(mention.path) };
 }
 
 export function mentionFileAt(path: string, kind: MentionFile["kind"]): MentionFile {
   const target = kind === "folder" ? `${path}/` : path;
-  const url = new URL("file://");
-  url.pathname = target.replaceAll(
-    /[%\\\n\r\t()]/gu,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
-  );
   const name = path.split("/").at(-1) ?? "";
 
   return {
     kind,
     path: target,
-    url: url.href,
+    url: fileUrl(target),
     displayPath: target,
     label: name === "" ? "/" : `${name}${kind === "folder" ? "/" : ""}`,
   };
+}
+
+function fileUrl(path: string): string {
+  const url = new URL("file://");
+  url.pathname = path.replaceAll(
+    /[%\\\n\r\t()]/gu,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+  );
+
+  return url.href;
 }
