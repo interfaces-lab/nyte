@@ -79,6 +79,15 @@ export interface ApiEngineOptions {
   readonly log?: (line: string) => void;
 }
 
+interface Caller {
+  readonly model: Model;
+  call(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onDelta?: DeltaHandler,
+  ): Promise<AssistantMessage>;
+}
+
 const MODE_NAMES: Readonly<Record<Mode, string>> = { fast: "Fast", daybreak: "Daybreak" };
 const CHARACTERS_PER_TOKEN = 2;
 const SUMMARY_PART_CHARS = 2000;
@@ -448,43 +457,45 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     if (changed && !closed) await publish(listing.problems, shutdownController.signal);
   };
 
-  const callModel = async (
-    model: Model,
-    request: ModelRequest,
-    signal: AbortSignal,
-    onDelta?: DeltaHandler,
-  ): Promise<AssistantMessage> => {
-    const auth = await resolveAuth(model, signal);
-    const wire = wiresByApi[model.api];
-    const response = await wire(model, request, auth, signal, onDelta);
-    if (response.failure?.class !== "auth" || auth.via !== "oauth") return response;
-    const refreshedAuth = await resolveAuth(model, signal, auth.key);
-    return wire(model, request, refreshedAuth, signal, onDelta);
+  const callerFor = (model: Model): Caller => {
+    let auth: Promise<Auth> | undefined;
+    return {
+      model,
+      async call(request, signal, onDelta) {
+        auth ??= resolveAuth(model, signal);
+        const used = await auth;
+        const wire = wiresByApi[model.api];
+        const response = await wire(model, request, used, signal, onDelta);
+        if (response.failure?.class !== "auth" || used.via !== "oauth") return response;
+        auth = resolveAuth(model, signal, used.key);
+        return wire(model, request, await auth, signal, onDelta);
+      },
+    };
   };
 
   // WARNING: Titles and summaries think as little as the model allows, or reasoning can use up a title's 64 tokens before it writes any.
   const completeText = async (
-    model: Model,
+    caller: Caller,
     request: Omit<ModelRequest, "tools" | "thinking">,
     signal: AbortSignal,
   ): Promise<{ readonly text: string; readonly failure?: Failure }> => {
-    const thinking = supportedThinkingLevels(model)[0];
-    const response = await callModel(model, { ...request, tools: [], thinking }, signal);
+    const thinking = supportedThinkingLevels(caller.model)[0];
+    const response = await caller.call({ ...request, tools: [], thinking }, signal);
     return { text: extractText(response.content).trim(), failure: response.failure };
   };
 
   const summarize = async (
-    model: Model,
+    caller: Caller,
     turn: Turn,
     messages: readonly ChatsMessage[],
     stepSignal: AbortSignal,
   ): Promise<string> => {
     const transcript = renderHistory(messages, {
       partChars: SUMMARY_PART_CHARS,
-      totalChars: model.contextWindow * CHARACTERS_PER_TOKEN,
+      totalChars: caller.model.contextWindow * CHARACTERS_PER_TOKEN,
     });
     const { text: summary, failure } = await completeText(
-      model,
+      caller,
       {
         system: summaryInstructions(turn),
         messages: [{ role: "user", content: [{ type: "text", text: transcript }] }],
@@ -502,7 +513,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   };
 
   const buildLoopHost = (
-    model: Model,
+    caller: Caller,
     modes: readonly Mode[],
     turn: Turn,
     system: string,
@@ -519,8 +530,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     };
     return {
       respond: (transcript, stepSignal) =>
-        callModel(
-          model,
+        caller.call(
           { system, messages: transcript, tools, thinking: turn.thinking, modes, session },
           stepSignal,
           showDelta,
@@ -560,7 +570,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       },
       async compact(stepSignal) {
         turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-        const summary = await summarize(model, turn, messages, stepSignal);
+        const summary = await summarize(caller, turn, messages, stepSignal);
         messages.push((await turn.compact(summary)).message);
         return [summaryMessage(summary)];
       },
@@ -785,10 +795,15 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         );
       }
       const { model, modes } = resolved;
+      const caller = callerFor(model);
       const session = turn.chat.id;
       if (turn.untitled === true && turn.compaction === undefined) {
         void titleChat(turn, async (request, titleSignal) => {
-          const { text, failure } = await completeText(model, { ...request, session }, titleSignal);
+          const { text, failure } = await completeText(
+            caller,
+            { ...request, session },
+            titleSignal,
+          );
           if (failure !== undefined) throw new Error(failure.message);
           return text;
         }).catch((error: unknown) => {
@@ -797,7 +812,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       }
       if (turn.compaction !== undefined) {
         const messages = turn.history.map((entry) => entry.message);
-        await turn.compact(await summarize(model, turn, messages, signal));
+        await turn.compact(await summarize(caller, turn, messages, signal));
         return;
       }
       const system = systemPrompt(turn);
@@ -811,7 +826,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       try {
         await runLoop(
           await buildTranscript(turn.history, turn),
-          buildLoopHost(model, modes, turn, system, tools),
+          buildLoopHost(caller, modes, turn, system, tools),
           signal,
           { contextWindow: model.contextWindow, clock: options.clock },
         );

@@ -92,7 +92,7 @@ export function openTurn(
 ): OpenTurn {
   const runId = claimed.run.id;
   let latestEntry = claimed.history.at(-1);
-  let pendingProgress: ProgressParams[] = [];
+  let pendingProgress = new Map<string, ProgressParams>();
   let cachedToolsPromise: Promise<ExtensionsTool[]> | undefined;
   let flushTimer: NodeJS.Timeout | undefined;
   let progressOnTheWire = Promise.resolve();
@@ -101,10 +101,10 @@ export function openTurn(
     progressOnTheWire = progressOnTheWire.then(async () => {
       const batch = pendingProgress;
 
-      pendingProgress = [];
+      pendingProgress = new Map();
       flushTimer = undefined;
 
-      for (const params of batch) {
+      for (const params of batch.values()) {
         await server.call("runs.progress", params, { signal: claimSignal }).catch(() => undefined);
       }
     });
@@ -113,7 +113,7 @@ export function openTurn(
   const drainProgress = (): Promise<void> => {
     clearTimeout(flushTimer);
     flushTimer = undefined;
-    pendingProgress = [];
+    pendingProgress = new Map();
 
     return progressOnTheWire;
   };
@@ -155,13 +155,10 @@ export function openTurn(
 
       progress(item, kind, text, tool) {
         if (text === "" && tool === undefined && kind !== "compaction") return;
-        const latest = pendingProgress.at(-1);
+        const pending = pendingProgress.get(item);
 
-        if (latest?.item === item) {
-          latest.text = (latest.text ?? "") + text;
-          if (tool !== undefined) Object.assign(latest, { name: tool.name, input: tool.input });
-        } else {
-          pendingProgress.push({
+        if (pending === undefined) {
+          pendingProgress.set(item, {
             run: runId,
             item,
             kind,
@@ -169,13 +166,16 @@ export function openTurn(
             name: tool?.name,
             input: tool?.input,
           });
+        } else {
+          pending.text = (pending.text ?? "") + text;
+          if (tool !== undefined) Object.assign(pending, { name: tool.name, input: tool.input });
         }
 
         flushTimer ??= setTimeout(flushProgress, PROGRESS_BATCH_MS);
       },
 
       retrying(attempt, delayMs, reason) {
-        pendingProgress.push({
+        pendingProgress.set(`retry_${attempt}`, {
           run: runId,
           item: `retry_${attempt}`,
           kind: "retry",
