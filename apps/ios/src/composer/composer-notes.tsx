@@ -1,4 +1,5 @@
 import { Pressable } from "react-native";
+import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
 import { useActiveChat } from "../chat/active-chat.tsx";
 import { ContextRow } from "../chat/context-row.tsx";
@@ -66,7 +67,7 @@ function EditingLine() {
 
   return (
     <html.div style={styles.row}>
-      <Glyph name="pencil" size="chip" />
+      <NoteGlyph name="pencil" />
       <html.span style={[textStyles.meta, styles.steering]}>
         <html.span style={textTones.label}>Editing</html.span>
         {queued ? " · a queued message" : " · the chat goes on from your edit"}
@@ -76,6 +77,14 @@ function EditingLine() {
         accessibilityLabel="Cancel editing"
         onPress={composer.cancelEdit}
       />
+    </html.div>
+  );
+}
+
+function NoteGlyph({ name }: { name: SFSymbol }) {
+  return (
+    <html.div style={styles.glyph}>
+      <Glyph name={name} size="chip" />
     </html.div>
   );
 }
@@ -110,7 +119,7 @@ function UnresponsiveLine() {
 
   return (
     <html.div style={styles.row}>
-      <Glyph name="exclamationmark.triangle" size="chip" />
+      <NoteGlyph name="exclamationmark.triangle" />
       <html.span style={[textStyles.meta, styles.steering]}>
         <html.span style={textTones.label}>Not responding</html.span>
         {" · stop again to force it"}
@@ -127,7 +136,7 @@ function SteeringLine() {
 
   return (
     <html.div style={styles.row}>
-      <Glyph name={queue ? "text.alignleft" : "arrow.turn.up.right"} size="chip" />
+      <NoteGlyph name={queue ? "text.alignleft" : "arrow.turn.up.right"} />
       <html.span style={[textStyles.meta, styles.steering]}>
         <html.span style={textTones.label}>{queue ? "Queue" : "Steer"}</html.span>
         {queue ? " · sends when this run ends" : " · changes the current response"}
@@ -190,9 +199,15 @@ const styles = css.create({
     flexDirection: "column",
     gap: space.tight,
     paddingTop: space.control,
-    paddingInlineStart: sizes.target + space.gutter,
   },
   row: { display: "flex", flexDirection: "row", alignItems: "center", gap: space.glyphLabel },
+  glyph: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: iconSizes.status,
+    flexShrink: 0,
+  },
   steering: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   line: { margin: 0, textAlign: "start" },
   pressed: { opacity: opacities.pressed },
