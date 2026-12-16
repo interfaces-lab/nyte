@@ -186,14 +186,11 @@ function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> 
   return map;
 }
 
-interface CachedTurn {
+interface TurnRecord {
+  readonly turn: ChatsTurn;
   readonly run: ChatsRunView | undefined;
   readonly feedStatus: TurnSteps["status"] | undefined;
   readonly steps: readonly ChatsStep[] | undefined;
-  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly canvasesSize: number;
-  readonly whole: ReadonlyMap<string, string> | undefined;
-  readonly wholeSize: number;
   readonly latest: boolean;
   readonly joins: boolean;
   readonly lastOfRun: boolean;
@@ -205,7 +202,21 @@ interface CachedTurn {
   readonly view: TurnView;
 }
 
-const turnViewCache = new WeakMap<ChatsTurn, CachedTurn>();
+interface Transcript {
+  readonly turns: readonly ChatsTurn[];
+  readonly runs: readonly ChatsRunView[];
+  readonly work: ReadonlyMap<IdEntry, TurnSteps>;
+  readonly workSize: number;
+  readonly live: ChatsLive | undefined;
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+  readonly records: readonly TurnRecord[];
+  readonly views: readonly TurnView[];
+}
+
+const transcripts = new WeakMap<ChatsTurn, Transcript>();
 
 interface BuildTurnParams {
   readonly turn: ChatsTurn;
@@ -223,9 +234,7 @@ interface BuildTurnParams {
   readonly live: ChatsLive | undefined;
   readonly liveItems: readonly ChatsLiveItem[];
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly canvasesSize: number;
   readonly whole: ReadonlyMap<string, string> | undefined;
-  readonly wholeSize: number;
 }
 
 function buildTurnView({
@@ -244,14 +253,8 @@ function buildTurnView({
   live,
   liveItems,
   canvases,
-  canvasesSize,
   whole,
-  wholeSize,
-}: BuildTurnParams): {
-  readonly view: TurnView;
-  readonly outOpenedAt: number;
-  readonly outOpenedWorked: boolean;
-} {
+}: BuildTurnParams): TurnRecord {
   const readySteps = steps ?? EMPTY_STEPS;
   const answer = turn.answer;
   let said: ChatsStep | undefined;
@@ -396,14 +399,11 @@ function buildTurnView({
     },
   };
 
-  turnViewCache.set(turn, {
+  return {
+    turn,
     run,
     feedStatus,
     steps,
-    canvases,
-    canvasesSize,
-    whole,
-    wholeSize,
     latest,
     joins,
     lastOfRun,
@@ -413,14 +413,19 @@ function buildTurnView({
     outOpenedAt,
     outOpenedWorked,
     view,
-  });
-
-  return { view, outOpenedAt, outOpenedWorked };
+  };
 }
 
 /**
  * Each turn's parts, groups, replies and live row. Only the latest turn takes the live
  * items, and only while its run goes.
+ *
+ * It keeps the views it derived last, by the first turn, and derives them again only from the
+ * first turn whose inputs changed. Past that turn it keeps the view of every turn whose inputs
+ * are the same, so while a run streams it derives the latest turn alone, and a page of earlier
+ * turns loaded in front derives only that page. A turn's inputs are its turn, run and steps, the
+ * canvases and whole texts, whether it is the latest, whether the turns beside it share its run,
+ * and, for the latest turn while it works, the live items.
  */
 export function transcriptTurns({
   turns,
@@ -435,12 +440,64 @@ export function transcriptTurns({
   const count = turns.length;
   const liveItems = live?.items ?? EMPTY_LIVE;
 
-  const runsById = indexRuns(runs);
-  const views: TurnView[] = [];
-  let openedAt = 0;
-  let openedWorked = false;
+  let offset = 0;
+  let found: Transcript | undefined;
+  for (const turn of turns) {
+    found = transcripts.get(turn);
+    if (found !== undefined) break;
+    offset += 1;
+  }
+  const last =
+    found !== undefined &&
+    found.canvases === canvases &&
+    found.canvasesSize === canvasesSize &&
+    found.whole === whole &&
+    found.wholeSize === wholeSize
+      ? found
+      : undefined;
+  const sameRuns =
+    last !== undefined &&
+    (last.runs === runs ||
+      (last.runs.length === runs.length && runs.every((run, i) => run === last.runs[i])));
+  const shownRuns = sameRuns ? last.runs : runs;
+  const sameWork = last !== undefined && last.work === work && last.workSize === work.size;
 
-  for (let index = 0; index < count; index++) {
+  let start = 0;
+  if (sameRuns && offset === 0) {
+    const limit = Math.min(count, last.turns.length);
+    let same = sameWork && turns === last.turns ? limit : 0;
+    while (same < limit) {
+      const turn = turns[same];
+      if (turn === undefined || turn !== last.turns[same]) break;
+      if (!sameWork) {
+        const feed = work.get(turn.id);
+        const record = last.records[same];
+        const steps = feed?.status === "ready" ? feed.data.steps : undefined;
+        if (feed?.status !== record?.feedStatus || steps !== record?.steps) break;
+      }
+      same += 1;
+    }
+    start = same === count && count === last.turns.length ? count : Math.max(0, same - 1);
+    if (start === count && live !== last.live) start = count - 1;
+
+    if (start === count) {
+      const first = turns[0];
+      if (first !== undefined && (!sameWork || turns !== last.turns)) {
+        transcripts.set(first, { ...last, turns, work, workSize: work.size });
+      }
+      return last.views;
+    }
+  }
+
+  const records = last === undefined || start === 0 ? [] : last.records.slice(0, start);
+  const views = last === undefined || start === 0 ? [] : last.views.slice(0, start);
+  const runsById = indexRuns(shownRuns);
+  const before = records[start - 1];
+  let openedAt = before?.outOpenedAt ?? 0;
+  let openedWorked = before?.outOpenedWorked ?? false;
+  let rebuilt = false;
+
+  for (let index = start; index < count; index++) {
     const turn = turns[index];
     if (turn === undefined) continue;
     const latest = index === count - 1;
@@ -453,32 +510,27 @@ export function transcriptTurns({
     const joins = index > 0 && turns[index - 1]?.run === turn.run;
     const lastOfRun = index === count - 1 || turns[index + 1]?.run !== turn.run;
 
-    const cached = turnViewCache.get(turn);
+    const prior = last?.records[index - offset];
     if (
-      cached !== undefined &&
-      cached.run === run &&
-      cached.feedStatus === feedStatus &&
-      cached.steps === steps &&
-      cached.canvases === canvases &&
-      cached.canvasesSize === canvasesSize &&
-      cached.whole === whole &&
-      cached.wholeSize === wholeSize &&
-      cached.latest === latest &&
-      cached.joins === joins &&
-      cached.lastOfRun === lastOfRun &&
-      (!joins || (cached.inOpenedAt === openedAt && cached.inOpenedWorked === openedWorked)) &&
-      (!working || cached.live === live)
+      prior !== undefined &&
+      prior.turn === turn &&
+      prior.run === run &&
+      prior.feedStatus === feedStatus &&
+      prior.steps === steps &&
+      prior.latest === latest &&
+      prior.joins === joins &&
+      prior.lastOfRun === lastOfRun &&
+      (!joins || (prior.inOpenedAt === openedAt && prior.inOpenedWorked === openedWorked)) &&
+      (!working || prior.live === live)
     ) {
-      openedAt = cached.outOpenedAt;
-      openedWorked = cached.outOpenedWorked;
-      views.push(cached.view);
+      openedAt = prior.outOpenedAt;
+      openedWorked = prior.outOpenedWorked;
+      records.push(prior);
+      views.push(prior.view);
       continue;
     }
 
-    const inOpenedAt: number = joins ? openedAt : parseTimestampMs(turn.created_at);
-    const inOpenedWorked: boolean = joins ? openedWorked : false;
-
-    const built = buildTurnView({
+    const record = buildTurnView({
       turn,
       run,
       state,
@@ -489,21 +541,42 @@ export function transcriptTurns({
       latest,
       joins,
       lastOfRun,
-      inOpenedAt,
-      inOpenedWorked,
+      inOpenedAt: joins ? openedAt : parseTimestampMs(turn.created_at),
+      inOpenedWorked: joins && openedWorked,
       live,
       liveItems,
+      canvases,
+      whole,
+    });
+    openedAt = record.outOpenedAt;
+    openedWorked = record.outOpenedWorked;
+    records.push(record);
+    views.push(record.view);
+    rebuilt = true;
+  }
+
+  const shown = !rebuilt && offset === 0 && last?.views.length === count ? last.views : views;
+
+  const first = turns[0];
+  if (first !== undefined) {
+    const moved = found?.turns[0];
+    if (moved !== undefined && moved !== first) transcripts.delete(moved);
+    transcripts.set(first, {
+      turns,
+      runs: shownRuns,
+      work,
+      workSize: work.size,
+      live,
       canvases,
       canvasesSize,
       whole,
       wholeSize,
+      records,
+      views: shown,
     });
-    openedAt = built.outOpenedAt;
-    openedWorked = built.outOpenedWorked;
-    views.push(built.view);
   }
 
-  return views;
+  return shown;
 }
 
 /**

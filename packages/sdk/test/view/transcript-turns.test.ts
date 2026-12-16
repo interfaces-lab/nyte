@@ -6,7 +6,7 @@ import {
   transcriptTurns,
   waitingLabel,
 } from "../../src/view/transcript-turns.ts";
-import type { TurnSteps } from "../../src/view/transcript-turns.ts";
+import type { TurnSteps, TurnView } from "../../src/view/transcript-turns.ts";
 import { visitBoundary } from "../../src/view/transcript-unread.ts";
 
 const AT = "2026-12-11T16:58:01.000Z";
@@ -285,37 +285,108 @@ test("the visit boundary waits for the transcript, then starts at the read mark"
   ).toBeNull();
 });
 
-test("transcriptTurns reuses cached TurnView objects for unchanged historical turns across streaming live updates", () => {
-  const firstTurn = turn("entry_1", "run_1", {
-    answer: { id: "entry_a", created_at: AT, sequence: "2", text: "First answer." },
-  });
-  const secondTurn = turn("entry_2", "run_2");
+test("each turn's view is the one a fresh derivation gives, as runs stream, steer, end, branch and load earlier turns", () => {
+  const derive = (input: Parameters<typeof transcriptTurns>[0]) => {
+    const views = transcriptTurns(input);
+
+    expect(views).toEqual(transcriptTurns(structuredClone(input)));
+
+    return views;
+  };
+  const shape = (views: readonly TurnView[]) =>
+    views.map((view) => [view.turn.id, view.latest, view.lastOfRun, view.joins]);
+  const first = turn("entry_1", "run_1");
+  const second = turn("entry_2", "run_2");
+  const steer = turn("entry_3", "run_2");
+  const before = [turn("entry_0", "run_0"), turn("entry_4", "run_1")];
   const runs = [run("run_1", "completed"), run("run_2", "running")];
-  const firstSteps = [thought, reply];
-  const secondSteps: ChatsStep[] = [];
-
-  const views1 = transcriptTurns({
-    turns: [firstTurn, secondTurn],
-    runs,
-    work: new Map([
-      ["entry_1", { status: "ready", data: { steps: firstSteps } }],
-      ["entry_2", { status: "ready", data: { steps: secondSteps } }],
-    ]),
-    live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Hello" }] },
-  });
-  const views2 = transcriptTurns({
-    turns: [firstTurn, secondTurn],
-    runs,
-    work: new Map([
-      ["entry_1", { status: "ready", data: { steps: firstSteps } }],
-      ["entry_2", { status: "ready", data: { steps: secondSteps } }],
-    ]),
-    live: { run: "run_2", items: [{ id: "live_1", kind: "text", text: "Hello world" }] },
+  const ended = [runs[0] ?? run("run_1", "completed"), run("run_2", "completed")];
+  const work = new Map(
+    Object.entries({
+      entry_0: steps(thought),
+      entry_1: steps(reply),
+      entry_2: steps(thought),
+      entry_3: steps(),
+      entry_4: steps(),
+    }),
+  );
+  const live = (text: string, on = "run_2") => ({
+    run: on,
+    items: [{ id: "live_1", kind: "text" as const, text }],
   });
 
-  expect(views2[0]).toBe(views1[0]);
-  expect(views2[1]).not.toBe(views1[1]);
-  expect(views2[1]?.groups).toMatchObject([
-    { kind: "response", parts: [{ markdown: "Hello world" }] },
+  const opened = derive({ turns: [first, second], runs, work, live: live("Hel") });
+  const streamed = derive({ turns: [first, second], runs, work, live: live("Hello") });
+
+  expect(streamed[0]).toBe(opened[0]);
+  expect(streamed[1]).not.toBe(opened[1]);
+
+  const steered = derive({ turns: [first, second, steer], runs, work, live: live("On it") });
+
+  expect(steered[0]).toBe(opened[0]);
+  expect(shape(steered)).toEqual([
+    ["entry_1", false, true, false],
+    ["entry_2", false, false, false],
+    ["entry_3", true, true, true],
+  ]);
+
+  const stopped = derive({ turns: [first, second, steer], runs: ended, work, live: undefined });
+
+  expect(stopped[0]).toBe(opened[0]);
+  expect(derive({ turns: [first, second, steer], runs: [...ended], work, live: undefined })).toBe(
+    stopped,
+  );
+
+  const answer = { id: "entry_a", created_at: AT, sequence: "9", text: "Done." };
+  const answered = { ...steer, answer };
+  const replied = derive({ turns: [first, second, answered], runs: ended, work, live: undefined });
+
+  expect(replied[2]?.reply).toBeDefined();
+
+  const paged = new Map([...work, ["entry_1", steps(thought, reply)]]);
+  const read = derive({
+    turns: [first, second, answered],
+    runs: ended,
+    work: paged,
+    live: undefined,
+  });
+
+  expect(read[0]?.parts.map((part) => part.id)).toEqual(["think:1", "text:1"]);
+  expect(read[1]).toBe(stopped[1]);
+
+  const older = [run("run_0", "completed"), ...ended];
+  const loaded = derive({
+    turns: [...before, first, second, answered],
+    runs: older,
+    work: paged,
+    live: undefined,
+  });
+
+  expect(loaded[2]?.joins).toBe(true);
+  expect(loaded[3]).toBe(read[1]);
+
+  const next = turn("entry_5", "run_3");
+  const started = derive({
+    turns: [...before, first, second, answered, next],
+    runs: [...older, run("run_3", "running")],
+    work: paged,
+    live: live("Next", "run_3"),
+  });
+
+  expect(shape(started).slice(4)).toEqual([
+    ["entry_3", false, true, true],
+    ["entry_5", true, true, false],
+  ]);
+
+  const branched = derive({
+    turns: [...before, first, turn("entry_6", "run_1")],
+    runs: older,
+    work: paged,
+    live: undefined,
+  });
+
+  expect(shape(branched).slice(2)).toEqual([
+    ["entry_1", false, false, true],
+    ["entry_6", true, true, true],
   ]);
 });
