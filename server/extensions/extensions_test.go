@@ -374,7 +374,7 @@ func TestAnExtensionsPromptsAndSkillsReachEveryRun(t *testing.T) {
 		t.Errorf("the run's prompt from ship is %q, want the extension's text", prompt)
 	}
 
-	if !strings.Contains(skills, "deploying: Ship it. ("+filepath.Join(skill, "SKILL.md")+")") {
+	if !strings.Contains(skills, "In "+filepath.Dir(skill)+":\n- deploying: Ship it.") {
 		t.Errorf("the run's skills are %q, want the extension's deploying skill, though the folder isn't trusted", skills)
 	}
 
