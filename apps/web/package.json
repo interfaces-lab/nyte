@@ -7,7 +7,6 @@
     "clean": "rm -rf node_modules .turbo .output .source .tanstack",
     "build": "node ../../scripts/icons.mjs && vite build",
     "colors:audit": "pnpm --dir ../../packages/ui check:tokens",
-    "sync:algolia": "node scripts/sync-algolia.mjs",
     "dev": "node ../../scripts/icons.mjs && vite dev",
     "start": "node .output/server/index.mjs",
     "typecheck": "node ../../scripts/icons.mjs && tsc --noEmit"
@@ -21,7 +20,6 @@
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
-    "algoliasearch": "^5.65.1",
     "cn": "^0.5.2",
     "fumadocs-core": "^16.20.0",
     "fumadocs-mdx": "^16.1.4",

@@ -4,11 +4,11 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { MobileMenu } from "~/components/site-nav/mobile-menu";
-import { useSearchShortcut } from "~/components/site-nav/search";
+import { SearchDialog, useSearchShortcut } from "~/components/site-nav/search";
+import { useNav } from "~/lib/pages";
 import { designRoute } from "~/lib/shared";
 import { DesignWordmark } from "./mark";
 import { DesignNav } from "./nav";
-import { DesignSearch } from "./search";
 
 export function DesignShell({ children }: { children: ReactNode }) {
   const [searching, setSearching] = useState(false);
@@ -54,7 +54,12 @@ export function DesignShell({ children }: { children: ReactNode }) {
         </aside>
         {children}
       </div>
-      <DesignSearch open={searching} onOpenChange={setSearching} />
+      <SearchDialog
+        open={searching}
+        onOpenChange={setSearching}
+        sections={useNav().design}
+        site="design"
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // oxlint-disable-next-line import/no-namespace -- fumadocs names its page tree types for namespace use, as PageTree.Node.
 import type * as PageTree from "fumadocs-core/page-tree";
-import type { AdvancedIndex } from "fumadocs-core/search/server";
+import { createSearchAPI } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
 import { designContent, docsContent } from "./content";
 import type { Site } from "./content";
@@ -184,17 +184,20 @@ export async function pageText(page: DocPage): Promise<string> {
   return `# ${page.title} (${page.url})\n\n${await sourcePage(page).data.getText("processed")}`;
 }
 
-export function searchIndexes(): Promise<AdvancedIndex[]> {
-  return Promise.all(
-    everyPage().map(async (page) => ({
-      id: page.url,
-      url: page.url,
-      title: page.title,
-      description: page.description,
-      structuredData: await sourcePage(page).data.structuredData(),
-    })),
-  );
-}
+/** Full-text search over every page, tagged with its site. It builds its index on first use. */
+export const search = createSearchAPI("advanced", {
+  indexes: () =>
+    Promise.all(
+      everyPage().map(async (page) => ({
+        id: page.url,
+        url: page.url,
+        title: page.title,
+        description: page.description,
+        tag: page.site,
+        structuredData: await sourcePage(page).data.structuredData(),
+      })),
+    ),
+});
 
 export function llmsIndex(): string {
   return [

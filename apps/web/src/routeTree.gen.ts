@@ -20,7 +20,6 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SiteLandingRouteImport } from './routes/_site/_landing'
 import { Route as SiteLegalRouteImport } from './routes/_site/_legal'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
-import { Route as ApiSearchRecordsRouteImport } from './routes/api/search-records'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignSplatRouteImport } from './routes/design/$'
 import { Route as LlmsDotmdxSplatRouteImport } from './routes/llms[.]mdx/$'
@@ -82,11 +81,6 @@ const ApiSearchRoute = ApiSearchRouteImport.update({
   path: '/api/search',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSearchRecordsRoute = ApiSearchRecordsRouteImport.update({
-  id: '/api/search-records',
-  path: '/api/search-records',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DesignIndexRoute = DesignIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -138,7 +132,6 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
@@ -156,7 +149,6 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
@@ -178,7 +170,6 @@ export interface FileRoutesById {
   '/_site/_landing': typeof SiteLandingRouteWithChildren
   '/_site/_legal': typeof SiteLegalRouteWithChildren
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
@@ -200,7 +191,6 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
@@ -218,7 +208,6 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
@@ -239,7 +228,6 @@ export interface FileRouteTypes {
     | '/_site/_landing'
     | '/_site/_legal'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
@@ -260,7 +248,6 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiSearchRoute: typeof ApiSearchRoute
-  ApiSearchRecordsRoute: typeof ApiSearchRecordsRoute
   LlmsDotmdxSplatRoute: typeof LlmsDotmdxSplatRoute
   OgSplatRoute: typeof OgSplatRoute
 }
@@ -342,13 +329,6 @@ declare module '@tanstack/react-router' {
       path: '/api/search'
       fullPath: '/api/search'
       preLoaderRoute: typeof ApiSearchRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/search-records': {
-      id: '/api/search-records'
-      path: '/api/search-records'
-      fullPath: '/api/search-records'
-      preLoaderRoute: typeof ApiSearchRecordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/design/': {
@@ -474,7 +454,6 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiSearchRoute: ApiSearchRoute,
-  ApiSearchRecordsRoute: ApiSearchRecordsRoute,
   LlmsDotmdxSplatRoute: LlmsDotmdxSplatRoute,
   OgSplatRoute: OgSplatRoute,
 }
