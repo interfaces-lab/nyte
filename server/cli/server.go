@@ -464,7 +464,7 @@ func (e *env) status() error {
 			var view struct {
 				Connected bool `json:"connected"`
 			}
-			if conn.Call(probeCtx, "models.list", nil, &view) == nil && view.Connected {
+			if conn.First(probeCtx, "models.watch", nil, &view) == nil && view.Connected {
 				engine = "connected"
 			}
 		}

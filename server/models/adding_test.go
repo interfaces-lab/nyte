@@ -18,7 +18,7 @@ func TestManyListingsChangeInOneCall(t *testing.T) {
 		{"model": narrow, "starred": true},
 		{"model": narrow, "hidden": true, "starred": false},
 	}}).AssertOK()
-	owner.Call("models.list", params{}).JSON().
+	owner.First("models.watch", params{}).JSON().
 		Count("listings", 2).
 		Equals("listings.0", params{"model": wide, "hidden": true}).
 		Equals("listings.1", params{"model": narrow, "hidden": true})
@@ -27,5 +27,5 @@ func TestManyListingsChangeInOneCall(t *testing.T) {
 		{"model": wide, "hidden": false},
 		{"model": narrow, "hidden": false},
 	}}).AssertOK()
-	owner.Call("models.list", params{}).JSON().Count("listings", 0)
+	owner.First("models.watch", params{}).JSON().Count("listings", 0)
 }

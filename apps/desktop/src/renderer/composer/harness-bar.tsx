@@ -41,7 +41,7 @@ export interface HarnessBarProps {
   readonly host: string;
   /** The harnesses and ACP agents this host can use, switched on or off. */
   readonly agents: readonly ModelsProvider[];
-  /** The IDs of the ones switched off, as models.list names them. */
+  /** The IDs of the ones switched off, as models.watch names them. */
   readonly off: readonly string[];
   /** No model provider is added, so Chat and Code have no model. */
   readonly needsProvider?: boolean;

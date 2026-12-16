@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import process from "node:process";
+import { first } from "@nyte-ai/sdk/server";
 import { app, clipboard, Menu, nativeImage, nativeTheme, Tray } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import { updateLabel } from "../shared/update-label.ts";
@@ -111,7 +112,7 @@ async function probe(options: HostTrayOptions): Promise<{ readonly reading: Host
   const engine =
     server === undefined
       ? undefined
-      : await server.call("models.list", {}).then(
+      : await first(server, "models.watch", {}).then(
           (view) => view.connected,
           () => undefined,
         );

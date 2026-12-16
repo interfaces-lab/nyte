@@ -2016,10 +2016,6 @@ export interface Methods {
     };
     result: {};
   };
-  "models.list": {
-    params: {};
-    result: ModelsView;
-  };
   "models.refresh": {
     params: {};
     result: {};
@@ -2992,9 +2988,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
-  "models.list": {
-    "repeatable": true
-  },
   "models.refresh": {},
   "models.set_default": {},
   "models.set_enabled": {},
@@ -3153,4 +3146,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "21502c15c7d0";
+export const schemaHash = "19af4079af2d";

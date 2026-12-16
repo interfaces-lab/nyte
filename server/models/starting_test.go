@@ -31,7 +31,7 @@ func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing
 	}
 	starting := func() *nytetest.JSON {
 		t.Helper()
-		return owner.Call("models.list", params{}).JSON()
+		return owner.First("models.watch", params{}).JSON()
 	}
 	chat := nytetest.NewID("chat")
 	owner.Call("chats.create", params{"id": chat}).AssertOK()
@@ -89,7 +89,7 @@ func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t 
 	agent := offering("opencode-acp", "acp", offered("big", nil))
 	listed := func(ids ...string) {
 		t.Helper()
-		view := app.Owner().Call("models.list", params{}).JSON().Count("providers", len(ids))
+		view := app.Owner().First("models.watch", params{}).JSON().Count("providers", len(ids))
 		for at, id := range ids {
 			view.Equals("providers."+string(rune('0'+at))+".id", id)
 		}
@@ -100,7 +100,7 @@ func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t 
 	listed("claude-code")
 
 	app.Restart()
-	app.Owner().Call("models.list", params{}).JSON().
+	app.Owner().First("models.watch", params{}).JSON().
 		Equals("connected", false).
 		Equals("default.model", model{Provider: "acme", ID: "wide-1"})
 	listed("acme", "claude-code", "opencode-acp")
@@ -130,7 +130,7 @@ func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
 	app.Engine().Call("engine.publish", params{"providers": []params{harness, agent, acme}}).AssertOK()
 	list := func() *nytetest.JSON {
 		t.Helper()
-		return owner.Call("models.list", params{}).JSON()
+		return owner.First("models.watch", params{}).JSON()
 	}
 
 	owner.Call("models.set_default", params{"model": opus}).AssertOK()
@@ -179,7 +179,7 @@ func TestAListPublishedWithAModelPerModeSetIsRestoredWithoutThem(t *testing.T) {
 	app.Engine().Call("engine.publish", params{"providers": []params{wide}}).AssertOK()
 	app.Restart()
 
-	app.Owner().Call("models.list", params{}).JSON().
+	app.Owner().First("models.watch", params{}).JSON().
 		Count("providers.0.models", 2).
 		Equals("providers.0.models.0.id", "wide-1").
 		Equals("providers.0.models.1.id", "narrow-1").

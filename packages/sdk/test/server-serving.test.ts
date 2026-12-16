@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { getEventListeners } from "node:events";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { connect, extensionHost, ServerError } from "../src/server/client.ts";
+import { connect, extensionHost, first, ServerError } from "../src/server/client.ts";
 import type { Extension, ServiceHandlers } from "../src/server/client.ts";
 import { dial, localSocket } from "../src/server/node.ts";
 import { SERVER_START_MS, startServer } from "../src/server/testing.ts";
@@ -53,7 +53,7 @@ test("the owner canceling a sign-in aborts the engine's callback, and the owner 
 
   const engine = dial(rig.engineSocket, { models });
 
-  await expect.poll(async () => (await rig.server.call("models.list", {})).connected).toBe(true);
+  await expect.poll(async () => (await first(rig.server, "models.watch", {})).connected).toBe(true);
 
   const steps: string[] = [];
   const login = { id: "login-1", provider: "acme", method: "oauth" };
@@ -210,7 +210,9 @@ test("localSocket sends ?serve params only when given, and dial skips undefined 
   const host = extensionHost([makeExtension("local_serve_test")]);
   const serving = connect(dialSocket(["extension", "models"]), { extension: host.service });
   try {
-    await expect.poll(async () => (await rig.server.call("models.list", {})).connected).toBe(true);
+    await expect
+      .poll(async () => (await first(rig.server, "models.watch", {})).connected)
+      .toBe(true);
     const stop = new AbortController();
     for await (const event of serving.watch(
       "extensions.register",
@@ -244,7 +246,9 @@ test("localSocket sends ?serve params only when given, and dial skips undefined 
       id: `entry_${randomUUIDv7()}`,
     });
     expect(answer.notice).toBe("pong");
-    await expect.poll(async () => (await rig.server.call("models.list", {})).connected).toBe(false);
+    await expect
+      .poll(async () => (await first(rig.server, "models.watch", {})).connected)
+      .toBe(false);
   } finally {
     stopMixed.abort();
     await running;

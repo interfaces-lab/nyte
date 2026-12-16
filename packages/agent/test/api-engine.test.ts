@@ -5,6 +5,7 @@ import type { Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { first } from "@nyte-ai/sdk/server";
 import type { ModelsProvider, ModelsStep, ModelsView } from "@nyte-ai/sdk/server";
 import { apiEngine } from "../src/api/engine.ts";
 import type { Clock } from "../src/api/loop.ts";
@@ -215,7 +216,7 @@ afterAll(async () => {
 
 const turns = (fake: FakeProvider): Asked[] =>
   fake.asked.filter((asked) => !asked.system.startsWith("You name conversations"));
-const view = (): Promise<ModelsView> => rig.server.call("models.list", {});
+const view = (): Promise<ModelsView> => first(rig.server, "models.watch", {});
 const provider = async (id: string): Promise<ModelsProvider | undefined> =>
   (await view()).providers.find((each) => each.id === id);
 const chatOn = (

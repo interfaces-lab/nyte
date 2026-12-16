@@ -3021,12 +3021,6 @@
             d: "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models",
           },
           {
-            m: "models.list",
-            c: ["owner"],
-            s: false,
-            d: "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor…",
-          },
-          {
             m: "models.offered",
             c: ["owner"],
             s: false,
@@ -3072,7 +3066,7 @@
             m: "models.watch",
             c: ["owner"],
             s: true,
-            d: "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and…",
+            d: "Follow every provider: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when…",
           },
           {
             m: "ports.forward",
