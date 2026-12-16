@@ -16,7 +16,15 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { createContext, use, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import {
+  Activity,
+  createContext,
+  use,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { ComposerFocus } from "../composer/composer.tsx";
 import { dropAt } from "../layout/drop.ts";
@@ -151,7 +159,8 @@ function renderChatPane(pane: PaneNode<ChatPane>): ReactNode {
  * with the chat's menu, its folder, then the pane's actions, which name what they ask of the
  * engine. Under its header the focused pane seats the closed workbench's rail at its end
  * edge. A sidebar chat dragged over the panes shows where it would land, and lands there on
- * release.
+ * release. A chat in a tab its stack doesn't show keeps its rows and scroll but stops following
+ * the chat, so a run streaming there costs nothing; shown again, it reads the chat afresh.
  */
 export function ChatPanes({
   layout,
@@ -272,20 +281,22 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
       <WorkbenchRailSeat taken={focused}>
         <PaneBody dims>
           {content.kind === "chat" ? (
-            <ChatScreen
-              key={content.chat}
-              connection={services.connection}
-              chatId={content.chat}
-              fallbackFolder={services.rowFor(content.chat)?.folder ?? services.draftFolder}
-              modelsView={services.modelsView}
-              activityRecords={services.activityRecords}
-              chats={services.chats}
-              onOpenChat={services.onOpenChat}
-              disabled={services.disabled}
-              inputRef={composer}
-              onMarkRead={services.onMarkRead}
-              visible={shown}
-            />
+            <Activity mode={shown ? "visible" : "hidden"}>
+              <ChatScreen
+                key={content.chat}
+                connection={services.connection}
+                chatId={content.chat}
+                fallbackFolder={services.rowFor(content.chat)?.folder ?? services.draftFolder}
+                modelsView={services.modelsView}
+                activityRecords={services.activityRecords}
+                chats={services.chats}
+                onOpenChat={services.onOpenChat}
+                disabled={services.disabled}
+                inputRef={composer}
+                onMarkRead={services.onMarkRead}
+                visible={shown}
+              />
+            </Activity>
           ) : (
             <NewChatScreen
               key={content.draft}
