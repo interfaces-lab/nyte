@@ -46,6 +46,7 @@ export default defineConfig({
   mdxOptions: {
     remarkPlugins: (plugins) => [remarkModel, remarkExamples, ...plugins],
     valueToExport: ["examples"],
+    remarkStructureOptions: { filterElement: () => false },
     remarkCodeTabOptions: false,
     remarkNpmOptions: false,
     rehypeCodeOptions: {
