@@ -158,17 +158,10 @@ function runningTasks(messages: readonly Message[]): ReadonlySet<string> {
 const EMPTY_STEPS: readonly ChatsStep[] = [];
 const EMPTY_LIVE: readonly ChatsLiveItem[] = [];
 const EMPTY_MESSAGES: readonly Message[] = [];
-const EMPTY_WRITTEN: ReadonlyMap<string, number> = new Map();
 const EMPTY_TASKS: ReadonlySet<string> = new Set();
-
-interface CachedWrittenPrefix {
-  readonly steps: readonly ChatsStep[];
-  readonly map: ReadonlyMap<string, number>;
-}
 
 const runsIndexCache = new WeakMap<readonly ChatsRunView[], ReadonlyMap<IdEntry, ChatsRunView>>();
 const writtenSequenceCache = new WeakMap<readonly ChatsStep[], ReadonlyMap<string, number>>();
-const writtenPrefixCache = new WeakMap<ChatsStep, CachedWrittenPrefix>();
 
 function indexRuns(runs: readonly ChatsRunView[]): ReadonlyMap<IdEntry, ChatsRunView> {
   const cached = runsIndexCache.get(runs);
@@ -182,59 +175,15 @@ function indexRuns(runs: readonly ChatsRunView[]): ReadonlyMap<IdEntry, ChatsRun
   return map;
 }
 
-function sameWrittenStep(a: ChatsStep | undefined, b: ChatsStep | undefined): boolean {
-  if (a === b) return true;
-  if (a === undefined || b === undefined) return false;
-  if (a.kind !== "text" && b.kind !== "text") return true;
-  return a.kind === "text" && b.kind === "text" && a.key === b.key && a.sequence === b.sequence;
-}
-
 function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> {
-  const length = steps.length;
-  if (length === 0) return EMPTY_WRITTEN;
   const cached = writtenSequenceCache.get(steps);
   if (cached !== undefined) return cached;
-
-  const first = steps[0];
-  const prev = first === undefined ? undefined : writtenPrefixCache.get(first);
-  if (prev !== undefined && length >= prev.steps.length) {
-    const prevSteps = prev.steps;
-    const prevLength = prevSteps.length;
-    let allMatch = true;
-    for (let i = 0; i < prevLength; i++) {
-      if (!sameWrittenStep(steps[i], prevSteps[i])) {
-        allMatch = false;
-        break;
-      }
-    }
-    if (allMatch) {
-      let extended: Map<string, number> | undefined;
-      for (let i = prevLength; i < length; i++) {
-        const step = steps[i];
-        if (step !== undefined && step.kind === "text") {
-          extended ??= new Map(prev.map);
-          extended.set(step.key, Number(step.sequence));
-        }
-      }
-      const result = extended ?? prev.map;
-      writtenSequenceCache.set(steps, result);
-      if (first !== undefined) writtenPrefixCache.set(first, { steps, map: result });
-      return result;
-    }
+  const map = new Map<string, number>();
+  for (const step of steps) {
+    if (step.kind === "text") map.set(step.key, Number(step.sequence));
   }
-
-  let map: Map<string, number> | undefined;
-  for (let i = 0; i < length; i++) {
-    const step = steps[i];
-    if (step !== undefined && step.kind === "text") {
-      map ??= new Map();
-      map.set(step.key, Number(step.sequence));
-    }
-  }
-  const result = map ?? EMPTY_WRITTEN;
-  writtenSequenceCache.set(steps, result);
-  if (first !== undefined) writtenPrefixCache.set(first, { steps, map: result });
-  return result;
+  writtenSequenceCache.set(steps, map);
+  return map;
 }
 
 interface CachedTurn {
@@ -256,24 +205,7 @@ interface CachedTurn {
   readonly view: TurnView;
 }
 
-interface CachedTranscriptResult {
-  readonly runs: readonly ChatsRunView[];
-  readonly work: ReadonlyMap<IdEntry, TurnSteps>;
-  readonly workSize: number;
-  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly canvasesSize: number;
-  readonly whole: ReadonlyMap<string, string> | undefined;
-  readonly wholeSize: number;
-  readonly live: ChatsLive | undefined;
-  readonly lastWorking: boolean;
-  readonly lastFeed: TurnSteps | undefined;
-  readonly lastInOpenedAt: number;
-  readonly lastInOpenedWorked: boolean;
-  readonly views: readonly TurnView[];
-}
-
 const turnViewCache = new WeakMap<ChatsTurn, CachedTurn>();
-const transcriptResultCache = new WeakMap<readonly ChatsTurn[], CachedTranscriptResult>();
 
 interface BuildTurnParams {
   readonly turn: ChatsTurn;
@@ -506,82 +438,13 @@ export function transcriptTurns({
 }: TranscriptInput): readonly TurnView[] {
   const canvasesSize = canvases?.size ?? 0;
   const wholeSize = whole?.size ?? 0;
-  const workSize = work.size;
   const count = turns.length;
   const liveItems = live?.items ?? EMPTY_LIVE;
-
-  const cachedResult = transcriptResultCache.get(turns);
-  if (
-    cachedResult !== undefined &&
-    cachedResult.runs === runs &&
-    cachedResult.work === work &&
-    cachedResult.workSize === workSize &&
-    cachedResult.canvases === canvases &&
-    cachedResult.canvasesSize === canvasesSize &&
-    cachedResult.whole === whole &&
-    cachedResult.wholeSize === wholeSize
-  ) {
-    if (count === 0) return cachedResult.views;
-    const lastTurn = turns[count - 1];
-    if (lastTurn !== undefined && work.get(lastTurn.id) === cachedResult.lastFeed) {
-      if (cachedResult.live === live || !cachedResult.lastWorking) return cachedResult.views;
-
-      const runsById = indexRuns(runs);
-      const run = runsById.get(lastTurn.run);
-      const state = runState(run);
-      const feed = cachedResult.lastFeed;
-      const feedStatus = feed?.status;
-      const steps = feed?.status === "ready" ? feed.data.steps : undefined;
-      const joins = count > 1 && turns[count - 2]?.run === lastTurn.run;
-      const built = buildTurnView({
-        turn: lastTurn,
-        run,
-        state,
-        working: state === "running",
-        feed,
-        feedStatus,
-        steps,
-        latest: true,
-        joins,
-        lastOfRun: true,
-        inOpenedAt: cachedResult.lastInOpenedAt,
-        inOpenedWorked: cachedResult.lastInOpenedWorked,
-        live,
-        liveItems,
-        canvases,
-        canvasesSize,
-        whole,
-        wholeSize,
-      });
-      const views = cachedResult.views.slice();
-      views[count - 1] = built.view;
-      transcriptResultCache.set(turns, {
-        runs,
-        work,
-        workSize,
-        canvases,
-        canvasesSize,
-        whole,
-        wholeSize,
-        live,
-        lastWorking: built.view.working,
-        lastFeed: feed,
-        lastInOpenedAt: cachedResult.lastInOpenedAt,
-        lastInOpenedWorked: cachedResult.lastInOpenedWorked,
-        views,
-      });
-      return views;
-    }
-  }
 
   const runsById = indexRuns(runs);
   const views: TurnView[] = [];
   let openedAt = 0;
   let openedWorked = false;
-  let lastWorking = false;
-  let lastFeed: TurnSteps | undefined;
-  let lastInOpenedAt = 0;
-  let lastInOpenedWorked = false;
 
   for (let index = 0; index < count; index++) {
     const turn = turns[index];
@@ -612,12 +475,6 @@ export function transcriptTurns({
       (!joins || (cached.inOpenedAt === openedAt && cached.inOpenedWorked === openedWorked)) &&
       (!working || cached.live === live)
     ) {
-      if (latest) {
-        lastWorking = working;
-        lastFeed = feed;
-        lastInOpenedAt = cached.inOpenedAt;
-        lastInOpenedWorked = cached.inOpenedWorked;
-      }
       openedAt = cached.outOpenedAt;
       openedWorked = cached.outOpenedWorked;
       views.push(cached.view);
@@ -647,32 +504,10 @@ export function transcriptTurns({
       whole,
       wholeSize,
     });
-    if (latest) {
-      lastWorking = working;
-      lastFeed = feed;
-      lastInOpenedAt = inOpenedAt;
-      lastInOpenedWorked = inOpenedWorked;
-    }
     openedAt = built.outOpenedAt;
     openedWorked = built.outOpenedWorked;
     views.push(built.view);
   }
-
-  transcriptResultCache.set(turns, {
-    runs,
-    work,
-    workSize,
-    canvases,
-    canvasesSize,
-    whole,
-    wholeSize,
-    live,
-    lastWorking,
-    lastFeed,
-    lastInOpenedAt,
-    lastInOpenedWorked,
-    views,
-  });
 
   return views;
 }

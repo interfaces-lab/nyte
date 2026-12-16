@@ -618,9 +618,6 @@ interface CachedTurnSlice {
   readonly liveWork: WorkRow | undefined;
   readonly stepGroup: CachedStepGroupWords | undefined;
   readonly items: readonly TranscriptItem[];
-  itemEnd: number;
-  endPrompted: number | undefined;
-  endLiveWork: WorkRow | undefined;
   gen: number;
 }
 
@@ -639,13 +636,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
   const previous = new Map<string, TranscriptItem>();
   const prevById = new Map<IdEntry, CachedTurnSlice>();
   let prevSlices: CachedTurnSlice[] = [];
-  let prevItems: readonly TranscriptItem[] = [];
-  let prevParent: IdChat | undefined;
-  let prevFresh = false;
-  let prevUnread: string | undefined;
-  let prevEarlierFlag = false;
-  let prevReports: ReadonlySet<IdRun> | undefined;
-  let prevReportsSize = 0;
   let prevEarlier: TranscriptItem | undefined;
   let prevWaiting: TranscriptItem[] = [];
   let prevLive: TranscriptItem | undefined;
@@ -656,7 +646,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     const gen = generation;
     const stale: TranscriptItem[] = [];
     const { turns, parent, fresh, unread, reports } = source;
-    const reportsSize = reports?.size ?? 0;
     const turnCount = turns.length;
 
     const resolveItem = (row: TranscriptRow, afterWork: boolean): TranscriptItem => {
@@ -673,57 +662,24 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
       return next;
     };
 
-    let prefixTurns = 0;
-    if (
-      prevSlices.length > 0 &&
-      parent === prevParent &&
-      fresh === prevFresh &&
-      unread === prevUnread &&
-      source.earlier === prevEarlierFlag &&
-      reports === prevReports &&
-      reportsSize === prevReportsSize
-    ) {
-      const limit = Math.min(turnCount, prevSlices.length);
-      while (prefixTurns < limit && prevSlices[prefixTurns]?.view === turns[prefixTurns]) {
-        prefixTurns += 1;
-      }
-    }
-
-    let items: TranscriptItem[];
-    let nextSlices: CachedTurnSlice[];
+    const items: TranscriptItem[] = [];
+    const nextSlices: CachedTurnSlice[] = [];
     let prevWasWork = false;
     let prompted: number | undefined;
     let live: WorkRow | undefined;
 
-    if (prefixTurns > 0) {
-      const lastPrefix = prevSlices[prefixTurns - 1];
-      if (lastPrefix !== undefined) {
-        items = prevItems.slice(0, lastPrefix.itemEnd);
-        nextSlices = prevSlices.slice(0, prefixTurns);
-        prevWasWork = lastPrefix.endWasWork;
-        prompted = lastPrefix.endPrompted;
-        live = lastPrefix.endLiveWork;
-      } else {
-        items = [];
-        nextSlices = [];
-        prefixTurns = 0;
-      }
-    } else {
-      items = [];
-      nextSlices = [];
-      if (source.earlier) {
-        const earlierItem = resolveItem(EARLIER_ROW, false);
-        items.push(earlierItem);
-        prevEarlier = earlierItem;
-      } else if (prevEarlier !== undefined) {
-        stale.push(prevEarlier);
-        prevEarlier = undefined;
-      }
+    if (source.earlier) {
+      const earlierItem = resolveItem(EARLIER_ROW, false);
+      items.push(earlierItem);
+      prevEarlier = earlierItem;
+    } else if (prevEarlier !== undefined) {
+      stale.push(prevEarlier);
+      prevEarlier = undefined;
     }
 
     let sameTurnIds = prevSlices.length === turnCount;
 
-    for (let i = prefixTurns; i < turnCount; i += 1) {
+    for (let i = 0; i < turnCount; i += 1) {
       const view = turns[i];
       if (view === undefined) continue;
       const turnId = view.turn.id;
@@ -763,9 +719,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
           }
           prevWasWork = cached.endWasWork;
           if (cached.liveWork !== undefined) live = cached.liveWork;
-          cached.itemEnd = items.length;
-          cached.endPrompted = prompted;
-          cached.endLiveWork = live;
           continue;
         }
       }
@@ -851,9 +804,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
         liveWork,
         stepGroup: turn.stepGroup,
         items: sliceItems,
-        itemEnd: items.length,
-        endPrompted: prompted,
-        endLiveWork: live,
         gen,
       };
       nextSlices.push(slice);
@@ -861,7 +811,7 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     }
 
     if (!sameTurnIds) {
-      for (let i = prefixTurns; i < prevSlices.length; i += 1) {
+      for (let i = 0; i < prevSlices.length; i += 1) {
         const oldSlice = prevSlices[i];
         if (oldSlice === undefined || oldSlice.gen === gen) continue;
         if (prevById.get(oldSlice.view.turn.id) === oldSlice) {
@@ -926,14 +876,6 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
         }
       }
     }
-
-    prevItems = items;
-    prevParent = parent;
-    prevFresh = fresh;
-    prevUnread = unread;
-    prevEarlierFlag = source.earlier;
-    prevReports = reports;
-    prevReportsSize = reportsSize;
 
     return items;
   };

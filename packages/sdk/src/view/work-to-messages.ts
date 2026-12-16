@@ -451,7 +451,6 @@ interface CachedToolStep {
 type CachedStepEntry = CachedTextLikeStep | CachedToolStep;
 
 interface SettledStepsCache {
-  readonly steps: readonly ChatsStep[];
   readonly answer: IdEntry | undefined;
   readonly run: RunState;
   readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
@@ -460,8 +459,6 @@ interface SettledStepsCache {
   readonly whole: ReadonlyMap<string, string> | undefined;
   readonly wholeSize: number;
   readonly messages: readonly Message[];
-  readonly stepMessageStart: readonly number[];
-  readonly stepLastAt: readonly number[];
   readonly lastAt: number;
   readonly openTools: readonly OpenToolRef[];
   savedKeys: ReadonlySet<string> | undefined;
@@ -471,7 +468,6 @@ const EMPTY_MESSAGES: readonly Message[] = [];
 const EMPTY_OPEN_TOOLS: readonly OpenToolRef[] = [];
 const stepConversionCache = new WeakMap<ChatsStep, CachedStepEntry>();
 const settledStepsCache = new WeakMap<readonly ChatsStep[], SettledStepsCache>();
-const settledPrefixCache = new WeakMap<ChatsStep, SettledStepsCache>();
 
 function toolMessage(
   step: ChatsStep,
@@ -568,73 +564,16 @@ export function stepMessages({
     openTools = cached.openTools;
     cacheEntry = cached;
   } else {
-    const first = steps[0];
-    const prefix = first === undefined ? undefined : settledPrefixCache.get(first);
-    let startIndex = 0;
-    let built: Message[];
-    let stepMessageStart: number[];
-    let stepLastAt: number[];
-    let nextOpenTools: OpenToolRef[];
-    let reusableSavedKeys: ReadonlySet<string> | undefined;
+    const built: Message[] = [];
+    const nextOpenTools: OpenToolRef[] = [];
+    lastAt = 0;
 
-    if (
-      prefix !== undefined &&
-      prefix.answer === answer &&
-      prefix.run === run &&
-      prefix.canvases === canvases &&
-      prefix.canvasesSize === canvasesSize &&
-      prefix.turn === turn &&
-      prefix.whole === whole &&
-      prefix.wholeSize === wholeSize
-    ) {
-      const limit = Math.min(steps.length, prefix.steps.length);
-      let matched = 0;
-      while (matched < limit && steps[matched] === prefix.steps[matched]) {
-        matched += 1;
-      }
-      if (matched > 0) {
-        const msgCut =
-          matched === prefix.steps.length
-            ? prefix.messages.length
-            : (prefix.stepMessageStart[matched] ?? 0);
-        built = prefix.messages.slice(0, msgCut);
-        stepMessageStart = prefix.stepMessageStart.slice(0, matched);
-        stepLastAt = prefix.stepLastAt.slice(0, matched);
-        lastAt = stepLastAt[matched - 1] ?? 0;
-        nextOpenTools =
-          prefix.openTools.length === 0
-            ? []
-            : prefix.openTools.filter((entry) => entry.stepIndex < matched);
-        startIndex = matched;
-        if (matched === prefix.steps.length && prefix.savedKeys !== undefined) {
-          reusableSavedKeys = prefix.savedKeys;
-        }
-      } else {
-        built = [];
-        stepMessageStart = [];
-        stepLastAt = [];
-        lastAt = 0;
-        nextOpenTools = [];
-      }
-    } else {
-      built = [];
-      stepMessageStart = [];
-      stepLastAt = [];
-      lastAt = 0;
-      nextOpenTools = [];
-    }
-
-    for (let i = startIndex; i < steps.length; i++) {
-      stepMessageStart.push(built.length);
+    for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
-      if (step === undefined) {
-        stepLastAt.push(lastAt);
-        continue;
-      }
+      if (step === undefined) continue;
 
       if (step.kind === "text" && step.entry === answer) {
         lastAt = parseTimestampMs(step.created_at);
-        stepLastAt.push(lastAt);
         continue;
       }
 
@@ -735,27 +674,11 @@ export function stepMessages({
           break;
         }
       }
-      stepLastAt.push(lastAt);
-    }
-
-    let nextSavedKeys: ReadonlySet<string> | undefined;
-    if (reusableSavedKeys !== undefined) {
-      if (startIndex === steps.length) {
-        nextSavedKeys = reusableSavedKeys;
-      } else {
-        const grown = new Set(reusableSavedKeys);
-        for (let i = startIndex; i < steps.length; i++) {
-          const step = steps[i];
-          if (step !== undefined) grown.add(step.key);
-        }
-        nextSavedKeys = grown;
-      }
     }
 
     baseMessages = built;
     openTools = nextOpenTools.length === 0 ? EMPTY_OPEN_TOOLS : nextOpenTools;
     cacheEntry = {
-      steps,
       answer,
       run,
       canvases,
@@ -764,14 +687,11 @@ export function stepMessages({
       whole,
       wholeSize,
       messages: built,
-      stepMessageStart,
-      stepLastAt,
       lastAt,
       openTools,
-      savedKeys: nextSavedKeys,
+      savedKeys: undefined,
     };
     settledStepsCache.set(steps, cacheEntry);
-    if (first !== undefined) settledPrefixCache.set(first, cacheEntry);
   }
 
   if (live.length === 0) return baseMessages;
