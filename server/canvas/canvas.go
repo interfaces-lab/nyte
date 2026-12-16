@@ -77,12 +77,13 @@ type PreviewParams struct {
 	Theme  Theme             `json:"theme,omitzero" jsonschema:"the theme the owner's window shows when left out"`
 }
 
-// Theme is the theme a canvas is drawn in: light or dark.
+// Theme is the theme a canvas is drawn in: light or dark. Empty, as a model
+// may send it, is the theme the owner's window shows.
 type Theme string
 
 // JSONSchema returns the JSON Schema the API checks a Theme against.
 func (Theme) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "string", Enum: []any{"light", "dark"}}
+	return &jsonschema.Schema{Type: "string", Enum: []any{"", "light", "dark"}}
 }
 
 // ClientPreviewParams are what the server sends a client serving canvas, to

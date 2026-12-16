@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
@@ -288,7 +287,6 @@ func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall
 	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[id.Chat]():     id.Chat{}.JSONSchema(),
 		reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema(),
-		reflect.TypeFor[abs.Path]():    abs.Path("").JSONSchema(),
 		reflect.TypeFor[lineNumber]():  {Type: "integer", Minimum: new(1.0)},
 		reflect.TypeFor[count]():       {Type: "integer", Minimum: new(0.0)},
 		reflect.TypeFor[nonBlank]():    {Type: "string", Pattern: `\S`},

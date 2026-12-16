@@ -194,6 +194,7 @@ func TestToolsCall(t *testing.T) {
 	}{
 		{name: "a command's output is the result", tool: "shell", input: params{"command": "echo out; echo err >&2"}, outcome: "ok", says: "out\nerr\n"},
 		{name: "a command runs in the chat's folder when it names none", folder: chatFolder, tool: "shell", input: params{"command": "pwd"}, outcome: "ok", says: chatFolder + "\n"},
+		{name: "an empty cwd, as models send, is none", folder: chatFolder, tool: "shell", input: params{"command": "pwd", "cwd": ""}, outcome: "ok", says: chatFolder + "\n"},
 		{name: "the folder given wins over the chat's", folder: chatFolder, tool: "shell", input: params{"command": "pwd", "cwd": folder}, outcome: "ok", says: folder + "\n"},
 		{name: "a command that prints nothing has an empty result", tool: "shell", input: params{"command": "true"}, outcome: "ok"},
 		{name: "a command that exits with a failure is an error", tool: "shell", input: params{"command": "echo no; exit 3"}, outcome: "error", says: "no\n"},

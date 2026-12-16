@@ -5,9 +5,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/chats"
 )
 
@@ -21,16 +21,18 @@ const (
 type threadStartInput struct {
 	Prompt    nonBlank `json:"prompt"`
 	Title     string   `json:"title,omitzero" jsonschema:"Sidebar name."`
-	Workspace abs.Path "json:\"workspace,omitzero\" jsonschema:\"Folder path from `thread_list`.\""
+	Workspace string   "json:\"workspace,omitzero\" jsonschema:\"Folder path from `thread_list`.\""
 	Model     string   `json:"model,omitzero" jsonschema:"provider/id. Only when the user asks for one."`
 }
 
 func (b *Broker) threadStart(ctx context.Context, call *chats.ToolCall, input threadStartInput) (string, chats.Outcome) {
-	opening := chats.Opening{Prompt: string(input.Prompt), Title: strings.TrimSpace(input.Title), Folder: string(input.Workspace)}
-	if opening.Folder != "" {
-		if info, err := os.Stat(opening.Folder); err != nil || !info.IsDir() {
+	// An empty workspace is a left-out one, as a model sends it.
+	opening := chats.Opening{Prompt: string(input.Prompt), Title: strings.TrimSpace(input.Title)}
+	if input.Workspace != "" {
+		if info, err := os.Stat(input.Workspace); !filepath.IsAbs(input.Workspace) || err != nil || !info.IsDir() {
 			return fmt.Sprintf("No folder is %s. Pass a folder's absolute path, as `thread_list` shows it.", input.Workspace), chats.OutcomeError
 		}
+		opening.Folder = filepath.Clean(input.Workspace)
 	}
 	if input.Model != "" {
 		provider, model, ok := strings.Cut(input.Model, "/")

@@ -140,7 +140,7 @@ export interface CanvasRenderResult {
   canvas?: string;
   errors?: string[];
 }
-export type CanvasTheme = "light" | "dark";
+export type CanvasTheme = "" | "light" | "dark";
 export interface CanvasView {
   canvas: string;
   call: string;
@@ -3225,4 +3225,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "11ae9c8488d8";
+export const schemaHash = "4fdf536fdebd";

@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/supervisor"
@@ -132,15 +132,19 @@ func (b *Broker) edit(_ context.Context, call *chats.ToolCall, input editInput) 
 }
 
 type shellInput struct {
-	Command    string   `json:"command" jsonschema:"the command line to run"`
-	Dir        abs.Path `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
-	Background bool     `json:"background,omitzero" jsonschema:"let it go on as a job"`
+	Command    string `json:"command" jsonschema:"the command line to run"`
+	Dir        string `json:"cwd,omitzero" jsonschema:"the folder to run in, as an absolute path; the chat's folder when left out"`
+	Background bool   `json:"background,omitzero" jsonschema:"let it go on as a job"`
 }
 
 func (b *Broker) shell(ctx context.Context, call *chats.ToolCall, input shellInput) (string, chats.Outcome) {
-	dir := cmp.Or(string(input.Dir), call.Folder, b.home)
-	if dir == "" {
+	// An empty cwd is a left-out one, as a model sends it.
+	dir := cmp.Or(input.Dir, call.Folder, b.home)
+	switch {
+	case dir == "":
 		return "This chat has no folder and the owner's home is unknown; give cwd.", chats.OutcomeError
+	case !filepath.IsAbs(dir):
+		return fmt.Sprintf("cwd is %q; give an absolute path", dir), chats.OutcomeError
 	}
 	if input.Background {
 		return b.startJob(ctx, call, dir, input.Command)

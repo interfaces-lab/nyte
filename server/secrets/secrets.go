@@ -53,10 +53,12 @@ func (Name) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: validName.String()}
 }
 
+// days is how many days a secret is kept, up to 30. Zero is the same as
+// left out: the secret is kept until it is removed.
 type days int
 
 func (days) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{Type: "integer", Minimum: new(1.0), Maximum: new(30.0)}
+	return &jsonschema.Schema{Type: "integer", Minimum: new(0.0), Maximum: new(30.0)}
 }
 
 type putResult struct {

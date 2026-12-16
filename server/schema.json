@@ -2591,7 +2591,7 @@
             "days": {
               "type": "integer",
               "description": "days to keep this secret, omitted for no expiry",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 30
             }
           },
@@ -3891,7 +3891,7 @@
         }
       }
     },
-    "canvas.Theme": { "type": "string", "enum": ["light", "dark"] },
+    "canvas.Theme": { "type": "string", "enum": ["", "light", "dark"] },
     "canvas.View": {
       "type": "object",
       "properties": {
@@ -6433,7 +6433,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "11ae9c8488d8",
+  "hash": "4fdf536fdebd",
   "services": {
     "type": "object",
     "properties": {
