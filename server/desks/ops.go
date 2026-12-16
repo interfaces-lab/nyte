@@ -46,8 +46,11 @@ type Bench struct {
 	Layout *Layout    `json:"layout,omitzero"`
 }
 
+// BenchKind says what a bench tab shows.
 type BenchKind string
 
+// The kinds of bench tab: a terminal, the changes of a scope, the Editor, a
+// file, a browser page, and a side chat.
 const (
 	BenchTerminal BenchKind = "terminal"
 	BenchChanges  BenchKind = "changes"
@@ -57,23 +60,31 @@ const (
 	BenchSide     BenchKind = "side"
 )
 
+// JSONSchema returns the JSON Schema the API checks a BenchKind against.
 func (BenchKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{BenchTerminal, BenchChanges, BenchEditor, BenchFile, BenchBrowser, BenchSide}}
 }
 
+// Owner says who opened a terminal tab.
 type Owner string
 
+// The owners of a terminal tab: the person, whose shell they type into, or an
+// agent's job, shown read-only.
 const (
 	OwnerUser Owner = "user"
 	OwnerJob  Owner = "job"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Owner against.
 func (Owner) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OwnerUser, OwnerJob}}
 }
 
+// ScopeKind says what a Changes tab compares.
 type ScopeKind string
 
+// The scopes a Changes tab compares: everything not committed, the staged or
+// the unstaged changes, a chat's changes, one run's, or one commit's.
 const (
 	ScopeUncommitted ScopeKind = "uncommitted"
 	ScopeStaged      ScopeKind = "staged"
@@ -83,6 +94,7 @@ const (
 	ScopeCommit      ScopeKind = "commit"
 )
 
+// JSONSchema returns the JSON Schema the API checks a ScopeKind against.
 func (ScopeKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUncommitted, ScopeStaged, ScopeUnstaged, ScopeThread, ScopeTurn, ScopeCommit}}
 }
@@ -128,8 +140,12 @@ type NewPane struct {
 	Content Content `json:"content"`
 }
 
+// OpKind says what an Op does. The description of desks.change says what each
+// kind does.
 type OpKind string
 
+// The ops desks.change applies, named for what they change: a chat tab, a
+// pane of a layout, or a bench.
 const (
 	TabOpen      OpKind = "tab.open"
 	TabClose     OpKind = "tab.close"
@@ -150,6 +166,7 @@ const (
 	BenchSet     OpKind = "bench.set"
 )
 
+// JSONSchema returns the JSON Schema the API checks an OpKind against.
 func (OpKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TabOpen, TabClose, TabMove, TabSet, PaneOpen, PaneMove, PaneClose, PaneReplace, PaneReorder, PaneActivate, PaneResize, PaneZoom, PaneCollapse, BenchOpen, BenchAdd, BenchClose, BenchSet}}
 }

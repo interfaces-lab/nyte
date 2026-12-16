@@ -10,29 +10,37 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
-// The layout tree is the desktop kit's (apps/desktop/src/renderer/layout/tree.ts)
-// without focus: an n-ary tree of panes, stacks of panes that show one at a
-// time, and splits that lay their children in a row or a column. Every
-// function here keeps to what tree.ts does, so a client and the server
-// arrive at the same tree from the same operations.
+// A layout is a tree of panes, stacks of panes that show one at a time, and
+// splits that lay their children in a row or a column. It is the tree of the
+// desktop's layout kit, without focus, and every function here does what the
+// kit does, so a client and the server reach the same tree from the same ops.
 
+// NodeKind says what a Node is.
 type NodeKind string
 
+// The kinds of node are a pane, which shows content, a stack of panes that
+// shows one at a time, and a split, which lays its children in a row or a
+// column.
 const (
 	KindPane  NodeKind = "pane"
 	KindStack NodeKind = "stack"
 	KindSplit NodeKind = "split"
 )
 
+// Direction is the way a split lays its children.
 type Direction string
 
+// The directions of a split: side by side, or one above the other.
 const (
 	Row    Direction = "row"
 	Column Direction = "column"
 )
 
+// Edge is the edge of a node that a pane goes beside.
 type Edge string
 
+// The edges of a node. Start and end are left and right in a left-to-right
+// layout.
 const (
 	EdgeStart  Edge = "start"
 	EdgeEnd    Edge = "end"
@@ -40,6 +48,7 @@ const (
 	EdgeBottom Edge = "bottom"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Edge against.
 func (Edge) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EdgeStart, EdgeEnd, EdgeTop, EdgeBottom}}
 }
@@ -51,6 +60,8 @@ type Size struct {
 	Px    bool
 }
 
+// MarshalJSONTo writes s as a number, or as {"px": number} for a fixed
+// length.
 func (s Size) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if s.Px {
 		return json.MarshalEncode(enc, struct {
@@ -60,6 +71,7 @@ func (s Size) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, s.Value)
 }
 
+// UnmarshalJSONFrom reads what MarshalJSONTo writes.
 func (s *Size) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if dec.PeekKind() == '{' {
 		var fixed struct {
@@ -86,10 +98,14 @@ func sizeSchema() *jsonschema.Schema {
 	}
 }
 
+// JSONSchema returns the JSON Schema the API checks a Size against.
 func (Size) JSONSchema() *jsonschema.Schema { return sizeSchema() }
 
+// ContentKind says what a chat tab's pane shows.
 type ContentKind string
 
+// The content of a chat tab's pane: a chat, or the draft of a chat not
+// started yet.
 const (
 	ContentChat  ContentKind = "chat"
 	ContentDraft ContentKind = "draft"
@@ -113,6 +129,8 @@ type contentObject struct {
 	StartedAt int64       `json:"started_at,omitzero"`
 }
 
+// MarshalJSONTo writes c as an object for a chat or a draft, and as a string
+// for a slot.
 func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if c.Kind == "" {
 		return json.MarshalEncode(enc, c.Slot)
@@ -120,6 +138,7 @@ func (c Content) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, contentObject{Kind: c.Kind, Chat: c.Chat, Draft: c.Draft, StartedAt: c.StartedAt})
 }
 
+// UnmarshalJSONFrom reads what MarshalJSONTo writes.
 func (c *Content) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	*c = Content{}
 	if dec.PeekKind() == '"' {
@@ -148,8 +167,10 @@ func contentSchema() *jsonschema.Schema {
 	}
 }
 
+// JSONSchema returns the JSON Schema the API checks a Content against.
 func (Content) JSONSchema() *jsonschema.Schema { return contentSchema() }
 
+// String describes c for an error message, such as chat chat_ and its UUID.
 func (c Content) String() string {
 	switch c.Kind {
 	case ContentChat:
@@ -172,6 +193,8 @@ type Node struct {
 	Children  []Child   `json:"children,omitzero"`
 }
 
+// Child is a child of a split, with its size. A collapsed child is folded to
+// nothing along the split and keeps its size for later.
 type Child struct {
 	Node      Node `json:"node"`
 	Size      Size `json:"size"`
@@ -217,13 +240,17 @@ type Layout struct {
 	Zoom string `json:"zoom,omitzero" jsonschema:"the pane whose group fills the layout; absent when none does"`
 }
 
+// PlaceKind says whether a Place is beside a node or into a stack.
 type PlaceKind string
 
+// The kinds of place: beside a node, at one of its edges, or into a pane's or
+// a stack's panes.
 const (
 	Beside PlaceKind = "beside"
 	Into   PlaceKind = "into"
 )
 
+// JSONSchema returns the JSON Schema the API checks a PlaceKind against.
 func (PlaceKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{Beside, Into}}
 }
