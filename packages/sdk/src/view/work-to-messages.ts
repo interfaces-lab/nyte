@@ -298,7 +298,7 @@ function toolClassFor(
 export function toolClass(
   step: Pick<ChatsStep, "name" | "label" | "tool" | "input" | "edits" | "child">,
 ): ToolClass {
-  return toolClassFor(step, canonicalTool(step.name ?? "", step.input));
+  return toolClassFor(step, canonicalTool(step.name ?? "", step.input, step.label));
 }
 
 /** How the run that wrote a turn ended, or that it still runs. */
@@ -394,7 +394,7 @@ function openStatus(run: RunState): PartStatus {
 }
 
 function nestedMessage(call: ChatsCallView, run: RunState): ToolPart {
-  const called = canonicalTool(call.name, call.input);
+  const called = canonicalTool(call.name, call.input, call.label);
   const state = {
     call: call.id,
     name: called.name,
@@ -797,7 +797,7 @@ export function stepMessages({
                 kind: "settled",
                 endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
               };
-              const called = canonicalTool(step.name ?? "", step.input);
+              const called = canonicalTool(step.name ?? "", step.input, step.label);
               const call: ToolCall = {
                 call: step.key,
                 name: called.name,
@@ -837,7 +837,7 @@ export function stepMessages({
                 kind: "settled",
                 endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
               };
-              const called = canonicalTool(step.name ?? "", step.input);
+              const called = canonicalTool(step.name ?? "", step.input, step.label);
               const call: ToolCall = {
                 call: step.key,
                 name: called.name,
@@ -965,7 +965,7 @@ export function stepMessages({
       if (item === undefined || item.kind !== "tool" || item.name === undefined) continue;
       const key = `call:${item.id}`;
       if (saved.has(key)) continue;
-      const called = canonicalTool(item.name, item.input);
+      const called = canonicalTool(item.name, item.input, item.label);
       messages.push({
         kind: "part",
         id: key,

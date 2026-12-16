@@ -175,6 +175,11 @@ test.each<[string, ChatsStep, string]>([
     step("mcp__nyte__browser", { action: "click", ref: "e1" }),
     "Clicked",
   ],
+  [
+    "a browser call too long to show its input reads by its label",
+    step("browser", undefined, { label: "browser evaluate" }),
+    "Executed JS",
+  ],
 ])("%s", (_name, called, expected) => {
   expect(line(called)).toBe(expected);
 });

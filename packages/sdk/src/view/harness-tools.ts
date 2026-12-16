@@ -87,9 +87,15 @@ function codexShell(input: ApiJSONObject): CanonicalTool | undefined {
  * `shell` call by what its actions say it did: reading one file, listing one folder or one search.
  * Nyte's own tools a harness called through MCP were stored as `mcp__nyte__<tool>` and read as
  * `<tool>`. A `browser` call reads as the tool its action had before the browser's tools were one,
- * such as `browser_open`, without the action in its input. The rest keep their names. Input keys stay the harness's, which `toolClass` reads too.
+ * such as `browser_open`, without the action in its input; when the server left out an input too
+ * long to show, the action is read from its `label`, such as `browser evaluate`. The rest keep
+ * their names. Input keys stay the harness's, which `toolClass` reads too.
  */
-export function canonicalTool(name: string, input: ApiJSONObject | undefined): CanonicalTool {
+export function canonicalTool(
+  name: string,
+  input: ApiJSONObject | undefined,
+  label?: string,
+): CanonicalTool {
   const known = HARNESS_TOOLS.get(name);
 
   if (known !== undefined) return { name: known, input };
@@ -101,12 +107,16 @@ export function canonicalTool(name: string, input: ApiJSONObject | undefined): C
   }
   if (name === "shell" && input !== undefined) return codexShell(input) ?? { name, input };
   const bare = name.startsWith(NYTE_PREFIX) ? name.slice(NYTE_PREFIX.length) : name;
-  const action = bare === "browser" ? text(input, "action") : undefined;
+  if (bare !== "browser") return { name: bare, input };
+  if (input === undefined) {
+    const action = label?.split(" ")[1];
+    return { name: action === undefined ? bare : `browser_${action}`, input };
+  }
+  const { action, ...args } = input;
 
-  if (action === undefined) return { name: bare, input };
-  const { action: _, ...args } = input ?? {};
-
-  return { name: `browser_${action}`, input: args };
+  return typeof action === "string"
+    ? { name: `browser_${action}`, input: args }
+    : { name: bare, input };
 }
 
 /** A plan step's status in Nyte's words; see {@linkcode planSteps}. */
