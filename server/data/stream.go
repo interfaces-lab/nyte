@@ -26,8 +26,12 @@ func (e *ResetError) Error() string {
 var (
 	errWriteAfterEnd = errors.New("the data stream's writing side was already ended")
 	endFrame         = [1]byte{frameEnd}
-	framePool        = sync.Pool{New: func() any { return new([1 + MaxChunk]byte) }}
+	framePool        = sync.Pool{New: func() any { return new(frameBuffer) }}
 )
+
+// frameBuffer holds a frame: its type, a body of up to MaxChunk bytes, and
+// one byte more, so that a frame too long fills it.
+type frameBuffer [2 + MaxChunk]byte
 
 // Stream is a bidirectional flow-controlled byte stream over a /api/data WebSocket.
 type Stream struct {
@@ -73,6 +77,8 @@ func (s *Stream) Context() context.Context {
 	return s.ctx
 }
 
+// Read reads what the other side wrote, and io.EOF once it has ended its
+// writing and all of it has been read.
 func (s *Stream) Read(p []byte) (int, error) {
 	s.reading.Lock()
 	defer s.reading.Unlock()
@@ -164,23 +170,67 @@ func (s *Stream) consumeLocked(n int) (uint64, bool) {
 	return s.read, true
 }
 
+// Write sends p, waiting while the other side has a window's worth of bytes
+// it hasn't read.
 func (s *Stream) Write(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
 	s.writing.Lock()
 	defer s.writing.Unlock()
 
-	buf := framePool.Get().(*[1 + MaxChunk]byte)
+	buf := framePool.Get().(*frameBuffer)
 	defer framePool.Put(buf)
-	buf[0] = frameData
+	return s.write(buf, p)
+}
 
+// ReadFrom sends what it reads from r until r reports io.EOF, reading
+// straight into the frames it sends.
+func (s *Stream) ReadFrom(r io.Reader) (int64, error) {
+	s.writing.Lock()
+	defer s.writing.Unlock()
+
+	buf := framePool.Get().(*frameBuffer)
+	defer framePool.Put(buf)
+
+	var total int64
+	for {
+		n, err := r.Read(buf[1 : 1+MaxChunk])
+		sent, sendErr := s.write(buf, buf[1:1+n])
+		total += int64(sent)
+		switch {
+		case sendErr != nil:
+			return total, sendErr
+		case errors.Is(err, io.EOF):
+			return total, nil
+		case err != nil:
+			return total, err
+		}
+	}
+}
+
+// write sends p as DATA frames made in buf, which p may lie in, each as
+// large as the other side's window allows. s.writing is held.
+func (s *Stream) write(buf *frameBuffer, p []byte) (int, error) {
+	buf[0] = frameData
 	written := 0
 	for len(p) > 0 {
-		n, err := s.reserveSend(len(p))
+		s.mu.Lock()
+		for s.sent-s.theyRead >= Window && s.err == nil && !s.endedSent {
+			s.changed.Wait()
+		}
+		err := s.err
+		if err == nil && s.endedSent {
+			err = errWriteAfterEnd
+		}
+		n := min(len(p), MaxChunk, int(Window-(s.sent-s.theyRead)))
+		if err == nil {
+			// Count the bytes before sending them, so an ACK that comes
+			// back at once never counts more than was sent.
+			s.sent += uint64(n)
+		}
+		s.mu.Unlock()
 		if err != nil {
 			return written, err
 		}
+
 		copy(buf[1:1+n], p[:n])
 		if err := s.send(buf[:1+n]); err != nil {
 			return written, err
@@ -189,60 +239,6 @@ func (s *Stream) Write(p []byte) (int, error) {
 		p = p[n:]
 	}
 	return written, nil
-}
-
-// ReadFrom reads from r directly into pooled 64 KiB frames and sends them on the stream.
-func (s *Stream) ReadFrom(r io.Reader) (int64, error) {
-	s.writing.Lock()
-	defer s.writing.Unlock()
-
-	buf := framePool.Get().(*[1 + MaxChunk]byte)
-	defer framePool.Put(buf)
-	buf[0] = frameData
-
-	var total int64
-	for {
-		n, readErr := r.Read(buf[1:])
-		for rem := n; rem > 0; {
-			send, err := s.reserveSend(rem)
-			if err != nil {
-				return total, err
-			}
-			if err := s.send(buf[:1+send]); err != nil {
-				return total, err
-			}
-			total += int64(send)
-			rem -= send
-			if rem > 0 {
-				copy(buf[1:1+rem], buf[1+send:1+send+rem])
-			}
-		}
-		if errors.Is(readErr, io.EOF) {
-			return total, nil
-		}
-		if readErr != nil {
-			return total, readErr
-		}
-	}
-}
-
-func (s *Stream) reserveSend(want int) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for s.sent-s.theyRead >= Window && s.err == nil && !s.endedSent {
-		s.changed.Wait()
-	}
-	if s.err != nil {
-		return 0, s.err
-	}
-	if s.endedSent {
-		return 0, errWriteAfterEnd
-	}
-	n := min(want, MaxChunk, int(Window-(s.sent-s.theyRead)))
-	// Account for bytes before sending so an early peer ACK never exceeds s.sent.
-	s.sent += uint64(n) //nolint:gosec // G115: n is positive and bounded by MaxChunk.
-	return n, nil
 }
 
 // CloseWrite half-closes the outgoing side of the stream by sending an END frame.
@@ -273,7 +269,7 @@ func (s *Stream) Reset(reason string) {
 	s.mu.Unlock()
 
 	s.cancel()
-	_ = s.ws.Close(CloseReset, strings.ToValidUTF8(reason[:min(len(reason), maxReason)], ""))
+	closeReset(s.ws, reason)
 }
 
 // Close closes the stream cleanly if both sides finished, or resets it otherwise.
@@ -339,56 +335,26 @@ func (s *Stream) sendLocked(frame []byte) error {
 func (s *Stream) receive() {
 	defer close(s.received)
 
-	var (
-		head [1]byte
-		ack  [ackLength]byte
-	)
 	for {
 		kind, r, err := s.ws.Reader(context.Background())
 		if err != nil {
 			s.lost(err)
 			return
 		}
-		if kind != websocket.MessageBinary {
-			s.Reset("a data frame is a binary message that starts with its type")
-			return
-		}
-		if _, err := io.ReadFull(r, head[:]); err != nil {
-			if errors.Is(err, io.EOF) {
-				s.Reset("a data frame is a binary message that starts with its type")
-				return
-			}
+		buf := framePool.Get().(*frameBuffer)
+		n, err := io.ReadFull(r, buf[:])
+		problem := ""
+		switch {
+		case err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF):
+			framePool.Put(buf)
 			s.lost(err)
 			return
-		}
-
-		var (
-			problem string
-			readErr error
-			n       int
-		)
-		switch head[0] {
-		case frameData:
-			buf := framePool.Get().(*[1 + MaxChunk]byte)
-			if n, readErr = readMessage(r, buf[:]); readErr == nil {
-				problem = s.takeData(buf[:n])
-			}
-			framePool.Put(buf)
-		case frameAck:
-			if n, readErr = readMessage(r, ack[:]); readErr == nil {
-				problem = s.takeControl(frameAck, n, ack[:])
-			}
-		case frameEnd:
-			if n, readErr = readMessage(r, ack[:1]); readErr == nil {
-				problem = s.takeControl(frameEnd, n, ack[:])
-			}
+		case kind != websocket.MessageBinary || n == 0:
+			problem = "a data frame is a binary message that starts with its type"
 		default:
-			problem = "a data frame was malformed"
+			problem = s.take(buf[0], buf[1:n])
 		}
-		if readErr != nil {
-			s.lost(readErr)
-			return
-		}
+		framePool.Put(buf)
 		if problem != "" {
 			s.Reset(problem)
 			return
@@ -396,33 +362,40 @@ func (s *Stream) receive() {
 	}
 }
 
-func readMessage(r io.Reader, dst []byte) (int, error) {
-	total := 0
-	for total < len(dst) {
-		n, err := r.Read(dst[total:])
-		total += n
-		if errors.Is(err, io.EOF) {
-			return total, nil
-		}
-		if err != nil {
-			return total, err
-		}
-	}
-	return total, nil
-}
-
-func (s *Stream) takeControl(kind byte, n int, payload []byte) string {
+// take applies a frame of kind with body from the other side, and says what
+// is wrong with it when it breaks the protocol.
+func (s *Stream) take(kind byte, body []byte) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	switch {
-	case kind == frameAck && n == ackLength-1:
-		pos := binary.LittleEndian.Uint64(payload[:8])
+	case kind == frameData && s.ended:
+		return "DATA came after END"
+	case kind == frameData && len(body) > 0 && len(body) <= MaxChunk:
+		if uint64(len(body)) > Window-(s.got-s.read) {
+			return "DATA went past the window"
+		}
+		if len(s.ring)-s.buffered < len(body) {
+			size := max(len(s.ring)*2, MaxChunk)
+			for size < s.buffered+len(body) {
+				size *= 2
+			}
+			grown := make([]byte, min(size, Window))
+			first := copy(grown, s.ring[s.head:min(len(s.ring), s.head+s.buffered)])
+			copy(grown[first:], s.ring[:s.buffered-first])
+			s.ring, s.head = grown, 0
+		}
+		first := copy(s.ring[(s.head+s.buffered)%len(s.ring):], body)
+		copy(s.ring, body[first:])
+		s.buffered += len(body)
+		s.got += uint64(len(body))
+	case kind == frameAck && len(body) == ackLength-1:
+		pos := binary.LittleEndian.Uint64(body)
 		if pos > s.sent {
 			return "ACK counted more than was sent"
 		}
 		s.theyRead = max(s.theyRead, pos)
-	case kind == frameEnd && n == 0 && !s.ended:
+	case kind == frameEnd && len(body) == 0 && !s.ended:
 		s.ended = true
 	default:
 		return "a data frame was malformed"
@@ -431,62 +404,38 @@ func (s *Stream) takeControl(kind byte, n int, payload []byte) string {
 	return ""
 }
 
-func (s *Stream) takeData(data []byte) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.ended {
-		return "DATA came after END"
-	}
-	if len(data) == 0 || len(data) > MaxChunk {
-		return "a data frame was malformed"
-	}
-	size := uint64(len(data))
-	if size > Window-(s.got-s.read) {
-		return "DATA went past the window"
-	}
-
-	if len(s.ring)-s.buffered < len(data) {
-		need := s.buffered + len(data)
-		capSize := max(len(s.ring)*2, MaxChunk)
-		for capSize < need {
-			capSize *= 2
-		}
-		next := make([]byte, min(capSize, Window))
-		if s.buffered > 0 {
-			first := copy(next, s.ring[s.head:min(len(s.ring), s.head+s.buffered)])
-			copy(next[first:], s.ring[:s.buffered-first])
-		}
-		s.ring = next
-		s.head = 0
-	}
-
-	tail := (s.head + s.buffered) % len(s.ring)
-	first := copy(s.ring[tail:], data)
-	copy(s.ring, data[first:])
-	s.buffered += len(data)
-	s.got += size
-	s.changed.Broadcast()
-	return ""
-}
-
 func (s *Stream) lost(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	closing, isClose := errors.AsType[websocket.CloseError](err)
 	switch {
 	case s.err != nil:
 	case websocket.CloseStatus(err) == websocket.StatusNormalClosure && s.ended && s.endedSent:
 		s.closed = true
-	case isClose && closing.Code == CloseReset:
-		s.err = &ResetError{Reason: closing.Reason}
-	case isClose:
-		s.err = &ResetError{Reason: "the other side closed the stream before it finished"}
 	default:
-		s.err = &ResetError{Reason: "lost the connection: " + err.Error()}
+		s.err = resetBy(err)
 	}
 
 	s.changed.Broadcast()
 	s.cancel()
+}
+
+// resetBy is the ResetError for a stream whose WebSocket failed with err,
+// which isn't a normal close.
+func resetBy(err error) *ResetError {
+	closing, isClose := errors.AsType[websocket.CloseError](err)
+	switch {
+	case isClose && closing.Code == CloseReset:
+		return &ResetError{Reason: closing.Reason}
+	case isClose:
+		return &ResetError{Reason: "the other side closed the stream before it finished"}
+	default:
+		return &ResetError{Reason: "lost the connection: " + err.Error()}
+	}
+}
+
+// closeReset closes ws with CloseReset and as much of reason as a close
+// frame holds.
+func closeReset(ws *websocket.Conn, reason string) {
+	_ = ws.Close(CloseReset, strings.ToValidUTF8(reason[:min(len(reason), maxReason)], ""))
 }

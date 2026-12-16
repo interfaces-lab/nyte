@@ -91,18 +91,6 @@ func (s *Server) issue(ticketed issued) (Ticket, time.Time) {
 	return ticket, expires
 }
 
-func (s *Server) redeem(ticket Ticket) (issued, bool) {
-	s.ticketMu.Lock()
-	found, ok := s.open[ticket]
-	delete(s.open, ticket)
-	s.ticketMu.Unlock()
-
-	if !ok || time.Now().After(found.expires) || found.owner.Err() != nil {
-		return issued{}, false
-	}
-	return found, true
-}
-
 // Close rejects new streams, resets active ones, and waits for all handlers to finish.
 func (s *Server) Close() {
 	s.mu.Lock()
@@ -191,8 +179,12 @@ func (s *Server) handshake(reqCtx context.Context, ws *websocket.Conn) (issued, 
 		return issued{}, nil, false
 	}
 
-	ticketed, ok := s.redeem(Ticket(hello[1:helloLength]))
-	if !ok {
+	ticket := Ticket(hello[1:helloLength])
+	s.ticketMu.Lock()
+	ticketed, ok := s.open[ticket]
+	delete(s.open, ticket)
+	s.ticketMu.Unlock()
+	if !ok || time.Now().After(ticketed.expires) || ticketed.owner.Err() != nil {
 		reject(ws, ErrRejectedTicket)
 		return issued{}, nil, false
 	}

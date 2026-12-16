@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
 
 	"github.com/interfaces-lab/nyte/server/keepalive"
 )
-
-// A stream both sides closed normally reads as io.EOF.
-var errClosed = io.EOF
 
 // MessageHandler serves one redeemed stream of a message subprotocol. hello is
 // what the client's HELLO carried after the ticket.
@@ -26,8 +22,6 @@ type Messages struct {
 	ws     *websocket.Conn
 	ctx    context.Context
 	cancel context.CancelFunc
-
-	sending sync.Mutex
 
 	mu  sync.Mutex
 	err error
@@ -45,12 +39,10 @@ func (m *Messages) Context() context.Context {
 	return m.ctx
 }
 
-// Send writes frame as one binary message.
+// Send writes frame as one binary message. It is safe to call from more
+// than one goroutine.
 func (m *Messages) Send(frame []byte) error {
-	m.sending.Lock()
-	err := keepalive.Write(m.ctx, m.ws, websocket.MessageBinary, frame)
-	m.sending.Unlock()
-	if err != nil {
+	if err := keepalive.Write(m.ctx, m.ws, websocket.MessageBinary, frame); err != nil {
 		m.lost(err)
 		return m.failure()
 	}
@@ -82,7 +74,7 @@ func (m *Messages) Reset(reason string) {
 	m.mu.Unlock()
 
 	m.cancel()
-	_ = m.ws.Close(CloseReset, strings.ToValidUTF8(reason[:min(len(reason), maxReason)], ""))
+	closeReset(m.ws, reason)
 }
 
 // Close ends the stream normally, after every frame sent so far.
@@ -90,7 +82,7 @@ func (m *Messages) Close() error {
 	m.mu.Lock()
 	err := m.err
 	if err == nil {
-		m.err = errClosed
+		m.err = io.EOF
 	}
 	m.mu.Unlock()
 
@@ -98,7 +90,7 @@ func (m *Messages) Close() error {
 		_ = m.ws.Close(websocket.StatusNormalClosure, "")
 	}
 	m.cancel()
-	if errors.Is(err, errClosed) {
+	if errors.Is(err, io.EOF) {
 		return nil
 	}
 	return err
@@ -114,17 +106,12 @@ func (m *Messages) lost(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	closing, isClose := errors.AsType[websocket.CloseError](err)
 	switch {
 	case m.err != nil:
-	case isClose && closing.Code == websocket.StatusNormalClosure:
-		m.err = errClosed
-	case isClose && closing.Code == CloseReset:
-		m.err = &ResetError{Reason: closing.Reason}
-	case isClose:
-		m.err = &ResetError{Reason: "the other side closed the stream before it finished"}
+	case websocket.CloseStatus(err) == websocket.StatusNormalClosure:
+		m.err = io.EOF
 	default:
-		m.err = &ResetError{Reason: "lost the connection: " + err.Error()}
+		m.err = resetBy(err)
 	}
 	m.cancel()
 }

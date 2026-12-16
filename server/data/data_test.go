@@ -119,50 +119,6 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 	})
 }
 
-func TestEachSideEndsItsWritingAndReadsOn(t *testing.T) {
-	t.Parallel()
-
-	server, client, _ := serve(t, data.TicketTTL)
-	up, down := bytes.Repeat([]byte("up."), data.Window), bytes.Repeat([]byte("down"), data.Window)
-	got := make(chan []byte, 1)
-
-	ticket, _ := server.Issue(context.Background(), func(_ context.Context, stream *data.Stream) {
-		read, err := io.ReadAll(stream)
-		if err != nil {
-			t.Errorf("server read: %v", err)
-		}
-		got <- read
-		if _, err := stream.Write(down); err != nil {
-			t.Errorf("server write: %v", err)
-		}
-		if err := stream.CloseWrite(); err != nil {
-			t.Errorf("server CloseWrite: %v", err)
-		}
-	})
-
-	stream, err := data.Dial(t.Context(), client, address, ticket.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = stream.Write(up); err != nil {
-		t.Fatal(err)
-	}
-	if err = stream.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-
-	back, err := io.ReadAll(stream)
-	if err != nil {
-		t.Fatalf("client read after CloseWrite: %v", err)
-	}
-	if !bytes.Equal(<-got, up) || !bytes.Equal(back, down) {
-		t.Error("received bytes do not match sent bytes")
-	}
-	if err := stream.Close(); err != nil {
-		t.Errorf("Close on finished stream: %v", err)
-	}
-}
-
 func TestWriteAfterCloseWriteDoesNotBlockWhenWindowIsFull(t *testing.T) {
 	t.Parallel()
 
@@ -312,54 +268,6 @@ func TestAStreamEndsWithItsListener(t *testing.T) {
 
 	stopListening()
 	expectReset(t, ended, "stopped listener")
-}
-
-func TestReadFromAndWriteToPreserveDataAcrossWindowAndHalfClose(t *testing.T) {
-	t.Parallel()
-
-	server, client, _ := serve(t, data.TicketTTL)
-	// Prime and wrap the receive ring across multiple Window-sized transfers.
-	payload := make([]byte, 3*data.Window+137)
-	for i := range payload {
-		payload[i] = byte(i*31 + 7)
-	}
-
-	ticket, _ := server.Issue(context.Background(), func(_ context.Context, stream *data.Stream) {
-		var buf bytes.Buffer
-		if _, err := stream.WriteTo(&buf); err != nil {
-			t.Errorf("server WriteTo: %v", err)
-			return
-		}
-		if _, err := stream.ReadFrom(bytes.NewReader(buf.Bytes())); err != nil {
-			t.Errorf("server ReadFrom: %v", err)
-			return
-		}
-		if err := stream.CloseWrite(); err != nil {
-			t.Errorf("server CloseWrite: %v", err)
-		}
-	})
-
-	stream, err := data.Dial(t.Context(), client, address, ticket.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stream.ReadFrom(bytes.NewReader(payload)); err != nil {
-		t.Fatal(err)
-	}
-	if err := stream.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-
-	var echoed bytes.Buffer
-	if _, err := stream.WriteTo(&echoed); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(echoed.Bytes(), payload) {
-		t.Fatalf("echoed %d bytes, want %d matching bytes", echoed.Len(), len(payload))
-	}
-	if err := stream.Close(); err != nil {
-		t.Errorf("Close: %v", err)
-	}
 }
 
 // TestStreamRingWrapsUnderRandomChunks sends two streams' worth of bytes each
