@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -176,25 +175,6 @@ func TestClient(t *testing.T) {
 		}
 		for range 2 {
 			<-canceled
-		}
-	})
-
-	t.Run("more than 256 distinct methods fall back to inline names", func(t *testing.T) {
-		t.Parallel()
-
-		socket, _ := serve(t)
-		c := dial(t, socket)
-
-		for i := range 260 {
-			err := c.Call(t.Context(), fmt.Sprintf("test.unknown.%d", i), nil, nil)
-			if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
-				t.Fatalf("call %d returned %v, want not_found", i, err)
-			}
-		}
-
-		var got text
-		if err := c.Call(t.Context(), "test.echo", text{Text: "after-260"}, &got); err != nil || got.Text != "after-260" {
-			t.Fatalf("test.echo after 260 methods = %q, %v; want after-260", got.Text, err)
 		}
 	})
 }

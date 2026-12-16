@@ -1,3 +1,5 @@
+// Package client is a Go client of the Nyte server's control socket. The CLI
+// and the server's tests talk to the server through it.
 package client
 
 import (
@@ -15,23 +17,19 @@ import (
 	"github.com/interfaces-lab/nyte/server/connections"
 )
 
-// maxMethodSlots is how many method names the server lets one connection assign slots to.
-const maxMethodSlots = 256
-
 // ErrClosed reports that the connection to the Nyte server closed.
 var ErrClosed = errors.New("the connection to the Nyte server closed")
 
-// Answer handles a server-initiated callback on a serving connection.
+// Answer handles a call the server makes to a service the connection serves.
+// It sends the call's events with emit and returns its result.
 type Answer func(ctx context.Context, method string, params jsontext.Value, emit func(event any) error) (result any, err error)
 
-// Client is a multiplexed RPC connection to a Nyte server.
+// Client is one connection to a Nyte server. It carries any number of calls
+// at once and is safe for concurrent use.
 type Client struct {
 	conn   *websocket.Conn
 	done   chan struct{}
 	answer Answer
-
-	writeMu sync.Mutex
-	slots   map[string]uint64
 
 	mu        sync.Mutex
 	next      uint64
@@ -40,9 +38,10 @@ type Client struct {
 	err       error
 }
 
+// call holds the frames that arrived for one call and haven't been read.
 type call struct {
 	mu      sync.Mutex
-	queue   []connections.BinaryFrame
+	frames  []connections.BinaryFrame
 	arrived chan struct{}
 }
 
@@ -51,27 +50,25 @@ func Dial(ctx context.Context, socket string) (*Client, error) {
 	return DialServing(ctx, socket, nil)
 }
 
-// DialServing connects to socket and advertises services whose callbacks are handled by answer.
+// DialServing connects to socket and serves services, whose calls answer
+// handles.
 func DialServing(ctx context.Context, socket string, answer Answer, services ...string) (*Client, error) {
 	conn, err := connections.Dial(ctx, socket, services...)
 	if err != nil {
 		return nil, err
 	}
 	c := &Client{
-		conn:    conn,
-		done:    make(chan struct{}),
-		answer:  answer,
-		slots:   map[string]uint64{},
-		pending: map[uint64]*call{},
-	}
-	if answer != nil {
-		c.answering = map[string]context.CancelFunc{}
+		conn:      conn,
+		done:      make(chan struct{}),
+		answer:    answer,
+		pending:   map[uint64]*call{},
+		answering: map[string]context.CancelFunc{},
 	}
 	go c.read() //nolint:gosec // The reader lives as long as the connection, not as long as Dial's ctx.
 	return c, nil
 }
 
-// Close closes the connection and waits for the reader loop to exit.
+// Close closes the connection and waits for its reader to stop.
 func (c *Client) Close() error {
 	select {
 	case <-c.done:
@@ -83,12 +80,13 @@ func (c *Client) Close() error {
 	return err
 }
 
-// Call invokes method with params and decodes the response into result.
+// Call calls method with params and decodes its result into result.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
 	return c.Stream(ctx, method, params, nil, result)
 }
 
-// Stream invokes method, delivering each event to onEvent until the final result arrives.
+// Stream calls method with params, passes each event it sends to onEvent, and
+// decodes its result into result. Canceling ctx cancels the call.
 func (c *Client) Stream(ctx context.Context, method string, params any, onEvent func(jsontext.Value) error, result any) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
@@ -97,98 +95,71 @@ func (c *Client) Stream(ctx context.Context, method string, params any, onEvent 
 
 	c.mu.Lock()
 	if c.err != nil {
-		err := c.err
-		c.mu.Unlock()
-		return err
+		defer c.mu.Unlock()
+		return c.err
 	}
 	c.next++
 	id := c.next
 	waiting := &call{arrived: make(chan struct{}, 1)}
 	c.pending[id] = waiting
 	c.mu.Unlock()
-
 	defer func() {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
 	}()
 
-	c.writeMu.Lock()
-	slot, known := c.slots[method]
-	define := !known && len(c.slots) < maxMethodSlots
-	if define {
-		slot = uint64(len(c.slots) + 1)
-	}
-	// The write outlives ctx: websocket closes the whole connection when a write's context ends partway.
-	writeErr := c.conn.Write(context.Background(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, slot, method, encoded, define))
-	if writeErr == nil && define {
-		c.slots[method] = slot
-	}
-	c.writeMu.Unlock()
-	if writeErr != nil {
-		return c.lost(ctx, method, writeErr)
+	// The write outlives ctx: websocket closes the whole connection when a
+	// write's context ends partway.
+	if err := c.conn.Write(context.Background(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, 0, method, encoded, false)); err != nil {
+		return c.lost(ctx, method, err)
 	}
 
 	for {
-		var reply connections.BinaryFrame
-		var err error
-		for {
-			waiting.mu.Lock()
-			if len(waiting.queue) > 0 {
-				reply = waiting.queue[0]
-				waiting.queue[0] = connections.BinaryFrame{}
-				waiting.queue = waiting.queue[1:]
-				waiting.mu.Unlock()
-				break
-			}
-			waiting.mu.Unlock()
+		waiting.mu.Lock()
+		frames := waiting.frames
+		waiting.frames = nil
+		waiting.mu.Unlock()
 
-			select {
-			case <-waiting.arrived:
-			case <-c.done:
-				waiting.mu.Lock()
-				empty := len(waiting.queue) == 0
-				waiting.mu.Unlock()
-				if empty {
-					err = c.closedErr()
+		for _, reply := range frames {
+			switch {
+			case reply.Tag == connections.TagEvent && onEvent == nil:
+			case reply.Tag == connections.TagEvent:
+				if err := onEvent(reply.Payload); err != nil {
+					c.cancel(id)
+					return err
 				}
-			case <-ctx.Done():
-				err = ctx.Err()
-			}
-			if err != nil {
-				break
+			case reply.Error != nil:
+				return reply.Error
+			case result == nil:
+				return nil
+			default:
+				if err := json.Unmarshal(reply.Payload, result); err != nil {
+					return fmt.Errorf("%s: decode result: %w", method, err)
+				}
+				return nil
 			}
 		}
-		if err != nil {
+
+		select {
+		case <-waiting.arrived:
+		case <-ctx.Done():
 			c.cancel(id)
-			return c.lost(ctx, method, err)
-		}
-
-		if reply.Tag == connections.TagEvent {
-			if onEvent == nil {
-				continue
+			return ctx.Err()
+		case <-c.done:
+			// The reader may have queued frames just before it stopped.
+			waiting.mu.Lock()
+			left := len(waiting.frames)
+			waiting.mu.Unlock()
+			if left == 0 {
+				return c.lost(ctx, method, c.closed())
 			}
-			if err := onEvent(reply.Payload); err != nil {
-				c.cancel(id)
-				return err
-			}
-			continue
 		}
-
-		if reply.Error != nil {
-			return reply.Error
-		}
-		if result == nil {
-			return nil
-		}
-		if err := json.Unmarshal(reply.Payload, result); err != nil {
-			return fmt.Errorf("%s: decode result: %w", method, err)
-		}
-		return nil
 	}
 }
 
-func (c *Client) closedErr() error {
+// closed is why the connection closed, or nil while it is open.
+func (c *Client) closed() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.err
@@ -204,8 +175,8 @@ func (c *Client) lost(ctx context.Context, method string, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if closed := c.closedErr(); closed != nil {
-		return fmt.Errorf("%s: %w", method, closed)
+	if closed := c.closed(); closed != nil {
+		err = closed
 	}
 	return fmt.Errorf("%s: %w", method, err)
 }
@@ -224,9 +195,11 @@ func (c *Client) read() {
 	}()
 
 	for {
-		kind, data, readErr := c.conn.Read(context.Background())
-		if readErr != nil {
-			err = readErr
+		var (
+			kind websocket.MessageType
+			data []byte
+		)
+		if kind, data, err = c.conn.Read(context.Background()); err != nil {
 			return
 		}
 
@@ -250,9 +223,9 @@ func (c *Client) read() {
 			continue
 		}
 
-		frame, decErr := connections.DecodeBinaryFrame(data)
-		if decErr != nil {
-			err = fmt.Errorf("malformed binary frame: %w", decErr)
+		var frame connections.BinaryFrame
+		if frame, err = connections.DecodeBinaryFrame(data); err != nil {
+			err = fmt.Errorf("malformed binary frame: %w", err)
 			return
 		}
 		c.mu.Lock()
@@ -262,7 +235,7 @@ func (c *Client) read() {
 			continue
 		}
 		waiting.mu.Lock()
-		waiting.queue = append(waiting.queue, frame)
+		waiting.frames = append(waiting.frames, frame)
 		waiting.mu.Unlock()
 		select {
 		case waiting.arrived <- struct{}{}:
@@ -288,9 +261,9 @@ func (c *Client) answerCall(ctx context.Context, cancel context.CancelFunc, fram
 	}
 
 	result, err := c.answer(ctx, frame.Method, frame.Params, func(event any) error {
-		encoded, encodeErr := json.Marshal(event)
-		if encodeErr != nil {
-			return encodeErr
+		encoded, err := json.Marshal(event)
+		if err != nil {
+			return err
 		}
 		return send(connections.Frame{Type: connections.FrameEvent, ID: frame.ID, Event: encoded})
 	})
