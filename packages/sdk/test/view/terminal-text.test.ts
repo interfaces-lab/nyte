@@ -8,4 +8,6 @@ test("terminal output reads as its screen shows it", () => {
     ),
   ).toBe("ok 12 tests\nprogress 100%\ndone");
   expect(terminalText("plain")).toBe("plain");
+  const report = `{"tests":[${'{"name":"ok"},'.repeat(1100)}{"name":"last"}]}`;
+  expect(terminalText(`${report}\r\nDONE`)).toBe(`${report}\nDONE`);
 });

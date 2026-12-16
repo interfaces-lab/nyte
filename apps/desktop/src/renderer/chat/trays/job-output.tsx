@@ -11,7 +11,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { terminalHost } from "../../terminal/terminal-host.ts";
 import { tray } from "../../theme/schema.stylex.ts";
-import { errorMessage } from "../../../shared/error-message.ts";
 
 const KEPT_BYTES = 256 * 1024;
 const RETRY_MS = 1000;
@@ -36,14 +35,23 @@ const styles = create({
 });
 
 interface Output {
+  readonly run: string;
   readonly raw: string;
   readonly cut: boolean;
   readonly error?: string;
 }
 
+interface Followed {
+  readonly run: string;
+  position: LanePosition | undefined;
+  decoder: TextDecoder;
+}
+
 /**
  * Follows a job's terminal over `/api/data` from its first byte the server still keeps, and shows
- * it as plain text, following the end while the view is scrolled to it.
+ * it as plain text, following the end while the view is scrolled to it. It goes on from the last
+ * byte it showed when it is shown again or the lane drops, and starts over when the job runs
+ * again.
  */
 export function JobOutput({
   connection,
@@ -52,33 +60,51 @@ export function JobOutput({
   readonly connection: Connection;
   readonly terminal: TerminalsTerminal | undefined;
 }): ReactElement {
-  const [output, setOutput] = useState<Output>({ raw: "", cut: false });
-  const scroller = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
   const id = terminal?.id;
   const epoch = terminal?.epoch;
+  const run = `${id ?? ""} ${String(epoch)}`;
+  const [kept, setOutput] = useState<Output>({ run, raw: "", cut: false });
+  const output = kept.run === run ? kept : { run, raw: "", cut: false };
+  const followed = useRef<Followed | undefined>(undefined);
+  const scroller = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output for as long as the view shows it.
   useEffect(() => {
     if (id === undefined) return undefined;
 
     const host = terminalHost(connection);
-    const fail = (error: string) => setOutput((current) => ({ ...current, error }));
+    const held: Followed =
+      followed.current?.run === run
+        ? followed.current
+        : {
+            run,
+            position: epoch === undefined ? undefined : { epoch, after: 0 },
+            decoder: new TextDecoder(),
+          };
+    const show = (change: (current: Output) => Output): void =>
+      setOutput((current) => change(current.run === run ? current : { run, raw: "", cut: false }));
+    const print = (printed: string): void =>
+      show((current) => {
+        const raw = current.raw + printed;
+
+        return { run, raw: raw.slice(-KEPT_BYTES), cut: current.cut || raw.length > KEPT_BYTES };
+      });
     let stopped = false;
     let lane: TerminalLane | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let decoder = new TextDecoder();
-    let position: LanePosition | undefined = epoch === undefined ? undefined : { epoch, after: 0 };
+
+    followed.current = held;
 
     const connect = async (): Promise<void> => {
-      let ticket: string;
-      try {
-        ({ ticket } = await connection.call("terminals.connect", {}));
-      } catch (cause: unknown) {
-        if (!stopped) fail(errorMessage(cause));
+      const connected = await connection.call("terminals.connect", {}).catch(() => undefined);
+
+      if (stopped) return;
+      if (connected === undefined) {
+        retry = setTimeout(() => void connect(), RETRY_MS);
+
         return;
       }
-      if (stopped) return;
 
       const socket = host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
       let closedWith: number | undefined;
@@ -88,31 +114,32 @@ export function JobOutput({
       const opened: TerminalLane = new TerminalLane(
         socket,
         {
-          ticket,
+          ticket: connected.ticket,
           terminal: id,
           client: `job:${id}`,
           name: host.name,
-          ...(position === undefined ? {} : { resume: position }),
+          ...(held.position === undefined ? {} : { resume: held.position }),
         },
         (frame) => {
+          held.position = opened.position ?? held.position;
           if (frame.type === "snapshot") {
-            decoder = new TextDecoder();
-            setOutput((current) => ({ raw: "", cut: current.cut || frame.offset > 0 }));
+            held.decoder = new TextDecoder();
+            show((current) => ({ run, raw: "", cut: current.cut || frame.offset > 0 }));
           } else if (frame.type === "data") {
-            const printed = decoder.decode(frame.bytes, { stream: true });
-            setOutput((current) => {
-              const raw = current.raw + printed;
-
-              return { raw: raw.slice(-KEPT_BYTES), cut: current.cut || raw.length > KEPT_BYTES };
-            });
+            print(held.decoder.decode(frame.bytes, { stream: true }));
+          } else if (frame.type === "exit") {
+            print(held.decoder.decode());
           }
         },
         (end) => {
-          position = opened.position ?? position;
           if (stopped || end === "exited") return;
-          if (closedWith === TERMINAL_GONE) fail("The server no longer has this job.");
-          else if (end instanceof Error) fail(end.message);
-          else retry = setTimeout(() => void connect(), RETRY_MS);
+          if (closedWith === TERMINAL_GONE) {
+            show((current) => ({ ...current, error: "The server no longer has this job." }));
+          } else if (end instanceof Error) {
+            show((current) => ({ ...current, error: end.message }));
+          } else {
+            retry = setTimeout(() => void connect(), RETRY_MS);
+          }
         },
       );
       lane = opened;
@@ -124,7 +151,7 @@ export function JobOutput({
       clearTimeout(retry);
       lane?.close();
     };
-  }, [connection, id, epoch]);
+  }, [connection, id, epoch, run]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the view at the end as output arrives, before paint
   useLayoutEffect(() => {

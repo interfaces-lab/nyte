@@ -11,7 +11,7 @@ interface Screen {
 }
 
 function moveTo(screen: Screen, column: number): void {
-  screen.column = Math.min(Math.max(0, column), MAX_COLUMN);
+  screen.column = Math.min(Math.max(0, column), Math.max(MAX_COLUMN, screen.line.length));
 }
 
 function write(screen: Screen, char: string): void {
