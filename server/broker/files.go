@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/interfaces-lab/nyte/server/chats"
 	"github.com/interfaces-lab/nyte/server/workspace"
@@ -32,14 +31,11 @@ const (
 
 type readInput struct {
 	Path   string `json:"path" jsonschema:"the file: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~"`
-	Offset int    `json:"offset,omitzero" jsonschema:"the first line to read, counting from 1; 1 when left out"`
-	Limit  int    `json:"limit,omitzero" jsonschema:"how many lines to read; 2000 when left out"`
+	Offset count  `json:"offset,omitzero" jsonschema:"the first line to read, counting from 1; 1 when left out"`
+	Limit  count  `json:"limit,omitzero" jsonschema:"how many lines to read; 2000 when left out"`
 }
 
 func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInput) (string, chats.Outcome) {
-	if input.Offset < 0 || input.Limit < 0 {
-		return "offset and limit count lines from 1.", chats.OutcomeError
-	}
 	path, refused := b.resolve(call, input.Path)
 	if refused != "" {
 		return refused, chats.OutcomeError
@@ -70,14 +66,25 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	lines := bufio.NewReaderSize(file, 64<<10)
 	head, _ := lines.Peek(binaryWithin)
 	if mime := chats.ImageType(head); mime != "" {
-		return readImage(call, input.Path, filepath.Base(path), lines, mime, info.Size())
+		if info.Size() > chats.ImageBytes {
+			return fmt.Sprintf("%s is an image, %s, of %.1f MB, and read shows images of up to %d MB.", input.Path, mime, float64(info.Size())/(1<<20), chats.ImageBytes>>20), chats.OutcomeError
+		}
+		data, err := io.ReadAll(io.LimitReader(lines, chats.ImageBytes+1))
+		if err != nil {
+			return failed(err)
+		}
+		said, err := call.Image(data, filepath.Base(path))
+		if err != nil {
+			return fmt.Sprintf("%s is an image, %s, that can't be shown: %v.", input.Path, mime, err), chats.OutcomeError
+		}
+		return strings.TrimSpace(fmt.Sprintf("%s is an image, %s, %d bytes. %s", input.Path, mime, len(data), said)), chats.OutcomeOK
 	}
 	if bytes.IndexByte(head, 0) >= 0 {
 		return fmt.Sprintf("%s is not text: it is %d bytes of binary data, and read shows only text.", input.Path, info.Size()), chats.OutcomeError
 	}
 
-	first := cmp.Or(input.Offset, 1)
-	limit := min(cmp.Or(input.Limit, readLines), math.MaxInt-first)
+	first := cmp.Or(int(input.Offset), 1)
+	limit := min(cmp.Or(int(input.Limit), readLines), math.MaxInt-first)
 	number := 0
 	for ; number < first-1; number++ {
 		if _, _, err := nextLine(lines, 0); err != nil {
@@ -98,7 +105,12 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 		if err != nil {
 			return failed(err)
 		}
-		numbered := fmt.Sprintf("%6d\t%s", number+1, cutLine(line, cut))
+		note := ""
+		if cut > 0 {
+			kept := runeEnd(line)
+			line, note = line[:kept], fmt.Sprintf("… [%d more bytes on this line]", cut+len(line)-kept)
+		}
+		numbered := fmt.Sprintf("%6d\t%s%s", number+1, strings.ToValidUTF8(string(line), "\uFFFD"), note)
 		if shown.Len() > 0 && shown.Len()+1+len(numbered) > readBytes {
 			rest = 1
 			break
@@ -139,22 +151,6 @@ func (b *Broker) readFile(_ context.Context, call *chats.ToolCall, input readInp
 	return fmt.Sprintf("%s\n… %d more %s; continue with offset %d.", shown.String(), rest, noun(rest, "line", "lines"), number+1), chats.OutcomeOK
 }
 
-// readImage answers with the image a file holds, for the model to see.
-func readImage(call *chats.ToolCall, shown, name string, file io.Reader, mime string, size int64) (string, chats.Outcome) {
-	if size > chats.ImageBytes {
-		return fmt.Sprintf("%s is an image, %s, of %.1f MB, and read shows images of up to %d MB.", shown, mime, float64(size)/(1<<20), chats.ImageBytes>>20), chats.OutcomeError
-	}
-	data, err := io.ReadAll(io.LimitReader(file, chats.ImageBytes+1))
-	if err != nil {
-		return fmt.Sprintf("Couldn't read %s: %v", shown, err), chats.OutcomeError
-	}
-	said, err := call.Image(data, name)
-	if err != nil {
-		return fmt.Sprintf("%s is an image, %s, that can't be shown: %v.", shown, mime, err), chats.OutcomeError
-	}
-	return strings.TrimSpace(fmt.Sprintf("%s is an image, %s, %d bytes. %s", shown, mime, len(data), said)), chats.OutcomeOK
-}
-
 // nextLine reads the next line without its line ending, keeping at most keep
 // bytes of it and counting the bytes it cut. It answers io.EOF only when no
 // line is left.
@@ -181,33 +177,12 @@ func nextLine(r *bufio.Reader, keep int) ([]byte, int, error) {
 	}
 }
 
-// cutLine is line as text, ending on a whole character with a note of the
-// bytes cut when it was cut.
-func cutLine(line []byte, cut int) string {
-	if cut == 0 {
-		return strings.ToValidUTF8(string(line), "\uFFFD")
-	}
-	kept := len(line)
-	for back := 1; back <= utf8.UTFMax && back <= kept; back++ {
-		if utf8.RuneStart(line[kept-back]) {
-			if !utf8.FullRune(line[kept-back:]) {
-				kept -= back
-			}
-			break
-		}
-	}
-	return fmt.Sprintf("%s… [%d more bytes on this line]", strings.ToValidUTF8(string(line[:kept]), "\uFFFD"), cut+len(line)-kept)
-}
-
 type listInput struct {
 	Path  string `json:"path,omitzero" jsonschema:"the folder: absolute, relative to the chat's folder (the owner's home in a chat with none), or under ~; the chat's folder when left out"`
-	Limit int    `json:"limit,omitzero" jsonschema:"how many entries to show; 500 when left out"`
+	Limit count  `json:"limit,omitzero" jsonschema:"how many entries to show; 500 when left out"`
 }
 
 func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input listInput) (string, chats.Outcome) {
-	if input.Limit < 0 {
-		return "limit counts entries from 1.", chats.OutcomeError
-	}
 	shownPath := cmp.Or(input.Path, ".")
 	dir, refused := b.resolve(call, input.Path)
 	if refused != "" {
@@ -252,7 +227,7 @@ func (b *Broker) listFolder(ctx context.Context, call *chats.ToolCall, input lis
 	slices.Sort(names)
 	slices.Sort(left)
 
-	shown := names[:min(len(names), cmp.Or(input.Limit, listEntries))]
+	shown := names[:min(len(names), cmp.Or(int(input.Limit), listEntries))]
 	lines := slices.Clone(shown)
 	if more := len(names) - len(shown); more > 0 {
 		lines = append(lines, fmt.Sprintf("… %d more %s; pass a larger limit to see them.", more, noun(more, "entry", "entries")))

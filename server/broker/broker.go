@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/activity"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/chats"
@@ -110,15 +111,15 @@ type runToolResult struct {
 
 // New makes the broker. home is the owner's home: where a chat with no folder
 // runs its commands and reads its relative paths, and what ~ stands for.
-func New(conversations *chats.Chats, files *workspace.Workspace, shells *terminals.Terminals, doing *activity.Activity, added *extensions.Extensions, servers *language.Language, home string) *Broker {
+func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals, act *activity.Activity, ext *extensions.Extensions, lang *language.Language, home string) *Broker {
 	b := &Broker{
 		home:       home,
-		chats:      conversations,
+		chats:      c,
 		files:      files,
-		terminals:  shells,
-		activity:   doing,
-		extensions: added,
-		language:   servers,
+		terminals:  terms,
+		activity:   act,
+		extensions: ext,
+		language:   lang,
 		tools:      map[string]tool{},
 		jobs:       map[id.Terminal]id.Chat{},
 	}
@@ -143,10 +144,10 @@ func New(conversations *chats.Chats, files *workspace.Workspace, shells *termina
 	} {
 		b.tools[known.meta.Name] = known
 		b.listed = append(b.listed, known.meta)
-		added.Reserve(known.meta.Name)
+		ext.Reserve(known.meta.Name)
 	}
 
-	conversations.Present(b)
+	c.Present(b)
 	return b
 }
 
@@ -243,7 +244,7 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 		return known.run(call.Context, call, input)
 	}
 
-	shown := &streamed{show: call.Progress, canceled: call.Context.Done()}
+	shown := newStreamed(call)
 	defer shown.stop()
 
 	result, ok := b.extensions.Run(call.Context, extensions.Call{Tool: name, Input: input, Chat: call.Chat(), Run: call.Run(), Call: call.ID, Folder: call.Folder}, func(chunk string) {
@@ -270,32 +271,41 @@ func (b *Broker) execute(call *chats.ToolCall, name string, input api.JSONObject
 	return strings.Join(slices.DeleteFunc(said, func(line string) bool { return line == "" }), "\n\n"), result.Outcome
 }
 
+// bind makes a tool of run, whose input is I: the model is offered I's JSON
+// Schema, and input that doesn't fit it is an error result.
 func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall, I) (string, chats.Outcome)) tool {
-	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[id.Chat](): id.Chat{}.JSONSchema(), reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema(), reflect.TypeFor[lineNumber](): {Type: "integer", Minimum: new(1.0)}, reflect.TypeFor[symbolName](): {Type: "string", MinLength: new(1)}}})
+	schema, err := jsonschema.For[I](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+		reflect.TypeFor[id.Chat]():     id.Chat{}.JSONSchema(),
+		reflect.TypeFor[id.Terminal](): id.Terminal{}.JSONSchema(),
+		reflect.TypeFor[abs.Path]():    abs.Path("").JSONSchema(),
+		reflect.TypeFor[lineNumber]():  {Type: "integer", Minimum: new(1.0)},
+		reflect.TypeFor[count]():       {Type: "integer", Minimum: new(0.0)},
+		reflect.TypeFor[nonBlank]():    {Type: "string", Pattern: `\S`},
+	}})
+	var accepts *jsonschema.Resolved
+	if err == nil {
+		accepts, err = schema.Resolve(nil)
+	}
+	if err == nil {
+		meta.Input, err = json.Marshal(schema)
+	}
 	if err != nil {
 		panic(fmt.Sprintf("broker: tool %s: %v", meta.Name, err))
 	}
-	accepts, err := schema.Resolve(nil)
-	if err != nil {
-		panic(fmt.Sprintf("broker: tool %s: %v", meta.Name, err))
-	}
-	published, err := json.Marshal(schema)
-	if err != nil {
-		panic(fmt.Sprintf("broker: tool %s: %v", meta.Name, err))
-	}
-	meta.Input = api.JSONObject(published)
 
 	return tool{
 		meta: meta,
 		run: func(ctx context.Context, call *chats.ToolCall, raw api.JSONObject) (string, chats.Outcome) {
-			var instance any
-			if err := json.Unmarshal(raw, &instance); err != nil {
-				return "The input isn't JSON: " + err.Error(), chats.OutcomeError
-			}
-			var input I
-			err := accepts.Validate(instance)
+			var (
+				instance any
+				input    I
+			)
+			err := json.Unmarshal(raw, &instance)
 			if err == nil {
-				err = json.Unmarshal(raw, &input, json.RejectUnknownMembers(true))
+				err = accepts.Validate(instance)
+			}
+			if err == nil {
+				err = json.Unmarshal(raw, &input)
 			}
 			if err != nil {
 				return "The input doesn't fit " + meta.Name + ": " + err.Error(), chats.OutcomeError
@@ -305,89 +315,91 @@ func bind[I any](meta extensions.Tool, run func(context.Context, *chats.ToolCall
 	}
 }
 
+// lineNumber is a line of a file, counted from 1; count is zero or more; and
+// nonBlank is text with more than spaces in it.
+type (
+	lineNumber int
+	count      int
+	nonBlank   string
+)
+
+// streamed shows what a tool prints while it runs: what is written to it
+// goes to show at most every showEvery, cut on whole characters, until
+// showLimit bytes have gone.
 type streamed struct {
 	show     func(output string)
 	canceled <-chan struct{}
+	// showing holds a token while show runs.
+	showing chan struct{}
 
-	mu       sync.Mutex
-	pending  []byte
-	shown    int
-	waiting  *time.Timer
-	flushing chan struct{}
-	stopped  bool
+	mu      sync.Mutex
+	pending []byte
+	shown   int
+	timer   *time.Timer
+	stopped bool
+}
+
+func newStreamed(call *chats.ToolCall) *streamed {
+	return &streamed{show: call.Progress, canceled: call.Context.Done(), showing: make(chan struct{}, 1)}
 }
 
 func (s *streamed) Write(output []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if s.stopped || s.shown+len(s.pending) >= showLimit {
-		return len(output), nil
-	}
-	s.pending = append(s.pending, output...)
-	if s.waiting == nil {
-		s.waiting = time.AfterFunc(showEvery, s.flush)
+	if !s.stopped && s.shown+len(s.pending) < showLimit {
+		s.pending = append(s.pending, output...)
+		if s.timer == nil {
+			s.timer = time.AfterFunc(showEvery, s.flush)
+		}
 	}
 	return len(output), nil
 }
 
 func (s *streamed) flush() {
-	s.mu.Lock()
-	for s.flushing != nil && !s.stopped {
-		done := s.flushing
-		s.mu.Unlock()
-		<-done
-		s.mu.Lock()
-	}
-	s.waiting = nil
-	if s.stopped || len(s.pending) == 0 {
-		s.mu.Unlock()
-		return
-	}
+	s.showing <- struct{}{}
+	defer func() { <-s.showing }()
 
-	whole := len(s.pending)
-	for back := 1; back <= utf8.UTFMax && back <= len(s.pending); back++ {
-		if utf8.RuneStart(s.pending[len(s.pending)-back]) {
-			if !utf8.FullRune(s.pending[len(s.pending)-back:]) {
-				whole = len(s.pending) - back
+	s.mu.Lock()
+	s.timer = nil
+	whole := runeEnd(s.pending)
+	output := strings.ToValidUTF8(string(s.pending[:whole]), "\uFFFD")
+	s.pending = append(s.pending[:0], s.pending[whole:]...)
+	s.shown += whole
+	stopped := s.stopped
+	s.mu.Unlock()
+
+	if !stopped && output != "" {
+		s.show(output)
+	}
+}
+
+// stop shows nothing more. It waits for a show in flight to end, so nothing
+// shows after the call's result, unless the call is canceled: then what
+// show waits for may be waiting for the call to end.
+func (s *streamed) stop() {
+	s.mu.Lock()
+	s.stopped = true
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.mu.Unlock()
+
+	select {
+	case s.showing <- struct{}{}:
+		<-s.showing
+	case <-s.canceled:
+	}
+}
+
+// runeEnd is where text ends without a character cut short at its end.
+func runeEnd[T string | []byte](text T) int {
+	for back := 1; back <= utf8.UTFMax && back <= len(text); back++ {
+		if at := len(text) - back; utf8.RuneStart(text[at]) {
+			if !utf8.FullRuneInString(string(text[at:])) {
+				return at
 			}
 			break
 		}
 	}
-
-	output := strings.ToValidUTF8(string(s.pending[:whole]), "\uFFFD")
-	s.pending = append(s.pending[:0], s.pending[whole:]...)
-	s.shown += whole
-	if output == "" {
-		s.mu.Unlock()
-		return
-	}
-	done := make(chan struct{})
-	s.flushing = done
-	s.mu.Unlock()
-
-	defer func() {
-		s.mu.Lock()
-		s.flushing = nil
-		s.mu.Unlock()
-		close(done)
-	}()
-	s.show(output)
-}
-
-func (s *streamed) stop() {
-	s.mu.Lock()
-	s.stopped = true
-	if s.waiting != nil {
-		s.waiting.Stop()
-		s.waiting = nil
-	}
-	done := s.flushing
-	s.mu.Unlock()
-	if done != nil {
-		select {
-		case <-done:
-		case <-s.canceled:
-		}
-	}
+	return len(text)
 }

@@ -30,17 +30,10 @@ const (
 
 var severities = []string{"error", "warning", "information", "hint"}
 
-// lineNumber and symbolName give the code tools' inputs the bounds their
-// schema states: a line counts from 1, and a name isn't empty.
-type (
-	lineNumber int
-	symbolName string
-)
-
 type symbolAt struct {
 	Path   string     `json:"path" jsonschema:"the file, relative to the workspace root"`
 	Line   lineNumber `json:"line" jsonschema:"the line the symbol is on, from 1"`
-	Symbol symbolName `json:"symbol" jsonschema:"the symbol's name as written on that line; its first occurrence there is used"`
+	Symbol nonBlank   `json:"symbol" jsonschema:"the symbol's name as written on that line; its first occurrence there is used"`
 }
 
 type inFile struct {
@@ -48,10 +41,8 @@ type inFile struct {
 }
 
 type renameInput struct {
-	Path    string     `json:"path" jsonschema:"the file, relative to the workspace root"`
-	Line    lineNumber `json:"line" jsonschema:"the line the symbol is on, from 1"`
-	Symbol  symbolName `json:"symbol" jsonschema:"the symbol's name as written on that line; its first occurrence there is used"`
-	NewName symbolName `json:"newName" jsonschema:"the new name"`
+	symbolAt
+	NewName nonBlank `json:"newName" jsonschema:"the new name"`
 }
 
 type lspPosition struct {
@@ -104,24 +95,19 @@ type codeFile struct {
 
 func (f codeFile) abs() string { return filepath.Join(f.folder, f.path) }
 
-func (f codeFile) uri() string { return fileURI(f.abs()) }
-
-func fileURI(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
+func (f codeFile) uri() string { return (&url.URL{Scheme: "file", Path: f.abs()}).String() }
 
 // shown answers a path the way the code tools write it: relative to the
 // folder when it is inside, else absolute.
 func (f codeFile) shown(path string) string {
-	for _, root := range []string{f.folder, realPath(f.folder)} {
+	roots := []string{f.folder}
+	if resolved, err := filepath.EvalSymlinks(f.folder); err == nil {
+		roots = append(roots, resolved)
+	}
+	for _, root := range roots {
 		if inside, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(inside) {
 			return filepath.ToSlash(inside)
 		}
-	}
-	return path
-}
-
-func realPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
 	}
 	return path
 }
@@ -155,43 +141,6 @@ func readText(path, shown string) (string, error) {
 	return string(held), nil
 }
 
-// locate finds the symbol on its line: its first occurrence there as a whole
-// word, else its first occurrence at all.
-func locate(text string, file codeFile, line lineNumber, symbol symbolName) (lspPosition, string) {
-	lines := strings.Split(text, "\n")
-	if int(line) > len(lines) {
-		return lspPosition{}, fmt.Sprintf("%s has no line %d.", file.path, line)
-	}
-	held := lines[line-1]
-	found := wordIndex(held, string(symbol))
-	if found < 0 {
-		found = strings.Index(held, string(symbol))
-	}
-	if found < 0 {
-		return lspPosition{}, fmt.Sprintf("Line %d of %s does not contain %s.", line, file.path, symbol)
-	}
-	return lspPosition{Line: int(line) - 1, Character: len(utf16.Encode([]rune(held[:found])))}, ""
-}
-
-func wordIndex(line, word string) int {
-	for from := 0; ; {
-		at := strings.Index(line[from:], word)
-		if at < 0 {
-			return -1
-		}
-		at += from
-		end := at + len(word)
-		if (at == 0 || !wordByte(line[at-1])) && (end == len(line) || !wordByte(line[end])) {
-			return at
-		}
-		from = at + 1
-	}
-}
-
-func wordByte(c byte) bool {
-	return c == '_' || c == '$' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
-}
-
 func unavailable(err error) string {
 	if apiErr, ok := errors.AsType[*api.Error](err); ok && apiErr.Code == api.CodeNotFound {
 		return "No language intelligence is available here: " + apiErr.Message
@@ -199,6 +148,8 @@ func unavailable(err error) string {
 	return "The language server couldn't answer: " + err.Error()
 }
 
+// locateSymbol finds the symbol on its line: its first occurrence there as a
+// whole word, else its first occurrence at all.
 func (b *Broker) locateSymbol(call *chats.ToolCall, input symbolAt) (codeFile, lspPosition, string) {
 	file, problem := b.codeFile(call, input.Path)
 	if problem != "" {
@@ -208,8 +159,31 @@ func (b *Broker) locateSymbol(call *chats.ToolCall, input symbolAt) (codeFile, l
 	if err != nil {
 		return file, lspPosition{}, err.Error() + "."
 	}
-	at, problem := locate(text, file, input.Line, input.Symbol)
-	return file, at, problem
+	lines := strings.Split(text, "\n")
+	if int(input.Line) > len(lines) {
+		return file, lspPosition{}, fmt.Sprintf("%s has no line %d.", file.path, input.Line)
+	}
+	line, symbol := lines[input.Line-1], string(input.Symbol)
+	word := func(c byte) bool {
+		return c == '_' || c == '$' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	}
+	found := -1
+	for from := 0; found < 0; {
+		at := strings.Index(line[from:], symbol)
+		if at < 0 {
+			found = strings.Index(line, symbol)
+			break
+		}
+		at += from
+		if end := at + len(symbol); (at == 0 || !word(line[at-1])) && (end == len(line) || !word(line[end])) {
+			found = at
+		}
+		from = at + 1
+	}
+	if found < 0 {
+		return file, lspPosition{}, fmt.Sprintf("Line %d of %s does not contain %s.", input.Line, file.path, symbol)
+	}
+	return file, lspPosition{Line: int(input.Line) - 1, Character: len(utf16.Encode([]rune(line[:found])))}, ""
 }
 
 func (b *Broker) findLocations(ctx context.Context, file codeFile, method string, params map[string]any) ([]string, string) {
@@ -370,7 +344,7 @@ func (b *Broker) diagnosticsFor(ctx context.Context, file codeFile) (reported []
 }
 
 func (b *Broker) codeRename(ctx context.Context, call *chats.ToolCall, input renameInput) (string, chats.Outcome) {
-	file, at, problem := b.locateSymbol(call, symbolAt{Path: input.Path, Line: input.Line, Symbol: input.Symbol})
+	file, at, problem := b.locateSymbol(call, input.symbolAt)
 	if problem != "" {
 		return problem, chats.OutcomeError
 	}
@@ -454,7 +428,12 @@ func planRename(edit workspaceEdit, old string) ([]plannedFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		starts := lineStarts(before)
+		starts := []int{0}
+		for i := range len(before) {
+			if before[i] == '\n' {
+				starts = append(starts, i+1)
+			}
+		}
 		type span struct {
 			start, end int
 			text       string
@@ -476,16 +455,6 @@ func planRename(edit workspaceEdit, old string) ([]plannedFile, error) {
 		planned = append(planned, plannedFile{path: path, before: before, after: after, edits: len(spans)})
 	}
 	return planned, nil
-}
-
-func lineStarts(text string) []int {
-	starts := []int{0}
-	for i := range len(text) {
-		if text[i] == '\n' {
-			starts = append(starts, i+1)
-		}
-	}
-	return starts
 }
 
 // byteOffset turns an LSP position, a line and a UTF-16 column, into a byte
