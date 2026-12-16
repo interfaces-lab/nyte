@@ -18,8 +18,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { Fragment } from "react";
 import type { ReactElement } from "react";
-import { useCursor } from "./cursors.ts";
-import { enclosingSymbolIndex } from "./symbols.ts";
+import { useEnclosingSymbol } from "./cursors.ts";
 
 export interface BreadcrumbSymbol {
   readonly name: string;
@@ -76,7 +75,7 @@ export function Breadcrumbs({
   const fileName = segments.at(-1) ?? path;
   const folders = segments.slice(0, -1);
   const parentDirectory = folders.join("/");
-  const activeIndex = enclosingSymbolIndex(symbols, useCursor(cursorSlot)?.line);
+  const activeIndex = useEnclosingSymbol(cursorSlot, symbols);
   const activeSymbol = activeIndex === undefined ? undefined : symbols[activeIndex];
 
   return (

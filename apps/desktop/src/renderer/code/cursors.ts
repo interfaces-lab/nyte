@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { listenerSet } from "../lib/listener-set.ts";
 import type { CursorLocation } from "./status-bar.tsx";
+import { enclosingSymbolIndex } from "./symbols.ts";
 
 const cursors = new Map<string, CursorLocation>();
 
@@ -30,5 +31,18 @@ export const cursorStore = {
 export function useCursor(slot: string | undefined): CursorLocation | undefined {
   return useSyncExternalStore(listeners.subscribe, () =>
     slot === undefined ? undefined : cursors.get(slot),
+  );
+}
+
+/**
+ * The index of the symbol the slot's caret is in. A view of the symbols renders again only when the
+ * caret enters another one, not on every keystroke.
+ */
+export function useEnclosingSymbol(
+  slot: string | undefined,
+  symbols: readonly { readonly line: number; readonly endLine: number }[],
+): number | undefined {
+  return useSyncExternalStore(listeners.subscribe, () =>
+    enclosingSymbolIndex(symbols, slot === undefined ? undefined : cursors.get(slot)?.line),
   );
 }
