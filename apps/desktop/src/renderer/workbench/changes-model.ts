@@ -4,7 +4,7 @@ import type { createPatchLoader, PatchEntry } from "./changes-patches.ts";
 import { changedStat, changedStatus, scopeFiles } from "@nyte-ai/sdk/view";
 import type { FileStatus, GitComparison, LineStat } from "@nyte-ai/sdk/view";
 import type { GitStatus } from "./git.ts";
-import { patchDigest } from "./changes-viewed.ts";
+import { patchDigest } from "../shared/diff-view.tsx";
 import type { ViewedState } from "./changes-viewed.ts";
 import { EMPTY_PATCH, patchStackSection } from "./stacked-diff.ts";
 import { changesScopeValue } from "./model.ts";
