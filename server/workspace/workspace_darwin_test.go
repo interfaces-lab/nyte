@@ -451,14 +451,14 @@ func TestTheWatchFollowsTheRepository(t *testing.T) {
 	}
 	staged := server.Call("git.stage", params{"folder": r.Dir, "paths": []string{"f.txt"}}).Decode[cursored]("")
 
-	shown := await(events, func(event workspace.Change) bool {
+	event := await(events, func(event workspace.Change) bool {
 		file, ok := listed(event, "f.txt")
 
 		return ok && file.Index == "modified" && file.Worktree == ""
 	})
 
-	if shown.Cursor < staged.Cursor {
-		t.Errorf("the event that shows the stage has the cursor %d, before %d, which git.stage answered", shown.Cursor, staged.Cursor)
+	if event.Cursor < staged.Cursor {
+		t.Errorf("the event that shows the stage has the cursor %d, before %d, which git.stage answered", event.Cursor, staged.Cursor)
 	}
 
 	r.Git("commit", "-q", "-m", "second")

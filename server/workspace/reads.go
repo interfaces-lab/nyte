@@ -314,10 +314,10 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	if r.comparedAt != generation {
 		r.compared, r.comparedAt = map[comparison][]Changed{}, generation
 	}
-	kept, ok := r.compared[c]
+	cached, ok := r.compared[c]
 	r.mu.Unlock()
 	if ok {
-		return kept, nil
+		return cached, nil
 	}
 	args, err := r.diffArgs(ctx, c)
 	if err != nil {
@@ -327,9 +327,9 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	if err != nil {
 		return nil, unresolved(err)
 	}
-	held := &status{}
+	st := &status{}
 	if c.new == "worktree" {
-		if held, _, err = r.current(ctx); err != nil {
+		if st, _, err = r.current(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -368,12 +368,12 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 					file.From = tokens[i]
 				}
 			}
-			known, has := held.file(file.Path)
+			known, has := st.file(file.Path)
 			s, counted := counts[file.Path]
 			if file.Status == "unmerged" || has && known.Conflict != "" || file.Status == "modified" && !counted {
 				continue
 			}
-			file.ID = changeID(c, record, held, file.Path)
+			file.ID = changeID(c, record, st, file.Path)
 			if s[0] < 0 {
 				file.Binary = true
 			} else {
@@ -382,12 +382,12 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 			listed = append(listed, file)
 		}
 	}
-	for _, file := range held.files {
+	for _, file := range st.files {
 		switch {
 		case file.Conflict != "":
-			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, held, file.Path)})
+			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, st, file.Path)})
 		case file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/"):
-			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, held, file.Path)}
+			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, st, file.Path)}
 			if file.stamp.size > patchLimit {
 				d.Limit = patchLimit
 			} else if data, err := readWorktree(r.root, file.Path); err == nil {
@@ -409,10 +409,10 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	return listed, nil
 }
 
-func changeID(c comparison, record string, held *status, path string) string {
+func changeID(c comparison, record string, st *status, path string) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%s\x00%t", record, c.ignoreWhitespace)
-	if file, ok := held.file(path); ok {
+	if file, ok := st.file(path); ok {
 		fmt.Fprintf(sum, "\x00%v", file.stamp)
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:8])
@@ -495,7 +495,7 @@ func binary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), bina
 
 func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refsResult, error) {
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (refsResult, error) {
-		held, _, err := r.current(ctx)
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return refsResult{}, err
 		}
@@ -503,7 +503,7 @@ func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refs
 		if err != nil {
 			return refsResult{}, err
 		}
-		result := refsResult{Head: held.repository.Head, Branch: held.repository.Branch}
+		result := refsResult{Head: st.repository.Head, Branch: st.repository.Branch}
 		for line := range strings.Lines(string(out)) {
 			f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 3)
 			result.Branches = append(result.Branches, Branch{Name: f[0], Commit: f[1], Upstream: f[2]})

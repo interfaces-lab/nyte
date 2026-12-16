@@ -97,13 +97,13 @@ func TestWorkspacesKeepTheOwnersOrderWithThePinnedFirst(t *testing.T) {
 
 	// order names each workspace in the order sent, with a * on the pinned.
 	order := func(list workspaceList) []string {
-		shown := names(list)
+		got := names(list)
 		for i, w := range list.Workspaces {
 			if w.Pinned {
-				shown[i] = "*" + shown[i]
+				got[i] = "*" + got[i]
 			}
 		}
-		return shown
+		return got
 	}
 	listed := order(until(next, func(got workspaceList) bool { return slices.Equal(names(got), []string{"a", "b", "c", "d"}) }))
 

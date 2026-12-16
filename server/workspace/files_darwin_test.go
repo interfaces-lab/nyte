@@ -230,18 +230,18 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 
 	seen("the first listing", ^workspace.Cursor(0), "kept.txt")
 
-	made := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"}).Decode[written]("")
-	seen("the new file and its folder", made.Cursor, "kept.txt", "src/", "src/new.txt")
+	wrote := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"}).Decode[written]("")
+	seen("the new file and its folder", wrote.Cursor, "kept.txt", "src/", "src/new.txt")
 
 	read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt"}).Decode[workspace.Content]("")
-	if read.Text != "one\r\n" || read.Version != made.Version || read.Size != 5 {
-		t.Errorf("files.read answered %+v, want the text as written with the version %s", read, made.Version)
+	if read.Text != "one\r\n" || read.Version != wrote.Version || read.Size != 5 {
+		t.Errorf("files.read answered %+v, want the text as written with the version %s", read, wrote.Version)
 	}
 
 	for what, input := range map[string]params{
 		"a file that must be absent and isn't":  {"folder": r.Dir, "path": "src/new.txt", "text": "two", "expect": "absent"},
 		"a file with an older version":          {"folder": r.Dir, "path": "src/new.txt", "text": "two", "expect": strings.Repeat("0", 32)},
-		"a file that is gone since it was read": {"folder": r.Dir, "path": "src/gone.txt", "text": "two", "expect": made.Version},
+		"a file that is gone since it was read": {"folder": r.Dir, "path": "src/gone.txt", "text": "two", "expect": wrote.Version},
 	} {
 		t.Log(what)
 		server.Call("files.write", input).AssertCode(api.CodeConflict)
@@ -265,7 +265,7 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 
 	bytes := []byte{0, 1, 2, 0xff}
-	saved := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": made.Version}).Decode[written]("")
+	saved := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": wrote.Version}).Decode[written]("")
 
 	if got, err := os.ReadFile(filepath.Join(r.Dir, "src", "new.txt")); err != nil || !slices.Equal(got, bytes) {
 		t.Errorf("after a write of bytes the file holds %v (%v), want %v", got, err, bytes)
@@ -725,12 +725,12 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	server := nytetest.New(t).Owner()
 	conn, answers := uploading(t, server, dir, "Content-Length: 100000\r\nExpect: 100-continue\r\n")
 
-	asked, err := http.ReadResponse(answers, nil)
-	if err != nil || asked.StatusCode != http.StatusContinue {
-		t.Fatalf("the upload was answered %v (%v), want 100 Continue", asked, err)
+	resp, err := http.ReadResponse(answers, nil)
+	if err != nil || resp.StatusCode != http.StatusContinue {
+		t.Fatalf("the upload was answered %v (%v), want 100 Continue", resp, err)
 	}
 
-	_ = asked.Body.Close()
+	_ = resp.Body.Close()
 
 	if _, err = fmt.Fprint(conn, "partial!!\n"); err != nil {
 		t.Fatal(err)

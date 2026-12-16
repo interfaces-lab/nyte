@@ -135,8 +135,8 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	defer stop()
 	cmd := exec.CommandContext(runCtx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
 	cmd.Dir = string(p.Folder)
-	var said bytes.Buffer
-	cmd.Stderr = &said
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return searched{}, err
@@ -151,7 +151,7 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		return searched{}, err
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](waited); ok && exit.ExitCode() > 1 && !result.Truncated && ctx.Err() == nil {
-		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(said.String())}
+		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(stderr.String())}
 	}
 	return result, nil
 }

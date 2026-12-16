@@ -193,18 +193,18 @@ func safeURL(raw string, hosts ...string) string {
 
 // account asks gh which github.com account it is signed in as.
 func account(ctx context.Context, dir string) (GitHub, error) {
-	ran, err := gh(ctx, dir, ghReadWithin, nil, "auth", "status", "--hostname", "github.com", "--json", "hosts", "--jq", `[(.hosts["github.com"] // [])[] | {active, state, login}]`)
+	out, err := gh(ctx, dir, ghReadWithin, nil, "auth", "status", "--hostname", "github.com", "--json", "hosts", "--jq", `[(.hosts["github.com"] // [])[] | {active, state, login}]`)
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {
 			return GitHub{}, err
 		}
 		return GitHub{GH: GHFailed, Problem: ghUnreachable}, nil
-	case ran.missing:
+	case out.missing:
 		return GitHub{GH: GHMissing}, nil
-	case ran.code != 0 && oldGH.MatchString(ran.stderr):
+	case out.code != 0 && oldGH.MatchString(out.stderr):
 		return GitHub{GH: GHFailed, Problem: ghUpdate}, nil
-	case ran.code != 0:
+	case out.code != 0:
 		return GitHub{GH: GHFailed, Problem: ghUnreachable}, nil
 	}
 	type signedIn struct {
@@ -213,7 +213,7 @@ func account(ctx context.Context, dir string) (GitHub, error) {
 		Login  string `json:"login"`
 	}
 	var hosts []signedIn
-	if json.Unmarshal(ran.stdout, &hosts) != nil {
+	if json.Unmarshal(out.stdout, &hosts) != nil {
 		return GitHub{GH: GHFailed, Problem: ghUpdate}, nil
 	}
 	at := slices.IndexFunc(hosts, func(h signedIn) bool { return h.Active })
@@ -313,11 +313,11 @@ func checkState(typename, status, conclusion, state string) CheckState {
 // pullRequest reads the pull request gh finds for head, nil when there is
 // none.
 func pullRequest(ctx context.Context, dir string, into GitHubRepository, head string) (*PullRequest, error) {
-	ran, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
+	out, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
 	if err != nil {
 		return nil, err
 	}
-	if ran.code != 0 && noPullRequest.MatchString(ran.stderr) {
+	if out.code != 0 && noPullRequest.MatchString(out.stderr) {
 		return nil, nil
 	}
 	var read struct {
@@ -339,7 +339,7 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 			TargetURL  string `json:"targetUrl"`
 		} `json:"statusCheckRollup"`
 	}
-	if ran.missing || ran.code != 0 || json.Unmarshal(ran.stdout, &read) != nil {
+	if out.missing || out.code != 0 || json.Unmarshal(out.stdout, &read) != nil {
 		return nil, errUnread
 	}
 	pull := &PullRequest{Number: read.Number, Title: read.Title, URL: safeURL(read.URL, "github.com"), State: PullRequestState(strings.ToLower(read.State)), Draft: read.IsDraft, Head: read.Head, Base: read.Base, Checks: []Check{}}
@@ -428,12 +428,12 @@ func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openPara
 		if p.Draft {
 			args = append(args, "--draft")
 		}
-		ran, err := gh(ctx, r.root, ghCreateWithin, []byte(p.Body), args...)
+		out, err := gh(ctx, r.root, ghCreateWithin, []byte(p.Body), args...)
 		if err != nil {
 			return PullRequestOpened{}, err
 		}
-		if ran.code == 0 {
-			for line := range strings.Lines(string(ran.stdout)) {
+		if out.code == 0 {
+			for line := range strings.Lines(string(out.stdout)) {
 				link := safeURL(strings.TrimSpace(line), "github.com")
 				_, last, _ := strings.Cut(link, "/pull/")
 				if number, err := strconv.Atoi(last); err == nil {
@@ -441,11 +441,11 @@ func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openPara
 				}
 			}
 		}
-		if strings.Contains(strings.ToLower(ran.stderr), "already exists") {
+		if strings.Contains(strings.ToLower(out.stderr), "already exists") {
 			if open, err := pullRequest(ctx, r.root, into, head); err == nil && open != nil {
 				return PullRequestOpened{Outcome: OpenedExists, Number: open.Number, URL: open.URL, Title: open.Title}, nil
 			}
 		}
-		return refused(cmp.Or(strings.TrimSpace(ran.stderr), "gh pr create opened no pull request. Run it in a terminal to see why."))
+		return refused(cmp.Or(strings.TrimSpace(out.stderr), "gh pr create opened no pull request. Run it in a terminal to see why."))
 	})
 }

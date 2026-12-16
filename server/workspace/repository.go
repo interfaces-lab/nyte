@@ -117,11 +117,11 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	r.reading.Lock()
 	defer r.reading.Unlock()
 	r.mu.Lock()
-	held, cursor, stale := r.status, r.cursor, r.stale || r.status == nil
+	st, cursor, stale := r.status, r.cursor, r.stale || r.status == nil
 	r.stale = false
 	r.mu.Unlock()
 	if !stale {
-		return held, cursor, nil
+		return st, cursor, nil
 	}
 	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	read := &status{repository: Repository{Root: r.root}}
@@ -140,7 +140,7 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 		r.stale = true
 		return nil, 0, err
 	}
-	if held == nil || !reflect.DeepEqual(held.repository, read.repository) || !slices.Equal(held.files, read.files) {
+	if st == nil || !reflect.DeepEqual(st.repository, read.repository) || !slices.Equal(st.files, read.files) {
 		r.status = read
 		r.cursor++
 	}

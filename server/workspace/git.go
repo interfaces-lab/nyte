@@ -116,12 +116,12 @@ type gitError struct {
 func (e *gitError) Error() string { return fmt.Sprintf("git exited with %d: %s", e.code, e.said) }
 
 func withRepo[T any](ctx context.Context, w *Workspace, folder string, fn func(*repository) (T, error)) (T, error) {
-	repo, letGo, err := w.repository(ctx, folder)
+	repo, release, err := w.repository(ctx, folder)
 	if err != nil {
 		var zero T
 		return zero, err
 	}
-	defer letGo()
+	defer release()
 	return fn(repo)
 }
 
@@ -130,18 +130,18 @@ func (r *repository) git(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func ask(ctx context.Context, dir string, env []string, input []byte, args ...string) ([]byte, error) {
-	cmd, said, err := gitCommand(ctx, dir, env, input, args)
+	cmd, stderr, err := gitCommand(ctx, dir, env, input, args)
 	if err != nil {
 		return nil, err
 	}
 	out, err := cmd.Output()
-	return out, exitError(ctx, err, said)
+	return out, exitError(ctx, err, stderr)
 }
 
 func askAtMost(ctx context.Context, dir string, env []string, input []byte, limit int64, args ...string) ([]byte, error) {
 	reading, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd, said, err := gitCommand(reading, dir, env, input, args)
+	cmd, stderr, err := gitCommand(reading, dir, env, input, args)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func askAtMost(ctx context.Context, dir string, env []string, input []byte, limi
 		_ = cmd.Wait()
 		return out, nil
 	}
-	return out, exitError(ctx, errors.Join(readErr, cmd.Wait()), said)
+	return out, exitError(ctx, errors.Join(readErr, cmd.Wait()), stderr)
 }
 
 func gitCommand(ctx context.Context, dir string, env []string, input []byte, args []string) (*exec.Cmd, *bytes.Buffer, error) {
@@ -175,14 +175,14 @@ func gitCommand(ctx context.Context, dir string, env []string, input []byte, arg
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
-	var said bytes.Buffer
-	cmd.Stderr = &said
-	return cmd, &said, nil
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	return cmd, &stderr, nil
 }
 
-func exitError(ctx context.Context, err error, said *bytes.Buffer) error {
+func exitError(ctx context.Context, err error, stderr *bytes.Buffer) error {
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && ctx.Err() == nil {
-		return &gitError{code: exit.ExitCode(), said: string(bytes.TrimSpace(said.Bytes()))}
+		return &gitError{code: exit.ExitCode(), said: string(bytes.TrimSpace(stderr.Bytes()))}
 	}
 	return err
 }

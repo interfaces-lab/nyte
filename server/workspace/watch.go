@@ -69,14 +69,14 @@ func (f *follower) hold(release func()) {
 
 func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	f.hold(nil)
-	told := f.none
+	none := f.none
 	f.sent, f.none = nil, true
-	return Change{}, !told, nil, nil
+	return Change{}, !none, nil, nil
 }
 
 func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
-	if repo, letGo, err := w.repository(ctx, string(p.Folder)); err == nil {
-		defer letGo()
+	if repo, release, err := w.repository(ctx, string(p.Folder)); err == nil {
+		defer release()
 		repo.stream.Flush()
 	}
 	following := &follower{folder: string(p.Folder), failed: true}
@@ -115,7 +115,7 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 }
 
 func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool, <-chan struct{}, error) {
-	repo, letGo, err := w.repository(ctx, following.folder)
+	repo, release, err := w.repository(ctx, following.folder)
 	if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeNotFound {
 		return following.absent()
 	}
@@ -123,7 +123,7 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		following.hold(nil)
 		return Change{}, false, nil, err
 	}
-	following.hold(letGo)
+	following.hold(release)
 	wake := repo.wait()
 	now, cursor, err := repo.current(ctx)
 	if ctx.Err() != nil {

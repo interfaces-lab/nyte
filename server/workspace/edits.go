@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) ([]byte, []byte, error) {
+func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) ([]byte, []byte, error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
 	var before []byte
@@ -102,11 +102,11 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 func (w *Workspace) inSnapshot(ctx context.Context, folder string, fn func(context.Context, *repository) string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
-	repo, letGo, err := w.repository(within, folder)
+	repo, release, err := w.repository(within, folder)
 	if err != nil {
 		return ""
 	}
-	defer letGo()
+	defer release()
 	w.pruning.RLock()
 	defer w.pruning.RUnlock()
 	return fn(within, repo)

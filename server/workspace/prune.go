@@ -32,11 +32,11 @@ func (w *Workspace) Prune(ctx context.Context, keep func(context.Context) ([]str
 		roots = append(roots, repo.taken)
 		repo.taking.Unlock()
 	}
-	kept, err := keep(ctx)
+	extra, err := keep(ctx)
 	if err != nil {
 		return pruned, err
 	}
-	roots = append(roots, kept...)
+	roots = append(roots, extra...)
 	var failed []error
 	indexes := filepath.Join(w.dir, "indexes")
 	if listed, err := os.ReadDir(indexes); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -129,7 +129,7 @@ func (w *Workspace) pruneObjects(ctx context.Context, dir string, roots []string
 	w.pruning.Lock()
 	defer w.pruning.Unlock()
 	for name, p := range stale {
-		if _, kept := reached[name]; kept {
+		if _, ok := reached[name]; ok {
 			continue
 		}
 		if info, err := os.Lstat(p); err == nil && info.ModTime().Before(cutoff) && os.Remove(p) == nil {

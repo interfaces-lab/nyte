@@ -96,7 +96,7 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 		return api.None{}, err
 	}
 	defer done()
-	held, size := p.Version, int64(-1)
+	ver, size := p.Version, int64(-1)
 	var last fs.FileInfo
 	for {
 		wake := t.wait()
@@ -107,18 +107,18 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 		case statErr != nil:
 			return api.None{}, refusal(statErr, p.Path)
 		case sameStat(info, last):
-			now.Version, now.Size = held, size
+			now.Version, now.Size = ver, size
 		default:
 			if now, _, err = p.read(root); err != nil {
 				return api.None{}, err
 			}
 		}
-		if now.Version != held || now.Version == "" && now.Size != size {
+		if now.Version != ver || now.Version == "" && now.Size != size {
 			if err := emit(now); err != nil {
 				return api.None{}, err
 			}
 		}
-		held, size, last = now.Version, now.Size, info
+		ver, size, last = now.Version, now.Size, info
 		if err := waitSettled(ctx, wake); err != nil {
 			return api.None{}, err
 		}
@@ -225,7 +225,7 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
 		}
 	case expect != "":
-		held, err := root.Open(path)
+		f, err := root.Open(path)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is gone since it was read"}
@@ -233,8 +233,8 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, refusal(err, path)
 		}
 		had := sha256.New()
-		_, readErr := io.Copy(had, held)
-		if err := errors.Join(readErr, held.Close()); err != nil {
+		_, readErr := io.Copy(had, f)
+		if err := errors.Join(readErr, f.Close()); err != nil {
 			return wrote{}, err
 		}
 		if version(had.Sum(nil)) != expect {
@@ -391,16 +391,16 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 }
 
 func (w *Workspace) opened(folder string) (*tree, *os.Root, func(), error) {
-	t, letGo, err := w.tree(folder)
+	t, release, err := w.tree(folder)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	root, err := os.OpenRoot(t.root)
 	if err != nil {
-		letGo()
+		release()
 		return nil, nil, nil, refusal(err, folder)
 	}
-	return t, root, func() { _ = root.Close(); letGo() }, nil
+	return t, root, func() { _ = root.Close(); release() }, nil
 }
 
 func refusal(err error, path string) error {

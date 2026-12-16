@@ -227,13 +227,13 @@ func (w *Workspace) unfollow(repo *repository) {
 func (w *Workspace) Snapshot(ctx context.Context, folder string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
-	repo, letGo, err := w.repository(within, folder)
+	repo, release, err := w.repository(within, folder)
 	if err != nil {
 		return ""
 	}
-	defer letGo()
-	taken, _ := repo.snapshot(within)
-	return taken
+	defer release()
+	snap, _ := repo.snapshot(within)
+	return snap
 }
 
 // absFolder cleans folder, which a Go caller or an HTTP request gives

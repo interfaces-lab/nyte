@@ -113,11 +113,11 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			}
 			return record, pushes.append(record)
 		}
-		held, _, err := repo.current(ctx)
+		st, _, err := repo.current(ctx)
 		if err != nil {
 			return Push{}, err
 		}
-		head := held.repository
+		head := st.repository
 		if head.Branch == "" || head.Head == "" {
 			return Push{}, &api.Error{Code: api.CodeConflict, Message: "HEAD is on no branch with a commit, so there is nothing to push"}
 		}

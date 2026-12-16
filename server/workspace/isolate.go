@@ -25,11 +25,11 @@ type Applied struct {
 
 func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, error) {
 	return withRepo(ctx, w, folder, func(source *repository) (_ *Copy, err error) {
-		held, _, err := source.current(ctx)
+		st, _, err := source.current(ctx)
 		if err != nil {
 			return nil, err
 		}
-		head := held.repository.Head
+		head := st.repository.Head
 		if head == "" {
 			return nil, &api.Error{Code: api.CodeConflict, Message: "the repository has no commit yet, and a work tree starts from one"}
 		}
@@ -46,34 +46,34 @@ func (w *Workspace) Isolate(ctx context.Context, folder, name string) (*Copy, er
 			return nil, err
 		}
 		root := filepath.Join(w.dir, "worktrees", name, filepath.Base(source.root))
-		made := &Copy{Folder: filepath.Join(root, inside), source: source.root, root: root, base: base}
+		cp := &Copy{Folder: filepath.Join(root, inside), source: source.root, root: root, base: base}
 		w.mu.Lock()
-		w.copies[made] = struct{}{}
+		w.copies[cp] = struct{}{}
 		w.mu.Unlock()
 		defer func() {
 			if err != nil {
-				w.Done(made)
+				w.Done(cp)
 			}
 		}()
-		if err := os.MkdirAll(filepath.Dir(made.root), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(cp.root), 0o700); err != nil {
 			return nil, err
 		}
-		if _, err := runGit(ctx, source.root, "worktree", "add", "-q", "--detach", made.root, head); err != nil {
+		if _, err := runGit(ctx, source.root, "worktree", "add", "-q", "--detach", cp.root, head); err != nil {
 			return nil, err
 		}
-		if _, err := withRepo(ctx, w, made.root, func(copied *repository) (struct{}, error) {
-			_, kept, err := copied.restore(ctx, head, made.base)
+		if _, err := withRepo(ctx, w, cp.root, func(copied *repository) (struct{}, error) {
+			_, kept, err := copied.restore(ctx, head, cp.base)
 			if err != nil {
 				return struct{}{}, err
 			}
 			if len(kept) > 0 {
-				return struct{}{}, fmt.Errorf("the copy at %s is missing %d of the source folder's changes", made.root, len(kept))
+				return struct{}{}, fmt.Errorf("the copy at %s is missing %d of the source folder's changes", cp.root, len(kept))
 			}
 			return struct{}{}, nil
 		}); err != nil {
-			return nil, errors.Join(err, w.discardCopy(context.WithoutCancel(ctx), made))
+			return nil, errors.Join(err, w.discardCopy(context.WithoutCancel(ctx), cp))
 		}
-		return made, nil
+		return cp, nil
 	})
 }
 
@@ -83,12 +83,12 @@ func (w *Workspace) Done(copied *Copy) {
 	delete(w.copies, copied)
 }
 
-func (w *Workspace) discardCopy(ctx context.Context, made *Copy) error {
-	if copied, letGo, err := w.repository(ctx, made.root); err == nil {
+func (w *Workspace) discardCopy(ctx context.Context, cp *Copy) error {
+	if copied, release, err := w.repository(ctx, cp.root); err == nil {
 		w.forget(copied)
-		letGo()
+		release()
 	}
-	_, err := runGit(ctx, made.source, "worktree", "remove", "--force", made.root)
+	_, err := runGit(ctx, cp.source, "worktree", "remove", "--force", cp.root)
 	return err
 }
 

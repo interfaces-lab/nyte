@@ -41,7 +41,7 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 	} else if err := os.WriteFile(r.index, data, 0o600); err != nil {
 		return "", err
 	}
-	held, _, err := r.current(ctx)
+	st, _, err := r.current(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -50,7 +50,7 @@ func (r *repository) snapshot(ctx context.Context) (string, error) {
 		return ask(ctx, r.root, env, nil, slices.Concat(snapshotConfig, args)...)
 	}
 	add := []string{"add", "-A", "--"}
-	for _, file := range held.files {
+	for _, file := range st.files {
 		if file.Worktree == "untracked" && (strings.HasSuffix(file.Path, "/") || file.stamp.size > snapshotFileLimit) {
 			add = append(add, ":(exclude,literal)"+file.Path)
 		}

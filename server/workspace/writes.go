@@ -54,12 +54,12 @@ func (w *Workspace) checkout(ctx context.Context, _ api.Owner, p checkoutParams)
 
 func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (written, error) {
-		held, _, err := r.current(ctx)
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return written{}, err
 		}
 		cmd := []string{"restore", "--staged", "--"}
-		if held.repository.Head == "" {
+		if st.repository.Head == "" {
 			cmd = []string{"rm", "--cached", "-r", "-q", "--"}
 		}
 		return r.change(ctx, append(cmd, p.Paths...)...)
@@ -68,13 +68,13 @@ func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (wr
 
 func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (written, error) {
-		held, _, err := r.current(ctx)
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return written{}, err
 		}
 		var tracked, untracked []string
 		for _, p := range p.Paths {
-			if file, found := held.file(p); found && file.Worktree == "untracked" {
+			if file, found := st.file(p); found && file.Worktree == "untracked" {
 				untracked = append(untracked, p)
 			} else {
 				tracked = append(tracked, p)
