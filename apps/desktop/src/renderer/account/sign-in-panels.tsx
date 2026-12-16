@@ -1,5 +1,6 @@
 import { props } from "@stylexjs/stylex";
 import { useId, useState } from "react";
+import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import type { ReactElement } from "react";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
@@ -25,7 +26,7 @@ function linkText(url: string): string {
 }
 
 function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactElement {
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const { status: copyStatus, copy } = useCopyConfirmation();
   const { userCode, verificationUri, instructions } = deviceCode;
 
   return (
@@ -56,12 +57,7 @@ function DeviceCodePanel({ deviceCode }: { deviceCode: DeviceCode }): ReactEleme
           iconOnly
           icon={copyStatus === "copied" ? "checkmark" : "copy"}
           aria-label="Copy Sign-In Code"
-          onClick={() => {
-            void navigator.clipboard.writeText(userCode).then(
-              () => setCopyStatus("copied"),
-              () => setCopyStatus("failed"),
-            );
-          }}
+          onClick={() => copy(userCode)}
         />
       </div>
       {instructions !== undefined && (
