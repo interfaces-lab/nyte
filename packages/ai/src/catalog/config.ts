@@ -1,7 +1,6 @@
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { hasApi } from "../model-capabilities.ts";
 import { MODEL_MODES } from "../model.ts";
 import type { AnthropicAllowedFallbackModel, Model } from "../model.ts";
 import type { ProviderRow } from "../plugin.ts";
@@ -189,11 +188,11 @@ function patch(model: Model, changes: ModelPatch, models: readonly Model[]): Mod
   if (compat === undefined) return patched;
   const { allowedFallbackModels, ...flags } = compat;
 
-  if (hasApi(patched, "openai-responses")) {
+  if (patched.api === "openai-responses") {
     return { ...patched, compat: { ...patched.compat, ...flags } };
   }
 
-  if (!hasApi(patched, "anthropic-messages")) return patched;
+  if (patched.api !== "anthropic-messages") return patched;
   const fallbacks = allowedFallbackModels?.flatMap((fallback): AnthropicAllowedFallbackModel[] => {
     const cost =
       fallback.cost ??

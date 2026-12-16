@@ -10,8 +10,6 @@ export const MODEL_THINKING_LEVELS = [
 
 export type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
 
-export type ThinkingLevel = Exclude<ModelThinkingLevel, "off">;
-
 /** What a model sends for each Nyte thinking level. `null` means the level is not offered. */
 export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
 
