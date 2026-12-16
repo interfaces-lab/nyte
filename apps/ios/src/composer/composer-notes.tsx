@@ -1,64 +1,35 @@
 import { Pressable } from "react-native";
 import type { SFSymbol } from "expo-symbols";
 import { css, html } from "react-strict-dom";
-import { useActiveChat } from "../chat/active-chat.tsx";
-import { ContextRow } from "../chat/context-row.tsx";
 import { MAX_ATTACHMENTS } from "../media/attachment-limits.ts";
 import { Glyph } from "../ui/glyph.tsx";
 import { Inset } from "../ui/layout.tsx";
-import { Loader } from "../ui/loader.tsx";
-import {
-  useTheme,
-  space,
-  sizes,
-  iconSizes,
-  opacities,
-  textStyles,
-  textTones,
-} from "../ui/theme.ts";
+import { space, sizes, iconSizes, opacities, textStyles, textTones } from "../ui/theme.ts";
 import type { ComposerStatus } from "./composer-state.ts";
 import { useComposerContext } from "./composer-context.ts";
 
 const STOP_SLOP = (sizes.target - iconSizes.status) / 2;
 
 /**
- * The lines above the capsule: how much of its context the chat has used, the message open for
- * editing, how a message typed during a run reaches it (with Stop, since Send holds the trailing
- * slot), and one status line.
+ * The lines above the capsule: the message open for editing, a run that isn't answering Stop, and
+ * one status line.
  */
 export function ComposerNotes() {
   const composer = useComposerContext();
   const status = composer.status;
   const unresponsive = composer.running && composer.stopControl === "force";
-  const steering = composer.steering && !unresponsive;
 
-  if (
-    !composer.showsContext &&
-    composer.edit === undefined &&
-    !steering &&
-    !unresponsive &&
-    status === undefined
-  ) {
-    return null;
-  }
+  if (composer.edit === undefined && !unresponsive && status === undefined) return null;
 
   return (
     <Inset>
       <html.div style={styles.notes}>
-        {composer.showsContext ? <ChatContext /> : null}
         {composer.edit === undefined ? null : <EditingLine />}
-        {steering ? <SteeringLine /> : null}
         {unresponsive ? <UnresponsiveLine /> : null}
         {status === undefined ? null : <StatusLine status={status} />}
       </html.div>
     </Inset>
   );
-}
-
-function ChatContext() {
-  const chat = useActiveChat().snapshot?.chat;
-
-  return <ContextRow tokens={chat?.context} model={chat?.model} />;
 }
 
 function EditingLine() {
@@ -68,7 +39,7 @@ function EditingLine() {
   return (
     <html.div style={styles.row}>
       <NoteGlyph name="pencil" />
-      <html.span style={[textStyles.meta, styles.steering]}>
+      <html.span style={[textStyles.meta, styles.text]}>
         <html.span style={textTones.label}>Editing</html.span>
         {queued ? " · a queued message" : " · the chat goes on from your edit"}
       </html.span>
@@ -120,45 +91,11 @@ function UnresponsiveLine() {
   return (
     <html.div style={styles.row}>
       <NoteGlyph name="exclamationmark.triangle" />
-      <html.span style={[textStyles.meta, styles.steering]}>
+      <html.span style={[textStyles.meta, styles.text]}>
         <html.span style={textTones.label}>Not responding</html.span>
         {" · stop again to force it"}
       </html.span>
       <LineAction label="Force stop" accessibilityLabel="Force stop" onPress={composer.stop} />
-    </html.div>
-  );
-}
-
-function SteeringLine() {
-  const theme = useTheme();
-  const composer = useComposerContext();
-  const queue = composer.delivery === "queue";
-
-  return (
-    <html.div style={styles.row}>
-      <NoteGlyph name={queue ? "text.alignleft" : "arrow.turn.up.right"} />
-      <html.span style={[textStyles.meta, styles.steering]}>
-        <html.span style={textTones.label}>{queue ? "Queue" : "Steer"}</html.span>
-        {queue ? " · sends when this run ends" : " · changes the current response"}
-      </html.span>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Stop response"
-        accessibilityState={{ busy: composer.stopping, disabled: composer.stopping }}
-        disabled={composer.stopping}
-        hitSlop={STOP_SLOP}
-        onPress={composer.stop}
-      >
-        {({ pressed }) =>
-          composer.stopping ? (
-            <Loader size={iconSizes.status} color={theme.secondaryLabel} />
-          ) : (
-            <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
-              Stop
-            </html.span>
-          )
-        }
-      </Pressable>
     </html.div>
   );
 }
@@ -208,7 +145,7 @@ const styles = css.create({
     width: iconSizes.status,
     flexShrink: 0,
   },
-  steering: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
+  text: { flexGrow: 1, flexShrink: 1, minWidth: 0, lineClamp: 1, textAlign: "start" },
   line: { margin: 0, textAlign: "start" },
   pressed: { opacity: opacities.pressed },
 });

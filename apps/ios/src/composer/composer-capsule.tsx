@@ -36,7 +36,7 @@ import { sentImage } from "../media/staged-photos.ts";
 import { AddButton } from "./add-button.tsx";
 import { AttachmentSurface, FlyingPhoto } from "./attachment-surface.tsx";
 import { useComposerContext } from "./composer-context.ts";
-import { CAPSULE, FIELD, STRIP, cardTop } from "./composer-geometry.ts";
+import { ADD, CAPSULE, FIELD, STRIP, cardTop } from "./composer-geometry.ts";
 import { WAVEFORM_LEVELS, formatElapsed, waveHeight } from "./dictation.ts";
 import { HoldTray } from "./hold-tray.tsx";
 import { StagedFileChip } from "./staged-file.tsx";
@@ -51,7 +51,11 @@ const REMEASURE_NUDGE = 0.01;
 
 const MAX_INPUT_VIEWPORT_SHARE = 0.28;
 
-/** A stable input row with model controls above it while composing. */
+/**
+ * The input, with + and the trailing control on its line at rest. While composing, the text takes
+ * the whole line and +, the model and folder chips and Send share the line under it. The field
+ * stays the first child of one view either way, so it keeps focus as the layout changes.
+ */
 export function ComposerCapsule({
   placeholder,
   options,
@@ -142,13 +146,24 @@ export function ComposerCapsule({
             <AttachmentStrip />
             <View onLayout={(event) => body.set(event.nativeEvent.layout.height)}>
               {composer.dictation.recording ? <DictationLine /> : null}
-              {composer.expanded && options !== undefined ? (
-                <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
-              ) : null}
-              <View style={frame.controls}>
-                <AddButton />
+              <View style={composer.expanded ? undefined : frame.inline}>
                 <Field placeholder={placeholder} />
-                <TrailingAction />
+                {composer.expanded ? (
+                  <View style={frame.controls}>
+                    <AddButton />
+                    <View style={[frame.options, largeText && frame.optionsColumn]}>{options}</View>
+                    <TrailingAction />
+                  </View>
+                ) : (
+                  <>
+                    <View style={frame.leading}>
+                      <AddButton />
+                    </View>
+                    <View style={frame.trailing}>
+                      <TrailingAction />
+                    </View>
+                  </>
+                )}
               </View>
             </View>
           </Animated.View>
@@ -319,7 +334,11 @@ function Field({ placeholder }: { placeholder: string }) {
   };
 
   return (
-    <Pressable accessible={false} style={frame.field} onPress={focusField}>
+    <Pressable
+      accessible={false}
+      style={[frame.field, composer.expanded && frame.fieldStacked]}
+      onPress={focusField}
+    >
       <TextInput
         ref={input}
         style={[
@@ -386,11 +405,15 @@ const frame = StyleSheet.create({
     overflow: "hidden",
   },
   waveBar: { width: WAVE.bar, borderRadius: WAVE.bar / 2 },
-  controls: { flexDirection: "row", alignItems: "flex-end", gap: space.tight },
+  inline: {
+    paddingStart: sizes.target + space.tight,
+    paddingEnd: sizes.target + space.tight,
+  },
+  leading: { position: "absolute", start: 0, bottom: 0 },
+  trailing: { position: "absolute", end: 0, bottom: 0 },
+  controls: { flexDirection: "row", alignItems: "center", gap: space.tight },
   options: {
-    paddingTop: space.glyphLabel,
-    paddingHorizontal: FIELD.inline,
-    paddingBottom: space.tight,
+    flex: 1,
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
@@ -403,8 +426,9 @@ const frame = StyleSheet.create({
     gap: space.control,
     paddingVertical: space.control,
   },
+  fieldStacked: { paddingHorizontal: (sizes.target - ADD.glyph - space.tight) / 2 },
   field: {
-    flex: 1,
+    alignSelf: "stretch",
     minWidth: 0,
     minHeight: sizes.target,
     justifyContent: "center",

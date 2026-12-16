@@ -2,7 +2,8 @@ import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { setStringAsync } from "expo-clipboard";
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
+import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
+import { stopParams } from "@nyte-ai/sdk/view";
 import { openTextEdit, returnToDraft } from "../composer/drafts.ts";
 import { describeError } from "../computers/connection.ts";
 import { useHost } from "../computers/host-context.tsx";
@@ -11,7 +12,7 @@ import { localCopies } from "../media/staged-message.ts";
 import type { KeyValue } from "../store/saved.ts";
 import { haptic } from "../ui/haptics.ts";
 import { toast } from "../ui/toast.tsx";
-import { useChatPresentation } from "./active-chat.tsx";
+import { useActiveChat, useChatPresentation } from "./active-chat.tsx";
 import type { TranscriptRow } from "./transcript-items.ts";
 
 type UserRow = Extract<TranscriptRow, { kind: "user" }>;
@@ -38,6 +39,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const chat = useChatPresentation();
   const { store } = useHost();
   const { connection } = chat;
+  const { activeRun } = useActiveChat();
 
   const refusal = chat.away ?? (chat.fresh ? undefined : STALE_INBOX);
   const whenCurrent = (failure: string, run: () => void) => () => {
@@ -80,7 +82,16 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
           : []),
       ];
     case "inbox":
-      return inboxChoices(row, chat.chat, connection, store.records, onServer, whenCurrent, copy);
+      return inboxChoices(
+        row,
+        chat.chat,
+        activeRun,
+        connection,
+        store.records,
+        onServer,
+        whenCurrent,
+        copy,
+      );
     case "outbox":
       return outboxChoices(row, chat.chat, connection, store.records, copy);
     default: {
@@ -94,6 +105,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
 function inboxChoices(
   row: UserRow,
   chat: IdChat,
+  run: ChatsRunView | undefined,
   connection: Connection,
   records: KeyValue,
   onServer: (failure: string, call: () => Promise<unknown>) => () => void,
@@ -114,7 +126,12 @@ function inboxChoices(
         ? onServer("Couldn't send", () =>
             connection.call("inbox.edit", { chat, item: row.entry, delivery: "steer" }),
           )
-        : undefined;
+        : row.delivery.kind === "joining" && run !== undefined
+          ? onServer("Couldn't send", async () => {
+              await connection.call("runs.stop", stopParams(chat, run));
+              await connection.call("inbox.deliver", { chat });
+            })
+          : undefined;
   const before = row.queuedBefore;
 
   return [

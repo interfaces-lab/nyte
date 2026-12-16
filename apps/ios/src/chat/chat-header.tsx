@@ -2,7 +2,14 @@ import { useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
+import { useModelsFeed } from "@nyte-ai/sdk/react";
 import type { ChatsRow } from "@nyte-ai/sdk/server";
+import {
+  CONTEXT_WARNING_PERCENT,
+  chatContext,
+  contextPercent,
+  formatTokens,
+} from "@nyte-ai/sdk/view";
 import { useSessionActions } from "../inbox/session-actions.ts";
 import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
@@ -22,6 +29,13 @@ export function ChatHeader() {
   const row = chatRowOrHeader(active);
   const pinned = row.pinned === true;
   const fork = useFork();
+  const models = useModelsFeed(active.connection);
+  const context = chatContext(
+    active.snapshot?.chat.context,
+    active.snapshot?.chat.model,
+    models.status === "ready" ? models.data : undefined,
+  );
+  const percent = context === undefined ? undefined : contextPercent(context);
 
   return (
     <>
@@ -36,6 +50,17 @@ export function ChatHeader() {
       />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Chat options">
+          {context === undefined || percent === undefined ? null : (
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction
+                icon={percent >= CONTEXT_WARNING_PERCENT ? "gauge.high" : "gauge.medium"}
+                subtitle={`${formatTokens(context.tokens)} of ${formatTokens(context.window)} tokens`}
+                disabled
+              >
+                {`${String(percent)}% of Context Used`}
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          )}
           <Stack.Toolbar.Menu inline>
             {pushMenuAction({
               href: `/changes/${active.id}`,

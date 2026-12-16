@@ -112,7 +112,7 @@ function deliveryLabel(delivery: UserDelivery): string | undefined {
     case "held":
       return "Held until you send it";
     case "joining":
-      return "Adding to this response";
+      return "Joins at the next step · Hold to send now";
     default: {
       const exhaustive: never = delivery;
 

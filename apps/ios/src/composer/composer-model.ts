@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
+import type { StoreDelivery } from "@nyte-ai/sdk/server";
 import { EDIT_ENDED_NOTICES, textEditLost } from "@nyte-ai/sdk/view";
 import { useHost, useHostUnavailable } from "../computers/host-context.tsx";
 import { queuedSendCopy } from "../computers/host-status.ts";
@@ -142,10 +143,10 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     updateFiles: stagedFiles.update,
   });
 
-  const submit = () => {
+  const submit = (how?: StoreDelivery) => {
     attachments.dismiss();
 
-    if (answering === undefined) send();
+    if (answering === undefined) send(how);
     else if (!answering.blocked && answering.waits === undefined) answering.submit();
   };
 
@@ -186,7 +187,7 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
 
   useKeyCommand(
     "send",
-    screenFocused && trailing.kind === "send" && !trailing.blocked ? submit : undefined,
+    screenFocused && trailing.kind === "send" && !trailing.blocked ? () => submit() : undefined,
   );
   useKeyCommand("stop", screenFocused && running && !stopping ? stop : undefined);
 
@@ -214,9 +215,8 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
     cancelEdit: () => {
       if (chat !== undefined) closeTextEdit(store.records, chat);
     },
-    steering: running && hasContent && edit === undefined && answering === undefined,
+    chooses: running && edit === undefined && answering === undefined,
     expanded: activeFocus || hasContent || phase.kind !== "idle",
-    showsContext: (activeFocus || phase.kind === "dictating") && target.kind === "chat",
     field: {
       value: draft,
       screenFocused: routeFocused,

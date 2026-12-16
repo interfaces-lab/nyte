@@ -60,7 +60,7 @@ export function useSubmit({
   setEdit: (edit: TextEdit | undefined) => void;
   updatePhotos: (next: PhotosUpdate) => void;
   updateFiles: (next: FilesUpdate) => void;
-}): () => void {
+}): (how?: StoreDelivery) => void {
   const { connection, store } = useHost();
   const inFlight = useRef(new Set<string>());
 
@@ -82,13 +82,13 @@ export function useSubmit({
     clearStaged(submitted);
   };
 
-  const sendInChat = (chat: ChatTarget, submitted: Submitted) => {
+  const sendInChat = (chat: ChatTarget, submitted: Submitted, how: StoreDelivery | undefined) => {
     queue(submitted, submitted.draft.trim(), (message) =>
       connection.outbox.send({
         chat: chat.chat,
         text: message.text,
         ...(message.files.length === 0 ? {} : { files: message.files }),
-        ...optionalDelivery(sendDelivery(chat.running, delivery)),
+        ...optionalDelivery(sendDelivery(chat.running, how ?? delivery)),
       }),
     );
     setDraft("");
@@ -213,7 +213,11 @@ export function useSubmit({
     }
   };
 
-  const submitInChat = async (chat: ChatTarget, submitted: Submitted) => {
+  const submitInChat = async (
+    chat: ChatTarget,
+    submitted: Submitted,
+    how: StoreDelivery | undefined,
+  ) => {
     if (edit !== undefined) {
       await saveEdit(chat, edit, submitted);
 
@@ -224,7 +228,7 @@ export function useSubmit({
     const command = attached === 0 ? parseSlashCommand(submitted.draft, commands) : undefined;
 
     if (command === undefined) {
-      sendInChat(chat, submitted);
+      sendInChat(chat, submitted, how);
       dispatch({ kind: "settle" });
 
       return;
@@ -240,7 +244,7 @@ export function useSubmit({
     await runCommand(chat, command);
   };
 
-  return () => {
+  return (how) => {
     const key = target.kind === "chat" ? target.chat : "new";
 
     if (inFlight.current.has(key)) return;
@@ -261,7 +265,7 @@ export function useSubmit({
 
     const sent: Promise<void> =
       target.kind === "chat"
-        ? submitInChat(target, submitted)
+        ? submitInChat(target, submitted, how)
         : Promise.resolve().then(() => {
             startChat(target, submitted);
             dispatch({ kind: "settle" });
