@@ -26,7 +26,7 @@ const (
 type Desk struct {
 	ID       string  `json:"id"`
 	Label    string  `json:"label"`
-	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change, desks.rename and server cleanup"`
+	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
 	Tabs     []Tab   `json:"tabs"`
 	Benches  []Bench `json:"benches"`
 }

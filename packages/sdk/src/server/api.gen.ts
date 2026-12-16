@@ -1540,30 +1540,6 @@ export interface Methods {
       benches: DesksBench[];
     };
   };
-  "desks.list": {
-    params: {};
-    result: DesksDeskList;
-  };
-  "desks.move": {
-    params: {
-      desk: string;
-      index: number;
-    };
-    result: {};
-  };
-  "desks.remove": {
-    params: {
-      desk: string;
-    };
-    result: {};
-  };
-  "desks.rename": {
-    params: {
-      desk: string;
-      label: string;
-    };
-    result: {};
-  };
   "desks.watch": {
     params: {};
     events: DesksDeskList;
@@ -2893,21 +2869,6 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "ordered": true
   },
-  "desks.list": {
-    "repeatable": true
-  },
-  "desks.move": {
-    "repeatable": true,
-    "ordered": true
-  },
-  "desks.remove": {
-    "repeatable": true,
-    "ordered": true
-  },
-  "desks.rename": {
-    "repeatable": true,
-    "ordered": true
-  },
   "desks.watch": {
     "repeatable": true,
     "stream": true
@@ -3201,4 +3162,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "e5568903ada0";
+export const schemaHash = "53cf2a8d8eb9";

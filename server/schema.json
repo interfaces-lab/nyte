@@ -783,7 +783,7 @@
             "label": { "type": "string" },
             "revision": {
               "type": "integer",
-              "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+              "description": "counts the desk's changes: one for each desks.change and server cleanup"
             },
             "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
             "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
@@ -792,72 +792,6 @@
         }
       },
       "description": "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft. The caller makes the IDs, and they make a resend safe: an ID already used for a desk of the same label answers with that desk as it is and changes nothing; for another label it is refused as id_in_use. Answers with the desk.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/desks.DeskList" }
-      },
-      "description": "Read the desks once: the first event desks.watch would send, as a plain result.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "desks.move": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" }, "index": { "type": "integer" } },
-          "required": ["desk", "index"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.remove": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" } },
-          "required": ["desk"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are. Removing one already removed changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.rename": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" }, "label": { "type": "string" } },
-          "required": ["desk", "label"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Give a desk another label. It counts as a change of the desk, so its revision goes up.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4561,7 +4495,7 @@
         "label": { "type": "string" },
         "revision": {
           "type": "integer",
-          "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+          "description": "counts the desk's changes: one for each desks.change and server cleanup"
         },
         "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
         "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
@@ -6191,10 +6125,6 @@
     "commands.run",
     "desks.change",
     "desks.create",
-    "desks.list",
-    "desks.move",
-    "desks.remove",
-    "desks.rename",
     "desks.watch",
     "documents.change",
     "documents.open",
@@ -6385,7 +6315,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "e5568903ada0",
+  "hash": "53cf2a8d8eb9",
   "services": {
     "type": "object",
     "properties": {

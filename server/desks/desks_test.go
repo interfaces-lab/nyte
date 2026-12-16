@@ -35,12 +35,12 @@ func stop(stream *nytetest.Stream) {
 
 func desk(t *testing.T, owner *nytetest.Client, id string) map[string]any {
 	t.Helper()
-	for _, d := range owner.Call("desks.list", nil).Decode[deskList]("").Desks {
+	for _, d := range owner.First("desks.watch", nil).Decode[deskList]("").Desks {
 		if d["id"] == id {
 			return d
 		}
 	}
-	t.Fatalf("desks.list has no desk %s", id)
+	t.Fatalf("desks.watch has no desk %s", id)
 	return nil
 }
 
@@ -150,13 +150,6 @@ func TestDesksWatchFollowsTheDesksInTheirOrder(t *testing.T) {
 	defer stop(next)
 	next.Until(func(event *nytetest.JSON) bool { return len(event.Decode[deskList]("").Desks) == 0 })
 
-	until := func(want ...string) deskList {
-		t.Helper()
-		return next.Until(func(event *nytetest.JSON) bool {
-			return slices.EqualFunc(event.Decode[deskList]("").Desks, want, func(d map[string]any, label string) bool { return d["label"] == label })
-		}).Decode[deskList]("")
-	}
-
 	created := owner.Call("desks.create", params{"id": "d1", "label": "Work", "tab": "t1", "pane": "p1", "draft": "r1"})
 	created.JSON().Count("tabs", 1).Equals("tabs.0.id", "t1").Equals("tabs.0.preview", false).Missing("tabs.0.layout.zoom").
 		Equals("tabs.0.layout.root.kind", "pane").Equals("tabs.0.layout.root.id", "p1").
@@ -170,27 +163,17 @@ func TestDesksWatchFollowsTheDesksInTheirOrder(t *testing.T) {
 	}
 	owner.Call("desks.create", params{"id": "d1", "label": "Other", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertCode(api.CodeIDInUse)
 	owner.Call("desks.create", params{"id": "d3", "label": " ", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertCode(api.CodeInvalid)
-	until("Work", "Play")
+	next.Until(func(event *nytetest.JSON) bool {
+		return slices.EqualFunc(event.Decode[deskList]("").Desks, []string{"Work", "Play"}, func(d map[string]any, label string) bool { return d["label"] == label })
+	})
 
-	owner.Call("desks.rename", params{"desk": "d2", "label": "Home"}).AssertOK()
-	renamed := until("Work", "Home")
-	if revision := renamed.Desks[1]["revision"]; revision != 2.0 {
-		t.Errorf("a renamed desk's revision is %v, want 2", revision)
+	owner.Call("desks.change", params{"desk": "d2", "ops": []any{params{"kind": "tab.set", "tab": "t1", "preview": true}}}).AssertOK()
+	changed := next.Until(func(event *nytetest.JSON) bool { return event.Decode[bool]("desks.1.tabs.0.preview") }).Decode[deskList]("")
+	if revision := changed.Desks[1]["revision"]; revision != 2.0 || changed.Desks[0]["label"] != "Work" {
+		t.Errorf("after a change of the second desk the desks are %s; want Work first and the changed desk at revision 2", encode(changed))
 	}
-	owner.Call("desks.rename", params{"desk": "nope", "label": "x"}).AssertCode(api.CodeNotFound)
 
-	owner.Call("desks.move", params{"desk": "d2", "index": 0}).AssertOK()
-	until("Home", "Work")
-	owner.Call("desks.move", params{"desk": "d2", "index": 9}).AssertOK()
-	until("Work", "Home")
-
-	owner.Call("desks.change", params{"desk": "d1", "ops": []any{params{"kind": "tab.set", "tab": "t1", "preview": true}}}).AssertOK()
-	next.Until(func(event *nytetest.JSON) bool { return event.Decode[bool]("desks.0.tabs.0.preview") })
-
-	owner.Call("desks.remove", params{"desk": "d1"}).AssertOK()
-	owner.Call("desks.remove", params{"desk": "d1"}).AssertOK()
-	until("Home")
-	owner.Call("desks.change", params{"desk": "d1", "ops": []any{params{"kind": "tab.close", "tab": "t1"}}}).AssertCode(api.CodeNotFound)
+	owner.Call("desks.change", params{"desk": "nope", "ops": []any{params{"kind": "tab.close", "tab": "t1"}}}).AssertCode(api.CodeNotFound)
 }
 
 func TestDesksSurviveARestart(t *testing.T) {
@@ -199,16 +182,15 @@ func TestDesksSurviveARestart(t *testing.T) {
 	app := nytetest.New(t)
 	app.Owner().Call("desks.create", params{"id": "d1", "label": "One", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertOK()
 	app.Owner().Call("desks.create", params{"id": "d2", "label": "Two", "tab": "t1", "pane": "p1", "draft": "r1"}).AssertOK()
-	app.Owner().Call("desks.move", params{"desk": "d2", "index": 0}).AssertOK()
 	app.Owner().Call("desks.change", params{"desk": "d1", "ops": []any{
 		params{"kind": "pane.open", "layout": params{"tab": "t1"}, "new_pane": params{"id": "p2", "content": params{"kind": "draft", "draft": "r2"}}, "place": params{"kind": "beside", "target": "p1", "edge": "end"}},
 		params{"kind": "bench.add", "folder": "/work", "bench_tab": params{"id": "e1", "kind": "editor"}},
 	}}).AssertOK()
-	before := app.Owner().Call("desks.list", nil).Decode[deskList]("")
+	before := app.Owner().First("desks.watch", nil).Decode[deskList]("")
 
 	app.Restart()
 
-	if after := app.Owner().Call("desks.list", nil).Decode[deskList](""); !reflect.DeepEqual(after, before) {
+	if after := app.Owner().First("desks.watch", nil).Decode[deskList](""); !reflect.DeepEqual(after, before) {
 		t.Errorf("after a restart the desks are\n%s\nwant\n%s", encode(after), encode(before))
 	}
 }

@@ -1,3 +1,4 @@
+import { first } from "@nyte-ai/sdk/server";
 import { dial } from "@nyte-ai/sdk/server/node";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
 import type { TestServer } from "@nyte-ai/sdk/server/testing";
@@ -46,7 +47,7 @@ test("a chat archived once the layout is flushed leaves its pane to the chat tha
   await store.flushed();
   await connection.call("chats.archive", { chat: shown, archived: true });
 
-  const { desks } = await connection.call("desks.list", {});
+  const { desks } = await first(connection, "desks.watch", {});
   const tabs = desks
     .filter((desk) => desk.id === "desk_archive")
     .flatMap((desk) => readDesk(desk).tabs);

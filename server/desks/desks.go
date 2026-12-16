@@ -63,26 +63,6 @@ type createParams struct {
 	Draft string `json:"draft" jsonschema:"the ID of the draft the pane shows"`
 }
 
-type renameParams struct {
-	api.Object
-
-	Desk  string `json:"desk"`
-	Label string `json:"label"`
-}
-
-type deskParams struct {
-	api.Object
-
-	Desk string `json:"desk"`
-}
-
-type moveParams struct {
-	api.Object
-
-	Desk  string `json:"desk"`
-	Index int    `json:"index"`
-}
-
 type changeParams struct {
 	api.Object
 
@@ -103,21 +83,13 @@ const opsDescription = ` Every op names what it changes by ID. tab.open opens ne
 func (d *Desks) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("desks.watch", "Follow the desks, in their order: each with its ID, label and revision, its chat tabs with their pane layouts, and its benches, one for each folder its workbench has shown, with their tabs and layout. The first event is every desk; the call then sends them all again whenever one changes: replace what you hold. Cancel the request to stop.", d.watch, api.Repeatable),
-		api.Define("desks.list", "Read the desks once: the first event desks.watch would send, as a plain result.", d.listDesks, api.Repeatable),
 		api.Define("desks.create", "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft. The caller makes the IDs, and they make a resend safe: an ID already used for a desk of the same label answers with that desk as it is and changes nothing; for another label it is refused as id_in_use. Answers with the desk.", d.create, api.Repeatable, api.Ordered),
-		api.Define("desks.rename", "Give a desk another label. It counts as a change of the desk, so its revision goes up.", d.rename, api.Repeatable, api.Ordered),
-		api.Define("desks.remove", "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are. Removing one already removed changes nothing.", d.remove, api.Repeatable, api.Ordered),
-		api.Define("desks.move", "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.", d.move, api.Repeatable, api.Ordered),
 		api.Define("desks.change", "Apply ops to a desk in order, all of them or, when one fails, none: the call fails with that op's code. Answers with the desk's revision, one more than before the call. When a chat is deleted or archived, the server closes its panes in every desk, and a tab left with no pane, in the same write; when a terminal is removed, its bench tabs close."+opsDescription, d.change, api.Ordered),
 	}
 }
 
 func (d *Desks) watch(ctx context.Context, _ api.Owner, _ api.None, emit func(DeskList) error) (api.None, error) {
 	return api.None{}, d.watching.Watch(ctx, struct{}{}, emit)
-}
-
-func (d *Desks) listDesks(ctx context.Context, _ api.Owner, _ api.None) (DeskList, error) {
-	return d.list(ctx)
 }
 
 func (d *Desks) list(ctx context.Context) (DeskList, error) {
@@ -160,8 +132,8 @@ func put(ctx context.Context, tx *store.Tx, desk Desk, position int) error {
 	return store.PutDesk(ctx, tx, store.Desk{ID: desk.ID, Label: desk.Label, Position: position, Revision: desk.Revision, Body: string(data)})
 }
 
-// edit runs change on the desks in tx, and saves those whose revision it
-// raised, and every position when it reorders or removes any.
+// edit runs change on the desks in tx, which can change desks in place and
+// add desks after them, and saves those it added or whose revision it raised.
 func (d *Desks) edit(ctx context.Context, change func([]Desk) ([]Desk, error)) error {
 	return d.store.Write(ctx, func(tx *store.Tx) error {
 		was, err := read(ctx, tx)
@@ -172,19 +144,8 @@ func (d *Desks) edit(ctx context.Context, change func([]Desk) ([]Desk, error)) e
 		if err != nil {
 			return err
 		}
-		reordered := len(now) != len(was)
-		for i := range now {
-			reordered = reordered || now[i].ID != was[i].ID
-		}
-		for _, desk := range was {
-			if !slices.ContainsFunc(now, func(have Desk) bool { return have.ID == desk.ID }) {
-				if err := store.DeleteDesk(ctx, tx, desk.ID); err != nil {
-					return err
-				}
-			}
-		}
 		for i, desk := range now {
-			if reordered || desk.Revision != was[i].Revision {
+			if i >= len(was) || desk.Revision != was[i].Revision {
 				if err := put(ctx, tx, desk, i); err != nil {
 					return err
 				}
@@ -202,16 +163,9 @@ func find(desks []Desk, desk string) (int, error) {
 	return at, nil
 }
 
-func checkLabel(label string) error {
-	if strings.TrimSpace(label) == "" {
-		return fail(api.CodeInvalid, "give the desk a label")
-	}
-	return nil
-}
-
 func (d *Desks) create(ctx context.Context, _ api.Owner, p createParams) (deskResult, error) {
-	if err := checkLabel(p.Label); err != nil {
-		return deskResult{}, err
+	if strings.TrimSpace(p.Label) == "" {
+		return deskResult{}, fail(api.CodeInvalid, "give the desk a label")
 	}
 	if slices.Contains([]string{p.ID, p.Tab, p.Pane, p.Draft}, "") {
 		return deskResult{}, fail(api.CodeInvalid, "desks.create needs an id, a tab, a pane and a draft")
@@ -233,38 +187,6 @@ func (d *Desks) create(ctx context.Context, _ api.Owner, p createParams) (deskRe
 		return append(desks, desk), nil
 	})
 	return deskResult{Desk: desk}, err
-}
-
-func (d *Desks) rename(ctx context.Context, _ api.Owner, p renameParams) (api.None, error) {
-	if err := checkLabel(p.Label); err != nil {
-		return api.None{}, err
-	}
-	return api.None{}, d.edit(ctx, func(desks []Desk) ([]Desk, error) {
-		at, err := find(desks, p.Desk)
-		if err == nil && desks[at].Label != p.Label {
-			desks[at].Label = p.Label
-			desks[at].Revision++
-		}
-		return desks, err
-	})
-}
-
-func (d *Desks) remove(ctx context.Context, _ api.Owner, p deskParams) (api.None, error) {
-	return api.None{}, d.edit(ctx, func(desks []Desk) ([]Desk, error) {
-		return slices.DeleteFunc(desks, func(have Desk) bool { return have.ID == p.Desk }), nil
-	})
-}
-
-func (d *Desks) move(ctx context.Context, _ api.Owner, p moveParams) (api.None, error) {
-	return api.None{}, d.edit(ctx, func(desks []Desk) ([]Desk, error) {
-		at, err := find(desks, p.Desk)
-		if err != nil {
-			return nil, err
-		}
-		moved := desks[at]
-		desks = slices.Delete(desks, at, at+1)
-		return slices.Insert(desks, max(0, min(len(desks), p.Index)), moved), nil
-	})
 }
 
 func (d *Desks) change(ctx context.Context, _ api.Owner, p changeParams) (changeResult, error) {
