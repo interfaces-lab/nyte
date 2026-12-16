@@ -1,3 +1,4 @@
+// Package poll shares one poller per key among everyone watching that key.
 package poll
 
 import (
@@ -7,6 +8,9 @@ import (
 	"time"
 )
 
+// Group polls a value per key while someone watches the key. Watchers of the
+// same key share one poller, which runs from the first Watch until the last
+// one returns, and each is sent the value whenever it changes.
 type Group[K comparable, V any] struct {
 	look  func(ctx context.Context, key K) (V, error)
 	pause func(changed bool, last time.Duration) time.Duration
@@ -24,46 +28,50 @@ type feed[V any] struct {
 
 	looks    uint64
 	needLook uint64
-	value    V
-	err      error
-	woken    chan struct{}
+	// version counts the times value or err changed.
+	version uint64
+	value   V
+	err     error
+	woken   chan struct{}
 }
 
+// New makes a Group that reads a key's value with look. After each look it
+// waits pause(changed, last) before the next one, where changed says whether
+// the value changed and last is the previous pause.
 func New[K comparable, V any](look func(ctx context.Context, key K) (V, error), pause func(changed bool, last time.Duration) time.Duration) *Group[K, V] {
 	return &Group[K, V]{look: look, pause: pause, feeds: map[K]*feed[V]{}}
 }
 
+// Wake has each poller also look as soon as a channel from watch fires,
+// without waiting out its pause. A poller calls watch when it starts, and the
+// function watch returns when it stops. Wake returns g.
 func (g *Group[K, V]) Wake(watch func() (<-chan struct{}, func())) *Group[K, V] {
 	g.wake = watch
 
 	return g
 }
 
+// Watch sends key's value to emit from a look made after Watch was called,
+// and again each time it changes, until ctx ends, emit fails or a look fails.
 func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) error {
 	f, want := g.join(key)
 	defer g.leave(key, f)
 
-	var (
-		sent V
-		have bool
-	)
-
+	var sent uint64
 	for {
 		g.mu.Lock()
-		looks, value, err, woken := f.looks, f.value, f.err, f.woken
+		looks, version, value, err, woken := f.looks, f.version, f.value, f.err, f.woken
 		g.mu.Unlock()
 
 		if looks >= want {
 			if err != nil {
 				return err
 			}
-
-			if !have || !reflect.DeepEqual(sent, value) {
-				if emitErr := emit(value); emitErr != nil {
-					return emitErr
+			if version != sent {
+				if err := emit(value); err != nil {
+					return err
 				}
-
-				sent, have = value, true
+				sent = version
 			}
 		}
 
@@ -75,6 +83,7 @@ func (g *Group[K, V]) Watch(ctx context.Context, key K, emit func(V) error) erro
 	}
 }
 
+// Kick has every poller look again now.
 func (g *Group[K, V]) Kick() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -141,18 +150,10 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 		defer forget()
 	}
 
-	var (
-		last     V
-		haveLast bool
-		pause    time.Duration
-		timer    *time.Timer
-	)
-
-	defer func() {
-		if timer != nil {
-			timer.Stop()
-		}
-	}()
+	var pause time.Duration
+	timer := time.NewTimer(0)
+	timer.Stop()
+	defer timer.Stop()
 
 	for ctx.Err() == nil {
 		value, err := g.look(ctx, key)
@@ -160,43 +161,29 @@ func (g *Group[K, V]) run(ctx context.Context, key K, f *feed[V]) {
 			return
 		}
 
-		changed := err != nil || !haveLast || !reflect.DeepEqual(last, value)
-		if err == nil {
-			last, haveLast = value, true
-		} else {
-			haveLast = false
-		}
-
 		g.mu.Lock()
 		f.looks++
-
+		changed := err != nil || f.err != nil || f.version == 0 || !reflect.DeepEqual(f.value, value)
 		if changed {
+			f.version++
 			f.value, f.err = value, err
 		}
-
 		if changed || f.looks <= f.needLook {
 			close(f.woken)
 			f.woken = make(chan struct{})
 		}
-
 		g.mu.Unlock()
 
 		pause = g.pause(changed, pause)
-
-		if timer == nil {
-			timer = time.NewTimer(pause)
-		} else {
-			timer.Reset(pause)
-		}
+		timer.Reset(pause)
 
 		select {
 		case <-ctx.Done():
 			return
 		case <-f.kick:
-			timer.Stop()
 		case <-woke:
-			timer.Stop()
 		case <-timer.C:
 		}
+		timer.Stop()
 	}
 }
