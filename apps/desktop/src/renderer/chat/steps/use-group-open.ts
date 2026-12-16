@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { Type } from "typebox";
+import { listenerSet } from "../../lib/listener-set.ts";
 import { persisted } from "../../lib/persisted.ts";
 import { useTranscriptScope } from "../transcript-context.ts";
 
@@ -8,7 +9,7 @@ const SHOWN_LIVE = "live:";
 
 type Scope = NonNullable<ReturnType<typeof useTranscriptScope>>;
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 const stepsSchema = Type.Array(Type.Tuple([Type.String({ minLength: 1 }), Type.Boolean()]));
 
@@ -23,12 +24,6 @@ function chatGroups(scope: Scope): ReturnType<typeof storedGroups> {
   stepGroups.set(scope.chatId, kept);
 
   return kept;
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
 }
 
 function readGroup(scope: Scope | undefined, key: string | undefined): boolean | undefined {
@@ -53,7 +48,7 @@ function writeGroup(scope: Scope, key: string, value: boolean): void {
   for (const stale of oldest) groups.delete(stale);
   chatGroups(scope).set([...groups]);
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 export function useGroupOpen(
@@ -61,7 +56,7 @@ export function useGroupOpen(
 ): readonly [boolean | undefined, (open: boolean) => void] {
   const scope = useTranscriptScope();
   const read = (): boolean | undefined => readGroup(scope, key);
-  const stored = useSyncExternalStore(subscribe, read, read);
+  const stored = useSyncExternalStore(listeners.subscribe, read, read);
   const [local, setLocal] = useState<boolean | undefined>();
 
   if (scope === undefined || key === undefined) return [local, setLocal];

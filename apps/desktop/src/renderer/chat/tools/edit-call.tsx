@@ -18,6 +18,7 @@ import { useTranscriptScope } from "../transcript-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
+import { errorMessage } from "../../../shared/error-message.ts";
 
 type EditToolClass = Extract<ToolClass, { readonly kind: "edit" }>;
 
@@ -135,7 +136,7 @@ export function EditCallView({
       (cause: unknown) =>
         setRead({
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         }),
     );
   };

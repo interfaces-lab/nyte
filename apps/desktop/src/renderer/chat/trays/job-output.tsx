@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { terminalHost } from "../../terminal/terminal-host.ts";
 import { tray } from "../../theme/schema.stylex.ts";
+import { errorMessage } from "../../../shared/error-message.ts";
 
 const KEPT_BYTES = 256 * 1024;
 const RETRY_MS = 1000;
@@ -74,7 +75,7 @@ export function JobOutput({
       try {
         ({ ticket } = await connection.call("terminals.connect", {}));
       } catch (cause: unknown) {
-        if (!stopped) fail(cause instanceof Error ? cause.message : String(cause));
+        if (!stopped) fail(errorMessage(cause));
         return;
       }
       if (stopped) return;

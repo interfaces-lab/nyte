@@ -12,6 +12,7 @@ import { basename } from "@nyte-ai/sdk/view";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { DiffView } from "../shared/diff-view.tsx";
 import { filesChangedStyles } from "./files-changed-card.stylex.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const VISIBLE_FILES = 5;
 
@@ -80,7 +81,7 @@ function ChangedFileRow({
       (cause: unknown) =>
         setPatch({
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         }),
     );
   };
