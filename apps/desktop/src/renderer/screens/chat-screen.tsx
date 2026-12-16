@@ -297,20 +297,14 @@ export function ChatScreen({
     recall.current = recallTyped(recall.current, before, composerDrafts.get(owner));
   };
 
-  const subagents: Subagents = {
-    family: useFamilyRows(chats, chatId, listChildren),
-    blocked: new Set(
-      activityRecords.flatMap((record) =>
-        record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
-      ),
-    ),
-    open: (child, parent, row) => onOpenChat?.(child, parent, row),
-    models: modelsView,
-  };
-
-  const childRows = subagents.family.rows.filter((row) => row.parent === chatId);
-  const asks = dockAsks(activityRecords, chatId, childRows, (child) =>
-    subagents.open(child.id, chatId, child),
+  const family = useFamilyRows(chats, chatId, listChildren);
+  const openChild: Subagents["open"] = (child, parent, row) => onOpenChat?.(child, parent, row);
+  // WARNING: asks gets a list of its own; one shared with describeChildren keeps the compiler from memoizing subagents, so the transcript's agent context changed on every token.
+  const asks = dockAsks(
+    activityRecords,
+    chatId,
+    family.rows.filter((row) => row.parent === chatId),
+    (child) => openChild(child.id, chatId, child),
   );
   const currentApproval = asks.approval;
   const currentSecret = asks.secret;
@@ -329,7 +323,14 @@ export function ChatScreen({
     ),
     cleared,
   );
-  const agents = listAgents(describeChildren(childRows, subagents.blocked), cleared);
+  const blocked = new Set(
+    activityRecords.flatMap((record) =>
+      record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
+    ),
+  );
+  const subagents: Subagents = { family, blocked, open: openChild, models: modelsView };
+  const childRows = family.rows.filter((row) => row.parent === chatId);
+  const agents = listAgents(describeChildren(childRows, blocked), cleared);
   const trayView = showTray(kept, {
     agents: agents.map((agent) => agent.id),
     terminals: terminals.map((terminal) => terminal.id),
@@ -401,8 +402,8 @@ export function ChatScreen({
     patchDraft({ kind: "save" });
     notify(undefined);
 
-    try {
-      await connection.call("inbox.edit", {
+    const saved = await connection
+      .call("inbox.edit", {
         chat: chatId,
         item: queuedEdit.item.id,
         text: payload.text,
@@ -411,21 +412,29 @@ export function ChatScreen({
           ...payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
         ],
         delivery: payload.delivery,
-      });
+      })
+      .then(
+        () => true,
+        (cause: unknown) => {
+          const ended =
+            cause instanceof ServerError
+              ? cause.code === "conflict"
+                ? EDIT_ENDED_NOTICES.sent
+                : cause.code === "not_found"
+                  ? EDIT_ENDED_NOTICES.missing
+                  : undefined
+              : undefined;
+
+          patchDraft({ kind: ended === undefined ? "refused" : "lost" });
+          notify(ended ?? errorMessage(cause));
+
+          return false;
+        },
+      );
+
+    if (saved) {
       patchDraft({ kind: "saved" });
       transcript.current?.follow();
-    } catch (cause: unknown) {
-      const ended =
-        cause instanceof ServerError
-          ? cause.code === "conflict"
-            ? EDIT_ENDED_NOTICES.sent
-            : cause.code === "not_found"
-              ? EDIT_ENDED_NOTICES.missing
-              : undefined
-          : undefined;
-
-      patchDraft({ kind: ended === undefined ? "refused" : "lost" });
-      notify(ended ?? errorMessage(cause));
     }
     inputRef?.current?.focus({ preventScroll: true });
   };
@@ -495,8 +504,9 @@ export function ChatScreen({
   };
 
   const chatModel = snapshot?.chat.model;
+  const chatThinking = snapshot?.chat.thinking;
   const messageEditing: MessageEditing = {
-    branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: snapshot?.chat.thinking },
+    branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: chatThinking },
     sources: { suggestionCatalog, mentionFiles, folder },
     onStarModel: handleStarModel,
     upload,
@@ -505,7 +515,7 @@ export function ChatScreen({
         choice.model !== undefined &&
         (choice.model.provider !== chatModel?.provider ||
           choice.model.id !== chatModel.id ||
-          choice.thinkingLevel !== snapshot?.chat.thinking)
+          choice.thinkingLevel !== chatThinking)
       ) {
         await connection.call("chats.update", {
           chat: chatId,
@@ -577,7 +587,7 @@ export function ChatScreen({
               model: {
                 modelsView,
                 model: chatModel,
-                thinking: snapshot?.chat.thinking,
+                thinking: chatThinking,
                 disabled,
                 onSelect: handleSelectModel,
                 onStar: handleStarModel,
@@ -711,8 +721,8 @@ export function ChatScreen({
             onSteerQueued={steerQueued}
             disabled={disabled || answering?.pending === true || answering?.settled === true}
             modelsView={modelsView}
-            model={snapshot?.chat.model}
-            thinking={snapshot?.chat.thinking}
+            model={chatModel}
+            thinking={chatThinking}
             onSelectModel={handleSelectModel}
             onStarModel={handleStarModel}
             suggestionCatalog={suggestionCatalog}
