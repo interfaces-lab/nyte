@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json/jsontext"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 )
@@ -43,7 +44,7 @@ type differ struct{ out []byte }
 
 type member struct {
 	key   []byte // the key as written, quotes included
-	name  string // the key unquoted
+	name  []byte // the key unquoted
 	value []byte
 }
 
@@ -69,40 +70,35 @@ func (d *differ) diff(base, next []byte, depth int) {
 }
 
 func (d *differ) object(base, next []byte, depth int) bool {
-	was, ok := splitObject(base)
+	var wasBuf, nowBuf [16]member
+	was, ok := splitObject(base, wasBuf[:0])
 	if !ok {
 		return false
 	}
-	now, ok := splitObject(next)
+	now, ok := splitObject(next, nowBuf[:0])
 	if !ok {
 		return false
 	}
-	// at maps a name to its member of base, or to -1 once next added it.
-	at := make(map[string]int, len(was)+4)
-	for i, m := range was {
-		if _, twice := at[m.name]; twice {
-			return false
-		}
-		at[m.name] = i
-	}
-	kept := make([]bool, len(was))
+	var keptBuf [16]bool
+	kept := slices.Grow(keptBuf[:0], len(was))[:len(was)]
 	ordered, added, last := true, false, -1
 	d.out = append(d.out, "[1,{"...)
 	first := true
-	for _, m := range now {
-		i, found := at[m.name]
+	for j, m := range now {
+		i := named(was, m.name)
 		switch {
-		case found && (i < 0 || kept[i]):
+		case i >= 0 && kept[i]:
 			return false
-		case found:
+		case i >= 0:
 			kept[i] = true
 			ordered = ordered && !added && i > last
 			last = i
 			if bytes.Equal(was[i].value, m.value) {
 				continue
 			}
+		case named(now[:j], m.name) >= 0:
+			return false
 		default:
-			at[m.name] = -1
 			added = true
 		}
 		if !first {
@@ -110,7 +106,7 @@ func (d *differ) object(base, next []byte, depth int) bool {
 		}
 		first = false
 		d.out = append(append(d.out, m.key...), ':')
-		if found {
+		if i >= 0 {
 			d.diff(was[i].value, m.value, depth+1)
 		} else {
 			d.out = append(append(append(d.out, "[0,"...), m.value...), ']')
@@ -118,8 +114,15 @@ func (d *differ) object(base, next []byte, depth int) bool {
 	}
 	d.out = append(d.out, '}')
 	removed := false
-	for _, k := range kept {
-		removed = removed || !k
+	for i, k := range kept {
+		if k {
+			continue
+		}
+		// A base that names a member twice is one this patch can't remove from.
+		if named(was[:i], was[i].name) >= 0 || named(was[i+1:], was[i].name) >= 0 {
+			return false
+		}
+		removed = true
 	}
 	if removed || !ordered {
 		d.out = append(d.out, ",["...)
@@ -151,11 +154,12 @@ func (d *differ) object(base, next []byte, depth int) bool {
 }
 
 func (d *differ) array(base, next []byte, depth int) bool {
-	was, ok := splitArray(base)
+	var wasBuf, nowBuf [16][]byte
+	was, ok := splitArray(base, wasBuf[:0])
 	if !ok {
 		return false
 	}
-	now, ok := splitArray(next)
+	now, ok := splitArray(next, nowBuf[:0])
 	if !ok {
 		return false
 	}
@@ -311,8 +315,13 @@ func identity(element []byte) []byte {
 	return nil
 }
 
-func splitObject(raw []byte) ([]member, bool) {
-	var members []member
+// named is the index of the member of members named name, or -1.
+func named(members []member, name []byte) int {
+	return slices.IndexFunc(members, func(m member) bool { return bytes.Equal(m.name, name) })
+}
+
+// splitObject appends raw's members to members.
+func splitObject(raw []byte, members []member) ([]member, bool) {
 	i := skipSpace(raw, 1)
 	if i < len(raw) && raw[i] == '}' {
 		return members, skipSpace(raw, i+1) == len(raw)
@@ -335,7 +344,7 @@ func splitObject(raw []byte) ([]member, bool) {
 		if end, ok = skipValue(raw, i); !ok {
 			return nil, false
 		}
-		members = append(members, member{key: key, name: string(name), value: raw[i:end]})
+		members = append(members, member{key: key, name: name, value: raw[i:end]})
 		if i = skipSpace(raw, end); i >= len(raw) {
 			return nil, false
 		}
@@ -351,8 +360,8 @@ func splitObject(raw []byte) ([]member, bool) {
 	return nil, false
 }
 
-func splitArray(raw []byte) ([][]byte, bool) {
-	var elements [][]byte
+// splitArray appends raw's elements to elements.
+func splitArray(raw []byte, elements [][]byte) ([][]byte, bool) {
 	i := skipSpace(raw, 1)
 	if i < len(raw) && raw[i] == ']' {
 		return elements, skipSpace(raw, i+1) == len(raw)
