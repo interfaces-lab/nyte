@@ -56,7 +56,6 @@ type App struct {
 	home     string
 	sockets  string
 	registry *api.Registry
-	options  []Option
 	server   *app.App
 	clock    *Clock
 
@@ -73,17 +72,13 @@ type App struct {
 	stopped       bool
 }
 
-// Option changes the options the full app starts with, such as where it
-// sends pushes.
-type Option func(*app.Options)
-
 // New starts a server in a temporary home, listening on Unix sockets of its
 // own, and connects an owner and an engine to it. Its log goes to tb.Output.
 // The server stops, and every connection closes, when the test ends.
-func New(tb testing.TB, options ...Option) *App {
+func New(tb testing.TB) *App {
 	tb.Helper()
 
-	return start(tb, nil, options)
+	return start(tb, nil)
 }
 
 // NewRegistry serves a domain's registry over the same sockets. The test owns
@@ -91,10 +86,10 @@ func New(tb testing.TB, options ...Option) *App {
 func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	tb.Helper()
 
-	return start(tb, registry, nil)
+	return start(tb, registry)
 }
 
-func start(tb testing.TB, registry *api.Registry, options []Option) *App {
+func start(tb testing.TB, registry *api.Registry) *App {
 	tb.Helper()
 
 	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // tb.TempDir is too long for a Unix socket path.
@@ -104,7 +99,7 @@ func start(tb testing.TB, registry *api.Registry, options []Option) *App {
 
 	tb.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
-	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, options: options, clock: &Clock{t: tb, armed: make(chan struct{})}}
+	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, clock: &Clock{t: tb, armed: make(chan struct{})}}
 	a.owner = &Client{app: a, socket: filepath.Join(sockets, "o")}
 	a.engine = &Client{app: a, socket: filepath.Join(sockets, "e")}
 	if err := os.Mkdir(a.UserHome(), 0o700); err != nil {
@@ -167,7 +162,7 @@ func (a *App) start() {
 	var routes map[string]http.Handler
 	closeServer := func() error { return nil }
 	if registry == nil {
-		opts := app.Options{
+		server, err := app.New(a.t.Context(), app.Options{
 			Version:     "test",
 			Build:       "test",
 			Database:    filepath.Join(a.home, "nyte.db"),
@@ -180,11 +175,7 @@ func (a *App) start() {
 			Trees:       filepath.Join(a.home, "trees"),
 			After:       a.clock.after,
 			Stop:        func() {},
-		}
-		for _, option := range a.options {
-			option(&opts)
-		}
-		server, err := app.New(a.t.Context(), opts)
+		})
 		if err != nil {
 			a.t.Fatal(err)
 		}
