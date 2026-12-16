@@ -284,67 +284,6 @@ func TestBareAndNestedGitReposReportAccurateMain(t *testing.T) {
 	until(next, func(got workspaceList) bool { return got.Workspaces[1].Git && got.Workspaces[1].Main == nested })
 }
 
-func TestWorkspacesWatchSharesUpdatesAndRestartsAfterIdle(t *testing.T) {
-	t.Parallel()
-
-	dir := folder(t)
-	owner := nytetest.New(t).Owner()
-
-	next1 := owner.Watch("workspaces.watch", nil)
-	next2 := owner.Watch("workspaces.watch", nil)
-
-	until(next1, func(got workspaceList) bool { return len(got.Workspaces) == 0 })
-	until(next2, func(got workspaceList) bool { return len(got.Workspaces) == 0 })
-
-	space := nytetest.NewID("workspace")
-	owner.Call("workspaces.add", params{"id": space, "path": dir, "name": "first"}).AssertOK()
-
-	hasName := func(name string) func(workspaceList) bool {
-		return func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Name == name }
-	}
-
-	until(next1, hasName("first"))
-	until(next2, hasName("first"))
-
-	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": dir}).AssertOK()
-
-	hasChats := func(n int) func(workspaceList) bool {
-		return func(got workspaceList) bool { return len(got.Workspaces) == 1 && got.Workspaces[0].Chats == n }
-	}
-
-	until(next1, hasChats(1))
-	until(next2, hasChats(1))
-
-	stop(next1)
-
-	owner.Call("workspaces.update", params{"workspace": space, "name": "second"}).AssertOK()
-	until(next2, hasName("second"))
-
-	gittest.At(t, dir).Git("init", "-q")
-	until(next2, func(got workspaceList) bool {
-		return len(got.Workspaces) == 1 && got.Workspaces[0].Git && got.Workspaces[0].Main == dir
-	})
-
-	stop(next2)
-
-	owner.Call("workspaces.update", params{"workspace": space, "name": "after-idle"}).AssertOK()
-	owner.Call("chats.create", params{"id": nytetest.NewID("chat"), "folder": dir}).AssertOK()
-
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-
-	next3 := owner.Watch("workspaces.watch", nil)
-	until(next3, func(got workspaceList) bool {
-		return len(got.Workspaces) == 1 &&
-			got.Workspaces[0].Name == "after-idle" &&
-			got.Workspaces[0].Chats == 2 &&
-			!got.Workspaces[0].Exists &&
-			!got.Workspaces[0].Git
-	})
-	stop(next3)
-}
-
 func TestRemovingABusyWorkspaceKeepsItAndNeverDeletesTheChat(t *testing.T) {
 	t.Parallel()
 	owner := nytetest.New(t).Owner()

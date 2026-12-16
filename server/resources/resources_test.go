@@ -250,6 +250,7 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	nested := w.home + "/.nyte/skills/review/a/b/c/SKILL.md"
 	put(t, broken, "---\nname: fixme\ndescription: Br\xffken.\n---\n")
 	put(t, nested, "---\ndescription: Deep one.\n---\n")
+	put(t, w.home+"/.nyte/skills/quoted/SKILL.md", "---\r\nname: 'alpha''s'\r\ndescription: |\r\n  line one\r\n  line two\r\n---\r\nbody\r\n")
 
 	past := time.Now().Add(-time.Hour)
 	age := func() {
@@ -282,6 +283,9 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	if s, _ := skill("review/a/b/c"); s.Description != "Deep one." {
 		t.Fatalf("the nested skill is %+v, want the description Deep one.", s)
 	}
+	if s, _ := skill("alpha's"); s.Description != "line one\nline two" {
+		t.Errorf("a skill with CRLF lines and a quoted name is %+v, want the description line one, line two", s)
+	}
 
 	// The same size and time as the broken file, so no stamp can tell them apart.
 	if err := os.WriteFile(broken, []byte("---\nname: fixme\ndescription: Broken.\n---\n"), 0o600); err != nil {
@@ -299,6 +303,11 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	}
 	if s, _ := skill("review/a/b/c"); s.Description != "Deep two." {
 		t.Errorf("after a same-size edit three folders down the skill is %+v, want the description Deep two.", s)
+	}
+
+	put(t, w.home+"/.gemini/skills/late/SKILL.md", "---\ndescription: Late.\n---\n")
+	if s, _ := skill("late"); s.Description != "Late." {
+		t.Errorf("after a skills folder that wasn't there appeared, its skill is %+v, want the description Late.", s)
 	}
 }
 
