@@ -1,3 +1,7 @@
+// Package secrets keeps the owner's secrets, such as API keys, in files only
+// the owner can read. An agent's command uses a secret by its file's path, so
+// the value never passes through a chat. A secret can expire after a number
+// of days.
 package secrets
 
 import (
@@ -18,7 +22,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Secrets stores owner-readable secret files isolated from client reads.
+// Secrets is the service that keeps the secrets in a folder.
 type Secrets struct {
 	dir    string
 	mu     sync.Mutex
@@ -26,7 +30,7 @@ type Secrets struct {
 	closed bool
 }
 
-// New returns a Secrets store backed by dir.
+// New returns the service for the secrets kept in dir.
 func New(dir string) *Secrets {
 	return &Secrets{dir: dir}
 }
@@ -44,6 +48,7 @@ type Name string
 
 var validName = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
+// JSONSchema returns the JSON Schema the API checks a Name against.
 func (Name) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: validName.String()}
 }
@@ -77,7 +82,7 @@ type listResult struct {
 	Secrets []Secret `json:"secrets"`
 }
 
-// Methods returns the RPC methods served by Secrets.
+// Methods returns the API methods the service serves.
 func (s *Secrets) Methods() []api.Method {
 	return []api.Method{
 		api.Define("secrets.put", "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path. Hand a command the path, never the value: the model doesn't see what the file holds.", s.put),
@@ -134,7 +139,8 @@ func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None
 	return api.None{}, err
 }
 
-// Expire removes expired secrets after startup or sleep and schedules the next expiry.
+// Expire removes the secrets that have expired and sets a timer for the next
+// to expire. The server calls it when it starts and when the machine wakes.
 func (s *Secrets) Expire() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,6 +151,7 @@ func (s *Secrets) Expire() error {
 	return err
 }
 
+// Close stops the expiry timer.
 func (s *Secrets) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

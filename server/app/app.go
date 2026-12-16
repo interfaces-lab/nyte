@@ -1,3 +1,7 @@
+// Package app builds the Nyte server. New opens the store, recovers what a
+// server before it left behind, and wires every service into one API registry
+// and one set of HTTP routes. The cli package serves an App on the server's
+// sockets, and nytetest serves one for tests.
 package app
 
 import (
@@ -34,19 +38,34 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspaces"
 )
 
+// Options configures New. Its paths name the files and folders the server
+// keeps its state in, which the CLI puts in the server folder of the Nyte
+// home.
 type Options struct {
-	Version  string
-	Build    string
+	// Version and Build name the running server, as server.version reports
+	// them.
+	Version string
+	Build   string
+
+	// Database is the path of the store's SQLite database.
 	Database string
 
+	// Workspace is the folder of the server's own git data: run snapshots,
+	// isolated copies and the record of pushes.
 	Workspace string
 
+	// Tailscale is the folder of the server's tailnet node.
 	Tailscale string
 
+	// Attachments is the folder of uploaded files and of tool output too long
+	// to keep in a chat.
 	Attachments string
 
+	// Secrets is the folder of the owner's secrets.
 	Secrets string
 
+	// Home is the owner's home folder. Skills are found there, and a chat
+	// with no folder runs there.
 	Home string
 
 	// Name is what the server is called until its owner names it, such as
@@ -59,10 +78,14 @@ type Options struct {
 	// before they start, so it ends what a crash left running when it starts.
 	Trees string
 
-	// After times Stop's wait for an engine to confirm; time.After when nil.
+	// After times the waits a test decides, such as how long stopping a run
+	// waits for its engine to confirm. It is time.After when nil.
 	After func(time.Duration) <-chan time.Time
 
-	Log  *slog.Logger
+	// Log receives what the server logs. It may be nil.
+	Log *slog.Logger
+
+	// Stop is called when a client calls server.stop.
 	Stop func()
 }
 
@@ -123,6 +146,8 @@ const (
 	reapAfter = 2 * time.Second
 )
 
+// Maintained reports what one round of Maintain removed: snapshot objects and
+// indexes, uploads, and the bytes they took.
 type Maintained struct {
 	Objects int
 	Indexes int
@@ -236,6 +261,10 @@ func download(serve http.HandlerFunc) http.Handler {
 	})
 }
 
+// Maintain removes what the server no longer needs: snapshot data no run of
+// the last storage.snapshot_days days refers to, uploads older than a week
+// that no sent message holds, and expired secrets. It then checkpoints the
+// store. Only one call runs at a time.
 func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 	a.maintaining.Lock()
 	defer a.maintaining.Unlock()
@@ -266,6 +295,8 @@ func (a *App) Maintain(ctx context.Context) (Maintained, error) {
 	return Maintained{Objects: pruned.Objects, Indexes: pruned.Indexes, Uploads: uploaded.Uploads, Bytes: pruned.Bytes + uploaded.Bytes}, errors.Join(objectsErr, uploadsErr, a.secrets.Expire(), a.store.Checkpoint(ctx))
 }
 
+// Upkeep calls Maintain every hour until ctx ends, and logs what each round
+// removed.
 func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 	every := time.NewTicker(maintainEvery)
 	defer every.Stop()
@@ -308,6 +339,8 @@ func Manifest() api.Manifest {
 	return s.registry(Options{}, "").Manifest()
 }
 
+// Pause pauses the working agents as the machine goes to sleep, unless the
+// agents.pause_on_sleep setting is off. Wake resumes them.
 func (a *App) Pause(ctx context.Context) error {
 	a.pausing.Lock()
 	defer a.pausing.Unlock()
@@ -342,6 +375,7 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
+// Close stops the services and closes the store.
 func (a *App) Close() error {
 	a.data.Close()
 	a.secrets.Close()

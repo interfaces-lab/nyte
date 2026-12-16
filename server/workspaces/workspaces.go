@@ -1,3 +1,7 @@
+// Package workspaces keeps the folders the owner works in, in the order they
+// chose. Beside each folder it reports what clients show: whether the folder
+// is there, whether it is in a git repository, whether the owner trusts it,
+// and how many chats work in it.
 package workspaces
 
 import (
@@ -43,6 +47,7 @@ type fileStamp struct {
 	mod  int64
 }
 
+// Workspaces is the service that keeps the workspaces.
 type Workspaces struct {
 	store    *store.Store
 	home     string
@@ -52,6 +57,8 @@ type Workspaces struct {
 	gitCache map[string]gitProbe
 }
 
+// New returns the service for the workspaces kept in s. home is the owner's
+// home folder.
 func New(s *store.Store, home string) *Workspaces {
 	w := &Workspaces{store: s, home: home, gitCache: map[string]gitProbe{}}
 	w.watching = poll.New(
@@ -73,6 +80,7 @@ type workspaceRecord struct {
 	Pinned bool         `json:"pinned,omitzero"`
 }
 
+// Workspace is a folder the owner added, as workspaces.watch reports it.
 type Workspace struct {
 	ID      id.Workspace `json:"id"`
 	Path    string       `json:"path"`
@@ -85,6 +93,7 @@ type Workspace struct {
 	Chats   int          `json:"chats"`
 }
 
+// WorkspaceList is every workspace in the order clients show them.
 type WorkspaceList struct {
 	api.Object
 
@@ -136,6 +145,7 @@ type removeParams struct {
 	Workspace id.Workspace `json:"workspace"`
 }
 
+// Methods returns the API methods the service serves.
 func (w *Workspaces) Methods() []api.Method {
 	return []api.Method{
 		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list; the call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),

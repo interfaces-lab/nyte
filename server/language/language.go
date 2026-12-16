@@ -1,4 +1,9 @@
-// Package language manages Language Server Protocol processes for workspace files.
+// Package language runs Language Server Protocol servers, such as gopls and
+// typescript-language-server, for the files in the owner's folders. It finds
+// the server for a file, starts one per project and stops it once it has been
+// idle for a while. Clients and the broker's code tools send their requests
+// through it, and it shows each server the text of the files the owner's
+// editors have open, unsaved changes included.
 package language
 
 import (
@@ -86,9 +91,9 @@ var servers = []server{
 	},
 }
 
-// Language owns running LSP server instances shared across workspace folders.
-// An instance runs while a call or a diagnostics stream uses it, and shuts
-// down once nothing has used it for five minutes.
+// Language is the service that runs the language servers. A server runs while
+// a call or a diagnostics stream uses it, and shuts down once nothing has
+// used it for five minutes.
 type Language struct {
 	// Trees records the process tree of each server it starts, so the next
 	// server to start ends what a crash left running. A nil ledger records
@@ -139,21 +144,29 @@ type (
 	}
 )
 
-// State is the lifecycle state of a language server for a project root.
+// State says how a language server for a project is doing.
 type State string
 
 const (
+	// StateStarting is a server that is starting and doesn't take requests
+	// yet.
 	StateStarting State = "starting"
-	StateReady    State = "ready"
-	StateFailed   State = "failed"
-	StateMissing  State = "missing"
+	// StateReady is a server that takes requests.
+	StateReady State = "ready"
+	// StateFailed is a server that failed to start or exited. The next
+	// request or diagnostics stream starts it again.
+	StateFailed State = "failed"
+	// StateMissing is a server that isn't installed.
+	StateMissing State = "missing"
 )
 
+// JSONSchema returns the JSON Schema the API checks a State against.
 func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateStarting, StateReady, StateFailed, StateMissing}}
 }
 
-// Status reports one language server's state for a project root.
+// Status reports how the server for a project is doing, as language.status
+// answers.
 type Status struct {
 	Name    string `json:"name"`
 	Root    string `json:"root"`
@@ -175,11 +188,13 @@ const (
 	restartFailed
 )
 
+// New returns the service. It reads the files' unsaved text from files.
 func New(files *workspace.Workspace) *Language {
 	ctx, stop := context.WithCancel(context.Background())
 	return &Language{files: files, ctx: ctx, stop: stop, running: map[key]*instance{}}
 }
 
+// Close shuts every server down and waits for them to exit.
 func (l *Language) Close() error {
 	l.mu.Lock()
 	l.closed = true
@@ -203,6 +218,7 @@ func (l *Language) Close() error {
 	return nil
 }
 
+// Methods returns the API methods the service serves.
 func (l *Language) Methods() []api.Method {
 	const within = " folder is an absolute path and path is relative to it. The server for the file is the first one installed among those that serve it: gopls for Go; typescript-language-server, tsgo or tsc --lsp for TypeScript and JavaScript; rust-analyzer; clangd for C, C++ and Objective-C; sourcekit-lsp for Swift; basedpyright or pyright for Python. A server is looked for in each node_modules/.bin from the file's folder up to folder, then on the PATH. It runs for the project the file is in, whose root is the nearest folder holding a file that marks one, such as go.mod or package.json, and else folder. A file no server serves, or whose server isn't installed, is not_found with what to install."
 	return []api.Method{

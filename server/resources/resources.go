@@ -1,4 +1,9 @@
-// Package resources discovers context files, skills, and system instructions for a workspace folder.
+// Package resources finds what a folder brings to an agent's prompt: context
+// files such as AGENTS.md, skills, and the SYSTEM.md files that replace or
+// extend the system prompt. It serves each folder's catalog to clients, keeps
+// the owner's decision on whether to trust a folder, and builds the
+// instructions each run is given, with the prompt sections and skills that
+// extensions add.
 package resources
 
 import (
@@ -96,16 +101,23 @@ type (
 )
 
 const (
-	ScopeUser      Scope = "user"
-	ScopeAncestor  Scope = "ancestor"
-	ScopeProject   Scope = "project"
+	// ScopeUser is the .nyte folder of the owner's home.
+	ScopeUser Scope = "user"
+	// ScopeAncestor is a folder above the chat's.
+	ScopeAncestor Scope = "ancestor"
+	// ScopeProject is the chat's folder.
+	ScopeProject Scope = "project"
+	// ScopeExtension is an extension.
 	ScopeExtension Scope = "extension"
 )
 
+// JSONSchema returns the JSON Schema the API checks a Scope against.
 func (Scope) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUser, ScopeAncestor, ScopeProject, ScopeExtension}}
 }
 
+// New returns the service. It keeps trust decisions in s, and finds the user
+// scope's files in home.
 func New(s *store.Store, home string) *Resources {
 	if home != "" {
 		home = filepath.Clean(home)
@@ -118,6 +130,7 @@ func New(s *store.Store, home string) *Resources {
 	return r
 }
 
+// Add has the catalogs and instructions include what adder adds.
 func (r *Resources) Add(adder Adder) { r.adder = adder }
 
 func (r *Resources) added() Added {
@@ -127,6 +140,7 @@ func (r *Resources) added() Added {
 	return r.adder.Added()
 }
 
+// Methods returns the API methods the service serves.
 func (r *Resources) Methods() []api.Method {
 	const folder = " folder is the chat's absolute path; without one, only the home's are found."
 	return []api.Method{
@@ -136,6 +150,10 @@ func (r *Resources) Methods() []api.Method {
 	}
 }
 
+// Instructions returns what a run in folder is given: a section with the
+// context files, the sections extensions add, a section listing the skills,
+// and the SYSTEM.md and APPEND_SYSTEM.md that apply. A folder the owner
+// doesn't trust adds none of its own files.
 func (r *Resources) Instructions(ctx context.Context, folder string) (Instructions, error) {
 	if folder != "" {
 		folder = filepath.Clean(folder)

@@ -1,3 +1,9 @@
+// Package broker runs the tools agents call. It serves the server's own tools
+// (files, shell commands and jobs, code navigation, subagents and other
+// chats) and passes every other tool to the extension that registered it. A
+// run calls a tool with tools.call or tools.run, and a script calls one
+// inside another with tools.nest. The broker records each result in the run's
+// chat.
 package broker
 
 import (
@@ -35,6 +41,7 @@ type tool struct {
 	run  func(ctx context.Context, call *chats.ToolCall, input api.JSONObject) (string, chats.Outcome)
 }
 
+// Broker holds the tools a run can call and runs them.
 type Broker struct {
 	chats      *chats.Chats
 	files      *workspace.Workspace
@@ -151,6 +158,7 @@ func New(c *chats.Chats, files *workspace.Workspace, terms *terminals.Terminals,
 	return b
 }
 
+// Methods returns the API methods the broker serves.
 func (b *Broker) Methods() []api.Method {
 	return []api.Method{
 		api.Define("tools.list", "List the tools a run can call: the server's own and those of the extensions registered now, each with a description and the JSON Schema of its input, to offer them to the model, and how a client shows its calls: kind says what it does (read, list, search, edit, shell, fetch, browse, render, ask, delegate, script or other), title what to call it, subject the input property naming what a call acts on, extension the extension that runs it, and exposure code a tool not to offer the model, which a script reaches with tools.nest. work.watch shows each call's step with the same kind, title and extension. A run reads the list when it is claimed, so an extension registered later is offered from the next run. With run, the run is listed only the tools of the kinds its chat allows, which chats.create took as tools, and a call it makes to a tool of any other kind, through tools.call, tools.run or tools.nest, gets an error result saying the chat can't use it. Only a chat the owner started is listed the tools that start other chats or work with them (delegate, send, await, read_agent, stop, thread_start and thread_list): a subagent or a side chat is not, and its call to one gets an error result, so agents never nest.", b.list, api.Repeatable),
@@ -182,6 +190,9 @@ func reachesChats(name string, kind chats.ToolKind) bool {
 	return kind == chats.ToolDelegate || name == "thread_start" || name == "thread_list"
 }
 
+// Present says how a client shows a call to the tool name: its kind, its
+// title and the extension that runs it. It reports false for a tool nobody
+// serves.
 func (b *Broker) Present(name string) (chats.ToolView, bool) {
 	if t, ok := b.tools[name]; ok {
 		return chats.ToolView{Kind: t.meta.Kind, Title: t.meta.Title, Subject: t.meta.Subject}, true
