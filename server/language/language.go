@@ -487,11 +487,13 @@ func (l *Language) serving(ctx context.Context, t target) (in *instance, release
 	return in, release, nil
 }
 
+// locate checks folder and path as the API does for language's methods, for
+// the Go callers of Request and Diagnostics, which it doesn't check.
 func locate(folder, path string) (target, error) {
-	if !filepath.IsLocal(path) {
-		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("path is %q; give a path inside folder", path)}
+	if !filepath.IsAbs(folder) || !filepath.IsLocal(path) {
+		return target{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("folder is %q and path %q; give an absolute folder and a path inside it", folder, path)}
 	}
-	return target{folder: folder, path: filepath.Clean(path)}, nil
+	return target{folder: filepath.Clean(folder), path: filepath.Clean(path)}, nil
 }
 
 func (t target) file() string    { return filepath.Join(t.folder, t.path) }
