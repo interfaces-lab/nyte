@@ -5,11 +5,11 @@ import type {
   ChatsChange,
   ChatsListChange,
   ChatsWorkChange,
+  Events,
   IdChat,
   IdEntry,
   ModelsView,
   ResourcesCatalog,
-  SettingsSetting,
   TerminalsListed,
   WorkspaceChange,
   WorkspacesWorkspaceList,
@@ -274,9 +274,7 @@ export function useFolderOrHomeCatalogFeed(
 }
 
 /** The server's settings, from `settings.watch`. */
-export function useSettingsFeed(
-  connection: Connection,
-): FeedState<{ readonly settings: readonly SettingsSetting[] }> {
+export function useSettingsFeed(connection: Connection): FeedState<Events<"settings.watch">> {
   return useSnapshotFeed(
     "settings.watch",
     (signal) => connection.watch("settings.watch", {}, { signal }),

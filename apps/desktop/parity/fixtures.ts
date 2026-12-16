@@ -155,6 +155,7 @@ const COMPLETED_TURNS: ChatsChange = {
         failed: 0,
         last: "pnpm --dir apps/renderer test",
       },
+      steps: [],
       answer: {
         id: "entry_reply_01",
         created_at: iso(NOW - 3 * HOUR),
@@ -206,6 +207,7 @@ function makeStreamingTurns(inbox: readonly StoreItem[] = []): ChatsChange {
           failed: 0,
           last: "Checking archived chats",
         },
+        steps: [],
       },
     ],
     runs: [
