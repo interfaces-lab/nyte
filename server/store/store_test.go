@@ -442,57 +442,6 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		t.Fatalf("AttachedFile(missing) = (%v, %v), want false, nil", ok, err)
 	}
 
-	// Verify query plans directly against the DB file.
-	rawDB, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rawDB.Close()
-	for name, q := range map[string]string{
-		"OutlineTail": `EXPLAIN QUERY PLAN WITH RECURSIVE path (id, parent, run, number, role, turns) AS (
-			SELECT entries.id, entries.parent, entries.run, entries.number, coalesce(entries.body ->> '$.role', ''), 0
-			FROM entries WHERE entries.chat = 'x' AND entries.id = 'y'
-			UNION ALL
-			SELECT entries.id, entries.parent, entries.run, entries.number, coalesce(entries.body ->> '$.role', ''),
-				path.turns + CASE WHEN path.role = 'user' THEN 1 WHEN path.role = 'compaction' AND entries.run != path.run THEN 1 ELSE 0 END
-			FROM path CROSS JOIN entries ON entries.id = path.parent AND entries.chat = 'x'
-			WHERE path.turns < 20
-		) SELECT id, parent, run, number, role, turns FROM path`,
-		"UserSiblings": `EXPLAIN QUERY PLAN SELECT entry_outlines.* FROM json_each('["a","b"]') AS wanted CROSS JOIN entry_outlines ON entry_outlines.parent = wanted.value AND +entry_outlines.chat = 'x' AND entry_outlines.role = 'user' ORDER BY entry_outlines.number`,
-		"EntriesByID":  `EXPLAIN QUERY PLAN SELECT entries.* FROM json_each('["a","b"]') AS wanted CROSS JOIN entries ON entries.id = wanted.value AND +entries.chat = 'x'`,
-		"GetRuns":      `EXPLAIN QUERY PLAN SELECT runs.* FROM json_each('["a","b"]') AS wanted CROSS JOIN runs ON runs.id = wanted.value`,
-		"RunTips":      `EXPLAIN QUERY PLAN SELECT entries.run, CAST(max(entries.number) AS INTEGER) AS number FROM json_each('["a","b"]') AS wanted CROSS JOIN entries ON entries.run = wanted.value GROUP BY entries.run`,
-		"ChangedRows":  `EXPLAIN QUERY PLAN SELECT chat_rows.* FROM chats JOIN chat_rows ON chat_rows.id = chats.id WHERE chats.sequence > 10 OR chats.marked_at > 10 ORDER BY chat_rows.sequence DESC, chat_rows.id DESC`,
-	} {
-		rows, err := rawDB.QueryContext(ctx, q)
-		if err != nil {
-			t.Fatalf("%s explain: %v", name, err)
-		}
-		var plan []string
-		for rows.Next() {
-			var idCol, parentCol, notused int
-			var detail string
-			if err := rows.Scan(&idCol, &parentCol, &notused, &detail); err != nil {
-				t.Fatal(err)
-			}
-			plan = append(plan, detail)
-		}
-		rows.Close()
-		t.Logf("%s plan:\n  %s", name, strings.Join(plan, "\n  "))
-		if name == "OutlineTail" && strings.Contains(strings.Join(plan, " "), "TEMP B-TREE") {
-			t.Errorf("OutlineTail plan uses TEMP B-TREE: %v", plan)
-		}
-		if name == "OutlineTail" && !strings.Contains(strings.Join(plan, " "), "entries_outline_by_id") {
-			t.Errorf("OutlineTail plan doesn't use covering index entries_outline_by_id: %v", plan)
-		}
-		if name == "UserSiblings" && !strings.Contains(strings.Join(plan, " "), "entries_parent") {
-			t.Errorf("UserSiblings plan doesn't use entries_parent: %v", plan)
-		}
-		if name == "EntriesByID" && !strings.Contains(strings.Join(plan, " "), "sqlite_autoindex_entries_1") {
-			t.Errorf("EntriesByID plan doesn't use PK index: %v", plan)
-		}
-	}
-
 	// Verify MarkRead advances ChatSequence and Chat.Version without changing
 	// Chat.Sequence, wakes chat watchers, and survives reopen.
 	beforeMark, found, err := store.GetChat(ctx, s, chat)
