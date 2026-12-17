@@ -681,13 +681,12 @@ func fillInbox(change *Change, inbox []store.Item, limit int) {
 			change.Inbox[i].Text, change.Inbox[i].Clipped = clip(change.Inbox[i].Text, limit)
 		}
 	}
+	change.WaitingIDs = nil
 	if len(inbox) > 0 {
 		change.WaitingIDs = make([]id.Entry, len(inbox))
 		for i, item := range inbox {
 			change.WaitingIDs[i] = item.ID
 		}
-	} else {
-		change.WaitingIDs = nil
 	}
 }
 

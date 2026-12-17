@@ -635,13 +635,9 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 		for i := range read {
 			held[read[i].ID] = &read[i]
 		}
-		var outcomes map[id.Entry]string
-		if len(resIDs) > 0 {
-			var outErr error
-			outcomes, outErr = store.Outcomes(ctx, from, chat, resIDs)
-			if outErr != nil {
-				return pageResult{}, outErr
-			}
+		outcomes, err := store.Outcomes(ctx, from, chat, resIDs)
+		if err != nil {
+			return pageResult{}, err
 		}
 
 		full := false
@@ -806,13 +802,9 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 			}
 		}
 	}
-	var tips map[id.Run]int
-	if len(tipIDs) > 0 {
-		var err error
-		tips, err = store.RunTips(ctx, from, tipIDs)
-		if err != nil {
-			return nil, err
-		}
+	tips, err := store.RunTips(ctx, from, tipIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	shown := make([]RunView, len(runs))
@@ -858,9 +850,6 @@ func (c *Chats) stepTurns(ctx context.Context, from store.Reader, chat id.Chat, 
 	starts := make(map[id.Entry]int, len(path))
 	for i, entry := range path {
 		starts[entry.ID] = i
-	}
-	if held == nil {
-		held = make(map[id.Entry]*store.Node[Message])
 	}
 	var missing []id.Entry
 	for _, turn := range turns {

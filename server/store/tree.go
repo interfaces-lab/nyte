@@ -276,7 +276,7 @@ func outlinedFrom(rows []db.EntryOutline, err error) ([]Outlined, error) {
 // RunTips reads the number of the last entry each of runs wrote.
 func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, error) {
 	if len(runs) == 0 {
-		return map[id.Run]int{}, nil
+		return nil, nil
 	}
 	rows, err := from.queries().RunTips(ctx, marshalIDArray(runs))
 	if err != nil {
@@ -292,7 +292,7 @@ func RunTips(ctx context.Context, from Reader, runs []id.Run) (map[id.Run]int, e
 // Outcomes reads the outcome of each of the tool results ids names.
 func Outcomes(ctx context.Context, from Reader, chat id.Chat, ids []id.Entry) (map[id.Entry]string, error) {
 	if len(ids) == 0 {
-		return map[id.Entry]string{}, nil
+		return nil, nil
 	}
 	rows, err := from.queries().Outcomes(ctx, db.OutcomesParams{Chat: chat, Ids: marshalIDArray(ids)})
 	if err != nil {
