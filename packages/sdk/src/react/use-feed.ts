@@ -65,25 +65,16 @@ function sameJSON(a: unknown, b: unknown): boolean {
 const IDLE_RETENTION_MS = 5 * 60_000;
 const MAX_RETAINED_IDLE = 3;
 
-interface RetainedHandle {
-  idleSince: number;
-  readonly dispose: () => void;
+interface Retention {
+  readonly all: Set<() => void>;
+  readonly idle: Set<() => void>;
 }
 
-interface ConnectionRetention {
-  readonly all: Set<RetainedHandle>;
-  readonly idle: Set<RetainedHandle>;
-  readonly unsub: () => void;
-}
+const retentions = new WeakMap<Connection, Retention>();
 
-const retentions = new WeakMap<Connection, ConnectionRetention>();
-
-function hasUnref(timer: unknown): timer is { unref(): void } {
-  return typeof timer === "object" && timer !== null && "unref" in timer;
-}
-
-function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  if (hasUnref(timer) && typeof timer.unref === "function") timer.unref();
+function unref(timer: unknown): void {
+  if (typeof timer !== "object" || timer === null || !("unref" in timer)) return;
+  if (typeof timer.unref === "function") timer.unref();
 }
 
 function connectionHalted(connection: Connection): boolean {
@@ -91,44 +82,25 @@ function connectionHalted(connection: Connection): boolean {
   return kind === "closed" || kind === "refused";
 }
 
-function getRetention(connection: Connection): ConnectionRetention {
+function retentionFor(connection: Connection): Retention {
   const existing = retentions.get(connection);
   if (existing !== undefined) return existing;
 
-  const all = new Set<RetainedHandle>();
-  const idle = new Set<RetainedHandle>();
+  const retention: Retention = { all: new Set(), idle: new Set() };
   const unsub = connection.state.subscribe(() => {
     if (!connectionHalted(connection)) return;
-    const handles = [...all];
-    all.clear();
-    idle.clear();
-    for (let i = 0; i < handles.length; i++) handles[i]?.dispose();
+    for (const dispose of retention.all) dispose();
     unsub();
     retentions.delete(connection);
   });
-
-  const retention: ConnectionRetention = { all, idle, unsub };
   retentions.set(connection, retention);
   return retention;
 }
 
-function evictOverflow(retention: ConnectionRetention): void {
-  while (retention.idle.size > MAX_RETAINED_IDLE) {
-    let oldest: RetainedHandle | undefined;
-    for (const handle of retention.idle) {
-      if (oldest === undefined || handle.idleSince < oldest.idleSince) oldest = handle;
-    }
-    if (oldest === undefined) break;
-    oldest.dispose();
-  }
-}
-
 interface SharedEntry<T> {
-  readonly streamKey: string;
   state: FeedState<T>;
   readonly listeners: Set<(state: FeedState<T>) => void>;
-  readonly stop: () => void;
-  readonly handle: RetainedHandle;
+  readonly dispose: () => void;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
   ended: boolean;
   disposed: boolean;
@@ -148,13 +120,39 @@ interface FeedPool<T> {
 function createFeedPool<T>(): FeedPool<T> {
   const byConnection = new WeakMap<Connection, Map<string, SharedEntry<T>>>();
 
-  const entriesFor = (connection: Connection): Map<string, SharedEntry<T>> => {
-    let entries = byConnection.get(connection);
-    if (entries === undefined) {
-      entries = new Map<string, SharedEntry<T>>();
-      byConnection.set(connection, entries);
-    }
-    return entries;
+  const open = (
+    entries: Map<string, SharedEntry<T>>,
+    retention: Retention,
+    streamKey: string,
+    openStream: (signal: AbortSignal) => AsyncIterable<T>,
+  ): SharedEntry<T> => {
+    let stop: () => void = () => undefined;
+    const entry: SharedEntry<T> = {
+      state: LOADING,
+      listeners: new Set(),
+      idleTimer: undefined,
+      ended: false,
+      disposed: false,
+      dispose: () => {
+        if (entry.disposed) return;
+        entry.disposed = true;
+        clearTimeout(entry.idleTimer);
+        retention.idle.delete(entry.dispose);
+        retention.all.delete(entry.dispose);
+        if (entries.get(streamKey) === entry) entries.delete(streamKey);
+        stop();
+      },
+    };
+    stop = subscribeSnapshot(openStream, (next) => {
+      if (entry.disposed) return;
+      entry.state = next;
+      if (next.status === "error") entry.ended = true;
+      for (const listener of entry.listeners) listener(next);
+      if (entry.ended && entry.listeners.size === 0) entry.dispose();
+    });
+    entries.set(streamKey, entry);
+    retention.all.add(entry.dispose);
+    return entry;
   };
 
   return {
@@ -164,57 +162,23 @@ function createFeedPool<T>(): FeedPool<T> {
       return entry.state;
     },
     subscribe(connection, streamKey, openStream, retain, onUpdate) {
-      const entries = entriesFor(connection);
-      const retention = getRetention(connection);
+      let entries = byConnection.get(connection);
+      if (entries === undefined) {
+        entries = new Map();
+        byConnection.set(connection, entries);
+      }
+      const retention = retentionFor(connection);
       let entry = entries.get(streamKey);
-
-      if (entry !== undefined && entry.ended) {
-        entry.handle.dispose();
+      if (entry?.ended === true) {
+        entry.dispose();
         entry = undefined;
       }
-
       if (entry === undefined) {
-        const listeners = new Set<(state: FeedState<T>) => void>();
-        let stopStream: () => void = () => undefined;
-        const dispose = (): void => {
-          if (created.disposed) return;
-          created.disposed = true;
-          if (created.idleTimer !== undefined) {
-            clearTimeout(created.idleTimer);
-            created.idleTimer = undefined;
-          }
-          retention.idle.delete(handle);
-          retention.all.delete(handle);
-          if (entries.get(streamKey) === created) entries.delete(streamKey);
-          stopStream();
-        };
-        const handle: RetainedHandle = { idleSince: 0, dispose };
-        const created: SharedEntry<T> = {
-          streamKey,
-          state: LOADING,
-          listeners,
-          stop: () => stopStream(),
-          handle,
-          idleTimer: undefined,
-          ended: false,
-          disposed: false,
-        };
-        stopStream = subscribeSnapshot(openStream, (next) => {
-          if (created.disposed) return;
-          created.state = next;
-          if (next.status === "error") created.ended = true;
-          for (const listener of created.listeners) listener(next);
-          if (created.ended && created.listeners.size === 0) dispose();
-        });
-        entry = created;
-        entries.set(streamKey, entry);
-        retention.all.add(handle);
+        entry = open(entries, retention, streamKey, openStream);
       } else {
-        if (entry.idleTimer !== undefined) {
-          clearTimeout(entry.idleTimer);
-          entry.idleTimer = undefined;
-        }
-        retention.idle.delete(entry.handle);
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+        retention.idle.delete(entry.dispose);
       }
 
       const active = entry;
@@ -224,16 +188,14 @@ function createFeedPool<T>(): FeedPool<T> {
       return () => {
         active.listeners.delete(onUpdate);
         if (active.listeners.size > 0 || active.disposed) return;
-        if (!retain || active.ended || connectionHalted(connection)) {
-          active.handle.dispose();
-          return;
+        if (!retain || active.ended || connectionHalted(connection)) return active.dispose();
+        retention.idle.add(active.dispose);
+        active.idleTimer = setTimeout(active.dispose, IDLE_RETENTION_MS);
+        unref(active.idleTimer);
+        for (const dispose of retention.idle) {
+          if (retention.idle.size <= MAX_RETAINED_IDLE) break;
+          dispose();
         }
-        active.handle.idleSince = Date.now();
-        retention.idle.add(active.handle);
-        const timer = setTimeout(() => active.handle.dispose(), IDLE_RETENTION_MS);
-        unrefTimer(timer);
-        active.idleTimer = timer;
-        evictOverflow(retention);
       };
     },
   };
