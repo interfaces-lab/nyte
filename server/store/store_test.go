@@ -408,9 +408,9 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	}
 
 	// Verify GetRuns and RunsAfter.
-	gotRuns, err := store.GetRuns(ctx, s, runs[:3])
-	if err != nil || len(gotRuns) != 3 {
-		t.Fatalf("GetRuns returned %d, err=%v; want 3", len(gotRuns), err)
+	gotRuns, err := store.GetRuns(ctx, s, []id.Run{runs[2], runs[0], runs[2], runs[1]})
+	if err != nil || len(gotRuns) != 3 || gotRuns[0].ID != runs[2] || gotRuns[1].ID != runs[0] || gotRuns[2].ID != runs[1] {
+		t.Fatalf("GetRuns returned %v, err=%v; want runs 2, 0 and 1, each once in the order first named", gotRuns, err)
 	}
 	afterRuns, err := store.RunsAfter(ctx, s, chat, saved.Sequence)
 	if err != nil || len(afterRuns) != 0 {

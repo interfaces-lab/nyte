@@ -779,28 +779,9 @@ func runsOn(ctx context.Context, from store.Reader, path []store.Outlined, named
 	for _, entry := range path {
 		ends[entry.Run] = entry.Number
 	}
-	unique := make([]id.Run, 0, len(named))
-	seen := make(map[id.Run]bool, len(named))
-	for _, name := range named {
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		unique = append(unique, name)
-	}
-	fetched, err := store.GetRuns(ctx, from, unique)
+	runs, err := store.GetRuns(ctx, from, named)
 	if err != nil {
 		return nil, err
-	}
-	byID := make(map[id.Run]store.Run, len(fetched))
-	for _, run := range fetched {
-		byID[run.ID] = run
-	}
-	runs := make([]store.Run, 0, len(fetched))
-	for _, name := range unique {
-		if run, ok := byID[name]; ok {
-			runs = append(runs, run)
-		}
 	}
 	return views(ctx, from, runs, ends)
 }

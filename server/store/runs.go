@@ -178,7 +178,8 @@ func GetRun(ctx context.Context, from Reader, run id.Run) (Run, bool, error) {
 	return runFrom(from.queries().GetRun(ctx, run))
 }
 
-// GetRuns reads the runs ids names, those that exist.
+// GetRuns reads the runs ids names, those that exist, each once in the order
+// ids first names it.
 func GetRuns(ctx context.Context, from Reader, ids []id.Run) ([]Run, error) {
 	if len(ids) == 0 {
 		return nil, nil
