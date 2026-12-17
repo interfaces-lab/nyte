@@ -109,7 +109,6 @@ func newRoot(e *env) *cobra.Command {
 
 	root.SuggestionsMinimumDistance = 2
 	root.PersistentFlags().StringVar(&e.home, "home", "", "the Nyte home directory (default $NYTE_HOME, then ~/.nyte)")
-	// pflag's errors say flag where nyte says option.
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageFor(cmd, strings.ReplaceAll(err.Error(), "flag", "option"))
 	})
@@ -120,8 +119,6 @@ func newRoot(e *env) *cobra.Command {
 		Use:   "help [<command>...]",
 		Short: "Help about any command",
 		Args:  cobra.ArbitraryArgs,
-		// Cobra adds help after sayOptions runs.
-		DisableFlagsInUseLine: true,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return root.Help()
@@ -152,16 +149,15 @@ func newRoot(e *env) *cobra.Command {
 			},
 		},
 	)
-	sayOptions(root)
-	return root
-}
 
-// sayOptions has help print [options] where cobra prints [flags].
-func sayOptions(cmd *cobra.Command) {
-	cmd.DisableFlagsInUseLine = true
-	for _, child := range cmd.Commands() {
-		sayOptions(child)
+	// Help says [options] where cobra would add [flags].
+	root.InitDefaultHelpCmd()
+	for todo := []*cobra.Command{root}; len(todo) > 0; {
+		cmd := todo[len(todo)-1]
+		todo = append(todo[:len(todo)-1], cmd.Commands()...)
+		cmd.DisableFlagsInUseLine = true
 	}
+	return root
 }
 
 func selfExecutable() (string, error) {
