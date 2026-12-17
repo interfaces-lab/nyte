@@ -400,7 +400,7 @@ func TestCallbackAllowsExtraResultFieldsAndRejectsWrongShape(t *testing.T) {
 	}
 }
 
-func TestSnapshotsDeduplicatesAndPreservesManifestHash(t *testing.T) {
+func TestASnapshotStreamKeepsTheManifestHash(t *testing.T) {
 	t.Parallel()
 
 	plain := api.NewRegistry(
@@ -408,43 +408,20 @@ func TestSnapshotsDeduplicatesAndPreservesManifestHash(t *testing.T) {
 			return api.None{}, emit(said{Text: "a"})
 		}, api.Repeatable),
 	)
-	snapped := api.NewRegistry(
-		api.Stream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, emit func(said) error) (api.None, error) {
-			for _, v := range []string{"a", "a", "b", "b", "a"} {
-				if err := emit(said{Text: v}); err != nil {
-					return api.None{}, err
-				}
-			}
-			return api.None{}, nil
-		}, api.Repeatable, api.Snapshots),
-	)
 	direct := api.NewRegistry(
 		api.SnapshotStream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, s *api.Snapshotter[said]) (api.None, error) {
 			return api.None{}, s.Send(said{Text: "a"})
 		}, api.Repeatable),
 	)
 
-	if want := plain.Manifest().Hash(); snapped.Manifest().Hash() != want || direct.Manifest().Hash() != want {
-		t.Fatalf("manifest hashes differed: plain=%s snapshots=%s snapshotStream=%s", want, snapped.Manifest().Hash(), direct.Manifest().Hash())
+	if want := plain.Manifest().Hash(); direct.Manifest().Hash() != want {
+		t.Fatalf("manifest hashes differed: plain=%s snapshotStream=%s", want, direct.Manifest().Hash())
 	}
-	if plain.Snapshots("test.watch") || !snapped.Snapshots("test.watch") || !direct.Snapshots("test.watch") {
-		t.Fatalf("Snapshots() = plain:%v snapped:%v direct:%v, want false true true", plain.Snapshots("test.watch"), snapped.Snapshots("test.watch"), direct.Snapshots("test.watch"))
+	if plain.Snapshots("test.watch") || !direct.Snapshots("test.watch") {
+		t.Fatalf("Snapshots() = plain:%v direct:%v, want false true", plain.Snapshots("test.watch"), direct.Snapshots("test.watch"))
 	}
 	if !plain.Repeatable("test.watch") || plain.Repeatable("missing") {
 		t.Fatalf("Repeatable() unexpected values")
-	}
-
-	var got []string
-	_, refused := snapped.Call(t.Context(), api.Owner{}, "test.watch", jsontext.Value(`{}`), func(ev jsontext.Value) error {
-		got = append(got, string(ev))
-		return nil
-	})
-	if refused != nil {
-		t.Fatalf("snapped call refused: %v", refused)
-	}
-	want := []string{`{"text":"a"}`, `{"text":"b"}`, `{"text":"a"}`}
-	if !slices.Equal(got, want) {
-		t.Errorf("deduplicated events = %v, want %v", got, want)
 	}
 }
 

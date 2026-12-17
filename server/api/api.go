@@ -242,14 +242,16 @@ type Option func(*methodCore)
 
 // Repeatable says calling a method again with the same params changes nothing
 // more. Ordered says a method's calls apply in the order they arrive. Local
-// keeps a method to the server's own machine. Snapshots says every event of a
-// stream is a whole snapshot, so a client may be sent patches between them.
+// keeps a method to the server's own machine.
 var (
 	Repeatable Option = func(m *methodCore) { m.meta.Repeatable = true }
 	Ordered    Option = func(m *methodCore) { m.meta.Ordered = true }
 	Local      Option = func(m *methodCore) { m.meta.Local = true }
-	Snapshots  Option = func(m *methodCore) { m.snapshots = true }
 )
+
+// snapshots says every event of a stream is a whole snapshot, so a client may
+// be sent patches between them.
+var snapshots Option = func(m *methodCore) { m.snapshots = true }
 
 type methodCore struct {
 	meta       MethodSchema
@@ -293,21 +295,10 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 			if err := mc.decode(raw, &input); err != nil {
 				return nil, err
 			}
-			var last jsontext.Value
 			return handle(ctx, caller.(C), input, func(event E) error {
 				encoded, err := json.Marshal(event)
 				if err != nil {
 					return err
-				}
-				if mc.snapshots {
-					if bytes.Equal(encoded, last) {
-						return nil
-					}
-					if err := emit(encoded); err != nil {
-						return err
-					}
-					last = encoded
-					return nil
 				}
 				return emit(encoded)
 			})
@@ -357,12 +348,9 @@ func (s *Snapshotter[E]) SendPatch(patch jsontext.Value) error {
 }
 
 // SnapshotStream defines a streaming method whose events are whole-state
-// snapshots, automatically enabling Snapshots and direct patch emission.
+// snapshots, which it may send as patches on the one before.
 func SnapshotStream[C Caller, P, E, R object](name, description string, handle func(context.Context, C, P, *Snapshotter[E]) (R, error), options ...Option) Method {
-	opts := make([]Option, len(options)+1)
-	copy(opts, options)
-	opts[len(options)] = Snapshots
-	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), opts,
+	return defineMethod(name, description, reflect.TypeFor[C](), reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R](), append(slices.Clip(options), snapshots),
 		func(ctx context.Context, caller Caller, mc *methodCore, raw jsontext.Value, emit func(jsontext.Value) error) (any, error) {
 			var input P
 			if err := mc.decode(raw, &input); err != nil {

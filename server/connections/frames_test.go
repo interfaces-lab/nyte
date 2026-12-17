@@ -208,7 +208,7 @@ func snapshot(text string, items ...string) string {
 func TestAStreamSendsPatchesToABinaryClient(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Repeatable))
 	conn := dialQuery(t, socket, "")
 	r := newReader(t, conn)
 
@@ -261,7 +261,7 @@ func TestAStreamSendsPatchesToABinaryClient(t *testing.T) {
 func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Repeatable))
 	long := strings.Repeat("text that compresses well ", 60)
 	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
 
@@ -295,7 +295,7 @@ func TestOnlyAClientThatAsksGetsDeflatedFramesAndOnlyBinaryOnesPatches(t *testin
 func TestAPhoneBuiltBeforePatchesWereForEveryoneKeepsWorking(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Repeatable))
 	long := strings.Repeat("text that compresses well ", 60)
 	events := []string{snapshot(long, "a", "b"), snapshot(long+"more", "a", "b")}
 	params := []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
@@ -384,7 +384,7 @@ func TestDeflatedFramesShareOneStream(t *testing.T) {
 func TestDeflatedFramesFromManyCallsInflateInOrder(t *testing.T) {
 	t.Parallel()
 
-	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Snapshots))
+	socket, _ := serve(t, api.Stream("test.play", "Emit the events given.", play, api.Repeatable))
 	conn := dialQuery(t, socket, "?patch=1&deflate=1")
 	r := newReader(t, conn)
 
@@ -545,7 +545,7 @@ func TestTagAckFlowControl(t *testing.T) {
 					return api.None{}, ctx.Err()
 				}
 			}
-		}, api.Snapshots),
+		}, api.Repeatable),
 	)
 
 	// Part 1: A client that never sends TagAck is never paused between events.
