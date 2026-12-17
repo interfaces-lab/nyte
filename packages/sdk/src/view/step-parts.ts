@@ -450,7 +450,6 @@ export interface TurnWork {
 }
 
 interface OpenToolRef {
-  readonly stepIndex: number;
   readonly partIndex: number;
   readonly stepKey: string;
   readonly baseTool: ToolPart;
@@ -463,7 +462,7 @@ interface CachedTextLikeStep {
   readonly endedAt: number | undefined;
   savedKey: string | undefined;
   wholeText: string | undefined;
-  part: TurnPart;
+  part: TurnPart | undefined;
 }
 
 interface CachedToolStep {
@@ -612,50 +611,38 @@ export function turnParts({
         case "text": {
           const savedKey = step.kind === "compaction" ? undefined : keys.saved.get(step.key);
           const wholeText = wholeSize > 0 ? whole?.get(step.key) : undefined;
-          if (existing !== undefined && existing.kind === "text-like") {
-            lastAt = existing.createdAt;
-            if (existing.savedKey !== savedKey || existing.wholeText !== wholeText) {
-              existing.savedKey = savedKey;
-              existing.wholeText = wholeText;
-              existing.part = {
-                id: step.key,
-                key: savedKey,
-                at: existing.at,
-                endedAt: existing.endedAt,
-                step,
-                live: false,
-                kind: step.kind,
-                markdown: wholeText ?? step.text ?? "",
-              };
-            }
-            built.push(existing.part);
-          } else {
-            const at = parseTimestampMs(step.started_at ?? step.created_at);
-            const createdAt = parseTimestampMs(step.created_at);
-            const endedAt =
-              step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at);
-            lastAt = createdAt;
-            const part: TurnPart = {
+          let entry = existing?.kind === "text-like" ? existing : undefined;
+          if (entry === undefined) {
+            entry = {
+              kind: "text-like",
+              at: parseTimestampMs(step.started_at ?? step.created_at),
+              createdAt: parseTimestampMs(step.created_at),
+              endedAt: step.ended_at === undefined ? undefined : parseTimestampMs(step.ended_at),
+              savedKey,
+              wholeText,
+              part: undefined,
+            };
+            stepConversionCache.set(step, entry);
+          }
+          let part = entry.part;
+          if (part === undefined || entry.savedKey !== savedKey || entry.wholeText !== wholeText) {
+            const fresh: TurnPart = {
               id: step.key,
               key: savedKey,
-              at,
-              endedAt,
+              at: entry.at,
+              endedAt: entry.endedAt,
               step,
               live: false,
               kind: step.kind,
               markdown: wholeText ?? step.text ?? "",
             };
-            stepConversionCache.set(step, {
-              kind: "text-like",
-              at,
-              createdAt,
-              endedAt,
-              savedKey,
-              wholeText,
-              part,
-            });
-            built.push(part);
+            entry.savedKey = savedKey;
+            entry.wholeText = wholeText;
+            entry.part = fresh;
+            part = fresh;
           }
+          lastAt = entry.createdAt;
+          built.push(part);
           break;
         }
         case "tool": {
@@ -691,7 +678,6 @@ export function turnParts({
           lastAt = entry.createdAt;
           if (!entry.done) {
             nextOpenTools.push({
-              stepIndex: i,
               partIndex: built.length,
               stepKey: step.key,
               baseTool: entry.part,

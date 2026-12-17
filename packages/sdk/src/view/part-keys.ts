@@ -45,92 +45,27 @@ export function partKeys(turn: string, steps: readonly PartKeyStep[]): PartKeys 
   const cached = partKeysCache.get(steps);
   if (cached !== undefined && cached.turn === turn) return cached.keys;
 
-  const length = steps.length;
-  if (length === 0) {
-    const keys: PartKeys = {
-      saved: EMPTY_SAVED,
-      live: (kind, nth) => `${turn}+${kind}:${String(nth)}`,
-    };
-    partKeysCache.set(steps, { turn, keys });
-    return keys;
-  }
-
   const first = steps[0];
   const prev = first === undefined ? undefined : partKeysPrefixCache.get(first);
-  if (prev !== undefined && prev.turn === turn && length >= prev.steps.length) {
-    const prevSteps = prev.steps;
-    const prevLength = prevSteps.length;
-    let allMatch = true;
-    for (let i = 0; i < prevLength; i++) {
-      if (!samePartKeyStep(steps[i], prevSteps[i])) {
-        allMatch = false;
-        break;
-      }
-    }
-    if (allMatch) {
-      if (length === prevLength) {
-        partKeysCache.set(steps, { turn, keys: prev.keys });
-        return prev.keys;
-      }
-
-      let before = prev.before;
-      let last = prev.last;
-      let entry = prev.entry;
-      let seenText = prev.seenText;
-      let seenThinking = prev.seenThinking;
-      let saved: Map<string, string> | undefined;
-
-      for (let i = prevLength; i < length; i++) {
-        const step = steps[i];
-        if (step === undefined) continue;
-        if (step.entry !== entry) {
-          entry = step.entry;
-          before = last;
-          seenText = 0;
-          seenThinking = 0;
-        }
-        if (step.kind === "text") {
-          saved ??= new Map(prev.keys.saved);
-          saved.set(step.key, `${before}+text:${String(seenText)}`);
-          seenText += 1;
-        } else if (step.kind === "thinking") {
-          saved ??= new Map(prev.keys.saved);
-          saved.set(step.key, `${before}+thinking:${String(seenThinking)}`);
-          seenThinking += 1;
-        }
-        last = step.key;
-      }
-
-      const endLast = last;
-      const keys: PartKeys = {
-        saved: saved ?? prev.keys.saved,
-        live: (kind, nth) => `${endLast}+${kind}:${String(nth)}`,
-      };
-      partKeysCache.set(steps, { turn, keys });
-      if (first !== undefined) {
-        partKeysPrefixCache.set(first, {
-          turn,
-          steps,
-          before,
-          last: endLast,
-          entry,
-          seenText,
-          seenThinking,
-          keys,
-        });
-      }
-      return keys;
-    }
+  const grows =
+    prev !== undefined &&
+    prev.turn === turn &&
+    steps.length >= prev.steps.length &&
+    prev.steps.every((step, i) => samePartKeyStep(steps[i], step));
+  if (grows && steps.length === prev.steps.length) {
+    partKeysCache.set(steps, { turn, keys: prev.keys });
+    return prev.keys;
   }
 
+  let before = grows ? prev.before : turn;
+  let last = grows ? prev.last : turn;
+  let entry = grows ? prev.entry : undefined;
+  let seenText = grows ? prev.seenText : 0;
+  let seenThinking = grows ? prev.seenThinking : 0;
+  const base = grows ? prev.keys.saved : EMPTY_SAVED;
   let saved: Map<string, string> | undefined;
-  let before = turn;
-  let last = turn;
-  let entry: string | undefined;
-  let seenText = 0;
-  let seenThinking = 0;
 
-  for (let i = 0; i < length; i++) {
+  for (let i = grows ? prev.steps.length : 0; i < steps.length; i++) {
     const step = steps[i];
     if (step === undefined) continue;
     if (step.entry !== entry) {
@@ -139,13 +74,12 @@ export function partKeys(turn: string, steps: readonly PartKeyStep[]): PartKeys 
       seenText = 0;
       seenThinking = 0;
     }
-
     if (step.kind === "text") {
-      saved ??= new Map();
+      saved ??= new Map(base);
       saved.set(step.key, `${before}+text:${String(seenText)}`);
       seenText += 1;
     } else if (step.kind === "thinking") {
-      saved ??= new Map();
+      saved ??= new Map(base);
       saved.set(step.key, `${before}+thinking:${String(seenThinking)}`);
       seenThinking += 1;
     }
@@ -154,7 +88,7 @@ export function partKeys(turn: string, steps: readonly PartKeyStep[]): PartKeys 
 
   const endLast = last;
   const keys: PartKeys = {
-    saved: saved ?? EMPTY_SAVED,
+    saved: saved ?? base,
     live: (kind, nth) => `${endLast}+${kind}:${String(nth)}`,
   };
   partKeysCache.set(steps, { turn, keys });

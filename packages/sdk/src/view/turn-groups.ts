@@ -74,9 +74,9 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
 
   const first = turn[0];
   const prev = first === undefined ? undefined : groupsPrefixCache.get(first);
-  let display: TurnGroup[];
-  let displayLen: number[];
-  let lastGroupLen: number[];
+  let display: TurnGroup[] = [];
+  let displayLen: number[] = [];
+  let lastGroupLen: number[] = [];
   let open: OpenGroup | undefined;
   let sharedOpen: SharedOpenGroup | undefined;
   let startIndex = 0;
@@ -95,7 +95,7 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
     if (matched > 0) {
       const dLen = prev.displayLen[matched - 1] ?? 0;
       const gLen = prev.lastGroupLen[matched - 1] ?? -1;
-      display = dLen === 0 ? [] : prev.display.slice(0, dLen);
+      display = prev.display.slice(0, dLen);
       if (dLen > 0 && gLen >= 0) {
         const lastPart = prev.display[dLen - 1];
         if (lastPart !== undefined && lastPart.kind !== "part") {
@@ -127,15 +127,7 @@ export function turnGroups(turn: readonly TurnPart[]): TurnGroup[] {
       lastGroupLen = prev.lastGroupLen;
       lastGroupLen.length = matched;
       startIndex = matched;
-    } else {
-      display = [];
-      displayLen = [];
-      lastGroupLen = [];
     }
-  } else {
-    display = [];
-    displayLen = [];
-    lastGroupLen = [];
   }
 
   const append = (part: TurnPart): void => {
