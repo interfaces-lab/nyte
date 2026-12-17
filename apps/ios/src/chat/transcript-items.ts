@@ -26,6 +26,7 @@ import type {
   TurnGroup,
   TurnView,
 } from "@nyte-ai/sdk/view";
+import { sameFiles, sameRetry } from "./chat-structure.ts";
 
 /** How a message of the person's stands: landed, on its way, refused, or waiting in the inbox. */
 export type UserDelivery =
@@ -146,45 +147,27 @@ interface CachedStepGroupWords {
 
 function sameRunningStepTools(prev: readonly StepPart[], next: readonly StepPart[]): boolean {
   if (prev === next) return true;
-  const prevLen = prev.length;
-  const nextLen = next.length;
-  if (prevLen === nextLen) {
-    if (prevLen === 0) return true;
-    const prefixEnd = prevLen - 1;
-    for (let i = 0; i < prefixEnd; i += 1) {
-      if (prev[i] !== next[i]) return false;
-    }
-    const a = prev[prefixEnd];
-    const b = next[prefixEnd];
-    if (a === b) return true;
-    if (a === undefined || b === undefined) return false;
-    if (a.kind === "thinking" && b.kind === "thinking") return true;
-    if (
-      a.kind === "tool" &&
-      b.kind === "tool" &&
+  if (Math.abs(prev.length - next.length) > 1) return false;
+  const shared = Math.min(prev.length, next.length);
+  const settled = prev.length === next.length ? shared - 1 : shared;
+  for (let i = 0; i < settled; i += 1) {
+    if (prev[i] !== next[i]) return false;
+  }
+  if (prev.length !== next.length) {
+    return (prev.length > next.length ? prev : next)[shared]?.kind === "thinking";
+  }
+  if (shared === 0) return true;
+  const a = prev[settled];
+  const b = next[settled];
+  return (
+    a === b ||
+    (a?.kind === "thinking" && b?.kind === "thinking") ||
+    (a?.kind === "tool" &&
+      b?.kind === "tool" &&
       a.phase === b.phase &&
       a.phase !== "ok" &&
-      sameToolClass(a.class, b.class)
-    ) {
-      return true;
-    }
-    return false;
-  }
-  if (nextLen === prevLen + 1) {
-    if (next[prevLen]?.kind !== "thinking") return false;
-    for (let i = 0; i < prevLen; i += 1) {
-      if (prev[i] !== next[i]) return false;
-    }
-    return true;
-  }
-  if (prevLen === nextLen + 1) {
-    if (prev[nextLen]?.kind !== "thinking") return false;
-    for (let i = 0; i < nextLen; i += 1) {
-      if (prev[i] !== next[i]) return false;
-    }
-    return true;
-  }
-  return false;
+      sameToolClass(a.class, b.class))
+  );
 }
 
 function workingWords(
@@ -444,37 +427,10 @@ function waitingRows(source: TranscriptSource): TranscriptRow[] {
   return rows;
 }
 
-function sameFiles(a: readonly StoreFile[], b: readonly StoreFile[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    const fa = a[i];
-    const fb = b[i];
-    if (fa === fb) continue;
-    if (
-      fa === undefined ||
-      fb === undefined ||
-      fa.path !== fb.path ||
-      fa.name !== fb.name ||
-      fa.mime !== fb.mime ||
-      fa.size !== fb.size
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function sameDelivery(a: UserDelivery, b: UserDelivery): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
   return a.kind !== "refused" || (b.kind === "refused" && a.reason === b.reason);
-}
-
-function sameRetry(a: ChatsRetry | undefined, b: ChatsRetry | undefined): boolean {
-  if (a === b) return true;
-  if (a === undefined || b === undefined) return false;
-  return a.attempt === b.attempt && a.until === b.until && a.reason === b.reason;
 }
 
 function sameWorkWords(a: WorkWords, b: WorkWords): boolean {
@@ -834,31 +790,17 @@ export function createTranscriptItems(): (source: TranscriptSource) => readonly 
     }
     prevSlices = nextSlices;
 
-    if (source.inbox.length > 0 || source.unsent.length > 0) {
-      const waiting = waitingRows(source);
-      const nextWaiting: TranscriptItem[] = [];
-      for (let i = 0; i < waiting.length; i += 1) {
-        const row = waiting[i];
-        if (row === undefined) continue;
-        const item = resolveItem(row, prevWasWork);
-        nextWaiting.push(item);
-        items.push(item);
-        prevWasWork = row.kind === "work";
-      }
-      for (let i = 0; i < prevWaiting.length; i += 1) {
-        const oldItem = prevWaiting[i];
-        if (oldItem !== undefined && !sliceContainsId(nextWaiting, oldItem.messageId)) {
-          stale.push(oldItem);
-        }
-      }
-      prevWaiting = nextWaiting;
-    } else if (prevWaiting.length > 0) {
-      for (let i = 0; i < prevWaiting.length; i += 1) {
-        const oldItem = prevWaiting[i];
-        if (oldItem !== undefined) stale.push(oldItem);
-      }
-      prevWaiting = [];
+    const nextWaiting: TranscriptItem[] = [];
+    for (const row of waitingRows(source)) {
+      const item = resolveItem(row, prevWasWork);
+      nextWaiting.push(item);
+      items.push(item);
+      prevWasWork = row.kind === "work";
     }
+    for (const oldItem of prevWaiting) {
+      if (!sliceContainsId(nextWaiting, oldItem.messageId)) stale.push(oldItem);
+    }
+    prevWaiting = nextWaiting;
 
     if (live !== undefined) {
       const liveItem = resolveItem(live, prevWasWork);

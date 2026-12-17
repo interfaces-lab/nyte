@@ -79,7 +79,7 @@ function sameWaiting(a: ChatsWaiting | undefined, b: ChatsWaiting | undefined): 
   return a.on === b.on && a.chat === b.chat && a.title === b.title;
 }
 
-function sameRetry(a: ChatsRetry | undefined, b: ChatsRetry | undefined): boolean {
+export function sameRetry(a: ChatsRetry | undefined, b: ChatsRetry | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
   return a.attempt === b.attempt && a.until === b.until && a.reason === b.reason;
@@ -135,7 +135,7 @@ function sameRun(a: ChatsRunView | undefined, b: ChatsRunView | undefined): bool
   );
 }
 
-function sameFiles(
+export function sameFiles(
   a: readonly StoreFile[] | undefined,
   b: readonly StoreFile[] | undefined,
 ): boolean {
