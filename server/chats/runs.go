@@ -249,6 +249,19 @@ func (w *working) record(entry Entry) {
 	}
 }
 
+// remade is the ID of a tool call msg makes that w's run made already. The
+// caller holds c.mu.
+func (w *working) remade(msg Message) (string, bool) {
+	for _, part := range msg.Parts {
+		if part.Type == PartToolCall {
+			if _, ok := w.made[part.ID]; ok {
+				return part.ID, true
+			}
+		}
+	}
+	return "", false
+}
+
 type conclusion struct {
 	outcome store.RunStatus
 	reason  string
@@ -727,18 +740,7 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 			if tryFast {
 				c.mu.Lock()
 				if w := c.working[runID]; w == locked && !w.ending && w.connection == engine.Connection && w.synced && len(w.open) == 0 {
-					dupCall := false
-					if msg.Role == RoleAssistant {
-						for _, part := range msg.Parts {
-							if part.Type == PartToolCall {
-								if _, dup := w.made[part.ID]; dup {
-									dupCall = true
-									break
-								}
-							}
-						}
-					}
-					if !dupCall {
+					if _, again := w.remade(msg); !again {
 						work = w
 						run = store.Run{ID: runID, Chat: w.chat, Status: store.RunRunning, Usage: w.usage}
 						if msg.Role == RoleAssistant {
@@ -777,15 +779,11 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 					c.mu.Unlock()
 					return apiErrf(api.CodeConflict, "run %s is waiting on the result of tool call %q; %s", run.ID, openID, openHint)
 				}
+				if call, again := work.remade(msg); again {
+					c.mu.Unlock()
+					return apiErrf(api.CodeConflict, "run %s already made a tool call with the id %q", run.ID, call)
+				}
 				if msg.Role == RoleAssistant {
-					for _, part := range msg.Parts {
-						if part.Type == PartToolCall {
-							if _, dup := work.made[part.ID]; dup {
-								c.mu.Unlock()
-								return apiErrf(api.CodeConflict, "run %s already made a tool call with the id %q", run.ID, part.ID)
-							}
-						}
-					}
 					msg.Spans = work.draft.spans(work.head, msg.Parts)
 				}
 				c.mu.Unlock()
@@ -799,22 +797,13 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 				return err
 			}
 			result.Entry = entryFrom(node)
-			var newUsage *store.Usage
+			var usage *store.Usage
 			if msg.Usage != nil {
-				total := *msg.Usage
-				if run.Usage != nil {
-					total.Input += run.Usage.Input
-					total.Output += run.Usage.Output
-					total.CacheRead += run.Usage.CacheRead
-					total.CacheWrite += run.Usage.CacheWrite
-					total.Cost += run.Usage.Cost
-				}
-				newUsage = &total
-				if err := store.AddRunUsage(ctx, tx, run, *msg.Usage); err != nil {
+				if usage, err = store.AddRunUsage(ctx, tx, run, *msg.Usage); err != nil {
 					return err
 				}
 			}
-			c.commitEntry(tx, locked, work, node, "", newUsage)
+			c.commitEntry(tx, locked, work, node, "", usage)
 			return nil
 		})
 		if errors.Is(err, errEntryExists) && tryFast {

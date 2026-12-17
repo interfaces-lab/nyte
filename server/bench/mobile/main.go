@@ -254,7 +254,7 @@ func seedChat(ctx context.Context, st *store.Store, title string, turns, seedBas
 					return err
 				}
 				run := store.Run{ID: runID, Chat: chatID, Input: userID, Status: store.RunRunning}
-				if err := store.AddRunUsage(ctx, tx, run, store.Usage{Input: 50000, Output: 990, CacheRead: 41000, Cost: 0.011}); err != nil {
+				if _, err := store.AddRunUsage(ctx, tx, run, store.Usage{Input: 50000, Output: 990, CacheRead: 41000, Cost: 0.011}); err != nil {
 					return err
 				}
 				if err := store.SetRunStatus(ctx, tx, run, store.RunCompleted, "", ""); err != nil {

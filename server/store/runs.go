@@ -254,8 +254,9 @@ func SetRunAfter(ctx context.Context, tx *Tx, run Run, after string) error {
 	return tx.write.SetRunAfter(ctx, db.SetRunAfterParams{ID: run.ID, After: after, Sequence: sequence})
 }
 
-// AddRunUsage adds more to what run's responses took.
-func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) error {
+// AddRunUsage adds more to what run's responses took, and answers with the
+// sum.
+func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) (*Usage, error) {
 	total := more
 	if run.Usage != nil {
 		total.Input += run.Usage.Input
@@ -266,13 +267,13 @@ func AddRunUsage(ctx context.Context, tx *Tx, run Run, more Usage) error {
 	}
 	encoded, err := json.Marshal(total)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sequence, err := tx.stamp(ctx, run.Chat)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return tx.write.SetRunUsage(ctx, db.SetRunUsageParams{ID: run.ID, Usage: string(encoded), Sequence: sequence})
+	return &total, tx.write.SetRunUsage(ctx, db.SetRunUsageParams{ID: run.ID, Usage: string(encoded), Sequence: sequence})
 }
 
 // SetRunChanges records what run changed.
