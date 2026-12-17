@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { Connection } from "@nyte-ai/sdk/connect";
 import type { FeedState } from "@nyte-ai/sdk/react";
+import { first } from "@nyte-ai/sdk/server";
 import type { ChatsChange, ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { useHost, useHostLive } from "../computers/host-context.tsx";
 import { debounced } from "../store/kept.ts";
@@ -54,17 +54,6 @@ export function useKeptTranscript(
   return kept;
 }
 
-async function readFirstSnapshot(
-  connection: Connection,
-  chat: IdChat,
-  signal: AbortSignal,
-): Promise<ChatsChange | undefined> {
-  for await (const change of connection.watch("turns.watch", { chat, brief: true }, { signal })) {
-    return change;
-  }
-  return undefined;
-}
-
 /** Keeps the newest of `rows` ready to open while the host answers. */
 export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
   const { connection, store } = useHost();
@@ -72,7 +61,7 @@ export function useWarmTranscripts(rows: readonly ChatsRow[]): void {
   const [warmer] = useState(() =>
     createTranscriptWarmer({
       storage: store.kept,
-      read: (chat, signal) => readFirstSnapshot(connection, chat, signal),
+      read: (chat, signal) => first(connection, "turns.watch", { chat, brief: true }, { signal }),
     }),
   );
   const key = rows

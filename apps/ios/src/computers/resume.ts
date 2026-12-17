@@ -57,22 +57,18 @@ export function createResume(options: ResumeOptions): Resume {
       return Promise.resolve();
     }
 
-    let budget: ReturnType<typeof setTimeout> | undefined;
-    if (options.nodeWakeBudgetMs !== undefined) {
-      budget = setTimeout(() => {
-        budget = undefined;
-        if (!backgrounded) options.wake();
-      }, options.nodeWakeBudgetMs);
-    }
+    const budget =
+      options.nodeWakeBudgetMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            if (!backgrounded) options.wake();
+          }, options.nodeWakeBudgetMs);
 
     return options
       .wakeNode()
       .catch(() => undefined)
       .then(() => {
-        if (budget !== undefined) {
-          clearTimeout(budget);
-          budget = undefined;
-        }
+        clearTimeout(budget);
         if (pending) {
           pending = false;
           return run();
