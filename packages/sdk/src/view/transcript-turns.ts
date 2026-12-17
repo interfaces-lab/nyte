@@ -186,7 +186,7 @@ function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> 
   return map;
 }
 
-interface TurnRecord {
+interface TurnInputs {
   readonly turn: ChatsTurn;
   readonly run: ChatsRunView | undefined;
   readonly feedStatus: TurnSteps["status"] | undefined;
@@ -194,10 +194,12 @@ interface TurnRecord {
   readonly latest: boolean;
   readonly joins: boolean;
   readonly lastOfRun: boolean;
-  readonly inOpenedAt: number;
+  readonly openedAt: number;
   readonly inOpenedWorked: boolean;
   readonly live: ChatsLive | undefined;
-  readonly outOpenedAt: number;
+}
+
+interface TurnRecord extends TurnInputs {
   readonly outOpenedWorked: boolean;
   readonly view: TurnView;
 }
@@ -218,43 +220,16 @@ interface Transcript {
 
 const transcripts = new WeakMap<ChatsTurn, Transcript>();
 
-interface BuildTurnParams {
-  readonly turn: ChatsTurn;
-  readonly run: ChatsRunView | undefined;
-  readonly state: RunState;
-  readonly working: boolean;
-  readonly feed: TurnSteps | undefined;
-  readonly feedStatus: TurnSteps["status"] | undefined;
-  readonly steps: readonly ChatsStep[] | undefined;
-  readonly latest: boolean;
-  readonly joins: boolean;
-  readonly lastOfRun: boolean;
-  readonly inOpenedAt: number;
-  readonly inOpenedWorked: boolean;
-  readonly live: ChatsLive | undefined;
-  readonly liveItems: readonly ChatsLiveItem[];
-  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
-  readonly whole: ReadonlyMap<string, string> | undefined;
-}
-
-function buildTurnView({
-  turn,
-  run,
-  state,
-  working,
-  feed,
-  feedStatus,
-  steps,
-  latest,
-  joins,
-  lastOfRun,
-  inOpenedAt,
-  inOpenedWorked,
-  live,
-  liveItems,
-  canvases,
-  whole,
-}: BuildTurnParams): TurnRecord {
+function buildTurnView(
+  inputs: TurnInputs,
+  state: RunState,
+  canvases: ReadonlyMap<string, CanvasView> | undefined,
+  whole: ReadonlyMap<string, string> | undefined,
+): TurnRecord {
+  const { turn, run, feedStatus, steps, latest, lastOfRun, openedAt, inOpenedWorked, live } =
+    inputs;
+  const working = latest && state === "running";
+  const liveItems = live?.items ?? EMPTY_LIVE;
   const readySteps = steps ?? EMPTY_STEPS;
   const answer = turn.answer;
   let said: ChatsStep | undefined;
@@ -268,7 +243,7 @@ function buildTurnView({
     }
   }
   const parts =
-    feed?.status === "ready"
+    steps !== undefined
       ? turnParts({
           steps: readySteps,
           live: !working
@@ -286,7 +261,7 @@ function buildTurnView({
   const groups = turnGroups(parts);
   let reply: ResponseGroup | undefined;
   if (answer !== undefined) {
-    const keys = feed?.status === "ready" ? partKeys(turn.id, readySteps) : undefined;
+    const keys = steps === undefined ? undefined : partKeys(turn.id, readySteps);
     reply = {
       kind: "response",
       parts: [
@@ -308,8 +283,7 @@ function buildTurnView({
   }
 
   const hasWork = parts.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
-  const outOpenedAt: number = inOpenedAt;
-  const outOpenedWorked: boolean = inOpenedWorked || hasWork;
+  const outOpenedWorked = inOpenedWorked || hasWork;
 
   let workedMs: number | undefined;
   if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
@@ -320,7 +294,7 @@ function buildTurnView({
       const endAt = part.endedAt ?? part.at;
       if (endAt > maxAt) maxAt = endAt;
     }
-    const diff = maxAt - outOpenedAt;
+    const diff = maxAt - openedAt;
     if (diff > 0) workedMs = diff;
   }
 
@@ -367,7 +341,7 @@ function buildTurnView({
   const view: TurnView = {
     turn,
     source: messageSource(turn),
-    joins,
+    joins: inputs.joins,
     latest,
     run,
     state,
@@ -399,21 +373,7 @@ function buildTurnView({
     },
   };
 
-  return {
-    turn,
-    run,
-    feedStatus,
-    steps,
-    latest,
-    joins,
-    lastOfRun,
-    inOpenedAt,
-    inOpenedWorked,
-    live: working ? live : undefined,
-    outOpenedAt,
-    outOpenedWorked,
-    view,
-  };
+  return { ...inputs, outOpenedWorked, view };
 }
 
 /**
@@ -438,7 +398,6 @@ export function transcriptTurns({
   const canvasesSize = canvases?.size ?? 0;
   const wholeSize = whole?.size ?? 0;
   const count = turns.length;
-  const liveItems = live?.items ?? EMPTY_LIVE;
 
   let offset = 0;
   let found: Transcript | undefined;
@@ -493,7 +452,7 @@ export function transcriptTurns({
   const views = last === undefined || start === 0 ? [] : last.views.slice(0, start);
   const runsById = indexRuns(shownRuns);
   const before = records[start - 1];
-  let openedAt = before?.outOpenedAt ?? 0;
+  let openedAt = before?.openedAt ?? 0;
   let openedWorked = before?.outOpenedWorked ?? false;
   let rebuilt = false;
 
@@ -520,35 +479,34 @@ export function transcriptTurns({
       prior.latest === latest &&
       prior.joins === joins &&
       prior.lastOfRun === lastOfRun &&
-      (!joins || (prior.inOpenedAt === openedAt && prior.inOpenedWorked === openedWorked)) &&
+      (!joins || (prior.openedAt === openedAt && prior.inOpenedWorked === openedWorked)) &&
       (!working || prior.live === live)
     ) {
-      openedAt = prior.outOpenedAt;
+      openedAt = prior.openedAt;
       openedWorked = prior.outOpenedWorked;
       records.push(prior);
       views.push(prior.view);
       continue;
     }
 
-    const record = buildTurnView({
-      turn,
-      run,
+    const record = buildTurnView(
+      {
+        turn,
+        run,
+        feedStatus,
+        steps,
+        latest,
+        joins,
+        lastOfRun,
+        openedAt: joins ? openedAt : parseTimestampMs(turn.created_at),
+        inOpenedWorked: joins && openedWorked,
+        live: working ? live : undefined,
+      },
       state,
-      working,
-      feed,
-      feedStatus,
-      steps,
-      latest,
-      joins,
-      lastOfRun,
-      inOpenedAt: joins ? openedAt : parseTimestampMs(turn.created_at),
-      inOpenedWorked: joins && openedWorked,
-      live,
-      liveItems,
       canvases,
       whole,
-    });
-    openedAt = record.outOpenedAt;
+    );
+    openedAt = record.openedAt;
     openedWorked = record.outOpenedWorked;
     records.push(record);
     views.push(record.view);
