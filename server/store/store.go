@@ -49,13 +49,13 @@ type Store struct {
 	lock          *os.File
 	writer        *sql.DB
 	wconn         *sql.Conn
-	wdb           *writeDBTX
+	wdb           *stmtConn
 	writeQueries  *db.Queries
 	reader        *sql.DB
 	read          *db.Queries
 	readMu        sync.Mutex
 	readClosed    bool
-	readConns     []*readConn
+	readConns     []*stmtConn
 	maxReadConns  int
 	id            string
 	seq           atomic.Int64
@@ -179,13 +179,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), reader.Close(), writer.Close(), unlock(held))
 	}
 
-	wdb := &writeDBTX{conn: wconn, stmts: map[string]*sql.Stmt{}}
+	wdb := newStmtConn(wconn)
 	s := &Store{
 		lock:         held,
 		writer:       writer,
 		wconn:        wconn,
 		wdb:          wdb,
-		writeQueries: db.New(wdb),
+		writeQueries: db.New(writeDBTX{wdb}),
 		reader:       reader,
 		read:         db.New(reader),
 		maxReadConns: maxRead,
@@ -305,7 +305,6 @@ func (s *Store) Close() error {
 		readerErr,
 		ckptErr,
 		s.wdb.close(),
-		s.wconn.Close(),
 		s.writer.Close(),
 		unlock(s.lock),
 	)
@@ -590,7 +589,7 @@ func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
 	return read(&Snapshot{read: db.New(rc)})
 }
 
-func (s *Store) getReadConn(ctx context.Context) (*readConn, error) {
+func (s *Store) getReadConn(ctx context.Context) (*stmtConn, error) {
 	s.readMu.Lock()
 	if n := len(s.readConns); n > 0 {
 		rc := s.readConns[n-1]
@@ -605,10 +604,10 @@ func (s *Store) getReadConn(ctx context.Context) (*readConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &readConn{conn: conn, stmts: map[string]*sql.Stmt{}}, nil
+	return newStmtConn(conn), nil
 }
 
-func (s *Store) putReadConn(rc *readConn) {
+func (s *Store) putReadConn(rc *stmtConn) {
 	s.readMu.Lock()
 	if s.readClosed || len(s.readConns) >= s.maxReadConns {
 		s.readMu.Unlock()
@@ -880,133 +879,98 @@ func (w *waiters[K]) wake(key K) {
 
 const maxCachedStmts = 128
 
-func cacheableQuery(query string) bool {
-	return !strings.Contains(query, " IN (?")
+// stmtConn runs statements on one connection, preparing each query once,
+// up to maxCachedStmts of them. A query with a slice's IN list changes with
+// its length, so it runs unprepared.
+type stmtConn struct {
+	conn  *sql.Conn
+	stmts map[string]*sql.Stmt
+}
+
+func newStmtConn(conn *sql.Conn) *stmtConn {
+	return &stmtConn{conn: conn, stmts: map[string]*sql.Stmt{}}
+}
+
+func (c *stmtConn) stmt(ctx context.Context, query string) (*sql.Stmt, error) {
+	if s, ok := c.stmts[query]; ok {
+		return s, nil
+	}
+	if len(c.stmts) >= maxCachedStmts || strings.Contains(query, " IN (?") {
+		return nil, nil
+	}
+	s, err := c.conn.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	c.stmts[query] = s
+	return s, nil
+}
+
+func (c *stmtConn) close() error {
+	var err error
+	for _, s := range c.stmts {
+		err = errors.Join(err, s.Close())
+	}
+	c.stmts = nil
+	return errors.Join(err, c.conn.Close())
+}
+
+func (c *stmtConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if s, err := c.stmt(ctx, query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.ExecContext(ctx, args...)
+	}
+	return c.conn.ExecContext(ctx, query, args...)
+}
+
+func (c *stmtConn) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return c.conn.PrepareContext(ctx, query)
+}
+
+func (c *stmtConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if s, err := c.stmt(ctx, query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.QueryContext(ctx, args...)
+	}
+	return c.conn.QueryContext(ctx, query, args...)
+}
+
+func (c *stmtConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if s, err := c.stmt(ctx, query); err == nil && s != nil {
+		return s.QueryRowContext(ctx, args...)
+	}
+	return c.conn.QueryRowContext(ctx, query, args...)
 }
 
 // writeDBTX runs the writer's statements unaffected by a write's context, which
 // would otherwise interrupt a statement of the transaction other writes share.
 // A write whose context ends fails before its next statement instead.
 type writeDBTX struct {
-	conn  *sql.Conn
-	stmts map[string]*sql.Stmt
+	*stmtConn
 }
 
-func (w *writeDBTX) stmt(query string) (*sql.Stmt, error) {
-	if s, ok := w.stmts[query]; ok {
-		return s, nil
-	}
-	if len(w.stmts) >= maxCachedStmts || !cacheableQuery(query) {
-		return nil, nil
-	}
-	s, err := w.conn.PrepareContext(context.Background(), query)
-	if err != nil {
-		return nil, err
-	}
-	w.stmts[query] = s
-	return s, nil
-}
-
-func (w *writeDBTX) close() error {
-	var err error
-	for k, s := range w.stmts {
-		err = errors.Join(err, s.Close())
-		delete(w.stmts, k)
-	}
-	return err
-}
-
-func (w *writeDBTX) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+func (w writeDBTX) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s, err := w.stmt(query); err != nil {
-		return nil, err
-	} else if s != nil {
-		return s.ExecContext(context.Background(), args...)
-	}
-	return w.conn.ExecContext(context.Background(), query, args...)
+	return w.stmtConn.ExecContext(context.Background(), query, args...)
 }
 
-func (w *writeDBTX) PrepareContext(_ context.Context, query string) (*sql.Stmt, error) {
-	return w.conn.PrepareContext(context.Background(), query)
+func (w writeDBTX) PrepareContext(_ context.Context, query string) (*sql.Stmt, error) {
+	return w.stmtConn.PrepareContext(context.Background(), query)
 }
 
-func (w *writeDBTX) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+func (w writeDBTX) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s, err := w.stmt(query); err != nil {
-		return nil, err
-	} else if s != nil {
-		return s.QueryContext(context.Background(), args...)
-	}
-	return w.conn.QueryContext(context.Background(), query, args...)
+	return w.stmtConn.QueryContext(context.Background(), query, args...)
 }
 
-func (w *writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
-	if s, err := w.stmt(query); err == nil && s != nil {
-		return s.QueryRowContext(context.Background(), args...)
-	}
-	return w.conn.QueryRowContext(context.Background(), query, args...)
-}
-
-type readConn struct {
-	conn  *sql.Conn
-	stmts map[string]*sql.Stmt
-}
-
-func (r *readConn) stmt(ctx context.Context, query string) (*sql.Stmt, error) {
-	if s, ok := r.stmts[query]; ok {
-		return s, nil
-	}
-	if len(r.stmts) >= maxCachedStmts || !cacheableQuery(query) {
-		return nil, nil
-	}
-	s, err := r.conn.PrepareContext(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	r.stmts[query] = s
-	return s, nil
-}
-
-func (r *readConn) close() error {
-	var err error
-	for k, s := range r.stmts {
-		err = errors.Join(err, s.Close())
-		delete(r.stmts, k)
-	}
-	return errors.Join(err, r.conn.Close())
-}
-
-func (r *readConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if s, err := r.stmt(ctx, query); err != nil {
-		return nil, err
-	} else if s != nil {
-		return s.ExecContext(ctx, args...)
-	}
-	return r.conn.ExecContext(ctx, query, args...)
-}
-
-func (r *readConn) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
-	return r.conn.PrepareContext(ctx, query)
-}
-
-func (r *readConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if s, err := r.stmt(ctx, query); err != nil {
-		return nil, err
-	} else if s != nil {
-		return s.QueryContext(ctx, args...)
-	}
-	return r.conn.QueryContext(ctx, query, args...)
-}
-
-func (r *readConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	if s, err := r.stmt(ctx, query); err == nil && s != nil {
-		return s.QueryRowContext(ctx, args...)
-	}
-	return r.conn.QueryRowContext(ctx, query, args...)
+func (w writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	return w.stmtConn.QueryRowContext(context.Background(), query, args...)
 }
 
 // vacuumIncrementally rebuilds a database made before auto_vacuum was set, so
