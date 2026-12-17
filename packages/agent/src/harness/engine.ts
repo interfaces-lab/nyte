@@ -39,8 +39,6 @@ export interface HarnessEngineOptions {
   readonly log?: (line: string) => void;
   /** How long a session waits for the chat's next turn before it is closed. */
   readonly idleMs?: number;
-  /** How long a stopped agent has to end its turn before it is closed. */
-  readonly stopGraceMs?: number;
 }
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -69,11 +67,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   const env = options.env ?? process.env;
   const log = options.log ?? ((line: string) => console.error(line));
   const harnesses = options.harnesses ?? [claudeCode(), codex()];
-  const graceMs = options.stopGraceMs ?? STOP_GRACE_MS;
   const home = env["HOME"] ?? os.homedir();
   const warmPool = createWarmPool<Warm>(options.idleMs ?? IDLE_MS);
 
-  const probeCache = createProbeCache<Harness, HarnessDetectionResult>({
+  const probeCache = createProbeCache({
     async probeItem(harness, signal) {
       const result = await harness
         .detect({ env, signal, log })
@@ -194,7 +191,10 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         cwd,
         fresh: resumeId === undefined,
         hasExited: () => session.hasExited,
-        close: () => closeSession(session, sessionTools),
+        async close() {
+          await session.close().catch(() => undefined);
+          await sessionTools?.close().catch(() => undefined);
+        },
       };
     };
 
@@ -266,7 +266,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
         return runTurnWithSteering({
           turn,
           stopSignal: signal,
-          graceMs,
+          graceMs: STOP_GRACE_MS,
           supportsImages: images,
           initialPrompt:
             replay === undefined ? prompt : { ...prompt, text: `${replay}\n\n${prompt.text}` },
@@ -380,7 +380,7 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
             sink,
           ),
           stopSignal: signal,
-          graceMs,
+          graceMs: STOP_GRACE_MS,
           interrupt: () => session.interrupt(),
           close: () => session.close(),
         });
@@ -487,36 +487,18 @@ export function harnessEngine(options: HarnessEngineOptions = {}): ProviderEngin
   };
 }
 
-async function closeSession(session: HarnessSession, tools: AgentTools | undefined): Promise<void> {
-  await session.close().catch(() => undefined);
-  await tools?.close().catch(() => undefined);
-}
-
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error), { cause: error });
 }
 
-interface ProbeCache<Item extends { readonly id: string }, Result> {
-  get(id: string): Result | undefined;
-  set(id: string, result: Result): void;
-  probe(
-    item: Item,
-    signal: AbortSignal,
-    options?: { readonly forceReprobe?: boolean },
-  ): Promise<Result>;
-  list(): Listing;
-  watch(listener: () => void): () => void;
-  close(): void;
-}
-
-function createProbeCache<Item extends { readonly id: string }, Result>(options: {
-  readonly probeItem: (item: Item, signal: AbortSignal) => Promise<Result>;
-  readonly buildListing: (results: ReadonlyMap<string, Result>) => Listing;
-}): ProbeCache<Item, Result> {
+function createProbeCache(options: {
+  readonly probeItem: (harness: Harness, signal: AbortSignal) => Promise<HarnessDetectionResult>;
+  readonly buildListing: (results: ReadonlyMap<string, HarnessDetectionResult>) => Listing;
+}) {
   const { probeItem, buildListing } = options;
-  const results = new Map<string, Result>();
-  const inFlightProbes = new Map<string, Promise<Result>>();
-  const queuedReprobes = new Map<string, Promise<Result>>();
+  const results = new Map<string, HarnessDetectionResult>();
+  const inFlightProbes = new Map<string, Promise<HarnessDetectionResult>>();
+  const queuedReprobes = new Map<string, Promise<HarnessDetectionResult>>();
   const watchers = new Set<() => void>();
   const shutdownController = new AbortController();
 
@@ -525,70 +507,70 @@ function createProbeCache<Item extends { readonly id: string }, Result>(options:
     for (const listener of watchers) listener();
   };
 
-  const set = (id: string, result: Result): void => {
+  const set = (id: string, result: HarnessDetectionResult): void => {
     const previousListingJson = JSON.stringify(buildListing(results));
 
     results.set(id, result);
     notifyIfChanged(previousListingJson);
   };
 
-  const startProbe = (item: Item): Promise<Result> => {
-    const promise = probeItem(item, shutdownController.signal)
+  const startProbe = (harness: Harness): Promise<HarnessDetectionResult> => {
+    const promise = probeItem(harness, shutdownController.signal)
       .then((result) => {
-        if (!shutdownController.signal.aborted) set(item.id, result);
+        if (!shutdownController.signal.aborted) set(harness.id, result);
 
         return result;
       })
       .finally(() => {
-        if (inFlightProbes.get(item.id) === promise) inFlightProbes.delete(item.id);
+        if (inFlightProbes.get(harness.id) === promise) inFlightProbes.delete(harness.id);
       });
 
-    inFlightProbes.set(item.id, promise);
+    inFlightProbes.set(harness.id, promise);
 
     return promise;
   };
 
   const probe = (
-    item: Item,
+    harness: Harness,
     signal: AbortSignal,
     probeOptions: { readonly forceReprobe?: boolean } = {},
-  ): Promise<Result> => {
+  ): Promise<HarnessDetectionResult> => {
     signal.throwIfAborted();
     if (shutdownController.signal.aborted) {
       return Promise.reject(new Error("The engine is closing."));
     }
 
-    const inFlight = inFlightProbes.get(item.id);
+    const inFlight = inFlightProbes.get(harness.id);
 
     if (inFlight !== undefined) {
       if (probeOptions.forceReprobe !== true) return untilAborted(inFlight, signal);
 
-      let queued = queuedReprobes.get(item.id);
+      let queued = queuedReprobes.get(harness.id);
 
       if (queued === undefined) {
         queued = inFlight
           .catch(() => undefined)
           .then(() => {
-            queuedReprobes.delete(item.id);
+            queuedReprobes.delete(harness.id);
             if (shutdownController.signal.aborted) throw new Error("The engine is closing.");
 
-            return startProbe(item);
+            return startProbe(harness);
           });
-        queuedReprobes.set(item.id, queued);
+        queuedReprobes.set(harness.id, queued);
       }
 
       return untilAborted(queued, signal);
     }
 
-    return untilAborted(startProbe(item), signal);
+    return untilAborted(startProbe(harness), signal);
   };
 
   return {
-    get: (id) => results.get(id),
+    get: (id: string) => results.get(id),
     set,
     probe,
     list: () => buildListing(results),
-    watch(listener) {
+    watch(listener: () => void) {
       watchers.add(listener);
 
       return () => watchers.delete(listener);

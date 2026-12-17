@@ -17,11 +17,7 @@ import { createTurnUpdateTracker } from "./updates.ts";
 const SETUP_TIMEOUT_MS = 60_000;
 
 /** The same as {@linkcode Harness}, for an agent that speaks the Agent Client Protocol. */
-export function acpHarness(
-  agent: AcpAgent,
-  options: { readonly probeTimeoutMs?: number } = {},
-): Harness {
-  const probeTimeoutMs = options.probeTimeoutMs ?? SETUP_TIMEOUT_MS;
+export function acpHarness(agent: AcpAgent): Harness {
   const notInstalled = `${agent.name} isn't installed on this computer, or \`${[agent.command, ...agent.args].join(" ")}\` doesn't start. Install ${agent.name}, then refresh the models.`;
   const signedOut = (): RunFailure =>
     new RunFailure(
@@ -50,14 +46,14 @@ export function acpHarness(
       if (findExecutable(agent.command, env) === undefined) {
         return { unavailableReason: notInstalled };
       }
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(probeTimeoutMs)]);
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(SETUP_TIMEOUT_MS)]);
       const cwd = mkdtempSync(path.join(os.tmpdir(), "nyte-acp-"));
       let client: AcpClient | undefined;
 
       try {
         client = await connectAcp({
           command: command(env, cwd),
-          timeoutMs: probeTimeoutMs,
+          timeoutMs: SETUP_TIMEOUT_MS,
           signal: deadline,
         });
         const session = await client.createSession(cwd, [], { signal: deadline });

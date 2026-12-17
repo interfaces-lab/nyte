@@ -79,7 +79,7 @@ export async function underHold<Result>(
   }
 }
 
-export function treeTag(session: string, env: NodeJS.ProcessEnv = process.env): string {
+export function treeTag(session: string, env: NodeJS.ProcessEnv): string {
   const parent = env["NYTE_TREE"]?.trim();
 
   return parent === undefined || parent === "" ? `nyte-agent/${session}` : `${parent}/${session}`;
