@@ -148,16 +148,7 @@ func (w *watcher) fail(err error) {
 // with how many it has sent.
 func (w *watcher) await(t *testing.T, id uint64, seen int) int {
 	t.Helper()
-	got, ok := w.within(t, id, seen, nytetest.Patience)
-	if !ok {
-		t.Fatalf("%s: watch %d sent nothing past event %d within %v", w.name, id, seen, nytetest.Patience)
-	}
-	return got
-}
-
-func (w *watcher) within(t *testing.T, id uint64, seen int, wait time.Duration) (int, bool) {
-	t.Helper()
-	timeout := time.NewTimer(wait)
+	timeout := time.NewTimer(nytetest.Patience)
 	defer timeout.Stop()
 	for {
 		w.mu.Lock()
@@ -167,12 +158,12 @@ func (w *watcher) within(t *testing.T, id uint64, seen int, wait time.Duration) 
 			t.Fatalf("%s: %v", w.name, err)
 		}
 		if got > seen {
-			return got, true
+			return got
 		}
 		select {
 		case <-tick:
 		case <-timeout.C:
-			return got, false
+			t.Fatalf("%s: watch %d sent nothing past event %d within %v", w.name, id, seen, nytetest.Patience)
 		}
 	}
 }

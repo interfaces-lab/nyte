@@ -522,10 +522,7 @@ func TestSnapshotStreamDirectPatchAndBaselineReset(t *testing.T) {
 func TestTagAckFlowControl(t *testing.T) {
 	t.Parallel()
 
-	type step struct {
-		n int
-	}
-	sendCh := make(chan step, 4)
+	sendCh := make(chan int, 4)
 	emitted := make(chan error, 4)
 
 	socket, _ := serve(t,
@@ -535,8 +532,8 @@ func TestTagAckFlowControl(t *testing.T) {
 		api.Stream("test.feed", "Emit one event per trigger.", func(ctx context.Context, _ api.Owner, _ api.None, emit func(scripted) error) (api.None, error) {
 			for {
 				select {
-				case s := <-sendCh:
-					err := emit(scripted{Data: api.JSONObject(fmt.Sprintf(`{"n":%d,"pad":%q}`, s.n, strings.Repeat("x", 260)))})
+				case n := <-sendCh:
+					err := emit(scripted{Data: api.JSONObject(fmt.Sprintf(`{"n":%d,"pad":%q}`, n, strings.Repeat("x", 260)))})
 					emitted <- err
 					if err != nil {
 						return api.None{}, err
@@ -555,7 +552,7 @@ func TestTagAckFlowControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 3; i++ {
-		sendCh <- step{n: i}
+		sendCh <- i
 		if err := <-emitted; err != nil {
 			t.Fatalf("non-ACK emit %d failed: %v", i, err)
 		}
@@ -576,7 +573,7 @@ func TestTagAckFlowControl(t *testing.T) {
 	}
 
 	// Event 1 completes immediately (before flowControl turns on); client ACKs it to enable flow control.
-	sendCh <- step{n: 10}
+	sendCh <- 10
 	if err := <-emitted; err != nil {
 		t.Fatalf("event 1 emit failed: %v", err)
 	}
@@ -596,7 +593,7 @@ func TestTagAckFlowControl(t *testing.T) {
 	}
 
 	// Event 2 arrives on the client, while the server handler must stay paused until TagAck arrives.
-	sendCh <- step{n: 11}
+	sendCh <- 11
 	f2 := ar.next(t)
 	if f2.tag != connections.TagPatch {
 		t.Fatalf("event 2 tag = %d, want TagPatch", f2.tag)
@@ -623,7 +620,7 @@ func TestTagAckFlowControl(t *testing.T) {
 	}
 
 	// Event 3 is unacknowledged; canceling the call must unblock writeAcked cleanly.
-	sendCh <- step{n: 12}
+	sendCh <- 12
 	f3 := ar.next(t)
 	if f3.tag != connections.TagPatch {
 		t.Fatalf("event 3 tag = %d, want TagPatch", f3.tag)
