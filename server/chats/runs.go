@@ -157,44 +157,54 @@ type working struct {
 }
 
 func (w *working) pushCommitted(a committedAppend) {
-	if w.committedLen < committedCap {
-		w.committed[(w.committedHead+w.committedLen)%committedCap] = a
-		w.committedLen++
-		return
+	if w.committedLen == committedCap {
+		w.committedHead = (w.committedHead + 1) % committedCap
+		w.committedLen--
 	}
-	w.committed[w.committedHead] = a
-	w.committedHead = (w.committedHead + 1) % committedCap
+	*w.committedAt(w.committedLen) = a
+	w.committedLen++
+}
+
+func (w *working) committedAt(i int) *committedAppend {
+	return &w.committed[(w.committedHead+i)%committedCap]
+}
+
+// committedChain is the span of w's committed appends that moved a sequence
+// from from to to, one after another, each one's sequence before it as prev
+// reads it, and whether w holds all of it. The caller holds c.mu.
+func (w *working) committedChain(from, to store.Sequence, prev func(*committedAppend) store.Sequence) (start, end int, ok bool) {
+	start = -1
+	for i := range w.committedLen {
+		if prev(w.committedAt(i)) == from {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return 0, 0, false
+	}
+	cur := from
+	for i := start; i < w.committedLen; i++ {
+		entry := w.committedAt(i)
+		if prev(entry) != cur {
+			return 0, 0, false
+		}
+		if cur = entry.nextSeq; cur == to {
+			return start, i + 1, true
+		}
+	}
+	return 0, 0, false
 }
 
 // committedGlobal reports whether w holds a contiguous chain of global
 // sequence transitions from fromSeq to toSeq, returning the last updatedAt.
 // The caller holds c.mu.
 func (w *working) committedGlobal(fromSeq, toSeq store.Sequence) (time.Time, bool) {
-	if w.committedLen == 0 {
+	_, end, ok := w.committedChain(fromSeq, toSeq, func(a *committedAppend) store.Sequence { return a.prevGlobalSeq })
+	if !ok {
 		return time.Time{}, false
 	}
-	start := -1
-	for i := range w.committedLen {
-		if w.committed[(w.committedHead+i)%committedCap].prevGlobalSeq == fromSeq {
-			start = i
-			break
-		}
-	}
-	if start < 0 {
-		return time.Time{}, false
-	}
-	cur := fromSeq
-	for i := start; i < w.committedLen; i++ {
-		entry := &w.committed[(w.committedHead+i)%committedCap]
-		if entry.prevGlobalSeq != cur {
-			return time.Time{}, false
-		}
-		cur = entry.nextSeq
-		if cur == toSeq {
-			return entry.updatedAt, true
-		}
-	}
-	return time.Time{}, false
+	return w.committedAt(end - 1).updatedAt, true
 }
 
 // endAs ends the claim, which answers with run, the run as it stood when it
@@ -314,37 +324,20 @@ func (c *Chats) commitEntry(tx *store.Tx, locked, claimed *working, node store.N
 func (c *Chats) committedSince(work *working, fromSeq, toSeq store.Sequence, dst []*store.Node[Message]) ([]*store.Node[Message], *store.Usage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if work.committedLen == 0 {
+	start, end, ok := work.committedChain(fromSeq, toSeq, func(a *committedAppend) store.Sequence { return a.prevChatSeq })
+	if !ok {
 		return nil, nil, false
 	}
-	start := -1
-	for i := range work.committedLen {
-		if work.committed[(work.committedHead+i)%committedCap].prevChatSeq == fromSeq {
-			start = i
-			break
-		}
-	}
-	if start < 0 {
-		return nil, nil, false
-	}
-	cur := fromSeq
 	var usage *store.Usage
 	out := dst[:0]
-	for i := start; i < work.committedLen; i++ {
-		entry := &work.committed[(work.committedHead+i)%committedCap]
-		if entry.prevChatSeq != cur {
-			return nil, nil, false
-		}
+	for i := start; i < end; i++ {
+		entry := work.committedAt(i)
 		out = append(out, entry.node)
 		if entry.usage != nil {
 			usage = entry.usage
 		}
-		cur = entry.nextSeq
-		if cur == toSeq {
-			return out, usage, true
-		}
 	}
-	return nil, nil, false
+	return out, usage, true
 }
 
 func (c *Chats) findRunCall(ctx context.Context, from store.Reader, run store.Run, work *working, call string) (Part, *Entry, error) {
