@@ -1,7 +1,12 @@
 import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
-import { useCanvasesFeed, useTranscriptTurns, useTurnsFeed, useTurnWork } from "@nyte-ai/sdk/react";
+import {
+  useCanvasesFeed,
+  useTranscriptTurns,
+  useTurnsFeed,
+  useTurnSteps,
+} from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import type { CanvasView, ChatsChange, ChatsRow, ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { chatDisplayTitle, runIsActive, transcriptTurns } from "@nyte-ai/sdk/view";
@@ -148,7 +153,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
   const kept = useKeptTranscript(chat, feed);
   const snapshot = feed.status === "ready" ? feed.data : kept;
   const shown = useTranscriptTurns(connection, chat, snapshot, { brief: true });
-  const work = useTurnWork(connection, chat, shown.turns, { brief: true });
+  const { work } = useTurnSteps(connection, chat, shown.turns, { brief: true });
   const live = snapshot?.live;
   const canvasFeed = useCanvasesFeed(connection, chat);
   const canvases = chatCanvases(connection, chat);

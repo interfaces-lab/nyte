@@ -36,21 +36,8 @@ function joinRuns(
 ): readonly ChatsRunView[] {
   if (older.length === 0) return newer;
   if (newer.length === 0) return older;
-  const ids = new Set<IdEntry>();
-  for (let i = 0; i < newer.length; i++) {
-    const run = newer[i];
-    if (run !== undefined) ids.add(run.id);
-  }
-  const merged: ChatsRunView[] = [];
-  for (let i = 0; i < older.length; i++) {
-    const run = older[i];
-    if (run !== undefined && !ids.has(run.id)) merged.push(run);
-  }
-  for (let i = 0; i < newer.length; i++) {
-    const run = newer[i];
-    if (run !== undefined) merged.push(run);
-  }
-  return merged;
+  const ids = new Set(newer.map((run) => run.id));
+  return [...older.filter((run) => !ids.has(run.id)), ...newer];
 }
 
 /**
@@ -64,16 +51,11 @@ export function useTranscriptTurns(
   { brief = false }: WorkReadOptions = {},
 ): TranscriptTurns {
   const [pages, setPages] = useState<EarlierPages | undefined>();
-  const snapshotTurns = snapshot === undefined ? EMPTY_TURNS : snapshot.turns;
-  const snapshotRuns = snapshot === undefined ? EMPTY_RUNS : snapshot.runs;
-  const snapshotEarlier = snapshot === undefined ? undefined : snapshot.earlier;
-  const firstTurn = snapshotTurns[0];
-  const first = firstTurn === undefined ? undefined : firstTurn.id;
-
-  let joined: EarlierPages | undefined;
-  if (pages !== undefined && first !== undefined && pages.joinedTo === first) {
-    joined = pages;
-  }
+  const snapshotTurns = snapshot?.turns ?? EMPTY_TURNS;
+  const snapshotRuns = snapshot?.runs ?? EMPTY_RUNS;
+  const snapshotEarlier = snapshot?.earlier;
+  const first = snapshotTurns[0]?.id;
+  const joined = first !== undefined && pages?.joinedTo === first ? pages : undefined;
   const cursor = joined === undefined ? snapshotEarlier : joined.earlier;
 
   const turns = useMemo(
@@ -94,13 +76,12 @@ export function useTranscriptTurns(
             brief ? { chat: chatId, before: cursor, brief } : { chat: chatId, before: cursor },
           );
           setPages((current) => {
-            const base = current !== undefined && current.joinedTo === first ? current : undefined;
-            const currentCursor = base === undefined ? snapshotEarlier : base.earlier;
-            if (currentCursor !== cursor) return current;
+            const base = current?.joinedTo === first ? current : undefined;
+            if ((base === undefined ? snapshotEarlier : base.earlier) !== cursor) return current;
             return {
               joinedTo: first,
-              turns: [...page.turns, ...(base === undefined ? EMPTY_TURNS : base.turns)],
-              runs: joinRuns(page.runs, base === undefined ? EMPTY_RUNS : base.runs),
+              turns: [...page.turns, ...(base?.turns ?? EMPTY_TURNS)],
+              runs: joinRuns(page.runs, base?.runs ?? EMPTY_RUNS),
               earlier: page.earlier,
             };
           });
@@ -141,7 +122,6 @@ async function readPages(
 
 interface Folded {
   readonly turn: IdEntry;
-  readonly brief: boolean;
   readonly sent: ChatsStep[];
   readonly everyStepSent: ChatsStep[];
   readonly earlier: string | undefined;
@@ -171,7 +151,7 @@ function setFolded(connection: Connection, chatId: IdChat, brief: boolean, value
   chats.set(key, value);
 }
 
-function foldSteps(held: Folded | undefined, turn: ChatsTurn, brief: boolean): Folded {
+function foldSteps(held: Folded | undefined, turn: ChatsTurn): Folded {
   const sent = turn.steps;
   const firstStep = sent[0];
   const first = firstStep === undefined ? undefined : firstStep.key;
@@ -181,10 +161,9 @@ function foldSteps(held: Folded | undefined, turn: ChatsTurn, brief: boolean): F
       : held.everyStepSent.findIndex((step) => step.key === first);
 
   return at < 0 || held === undefined
-    ? { turn: turn.id, brief, sent, everyStepSent: sent, earlier: turn.earlier_steps }
+    ? { turn: turn.id, sent, everyStepSent: sent, earlier: turn.earlier_steps }
     : {
         turn: turn.id,
-        brief,
         sent,
         everyStepSent: [...held.everyStepSent.slice(0, at), ...sent],
         earlier: held.earlier,
@@ -195,64 +174,34 @@ function olderKey(turn: IdEntry, cursor: string, brief: boolean): string {
   return `${brief ? "brief" : "full"} ${turn} ${cursor}`;
 }
 
-interface SinglePageCache {
+interface PagedFeed {
+  readonly older: readonly (readonly ChatsStep[])[];
   readonly earlier: string | undefined;
   readonly state: FeedState<ChatsWorkChange>;
 }
 
-interface MultiPageCache {
-  readonly pages: readonly (readonly ChatsStep[])[];
-  readonly earlier: string | undefined;
-  readonly state: FeedState<ChatsWorkChange>;
-}
+const pagedFeeds = new WeakMap<ChatsStep[], PagedFeed>();
 
-const singlePageCache = new WeakMap<ChatsStep[], SinglePageCache>();
-const multiPageCache = new WeakMap<ChatsStep[], MultiPageCache>();
-
-function singlePageFeed(
+function pagedFeed(
   steps: ChatsStep[],
+  older: readonly (readonly ChatsStep[])[],
   earlier: string | undefined,
 ): FeedState<ChatsWorkChange> {
-  const cached = singlePageCache.get(steps);
-  if (cached !== undefined && cached.earlier === earlier) return cached.state;
+  const cached = pagedFeeds.get(steps);
+  if (
+    cached !== undefined &&
+    cached.earlier === earlier &&
+    cached.older.length === older.length &&
+    cached.older.every((page, i) => page === older[i])
+  ) {
+    return cached.state;
+  }
+  const all = older.length === 0 ? steps : [...older.flat(), ...steps];
   const state: FeedState<ChatsWorkChange> = {
     status: "ready",
-    data: earlier === undefined ? { steps } : { steps, earlier },
+    data: earlier === undefined ? { steps: all } : { steps: all, earlier },
   };
-  singlePageCache.set(steps, { earlier, state });
-  return state;
-}
-
-function multiPageFeed(
-  baseSteps: ChatsStep[],
-  pages: readonly (readonly ChatsStep[])[],
-  earlier: string | undefined,
-): FeedState<ChatsWorkChange> {
-  const cached = multiPageCache.get(baseSteps);
-  if (cached !== undefined && cached.earlier === earlier && cached.pages.length === pages.length) {
-    let same = true;
-    for (let i = 0; i < pages.length; i++) {
-      if (cached.pages[i] !== pages[i]) {
-        same = false;
-        break;
-      }
-    }
-    if (same) return cached.state;
-  }
-  const combined: ChatsStep[] = [];
-  for (let i = 0; i < pages.length; i++) {
-    const page = pages[i];
-    if (page === undefined) continue;
-    for (let j = 0; j < page.length; j++) {
-      const step = page[j];
-      if (step !== undefined) combined.push(step);
-    }
-  }
-  const state: FeedState<ChatsWorkChange> = {
-    status: "ready",
-    data: earlier === undefined ? { steps: combined } : { steps: combined, earlier },
-  };
-  multiPageCache.set(baseSteps, { pages, earlier, state });
+  pagedFeeds.set(steps, { older, earlier, state });
   return state;
 }
 
@@ -290,21 +239,13 @@ export function useTurnSteps(
       : EMPTY_OLDER;
 
   const stored = getFolded(connection, chatId, brief);
-  let held: Folded | undefined;
-  if (
-    stored !== undefined &&
-    latest !== undefined &&
-    stored.turn === latest.id &&
-    stored.brief === brief
-  ) {
-    held = stored;
-  }
+  const held = stored !== undefined && stored.turn === latest?.id ? stored : undefined;
   const active =
     latest === undefined
       ? undefined
       : held !== undefined && held.sent === latest.steps
         ? held
-        : foldSteps(held, latest, brief);
+        : foldSteps(held, latest);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Commits the folded step window for the latest turn after render.
   useEffect(() => {
@@ -326,22 +267,12 @@ export function useTurnSteps(
       if (!reconnected) return;
       setOlderState((current) => {
         if (current.connection !== connection || current.chatId !== chatId) return current;
-        let hasErrors = false;
-        for (const value of current.entries.values()) {
-          if (value.status === "error") {
-            hasErrors = true;
-            break;
-          }
-        }
-        if (!hasErrors) return current;
         const cleaned = new Map<string, FeedState<ChatsWorkChange>>();
         for (const [key, value] of current.entries) {
-          if (value.status === "error") {
-            activeRequests.delete(key);
-          } else {
-            cleaned.set(key, value);
-          }
+          if (value.status === "error") activeRequests.delete(key);
+          else cleaned.set(key, value);
         }
+        if (cleaned.size === current.entries.size) return current;
         return { connection, chatId, entries: cleaned };
       });
     });
@@ -364,18 +295,12 @@ export function useTurnSteps(
       const isFolded = active !== undefined && turn.id === active.turn;
       const baseSteps = isFolded ? active.everyStepSent : turn.steps;
       let earlier = isFolded ? active.earlier : turn.earlier_steps;
-
-      if (earlier === undefined) {
-        nextWork.set(turn.id, singlePageFeed(baseSteps, undefined));
-        continue;
-      }
-
-      const pages: (readonly ChatsStep[])[] = [baseSteps];
+      const pages: (readonly ChatsStep[])[] = [];
       while (earlier !== undefined) {
         const page = older.get(olderKey(turn.id, earlier, brief));
 
         if (page === undefined) {
-          if (pages.length === 1) nextPending.push({ turn: turn.id, cursor: earlier });
+          if (pages.length === 0) nextPending.push({ turn: turn.id, cursor: earlier });
           break;
         }
         if (page.status !== "ready") break;
@@ -383,12 +308,7 @@ export function useTurnSteps(
         earlier = page.data.earlier;
       }
 
-      nextWork.set(
-        turn.id,
-        pages.length === 1
-          ? singlePageFeed(baseSteps, earlier)
-          : multiPageFeed(baseSteps, pages, earlier),
-      );
+      nextWork.set(turn.id, pagedFeed(baseSteps, pages, earlier));
     }
 
     const key = nextPending.map(({ turn, cursor }) => olderKey(turn, cursor, brief)).join("\n");
@@ -400,32 +320,25 @@ export function useTurnSteps(
     const controller = abortRef.current ?? new AbortController();
     const signal = controller.signal;
 
+    const settle = (state: FeedState<ChatsWorkChange>): void => {
+      if (signal.aborted) return;
+      setOlderState((current) => {
+        const base =
+          current.connection === connection && current.chatId === chatId
+            ? current.entries
+            : EMPTY_OLDER;
+        return { connection, chatId, entries: new Map(base).set(key, state) };
+      });
+    };
+
     requested.current.add(key);
     return readPages(connection, chatId, turn, cursor, brief, signal).then(
-      (data) => {
-        if (signal.aborted) return;
-        setOlderState((current) => {
-          const base =
-            current.connection === connection && current.chatId === chatId
-              ? current.entries
-              : EMPTY_OLDER;
-          const next = new Map(base);
-          next.set(key, { status: "ready", data });
-          return { connection, chatId, entries: next };
-        });
-      },
+      (data) => settle({ status: "ready", data }),
       (cause: unknown) => {
         requested.current.delete(key);
-        if (signal.aborted) return;
-        const message = cause instanceof Error ? cause.message : String(cause);
-        setOlderState((current) => {
-          const base =
-            current.connection === connection && current.chatId === chatId
-              ? current.entries
-              : EMPTY_OLDER;
-          const next = new Map(base);
-          next.set(key, { status: "error", message });
-          return { connection, chatId, entries: next };
+        settle({
+          status: "error",
+          message: cause instanceof Error ? cause.message : String(cause),
         });
       },
     );
@@ -450,14 +363,4 @@ export function useTurnSteps(
   };
 
   return { work, loadEarlier };
-}
-
-/** Each turn's steps alone, as {@linkcode useTurnSteps} reads them. */
-export function useTurnWork(
-  connection: Connection,
-  chatId: IdChat,
-  turns: readonly ChatsTurn[],
-  options: WorkReadOptions = {},
-): ReadonlyMap<IdEntry, FeedState<ChatsWorkChange>> {
-  return useTurnSteps(connection, chatId, turns, options).work;
 }
