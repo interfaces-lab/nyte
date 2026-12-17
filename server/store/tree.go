@@ -116,134 +116,89 @@ func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Ou
 // OutlineTail walks backwards from tip for at most maxTurns turns and returns
 // them oldest first, along with whether older entries exist before the tail.
 func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
-	if maxTurns > 0 {
-		limit := max(128, maxTurns*9)
-		before, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, Count: int64(limit)})
-		if err != nil {
-			return nil, false, err
+	// The latest entries usually hold the path's tail; follow it through them.
+	before, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, Count: int64(max(128, maxTurns*9))})
+	if err != nil || len(before) == 0 {
+		return nil, false, err
+	}
+	need := tip.String()
+	turns := 0
+	picked := make([]int, 0, min(len(before), maxTurns*8))
+	pickedRow := func(i int) (string, string, string, int64, string) {
+		row := &before[picked[i]]
+		return row.ID, row.Parent, row.Run, row.Number, row.Role
+	}
+	var prev *db.OutlineBeforeRow
+	for i := range before {
+		row := &before[i]
+		if row.ID != need {
+			continue
 		}
-		if len(before) == 0 {
-			return nil, false, nil
+		if prev != nil && (prev.Role == "user" || prev.Role == "compaction" && row.Run != prev.Run) {
+			if turns++; turns >= maxTurns {
+				outlined, err := outlineChain(len(picked), pickedRow)
+				return outlined, true, err
+			}
 		}
-		need := tip.String()
-		turns := 0
-		picked := make([]int, 0, min(len(before), maxTurns*8))
-		var prev *db.OutlineBeforeRow
-		done := false
-		truncated := false
-		for i := range before {
-			row := &before[i]
-			if row.ID != need {
-				continue
-			}
-			if prev != nil {
-				if prev.Role == "user" || (prev.Role == "compaction" && row.Run != prev.Run) {
-					turns++
-				}
-				if turns >= maxTurns {
-					done = true
-					truncated = true
-					break
-				}
-			}
-			picked = append(picked, i)
-			if row.Parent == "" {
-				done = true
-				break
-			}
-			prev = row
-			need = row.Parent
+		picked = append(picked, i)
+		if row.Parent == "" {
+			outlined, err := outlineChain(len(picked), pickedRow)
+			return outlined, false, err
 		}
-		if done {
-			outlined := make([]Outlined, len(picked))
-			var prevRun id.Run
-			var prevRunStr string
-			hasRun := false
-			for dst, idx := range slices.Backward(picked) {
-				row := &before[idx]
-				outIdx := len(picked) - 1 - dst
-
-				var entryID id.Entry
-				if err := entryID.Scan(row.ID); err != nil {
-					return nil, false, fmt.Errorf("entry %s: %w", row.ID, err)
-				}
-				var parent *id.Entry
-				if row.Parent != "" {
-					if outIdx > 0 && row.Parent == before[picked[dst+1]].ID {
-						p := outlined[outIdx-1].ID
-						parent = &p
-					} else {
-						var p id.Entry
-						if err := p.Scan(row.Parent); err != nil {
-							return nil, false, fmt.Errorf("entry %s parent: %w", row.ID, err)
-						}
-						parent = &p
-					}
-				}
-				if !hasRun || row.Run != prevRunStr {
-					if err := prevRun.Scan(row.Run); err != nil {
-						return nil, false, fmt.Errorf("entry %s run: %w", row.ID, err)
-					}
-					prevRunStr = row.Run
-					hasRun = true
-				}
-				outlined[outIdx] = Outlined{ID: entryID, Parent: parent, Run: prevRun, Number: int(row.Number), Role: row.Role}
-			}
-			return outlined, truncated, nil
-		}
+		prev = row
+		need = row.Parent
 	}
 
 	rows, err := from.queries().OutlineTail(ctx, db.OutlineTailParams{Chat: chat, Tip: tip, MaxTurns: int64(maxTurns)})
-	if err != nil {
+	if err != nil || len(rows) == 0 {
 		return nil, false, err
 	}
-	if len(rows) == 0 {
-		return nil, false, nil
-	}
-
 	truncated := rows[len(rows)-1].Turns >= int64(maxTurns)
 	if truncated {
 		rows = rows[:len(rows)-1]
 	}
+	outlined, err := outlineChain(len(rows), func(i int) (string, string, string, int64, string) {
+		row := &rows[i]
+		return row.ID, row.Parent.String, row.Run, row.Number, row.Role
+	})
+	return outlined, truncated, err
+}
 
-	outlined := make([]Outlined, len(rows))
-	var prevRun id.Run
-	var prevRunStr string
-	hasRun := false
-
-	for i, row := range slices.Backward(rows) {
-		dst := len(rows) - 1 - i
-
-		var entryID id.Entry
-		if err := entryID.Scan(row.ID); err != nil {
-			return nil, false, fmt.Errorf("entry %s: %w", row.ID, err)
+// outlineChain is the outline, oldest first, of n entries that row gives
+// newest first, each the parent of the one before it: its ID, parent, run,
+// number and role as the database keeps them.
+func outlineChain(n int, row func(i int) (entry, parent, run string, number int64, role string)) ([]Outlined, error) {
+	outlined := make([]Outlined, n)
+	var run id.Run
+	var lastEntry, lastRun string
+	for at := range n {
+		entry, parent, runText, number, role := row(n - 1 - at)
+		out := &outlined[at]
+		if err := out.ID.Scan(entry); err != nil {
+			return nil, fmt.Errorf("entry %s: %w", entry, err)
 		}
-
-		var parent *id.Entry
-		if row.Parent.Valid {
-			if dst > 0 && row.Parent.String == rows[i+1].ID {
-				p := outlined[dst-1].ID
-				parent = &p
-			} else {
-				var p id.Entry
-				if err := p.Scan(row.Parent.String); err != nil {
-					return nil, false, fmt.Errorf("entry %s parent: %w", row.ID, err)
-				}
-				parent = &p
+		switch {
+		case parent == "":
+		case at > 0 && parent == lastEntry:
+			p := outlined[at-1].ID
+			out.Parent = &p
+		default:
+			var p id.Entry
+			if err := p.Scan(parent); err != nil {
+				return nil, fmt.Errorf("entry %s parent: %w", entry, err)
 			}
+			out.Parent = &p
 		}
-
-		if !hasRun || row.Run != prevRunStr {
-			if err := prevRun.Scan(row.Run); err != nil {
-				return nil, false, fmt.Errorf("entry %s run: %w", row.ID, err)
+		if at == 0 || runText != lastRun {
+			if err := run.Scan(runText); err != nil {
+				return nil, fmt.Errorf("entry %s run: %w", entry, err)
 			}
-			prevRunStr = row.Run
-			hasRun = true
+			lastRun = runText
 		}
-
-		outlined[dst] = Outlined{ID: entryID, Parent: parent, Run: prevRun, Number: int(row.Number), Role: row.Role}
+		out.Run, out.Number, out.Role = run, int(number), role
+		lastEntry = entry
 	}
-	return outlined, truncated, nil
+	return outlined, nil
 }
 
 // ChatOutline reads the outline of every entry of chat, in the order they
