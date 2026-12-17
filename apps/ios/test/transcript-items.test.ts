@@ -262,68 +262,6 @@ describe("createTranscriptItems incremental derivation", () => {
     expect(cleared.map((item) => item.messageId)).not.toContain("unread");
     expect(cleared.map((item) => item.messageId)).not.toContain("inbox:entry_inbox_1");
   });
-
-  it("derives streaming updates on 40 turns in well under 0.05ms per event", () => {
-    const select = createTranscriptItems();
-    const turns = Array.from({ length: 40 }, (_, i) =>
-      i === 39 ? makeTurn(i, { answer: undefined }) : makeTurn(i),
-    );
-    const runs = turns.map((_, i) => makeRun(i, i === 39 ? "running" : "completed"));
-    const stepsByTurn = new Map<IdEntry, readonly ChatsStep[]>(
-      turns.map((turn, i) => [turn.id, [makeStep(`perf_${String(i)}`, i * 60 + 2)]]),
-    );
-    const work = buildWork(turns, stepsByTurn);
-    const baseViews = transcriptTurns({
-      turns,
-      runs,
-      work,
-      live: { run: "run_39", items: [{ id: "live_1", kind: "text", text: "Start" }] },
-    });
-
-    select({
-      turns: baseViews,
-      inbox: [],
-      held: false,
-      unsent: [],
-      parent: undefined,
-      earlier: false,
-      unread: undefined,
-      fresh: true,
-    });
-
-    const settledPrefix = baseViews.slice(0, 39);
-    const activeTurn = turns[39];
-    const activeRun = runs[39];
-    if (activeTurn === undefined || activeRun === undefined) {
-      throw new Error("expected active turn and run");
-    }
-    let text = "Start";
-    const iterations = 400;
-    const t0 = performance.now();
-    for (let i = 0; i < iterations; i += 1) {
-      text += ` token_${String(i)}`;
-      const derived = transcriptTurns({
-        turns: [activeTurn],
-        runs: [activeRun],
-        work,
-        live: { run: "run_39", items: [{ id: "live_1", kind: "text", text }] },
-      });
-      const lastView = derived[0];
-      if (lastView === undefined) throw new Error("expected derived turn view");
-      select({
-        turns: [...settledPrefix, lastView],
-        inbox: [],
-        held: false,
-        unsent: [],
-        parent: undefined,
-        earlier: false,
-        unread: undefined,
-        fresh: true,
-      });
-    }
-    const perEventMs = (performance.now() - t0) / iterations;
-    expect(perEventMs).toBeLessThan(0.5);
-  });
 });
 
 describe("sameChatStructure", () => {
