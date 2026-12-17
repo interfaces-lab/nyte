@@ -1,6 +1,4 @@
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 // oxlint-disable-next-line nyte-code/no-cross-package-relative-imports -- Standalone benchmark script run directly under Node outside workspace packages.
 import { open } from "../../packages/sdk/src/connect/index.ts";
@@ -29,18 +27,8 @@ import type {
   ReconnectMetric,
   StallMetric,
 } from "./report.ts";
-import {
-  claimLiveRun,
-  killAllChildren,
-  parseSeedOutput,
-  readServerStats,
-  startInstrumentedServer,
-  startRealNyteServer,
-} from "./server.ts";
-import type { ManagedServer, SeededChat } from "./server.ts";
-
-const REPO_ROOT = resolve(import.meta.dirname, "../..");
-const SERVER_DIR = join(REPO_ROOT, "server");
+import { claimLiveRun, startServer } from "./server.ts";
+import type { BenchServer, SeededChat } from "./server.ts";
 
 async function drainWatch(stream: AsyncIterable<unknown>): Promise<number> {
   let count = 0;
@@ -54,14 +42,14 @@ async function drainWatch(stream: AsyncIterable<unknown>): Promise<number> {
   return count;
 }
 
-async function measureOpen(nyteSocket: string, seeded: SeededChat): Promise<OpenMetric> {
+async function measureOpen(server: BenchServer, seeded: SeededChat): Promise<OpenMetric> {
   const msRuns: number[] = [];
   const compRuns: number[] = [];
   const rawRuns: number[] = [];
   let itemCount = 0;
 
   for (let trial = 0; trial < 3; trial++) {
-    const phone = createPhoneDial(nyteSocket);
+    const phone = createPhoneDial(server.nyteSocket);
     const conn = open(phone.dial);
     const ac = new AbortController();
     const tracker = createDerivationTracker();
@@ -116,15 +104,12 @@ async function measureOpen(nyteSocket: string, seeded: SeededChat): Promise<Open
 }
 
 async function measureDeltaServerWireClient(
-  server: ManagedServer,
+  server: BenchServer,
   seeded: SeededChat,
   kind: "progress" | "append",
   count: number,
 ): Promise<DeltaMetric> {
-  if (server.statsSocket === undefined) {
-    throw new Error("statsSocket required for delta server measurement");
-  }
-  const claimed = await claimLiveRun(server.nyteSocket, server.engineSocket, seeded.id);
+  const claimed = await claimLiveRun(server, seeded.id);
   const phone = createPhoneDial(server.nyteSocket);
   const conn = open(phone.dial);
   const ac = new AbortController();
@@ -256,7 +241,7 @@ async function measureDeltaServerWireClient(
   const wireBefore = phone.stats.compressedFrameBytes;
   const sockBefore = phone.stats.rawSocketBytes;
   const framesBefore = phone.stats.frames;
-  const srvBefore = await readServerStats(server.statsSocket);
+  const srvBefore = await server.stats();
   measuring = true;
 
   const baseMarker = 10;
@@ -293,7 +278,7 @@ async function measureDeltaServerWireClient(
   await waitForMarker(baseMarker + count);
   measuring = false;
 
-  const srvAfter = await readServerStats(server.statsSocket);
+  const srvAfter = await server.stats();
   const wireBytes = phone.stats.compressedFrameBytes - wireBefore;
   const sockBytes = phone.stats.rawSocketBytes - sockBefore;
   const wireFrames = phone.stats.frames - framesBefore;
@@ -332,14 +317,13 @@ async function measureDeltaServerWireClient(
 }
 
 async function measureStall(
-  nyteSocket: string,
-  engineSocket: string,
+  server: BenchServer,
   seeded: SeededChat,
   mode: "normal" | "slow-10hz",
   durationSec: number,
 ): Promise<StallMetric> {
-  const claimed = await claimLiveRun(nyteSocket, engineSocket, seeded.id);
-  const phone = createPhoneDial(nyteSocket);
+  const claimed = await claimLiveRun(server, seeded.id);
+  const phone = createPhoneDial(server.nyteSocket);
   const conn = open(phone.dial);
   const ac = new AbortController();
   const tracker = createDerivationTracker();
@@ -473,8 +457,8 @@ async function waitForConnectionKind(
   });
 }
 
-async function measureIdleReconnectBytes(nyteSocket: string, seeded: SeededChat): Promise<number> {
-  const phone = createPhoneDial(nyteSocket);
+async function measureIdleReconnectBytes(server: BenchServer, seeded: SeededChat): Promise<number> {
+  const phone = createPhoneDial(server.nyteSocket);
   const conn = open(phone.dial);
   let stopTurns = (): void => undefined;
   const initialPromise = new Promise<void>((resolveInitial, rejectInitial) => {
@@ -505,16 +489,12 @@ async function measureIdleReconnectBytes(nyteSocket: string, seeded: SeededChat)
   }
 }
 
-async function measureReconnect(
-  nyteSocket: string,
-  engineSocket: string,
-  seeded: SeededChat,
-): Promise<ReconnectMetric> {
-  const idleReconnectBytes = await measureIdleReconnectBytes(nyteSocket, seeded);
+async function measureReconnect(server: BenchServer, seeded: SeededChat): Promise<ReconnectMetric> {
+  const idleReconnectBytes = await measureIdleReconnectBytes(server, seeded);
 
   const measureCase = async (scenario: "hard" | "background-wake"): Promise<number> => {
-    const claimed = await claimLiveRun(nyteSocket, engineSocket, seeded.id);
-    const phone = createPhoneDial(nyteSocket);
+    const claimed = await claimLiveRun(server, seeded.id);
+    const phone = createPhoneDial(server.nyteSocket);
     const conn = open(phone.dial);
     const ac = new AbortController();
     const tracker = createDerivationTracker();
@@ -609,12 +589,6 @@ async function measureReconnect(
   return { hardDropMs, backgroundWakeMs, idleReconnectBytes };
 }
 
-function requireSeededChat(chats: Record<string, SeededChat>, key: string): SeededChat {
-  const chat = chats[key];
-  if (chat === undefined) throw new Error(`Seeded chat ${key} missing`);
-  return chat;
-}
-
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const quick = args.includes("--quick");
@@ -625,143 +599,65 @@ async function main(): Promise<void> {
   const baseline =
     comparePath !== undefined ? parseBenchReport(readFileSync(comparePath, "utf8")) : undefined;
 
-  const tempDir = mkdtempSync("/tmp/nyte-mb-");
-  const homeDir = join(tempDir, "home");
-  const nyteBin = join(tempDir, "nyte");
-  const benchBin = join(tempDir, "mobile-bench");
-  const statsSocket = join(tempDir, "stats.sock");
-
-  const cleanup = () => {
-    killAllChildren();
-    rmSync(tempDir, { recursive: true, force: true });
-  };
-  process.once("SIGINT", () => {
-    cleanup();
-    process.exit(130);
-  });
-  process.once("SIGTERM", () => {
-    cleanup();
-    process.exit(143);
-  });
+  const dir = mkdtempSync("/tmp/nyte-mb-");
+  for (const [signal, code] of [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] satisfies [NodeJS.Signals, number][]) {
+    process.once(signal, () => {
+      rmSync(dir, { recursive: true, force: true });
+      process.exit(code);
+    });
+  }
 
   try {
-    console.log("Building isolated server binaries into temp dir...");
-    execFileSync(
-      "sh",
-      [
-        "scripts/vt.sh",
-        "go",
-        "build",
-        "-ldflags=-s -w",
-        "-tags=ts_omit_peerapiserver",
-        `-o=${nyteBin}`,
-        "./cmd/nyte",
-      ],
-      { cwd: SERVER_DIR, stdio: "inherit" },
+    console.log(
+      "Building and seeding the bench server: chats of 20, 200 and 2000 turns and 30 more...",
     );
-    execFileSync(
-      "sh",
-      [
-        "scripts/vt.sh",
-        "go",
-        "build",
-        "-ldflags=-s -w",
-        "-tags=ts_omit_peerapiserver",
-        `-o=${benchBin}`,
-        "./bench/mobile",
-      ],
-      { cwd: SERVER_DIR, stdio: "inherit" },
-    );
-
-    console.log("Seeding 20, 200, and 2000-turn chats + 30 background chats...");
-    const seedRaw = execFileSync(benchBin, ["seed", "--home", homeDir], { encoding: "utf8" });
-    const seeded = parseSeedOutput(seedRaw);
-    const chat20 = requireSeededChat(seeded.chats, "20");
-    const chat200 = requireSeededChat(seeded.chats, "200");
-    const chat2000 = requireSeededChat(seeded.chats, "2000");
-
-    console.log("Starting isolated real nyte server...");
-    const realServer = await startRealNyteServer(nyteBin, homeDir);
-    let openMetrics: OpenMetric[] = [];
-    let stallMetrics: StallMetric[] = [];
-    let reconnectMetric: ReconnectMetric;
+    const server = await startServer(dir);
+    const chat = (turns: number): SeededChat => {
+      const found = server.chats.find((one) => one.turns === turns);
+      if (found === undefined) throw new Error(`no seeded chat of ${turns} turns`);
+      return found;
+    };
+    let report: BenchReport;
     try {
       console.log("Measuring Metric 1 (Open)...");
-      openMetrics = [
-        await measureOpen(realServer.nyteSocket, chat20),
-        await measureOpen(realServer.nyteSocket, chat200),
-        await measureOpen(realServer.nyteSocket, chat2000),
+      const openMetrics = [
+        await measureOpen(server, chat(20)),
+        await measureOpen(server, chat(200)),
+        await measureOpen(server, chat(2000)),
       ];
 
       const streamSec = quick ? 10 : 60;
       console.log(`Measuring Metric 5a (Stall - normal reader, ${streamSec}s @ 50/s)...`);
-      const stallNormal = await measureStall(
-        realServer.nyteSocket,
-        realServer.engineSocket,
-        chat200,
-        "normal",
-        streamSec,
-      );
+      const stallNormal = await measureStall(server, chat(200), "normal", streamSec);
       console.log(`Measuring Metric 5b (Stall - slow reader 10/s, ${streamSec}s @ 50/s)...`);
-      const stallSlow = await measureStall(
-        realServer.nyteSocket,
-        realServer.engineSocket,
-        chat200,
-        "slow-10hz",
-        streamSec,
-      );
-      stallMetrics = [stallNormal, stallSlow];
+      const stallSlow = await measureStall(server, chat(200), "slow-10hz", streamSec);
 
       console.log("Measuring Metric 6 (Reconnect)...");
-      reconnectMetric = await measureReconnect(
-        realServer.nyteSocket,
-        realServer.engineSocket,
-        chat200,
-      );
-    } finally {
-      await realServer.stop();
-      rmSync(nyteBin, { force: true });
-    }
+      const reconnect = await measureReconnect(server, chat(200));
 
-    console.log("Starting isolated instrumented server for CPU/alloc metrics...");
-    const instServer = await startInstrumentedServer(benchBin, homeDir, statsSocket);
-    let deltaMetrics: DeltaMetric[] = [];
-    try {
       const progressCount = quick ? 60 : 150;
       const appendCount = quick ? 15 : 30;
-      console.log("Measuring Metrics 2-4 (200-turn progress & append)...");
-      const d200p = await measureDeltaServerWireClient(
-        instServer,
-        chat200,
-        "progress",
-        progressCount,
-      );
-      const d200a = await measureDeltaServerWireClient(instServer, chat200, "append", appendCount);
-      console.log("Measuring Metrics 2-4 (2000-turn progress & append)...");
-      const d2000p = await measureDeltaServerWireClient(
-        instServer,
-        chat2000,
-        "progress",
-        progressCount,
-      );
-      const d2000a = await measureDeltaServerWireClient(
-        instServer,
-        chat2000,
-        "append",
-        appendCount,
-      );
-      deltaMetrics = [d200p, d200a, d2000p, d2000a];
+      const delta: DeltaMetric[] = [];
+      for (const turns of [200, 2000]) {
+        console.log(`Measuring Metrics 2-4 (${turns}-turn progress & append)...`);
+        const progress = await measureDeltaServerWireClient(
+          server,
+          chat(turns),
+          "progress",
+          progressCount,
+        );
+        delta.push(
+          progress,
+          await measureDeltaServerWireClient(server, chat(turns), "append", appendCount),
+        );
+      }
+      report = { quick, open: openMetrics, delta, stall: [stallNormal, stallSlow], reconnect };
     } finally {
-      await instServer.stop();
+      await server.stop();
     }
-
-    const report: BenchReport = {
-      quick,
-      open: openMetrics,
-      delta: deltaMetrics,
-      stall: stallMetrics,
-      reconnect: reconnectMetric,
-    };
 
     printReport(report, baseline);
     if (jsonOut !== undefined) {
@@ -769,7 +665,7 @@ async function main(): Promise<void> {
       console.log(`\nSaved JSON report to ${jsonOut}`);
     }
   } finally {
-    cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
