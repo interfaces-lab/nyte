@@ -1,15 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ImageResponse } from "takumi-js/response";
 import { MOON } from "~/components/landing/hero-5/ascii-moon";
 import { fixed } from "~/lib/cache";
 import { appName } from "~/lib/shared";
-import { cardFonts, cardSize } from "./og/-design-card";
 
 export const Route = createFileRoute("/opengraph-image.png")({
   server: {
     handlers: {
-      GET: () =>
-        new ImageResponse(
+      GET: async () => {
+        const [{ ImageResponse }, { cardFonts, cardSize }] = await Promise.all([
+          import("takumi-js/response"),
+          import("./og/-design-card"),
+        ]);
+
+        return new ImageResponse(
           <div
             style={{
               display: "flex",
@@ -66,7 +69,8 @@ export const Route = createFileRoute("/opengraph-image.png")({
             </div>
           </div>,
           { ...cardSize, fonts: cardFonts(), headers: fixed },
-        ),
+        );
+      },
     },
   },
 });

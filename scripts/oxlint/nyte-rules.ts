@@ -450,6 +450,7 @@ const nyte = {
   "nyte-code/no-direct-effect": "error",
   "nyte-code/no-hash-private": "error",
   "nyte-code/no-is-helper-names": "error",
+  "nyte-code/no-lab-imports": "error",
   "nyte-code/no-of-lookup-names": "error",
   "nyte-code/no-one-off-boolean-helpers": "error",
   "nyte-code/no-sentinel-unions": "error",

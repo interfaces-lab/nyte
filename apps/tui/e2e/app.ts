@@ -124,6 +124,7 @@ export async function mountTui(
       model: null,
       thinking: null,
       browser: "host",
+      color: true,
     },
   );
 

@@ -30,7 +30,7 @@ func apiCommand(e *env) *cobra.Command {
 	callCmd := &cobra.Command{
 		Use:   "call <METHOD> [<JSON> | -]",
 		Short: "Call a method as the owner and print its result",
-		Long:  "A method that sends events, such as turns.watch, prints each event as one\nJSON document and keeps going until you press Ctrl+C. With --first it prints\nthe first event and stops, which reads a watch once.",
+		Long:  "A method that sends events, such as turns.watch, prints each event as one JSON\ndocument and keeps going until you press Ctrl+C. With --first it prints the\nfirst event and stops, which reads a watch once.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 || len(args) == 2 {
 				return nil
@@ -46,7 +46,8 @@ func apiCommand(e *env) *cobra.Command {
 		list,
 		&cobra.Command{
 			Use:   "describe <METHOD>",
-			Short: "Print a method's whole description and its schemas",
+			Short: "Print a method's description and its params and result schemas",
+			Long:  "The schemas come with the types they name.",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 {
 					return nil

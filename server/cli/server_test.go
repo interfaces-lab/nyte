@@ -46,6 +46,12 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// A nyte run without --home lands here, never in the owner's ~/.nyte.
+	if err := os.Setenv("NYTE_HOME", filepath.Join(dir, "home")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	nyte = filepath.Join(dir, "nyte")
 	if built, err := exec.CommandContext(context.Background(), "go", "build", "-tags", "ts_omit_peerapiserver", "-o", nyte, "../cmd/nyte").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "building nyte: %v\n%s", err, built)

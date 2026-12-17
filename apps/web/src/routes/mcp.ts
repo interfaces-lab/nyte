@@ -1,12 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { answerMcp } from "~/lib/docs-mcp";
+
+const handle = async ({ request }: { request: Request }) => {
+  const { answerMcp } = await import("~/lib/docs-mcp");
+
+  return answerMcp(request);
+};
 
 export const Route = createFileRoute("/mcp")({
   server: {
     handlers: {
-      GET: ({ request }) => answerMcp(request),
-      POST: ({ request }) => answerMcp(request),
-      DELETE: ({ request }) => answerMcp(request),
+      GET: handle,
+      POST: handle,
+      DELETE: handle,
     },
   },
 });

@@ -1,6 +1,6 @@
 // oxlint-disable-next-line import/no-namespace -- fumadocs names its page tree types for namespace use, as PageTree.Node.
 import type * as PageTree from "fumadocs-core/page-tree";
-import { createSearchAPI } from "fumadocs-core/search/server";
+import type { SearchAPI } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
 import { designContent, docsContent, legalContent } from "./content";
 import type { Site } from "./content";
@@ -196,20 +196,36 @@ export async function pageText(page: DocPage): Promise<string> {
   return `# ${page.title} (${page.url})\n\n${await sourcePage(page).data.getText("processed")}`;
 }
 
-/** Full-text search over every page, tagged with its site. It builds its index on first use. */
-export const search = createSearchAPI("advanced", {
-  indexes: () =>
-    Promise.all(
-      everyPage().map(async (page) => ({
-        id: page.url,
-        url: page.url,
-        title: page.title,
-        description: page.description,
-        tag: page.site,
-        structuredData: await sourcePage(page).data.structuredData(),
-      })),
-    ),
-});
+let searchApi: Promise<SearchAPI> | undefined;
+
+function loadSearch(): Promise<SearchAPI> {
+  searchApi ??= import("fumadocs-core/search/server").then(({ createSearchAPI }) =>
+    createSearchAPI("advanced", {
+      indexes: () =>
+        Promise.all(
+          everyPage().map(async (page) => ({
+            id: page.url,
+            url: page.url,
+            title: page.title,
+            description: page.description,
+            tag: page.site,
+            structuredData: await sourcePage(page).data.structuredData(),
+          })),
+        ),
+    }),
+  );
+
+  return searchApi;
+}
+
+/**
+ * Full-text search over every page, tagged with its site. It loads the
+ * search engine and builds its index on first use.
+ */
+export const search = {
+  GET: async (request: Request) => (await loadSearch()).GET(request),
+  search: async (...args: Parameters<SearchAPI["search"]>) => (await loadSearch()).search(...args),
+};
 
 export function llmsIndex(): string {
   return [

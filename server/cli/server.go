@@ -51,9 +51,9 @@ type runOptions struct {
 }
 
 func (o *runOptions) flags(cmd *cobra.Command) *cobra.Command {
-	cmd.Flags().BoolVar(&o.engine, "engine", true, "start the engine with the server;\n--engine=false to run your own")
-	cmd.Flags().StringVar(&o.node, "node", "", "the `PATH` of the Node or Electron that runs the engine,\nrelative to nyte's folder (default: node on PATH)")
-	cmd.Flags().Var(&o.log, "log-level", "how much the server logs:\ndebug, info, warn or error")
+	cmd.Flags().BoolVar(&o.engine, "engine", true, "start the engine with the server; --engine=false to run your own")
+	cmd.Flags().StringVar(&o.node, "node", "", "the `PATH` of the Node or Electron that runs the engine, relative to nyte's folder (default: node on PATH)")
+	cmd.Flags().Var(&o.log, "log-level", "how much the server logs: debug, info, warn or error")
 	return cmd
 }
 
@@ -131,7 +131,7 @@ func serverCommand(e *env) *cobra.Command {
 		devicesCommand(e),
 		&cobra.Command{
 			Use:   "schema",
-			Short: "Print this build's API as JSON Schema, without a running server",
+			Short: "Print this build's API manifest as JSON Schema; needs no server",
 			Args:  noArgs,
 			RunE:  func(*cobra.Command, []string) error { return e.printJSON(app.Manifest()) },
 		},

@@ -18,7 +18,7 @@ const AT = "2026-12-05T00:00:00Z";
 
 async function mountTranscript(options: { readonly expanded?: boolean } = {}) {
   const setup = await createTestRenderer({ width: 92, height: 24 });
-  const theme = themeFor("auto", "dark");
+  const theme = themeFor("auto", "dark", true);
   const style = SyntaxStyle.fromStyles(
     { default: { fg: theme.foreground } },
     setup.renderer.nativeScene,

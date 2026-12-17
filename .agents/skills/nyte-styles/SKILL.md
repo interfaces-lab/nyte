@@ -12,23 +12,22 @@ contains: "@stylexjs/stylex"
 
 # Nyte styles
 
-Read visual values from tokens; add a token only for a new reusable decision. Take line heights from the `text` presets or `type.leading*`. What StyleX supports, `stylex.when.*` markers included, is at the end of this skill.
+Read visual values from tokens; add a token only for a new reusable decision. Lint (`nyte-design/*`) rejects literal colours, off-scale space and sizes, raw weights, `light-dark()` outside tokens, faded ink, `contentDisabled` off a disabled state, `!important`, a hand-written backdrop blur, and an import from a `.stylex` module that isn't a `defineVars`, `defineConsts` or `defineMarker` handle. Its messages name what to use instead. Take line heights from the `text` presets or `type.leading*`. What StyleX supports, `stylex.when.*` markers included, is at the end of this skill.
 
 ## Composition and cascade
 
-- Compose `text.*` first: `props(text.sm, styles.label)`. Pass `hairline.*` beside the box's own style: `props(styles.bar, hairline.blockEnd)`.
-- Use `!important` only for `[hidden]` and the iOS 16px input floor (`!important` in `base` beats every other layer).
+- Later styles win, so pass `text.*` first and the box's own style after it: `props(text.sm, styles.label)`. Pass `hairline.*` beside the box's style: `props(styles.bar, hairline.blockEnd)`.
 - Give a conditional ui custom property no default (`{ default: null, ":not(<state>)": value }`): unconditional custom properties compile outside cascade layers, while conditional ones land inside a layer.
 - Numeric `defineConsts` values compile to strings in production exports. Wrap in `Number()` for JS math or use CSS `calc()`.
 - Preview dynamic styles through `props(fn(value)).style`, never a raw custom property name (StyleX rewrites keys).
 
 ## Materials and hairlines
 
-- **Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial`, and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency, or Increase Contrast), resolving each material to `bgChrome`, `bgBase`, `bgElevated`. Never add a second set of surface colours or a custom blur.
-- **Draw 1px edges with `hairline.*`** (`tableCell`, `controlRing`, `ringAfter`), never 1px borders or compensating padding.
-- **One hairline style per box.** Do not combine a hairline with `boxShadow`, an edge style with `borderImage`, or `ring` with `outline*` (forced-colors edges use them, and StyleX merges per property with ui's layer below app's).
-- Put a raised box's shadow in `--nyte-hairline-elevation` (registered non-inherited in `base.css`).
-- `ringAfter`, `controlRing`, `startsAfter`, `endsAfter`, `inlineStartAfter`, and `pressedRing` draw on `::after` and require a positioned box.
+- **Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial` and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast), which turns each material opaque (`bgChrome`, `bgBase`, `bgElevated`). Never add a second set of surface colours.
+- **Draw 1px edges with `hairline.*`** (`tableCell`, `controlRing`, `ringAfter`, `ring`), never 1px borders or compensating padding.
+- **One hairline style per box.** Don't combine a hairline with `boxShadow`, an edge style with `borderImage`, or `ring` with `outline*`: forced-colours edges use them, and StyleX merges per property with ui's layer below app's.
+- Put a raised box's shadow in `--nyte-hairline-elevation` (registered non-inherited in `hairline.css`).
+- `ringAfter`, `floatingRing`, `controlRing`, `startsAfter`, `endsAfter`, `inlineStartAfter` and `pressedRing` draw on `::after` and need a positioned box.
 
 ## Colour stairs
 
@@ -48,8 +47,7 @@ Read visual values from tokens; add a token only for a new reusable decision. Ta
 ## Tokens and themes
 
 - Put new values in the right `defineVars` group with a handle in `vars` or `schema`.
-- Inside `create()`, read only `defineVars`, `defineConsts` and `defineMarker` handles from another `.stylex` module. StyleX compiles any other import from one (a plain object of `space.*` steps, a string, an alias) to `var(--hash)`, which nothing sets, so the declaration silently drops while typecheck and build pass. Declare the value in the file that uses it, or export it with `defineConsts`. `nyte-design/stylex-import-handles` checks this.
-- `createTheme` re-declares every var in its group and masks ancestor values. Group only the vars a theme changes (`roles` is the intentional exception). Keep runtime vars written on `<html>` (e.g., chat width) out of themed groups.
+- `createTheme` re-declares every var in its group and masks ancestor values. Group only the vars a theme changes (`roles` is the intentional exception). Keep runtime vars written on `<html>`, such as chat width, out of themed groups.
 - Verify visible changes in both light and dark mode.
 
 ## What StyleX supports

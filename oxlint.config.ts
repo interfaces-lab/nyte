@@ -2,6 +2,7 @@ import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
 import { moduleMockProperties, nyteRules } from "./scripts/oxlint/nyte-rules.ts";
+import { tuiOverrides } from "./scripts/oxlint/tui-overrides.ts";
 
 const compilerMemoImport = {
   name: "react",
@@ -70,6 +71,13 @@ const labShellImports = [
   },
 ];
 
+const labDocumentRoot = {
+  object: "document",
+  property: "documentElement",
+  message:
+    "The lab's shell owns the document root. Override tokens from the inspector, or style the prototype's own element.",
+};
+
 const reflectGlobal = {
   name: "Reflect",
   message:
@@ -108,6 +116,7 @@ export default defineConfig({
     "./scripts/oxlint/code/index.ts",
     "./scripts/oxlint/copy/index.js",
     "./scripts/oxlint/design/index.js",
+    "./scripts/oxlint/ios/index.ts",
     "./scripts/oxlint/primitives/index.js",
     "./scripts/oxlint/testing/index.ts",
   ],
@@ -241,6 +250,11 @@ export default defineConfig({
         "import/no-unassigned-import": "error",
       },
     },
+    ...tuiOverrides({
+      globals: [reflectGlobal, { name: "require", message: runtimeLoadMessage }],
+      paths: runtimeLoadImports,
+      patterns: uiLibraryImports,
+    }),
     {
       files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
       rules: {
@@ -332,6 +346,59 @@ export default defineConfig({
       },
     },
     {
+      files: ["apps/ios/src/**/*.{ts,tsx}"],
+      rules: {
+        "nyte-ios/flat-source": "error",
+        "nyte-ios/css-line-height": "error",
+        "react/forbid-component-props": [
+          "error",
+          {
+            forbid: [
+              {
+                propName: "scheme",
+                message:
+                  "Kit components take no scheme prop. Wrap a camera or photo surface in DarkScheme instead.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/ios/src/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/ios/src/ui/theme.ts", "apps/ios/src/ui/icon-tints.ts"],
+      rules: { "nyte-ios/theme-values": "error" },
+    },
+    {
+      files: ["apps/ios/src/app/**/*.{ts,tsx}"],
+      excludeFiles: ["apps/ios/src/app/_layout.tsx"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [compilerMemoImport, ...runtimeLoadImports],
+            patterns: [
+              ...uiLibraryImports,
+              {
+                group: [
+                  "react-native",
+                  "react-native-*",
+                  "react-strict-dom",
+                  "@expo/ui",
+                  "@expo/ui/*",
+                  "expo-glass-effect",
+                  "expo-image",
+                  "@legendapp/list",
+                ],
+                message:
+                  "A route file holds no view code. Draw it in the owning feature's screen and render that screen here.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: ["packages/ui/**"],
       excludeFiles: ["packages/ui/src/**"],
       rules: { "eslint/no-restricted-imports": "off" },
@@ -415,14 +482,21 @@ export default defineConfig({
           "error",
           { paths: [...runtimeLoadImports, ...labShellImports], patterns: uiLibraryImports },
         ],
+        "eslint/no-restricted-properties": ["error", ...moduleMockProperties, labDocumentRoot],
+      },
+    },
+    {
+      files: ["packages/lab/src/studio/**/*.{ts,tsx}"],
+      rules: {
         "eslint/no-restricted-properties": [
           "error",
           ...moduleMockProperties,
+          labDocumentRoot,
           {
-            object: "document",
-            property: "documentElement",
+            object: "Math",
+            property: "random",
             message:
-              "The lab's shell owns the document root. Override tokens from the inspector, or style the prototype's own element.",
+              "A film renders the same frames every time. Draw from rng(seed) in studio/sound/render.ts, seeded from the film's own values.",
           },
         ],
       },
@@ -443,5 +517,56 @@ export default defineConfig({
         ],
       },
     })),
+    {
+      files: [...uiSource, "apps/web/src/**"],
+      excludeFiles: [
+        "packages/ui/src/styles/**",
+        "apps/web/src/routes/opengraph-image*",
+        "apps/web/src/routes/og/**",
+      ],
+      rules: {
+        "nyte-design/no-important": "error",
+        "nyte-design/no-all-caps": "error",
+        "nyte-design/material-blur": "error",
+        "nyte-copy/plain-punctuation": "error",
+      },
+    },
+    {
+      files: ["apps/desktop/src/main/**", "apps/desktop/src/renderer/**"],
+      rules: {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            property: "sendInputEvent",
+            message:
+              "Send agent input through CDP (cdpClick, cdpKey in main/browser/browser-runtime.ts) inside keepingKeyboard, so the page gets trusted events and keyboard focus comes back.",
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/desktop/src/main/browser/browser-policy.ts"],
+      rules: {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...runtimeLoadImports,
+              {
+                name: "electron",
+                message:
+                  "browser-policy.ts holds the browser's pure rules and is tested without Electron. Call Electron from browser.ts or browser-surface-events.ts and pass plain values here.",
+              },
+            ],
+            patterns: [
+              ...uiLibraryImports,
+              ...desktopProcessImports(
+                ...(desktopProcessFolders.find(({ folder }) => folder === "main")?.forbidden ?? []),
+              ),
+            ],
+          },
+        ],
+      },
+    },
   ],
 });

@@ -25,6 +25,7 @@ export interface AppStart {
   readonly model: StoreModel | null;
   readonly thinking: StoreThinking | null;
   readonly browser: "host" | "elsewhere";
+  readonly color: boolean;
   /** The server's name when it runs on another Mac; null when it runs on this one. */
   readonly host?: string | null;
   /** What the screen says first, such as that this Mac just paired. */
@@ -93,7 +94,7 @@ export function mountApp(renderer: CliRenderer, ports: Ports, start: AppStart): 
     );
 
     const [mode, setMode] = createSignal(renderer.themeMode);
-    const theme = createMemo(() => themeFor(store.screen().theme, mode()));
+    const theme = createMemo(() => themeFor(store.screen().theme, mode(), start.color));
     const syntax = createMemo(() => syntaxStyles(theme(), renderer));
     const onTheme = (): void => void setMode(renderer.themeMode);
 

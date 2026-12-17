@@ -55,7 +55,7 @@ function Demo({ name }: { name: string }) {
   return createElement(use(loadDemo(name)));
 }
 
-/** A demo from `examples/<name>.tsx`. Its source loads when it is shown or copied. */
+/** A demo from `examples/<name>.tsx`. Its source loads when its code buttons are hovered or focused. */
 export function Example({
   name,
   align = "center",
@@ -66,6 +66,7 @@ export function Example({
   const [source, setSource] = useState<ExampleSource>();
   const [open, setOpen] = useState(false);
   const { status, copy } = useCopyConfirmation();
+  const prefetchSource = () => void loadSource(name);
 
   const toggle = async (next: boolean) => {
     if (next && !source) setSource(await loadSource(name));
@@ -81,7 +82,12 @@ export function Example({
       </div>
       <Collapsible.Root open={open} onOpenChange={(next) => void toggle(next)} xstyle={styles.code}>
         <div className="design-example-bar">
-          <Collapsible.Trigger variant="plain" xstyle={[styles.toggle, focus.ringInset]}>
+          <Collapsible.Trigger
+            variant="plain"
+            xstyle={[styles.toggle, focus.ringInset]}
+            onPointerEnter={prefetchSource}
+            onFocus={prefetchSource}
+          >
             <Collapsible.Chevron />
             {open ? "Hide code" : "Show code"}
           </Collapsible.Trigger>
@@ -90,6 +96,8 @@ export function Example({
             pill
             icon={status === "copied" ? "checkmark" : "copy"}
             aria-label={status === "copied" ? "Copied" : "Copy code"}
+            onPointerEnter={prefetchSource}
+            onFocus={prefetchSource}
             onClick={() => copy(loadSource(name).then((loaded) => loaded.code))}
           />
         </div>

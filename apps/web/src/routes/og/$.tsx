@@ -1,15 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ImageResponse } from "takumi-js/response";
 import { fixed } from "~/lib/cache";
 import { findPage } from "~/lib/docs";
 import type { DocPage } from "~/lib/docs";
 import { appName, designRoute } from "~/lib/shared";
-import { LandingCard, PageCard, cardFonts, cardSize } from "./-design-card";
 
 export const Route = createFileRoute("/og/$")({
   server: {
     handlers: {
-      GET: ({ params }) => {
+      GET: async ({ params }) => {
         const splat = params._splat ?? "";
 
         const page = splat.endsWith("/image.png")
@@ -22,6 +20,9 @@ export const Route = createFileRoute("/og/$")({
             { status: 404 },
           );
         }
+
+        const [{ ImageResponse }, { LandingCard, PageCard, cardFonts, cardSize }] =
+          await Promise.all([import("takumi-js/response"), import("./-design-card")]);
 
         if (page.url === designRoute) {
           return new ImageResponse(<LandingCard page={page} />, {
