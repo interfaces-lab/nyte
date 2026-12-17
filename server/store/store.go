@@ -444,77 +444,43 @@ func (s *Store) commit(first *writeReq) {
 	}
 
 	curGlobal := Sequence(s.seq.Load())
-	hasSeqUpdate := false
-	if failed == nil {
-		var batchChatSeq map[id.Chat]Sequence
-		for _, req := range batch {
-			if req.err != nil || req.panicked {
-				continue
+	for _, req := range batch {
+		if failed != nil || req.err != nil || req.panicked {
+			continue
+		}
+		tx := &req.tx
+		if len(tx.deleted) > 0 && int64(tx.sequence) > s.lastDeleteSeq.Load() {
+			s.lastDeleteSeq.Store(int64(tx.sequence))
+		}
+		// Each write's callbacks see the sequences the writes before it in
+		// the batch left, and its own become visible once they have run.
+		if len(tx.afterCommit) > 0 {
+			var prevChat Sequence
+			if tx.hasTouched {
+				prevChat, _ = s.ChatSequence(tx.firstTouched)
 			}
-			tx := &req.tx
-			if tx.hasTouched || len(tx.marked) > 0 || len(tx.deleted) > 0 {
-				hasSeqUpdate = true
-			}
-			if len(tx.deleted) > 0 && int64(tx.sequence) > s.lastDeleteSeq.Load() {
-				s.lastDeleteSeq.Store(int64(tx.sequence))
-			}
-			if len(tx.afterCommit) > 0 {
-				var prevChat Sequence
-				if tx.hasTouched {
-					if seq, ok := batchChatSeq[tx.firstTouched]; ok {
-						prevChat = seq
-					} else {
-						s.chatSeqMu.RLock()
-						prevChat = s.chatSeq[tx.firstTouched]
-						s.chatSeqMu.RUnlock()
-					}
-				}
-				for _, fn := range tx.afterCommit {
-					fn(prevChat, curGlobal)
-				}
-			}
-			if tx.sequence > curGlobal {
-				curGlobal = tx.sequence
-			}
-			if len(batch) > 1 && (tx.hasTouched || len(tx.marked) > 0 || len(tx.deleted) > 0) {
-				if batchChatSeq == nil {
-					batchChatSeq = make(map[id.Chat]Sequence, len(batch))
-				}
-				if tx.hasTouched {
-					batchChatSeq[tx.firstTouched] = max(batchChatSeq[tx.firstTouched], tx.sequence)
-					for chat := range tx.moreTouched {
-						batchChatSeq[chat] = max(batchChatSeq[chat], tx.sequence)
-					}
-				}
-				for _, chat := range tx.marked {
-					batchChatSeq[chat] = max(batchChatSeq[chat], tx.sequence)
-				}
-				for _, chat := range tx.deleted {
-					batchChatSeq[chat] = 0
-				}
+			for _, fn := range tx.afterCommit {
+				fn(prevChat, curGlobal)
 			}
 		}
-	}
-	if hasSeqUpdate {
+		curGlobal = max(curGlobal, tx.sequence)
+		if !tx.hasTouched && len(tx.marked) == 0 && len(tx.deleted) == 0 {
+			continue
+		}
 		s.chatSeqMu.Lock()
-		for _, req := range batch {
-			if req.err != nil || req.panicked {
-				continue
+		if tx.hasTouched {
+			s.chatSeq[tx.firstTouched] = max(s.chatSeq[tx.firstTouched], tx.sequence)
+			for chat := range tx.moreTouched {
+				s.chatSeq[chat] = max(s.chatSeq[chat], tx.sequence)
 			}
-			if req.tx.hasTouched {
-				s.chatSeq[req.tx.firstTouched] = max(s.chatSeq[req.tx.firstTouched], req.tx.sequence)
-				for chat := range req.tx.moreTouched {
-					s.chatSeq[chat] = max(s.chatSeq[chat], req.tx.sequence)
-				}
+		}
+		for _, chat := range tx.marked {
+			if prev, ok := s.chatSeq[chat]; ok {
+				s.chatSeq[chat] = max(prev, tx.sequence)
 			}
-			for _, chat := range req.tx.marked {
-				if prev, ok := s.chatSeq[chat]; ok {
-					s.chatSeq[chat] = max(prev, req.tx.sequence)
-				}
-			}
-			for _, chat := range req.tx.deleted {
-				delete(s.chatSeq, chat)
-			}
+		}
+		for _, chat := range tx.deleted {
+			delete(s.chatSeq, chat)
 		}
 		s.chatSeqMu.Unlock()
 	}
