@@ -371,29 +371,27 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			Runs:        []RunView{},
 		}
 
-		var path []store.Outlined
-		var held map[id.Entry]*store.Node[Message]
 		if chat.Head != nil {
 			maxTurns := pageTurns
 			if keep != (id.Entry{}) {
 				maxTurns = 2 * pageTurns
 			}
-			var truncated bool
-			if path, truncated, err = store.OutlineTail(ctx, from, chat.ID, *chat.Head, maxTurns); err != nil {
+			path, truncated, err := store.OutlineTail(ctx, from, chat.ID, *chat.Head, maxTurns)
+			if err != nil {
 				return err
 			}
-			paged, pageErr := page(ctx, from, chat.ID, pathRange{
+			paged, err := page(ctx, from, chat.ID, pathRange{
 				path:      path,
 				end:       len(path),
 				truncated: truncated,
 				keep:      keep,
 				detail:    detail,
 			})
-			if pageErr != nil {
-				return pageErr
+			if err != nil {
+				return err
 			}
 			change.Turns, change.Earlier = paged.turns, paged.earlier
-			held = paged.held
+			held := paged.held
 			dst.olderTurnsBytes = paged.olderTurnsBytes
 
 			named := paged.named
@@ -419,9 +417,7 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 					}
 				}
 			}
-		}
 
-		if chat.Head != nil {
 			left := contextLook
 			for i := len(path) - 1; i >= 0 && left > 0; i-- {
 				entry := path[i]
