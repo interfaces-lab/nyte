@@ -90,7 +90,7 @@ export interface Connection extends Pick<Server, "call" | "watch" | "close"> {
    * Dials now instead of waiting, once per wait, and checks that an open connection still answers.
    * Call it when the network or the route to the server changes.
    */
-  wake(options?: { readonly redial?: boolean }): void;
+  wake(): void;
   /**
    * Says the app is back from a suspension, which can kill its socket and a dial under way
    * without a word. A dial under way or a wait to retry gives way to a dial now. An open
@@ -121,11 +121,15 @@ const SERVER_DROPS_AFTER_MS = 45_000;
 const CLOSED = "The connection to the server closed.";
 const SILENT = "The server didn't answer.";
 
-type ProbeAsk = "beat" | "wake" | "resume";
-
-interface ActiveProbe {
+interface Dialed {
+  readonly socket: ServerSocket;
   readonly server: Server;
-  readonly escalate: () => void;
+  ended?: string;
+}
+
+interface Probe {
+  readonly server: Server;
+  readonly wake: () => void;
   readonly resume: () => void;
   readonly heard: () => void;
   readonly cancel: () => void;
@@ -192,41 +196,17 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
   let wakeSpent = false;
   let openedAt = 0;
   let heardAt = -Infinity;
-  let activeProbe: ActiveProbe | undefined;
+  let activeProbe: Probe | undefined;
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   let gated = false;
   let retryNow = (): void => undefined;
   const ending = new AbortController();
   const dialWaiters = new Set<DialWaiter>();
 
-  const notifyDial = (server: Server): void => {
-    if (dialWaiters.size === 0) return;
-    const waiting = [...dialWaiters];
-    dialWaiters.clear();
-    for (const waiter of waiting) waiter.resolve(server);
-  };
-
-  const failDialWaiters = (cause: unknown): void => {
-    if (dialWaiters.size === 0) return;
-    const waiting = [...dialWaiters];
-    dialWaiters.clear();
-    for (const waiter of waiting) waiter.reject(cause);
-  };
-
   const markHeard = (server: Server): void => {
     if (current !== server) return;
     heardAt = Date.now();
     if (activeProbe?.server === server) activeProbe.heard();
-  };
-
-  const startHeartbeat = (server: Server): void => {
-    clearTimeout(heartbeat);
-    const beat = (): void => {
-      if (current !== server) return;
-      if (quietFor() >= HEARTBEAT_MS) probe(server, "beat");
-      heartbeat = setTimeout(beat, HEARTBEAT_MS);
-    };
-    heartbeat = setTimeout(beat, HEARTBEAT_MS);
   };
 
   const halted = (): boolean => closed || state.get().kind === "refused";
@@ -274,56 +254,76 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     void connected().catch(() => undefined);
   };
 
-  const attempt = async (): Promise<Server> => {
+  const dialServer = (): Dialed => {
     const socket = serve.length > 0 ? dial(serve) : dial();
     const server = connect(socket, serve.length > 0 ? options.serving : undefined);
+    const link: Dialed = { socket, server };
+    socket.addEventListener("close", (event?: { readonly reason?: string }) => {
+      if (event?.reason) link.ended = event.reason;
+      drop(server, link.ended ?? CLOSED);
+    });
+    socket.addEventListener("message", () => {
+      markHeard(server);
+    });
+    return link;
+  };
+
+  const hello = (server: Server, signal: AbortSignal): Promise<ServerInfo> =>
+    server.call("server.version", {}, { signal }).catch((cause: unknown) => {
+      if (cause instanceof ServerError && cause.code === "denied" && !closed) {
+        state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
+        throw stopped();
+      }
+      throw cause;
+    });
+
+  const refuseOther = (info: ServerInfo): void => {
+    if (options.server === undefined || info.id === options.server) return;
+    state.set({
+      kind: "refused",
+      reason: "other-server",
+      message: `Server ${info.id} answered, not ${options.server}.`,
+    });
+    throw stopped();
+  };
+
+  const adopt = (server: Server, info: ServerInfo): void => {
+    current = server;
+    openedAt = Date.now();
+    heardAt = -Infinity;
+    clearTimeout(heartbeat);
+    const beat = (): void => {
+      if (current !== server) return;
+      if (quietFor() >= HEARTBEAT_MS) probe(server);
+      heartbeat = setTimeout(beat, HEARTBEAT_MS);
+    };
+    heartbeat = setTimeout(beat, HEARTBEAT_MS);
+    state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
+  };
+
+  const attempt = async (): Promise<Server> => {
+    const link = dialServer();
+    const { socket, server } = link;
     const quit = new AbortController();
     const deadline = setTimeout(
       () => quit.abort(new ServerError("unavailable", SILENT)),
       DIAL_DEADLINE_MS,
     );
     dialing = { started: Date.now(), quit, server };
-    let ended: string | undefined;
-    socket.addEventListener("close", (event?: { readonly reason?: string }) => {
-      if (event?.reason) ended = event.reason;
-      drop(server, ended ?? CLOSED);
-    });
-    socket.addEventListener("message", () => {
-      markHeard(server);
-    });
     try {
-      const handshake = server
-        .call("server.version", {}, { signal: quit.signal })
-        .catch((cause: unknown) => {
-          if (cause instanceof ServerError && cause.code === "denied" && !closed) {
-            state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
-            throw stopped();
-          }
-          throw cause;
-        });
-      notifyDial(server);
+      const handshake = hello(server, quit.signal);
+      for (const waiter of dialWaiters) waiter.resolve(server);
       const info = await handshake;
       if (quit.signal.aborted) throw quit.signal.reason;
       if (socket.readyState !== OPEN) throw new ServerError("unavailable", CLOSED);
-      if (options.server !== undefined && info.id !== options.server) {
-        state.set({
-          kind: "refused",
-          reason: "other-server",
-          message: `Server ${info.id} answered, not ${options.server}.`,
-        });
-        throw stopped();
-      }
+      refuseOther(info);
       connecting = null;
-      current = server;
-      openedAt = Date.now();
-      heardAt = -Infinity;
       if (earlyDrops < UNSTABLE_AFTER_EARLY_DROPS) wakeSpent = false;
-      startHeartbeat(server);
-      state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
+      adopt(server, info);
       return server;
     } catch (cause) {
       server.close();
-      throw ended === undefined ? cause : new ServerError("unavailable", ended);
+      throw link.ended === undefined ? cause : new ServerError("unavailable", link.ended);
     } finally {
       clearTimeout(deadline);
       dialing = undefined;
@@ -370,9 +370,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       }
     }
     connecting = null;
-    const err = stopped();
-    failDialWaiters(err);
-    throw err;
+    throw stopped();
   };
 
   const connected = (signal?: AbortSignal): Promise<Server> => {
@@ -388,47 +386,32 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     });
   };
 
-  const activeDial = (): Server | undefined => dialing?.server;
-
   const repeatableServer = (signal?: AbortSignal): Promise<Server> => {
-    if (current !== null) return Promise.resolve(current);
-    const inFlight = activeDial();
-    if (inFlight !== undefined) return Promise.resolve(inFlight);
+    const now = current ?? dialing?.server;
+    if (now !== undefined) return Promise.resolve(now);
     if (halted()) return Promise.reject(stopped());
     const ready = (connecting ??= run());
-    if (current !== null) return Promise.resolve(current);
-    const started = activeDial();
+    const started = dialing?.server;
     if (started !== undefined) return Promise.resolve(started);
 
     return new Promise((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(signal.reason);
-        return;
-      }
-      const cleanup = (): void => {
-        dialWaiters.delete(waiter);
-        signal?.removeEventListener("abort", onAbort);
-      };
+      if (signal?.aborted) return reject(signal.reason);
       const waiter: DialWaiter = {
         resolve: (server) => {
-          cleanup();
+          dialWaiters.delete(waiter);
+          signal?.removeEventListener("abort", onAbort);
           resolve(server);
         },
         reject: (cause) => {
-          cleanup();
+          dialWaiters.delete(waiter);
+          signal?.removeEventListener("abort", onAbort);
           reject(cause);
         },
       };
-      const onAbort = (): void => {
-        cleanup();
-        reject(signal?.reason);
-      };
+      const onAbort = (): void => waiter.reject(signal?.reason);
       dialWaiters.add(waiter);
       signal?.addEventListener("abort", onAbort, { once: true });
-      void ready.then(
-        (server) => waiter.resolve(server),
-        (cause: unknown) => waiter.reject(cause),
-      );
+      void ready.then(waiter.resolve, waiter.reject);
     });
   };
 
@@ -462,43 +445,30 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
 
   const quietFor = (): number => Date.now() - Math.max(openedAt, heardAt);
 
-  const probe = (live: Server, ask: ProbeAsk): void => {
-    if (activeProbe !== undefined) {
-      if (activeProbe.server === live) {
-        if (ask === "wake") activeProbe.escalate();
-        if (ask === "resume") activeProbe.resume();
-        return;
-      }
-      activeProbe.cancel();
-    }
+  const probe = (live: Server): Probe => {
+    if (activeProbe?.server === live) return activeProbe;
+    activeProbe?.cancel();
     const asked = Date.now();
     const late = new AbortController();
     let settled = false;
-    let wake = ask === "wake";
-    let blameless = ask === "resume";
+    let woken = false;
+    let blameless = false;
     let due = Infinity;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let raceTimer: ReturnType<typeof setTimeout> | undefined;
     let raceQuit: AbortController | undefined;
     let replacement: Server | undefined;
 
-    const wakeTimeoutMs = (): number =>
-      quietFor() >= WAKE_STALE_QUIET_MS ? WAKE_STALE_PROBE_MS : WAKE_PROBE_MS;
+    const racing = (): boolean => !settled && current === live && !halted() && heardAt < asked;
 
     const stopRace = (): void => {
-      if (raceTimer !== undefined) {
-        clearTimeout(raceTimer);
-        raceTimer = undefined;
-      }
-      if (raceQuit !== undefined) {
-        raceQuit.abort();
-        raceQuit = undefined;
-      }
-      if (replacement !== undefined) {
-        const loser = replacement;
-        replacement = undefined;
-        loser.close();
-      }
+      clearTimeout(raceTimer);
+      raceTimer = undefined;
+      raceQuit?.abort();
+      raceQuit = undefined;
+      const loser = replacement;
+      replacement = undefined;
+      loser?.close();
     };
 
     const cleanup = (): void => {
@@ -516,140 +486,74 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       timeout = setTimeout(() => late.abort(), Math.max(0, at - Date.now()));
     };
 
-    const startReplacement = (): void => {
+    const race = async (): Promise<void> => {
       raceTimer = undefined;
-      if (settled || current !== live || halted() || gated || heardAt >= asked) return;
+      if (!racing() || gated) return;
       const quit = new AbortController();
       raceQuit = quit;
-      void (async () => {
-        let nextServer: Server | undefined;
-        try {
-          if (options.ready !== undefined) {
-            await options.ready(quit.signal);
-            if (
-              quit.signal.aborted ||
-              settled ||
-              current !== live ||
-              halted() ||
-              heardAt >= asked
-            ) {
-              return;
-            }
-          }
-          const socket = serve.length > 0 ? dial(serve) : dial();
-          nextServer = connect(socket, serve.length > 0 ? options.serving : undefined);
-          replacement = nextServer;
-          let ended: string | undefined;
-          socket.addEventListener("close", (event?: { readonly reason?: string }) => {
-            if (event?.reason) ended = event.reason;
-            if (current === nextServer) drop(nextServer, ended ?? CLOSED);
-          });
-          socket.addEventListener("message", () => {
-            if (nextServer !== undefined) markHeard(nextServer);
-          });
-          const info = await nextServer
-            .call("server.version", {}, { signal: quit.signal })
-            .catch((cause: unknown) => {
-              if (cause instanceof ServerError && cause.code === "denied" && !closed) {
-                state.set({ kind: "refused", reason: "unpaired", message: msg(cause) });
-                throw stopped();
-              }
-              throw cause;
-            });
-          if (
-            quit.signal.aborted ||
-            settled ||
-            current !== live ||
-            halted() ||
-            heardAt >= asked ||
-            socket.readyState !== OPEN
-          ) {
-            nextServer.close();
-            return;
-          }
-          if (options.server !== undefined && info.id !== options.server) {
-            state.set({
-              kind: "refused",
-              reason: "other-server",
-              message: `Server ${info.id} answered, not ${options.server}.`,
-            });
-            nextServer.close();
-            cleanup();
-            late.abort();
-            current = null;
-            clearTimeout(heartbeat);
-            live.close();
-            return;
-          }
-          replacement = undefined;
-          raceQuit = undefined;
-          cleanup();
-          current = nextServer;
-          openedAt = Date.now();
-          heardAt = -Infinity;
-          failures = 0;
-          earlyDrops = 0;
-          wakeSpent = false;
-          startHeartbeat(nextServer);
-          state.set({ kind: "open", server: info, sameSchema: info.schema === schemaHash });
-          late.abort();
-          live.close();
-        } catch {
-          if (replacement === nextServer) replacement = undefined;
-          nextServer?.close();
-          if (halted() && current === live) {
-            cleanup();
-            late.abort();
-            current = null;
-            clearTimeout(heartbeat);
-            live.close();
-          }
+      let next: Server | undefined;
+      try {
+        if (options.ready !== undefined) {
+          await options.ready(quit.signal);
+          if (!racing()) return;
         }
-      })();
+        const link = dialServer();
+        next = link.server;
+        replacement = next;
+        const info = await hello(next, quit.signal);
+        if (!racing() || link.socket.readyState !== OPEN) {
+          next.close();
+          return;
+        }
+        refuseOther(info);
+        replacement = undefined;
+        raceQuit = undefined;
+        cleanup();
+        failures = 0;
+        earlyDrops = 0;
+        wakeSpent = false;
+        adopt(next, info);
+        late.abort();
+        live.close();
+      } catch {
+        if (replacement === next) replacement = undefined;
+        next?.close();
+        if (halted() && current === live) drop(live, CLOSED);
+      }
     };
 
-    const handle: ActiveProbe = {
+    const handle: Probe = {
       server: live,
-      escalate() {
-        if (settled || wake) return;
-        wake = true;
-        answerBy(asked + wakeTimeoutMs());
-        const raceRemaining = Math.max(0, asked + WAKE_RACE_MS - Date.now());
-        if (raceRemaining === 0) startReplacement();
-        else raceTimer = setTimeout(startReplacement, raceRemaining);
+      wake() {
+        if (settled || woken) return;
+        woken = true;
+        answerBy(asked + (quietFor() >= WAKE_STALE_QUIET_MS ? WAKE_STALE_PROBE_MS : WAKE_PROBE_MS));
+        const wait = asked + WAKE_RACE_MS - Date.now();
+        if (wait > 0) raceTimer = setTimeout(() => void race(), wait);
+        else void race();
       },
       resume() {
         if (settled) return;
         blameless = true;
         answerBy(Date.now() + RESUME_PROBE_MS);
       },
-      heard() {
-        stopRace();
-      },
+      heard: stopRace,
       cancel() {
         cleanup();
         late.abort();
       },
     };
     activeProbe = handle;
-    if (ask === "beat") answerBy(asked + PROBE_MS);
-    if (ask === "wake") {
-      answerBy(asked + wakeTimeoutMs());
-      raceTimer = setTimeout(startReplacement, WAKE_RACE_MS);
-    }
-    if (ask === "resume") answerBy(asked + RESUME_PROBE_MS);
-
-    void live.call("server.version", {}, { signal: late.signal }).then(
-      () => {
-        cleanup();
-      },
-      (cause: unknown) => {
+    answerBy(asked + PROBE_MS);
+    void live
+      .call("server.version", {}, { signal: late.signal })
+      .then(cleanup, (cause: unknown) => {
         const wasSettled = settled;
         cleanup();
         if (wasSettled || current !== live || heardAt >= asked) return;
         drop(live, late.signal.aborted ? SILENT : msg(cause), blameless);
-      },
-    );
+      });
+    return handle;
   };
 
   const watch: Server["watch"] = async function* (method, params, opts) {
@@ -663,16 +567,12 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
           methods[method].repeatable === true
             ? await repeatableServer(opts?.signal)
             : await connected(opts?.signal);
-        let done = false;
         const nextParams = watchParams(method, params, lastSequence, clearAfter);
         const iter = live.watch(method, nextParams, opts)[Symbol.asyncIterator]();
         try {
           for (;;) {
             const step = await iter.next();
-            if (step.done) {
-              done = true;
-              return step.value;
-            }
+            if (step.done) return step.value;
             patchFailures = 0;
             if (method === "turns.watch") {
               clearAfter = false;
@@ -681,11 +581,8 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
             }
             yield step.value;
           }
-        } catch (cause) {
-          done = true;
-          throw cause;
         } finally {
-          if (!done) await iter.return?.();
+          await iter.return?.();
         }
       } catch (cause) {
         if (aborted(opts?.signal)) return undefined;
@@ -716,7 +613,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
     }),
     call,
     watch,
-    wake(wakeOptions) {
+    wake() {
       const live = current;
       if (live === null) {
         const fresh =
@@ -733,11 +630,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         return drop(live, SILENT);
       }
       if (Date.now() - heardAt < WAKE_QUIET_MS) return;
-      if (wakeOptions?.redial === true) {
-        skipWait = true;
-        return drop(live, SILENT);
-      }
-      probe(live, "wake");
+      probe(live).wake();
     },
     resume() {
       if (halted()) return;
@@ -751,7 +644,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
         return;
       }
       if (quietFor() >= SERVER_DROPS_AFTER_MS) return drop(live, SILENT, true);
-      probe(live, "resume");
+      probe(live).resume();
     },
     close() {
       closed = true;
@@ -760,7 +653,7 @@ export function open(dial: Dial, options: OpenOptions = {}): Connection {
       dialing?.quit.abort(stopped());
       if (current !== null) drop(current, "The connection was closed.");
       retryNow();
-      failDialWaiters(stopped());
+      for (const waiter of dialWaiters) waiter.reject(stopped());
       state.set({ kind: "closed" });
     },
   };

@@ -411,11 +411,6 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
           if (ended?.kind === "aborted") return undefined;
           if (ended?.kind === "error" && ended.error === lost) throw lost;
           if (head === events.length) {
-            if (head > 0) {
-              events.length = 0;
-              ackable.length = 0;
-              head = 0;
-            }
             if (ended !== undefined) {
               if (ended.kind === "error") throw ended.error;
               trustServerType<Result<M>>(undefined, ended.result);
