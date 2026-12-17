@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -14,7 +18,6 @@ import (
 
 func everyCommand() (*cobra.Command, []*cobra.Command) {
 	root := newRoot(&env{})
-	root.InitDefaultHelpCmd()
 	var walk func(*cobra.Command) []*cobra.Command
 	walk = func(cmd *cobra.Command) []*cobra.Command {
 		found := []*cobra.Command{cmd}
@@ -73,6 +76,15 @@ func TestEveryCommandsHelpIsOnStdoutWithinEightyColumnsInOurWords(t *testing.T) 
 	}
 }
 
+func TestAMistypedOptionIsCalledAnOption(t *testing.T) {
+	t.Parallel()
+
+	_, stderr, code := runMain(t, "server", "stop", "--bogus")
+	if code != 2 || !strings.Contains(stderr, "unknown option: --bogus") || notOurs.MatchString(stderr) {
+		t.Errorf("nyte server stop --bogus = exit %d, %q; want exit 2 naming an unknown option", code, stderr)
+	}
+}
+
 func TestEveryExampleRunsACommandWithArgumentsItTakes(t *testing.T) {
 	t.Parallel()
 
@@ -97,6 +109,70 @@ func TestEveryExampleRunsACommandWithArgumentsItTakes(t *testing.T) {
 				t.Errorf("%s example %q: %v", cmd.CommandPath(), line, err)
 			}
 		}
+	}
+}
+
+func TestEveryFailureExitsByItsReason(t *testing.T) {
+	t.Parallel()
+
+	sources, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := token.NewFileSet()
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(files, source, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			literal, isLiteral := node.(*ast.CompositeLit)
+			if !isLiteral {
+				return true
+			}
+			if typ, named := literal.Type.(*ast.Ident); !named || typ.Name != "failure" {
+				return true
+			}
+			fields := map[string]ast.Expr{}
+			for _, element := range literal.Elts {
+				if field, keyed := element.(*ast.KeyValueExpr); keyed {
+					if key, named := field.Key.(*ast.Ident); named {
+						fields[key.Name] = field.Value
+					}
+				}
+			}
+			at := files.Position(literal.Pos())
+			exit, set := fields["exit"].(*ast.Ident)
+			if !set {
+				t.Errorf("%s: a failure without exit makes nyte exit 0", at)
+				return true
+			}
+			var reason string
+			switch given := fields["reason"].(type) {
+			case *ast.BasicLit:
+				reason, _ = strconv.Unquote(given.Value)
+			case *ast.Ident:
+				if given.Name == "reasonNotRunning" {
+					reason = reasonNotRunning
+				}
+			}
+			want := "exitFailed"
+			switch reason {
+			case "":
+				return true
+			case "usage", "missing_input", reasonNotRunning:
+				want = "exitUsage"
+			case "canceled":
+				want = "exitCanceled"
+			}
+			if exit.Name != want {
+				t.Errorf("%s: reason %q exits with %s, want %s", at, reason, exit.Name, want)
+			}
+			return true
+		})
 	}
 }
 

@@ -31,7 +31,7 @@ func apiCommand(e *env) *cobra.Command {
 		list,
 		&cobra.Command{
 			Use:   "describe <METHOD>",
-			Short: "Print a method's description and its params and result schemas",
+			Short: "Print a method's description, params and result schemas",
 			Long:  "The schemas come with the types they name.",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 {
