@@ -370,6 +370,26 @@ export default defineConfig({
       rules: { "nyte-ios/theme-values": "error" },
     },
     {
+      files: ["apps/ios/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "apps/ios/src/computers/host-http.ts",
+        "apps/ios/src/computers/tailnet.ts",
+        "apps/ios/src/media/photo-export.ts",
+      ],
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          reflectGlobal,
+          { name: "require", message: runtimeLoadMessage },
+          ...["fetch", "WebSocket"].map((name) => ({
+            name,
+            message:
+              "React Native's network calls skip Nyte's own Tailscale node, so they fail on the built-in route. Reach a server through hostDownload, hostUpload or hostHead (computers/host-http.ts), or a socket from hostSocket or controlSocket (computers/tailnet.ts).",
+          })),
+        ],
+      },
+    },
+    {
       files: ["apps/ios/src/app/**/*.{ts,tsx}"],
       excludeFiles: ["apps/ios/src/app/_layout.tsx"],
       rules: {

@@ -24,7 +24,7 @@ Read visual values from tokens; add a token only for a new reusable decision. Li
 ## Materials and hairlines
 
 - **Glass and Classic are one switch, never two themes.** Glass uses `windowWash`, `sidebarMaterial`, `surfaceMaterial` and `popupMaterial`. Classic sets `--nyte-reduce-transparency: 1` (from `preferences.reduceTransparency`, Reduce Transparency or Increase Contrast), which turns each material opaque (`bgChrome`, `bgBase`, `bgElevated`). Never add a second set of surface colours.
-- **Draw 1px edges with `hairline.*`** (`tableCell`, `controlRing`, `ringAfter`, `ring`), never 1px borders or compensating padding.
+- **Draw a dividing edge with `hairline.*`** (`tableCell`, `blockEnd`, `controlRing`, `ring`). It takes no layout space, so nothing needs compensating padding, and it draws its own forced-colours edge. Use an `*After` variant when a child paints over the box. A real border is right for a control's own outline (slider thumb, checkbox), a focus or forced-colours outline, and a renderer without box shadows, such as the OG cards.
 - **One hairline style per box.** Don't combine a hairline with `boxShadow`, an edge style with `borderImage`, or `ring` with `outline*`: forced-colours edges use them, and StyleX merges per property with ui's layer below app's.
 - Put a raised box's shadow in `--nyte-hairline-elevation` (registered non-inherited in `hairline.css`).
 - `ringAfter`, `floatingRing`, `controlRing`, `startsAfter`, `endsAfter`, `inlineStartAfter` and `pressedRing` draw on `::after` and need a positioned box.
