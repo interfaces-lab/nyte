@@ -232,17 +232,7 @@ func (c *Chats) rowsWith(rows []store.Row, retrying map[id.Chat]bool, now map[id
 	return shown
 }
 
-func (c *Chats) rowsOf(rows []store.Row) []Row {
-	retrying, now := c.snapshotListLive()
-	return c.rowsWith(rows, retrying, now)
-}
-
-func (c *Chats) fitPage(rows []store.Row, count int, budget *int) ([]Row, bool) {
-	retrying, now := c.snapshotListLive()
-	return c.fitPageWith(rows, count, budget, retrying, now)
-}
-
-func (c *Chats) fitPageWith(rows []store.Row, count int, budget *int, retrying map[id.Chat]bool, now map[id.Chat]doing) ([]Row, bool) {
+func (c *Chats) fitPage(rows []store.Row, count int, budget *int, retrying map[id.Chat]bool, now map[id.Chat]doing) ([]Row, bool) {
 	page := c.rowsWith(rows[:min(len(rows), count)], retrying, now)
 	shown := fit(page, budget)
 	if len(shown) == 0 && len(page) > 0 {
@@ -397,7 +387,8 @@ func (c *Chats) list(ctx context.Context, _ api.Owner, p listParams) (ListPage, 
 		return ListPage{}, err
 	}
 	left := listBytes
-	shown, more := c.fitPage(listed, listRows, &left)
+	retrying, now := c.snapshotListLive()
+	shown, more := c.fitPage(listed, listRows, &left, retrying, now)
 	return ListPage{Chats: shown, More: more}, nil
 }
 
@@ -418,7 +409,7 @@ type builtList struct {
 func (c *Chats) buildListChange(next *builtList, rows int, retrying map[id.Chat]bool, now map[id.Chat]doing) {
 	budget := listBytes * ((rows + listRows - 1) / listRows)
 	left := budget
-	shown, more := c.fitPageWith(next.roots, rows, &left, retrying, now)
+	shown, more := c.fitPage(next.roots, rows, &left, retrying, now)
 	next.shownRoots = len(shown)
 	next.rootsUsed = budget - left
 	beside := listBytes
@@ -450,22 +441,11 @@ func listLiveChanged(last *builtList, skip id.Chat, retrying map[id.Chat]bool, n
 	if len(last.busy) > len(last.busyDoing) {
 		return true
 	}
-	for i := range last.change.Chats {
-		row := &last.change.Chats[i]
-		if row.ID == skip || !row.Status.Live() {
-			continue
-		}
-		if row.Retrying != retrying[row.ID] {
-			return true
-		}
-	}
-	for i := range last.change.Pinned {
-		row := &last.change.Pinned[i]
-		if row.ID == skip || !row.Status.Live() {
-			continue
-		}
-		if row.Retrying != retrying[row.ID] {
-			return true
+	for _, rows := range [...][]Row{last.change.Chats, last.change.Pinned} {
+		for i := range rows {
+			if row := &rows[i]; row.ID != skip && row.Status.Live() && row.Retrying != retrying[row.ID] {
+				return true
+			}
 		}
 	}
 	for i, row := range last.change.Chats[last.shownRoots:] {
