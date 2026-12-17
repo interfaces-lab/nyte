@@ -732,18 +732,15 @@ func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
 		Offset int    `json:"offset"`
 		Text   string `json:"text"`
 	}
-	got := working.Until(func(j *nytetest.JSON) bool {
-		live := j.Decode[struct {
-			Live *struct {
-				Items []liveTool `json:"items"`
-			} `json:"live"`
-		}]("").Live
-		return live != nil && len(live.Items) == 1 && live.Items[0].Offset == wantOffset
-	}).Decode[struct {
+	type shown struct {
 		Live *struct {
 			Items []liveTool `json:"items"`
 		} `json:"live"`
-	}]("").Live.Items[0]
+	}
+	got := working.Until(func(j *nytetest.JSON) bool {
+		live := j.Decode[shown]("").Live
+		return live != nil && len(live.Items) == 1 && live.Items[0].Offset == wantOffset
+	}).Decode[shown]("").Live.Items[0]
 
 	if got.Text != wantText || got.Offset != wantOffset {
 		t.Errorf("tool draft got offset %d len %d, want offset %d len %d", got.Offset, len(got.Text), wantOffset, len(wantText))
