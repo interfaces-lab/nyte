@@ -1,4 +1,5 @@
 import { props } from "@stylexjs/stylex";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 import { Command } from "@nyte-ai/ui/command";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -104,7 +105,10 @@ export function FilePalette({
   const mode = paletteMode(query ?? "", commands !== undefined);
   const tab = TABS.find((entry) => entry.value === mode.kind) ?? TABS[1];
 
+  const skipFinalFocus = useRef(false);
+
   const run = (action: () => void): void => {
+    skipFinalFocus.current = true;
     onClose();
     action();
   };
@@ -146,6 +150,13 @@ export function FilePalette({
         items={rows.map((row) => row.key)}
         value={query ?? ""}
         onValueChange={onQueryChange}
+        finalFocus={() => {
+          const skip = skipFinalFocus.current;
+
+          skipFinalFocus.current = false;
+
+          return !skip;
+        }}
       >
         <FileTypeIconSprite />
         <Command.Input

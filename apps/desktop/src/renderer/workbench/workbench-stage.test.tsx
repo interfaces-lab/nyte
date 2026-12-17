@@ -33,7 +33,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function renderStage(): string {
+function renderStage(card = false): string {
   folders += 1;
   const folder = `/work/stage-${String(folders)}`;
 
@@ -46,7 +46,7 @@ function renderStage(): string {
   root = createRoot(container);
   act(() =>
     root?.render(
-      <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac>
+      <WorkbenchStage connection={connection} folder={folder} runs={undefined} mac card={card}>
         <p>chat</p>
       </WorkbenchStage>,
     ),
@@ -135,4 +135,44 @@ test("the open panel's first row holds its tabs, then Maximize and Close", () =>
   expect(buttons().slice(-2)).toEqual(["Restore workbench", "Close workbench"]);
   press("Restore workbench");
   expect(chatHost().inert).toBe(false);
+});
+
+test("groups inside the workbench's card stay parted by a ruled separator, and the panel's own sash draws a rule only where it shares a card with the chat", () => {
+  const split = (folder: string): void => {
+    const layout = workbench.getView(folder).layout;
+    const group = layout === null ? undefined : findGroup(layout.root, "two");
+
+    if (group === undefined) throw new Error("no group");
+    act(() =>
+      workbench.dispatch(folder, {
+        kind: "layout",
+        action: {
+          kind: "move",
+          pane: "two",
+          place: { kind: "beside", target: group.id, edge: "bottom" },
+        },
+      }),
+    );
+  };
+  const styles = (label: string): string[] => [
+    ...(document.querySelector(`[role="separator"][aria-label="${label}"]`)?.classList ?? []),
+  ];
+  const extra = (ruled: readonly string[], bare: readonly string[]): number =>
+    ruled.filter((name) => !bare.includes(name)).length;
+
+  split(renderStage(true));
+  const inCardStage = {
+    panel: styles("Resize workbench"),
+    groups: styles("Resize workbench groups"),
+  };
+
+  expect(inCardStage.panel.length).toBeGreaterThan(0);
+  expect(extra(inCardStage.groups, inCardStage.panel)).toBeGreaterThan(1);
+
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  split(renderStage(false));
+  const sharedCard = styles("Resize workbench");
+
+  expect(extra(sharedCard, inCardStage.panel)).toBeGreaterThan(1);
 });

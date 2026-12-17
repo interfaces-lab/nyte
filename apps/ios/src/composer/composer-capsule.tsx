@@ -349,7 +349,12 @@ function Field({ placeholder }: { placeholder: string }) {
             height: composer.expanded ? undefined : minHeight,
             minHeight: minHeight + (remeasure ? REMEASURE_NUDGE : 0),
             maxHeight,
-            textAlign: I18nManager.isRTL ? "right" : "left",
+            textAlign:
+              !composer.expanded && field.value === ""
+                ? "center"
+                : I18nManager.isRTL
+                  ? "right"
+                  : "left",
             color: dictating ? theme.link : theme.label,
           },
         ]}

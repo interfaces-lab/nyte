@@ -5,7 +5,8 @@ import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
 import { glanceWork } from "../src/activity/activity-glance.ts";
 import { tellStory } from "../src/activity/activity-story.ts";
 import WorkActivity from "../src/activity/live-activity.tsx";
-import { readWorkProps, workPropsJson } from "../src/activity/work-props.ts";
+import { workPropsJson } from "../src/activity/work-props.ts";
+import type { WorkProps } from "../src/activity/work-props.ts";
 
 const SERVER = "server_1";
 
@@ -41,12 +42,12 @@ function blocked(id: string, chat: string, extra: Partial<ActivityRecord> = {}):
   return { id, app: "agent", state: "blocked", kind: "question", chat, ...extra };
 }
 
-const PUSHED = {
+const WORK: WorkProps = {
   server: SERVER,
   waiting: [{ chat: "a", title: "Fix the build", kind: "permission" }],
   working: [{ chat: "b", title: "Write docs", since: 1_700_000_000 }],
-  waiting_count: 1,
-  working_count: 1,
+  waitingCount: 1,
+  workingCount: 1,
 };
 
 describe("glanceWork", () => {
@@ -73,8 +74,8 @@ describe("glanceWork", () => {
       server: SERVER,
       waiting: [{ chat: "a", title: "Chat a", kind: "permission" }],
       working: [{ chat: "b", title: "Chat b", since: 1_700_000_000 }],
-      waiting_count: 1,
-      working_count: 1,
+      waitingCount: 1,
+      workingCount: 1,
     });
   });
 
@@ -87,36 +88,18 @@ describe("glanceWork", () => {
   });
 });
 
-describe("readWorkProps", () => {
-  it("reads the server's props and writes them back unchanged", () => {
-    const work = readWorkProps(PUSHED);
-
-    expect(work).toBeDefined();
-    expect(work === undefined ? undefined : workPropsJson(work)).toEqual(PUSHED);
-  });
-
-  it("refuses props without a server or lists, and drops chats it can't read", () => {
-    expect(readWorkProps({})).toBeUndefined();
-    expect(readWorkProps({ server: SERVER, waiting: [] })).toBeUndefined();
-    expect(
-      readWorkProps({ server: SERVER, waiting: [{ chat: 1 }], working: [], waiting_count: 1 }),
-    ).toEqual({ server: SERVER, waiting: [], working: [], waitingCount: 1, workingCount: 0 });
-  });
-});
-
 describe("tellStory", () => {
   it("leads with the chats that need the owner and counts the rest", () => {
-    const work = readWorkProps({
-      ...PUSHED,
+    const story = tellStory({
+      ...WORK,
       waiting: [
         { chat: "a", title: "A", kind: "question" },
-        { chat: "b", title: "B" },
-        { chat: "c", title: "C" },
+        { chat: "b", title: "B", kind: undefined },
+        { chat: "c", title: "C", kind: undefined },
       ],
-      waiting_count: 4,
-      working_count: 2,
+      waitingCount: 4,
+      workingCount: 2,
     });
-    const story = work === undefined ? undefined : tellStory(work);
 
     expect(story?.headline).toBe("4 need you");
     expect(story?.rest).toBe("+2 more \u00B7 +2 working");
@@ -127,9 +110,7 @@ describe("tellStory", () => {
   });
 
   it("runs a clock for one working chat and tells nothing when all is idle", () => {
-    const work = readWorkProps({ ...PUSHED, waiting: [], waiting_count: 0 });
-
-    expect(work === undefined ? undefined : tellStory(work)?.clock).toBe(1_700_000_000_000);
+    expect(tellStory({ ...WORK, waiting: [], waitingCount: 0 })?.clock).toBe(1_700_000_000_000);
     expect(
       tellStory({ server: SERVER, waiting: [], working: [], waitingCount: 0, workingCount: 0 }),
     ).toBeUndefined();
@@ -137,13 +118,34 @@ describe("tellStory", () => {
 });
 
 describe("WorkActivity", () => {
-  it("renders the pushed props with links into the server's chats", () => {
-    const json = JSON.stringify(renderLiveActivityToJson(WorkActivity(PUSHED, ENVIRONMENT)));
+  it("renders the props with links into the server's chats", () => {
+    const json = JSON.stringify(renderLiveActivityToJson(WorkActivity(WORK, ENVIRONMENT)));
 
     expect(json).toContain("1 needs you");
     expect(json).toContain("Fix the build");
     expect(json).toContain("Needs your approval");
     expect(json).toContain("host/server_1/chat/a");
+  });
+
+  it("bounds the timer and keeps the hero moon on the lock screen only", () => {
+    const soloWorking: WorkProps = { ...WORK, waiting: [], waitingCount: 0 };
+    const rendered = renderLiveActivityToJson(WorkActivity(soloWorking, ENVIRONMENT));
+    const styles = rendered.s ?? [];
+
+    expect(styles.every((style) => style !== null && typeof style === "object")).toBe(true);
+    expect(styles).toContainEqual(expect.objectContaining({ ta: "right", w: 42, maxh: 18 }));
+
+    const moonStyle = styles.findIndex((style) => style["w"] === 76);
+
+    expect(JSON.stringify(rendered.ls)).toContain(`"s":${String(moonStyle)}`);
+    expect(JSON.stringify(rendered.isl_exp_b)).not.toContain(`"s":${String(moonStyle)}`);
+
+    const stale = renderLiveActivityToJson(
+      WorkActivity(soloWorking, { ...ENVIRONMENT, isStale: true }),
+    );
+
+    expect(JSON.stringify(stale.isl_cmp_t)).toContain('"1"');
+    expect(JSON.stringify(stale.isl_exp_t)).toContain("Not live");
   });
 
   it("renders nothing for props it can't read", () => {

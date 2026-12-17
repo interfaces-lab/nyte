@@ -322,6 +322,7 @@ const buttonVariants = create({
 const contentStyles = create({
   content: {
     display: "inline-flex",
+    minWidth: 0,
     alignItems: "center",
     justifyContent: "center",
     gap: "inherit",

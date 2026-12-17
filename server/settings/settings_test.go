@@ -26,7 +26,7 @@ func start(t *testing.T, builtIn []settings.Declaration) (*nytetest.Client, *set
 			t.Error(err)
 		}
 	})
-	svc := settings.New(db, builtIn)
+	svc := settings.New(db, builtIn, nil)
 	return nytetest.NewRegistry(t, api.NewRegistry(svc.Methods()...)).Owner(), svc
 }
 
@@ -151,18 +151,18 @@ func TestAnExtensionsSettingsAreItsOwnUntilItWithdrawsThem(t *testing.T) {
 	}
 	ids()
 
-	withdrawOld, err := svc.Declare("deploy", []settings.Declaration{{ID: "deploy.region", Title: "Region", Type: settings.TypeText, Default: api.JSON(`"eu"`)}})
+	withdrawOld, err := svc.Declare("deploy", []settings.Declaration{{ID: "deploy.region", Title: "Region", Type: settings.TypeText, Default: api.JSON(`"eu"`)}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(); !slices.Equal(got, []string{"server/server.flag", "deploy/deploy.region"}) {
 		t.Fatalf("after deploy declared, settings.watch has %v", got)
 	}
-	if _, refused := svc.Declare("other", []settings.Declaration{{ID: "deploy.region", Title: "Mine", Type: settings.TypeSwitch}}); refused == nil {
+	if _, refused := svc.Declare("other", []settings.Declaration{{ID: "deploy.region", Title: "Mine", Type: settings.TypeSwitch}}, nil); refused == nil {
 		t.Error("another source took deploy's setting")
 	}
 
-	withdrawNew, err := svc.Declare("deploy", []settings.Declaration{{ID: "deploy.cluster", Title: "Cluster", Type: settings.TypeText}})
+	withdrawNew, err := svc.Declare("deploy", []settings.Declaration{{ID: "deploy.cluster", Title: "Cluster", Type: settings.TypeText}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,5 +190,40 @@ func TestAnExtensionDeclaresOnlyItsOwnSettings(t *testing.T) {
 	}
 	if err := settings.Check("deploy", []settings.Declaration{{ID: "deploy.b", Title: "B", Type: settings.TypeSwitch}}); err != nil {
 		t.Errorf("deploy couldn't declare deploy.b: %v", err)
+	}
+}
+
+func TestTheFirstSourceToGiveASectionAnIconKeepsIt(t *testing.T) {
+	t.Parallel()
+
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	svc := settings.New(db, nil, []settings.Section{{Title: "Storage", Icon: "archive"}})
+	owner := nytetest.NewRegistry(t, api.NewRegistry(svc.Methods()...)).Owner()
+	w := owner.Watch("settings.watch", params{})
+	sections := func() []settings.Section { return w.Next().Decode[[]settings.Section]("sections") }
+
+	if got := sections(); !slices.Equal(got, []settings.Section{{Title: "Storage", Icon: "archive"}}) {
+		t.Fatalf("at first settings.watch has the sections %v, want the server's", got)
+	}
+
+	withdraw, err := svc.Declare("web", nil, []settings.Section{{Title: "Storage", Icon: "database"}, {Title: "Web Search", Icon: "globe"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sections(); !slices.Equal(got, []settings.Section{{Title: "Storage", Icon: "archive"}, {Title: "Web Search", Icon: "globe"}}) {
+		t.Fatalf("after web declared, settings.watch has the sections %v, want Storage's icon kept and Web Search's added", got)
+	}
+
+	withdraw()
+	if got := sections(); !slices.Equal(got, []settings.Section{{Title: "Storage", Icon: "archive"}}) {
+		t.Fatalf("after web withdrew, settings.watch has the sections %v", got)
 	}
 }

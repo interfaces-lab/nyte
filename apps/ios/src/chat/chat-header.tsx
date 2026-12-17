@@ -11,7 +11,6 @@ import {
   formatTokens,
 } from "@nyte-ai/sdk/view";
 import { useSessionActions } from "../inbox/session-actions.ts";
-import { GLASS_TITLE_INSET, GlassTitle } from "../ui/glass.tsx";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
 import { sizes, space, textStyles } from "../ui/theme.ts";
@@ -123,7 +122,7 @@ function chatRowOrHeader(active: ActiveChat): ChatsRow {
   };
 }
 
-const SOFT_HEADER = { top: "soft", bottom: "hidden" } as const;
+const SOFT_HEADER = { top: "soft", bottom: "soft" } as const;
 
 const HIDDEN_EDGES = { top: "hidden", bottom: "hidden" } as const;
 
@@ -139,16 +138,14 @@ function renderChatTitle(props: { children: string }) {
 
 function ChatTitle({ children: title }: { children: string }) {
   const windowWidth = useWindowDimensions().width;
-  const maxWidth = windowWidth - 2 * BAR_ITEM_SPAN - 2 * GLASS_TITLE_INSET;
+  const maxWidth = windowWidth - 2 * BAR_ITEM_SPAN;
 
   if (title === "") return null;
 
   return (
-    <GlassTitle>
-      <html.span role="heading" style={[textStyles.title, styles.title(maxWidth)]}>
-        {title}
-      </html.span>
-    </GlassTitle>
+    <html.span role="heading" style={[textStyles.title, styles.title(maxWidth)]}>
+      {title}
+    </html.span>
   );
 }
 

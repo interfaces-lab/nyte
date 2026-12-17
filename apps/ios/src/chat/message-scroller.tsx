@@ -11,7 +11,7 @@ import { useHost } from "../computers/host-context.tsx";
 import { useTranscriptFont } from "../settings/preferences.ts";
 import { useSaveWhenQuiet } from "../store/quiet.ts";
 import { useReadingColumn, useScreenInsets } from "../ui/layout.tsx";
-import { sizes } from "../ui/theme.ts";
+import { sizes, space } from "../ui/theme.ts";
 import { createMessageHeights, heightScope, matchingHeights } from "./message-heights.ts";
 import type { MeasuredItem } from "./message-heights.ts";
 import { INITIAL_SCROLL_AWAY, reduceScrollAway } from "./message-scroller-state.ts";
@@ -29,10 +29,11 @@ export function useMessageScroller() {
   const reduceMotion = useReducedMotion();
   const [away, setAway] = useState(false);
 
+  const { bottom } = useScreenInsets();
   const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(
     listRef,
     dockRef,
-    INITIAL_DOCK_HEIGHT,
+    INITIAL_DOCK_HEIGHT + bottom,
   );
 
   const transition = (event: ScrollAwayEvent) => {
@@ -129,7 +130,7 @@ export function MessageScroller<T extends MeasuredItem>({
   const { width } = useReadingColumn();
   const { fontScale } = useWindowDimensions();
   const font = useTranscriptFont().value;
-  const scope = heightScope(chat, width, fontScale, font);
+  const scope = heightScope(chat, width - 2 * space.turn, fontScale, font);
   const [measurements] = useState(createMessageHeights);
   const restored = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(false);
@@ -181,11 +182,14 @@ export function MessageScroller<T extends MeasuredItem>({
       initialScrollAtEnd
       maintainScrollAtEnd={!away}
       keyboardLiftBehavior="whenAtEnd"
-      keyboardOffset={insets.keyboardOffset}
+      keyboardOffset={insets.bottom}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never"
-      scrollIndicatorInsets={{ top: insets.top }}
+      scrollIndicatorInsets={{
+        top: insets.top,
+        bottom: insets.bottom + INITIAL_DOCK_HEIGHT,
+      }}
       contentInsetEndAdjustment={contentInsetEndAdjustment}
       onScrollBeginDrag={onScrollBeginDrag}
       onScrollEndDrag={onScrollEndDrag}

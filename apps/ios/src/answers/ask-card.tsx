@@ -6,7 +6,7 @@ import { cards, radii, sizes, space, textStyles, textTones, tokens } from "../ui
 /** The card an ask draws in the transcript's footer, labelled by its heading. */
 export function AskCard({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div role="group" aria-labelledby={labelledBy} style={styles.card}>
         {children}
       </html.div>

@@ -1,5 +1,5 @@
-import { ProjectsScreen } from "../../../inbox/projects-screen.tsx";
+import { UsageScreen } from "../../../inbox/projects-screen.tsx";
 
 export default function Projects() {
-  return <ProjectsScreen />;
+  return <UsageScreen />;
 }

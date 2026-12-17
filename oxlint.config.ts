@@ -320,7 +320,10 @@ export default defineConfig({
     },
     {
       files: ["apps/web/src/**/*.{ts,tsx}"],
-      excludeFiles: ["apps/web/src/components/landing/hero-5/core-mosaic.tsx"],
+      excludeFiles: [
+        "apps/web/src/components/landing/hero-5/core-mosaic.tsx",
+        "apps/web/src/components/landing/next/app-window.tsx",
+      ],
       rules: {
         "react/forbid-elements": [
           "error",

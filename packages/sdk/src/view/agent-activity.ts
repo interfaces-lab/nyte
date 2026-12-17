@@ -15,12 +15,16 @@ function activityDetail(
       return placeName(called.path, cwd);
     case "shell":
       return condensedCommand(called.command, cwd);
+    case "search":
+      return called.path === undefined
+        ? called.query
+        : `${called.query} in ${placeName(called.path, cwd)}`;
     case "delegate":
       return called.title ?? rows.find((row) => row.id === called.child)?.title ?? "subagent";
     case "custom": {
       const custom = customTool(called.label);
 
-      if (custom.name === undefined) return custom.detail;
+      if (custom.name === undefined) return called.detail ?? custom.detail;
 
       return custom.server === undefined ? custom.name : `${custom.name} in ${custom.server}`;
     }

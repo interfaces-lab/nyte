@@ -29,6 +29,7 @@ export function FolderTerminalsRow({
 
   return (
     <Row
+      inset="composer"
       href={terminalsHref(scope)}
       menu={workspace.exists ? newTerminalMenu(workspace.path, actions) : undefined}
       accessibilityLabel={["Terminals", summary].filter(Boolean).join(", ")}

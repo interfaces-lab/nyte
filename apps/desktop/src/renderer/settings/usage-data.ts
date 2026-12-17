@@ -22,8 +22,6 @@ interface UsageQueryView {
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-let lastRead: UsageRead | undefined;
-
 function usageKey(window: UsageWindow): string {
   return `${window.sinceDay ?? "all"}..${window.untilDay}`;
 }
@@ -52,7 +50,7 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
     readonly read: UsageRead | undefined;
     readonly error: { readonly key: string; readonly error: Error } | undefined;
     readonly settled: string | undefined;
-  }>({ read: lastRead, error: undefined, settled: undefined });
+  }>({ read: undefined, error: undefined, settled: undefined });
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Reads the window from the server whenever it or a refresh asks, and keeps the last good read while it does.
   useEffect(() => {
@@ -60,8 +58,11 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
     readUsageAndPriorPeriod(connection, window).then(
       (list) => {
         if (!current) return;
-        lastRead = { key, window, list, readAt: Date.now() };
-        setState({ read: lastRead, error: undefined, settled: asking });
+        setState({
+          read: { key, window, list, readAt: Date.now() },
+          error: undefined,
+          settled: asking,
+        });
       },
       (cause: unknown) => {
         if (!current) return;

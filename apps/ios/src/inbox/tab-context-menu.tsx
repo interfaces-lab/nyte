@@ -124,6 +124,7 @@ export function TabContextMenu({
                   animationDuration: MATERIALIZE_SECONDS,
                 }
           }
+          tintColor={opaque ? undefined : theme.glassTint}
           isInteractive
           onLayout={laidOut ? undefined : () => setLaidOut(true)}
           style={[

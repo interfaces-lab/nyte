@@ -11,13 +11,10 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { AnimatedStyle, SharedValue } from "react-native-reanimated";
-import { radii, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
+import { radii, sizes, useForcedScheme, useTheme } from "./theme.ts";
 
 const MATERIALIZE_SECONDS = 0.16;
 const LENS_MATERIAL_MS = 120;
-
-/** The space `GlassTitle` adds on each side of its title. */
-export const GLASS_TITLE_INSET = space.gutter;
 
 const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
 
@@ -84,6 +81,7 @@ export function GlassSurface(
           animate: !reduced && !opaque,
           animationDuration: MATERIALIZE_SECONDS,
         }}
+        tintColor={opaque ? undefined : theme.glassTint}
         isInteractive
         colorScheme={forcedScheme ?? "auto"}
         pointerEvents={props.pointerEvents}
@@ -102,6 +100,7 @@ export function GlassSurface(
           animate: !reduced && !opaque,
           animationDuration: MATERIALIZE_SECONDS,
         }}
+        tintColor={opaque ? undefined : theme.glassTint}
         colorScheme={forcedScheme ?? "auto"}
         onLayout={laidOut ? undefined : () => setLaidOut(true)}
         style={[surface.menu, fill]}
@@ -117,36 +116,13 @@ export function GlassSurface(
     <View style={[surface.capsule, corners, !props.suppressed && fill]}>
       <GlassView
         glassEffectStyle={opaque || props.suppressed ? "none" : "regular"}
+        tintColor={opaque || props.suppressed ? undefined : theme.glassTint}
         colorScheme={forcedScheme ?? "auto"}
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, corners]}
       />
       {props.children}
     </View>
-  );
-}
-
-/**
- * The glass capsule a screen's title sits in, in the middle of the navigation bar, so the title
- * stays readable over the content that scrolls under the bar. It isn't a control, so it doesn't
- * bulge under a finger. Under Reduce Transparency it is a solid fill.
- */
-export function GlassTitle({ children }: { children: ReactNode }) {
-  const theme = useTheme();
-  const forcedScheme = useForcedScheme();
-  const opaque = useReduceTransparency();
-
-  return (
-    <GlassView
-      glassEffectStyle={opaque ? "none" : "regular"}
-      colorScheme={forcedScheme ?? "auto"}
-      style={[
-        surface.title,
-        opaque && { backgroundColor: theme.elevated, boxShadow: theme.elevatedShadow },
-      ]}
-    >
-      {children}
-    </GlassView>
   );
 }
 
@@ -174,8 +150,9 @@ export function GlassLens({
       animationDuration: LENS_MATERIAL_MS / 1000,
     },
   }));
+  const restingFill = opaque ? theme.opaqueCard : theme.trayLens;
   const matte = useAnimatedStyle(() => {
-    const backgroundColor = active.get() && !opaque ? "transparent" : theme.opaqueCard;
+    const backgroundColor = active.get() && !opaque ? "transparent" : restingFill;
     return {
       backgroundColor:
         reduced || opaque
@@ -187,6 +164,7 @@ export function GlassLens({
   return (
     <AnimatedGlassView
       glassEffectStyle="none"
+      tintColor={opaque ? undefined : theme.glassTint}
       animatedProps={material}
       colorScheme={forcedScheme ?? "auto"}
       pointerEvents="none"
@@ -204,12 +182,6 @@ const surface = StyleSheet.create({
   pill: { borderRadius: radii.capsule, borderCurve: "circular" },
   expanded: { borderRadius: radii.group, borderCurve: "continuous" },
   menu: { flex: 1, borderRadius: radii.group, borderCurve: "continuous" },
-  title: {
-    paddingInline: GLASS_TITLE_INSET,
-    paddingBlock: space.control,
-    borderRadius: radii.capsule,
-    borderCurve: "continuous",
-  },
   morph: { position: "absolute", overflow: "hidden", borderCurve: "continuous" },
   lens: { position: "absolute", borderRadius: radii.capsule, borderCurve: "continuous" },
 });

@@ -57,14 +57,7 @@ type Retry struct {
 type liveDetail uint8
 
 const (
-	// liveKinds is turns.watch's: the text of a reply and of a retry notice,
-	// and only the kind of thinking and of tools' output.
-	liveKinds liveDetail = iota
-	// liveInputs is work.watch's with brief: liveKinds and a named tool's
-	// input.
-	liveInputs
-	// liveFull is work.watch's: liveInputs and the text of thinking and of
-	// tools' output.
+	liveInputs liveDetail = iota
 	liveFull
 )
 
@@ -170,6 +163,11 @@ func (w *working) retry() *Retry {
 func (d *draft) append(head id.Entry, p progressParams) bool {
 	item, kind := p.Item, p.Kind
 	items := &d.tools
+	if kind != LiveCompaction && d.after == head {
+		d.reply = slices.DeleteFunc(d.reply, func(existing *draftItem) bool {
+			return existing.kind == LiveCompaction
+		})
+	}
 	if kind != LiveTool {
 		items = &d.reply
 		if d.after != head {

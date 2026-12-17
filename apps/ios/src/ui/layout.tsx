@@ -1,12 +1,13 @@
 import { createContext, use, useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, ViewInstance, ViewProps, ViewStyle } from "react-native";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import { css, html } from "react-strict-dom";
-import { BottomFade } from "./bottom-fade.tsx";
+import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
+import { useReduceTransparency } from "./glass.tsx";
 import { KeyboardDock } from "./keyboard.tsx";
 import { sizes, space, useTheme } from "./theme.ts";
 
@@ -32,16 +33,12 @@ export interface ScreenInsets {
   readonly header: number;
   /** Top inset to clear the navigation bar or status bar. */
   readonly top: number;
-  /** Local bottom safe area remaining inside this scene's viewport (`0` when `BottomChrome > 0`). */
+  /** Bottom inset inside this scene's viewport (`BottomChrome || safe.bottom`). */
   readonly bottom: number;
-  /** Space reserved beneath this scene by outer chrome (`HomeTray` + physical bottom safe area). */
-  readonly bottomChrome: number;
   /** Measured height of an overlay dock inside this screen. */
   readonly dock: number;
   /** Bottom clearance for scrollable content (`max(bottom, dock)`). */
   readonly contentBottom: number;
-  /** Distance from the physical window bottom to this scene's bottom dock (`BottomChrome || safe.bottom`). */
-  readonly keyboardOffset: number;
   /** Horizontal safe area insets. */
   readonly left: number;
   readonly right: number;
@@ -49,7 +46,7 @@ export interface ScreenInsets {
 
 /**
  * Single source of truth for vertical & horizontal screen geometry: physical safe area, native
- * stack header height, persistent outer bottom chrome, overlay dock height, and keyboard offset.
+ * stack header height, persistent outer bottom chrome, and overlay dock height.
  */
 export function useScreenInsets(): ScreenInsets {
   const safe = useSafeAreaInsets();
@@ -57,18 +54,15 @@ export function useScreenInsets(): ScreenInsets {
   const header = typeof rawHeader === "number" ? rawHeader : 0;
   const bottomChrome = use(BottomChrome);
   const dock = use(DockHeight);
-  const bottom = bottomChrome > 0 ? 0 : safe.bottom;
-  const keyboardOffset = bottomChrome > 0 ? bottomChrome : safe.bottom;
+  const bottom = bottomChrome > 0 ? bottomChrome : safe.bottom;
 
   return {
     safe,
     header,
     top: header > 0 ? header : safe.top,
     bottom,
-    bottomChrome,
     dock,
     contentBottom: Math.max(bottom, dock),
-    keyboardOffset,
     left: safe.left,
     right: safe.right,
   };
@@ -171,7 +165,13 @@ export function Screen({
 }) {
   const theme = useTheme();
   const insets = useScreenInsets();
-  const [dockBox] = useState(() => createHeightBox(initialDockHeight));
+  const [dockBox] = useState(() =>
+    createHeightBox(
+      dockMode === "overlay" && initialDockHeight > 0
+        ? initialDockHeight + insets.bottom
+        : initialDockHeight,
+    ),
+  );
   const applyBottom = (bottom ?? (dock === undefined ? "inset" : "none")) === "inset";
   const bodyContent = readingColumn ? <ReadingColumn>{children}</ReadingColumn> : children;
 
@@ -180,29 +180,26 @@ export function Screen({
     paddingBottom: applyBottom ? insets.bottom : 0,
   };
 
+  const dockInner = dockColumn ? <DockColumn>{dock}</DockColumn> : dock;
+
   const wrappedDock =
-    dock === undefined ? null : (
-      <View
-        pointerEvents="box-none"
-        style={{ paddingBottom: insets.bottom }}
-        onLayout={
-          dockMode === "overlay"
-            ? (event) => dockBox.write(event.nativeEvent.layout.height)
-            : undefined
-        }
-      >
-        {dockColumn ? <DockColumn>{dock}</DockColumn> : dock}
+    dock === undefined ? null : dockMode === "overlay" ? (
+      <OverlayDockSurface onLayout={(event) => dockBox.write(event.nativeEvent.layout.height)}>
+        {dockInner}
+      </OverlayDockSurface>
+    ) : (
+      <View pointerEvents="box-none" style={{ paddingBottom: insets.bottom }}>
+        {dockInner}
       </View>
     );
 
   const renderedDock =
     wrappedDock === null ? null : dockKeyboard ? (
       <KeyboardDock
-        bottomInset={insets.keyboardOffset}
+        bottomInset={insets.bottom}
         enabled={dockKeyboardEnabled}
         style={dockMode === "overlay" ? screenFrame.overlayDock : undefined}
       >
-        {dockMode === "overlay" ? <BottomFade docked /> : null}
         {wrappedDock}
       </KeyboardDock>
     ) : (
@@ -257,7 +254,8 @@ export function useScrollLayout({
   const insets = useScreenInsets();
 
   if (header === "automatic") {
-    const paddingBottom = Math.max(0, insets.dock - insets.bottom) + extraBottom;
+    const extraChrome = Math.max(0, insets.contentBottom - insets.safe.bottom);
+    const paddingBottom = extraChrome + extraBottom;
 
     return {
       insets,
@@ -268,7 +266,7 @@ export function useScrollLayout({
         ...(extraTop > 0 ? { paddingTop: extraTop } : {}),
         ...(paddingBottom > 0 ? { paddingBottom } : {}),
       } satisfies ViewStyle,
-      scrollIndicatorInsets: insets.dock > 0 ? { bottom: insets.dock } : undefined,
+      scrollIndicatorInsets: extraChrome > 0 ? { bottom: extraChrome } : undefined,
     };
   }
 
@@ -316,6 +314,45 @@ export function DockColumn({ children }: { children: ReactNode }) {
     <View pointerEvents="box-none" style={[screenFrame.dockColumn, { maxWidth: width }]}>
       {children}
     </View>
+  );
+}
+
+/** Floating dock wrapper with the bottom scroll edge, soft gradient scrim, and bottom inset. */
+export function OverlayDockSurface({
+  ref,
+  onLayout,
+  children,
+}: {
+  ref?: Ref<ViewInstance>;
+  onLayout?: ViewProps["onLayout"];
+  children: ReactNode;
+}) {
+  const { paper } = useTheme();
+  const opaque = useReduceTransparency();
+  const { bottom } = useScreenInsets();
+  const content = (
+    <View ref={ref} pointerEvents="box-none" style={{ paddingBottom: bottom }} onLayout={onLayout}>
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          opaque
+            ? { backgroundColor: paper }
+            : {
+                backgroundImage: `linear-gradient(180deg, ${paper}00 0%, ${paper}1A 45%, ${paper}3B 100%)`,
+              },
+        ]}
+      />
+      {children}
+    </View>
+  );
+
+  return opaque ? (
+    content
+  ) : (
+    <ScrollEdgeView edge="bottom" pointerEvents="box-none">
+      {content}
+    </ScrollEdgeView>
   );
 }
 

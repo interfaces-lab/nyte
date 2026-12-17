@@ -78,7 +78,7 @@ function RecoveryNote({ recovery }: { recovery: Recovery }) {
 
 function Note({ text }: { text: string }) {
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.p style={[textStyles.meta, styles.note]}>{text}</html.p>
     </Inset>
   );
@@ -104,7 +104,7 @@ function CompactAction() {
   };
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.action}>
         <Button
           label="Compact chat"
@@ -131,7 +131,7 @@ function ActivityLine({ words, turn }: { words: WorkWords; turn: IdEntry }) {
   const { chat } = useChatPresentation();
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[words.lead, words.detail, words.note].filter(Boolean).join(" ")}

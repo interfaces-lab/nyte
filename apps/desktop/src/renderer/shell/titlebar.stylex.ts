@@ -1,51 +1,72 @@
-import { control, layer, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 
 const START_PAST_TRAFFIC_LIGHTS = `max(${shell.trafficLightInset}, 10px)`;
 
-const HEAD_GAP = space.s1;
+const HEAD_BLOCK_START = `calc(${shell.cardInset} - 1px)`;
 
-const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + var(--_head-controls) * (${control.heightMd} + ${HEAD_GAP}) - ${HEAD_GAP} + ${space.s2})`;
+const START_PAST_HEAD = `calc(${START_PAST_TRAFFIC_LIGHTS} + ${control.heightMd} + ${space.s4})`;
 
 export const titlebarStyles = create({
-  /** The window's controls, on the row the traffic lights sit on. */
+  /** The sidebar toggle, on the row the traffic lights sit on. Nothing else is pinned to the window. */
   head: {
     position: "absolute",
     zIndex: layer.chrome,
-    insetBlockStart: shell.cardInset,
+    insetBlockStart: HEAD_BLOCK_START,
     insetInlineStart: START_PAST_TRAFFIC_LIGHTS,
     display: "flex",
     alignItems: "center",
-    gap: HEAD_GAP,
     height: shell.headerHeight,
   },
-  /** Over the open sidebar the row is as wide as the sidebar, so the bell sits at its end. */
-  headOpen: {
-    width: `calc(var(--_sidebar-width) - ${START_PAST_TRAFFIC_LIGHTS} - ${sidebar.gutter})`,
-  },
-  sidebarWidth: (width: number) => ({ "--_sidebar-width": `${width}px` }),
-  bell: { marginInlineStart: "auto" },
-  /** How many controls the head holds, on the shell: the first row clears that many with the sidebar hidden. */
-  headControls: (count: number) => ({ "--_head-controls": count }),
-  /** With the sidebar hidden and no tab row, the top start card's first row starts past the head. */
+  /** With the sidebar hidden, the top start card's first row starts past the head. */
   leadClear: { "--nyte-shell-lead-clear": `calc(${START_PAST_HEAD} - ${shell.cardInset})` },
-  /** The tabs' own row above the cards; they sit level with the traffic lights. */
-  tabRow: {
+  control: { position: "relative", display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
+  /** Something waits on the person while the sidebar, and its bell, is hidden. */
+  attention: {
+    position: "absolute",
+    insetBlockStart: space.s0_5,
+    insetInlineEnd: space.s0_5,
+    width: space.s2,
+    height: space.s2,
+    borderRadius: radius.pill,
+    backgroundColor: role.buttonFill,
+    boxShadow: `0 0 0 ${space.s0_5} ${role.bgChrome}`,
+    pointerEvents: "none",
+  },
+  /** The sidebar's first row, level with the cards' first row: the window moves by it. */
+  sidebarHead: {
     position: "relative",
-    zIndex: layer.chrome,
-    display: "flex",
-    alignItems: "center",
     flexShrink: 0,
-    minWidth: 0,
     height: `calc(${shell.cardInset} + ${shell.headerHeight})`,
-    paddingBlockStart: shell.cardInset,
-    paddingInlineEnd: shell.cardInset,
+    overflow: "clip",
     WebkitAppRegion: "drag",
   },
-  tabRowClear: { paddingInlineStart: START_PAST_HEAD },
-  control: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
+  /**
+   * The sidebar's own controls, ending where its rows end. The row keeps the open sidebar's width
+   * while the card slides over it, so its controls are covered where they stand.
+   */
+  sidebarControls: (width: number) => ({
+    position: "absolute",
+    insetBlockStart: HEAD_BLOCK_START,
+    insetInlineStart: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space.s1,
+    boxSizing: "border-box",
+    width,
+    height: shell.headerHeight,
+    paddingInlineEnd: sidebar.gutter,
+  }),
+  /** Hidden once the card has covered them. */
+  sidebarControlsHidden: {
+    visibility: "hidden",
+    transitionProperty: "visibility",
+    transitionDuration: "0s",
+    transitionDelay: sidebar.resizeDuration,
+  },
   windowInactive: {
     "--nyte-content-primary": role.contentTertiary,
     "--nyte-content-secondary": role.contentTertiary,

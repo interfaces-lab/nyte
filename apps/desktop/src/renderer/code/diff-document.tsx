@@ -8,8 +8,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
 import { useCodeHighlighterOptions } from "./syntax-themes.ts";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
-import type { ReactElement } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import type { ReactElement, Ref } from "react";
 import { DIFF_SEPARATOR_CSS, applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
 import { fileDiff, patchDiffs } from "./git-pierre.ts";
@@ -39,19 +39,27 @@ function onDiffPostRender(...[node, , phase]: [HTMLElement, unknown, PostRenderP
   if (phase !== "unmount") applyDiffScopes(node);
 }
 
+export interface DiffDocumentHandle {
+  focus(): void;
+}
+
 export function DiffDocumentView({
+  ref,
   connection,
   folder,
   path,
   diffStyle,
   settings,
+  active = false,
   onOpenFile,
 }: {
+  readonly ref?: Ref<DiffDocumentHandle>;
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
   readonly diffStyle: DiffStyle;
   readonly settings: DeviceSettings;
+  readonly active?: boolean;
   readonly onOpenFile: (path: string) => void;
 }): ReactElement {
   const [attempt, setAttempt] = useState(0);
@@ -59,11 +67,13 @@ export function DiffDocumentView({
   return (
     <DiffSession
       key={`${path}:${String(attempt)}`}
+      ref={ref}
       connection={connection}
       folder={folder}
       path={path}
       diffStyle={diffStyle}
       settings={settings}
+      active={active}
       onOpenFile={onOpenFile}
       onRetry={() => setAttempt((count) => count + 1)}
     />
@@ -71,27 +81,51 @@ export function DiffDocumentView({
 }
 
 function DiffSession({
+  ref,
   connection,
   folder,
   path,
   diffStyle,
   settings,
+  active,
   onOpenFile,
   onRetry,
 }: {
+  readonly ref?: Ref<DiffDocumentHandle>;
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
   readonly diffStyle: DiffStyle;
   readonly settings: DeviceSettings;
+  readonly active: boolean;
   readonly onOpenFile: (path: string) => void;
   readonly onRetry: () => void;
 }): ReactElement {
   const [load, setLoad] = useState<DiffLoad>({ kind: "loading" });
+  const scroller = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef(active);
   const mode = useDisplayMode(settings);
   const lineNumbers = useDeviceSetting(settings.fileLineNumbers);
   const wordWrap = useDeviceSetting(settings.fileWordWrap);
   const highlighter = useCodeHighlighterOptions();
+
+  useImperativeHandle(ref, () => ({
+    focus() {
+      if (scroller.current !== null) {
+        pendingFocus.current = false;
+        scroller.current.focus({ preventScroll: true });
+      } else {
+        pendingFocus.current = true;
+      }
+    },
+  }));
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- focuses the diff scroller once it mounts while this tab is active
+  useLayoutEffect(() => {
+    if (load.kind !== "ready" || !active || !pendingFocus.current) return;
+    pendingFocus.current = false;
+    scroller.current?.focus({ preventScroll: true });
+  }, [active, load.kind]);
 
   useMountEffect(() => {
     const stop = new AbortController();
@@ -195,7 +229,7 @@ function DiffSession({
   };
 
   return (
-    <div {...props(styles.scroller)}>
+    <div ref={scroller} tabIndex={-1} {...props(styles.scroller)}>
       {load.diffs.map((diff, index) => (
         <FileDiff
           key={`${String(index)}:${diff.name}`}
@@ -217,6 +251,7 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
     overflow: "auto",
+    outline: "none",
   },
   diff: {
     "--diffs-bg-buffer-override": "transparent",

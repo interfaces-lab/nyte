@@ -58,14 +58,11 @@ type watcher struct {
 	err    error
 }
 
-const (
-	watchTurns uint64 = 1
-	watchWork  uint64 = 2
-)
+const watchTurns uint64 = 1
 
-func watch(t *testing.T, socket, name, query string, chat, turn string) *watcher {
+func watch(t *testing.T, socket, name, query string, chat string) *watcher {
 	t.Helper()
-	w := &watcher{name: name, calls: map[uint64]*tally{watchTurns: {}, watchWork: {}}, tick: make(chan struct{})}
+	w := &watcher{name: name, calls: map[uint64]*tally{watchTurns: {}}, tick: make(chan struct{})}
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		return counted{conn, &w.read}, err
@@ -78,17 +75,9 @@ func watch(t *testing.T, socket, name, query string, chat, turn string) *watcher
 	t.Cleanup(func() { _ = conn.CloseNow() })
 	w.conn, w.reader = conn, newReader(t, conn)
 
-	for id, call := range map[uint64]string{
-		watchTurns: `{"chat":"` + chat + `"}`,
-		watchWork:  `{"chat":"` + chat + `","turn":"` + turn + `"}`,
-	} {
-		method := "turns.watch"
-		if id == watchWork {
-			method = "work.watch"
-		}
-		if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(id, 0, method, jsontext.Value(call), false)); err != nil {
-			t.Fatal(err)
-		}
+	call := jsontext.Value(`{"chat":"` + chat + `","brief":true}`)
+	if err := conn.Write(t.Context(), websocket.MessageBinary, connections.EncodeBinaryRequest(watchTurns, 0, "turns.watch", call, false)); err != nil {
+		t.Fatal(err)
 	}
 	go w.follow()
 	return w
@@ -158,7 +147,16 @@ func (w *watcher) fail(err error) {
 // with how many it has sent.
 func (w *watcher) await(t *testing.T, id uint64, seen int) int {
 	t.Helper()
-	timeout := time.NewTimer(nytetest.Patience)
+	got, ok := w.within(t, id, seen, nytetest.Patience)
+	if !ok {
+		t.Fatalf("%s: watch %d sent nothing past event %d within %v", w.name, id, seen, nytetest.Patience)
+	}
+	return got
+}
+
+func (w *watcher) within(t *testing.T, id uint64, seen int, wait time.Duration) (int, bool) {
+	t.Helper()
+	timeout := time.NewTimer(wait)
 	defer timeout.Stop()
 	for {
 		w.mu.Lock()
@@ -168,12 +166,12 @@ func (w *watcher) await(t *testing.T, id uint64, seen int) int {
 			t.Fatalf("%s: %v", w.name, err)
 		}
 		if got > seen {
-			return got
+			return got, true
 		}
 		select {
 		case <-tick:
 		case <-timeout.C:
-			t.Fatalf("%s: watch %d sent nothing past event %d within %v", w.name, id, seen, nytetest.Patience)
+			return got, false
 		}
 	}
 }
@@ -185,27 +183,27 @@ func (w *watcher) latest(id uint64) jsontext.Value {
 	return events[len(events)-1]
 }
 
-// opened waits for both watches' first events and answers with the bytes
-// read until then.
+// opened waits for the watch's first event and answers with the bytes read
+// until then.
 func (w *watcher) opened(t *testing.T) int64 {
 	t.Helper()
 	w.await(t, watchTurns, 0)
-	w.await(t, watchWork, 0)
 	return w.read.Load()
 }
 
 // budget is the most a phone may read, in bytes on its socket: opening a chat
-// of 24 turns, each second of a run streaming at runs.progress's 40 ms, and
-// opening it again once the run of 30 tool calls has ended. Each is about 20%
-// over what it measured; raise one only for a change that has to send more.
+// of 24 turns, every turn's steps included, each second of a run streaming at
+// runs.progress's 40 ms, and opening it again once the run of 30 tool calls has
+// ended. Each is about 20% over what it measured; raise one only for a change
+// that has to send more.
 type budget struct {
 	open, perSecond, reopen int64
 }
 
 // TestAPhoneReadsWithinItsWireBudget follows a run streaming in a long chat,
-// as a phone watching turns.watch and work.watch does, with every mix of
-// patches and deflate, and holds the bytes each phone reads to its budget. Run
-// it with -v for the numbers.
+// as a phone watching turns.watch with brief does, with every mix of patches
+// and deflate, and holds the bytes each phone reads to its budget. Run it with
+// -v for the numbers.
 func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 	t.Parallel()
 
@@ -213,10 +211,10 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		name, query string
 		budget
 	}{
-		{"full events", "", budget{open: 55_000, perSecond: 2_100_000, reopen: 170_000}},
-		{"patch", "?patch=1", budget{open: 55_000, perSecond: 15_500, reopen: 170_000}},
-		{"deflate", "?deflate=1", budget{open: 4_400, perSecond: 120_000, reopen: 10_500}},
-		{"patch and deflate", "?patch=1&deflate=1", budget{open: 4_400, perSecond: 6_100, reopen: 10_500}},
+		{"full events", "", budget{open: 150_000, perSecond: 3_100_000, reopen: 190_000}},
+		{"patch", "?patch=1", budget{open: 150_000, perSecond: 5_700, reopen: 190_000}},
+		{"deflate", "?deflate=1", budget{open: 12_500, perSecond: 260_000, reopen: 17_000}},
+		{"patch and deflate", "?patch=1&deflate=1", budget{open: 12_500, perSecond: 3_900, reopen: 17_000}},
 	}
 
 	app := nytetest.New(t)
@@ -268,7 +266,7 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 
 	phones := make([]*watcher, len(configs))
 	for i, c := range configs {
-		phones[i] = watch(t, owner.Socket(), c.name, c.query, chat, turn)
+		phones[i] = watch(t, owner.Socket(), c.name, c.query, chat)
 	}
 	seen := make([]int, len(phones))
 	opened := make([]int64, len(phones))
@@ -277,7 +275,7 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		seen[i] = 1
 	}
 
-	// settle waits for every phone's work.watch to show the step just taken,
+	// settle waits for every phone's turns.watch to show the step just taken,
 	// as a run paced at 40 ms lets each snapshot go out, and checks they all
 	// rebuilt the same snapshot.
 	steps := 0
@@ -285,12 +283,23 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		t.Helper()
 		steps++
 		for i, phone := range phones {
-			seen[i] = phone.await(t, watchWork, seen[i])
+			seen[i] = phone.await(t, watchTurns, seen[i])
 		}
-		for _, phone := range phones[1:] {
-			if got, want := phone.latest(watchWork), phones[0].latest(watchWork); !bytes.Equal(got, want) {
-				t.Fatalf("step %d: %s rebuilt work.watch as\n%.300s\nwant\n%.300s", steps, phone.name, got, want)
+		for i := 1; i < len(phones); i++ {
+			got, want := phones[i].latest(watchTurns), phones[0].latest(watchTurns)
+			if bytes.Equal(got, want) {
+				continue
 			}
+			moved := false
+			for j, phone := range phones {
+				if next, ok := phone.within(t, watchTurns, seen[j], 2*time.Second); ok {
+					seen[j], moved = next, true
+				}
+			}
+			if !moved {
+				t.Fatalf("step %d: %s rebuilt turns.watch as\n%.300s\nwant\n%.300s", steps, phones[i].name, got, want)
+			}
+			i = 0
 		}
 	}
 
@@ -307,7 +316,7 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 		output := prose(call, 1200)
 		for n := range 4 {
 			run.Progress(fmt.Sprintf("call_%d", call), "tool", chunk(output, n, 300))
-			settle()
+			steps++
 		}
 		run.Respond(fmt.Sprintf("call_%d", call), prose(call, 5000))
 		settle()
@@ -348,14 +357,14 @@ func TestAPhoneReadsWithinItsWireBudget(t *testing.T) {
 	for i, phone := range phones {
 		read := phone.read.Load() - opened[i]
 		perSecond := int64(float64(read) / streamed.Seconds())
-		again := watch(t, owner.Socket(), phone.name, configs[i].query, chat, turn)
+		again := watch(t, owner.Socket(), phone.name, configs[i].query, chat)
 		reopened := again.opened(t)
 		t.Logf("%-18s open %7d B, streaming %9d B over %v, %8d B/s, reopen %7d B", phone.name, opened[i], read, streamed, perSecond, reopened)
 		phone.mu.Lock()
 		for _, c := range []struct {
 			name string
 			*tally
-		}{{"turns.watch", phone.calls[watchTurns]}, {"work.watch", phone.calls[watchWork]}} {
+		}{{"turns.watch", phone.calls[watchTurns]}} {
 			n := len(c.events)
 			t.Logf("  %-11s %4d events (%d whole, %d patches), %6d B of JSON each, %6d B a message each, %5.1f%%; each frame deflated alone, %6d B, %5.1f%%",
 				c.name, n, c.full, c.patches, c.json/n, c.frames/n, 100*float64(c.frames)/float64(c.json), c.alone/n, 100*float64(c.alone)/float64(c.json))

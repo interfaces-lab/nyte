@@ -20,9 +20,9 @@ export const INBOX_TABS = [
     href: "/(projects)/projects",
     newHref: "/(projects)/new",
     section: {
-      label: "Folders",
-      icon: "folder",
-      chosenIcon: "folder.fill",
+      label: "Usage",
+      icon: "chart.bar",
+      chosenIcon: "chart.bar.fill",
     },
   },
 ] as const;

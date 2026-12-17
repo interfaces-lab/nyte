@@ -19,6 +19,7 @@ const answered: ChatsTurn = {
   sequence: "1",
   text: "Keep pinned chats visible.",
   work: { steps: 1 },
+  steps: [],
   answer: { id: "reply_1", created_at: AT, text: "Pinned chats stay put now." },
 };
 
@@ -41,6 +42,7 @@ test("a compaction is a marker of its own that opens to its summary, under a rep
     created_at: AT,
     sequence: "3",
     work: { compacted: true },
+    steps: [],
   };
   const html = renderToStaticMarkup(
     <ChatTranscript

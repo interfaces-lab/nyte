@@ -1,7 +1,7 @@
 import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, when } from "@stylexjs/stylex";
-import { shell } from "../theme/schema.stylex.ts";
+import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { paneHost } from "./pane-marker.stylex.ts";
 
 const UNFOCUSED = ":not([data-focused])";
@@ -14,7 +14,7 @@ export const paneChromeStyles = create({
     backgroundColor: role.surfaceMaterial,
   },
   header: {
-    "--_pane-title-inset": space.s1_5,
+    "--_pane-title-inset": space.s2,
     position: "relative",
     display: "flex",
     alignItems: "center",
@@ -25,9 +25,13 @@ export const paneChromeStyles = create({
     paddingInline: space.s1_5,
   },
   headerTop: { WebkitAppRegion: "drag" },
+  /** The title starts 14px in, or past the window's head, and travels between the two with the sidebar. */
   headerLead: {
-    "--_pane-title-inset": `max(0px, calc(${space.s1_5} - ${shell.leadClear}))`,
+    "--_pane-title-inset": `clamp(0px, calc(${space.s1_5} + ${space.s2} - ${shell.leadClear}), ${space.s2})`,
     paddingInlineStart: `max(${space.s1_5}, ${shell.leadClear})`,
+    transitionProperty: "padding-inline-start",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
   },
   title: {
     display: "flex",
@@ -36,6 +40,9 @@ export const paneChromeStyles = create({
     flex: "0 1 auto",
     minWidth: 0,
     marginInlineStart: "var(--_pane-title-inset)",
+    transitionProperty: "margin-inline-start",
+    transitionDuration: sidebar.resizeDuration,
+    transitionTimingFunction: sidebar.resizeEasing,
     fontWeight: type.weightRegular,
     color: {
       default: role.contentPrimary,

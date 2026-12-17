@@ -11,7 +11,7 @@ export function Timestamp({ at }: { at: number }) {
   const now = useState(Date.now)[0];
 
   return (
-    <Inset align="center">
+    <Inset start="composer" end="composer" align="center">
       <html.div style={styles.timestamp}>
         <html.p style={[textStyles.meta, styles.text]}>{dayAndTime(at, now)}</html.p>
       </html.div>

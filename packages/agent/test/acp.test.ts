@@ -14,6 +14,7 @@ import type {
   StoreModel,
   StoreThinking,
 } from "@nyte-ai/sdk/server";
+import { planSteps } from "@nyte-ai/sdk/view";
 import { ANTIGRAVITY, OPENCODE } from "../src/acp/agents.ts";
 import type { AcpAgent } from "../src/acp/agents.ts";
 import { acpEngine } from "../src/acp/engine.ts";
@@ -26,8 +27,10 @@ const FAKE = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.
 const dir = mkdtempSync(join(tmpdir(), "nyte-acp-test-"));
 const LOG = join(dir, "received.jsonl");
 const AUTH = join(dir, "signin-auth");
+const AUTH_V2 = join(dir, "signin-v2-auth");
 const ANTI: StoreModel = { provider: "antigravity", id: "m-fast" };
 const OPEN: StoreModel = { provider: "opencode-acp", id: "oc/free" };
+const V2: StoreModel = { provider: "v2-agent", id: "oc/pro" };
 
 function fake(
   id: string,
@@ -54,7 +57,7 @@ const AGENTS: AcpAgent[] = [
   fake(
     "antigravity",
     "Antigravity",
-    { FAKE_ACP_MODELS: "session", FAKE_ACP_PERMISSION: "1" },
+    { FAKE_ACP_MODELS: "session", FAKE_ACP_PERMISSION: "1", FAKE_ACP_FAKE_V2_VERSION: "1" },
     ANTIGRAVITY,
   ),
   fake(
@@ -62,6 +65,13 @@ const AGENTS: AcpAgent[] = [
     "OpenCode",
     { FAKE_ACP_MODELS: "config", FAKE_ACP_PERMISSION: "1" },
     OPENCODE,
+  ),
+  fake("v2-agent", "V2 Agent", { FAKE_ACP_PROTOCOL: "2", FAKE_ACP_MODELS: "config" }),
+  fake(
+    "v2-signin",
+    "V2 Signin",
+    { FAKE_ACP_PROTOCOL: "2", FAKE_ACP_MODELS: "config", FAKE_ACP_AUTH: AUTH_V2 },
+    { terminalCodeAuthMethodIds: ["terminal-login"] },
   ),
   { id: "fake-missing", name: "Missing", command: "nyte-no-such-agent-here", args: ["acp"] },
   fake("fake-broken", "Broken", { FAKE_ACP_INIT: "fail" }),
@@ -75,16 +85,24 @@ const AGENTS: AcpAgent[] = [
   fake("cold-resume", "cold-resume", { FAKE_ACP_RESUME: "resume", FAKE_ACP_EXIT_AFTER: "1" }),
   fake("cold-load", "cold-load", { FAKE_ACP_RESUME: "load", FAKE_ACP_EXIT_AFTER: "1" }),
   fake("cold-none", "cold-none", { FAKE_ACP_RESUME: "none", FAKE_ACP_EXIT_AFTER: "1" }),
+  fake("cold-v2", "cold-v2", {
+    FAKE_ACP_PROTOCOL: "2",
+    FAKE_ACP_MODELS: "config",
+    FAKE_ACP_EXIT_AFTER: "1",
+  }),
 ];
 
 const EXPECTED_IDS = [
   "antigravity",
   "opencode-acp",
+  "v2-agent",
+  "v2-signin",
   "fake-signin",
   "fake-silent",
   "cold-resume",
   "cold-load",
   "cold-none",
+  "cold-v2",
 ];
 
 interface Received {
@@ -499,12 +517,13 @@ test("a refresh while another is going joins it: each agent is started once for 
 async function login(
   method: string,
   answers: (step: ModelsStep) => string | undefined,
+  provider = "fake-signin",
 ): Promise<ModelsStep[]> {
   const id = `login_${randomUUIDv7()}`;
   const steps: ModelsStep[] = [];
   for await (const step of rig.server.watch("accounts.login", {
     id,
-    provider: "fake-signin",
+    provider,
     method,
     browser: "host",
   })) {
@@ -575,4 +594,198 @@ test("a terminal sign-in that prints a link is relayed: the owner opens it and p
     configured: true,
     models: [{ id: "m-fast" }, { id: "m-deep" }],
   });
+});
+
+test("running a turn before initial probing finishes probes on demand instead of failing as missing", async () => {
+  const antigravity = AGENTS.find((agent) => agent.id === "antigravity");
+
+  if (antigravity === undefined) throw new Error("Missing antigravity test agent.");
+  const cold = acpEngine({ agents: [antigravity], log: () => undefined });
+  const coldRig = await startRig(() => [{ ...cold, refresh: () => Promise.resolve() }]);
+
+  try {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "nyte-acp-cold-")));
+    const { chat, events } = await coldRig.newChat({ model: ANTI, folder });
+    const { landed, run } = await coldRig.ask(chat, events, "cold start");
+
+    expect(run.status).toBe("completed");
+    expect(landed.at(-1)).toMatch(/^assistant: .*model=m-fast/u);
+  } finally {
+    await coldRig.stop();
+  }
+});
+
+test("ACP v2 negotiates config options, async prompts, plans, compaction, subagents, terminals, and v2 diffs", async () => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "nyte-acp-v2-")));
+  const { chat, events } = await rig.newChat({ model: V2, thinking: "high", folder });
+  const watching = new AbortController();
+  const jobRecords: ActivityRecord[] = [];
+  const watched = (async () => {
+    for await (const { records } of rig.server.watch(
+      "activity.watch",
+      {},
+      { signal: watching.signal },
+    )) {
+      jobRecords.push(...records.filter((record) => record.chat === chat && record.app === "job"));
+    }
+  })().catch(() => undefined);
+
+  const { landed, run } = await rig.ask(chat, events, "v2-features");
+  watching.abort();
+  await watched;
+
+  expect(run.status).toBe("completed");
+  expect(landed.at(-1)).toBe("assistant: all good");
+
+  const init = received("v2-agent", "initialize").at(0);
+  expect(init?.params).toMatchObject({
+    protocolVersion: 2,
+    info: { name: "nyte" },
+    clientInfo: { name: "nyte" },
+  });
+  expect(
+    received("v2-agent", "session/set_config_option").map((message) => message.params),
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ configId: "model", type: "id", value: "oc/pro" }),
+      expect.objectContaining({ configId: "effort", type: "id", value: "high" }),
+    ]),
+  );
+
+  const stored = await messages(chat);
+  const planCall = stored
+    .flatMap((message) => message.parts)
+    .find((part) => part.type === "tool_call" && part.name === "update_plan");
+  expect(planCall).toBeDefined();
+  expect(planSteps(planCall?.input ?? null)).toEqual([
+    { text: "Inspect protocol", status: "done" },
+    { text: "Wire updates", status: "active" },
+  ]);
+
+  const delegateCalls = stored
+    .flatMap((message) => message.parts)
+    .filter((part) => part.type === "tool_call" && part.name === "delegate");
+  expect(delegateCalls).toHaveLength(1);
+  expect(delegateCalls[0]?.input).toEqual({ title: "Audit types" });
+
+  const shellCalls = stored
+    .flatMap((message) => message.parts)
+    .filter((part) => part.type === "tool_call" && part.name === "shell");
+  expect(shellCalls.map((call) => call.input)).toEqual([
+    { command: "pnpm test" },
+    { command: "false" },
+  ]);
+
+  const linkedResult = stored.find(
+    (message) => message.role === "tool" && message.name === "run_linked",
+  );
+  expect(linkedResult?.parts).toEqual([{ type: "text", text: "linked output\n" }]);
+
+  const chunkedResult = stored.find(
+    (message) => message.role === "tool" && message.name === "read_notes",
+  );
+  expect(chunkedResult?.parts).toEqual([{ type: "text", text: "Hello world" }]);
+
+  const edited = stored.find((message) => message.role === "tool" && message.name === "edit_file");
+  expect(edited?.edits).toMatchObject([{ path: `${folder}/b.txt` }]);
+
+  const compacted = stored.filter((message) => message.role === "compaction");
+  expect(compacted).toHaveLength(1);
+  expect(compacted[0]?.parts).toEqual([{ type: "text", text: "Compacted earlier work." }]);
+
+  const v2PermissionAnswer = received("v2-agent").find(
+    (message) =>
+      typeof message.id === "string" &&
+      message.id.startsWith("fake-") &&
+      message.result !== undefined,
+  );
+  expect(v2PermissionAnswer?.result).toEqual({
+    outcome: { outcome: "selected", optionId: "allow" },
+  });
+
+  expect(jobRecords.some((record) => record.state === "done" && record.title === "pnpm test")).toBe(
+    true,
+  );
+  expect(jobRecords.some((record) => record.msg === "Exited with code 0.")).toBe(true);
+  expect(
+    jobRecords.some(
+      (record) =>
+        record.state === "error" &&
+        record.title === "false" &&
+        record.msg === "Exited with code 2.",
+    ),
+  ).toBe(true);
+});
+
+test("ACP v2 state_update error, process crash, Stop cancel, and cold resume work cleanly", async () => {
+  const errChat = await rig.newChat({ model: V2 });
+  const errTurn = await rig.ask(errChat.chat, errChat.events, "v2-error");
+
+  expect(errTurn.run).toMatchObject({ status: "failed", error: "v2 exploded" });
+  expect(errTurn.landed).toContain("assistant: partial");
+
+  const crashChat = await rig.newChat({ model: V2 });
+  const crashTurn = await rig.ask(crashChat.chat, crashChat.events, "die");
+
+  expect(crashTurn.run).toMatchObject({
+    status: "failed",
+    error: expect.stringContaining("crashed mid-turn"),
+  });
+
+  const stopChat = await rig.newChat({ model: V2 });
+
+  await sendTo(rig.server, stopChat.chat, "hang");
+  const runId = await liveText(stopChat.events, "waiting");
+
+  await rig.server.call("runs.stop", { chat: stopChat.chat, run: runId });
+  while (
+    (await stopChat.events.next()).runs?.find((each) => each.id === runId)?.status !== "stopped"
+  ) {
+    continue;
+  }
+  expect(received("v2-agent", "session/cancel").length).toBeGreaterThan(0);
+
+  const coldChat = await rig.newChat({ model: { provider: "cold-v2", id: "oc/free" } });
+  const coldFirst = (await rig.ask(coldChat.chat, coldChat.events, "one")).landed.at(-1) ?? "";
+  const coldSecond = await rig.ask(coldChat.chat, coldChat.events, "two");
+  const coldSession = sessionIn(coldFirst);
+
+  expect(coldSecond.run.status).toBe("completed");
+  expect(sessionIn(coldSecond.landed.at(-1))).toBe(coldSession);
+  expect(coldSecond.landed.at(-1)).not.toContain("replayed");
+  expect(
+    received("cold-v2", "session/resume").map((message) => message.params?.["sessionId"]),
+  ).toEqual([coldSession]);
+});
+
+test("ACP v2 sign-in and logout route to auth/login and auth/logout, and terminal login works", async () => {
+  const steps = await login(
+    "agent",
+    (step) => (step.type === "choose" ? "browser" : undefined),
+    "v2-signin",
+  );
+  expect(steps.at(-1)).toMatchObject({ type: "done" });
+  expect(received("v2-signin", "auth/login").map((message) => message.params)).toEqual([
+    { methodId: "browser" },
+  ]);
+
+  await rig.server.call("accounts.remove", {
+    provider: "v2-signin",
+    account: "dev@example.test",
+  });
+  expect(received("v2-signin", "auth/logout")).toHaveLength(1);
+
+  const terminalSteps = await login(
+    "agent",
+    (step) =>
+      step.type === "choose" ? "terminal-login" : step.type === "paste" ? "good-code" : undefined,
+    "v2-signin",
+  );
+  expect(terminalSteps.map((step) => step.type)).toEqual([
+    "choose",
+    "open",
+    "paste",
+    "waiting",
+    "done",
+  ]);
 });

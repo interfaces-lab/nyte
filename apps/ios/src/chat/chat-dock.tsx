@@ -5,11 +5,10 @@ import { useAsking } from "../answers/ask-cards.tsx";
 import { answerFelt, useChatAsks } from "../answers/chat-asks.tsx";
 import { Composer } from "../composer/composer.tsx";
 import type { Answering } from "../composer/composer-target.ts";
-import { BottomFade } from "../ui/bottom-fade.tsx";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { KeyboardDock } from "../ui/keyboard.tsx";
-import { Bar, DockColumn, useScreenInsets } from "../ui/layout.tsx";
-import { useTheme } from "../ui/theme.ts";
+import { Bar, DockColumn, OverlayDockSurface, useScreenInsets } from "../ui/layout.tsx";
+import { space, useTheme } from "../ui/theme.ts";
 import { useActiveChat } from "./active-chat.tsx";
 import { AgentsPill } from "./agents-pill.tsx";
 import { ChatModelChip } from "./chat-model-chip.tsx";
@@ -36,35 +35,32 @@ export function ChatDock() {
   const pills = tasksGoing(useChatTasks());
   const parent = active.parent;
 
-  const controls =
-    pills || away ? (
-      <Bar>
-        <AgentsPill />
-        <TerminalsPill />
-        <View style={spacer} />
-        <JumpToLatest />
-      </Bar>
-    ) : null;
+  const controls = pills ? (
+    <Bar inset="composer">
+      <AgentsPill />
+      <TerminalsPill />
+      <View style={spacer} />
+      <JumpToLatest />
+    </Bar>
+  ) : null;
 
   return (
-    <KeyboardDock style={DOCK} bottomInset={insets.keyboardOffset} enabled={focused}>
-      {!pills && controls ? <DockColumn>{controls}</DockColumn> : null}
-      <View
-        ref={dockRef}
-        pointerEvents="box-none"
-        style={{ paddingBottom: insets.bottom }}
-        onLayout={onDockLayout}
-      >
-        <BottomFade docked />
+    <KeyboardDock style={DOCK} bottomInset={insets.bottom} enabled={focused}>
+      {!pills && away ? (
+        <View pointerEvents="box-none" style={{ alignItems: "center", marginBottom: space.tight }}>
+          <JumpToLatest />
+        </View>
+      ) : null}
+      <OverlayDockSurface ref={dockRef} onLayout={onDockLayout}>
         <DockColumn>
-          {pills ? controls : null}
+          {controls}
           {parent === undefined ? (
             <ChatComposer />
           ) : (
             <SubagentBar chat={active.id} parent={parent.id} run={active.runs.at(-1)} />
           )}
         </DockColumn>
-      </View>
+      </OverlayDockSurface>
     </KeyboardDock>
   );
 }

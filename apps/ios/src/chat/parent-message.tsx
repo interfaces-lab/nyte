@@ -18,7 +18,7 @@ export function ParentMessage({ text, parent }: { text: string; parent: IdChat |
   const name = useChatTitle(parent) ?? PARENT_TITLE;
 
   return (
-    <Inset end="text">
+    <Inset start="composer" end="text">
       <html.div style={styles.block}>
         {parent === undefined ? (
           <html.span style={textStyles.meta}>{`${name} asks`}</html.span>

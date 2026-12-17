@@ -79,6 +79,7 @@ type turnsParams struct {
 	api.Object
 	Chat   id.Chat  `json:"chat"`
 	Before id.Entry `json:"before"`
+	Brief  bool     `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief"`
 }
 
 type Turns struct {
@@ -117,6 +118,9 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 		}
 		turns, named, earlier, err := page(ctx, from, chat.ID, path, at, id.Entry{})
 		if err != nil {
+			return err
+		}
+		if err := c.stepTurns(ctx, from, chat.ID, path, turns, nil, p.Brief); err != nil {
 			return err
 		}
 		runs, err := runsOn(ctx, from, path, named)
@@ -283,23 +287,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 		if err != nil {
 			return err
 		}
-
-		end := at + 1
-		for end < len(path) && !opensTurn(path, end) {
-			end++
-		}
-		turn := path[at:end]
-
-		var grouped [][]store.Outlined
-		for i, entry := range turn {
-			if i == 0 && Role(entry.Role) == RoleUser {
-				continue
-			}
-			if Role(entry.Role) != RoleTool || len(grouped) == 0 {
-				grouped = append(grouped, nil)
-			}
-			grouped[len(grouped)-1] = append(grouped[len(grouped)-1], entry)
-		}
+		end := turnEnd(path, at)
 
 		run, live, err := store.LiveRun(ctx, from, chat.ID)
 		if err != nil {
@@ -311,85 +299,10 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 			running = c.workOf(run.ID)
 		}
 
-		found, used, start := key.Before == "", 0, len(grouped)
-		var steps []Step
-		var earlier string
-		var size countWriter
-		for start > 0 && earlier == "" {
-			batch := grouped[max(0, start-8):start]
-			start -= len(batch)
-
-			var wanted []id.Entry
-			for _, group := range batch {
-				for _, entry := range group {
-					wanted = append(wanted, entry.ID)
-				}
-			}
-			read, readErr := store.EntriesByID[Message](ctx, from, chat.ID, wanted)
-			if readErr != nil {
-				return readErr
-			}
-			bodies := make(map[id.Entry]store.Node[Message], len(read))
-			for _, node := range read {
-				bodies[node.ID] = node
-			}
-
-			var merged []Step
-			byKey := map[string]int{}
-			calls := map[string]Step{}
-			for _, group := range batch {
-				for _, entry := range group {
-					for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
-						s.CreatedAt, s.Sequence = bodies[s.Entry].At, bodies[s.Entry].Sequence
-						if s.Result != nil {
-							s.EndedAt = bodies[*s.Result].At
-						}
-						if idx, ok := byKey[s.Key]; ok {
-							merged[idx] = s
-							continue
-						}
-						byKey[s.Key] = len(merged)
-						merged = append(merged, s)
-					}
-				}
-			}
-			for _, next := range slices.Backward(merged) {
-				if !found {
-					found = next.Key == key.Before
-					continue
-				}
-				if key.Brief && next.Kind == StepTool {
-					// A transcript draws a call by what it was and how it
-					// ended, and the calls inside it that delegate as
-					// subagents.
-					var delegating []CallView
-					for _, call := range next.Calls {
-						if call.Tool != nil && call.Tool.Kind == ToolDelegate {
-							delegating = append(delegating, call)
-						}
-					}
-					next.Text, next.Clipped, next.Edits, next.More, next.Images, next.Calls, next.MoreCalls = "", 0, nil, 0, nil, delegating, 0
-				}
-				size = 0
-				if marshalErr := json.MarshalWrite(&size, next); marshalErr != nil {
-					return marshalErr
-				}
-				if len(steps) > 0 && used+int(size) > pageBytes-envelope {
-					earlier = steps[len(steps)-1].Key
-					break
-				}
-				used += int(size)
-				steps = append(steps, next)
-			}
+		steps, earlier, err := c.turnSteps(storeBodies(ctx, from, chat.ID), path[at:end], running, key.Before, key.Brief)
+		if err != nil {
+			return err
 		}
-		if !found {
-			return apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", key.Before)
-		}
-		slices.Reverse(steps)
-		if steps == nil {
-			steps = []Step{}
-		}
-
 		change = WorkChange{Head: chat.Head, Steps: steps, Earlier: earlier}
 		return nil
 	})
@@ -404,4 +317,113 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, e
 		change.Live = c.snapshotLive(*going, change.Head, detail)
 	}
 	return change, nil
+}
+
+func turnEnd(path []store.Outlined, at int) int {
+	end := at + 1
+	for end < len(path) && !opensTurn(path, end) {
+		end++
+	}
+	return end
+}
+
+type bodies func(ids []id.Entry) ([]store.Node[Message], error)
+
+func storeBodies(ctx context.Context, from *store.Snapshot, chat id.Chat) bodies {
+	return func(ids []id.Entry) ([]store.Node[Message], error) {
+		return store.EntriesByID[Message](ctx, from, chat, ids)
+	}
+}
+
+func (c *Chats) turnSteps(read bodies, turn []store.Outlined, running *working, before string, brief bool) ([]Step, string, error) {
+	var grouped [][]store.Outlined
+	for i, entry := range turn {
+		if i == 0 && Role(entry.Role) == RoleUser {
+			continue
+		}
+		if Role(entry.Role) != RoleTool || len(grouped) == 0 {
+			grouped = append(grouped, nil)
+		}
+		grouped[len(grouped)-1] = append(grouped[len(grouped)-1], entry)
+	}
+
+	found, used, start := before == "", 0, len(grouped)
+	var steps []Step
+	var earlier string
+	var size countWriter
+	for start > 0 && earlier == "" {
+		batch := grouped[max(0, start-8):start]
+		start -= len(batch)
+
+		var wanted []id.Entry
+		for _, group := range batch {
+			for _, entry := range group {
+				wanted = append(wanted, entry.ID)
+			}
+		}
+		nodes, readErr := read(wanted)
+		if readErr != nil {
+			return nil, "", readErr
+		}
+		bodies := make(map[id.Entry]store.Node[Message], len(nodes))
+		for _, node := range nodes {
+			bodies[node.ID] = node
+		}
+
+		var merged []Step
+		byKey := map[string]int{}
+		calls := map[string]Step{}
+		for _, group := range batch {
+			for _, entry := range group {
+				for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
+					s.CreatedAt, s.Sequence = bodies[s.Entry].At, bodies[s.Entry].Sequence
+					if s.Result != nil {
+						s.EndedAt = bodies[*s.Result].At
+					}
+					if idx, ok := byKey[s.Key]; ok {
+						merged[idx] = s
+						continue
+					}
+					byKey[s.Key] = len(merged)
+					merged = append(merged, s)
+				}
+			}
+		}
+		for _, next := range slices.Backward(merged) {
+			if !found {
+				found = next.Key == before
+				continue
+			}
+			if brief && next.Kind == StepTool {
+				// A transcript draws a call by what it was and how it
+				// ended, and the calls inside it that delegate as
+				// subagents.
+				var delegating []CallView
+				for _, call := range next.Calls {
+					if call.Tool != nil && call.Tool.Kind == ToolDelegate {
+						delegating = append(delegating, call)
+					}
+				}
+				next.Text, next.Clipped, next.Edits, next.More, next.Images, next.Calls, next.MoreCalls = "", 0, nil, 0, nil, delegating, 0
+			}
+			size = 0
+			if marshalErr := json.MarshalWrite(&size, next); marshalErr != nil {
+				return nil, "", marshalErr
+			}
+			if len(steps) > 0 && used+int(size) > pageBytes-envelope {
+				earlier = steps[len(steps)-1].Key
+				break
+			}
+			used += int(size)
+			steps = append(steps, next)
+		}
+	}
+	if !found {
+		return nil, "", apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", before)
+	}
+	slices.Reverse(steps)
+	if steps == nil {
+		steps = []Step{}
+	}
+	return steps, earlier, nil
 }

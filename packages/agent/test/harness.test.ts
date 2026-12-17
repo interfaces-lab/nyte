@@ -3,8 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type { ActivityRecord, IdChat, IdRun, ModelsProvider, Params } from "@nyte-ai/sdk/server";
-import { claudeCode, ROOT_REFUSAL } from "../src/harness/claude-code.ts";
+import type {
+  ActivityRecord,
+  ChatsMessage,
+  IdChat,
+  IdEntry,
+  IdRun,
+  ModelsProvider,
+  Params,
+} from "@nyte-ai/sdk/server";
+import {
+  claudeCode,
+  describeInnerCall,
+  readToolEdits,
+  ROOT_REFUSAL,
+} from "../src/harness/claude-code.ts";
 import { codex, FULL_ACCESS_APPROVALS } from "../src/harness/codex.ts";
 import { harnessEngine } from "../src/harness/engine.ts";
 import { sendTo, settle } from "./chats.ts";
@@ -93,6 +106,41 @@ async function waitRun(events: Events, withTool = false): Promise<IdRun> {
   }
 }
 
+async function toolResults(chat: IdChat): Promise<ChatsMessage[]> {
+  const { turns } = await rig.server.call("chats.read", { chat });
+  const ids: IdEntry[] = [];
+
+  for (const turn of turns ?? []) {
+    const { steps } = await rig.server.call("work.list", { chat, turn: turn.id });
+
+    for (const step of steps ?? []) if (step.result !== undefined) ids.push(step.result);
+  }
+
+  const messages = await Promise.all(
+    ids.map(
+      async (entry) => (await rig.server.call("entries.read", { chat, entry })).entry.message,
+    ),
+  );
+
+  return messages.filter((message) => message.role === "tool");
+}
+
+async function liveToolText(events: Events, includes: string): Promise<string> {
+  const texts = new Map<string, string>();
+
+  for (;;) {
+    const event = await events.next();
+
+    for (const item of event.live?.items ?? []) {
+      if (item.kind !== "tool") continue;
+      const text = (texts.get(item.id) ?? "").slice(0, item.offset ?? 0) + item.text;
+
+      texts.set(item.id, text);
+      if (text.includes(includes)) return text;
+    }
+  }
+}
+
 async function editLast(chat: IdChat, events: Events, text: string) {
   const turn = (await rig.server.call("chats.read", { chat })).turns?.at(-1);
 
@@ -157,6 +205,18 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
     images: true,
     steer: true,
   });
+  expect(fake.sessions[0]?.options).toMatchObject({
+    persistSession: false,
+    allowedTools: [],
+    mcpServers: {},
+    settings: { disableAllHooks: true, disableClaudeAiConnectors: true },
+    env: expect.objectContaining({
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+      CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
+      CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1",
+    }),
+  });
+  expect(fake.sessions[0]?.options.env).not.toHaveProperty("FORCE_CODE_TERMINAL");
   expect(codexListed).toMatchObject({
     kind: "harness",
     name: "Codex",
@@ -217,6 +277,54 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
       expect.stringContaining("Codex isn't installed."),
     ]),
   );
+
+  const customProvider = harnessEngine({
+    env: { ...process.env, FAKE_CODEX_NO_AUTH_REQUIRED: "1" },
+    harnesses: [codex({ executable: FAKE_CODEX })],
+    log: () => undefined,
+  });
+
+  await customProvider.refresh(AbortSignal.timeout(10_000));
+  expect(customProvider.list().providers).toMatchObject([
+    { id: "codex-cli", configured: true, models: [{ id: "fake-mini" }, { id: "fake-max" }] },
+  ]);
+
+  const sanitized = fakeClaude();
+  const dirtyClaude = claudeCode({
+    executable: FAKE_CLAUDE,
+    query: sanitized.query,
+    uid: () => 501,
+  });
+  const dirtyEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    CLAUDECODE: "1",
+    CLAUDE_CODE_SESSION_ID: "parent-session",
+    CLAUDE_EFFORT: "max",
+    ELECTRON_RUN_AS_NODE: "1",
+  };
+  const detected = await dirtyClaude.detect({ env: dirtyEnv, signal: AbortSignal.timeout(10_000) });
+
+  expect("models" in detected).toBe(true);
+  const detectEnv = sanitized.sessions.at(-1)?.options.env;
+
+  expect(detectEnv).not.toHaveProperty("CLAUDECODE");
+  expect(detectEnv).not.toHaveProperty("CLAUDE_CODE_SESSION_ID");
+  expect(detectEnv).not.toHaveProperty("CLAUDE_EFFORT");
+  expect(detectEnv).not.toHaveProperty("ELECTRON_RUN_AS_NODE");
+
+  const openedSession = await dirtyClaude.open({
+    cwd: tempFolder(),
+    env: dirtyEnv,
+    model: "haiku",
+    log: () => undefined,
+  });
+  const sessionEnv = sanitized.sessions.at(-1)?.options.env;
+
+  await openedSession.close();
+  expect(sessionEnv).not.toHaveProperty("CLAUDECODE");
+  expect(sessionEnv).not.toHaveProperty("CLAUDE_CODE_SESSION_ID");
+  expect(sessionEnv).not.toHaveProperty("CLAUDE_EFFORT");
+  expect(sessionEnv).not.toHaveProperty("ELECTRON_RUN_AS_NODE");
 });
 
 test("Claude Code runs turns in full access for every listed model with thinking, tools, usage and no approvals", async () => {
@@ -643,3 +751,174 @@ test(
   },
   SERVER_START_MS,
 );
+
+test("Nyte's own tools land under their bare names", async () => {
+  const { chat, events } = await openChat(claudeModel());
+  const { landed, run } = await rig.ask(chat, events, "nyte tool");
+
+  expect(run.status).toBe("completed");
+  expect(landed).toEqual([
+    "user: nyte tool",
+    "assistant: thread_list {}",
+    "tool ok: no threads",
+    "assistant: Listed.",
+  ]);
+});
+
+test("Claude Code's Edit and Write results record the files they changed", async () => {
+  const folder = tempFolder();
+  const notes = join(folder, "notes.txt");
+
+  writeFileSync(notes, "alpha\nbeta $& gamma\n");
+  const { chat, events } = await rig.newChat({ model: claudeModel(), folder });
+  const { landed, run } = await rig.ask(chat, events, "edit notes");
+
+  expect(run.status).toBe("completed");
+  expect(readFileSync(notes, "utf8")).toBe("alpha\nBETA $1 $&\n");
+  expect(landed.at(-1)).toBe("assistant: Edited.");
+  expect((await toolResults(chat)).map((message) => message.edits)).toEqual([
+    [expect.objectContaining({ path: notes, status: "modified", added: 1, removed: 1 })],
+    [
+      expect.objectContaining({
+        path: join(folder, "created.txt"),
+        status: "added",
+        added: 1,
+        removed: 0,
+      }),
+    ],
+    undefined,
+  ]);
+});
+
+test("a Claude Code subagent's calls stream as readable lines on its Task", async () => {
+  const folder = tempFolder();
+  const { chat, events } = await rig.newChat({ model: claudeModel(), folder });
+  const waiting = fake.waiting();
+
+  await sendTo(rig.server, chat, "subagent");
+  await waiting;
+  expect(await liveToolText(events, "Read src/app.ts\nRan pnpm test\nSearched useState\n")).toBe(
+    "Read src/app.ts\nRan pnpm test\nSearched useState\n",
+  );
+  fake.release();
+
+  const { landed, run } = await settle(rig.server, chat, events);
+
+  expect(run.status).toBe("completed");
+  expect(landed).toEqual([
+    "user: subagent",
+    'assistant: Task {"description":"Look around","prompt":"Read the app"}',
+    "tool ok: Looked around.",
+  ]);
+});
+
+test("Codex command actions, file changes and plan updates land with what the chat needs", async () => {
+  const folder = tempFolder();
+
+  writeFileSync(join(folder, "edit.txt"), "one\ntwo\n");
+  writeFileSync(join(folder, "gone.txt"), "bye\n");
+  writeFileSync(join(folder, "old-name.txt"), "moved\n");
+  const { chat, events } = await rig.newChat({ model: codexModel(), folder });
+
+  const inspected = await rig.ask(chat, events, "inspect");
+
+  expect(inspected.landed).toEqual([
+    "user: inspect",
+    `assistant: shell ${JSON.stringify({
+      command: "/bin/zsh -lc 'cat a.txt && rg foo src'",
+      cwd: folder,
+      actions: [
+        { type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" },
+        { type: "search", command: "rg foo src", query: "foo", path: "src" },
+      ],
+    })}`,
+    "tool ok: a\n",
+    "assistant: Inspected.",
+  ]);
+
+  const patched = await rig.ask(chat, events, "patch");
+
+  expect(patched.run.status).toBe("completed");
+  expect((await toolResults(chat)).at(-1)).toMatchObject({
+    name: "apply_patch",
+    outcome: "ok",
+    edits: [
+      { path: join(folder, "edit.txt"), status: "modified", added: 1, removed: 1 },
+      { path: join(folder, "added.txt"), status: "added", added: 1, removed: 0 },
+      { path: join(folder, "gone.txt"), status: "deleted", added: 0, removed: 1 },
+      { path: join(folder, "old-name.txt"), status: "deleted", added: 0, removed: 1 },
+      { path: join(folder, "new-name.txt"), status: "added", added: 1, removed: 0 },
+    ],
+  });
+
+  const planned = await rig.ask(chat, events, "plan");
+
+  expect(planned.landed).toEqual([
+    "user: plan",
+    `assistant: update_plan ${JSON.stringify({
+      plan: [
+        { step: "Read the code", status: "completed" },
+        { step: "Fix the bug", status: "inProgress" },
+      ],
+      explanation: "Two steps.",
+    })}`,
+    "tool ok: Plan updated",
+    `assistant: update_plan ${JSON.stringify({
+      plan: [
+        { step: "Read the code", status: "completed" },
+        { step: "Fix the bug", status: "completed" },
+      ],
+      explanation: null,
+    })}`,
+    "tool ok: Plan updated",
+    "assistant: Planned.",
+  ]);
+});
+
+test("a subagent's inner calls read as short lines", () => {
+  const cwd = "/work/app";
+
+  expect(describeInnerCall("Read", { file_path: "/work/app/src/app.ts" }, cwd)).toBe(
+    "Read src/app.ts",
+  );
+  expect(describeInnerCall("Bash", { command: "cd x\npnpm test" }, cwd)).toBe("Ran cd x");
+  expect(describeInnerCall("Grep", { pattern: "useState", path: "/work/app/src" }, cwd)).toBe(
+    "Searched useState",
+  );
+  expect(describeInnerCall("mcp__nyte__delegate", { prompt: "Fix it" }, cwd)).toBe(
+    "delegate Fix it",
+  );
+  expect(describeInnerCall("mcp__other__tool", { limit: 3 }, cwd)).toBe("mcp__other__tool");
+});
+
+test("Claude Code edit records hold the whole file before and after", () => {
+  const folder = tempFolder();
+  const file = join(folder, "a.txt");
+  const edit = (output: Record<string, unknown>) => readToolEdits(output, folder);
+  const original = "a b $& b $&\n";
+
+  expect(
+    edit({ filePath: file, oldString: "b $&", newString: "$1 $'", originalFile: original }),
+  ).toEqual([{ path: file, old_text: original, new_text: "a $1 $' b $&\n" }]);
+  expect(
+    edit({
+      filePath: file,
+      oldString: "b $&",
+      newString: "$$",
+      originalFile: original,
+      replaceAll: true,
+    }),
+  ).toEqual([{ path: file, old_text: original, new_text: "a $$ $$\n" }]);
+
+  writeFileSync(file, "from disk\n");
+  expect(
+    edit({ filePath: "a.txt", oldString: "gone", newString: "x", originalFile: "before\n" }),
+  ).toEqual([{ path: file, old_text: "before\n", new_text: "from disk\n" }]);
+  expect(
+    edit({ filePath: file, oldString: "a", newString: "b", originalFile: "a", staged: true }),
+  ).toEqual([]);
+  expect(edit({ type: "create", filePath: file, content: "new\n", originalFile: null })).toEqual([
+    { path: file, new_text: "new\n" },
+  ]);
+  expect(edit({ type: "text", file: { filePath: file, content: "read" } })).toEqual([]);
+});

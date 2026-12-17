@@ -154,6 +154,7 @@ async function render(
         section={section}
         folder={folder ?? undefined}
         onSection={() => undefined}
+        onClose={() => undefined}
       />,
     ),
   );

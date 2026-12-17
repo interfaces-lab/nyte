@@ -101,7 +101,7 @@ test("a queued message open for editing is kept folded into the draft, and an em
   expect(JSON.parse(area.items.get("nyte.desktop.drafts.v1") ?? "[]")).toEqual(["chat:chat_a"]);
 });
 
-test("a New Chat tab's draft lists by its first line and goes once the tab is closed", () => {
+test("a New Chat's typed draft lists by its first line and stays once no pane shows it; an empty one goes", () => {
   vi.useFakeTimers();
   const area = memoryArea();
   const drafts = new ComposerDrafts(area);
@@ -111,15 +111,21 @@ test("a New Chat tab's draft lists by its first line and goes once the tab is cl
     nextDraft(draft, typed("\nRefactor the parser\nthen test")),
   );
   drafts.update("tab:tab_2", (draft) => nextDraft(draft, typed("Other")));
+  drafts.claimChat("tab:tab_3");
   vi.advanceTimersByTime(200);
 
   expect(drafts.listedDrafts().get("tab_1")?.title).toBe("Refactor the parser");
   expect(new ComposerDrafts(area).read("tab:tab_1")?.chat).toBe(chat);
 
-  drafts.keepTabs(new Set(["tab_1"]));
+  drafts.keepDrafts(new Set(["tab_1"]));
   vi.advanceTimersByTime(200);
 
-  expect([...drafts.listedDrafts().keys()]).toEqual(["tab_1"]);
+  expect([...drafts.listedDrafts().keys()]).toEqual(["tab_1", "tab_2"]);
+  expect(drafts.read("tab:tab_3")).toBeUndefined();
+
+  drafts.forget("tab:tab_2");
+  vi.advanceTimersByTime(200);
+
   expect(new ComposerDrafts(area).read("tab:tab_2")).toBeUndefined();
 });
 

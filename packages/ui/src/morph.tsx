@@ -26,6 +26,7 @@ const styles = create({
     inset: 0,
     zIndex: layer.dialogBackdrop,
     backgroundColor: role.bgScrim,
+    pointerEvents: { default: null, "[data-closed]": "none" },
   },
   popup: {
     position: "fixed",
@@ -35,6 +36,7 @@ const styles = create({
     zIndex: layer.dialog,
     outline: "none",
     color: role.contentPrimary,
+    pointerEvents: { default: null, "[data-closed]": "none" },
   },
 });
 

@@ -6,4 +6,7 @@ interface SidebarBackdropProps extends ViewProps {
   readonly appearance: "auto" | "light" | "dark";
 }
 
-export const SidebarBackdropView = requireNativeView<SidebarBackdropProps>("NyteNative");
+export const SidebarBackdropView = requireNativeView<SidebarBackdropProps>(
+  "NyteNative",
+  "SidebarBackdropView",
+);

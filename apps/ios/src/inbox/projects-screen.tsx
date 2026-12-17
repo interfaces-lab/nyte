@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -8,7 +10,7 @@ import type { IdWorkspace } from "@nyte-ai/sdk/server";
 import { formatTimeAgo } from "@nyte-ai/sdk/view";
 import { folderLabel, projectName } from "../composer/projects.ts";
 import type { Projects } from "../composer/projects.ts";
-import { useHostPresentation } from "../computers/host-context.tsx";
+import { useConnection, useHostLive, useHostPresentation } from "../computers/host-context.tsx";
 import { statusShown } from "../computers/host-status.ts";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
 import { BottomFade } from "../ui/bottom-fade.tsx";
@@ -29,6 +31,9 @@ import { useInbox } from "./inbox-data.ts";
 import { InboxList } from "./inbox-list.tsx";
 import { foldersByActivity } from "./sessions.ts";
 import type { FolderRow } from "./sessions.ts";
+import { usageDays, usageReport, usageValue } from "./usage.ts";
+import type { Measure } from "./usage.ts";
+import { UsageHeader } from "./usage-header.tsx";
 import { InboxToolbar } from "./inbox-toolbar.tsx";
 
 function useProjectPage(workspace?: IdWorkspace) {
@@ -46,7 +51,7 @@ function useProjectPage(workspace?: IdWorkspace) {
   return { inbox, actions, palette, shown };
 }
 
-export function ProjectsScreen() {
+export function UsageScreen() {
   const page = useProjectPage();
   const scroll = useScrollLayout({
     header: "automatic",
@@ -55,7 +60,33 @@ export function ProjectsScreen() {
   });
   const pull = useCommandPull(page.actions.openPalette, scroll.insets.top);
   const projects = page.inbox.folders;
-  const rows =
+  const connection = useConnection();
+  const live = useHostLive();
+  const [range, setRange] = useState(7);
+  const [measure, setMeasure] = useState<Measure>("cost");
+  const [selected, setSelected] = useState<string>();
+  const [split, setSplit] = useState("Folders");
+  const days = usageDays(page.inbox.now, range);
+  const params = {
+    since: days[0],
+    until: days.at(-1),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const query = useQuery({
+    queryKey: ["usage", params],
+    queryFn: ({ signal }) => connection.call("usage.list", params, { signal }),
+    enabled: page.shown && live,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const day =
+    selected && days.indexOf(selected) % (range === 90 ? 7 : 1) === 0 && days.includes(selected)
+      ? selected
+      : undefined;
+  const report =
+    query.data &&
+    usageReport(query.data, days, projects.kind === "ready" ? projects.all : [], measure, day);
+  const folders =
     projects.kind === "ready"
       ? foldersByActivity(
           projects.all,
@@ -64,6 +95,19 @@ export function ProjectsScreen() {
           page.inbox.staleSince !== undefined,
         )
       : [];
+  const amounts = report?.folders;
+  const unassigned = amounts?.get("");
+  const rows =
+    split === "Chats"
+      ? (report?.chatRows ?? [])
+      : [
+          ...folders.sort(
+            (a, b) => (amounts?.get(b.project.id) ?? 0) - (amounts?.get(a.project.id) ?? 0),
+          ),
+          ...(unassigned === undefined || projects.kind !== "ready"
+            ? []
+            : [{ id: "", value: unassigned, title: "Other folders" }]),
+        ];
 
   return (
     <>
@@ -75,22 +119,70 @@ export function ProjectsScreen() {
             alwaysBounceVertical
             scrollEventThrottle={16}
             data={rows}
-            keyExtractor={(row) => row.project.id}
+            keyExtractor={(row) => ("project" in row ? row.project.id : row.id || "unassigned")}
             estimatedItemSize={rowHeights.single + space.control * 2}
-            renderItem={({ item, index }) => (
-              <ProjectRow row={item} now={page.inbox.now} last={index === rows.length - 1} />
-            )}
-            ListHeaderComponent={
-              <Inset>
-                <html.div style={styles.heading}>
-                  <html.h1 style={[textStyles.sheetTitle, styles.name]}>Folders</html.h1>
-                  {rows.length === 0 ? null : (
-                    <html.span style={textStyles.sectionLabel}>{String(rows.length)}</html.span>
-                  )}
-                </html.div>
-              </Inset>
+            renderItem={({ item, index }) =>
+              "project" in item ? (
+                <ProjectRow
+                  row={item}
+                  now={page.inbox.now}
+                  last={index === rows.length - 1}
+                  amount={
+                    amounts === undefined
+                      ? undefined
+                      : usageValue(amounts.get(item.project.id) ?? 0, measure)
+                  }
+                />
+              ) : (
+                <Row
+                  inset="composer"
+                  title={
+                    <html.span style={textStyles.rowTitle}>
+                      {item.title || "Untitled chat"}
+                    </html.span>
+                  }
+                  meta={
+                    <html.span style={textStyles.content}>
+                      {usageValue(item.value, measure)}
+                    </html.span>
+                  }
+                  separator={index !== rows.length - 1}
+                  {...(item.id
+                    ? { href: `/chat/${item.id}` as const, trailing: <Disclosure /> }
+                    : {})}
+                />
+              )
             }
-            ListEmptyComponent={<ProjectListState projects={projects} />}
+            ListHeaderComponent={
+              <UsageHeader
+                range={range}
+                changeRange={(n) => {
+                  setRange(n);
+                  setSelected(undefined);
+                }}
+                days={days}
+                report={report}
+                measure={measure}
+                toggle={() => setMeasure(measure === "cost" ? "tokens" : "cost")}
+                selected={day}
+                select={setSelected}
+                split={split}
+                changeSplit={setSplit}
+                notice={
+                  !live
+                    ? report
+                      ? "Showing saved usage."
+                      : "Connect to the host to load usage."
+                    : query.isError
+                      ? "Couldn’t update usage."
+                      : undefined
+                }
+                retry={() => void query.refetch()}
+              />
+            }
+            ListEmptyComponent={
+              split === "Folders" ? <ProjectListState projects={projects} /> : null
+            }
             style={frame.fill}
             contentContainerStyle={scroll.contentContainerStyle}
             contentInsetAdjustmentBehavior={scroll.contentInsetAdjustmentBehavior}
@@ -112,10 +204,12 @@ export function ProjectsScreen() {
 function ProjectRow({
   row: { project, status, label, latest },
   now,
+  amount,
   last,
 }: {
   row: FolderRow;
   now: number;
+  amount: string | undefined;
   last: boolean;
 }) {
   const path = project.path;
@@ -123,12 +217,13 @@ function ProjectRow({
   const unavailable = !project.exists;
   const quiet = status === "finished" || status === "neutral";
   const detail = unavailable ? "Unavailable" : quiet ? undefined : label;
-  const time = latest > 0 ? formatTimeAgo(latest, now) : undefined;
+  const meta = amount ?? (latest > 0 ? formatTimeAgo(latest, now) : undefined);
 
   return (
     <Row
+      inset="composer"
       onPress={() => openProject(project.id)}
-      accessibilityLabel={[name, detail, location === undefined ? undefined : path, time]
+      accessibilityLabel={[name, detail, location === undefined ? undefined : path, meta]
         .filter(Boolean)
         .join(", ")}
       leading={<FolderIcon unavailable={unavailable} waiting={status === "needsYou"} />}
@@ -149,8 +244,8 @@ function ProjectRow({
         )
       }
       meta={
-        time === undefined ? undefined : (
-          <html.span style={[textStyles.stamp, styles.stamp]}>{time}</html.span>
+        meta === undefined ? undefined : (
+          <html.span style={[textStyles.stamp, styles.stamp]}>{meta}</html.span>
         )
       }
       trailing={<Disclosure />}
@@ -238,7 +333,7 @@ export function ProjectScreen({ workspace }: { workspace: IdWorkspace }) {
           actions={page.actions}
           header={
             <>
-              <Inset>
+              <Inset start="composer" end="composer">
                 <html.div style={styles.summary}>
                   <html.div style={styles.location}>
                     <Glyph name="folder.fill" size="activity" tone="link" />
@@ -270,13 +365,6 @@ const frame = StyleSheet.create({
 });
 
 const styles = css.create({
-  heading: {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: space.control,
-    paddingBottom: space.control,
-  },
   name: { margin: 0, lineClamp: 1, textAlign: "start" },
   stamp: { flexShrink: 0, textAlign: "end" },
   path: { lineClamp: 1, textAlign: "start", paddingTop: space.tight / 2 },

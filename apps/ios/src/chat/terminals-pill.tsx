@@ -1,7 +1,8 @@
 import { Keyboard } from "react-native";
 import { router } from "expo-router";
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
-import { formatWholeDuration } from "@nyte-ai/sdk/view";
+import { disabled } from "@expo/ui/swift-ui/modifiers";
+import { formatWholeDuration, taskEnded } from "@nyte-ai/sdk/view";
 import type { JobTask } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useConnection } from "../computers/host-context.tsx";
@@ -25,7 +26,8 @@ export function TerminalsPill() {
   const connection = useConnection();
   const active = useActiveChat();
   const tasks = useChatTasks();
-  const jobs = tasks.jobs.filter((job) => job.live);
+  const jobs = tasks.jobs.filter((job) => !taskEnded(job.state));
+  const stoppable = jobs.filter((job) => job.live);
   const now = useSecondClock(jobs.length > 0);
 
   if (jobs.length === 0) return null;
@@ -51,6 +53,15 @@ export function TerminalsPill() {
               const clock =
                 elapsed < MINUTE ? "" : ` · ${formatWholeDuration(elapsed - (elapsed % MINUTE))}`;
 
+              if (!job.live) {
+                return (
+                  <Button key={job.id} modifiers={[disabled(true)]} onPress={() => undefined}>
+                    <Text>{job.title}</Text>
+                    <Text>{job.note ?? spelledStatus({ word: "Running", rest: clock })}</Text>
+                  </Button>
+                );
+              }
+
               return (
                 <Button
                   key={job.id}
@@ -65,13 +76,13 @@ export function TerminalsPill() {
               );
             })}
           </Section>
-          {jobs.length < 2 ? null : (
+          {stoppable.length < 2 ? null : (
             <Button
               // oxlint-disable-next-line jsx-a11y/aria-role -- a SwiftUI ButtonRole, not an ARIA role
               role="destructive"
               label="Stop All"
               systemImage="stop.fill"
-              onPress={() => stop(jobs)}
+              onPress={() => stop(stoppable)}
             />
           )}
           <Button

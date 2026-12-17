@@ -37,6 +37,7 @@ const (
 	folderLimit  = 1 << 10
 	inboxItems   = 10
 	contextLook  = 64
+	stepsRead    = 256
 )
 
 type countWriter int
@@ -60,6 +61,8 @@ type Turn struct {
 	Branch    *Branch        `json:"branch,omitzero"`
 	Work      Work           `json:"work"`
 	Answer    *Reply         `json:"answer,omitzero"`
+	Steps     []Step         `json:"steps" jsonschema:"the turn's latest steps as work.list sends them, brief when the call asked for it"`
+	Earlier   string         `json:"earlier_steps,omitzero" jsonschema:"with steps, the first step's key when older ones are left, to pass to work.list as before"`
 }
 
 type Branch struct {
@@ -510,4 +513,63 @@ func views(ctx context.Context, from store.Reader, runs []store.Run, ends map[id
 		shown[i] = view
 	}
 	return shown, nil
+}
+
+func (c *Chats) stepTurns(ctx context.Context, from *store.Snapshot, chat id.Chat, path []store.Outlined, turns []Turn, running *working, brief bool) error {
+	starts := make(map[id.Entry]int, len(path))
+	for i, entry := range path {
+		starts[entry.ID] = i
+	}
+	var wanted []id.Entry
+	for _, turn := range turns {
+		if at, found := starts[turn.ID]; found {
+			end := turnEnd(path, at)
+			for _, entry := range path[max(at, end-stepsRead):end] {
+				wanted = append(wanted, entry.ID)
+			}
+		}
+	}
+	read, err := store.EntriesByID[Message](ctx, from, chat, wanted)
+	if err != nil {
+		return err
+	}
+	held := make(map[id.Entry]store.Node[Message], len(read))
+	for _, node := range read {
+		held[node.ID] = node
+	}
+	fromStore := storeBodies(ctx, from, chat)
+	readHeld := func(ids []id.Entry) ([]store.Node[Message], error) {
+		nodes := make([]store.Node[Message], 0, len(ids))
+		var missing []id.Entry
+		for _, want := range ids {
+			if node, found := held[want]; found {
+				nodes = append(nodes, node)
+			} else {
+				missing = append(missing, want)
+			}
+		}
+		if len(missing) == 0 {
+			return nodes, nil
+		}
+		more, err := fromStore(missing)
+		return append(nodes, more...), err
+	}
+
+	for i := range turns {
+		at, found := starts[turns[i].ID]
+		if !found {
+			continue
+		}
+		end := turnEnd(path, at)
+		live := running
+		if end != len(path) {
+			live = nil
+		}
+		steps, earlier, err := c.turnSteps(readHeld, path[at:end], live, "", brief)
+		if err != nil {
+			return err
+		}
+		turns[i].Steps, turns[i].Earlier = steps, earlier
+	}
+	return nil
 }

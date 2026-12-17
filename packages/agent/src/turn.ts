@@ -26,6 +26,34 @@ import type {
 } from "@nyte-ai/sdk/server";
 
 const PROGRESS_BATCH_MS = 40;
+const ACTIVITY_ID_LIMIT_BYTES = 256;
+const ACTIVITY_TITLE_LIMIT_BYTES = 1024;
+const ACTIVITY_MSG_LIMIT_BYTES = 1024;
+
+function truncateUtf8Bytes(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
+  let bytes = 0;
+  let end = 0;
+
+  for (const char of value) {
+    const charBytes = Buffer.byteLength(char, "utf8");
+
+    if (bytes + charBytes > maxBytes) break;
+    bytes += charBytes;
+    end += char.length;
+  }
+
+  return value.slice(0, end);
+}
+
+interface ActiveJobEntry {
+  key?: string;
+  controller?: AbortController;
+  stream?: Promise<void>;
+  pending?: JobReport;
+  running: boolean;
+  settled: Promise<void>;
+}
 
 export interface ToolResult {
   readonly call: string;
@@ -49,6 +77,12 @@ export interface TakeOptions {
   readonly signal?: AbortSignal;
 }
 
+export interface JobReport {
+  readonly state: "working" | "done" | "error";
+  readonly title: string;
+  readonly msg?: string;
+}
+
 export interface Turn {
   readonly run: IdRun;
   readonly input: IdEntry;
@@ -64,6 +98,7 @@ export interface Turn {
   tools(): Promise<ExtensionsTool[]>;
   progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
   retrying(attempt: number, delayMs: number, reason: string): void;
+  reportJob(id: string, report: JobReport): void;
   append(parts: ChatsPart[], usage?: StoreUsage): Promise<ChatsEntry>;
   compact(summary: string): Promise<ChatsEntry>;
   result(result: ToolResult): Promise<ChatsEntry>;
@@ -96,6 +131,7 @@ export function openTurn(
   let cachedToolsPromise: Promise<ExtensionsTool[]> | undefined;
   let flushTimer: NodeJS.Timeout | undefined;
   let progressOnTheWire = Promise.resolve();
+  const jobEntries = new Map<string, ActiveJobEntry>();
 
   const flushProgress = (): void => {
     progressOnTheWire = progressOnTheWire.then(async () => {
@@ -110,12 +146,13 @@ export function openTurn(
     });
   };
 
-  const drainProgress = (): Promise<void> => {
+  const drainProgress = async (): Promise<void> => {
     clearTimeout(flushTimer);
     flushTimer = undefined;
     pendingProgress = [];
 
-    return progressOnTheWire;
+    await progressOnTheWire;
+    await Promise.allSettled([...jobEntries.values()].map((entry) => entry.settled));
   };
 
   const advanceLatestEntry = (entry: ChatsEntry): ChatsEntry => {
@@ -184,6 +221,80 @@ export function openTurn(
           until: new Date(Date.now() + delayMs).toISOString(),
         });
         flushTimer ??= setTimeout(flushProgress, PROGRESS_BATCH_MS);
+      },
+
+      reportJob(id, report) {
+        const prefix = `${runId}/job_`;
+        const maxSuffixBytes = Math.max(
+          0,
+          ACTIVITY_ID_LIMIT_BYTES - Buffer.byteLength(prefix, "utf8"),
+        );
+        const recordId = `${prefix}${truncateUtf8Bytes(id, maxSuffixBytes)}`;
+        const title = truncateUtf8Bytes(report.title, ACTIVITY_TITLE_LIMIT_BYTES);
+        const msg =
+          report.msg === undefined
+            ? undefined
+            : truncateUtf8Bytes(report.msg, ACTIVITY_MSG_LIMIT_BYTES);
+        const normalized: JobReport = { state: report.state, title, msg };
+
+        let entry = jobEntries.get(recordId);
+
+        if (entry === undefined) {
+          entry = { running: false, settled: Promise.resolve() };
+          jobEntries.set(recordId, entry);
+        }
+
+        entry.pending = normalized;
+        if (entry.running) return;
+        entry.running = true;
+
+        const activeEntry = entry;
+
+        activeEntry.settled = (async () => {
+          try {
+            while (activeEntry.pending !== undefined && !claimSignal.aborted) {
+              const next = activeEntry.pending;
+
+              activeEntry.pending = undefined;
+              const nextKey = `${next.state}\0${next.title}\0${next.msg ?? ""}`;
+
+              if (activeEntry.key === nextKey) continue;
+
+              if (activeEntry.controller !== undefined) {
+                activeEntry.controller.abort();
+                await activeEntry.stream;
+                activeEntry.controller = undefined;
+                activeEntry.stream = undefined;
+              }
+              if (claimSignal.aborted) break;
+
+              const controller = new AbortController();
+              const signal = AbortSignal.any([claimSignal, controller.signal]);
+              const params = {
+                id: recordId,
+                app: "job",
+                state: next.state,
+                title: next.title,
+                ...(next.msg === undefined ? {} : { msg: next.msg }),
+                chat: claimed.chat.id,
+                run: runId,
+              } satisfies Params<"activity.notify">;
+              const stream = (async () => {
+                try {
+                  for await (const _act of server.watch("activity.notify", params, { signal })) {
+                    continue;
+                  }
+                } catch {}
+              })();
+
+              activeEntry.key = nextKey;
+              activeEntry.controller = controller;
+              activeEntry.stream = stream;
+            }
+          } finally {
+            activeEntry.running = false;
+          }
+        })();
       },
 
       async append(parts, usage) {

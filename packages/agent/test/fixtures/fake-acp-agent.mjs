@@ -6,6 +6,8 @@ const name = env.FAKE_ACP_NAME ?? "fake";
 const modelsIn = env.FAKE_ACP_MODELS ?? "session";
 const resume = env.FAKE_ACP_RESUME ?? "resume";
 const authFile = env.FAKE_ACP_AUTH;
+const isV2 = env.FAKE_ACP_PROTOCOL === "2";
+const fakeV2Version = env.FAKE_ACP_FAKE_V2_VERSION === "1";
 
 if (process.argv.includes("--login")) {
   process.stdout.write("Open:\n  https://example.test/login?state=s1\n");
@@ -57,9 +59,11 @@ const kept = () =>
 function configOptions(session) {
   const thoughtLevels = THINKING[session.model] ?? [];
   const options = [];
+  const idKey = isV2 ? "configId" : "id";
   if (modelsIn === "config") {
     options.push({
-      id: "model",
+      [idKey]: "model",
+      ...(isV2 ? { type: "select", name: "Model" } : {}),
       category: "model",
       currentValue: session.model,
       options: [
@@ -70,7 +74,8 @@ function configOptions(session) {
   }
   if (thoughtLevels.length > 0) {
     options.push({
-      id: modelsIn === "config" ? "effort" : "thought_level",
+      [idKey]: modelsIn === "config" ? "effort" : "thought_level",
+      ...(isV2 ? { type: "select", name: "Effort" } : {}),
       category: "thought_level",
       currentValue: session.thinking,
       options: thoughtLevels.map((value) => ({ value, name: value.toUpperCase() })),
@@ -171,8 +176,34 @@ async function prompt(id, params) {
 
   const done = Promise.withResolvers();
   open.set(session.id, done);
-  const finish = (stopReason, usage) => {
+  if (isV2) {
+    send({ id, result: {} });
+    update(session.id, { sessionUpdate: "state_update", state: "running" });
+  }
+  const finish = (stopReason, usage, error) => {
     open.delete(session.id);
+    if (isV2) {
+      const payload = `${JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: session.id,
+          update: {
+            sessionUpdate: "state_update",
+            state: "idle",
+            stopReason,
+            ...(usage === undefined ? {} : { usage }),
+            ...(error === undefined ? {} : { error }),
+          },
+        },
+      })}\n`;
+      if (env.FAKE_ACP_EXIT_AFTER === "1") {
+        process.stdout.end(payload, () => process.exit(0));
+        return;
+      }
+      process.stdout.write(payload);
+      return;
+    }
     const payload = `${JSON.stringify({
       jsonrpc: "2.0",
       id,
@@ -212,6 +243,196 @@ async function prompt(id, params) {
       said(session, `answer=${answer.result?.outcome?.optionId ?? "none"}`);
       return finish("end_turn");
     }
+    case "v2-error":
+      said(session, "partial");
+      return finish("error", undefined, { code: -32_001, message: "v2 exploded" });
+    case "v2-features": {
+      update(session.id, {
+        sessionUpdate: "plan_update",
+        plan: {
+          type: "items",
+          planId: "p1",
+          entries: [
+            { content: "Inspect protocol", priority: "high", status: "completed" },
+            { content: "Wire updates", priority: "medium", status: "in_progress" },
+          ],
+        },
+      });
+      await ask("session/request_permission", {
+        sessionId: session.id,
+        title: "Run tests",
+        subject: { type: "command", command: "pnpm test", cwd: session.cwd, toolCallId: "cmd-1" },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-edit-1",
+        name: "edit_file",
+        kind: "edit",
+        status: "in_progress",
+        rawInput: { path: "b.txt" },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_content_chunk",
+        toolCallId: "v2-edit-1",
+        content: {
+          type: "diff",
+          changes: [{ path: `${session.cwd}/b.txt`, oldText: "before", newText: "after" }],
+        },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-edit-1",
+        status: "completed",
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-chunk-1",
+        name: "read_notes",
+        kind: "read",
+        status: "in_progress",
+        rawInput: { path: "notes.txt" },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_content_chunk",
+        toolCallId: "v2-chunk-1",
+        content: { type: "content", content: { type: "text", text: "Hello " } },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_content_chunk",
+        toolCallId: "v2-chunk-1",
+        content: { type: "content", content: { type: "text", text: "world" } },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-chunk-1",
+        status: "completed",
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-linked-term",
+        name: "run_linked",
+        kind: "execute",
+        status: "in_progress",
+        rawInput: { command: "echo linked" },
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-linked",
+        command: "echo linked",
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_output_chunk",
+        terminalId: "term-linked",
+        data: "linked output\n",
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_content_chunk",
+        toolCallId: "v2-linked-term",
+        content: { type: "terminal", terminalId: "term-linked" },
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-linked",
+        exitStatus: { exitCode: 0 },
+      });
+      update(session.id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "v2-linked-term",
+        status: "completed",
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-1",
+        command: "pnpm test",
+        cwd: session.cwd,
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_output_chunk",
+        terminalId: "term-1",
+        data: "passing\n",
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-1",
+        exitStatus: { exitCode: 0 },
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-fail",
+        command: "false",
+      });
+      update(session.id, {
+        sessionUpdate: "terminal_update",
+        terminalId: "term-fail",
+        exitStatus: { exitCode: 2 },
+      });
+      update(session.id, {
+        sessionUpdate: "subagent_update",
+        sessionId: "child-1",
+        title: "Audit types",
+        state: { state: "running" },
+      });
+      update("child-1", {
+        sessionUpdate: "session_message",
+        messageId: "sm-1",
+        senderSessionId: session.id,
+        recipientSessionId: "child-1",
+        content: [{ type: "text", text: "Check strictness" }],
+      });
+      update(session.id, {
+        sessionUpdate: "session_message",
+        messageId: "sm-reply",
+        senderSessionId: "child-1",
+        recipientSessionId: session.id,
+        content: [{ type: "text", text: "Parent reply should not spawn delegate" }],
+      });
+      update(session.id, {
+        sessionUpdate: "subagent_update",
+        sessionId: "child-1",
+        state: { state: "idle", stopReason: "end_turn" },
+      });
+      update(session.id, {
+        sessionUpdate: "compaction_update",
+        compactionId: "cmp-fail",
+        status: "in_progress",
+      });
+      update(session.id, {
+        sessionUpdate: "compaction_update",
+        compactionId: "cmp-fail",
+        status: "failed",
+      });
+      update(session.id, {
+        sessionUpdate: "compaction_update",
+        compactionId: "cmp-1",
+        status: "in_progress",
+      });
+      update(session.id, {
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "cmp-1",
+        content: { type: "text", text: "Compacted earlier work." },
+      });
+      update(session.id, {
+        sessionUpdate: "compaction_update",
+        compactionId: "cmp-1",
+        status: "completed",
+        summary: null,
+      });
+      update(session.id, {
+        sessionUpdate: "agent_message_chunk",
+        messageId: "m-1",
+        content: { type: "text", text: "all " },
+      });
+      update(session.id, {
+        sessionUpdate: "agent_message",
+        messageId: "m-1",
+        content: [{ type: "text", text: "all good" }],
+      });
+      return finish("end_turn", { inputTokens: 20, outputTokens: 10 });
+    }
     case "tool":
       thought(session, "planning");
       await runTool(session, "call-1", "Running run_command", "execute", { command: "echo hi" }, [
@@ -244,10 +465,45 @@ async function request(id, method, params) {
 
   switch (method) {
     case "initialize":
+      if (isV2) {
+        return send({
+          id,
+          result: {
+            protocolVersion: 2,
+            info: { name, version: "2.0.0" },
+            capabilities: {
+              session: {
+                prompt: { image: {} },
+                mcp: { http: {} },
+                ...(modelsIn === "config" ? { delete: {} } : {}),
+              },
+              ...(authFile === undefined ? {} : { auth: { status: {} } }),
+            },
+            authMethods:
+              authFile === undefined
+                ? []
+                : [
+                    { methodId: "browser", name: "Continue in the browser", type: "agent" },
+                    { methodId: "api-key", name: "API key", type: "agent" },
+                    ...(params.capabilities?.auth?.terminal != null
+                      ? [
+                          {
+                            methodId: "terminal-login",
+                            name: "Log in from the terminal",
+                            type: "terminal",
+                            args: ["--login"],
+                            env: [{ name: "FAKE_V2_ENV", value: "1" }],
+                          },
+                        ]
+                      : []),
+                  ],
+          },
+        });
+      }
       return send({
         id,
         result: {
-          protocolVersion: 1,
+          protocolVersion: fakeV2Version ? 2 : 1,
           agentCapabilities: {
             loadSession: resume === "load",
             promptCapabilities: { image: true },
@@ -280,12 +536,14 @@ async function request(id, method, params) {
         },
       });
     case "authenticate":
+    case "auth/login":
       if (params.methodId === "browser") {
         writeFileSync(authFile, "signed in");
         return send({ id, result: {} });
       }
       return send({ id, error: { code: -32_602, message: "API_KEY is not set" } });
     case "logout":
+    case "auth/logout":
       rmSync(authFile, { force: true });
       return send({ id, result: {} });
     case "auth/status":

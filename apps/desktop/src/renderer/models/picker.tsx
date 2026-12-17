@@ -5,6 +5,7 @@ import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import {
+  MENU_COLLISION,
   Menu,
   MenuContent,
   MenuFilterProvider,
@@ -57,8 +58,6 @@ interface Settings {
 
 const FADE = "linear-gradient(to left, transparent 15px, black 35px)";
 
-const STAY_RIGHT = { side: "shift", align: "shift" } as const;
-
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact" });
 
 const MODEL_WIDTH = `min(${menu.modelWidth}, var(--available-width))`;
@@ -73,10 +72,10 @@ const styles = create({
   triggerDetail: {
     display: "var(--_model-detail-display, inline)",
     flexShrink: 0,
+    maxWidth: "60%",
     color: role.contentSecondary,
-    whiteSpace: "nowrap",
   },
-  chevron: { display: "inline-flex", color: role.contentTertiary },
+  chevron: { display: "inline-flex", flexShrink: 0, color: role.contentTertiary },
   popup: {
     width: MODEL_WIDTH,
     minWidth: MODEL_WIDTH,
@@ -139,8 +138,8 @@ const styles = create({
     },
   },
   settings: { width: PARAMETER_WIDTH, minWidth: PARAMETER_WIDTH, maxWidth: PARAMETER_WIDTH },
-  card: { width: menu.parameterWidth },
-  cardBody: { display: "flex", flexDirection: "column", gap: space.s2 },
+  card: { width: `min(${menu.width}, var(--available-width))` },
+  cardBody: { display: "flex", flexDirection: "column", gap: space.s2, overflowWrap: "anywhere" },
   cardHead: { display: "flex", flexDirection: "column", gap: space.s0_5 },
   cardName: { fontWeight: type.weightMedium },
   cardLine: { color: role.contentSecondary },
@@ -266,7 +265,7 @@ export function ModelPicker({
               <span {...props(styles.triggerLabel)}>
                 <span {...props(truncate, styles.triggerName)}>{label.name}</span>
                 {label.detail !== undefined && (
-                  <span {...props(styles.triggerDetail)}>{`\u00A0${label.detail}`}</span>
+                  <span {...props(truncate, styles.triggerDetail)}>{`\u00A0${label.detail}`}</span>
                 )}
               </span>
               <span {...props(styles.chevron)}>
@@ -451,15 +450,15 @@ function ModelRow({
           <PreviewCardContent
             side="right"
             align="start"
-            sideOffset={14}
-            collisionAvoidance={STAY_RIGHT}
+            sideOffset={6}
+            collisionAvoidance={MENU_COLLISION}
             xstyle={styles.card}
           >
             <ModelCard option={option} settings={settings} providers={providers} />
           </PreviewCardContent>
         )}
       </PreviewCard>
-      <MenuSubContent collisionAvoidance={STAY_RIGHT} xstyle={styles.settings}>
+      <MenuSubContent collisionAvoidance={MENU_COLLISION} xstyle={styles.settings}>
         {levels.length > 1 && (
           <>
             <MenuGroup>
@@ -528,12 +527,13 @@ function ModelCard({
 }): ReactElement {
   const usage = usageLine(providers, option);
 
-  const reasoning =
-    thinkingLevelsFor(option).length > 1
-      ? ` · ${THINKING_LABELS[settings.thinking]} effort`
-      : runsOwnLoop(option.kind)
-        ? " · Sets its own reasoning"
-        : "";
+  const meta = [];
+  if (option.contextWindow > 0) meta.push(`${COMPACT.format(option.contextWindow)} context window`);
+  if (thinkingLevelsFor(option).length > 1) {
+    meta.push(`${THINKING_LABELS[settings.thinking]} effort`);
+  } else if (runsOwnLoop(option.kind)) {
+    meta.push("Sets its own reasoning");
+  }
 
   return (
     <div {...props(styles.cardBody)}>
@@ -541,9 +541,7 @@ function ModelCard({
         <span {...props(styles.cardName)}>{option.name}</span>
         {usage !== undefined && <span {...props(text.sm, styles.cardLine)}>{usage}</span>}
       </span>
-      <span {...props(text.sm, styles.cardMeta)}>
-        {COMPACT.format(option.contextWindow)} context window{reasoning}
-      </span>
+      {meta.length > 0 && <span {...props(text.sm, styles.cardMeta)}>{meta.join(" · ")}</span>}
     </div>
   );
 }

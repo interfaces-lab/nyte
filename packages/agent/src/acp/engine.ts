@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ChatsWrite, IdEntry, ModelsProblem } from "@nyte-ai/sdk/server";
+import type { IdEntry, ModelsProblem } from "@nyte-ai/sdk/server";
 import {
   awaitPromptOrStop,
   buildCompactionPrompt,
@@ -26,7 +26,6 @@ import {
 import { serveTools, TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import type { AgentTools } from "../agents/tools.ts";
 import { agentWriter } from "../agents/writer.ts";
-import type { AgentWriter } from "../agents/writer.ts";
 import { assertAllToolKinds } from "../providers/provider.ts";
 import type { AccountRef, Listed, ProviderEngine, SignIn } from "../providers/provider.ts";
 import { RunFailure } from "../run-failure.ts";
@@ -36,14 +35,8 @@ import { ACP_AGENTS } from "./agents.ts";
 import type { AcpAgent, SteeringMode } from "./agents.ts";
 import { authenticateWithAgent, formatAgentError } from "./auth.ts";
 import { AUTH_REQUIRED, connectAcp, findDefaultAllowOptionId } from "./client.ts";
-import type {
-  AcpClient,
-  AcpSession,
-  PromptBlock,
-  PromptResult,
-  ToolCall,
-  ToolContent,
-} from "./client.ts";
+import type { AcpClient, AcpSession, PromptBlock, PromptResult } from "./client.ts";
+import { createMessageStream, createTurnUpdateTracker } from "./updates.ts";
 
 const SETUP_TIMEOUT_MS = 60_000;
 const WARM_IDLE_MS = 10 * 60_000;
@@ -68,20 +61,6 @@ interface WarmSession extends WarmEntry {
   readonly steeringMode?: SteeringMode;
   readonly tools?: AgentTools;
   lastEntry: IdEntry;
-}
-
-interface ActiveToolCall {
-  readonly name: string;
-  readonly isNyteTool: boolean;
-  content: readonly ToolContent[];
-  rawOutput?: unknown;
-  streamedOutput: string;
-  isComplete: boolean;
-}
-
-interface ToolCallTracker {
-  handleToolCall(call: ToolCall): void;
-  hasActiveCalls(): boolean;
 }
 
 interface InactivityWatchdog {
@@ -193,7 +172,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
             name: agent.name,
             configured: true,
             sign_in: [],
-            accounts: await client.readAccounts({ timeoutMs: SETUP_TIMEOUT_MS, signal }),
+            accounts: await client.readAccounts({ timeoutMs: SETUP_TIMEOUT_MS, signal: deadline }),
             models,
           },
         };
@@ -202,7 +181,10 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
       }
     } catch (error) {
       if (client !== undefined && requiresSignIn(error)) {
-        const accounts = await client.readAccounts({ timeoutMs: SETUP_TIMEOUT_MS, signal });
+        const accounts = await client.readAccounts({
+          timeoutMs: SETUP_TIMEOUT_MS,
+          signal: deadline,
+        });
 
         return { listed: buildSignedOutListing(agent, accounts) };
       }
@@ -351,16 +333,15 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
     const activeWarm = warm;
     const executeTurn = async (): Promise<void> => {
       const writer = agentWriter(turn, { tools: activeWarm.tools });
-      const toolTracker = createToolCallTracker(agent, writer, activeWarm.tools?.names);
+      const tracker = createTurnUpdateTracker(agent, turn, writer, activeWarm.tools?.names);
       const watchdog = createInactivityWatchdog(
         agent,
-        () => toolTracker.hasActiveCalls(),
+        () => tracker.hasActiveWork(),
         () => void activeWarm.client.close(),
       );
       const promptResults: PromptResult[] = [];
       const costBefore = isFreshSession ? 0 : activeWarm.session.cost;
       let wasPrompted = false;
-      let lastPlanText = "";
 
       const handlePromptResult = (result: PromptResult): void => {
         promptResults.push(result);
@@ -370,15 +351,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
       const unsubscribe = activeWarm.session.subscribe({
         update(update) {
           watchdog.touch();
-          if (update.type === "text") writer.text(update.text);
-          else if (update.type === "thinking") writer.thinking(update.text);
-          else if (update.type === "tool") toolTracker.handleToolCall(update.call);
-          else if (update.type === "plan") {
-            const planText = formatPlanText(update.entries);
-
-            if (planText !== lastPlanText) writer.thinking(planText);
-            lastPlanText = planText;
-          }
+          tracker.handleUpdate(update);
         },
         async permission(request) {
           watchdog.touch();
@@ -480,6 +453,10 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
         }
 
         await writer.finish();
+        const earlyStopError = checkEarlyStopReason(agent, promptResults);
+
+        if (earlyStopError !== undefined) throw earlyStopError;
+
         const lastEntry = turn.lastEntry();
 
         activeWarm.lastEntry = lastEntry;
@@ -489,10 +466,6 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
           lastEntry,
         });
         warmPool.park(warmKey, activeWarm);
-
-        const earlyStopError = checkEarlyStopReason(agent, promptResults);
-
-        if (earlyStopError !== undefined) throw earlyStopError;
       } catch (error) {
         await abandonTurn();
         if (stopSignal.aborted) return;
@@ -526,31 +499,25 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
     let session: AcpSession | undefined;
 
     try {
-      session = await client
-        .createSession(cwd, [], setupCallOptions(stopSignal))
-        .catch((error: unknown) => {
-          throw requiresSignIn(error) ? markSignedOutFailure(agent) : error;
-        });
+      session = await client.createSession(cwd, [], setupCallOptions(stopSignal));
 
       await session.selectModel(turn.model?.id ?? "", setupCallOptions(stopSignal));
       const writer = agentWriter(turn, { textOnly: true });
       const unsubscribe = session.subscribe({
-        update(update) {
-          if (update.type === "text") writer.text(update.text);
-          else if (update.type === "thinking") writer.thinking(update.text);
-        },
+        update: createMessageStream(writer),
         permission: async (request) => findDefaultAllowOptionId(request.options),
       });
 
       stopSignal.throwIfAborted();
       const activeSession = session;
 
+      const promptResults: PromptResult[] = [];
       let outcome: "completed" | "stopped";
 
       try {
         outcome = await awaitPromptOrStop({
           promptPromise: activeSession
-            .prompt([{ type: "text", text: summaryPrompt }])
+            .prompt([{ type: "text", text: summaryPrompt }], (result) => promptResults.push(result))
             .then(() => undefined),
           stopSignal,
           graceMs: STOP_GRACE_MS,
@@ -567,6 +534,10 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
         return;
       }
 
+      const earlyStopError = checkEarlyStopReason(agent, promptResults);
+
+      if (earlyStopError !== undefined) throw earlyStopError;
+
       const summary = writer.takeText().trim();
 
       await writer.finish();
@@ -581,6 +552,7 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
       await warmPool.evict(`${agent.id}/${turn.chat.id}`);
     } catch (error) {
       if (stopSignal.aborted) return;
+      if (requiresSignIn(error)) throw markSignedOutFailure(agent);
       throw error;
     } finally {
       await session?.closeRemote();
@@ -648,9 +620,12 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
       const agent = requireAgent(turn.model?.provider);
 
       assertAllToolKinds(turn, agent.name);
-      const listed = probeCache.get(agent.id)?.listed;
+      const result = probeCache.get(agent.id) ?? (await probeCache.probe(agent, claimSignal));
+      const listed = result.listed;
 
-      if (listed === undefined) throw new Error(formatNotInstalledMessage(agent));
+      if (listed === undefined) {
+        throw new Error(result.problem ?? formatNotInstalledMessage(agent));
+      }
       if (!listed.configured) throw markSignedOutFailure(agent);
 
       const tree = treeTag(`${agent.id}-${turn.chat.id}`, env);
@@ -666,69 +641,6 @@ export function acpEngine(options: AcpEngineOptions = {}): ProviderEngine {
       probeCache.close();
       await warmPool.closeAll();
     },
-  };
-}
-
-function createToolCallTracker(
-  agent: AcpAgent,
-  writer: AgentWriter,
-  nyteToolNames: ReadonlySet<string> | undefined,
-): ToolCallTracker {
-  const activeCalls = new Map<string, ActiveToolCall>();
-
-  return {
-    handleToolCall(call) {
-      let active = activeCalls.get(call.id);
-
-      if (active === undefined) {
-        const rawName = call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool";
-        const matchedNyteTool =
-          nyteToolNames === undefined ? undefined : matchNyteToolName(rawName, nyteToolNames);
-
-        active = {
-          name: matchedNyteTool ?? rawName,
-          isNyteTool: matchedNyteTool !== undefined,
-          content: [],
-          streamedOutput: "",
-          isComplete: false,
-        };
-        activeCalls.set(call.id, active);
-        writer.tool({ id: call.id, name: active.name, input: call.rawInput ?? {} });
-      } else if (call.rawInput !== undefined) {
-        writer.tool({ id: call.id, name: active.name, input: call.rawInput });
-      }
-
-      if (active.isComplete) return;
-      if (call.content !== undefined) active.content = call.content;
-      if (call.rawOutput !== undefined) active.rawOutput = call.rawOutput;
-
-      const textOutput = active.content
-        .flatMap((item) => (item.type === "text" ? [item.text] : []))
-        .join("\n");
-
-      if (textOutput.startsWith(active.streamedOutput) && textOutput !== active.streamedOutput) {
-        writer.toolOutput(call.id, textOutput.slice(active.streamedOutput.length));
-        active.streamedOutput = textOutput;
-      }
-
-      if (call.status !== "completed" && call.status !== "failed") return;
-      active.isComplete = true;
-
-      const edits: ChatsWrite[] = active.content.flatMap((item) =>
-        item.type === "diff"
-          ? [{ path: item.path, old_text: item.oldText, new_text: item.newText }]
-          : [],
-      );
-
-      writer.toolResult(call.id, {
-        text: formatToolResultText(textOutput, active.rawOutput, edits),
-        outcome: call.status === "failed" ? "error" : "ok",
-        edits,
-        fromNyteTools: active.isNyteTool,
-      });
-    },
-
-    hasActiveCalls: () => [...activeCalls.values()].some((call) => !call.isComplete),
   };
 }
 
@@ -820,42 +732,24 @@ function toPromptBlocks(prompt: AgentPrompt): PromptBlock[] {
   ];
 }
 
-function formatPlanText(
-  entries: readonly { readonly content: string; readonly status: string }[],
-): string {
-  const marks: Record<string, string> = { completed: "[x]", in_progress: "[~]" };
-
-  return `Plan:\n${entries.map((entry) => `${marks[entry.status] ?? "[ ]"} ${entry.content}`).join("\n")}\n`;
-}
-
-function formatToolResultText(
-  textOutput: string,
-  rawOutput: unknown,
-  edits: readonly ChatsWrite[],
-): string {
-  if (textOutput !== "") return textOutput;
-  if (typeof rawOutput === "string") return rawOutput;
-  if (edits.length > 0) return edits.map((edit) => `Edited ${edit.path}`).join("\n");
-  if (rawOutput == null) return "";
-
-  return JSON.stringify(rawOutput);
-}
-
-function matchNyteToolName(name: string, offered: ReadonlySet<string>): string | undefined {
-  const bare = name.replace(/^mcp_+/u, "");
-
-  if (!bare.startsWith(TOOLS_SERVER_NAME)) return undefined;
-  const tool = bare.slice(TOOLS_SERVER_NAME.length).replace(/^[_.:/-]+/u, "");
-
-  return offered.has(tool) ? tool : undefined;
-}
-
 function checkEarlyStopReason(
   agent: AcpAgent,
   results: readonly PromptResult[],
 ): Error | undefined {
+  for (const result of results) {
+    if (result.error === undefined) continue;
+    if (result.error.code === AUTH_REQUIRED) {
+      return new RpcError("session/prompt", AUTH_REQUIRED, result.error.message);
+    }
+
+    return new RunFailure("provider", result.error.message);
+  }
+
   const stopReasons = new Set(results.map((result) => result.stopReason));
 
+  if (stopReasons.has("error")) {
+    return new RunFailure("provider", `${agent.name} failed the turn.`);
+  }
   if (stopReasons.has("refusal")) {
     return new RunFailure("provider", `${agent.name} refused to answer this.`);
   }

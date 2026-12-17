@@ -12,7 +12,7 @@ export function SummaryLine({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Earlier context summarized"

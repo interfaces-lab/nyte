@@ -21,6 +21,7 @@ const styles = create({
     inset: 0,
     zIndex: layer.dialogBackdrop,
     backgroundColor: role.bgScrim,
+    pointerEvents: { default: null, "[data-closed]": "none" },
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
     transitionProperty: "opacity",
     transitionDuration: motion.durationSlow,
@@ -44,6 +45,7 @@ const styles = create({
     borderRadius: radius.card,
     outline: "none",
     color: role.contentPrimary,
+    pointerEvents: { default: null, "[data-closed]": "none" },
     // WARNING: centering with `transform` makes the entrance `scale` drift the popup off-center.
     translate: "-50% -50%",
     transformOrigin: "center",

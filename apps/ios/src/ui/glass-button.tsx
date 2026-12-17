@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
-import type { ColorValue } from "react-native";
 import { View } from "react-native";
 import { Host } from "@expo/ui";
 import { Button, HStack, Image, Label, Menu, Text } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
   accessibilityLabel,
-  buttonBorderShape,
+  glassEffect,
+  padding,
   buttonStyle,
   contentShape,
-  controlSize,
+  menuIndicator,
   disabled,
   font,
   frame,
@@ -19,10 +19,6 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { SFSymbol } from "expo-symbols";
 import { iconSizes, sizes, space, useForcedScheme, useTheme } from "./theme.ts";
-
-const REGULAR_GLASS_PADDING = 7;
-
-const TARGET_LABEL = sizes.target - REGULAR_GLASS_PADDING * 2;
 
 /**
  * A press runs `onPress`; a button with `menu` opens that native menu instead, and shows a chevron.
@@ -49,7 +45,7 @@ export function GlassButton(
     size?: "regular" | "target";
     prominent?: boolean;
     /** The prominent glass's colour; the selected accent by default. */
-    tint?: ColorValue;
+    tint?: string;
     disabled?: boolean;
     /** What VoiceOver says for a menu button, where `label` is short for the eye. */
     accessibilityLabel?: string;
@@ -65,11 +61,21 @@ export function GlassButton(
     if (!inactive) props.onPress?.();
   }
 
+  const diameter = props.size === "target" ? sizes.target : sizes.target - space.control;
   const style = [
-    buttonStyle(prominent ? "glassProminent" : "glass"),
-    controlSize("regular"),
-    buttonBorderShape(iconOnly ? "circle" : "capsule"),
-    tint(prominent ? (props.tint ?? theme.selectedAccent) : theme.label),
+    buttonStyle("plain"),
+    menuIndicator("hidden"),
+    tint(prominent ? (props.tint ?? theme.link) : theme.label),
+    padding({ horizontal: iconOnly ? 0 : sizes.chipPadding }),
+    frame({ minWidth: iconOnly ? diameter : undefined, minHeight: diameter }),
+    glassEffect({
+      shape: iconOnly ? "circle" : "capsule",
+      glass: {
+        variant: "regular",
+        interactive: true,
+        tint: prominent ? `${props.tint ?? theme.link}38` : theme.glassButtonTint,
+      },
+    }),
     frame({ minWidth: sizes.target, minHeight: sizes.target }),
     contentShape(shapes.rectangle()),
     disabled(inactive),
@@ -90,7 +96,7 @@ export function GlassButton(
               <Image
                 systemName="chevron.down"
                 size={iconSizes.chevron}
-                color={prominent ? theme.inkOnSolid : theme.secondaryLabel}
+                color={prominent ? theme.link : theme.secondaryLabel}
               />
             </HStack>
           }
@@ -117,14 +123,6 @@ export function GlassButton(
             systemImage={props.systemImage}
             modifiers={[
               font({ textStyle: "body", weight: "semibold" }),
-              ...(props.size === "target"
-                ? [
-                    frame({
-                      minWidth: iconOnly ? TARGET_LABEL : undefined,
-                      minHeight: TARGET_LABEL,
-                    }),
-                  ]
-                : []),
               labelStyle(
                 props.systemImage === undefined
                   ? "titleOnly"

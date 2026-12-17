@@ -35,7 +35,7 @@ export function AgentGroup({ calls }: { calls: readonly ToolMessage[] }) {
   const going = folds ? agents.filter((agent) => !settled(agent.state)) : agents;
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.group}>
         {going.map((agent) => (
           <AgentRow key={agent.id} agent={agent} />

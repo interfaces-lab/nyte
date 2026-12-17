@@ -41,7 +41,7 @@ export function SubagentBar({
   const control = going ? stop.control(run) : "stop";
 
   return (
-    <Bar>
+    <Bar inset="composer">
       <View accessible accessibilityLabel={spokenStatus(status)} style={{ flex: 1, minWidth: 0 }}>
         <html.div style={styles.status}>
           <StatusGlyph status={state} size="status" />

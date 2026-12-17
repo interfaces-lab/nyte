@@ -26,6 +26,7 @@ import { Route as DesignSplatRouteImport } from './routes/design/$'
 import { Route as LlmsDotmdxSplatRouteImport } from './routes/llms[.]mdx/$'
 import { Route as OgSplatRouteImport } from './routes/og/$'
 import { Route as SiteLandingIndexRouteImport } from './routes/_site/_landing/index'
+import { Route as SiteLandingNextRouteImport } from './routes/_site/_landing/next'
 import { Route as SiteLegalPrivacyRouteImport } from './routes/_site/_legal/privacy'
 import { Route as SiteLegalTermsRouteImport } from './routes/_site/_legal/terms'
 import { Route as SiteDocsSplatRouteImport } from './routes/_site/docs/$'
@@ -112,6 +113,11 @@ const SiteLandingIndexRoute = SiteLandingIndexRouteImport.update({
   path: '/',
   getParentRoute: () => SiteLandingRoute,
 } as any)
+const SiteLandingNextRoute = SiteLandingNextRouteImport.update({
+  id: '/next',
+  path: '/next',
+  getParentRoute: () => SiteLandingRoute,
+} as any)
 const SiteLegalPrivacyRoute = SiteLegalPrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
   '/design/': typeof DesignIndexRoute
+  '/next': typeof SiteLandingNextRoute
   '/privacy': typeof SiteLegalPrivacyRoute
   '/terms': typeof SiteLegalTermsRoute
   '/docs/$': typeof SiteDocsSplatRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
   '/design': typeof DesignIndexRoute
+  '/next': typeof SiteLandingNextRoute
   '/privacy': typeof SiteLegalPrivacyRoute
   '/terms': typeof SiteLegalTermsRoute
   '/docs/$': typeof SiteDocsSplatRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
   '/design/': typeof DesignIndexRoute
+  '/_site/_landing/next': typeof SiteLandingNextRoute
   '/_site/_legal/privacy': typeof SiteLegalPrivacyRoute
   '/_site/_legal/terms': typeof SiteLegalTermsRoute
   '/_site/docs/$': typeof SiteDocsSplatRoute
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/llms.mdx/$'
     | '/og/$'
     | '/design/'
+    | '/next'
     | '/privacy'
     | '/terms'
     | '/docs/$'
@@ -223,6 +233,7 @@ export interface FileRouteTypes {
     | '/llms.mdx/$'
     | '/og/$'
     | '/design'
+    | '/next'
     | '/privacy'
     | '/terms'
     | '/docs/$'
@@ -244,6 +255,7 @@ export interface FileRouteTypes {
     | '/llms.mdx/$'
     | '/og/$'
     | '/design/'
+    | '/_site/_landing/next'
     | '/_site/_legal/privacy'
     | '/_site/_legal/terms'
     | '/_site/docs/$'
@@ -386,6 +398,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SiteLandingIndexRouteImport
       parentRoute: typeof SiteLandingRoute
     }
+    '/_site/_landing/next': {
+      id: '/_site/_landing/next'
+      path: '/next'
+      fullPath: '/next'
+      preLoaderRoute: typeof SiteLandingNextRouteImport
+      parentRoute: typeof SiteLandingRoute
+    }
     '/_site/_legal/privacy': {
       id: '/_site/_legal/privacy'
       path: '/privacy'
@@ -425,10 +444,12 @@ const DesignRouteRouteWithChildren = DesignRouteRoute._addFileChildren(
 )
 
 interface SiteLandingRouteChildren {
+  SiteLandingNextRoute: typeof SiteLandingNextRoute
   SiteLandingIndexRoute: typeof SiteLandingIndexRoute
 }
 
 const SiteLandingRouteChildren: SiteLandingRouteChildren = {
+  SiteLandingNextRoute: SiteLandingNextRoute,
   SiteLandingIndexRoute: SiteLandingIndexRoute,
 }
 

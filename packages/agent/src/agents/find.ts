@@ -46,6 +46,7 @@ export function agentEnv(
 ): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = {
     ...env,
+    ELECTRON_RUN_AS_NODE: undefined,
     PATH: executableSearchDirs(env).join(path.delimiter),
     ...extra,
   };

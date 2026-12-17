@@ -6,22 +6,8 @@ import type { Desk, DeskOp } from "../layout/desk.ts";
 import { parseLayout } from "../layout/stored.ts";
 import { createLayout, listPanes } from "../layout/tree.ts";
 import type { Layout } from "../layout/tree.ts";
-import {
-  CUSTOMIZE_TAB_ID,
-  deskLayout,
-  openDeskChats,
-  renumberLayout,
-  untouchedPanes,
-  withoutChats,
-} from "./tab-state.ts";
-import type {
-  ChatPane,
-  ClosedTab,
-  CustomizePlace,
-  DraftedTab,
-  TabsChange,
-  TabsPresentation,
-} from "./tab-state.ts";
+import { deskLayout, EMPTY_PRESENTATION, renumberLayout } from "./chat-layout.ts";
+import type { ChatPane, LayoutChange } from "./chat-layout.ts";
 
 const STORAGE_KEY = "nyte.desktop.window.v1:tabs";
 
@@ -106,61 +92,48 @@ type StoredTabV2 = Static<typeof tabSchema>;
 
 type StoredTabV1 = Static<typeof tabSchemaV1>;
 
-/** A tab as the window kept it before desks: chat panes, or the Customize page. */
+/** A tab of chat panes as the window kept it before desks. */
 export interface StoredTab {
   readonly id: string;
-  readonly view: { readonly kind: "chats"; readonly layout: Layout<ChatPane> } | CustomizePlace;
+  readonly layout: Layout<ChatPane>;
 }
 
-/** The tab strip a window kept in local storage before its tabs moved to the desk. */
+/**
+ * The tab strip a window kept in local storage before its tabs moved to the desk: its chat tabs,
+ * without the Customize page, and the one that was showing.
+ */
 export interface StoredStrip {
   readonly tabs: readonly StoredTab[];
   readonly activeTabId: string;
-  readonly recent: readonly string[];
-  readonly closed: readonly { readonly tab: StoredTab; readonly index: number }[];
 }
 
 function restoreTab(tab: StoredTabV2): StoredTab | undefined {
   const view = tab.view;
 
-  if (view.kind === "customize") {
-    return {
-      id: tab.id,
-      view: { kind: "customize", section: view.section, folder: view.folder },
-    };
-  }
-
+  if (view.kind === "customize") return undefined;
   const layout = parseLayout(view.layout, storedPane);
 
-  return layout === undefined ? undefined : { id: tab.id, view: { kind: "chats", layout } };
+  return layout === undefined ? undefined : { id: tab.id, layout };
 }
 
-function migrateTab(tab: StoredTabV1): StoredTab {
+function migrateTab(tab: StoredTabV1): StoredTab | undefined {
   const place = tab.place;
 
-  if (place.kind === "customize") {
-    return {
-      id: tab.id,
-      view: { kind: "customize", section: place.section, folder: place.folder },
-    };
-  }
-
+  if (place.kind === "customize") return undefined;
   const content: ChatPane =
     place.kind === "chat"
       ? { kind: "chat", chat: place.chatId }
       : { kind: "draft", draft: tab.id, started_at: place.startedAt };
 
-  return { id: tab.id, view: { kind: "chats", layout: createLayout(content, tab.id) } };
+  return { id: tab.id, layout: createLayout(content, tab.id) };
 }
 
 /** A strip a window saved, version 1 or 2, or undefined when it doesn't read. */
 export function parseStrip(stored: unknown): StoredStrip | undefined {
   if (Value.Check(stripSchemaV1, stored)) {
     return {
-      tabs: stored.tabs.map(migrateTab),
+      tabs: stored.tabs.flatMap((tab) => migrateTab(tab) ?? []),
       activeTabId: stored.activeTabId,
-      recent: stored.recent,
-      closed: stored.closed.map((closed) => ({ tab: migrateTab(closed.tab), index: closed.index })),
     };
   }
 
@@ -169,12 +142,6 @@ export function parseStrip(stored: unknown): StoredStrip | undefined {
   return {
     tabs: stored.tabs.flatMap((tab) => restoreTab(tab) ?? []),
     activeTabId: stored.activeTabId,
-    recent: stored.recent,
-    closed: stored.closed.flatMap((closed) => {
-      const tab = restoreTab(closed.tab);
-
-      return tab === undefined ? [] : [{ tab, index: closed.index }];
-    }),
   };
 }
 
@@ -184,7 +151,7 @@ function localArea(): StorageArea | undefined {
   return globalThis.window === undefined ? undefined : window.localStorage;
 }
 
-/** The strip the main window kept before desks, read once to bring its tabs to the desk. */
+/** The strip the main window kept before desks, read once to bring its layout to the desk. */
 export function readStoredTabs(
   area: StorageArea | undefined = localArea(),
 ): StoredStrip | undefined {
@@ -197,83 +164,31 @@ export function readStoredTabs(
   }
 }
 
-/** Lets the stored strip go once the desk holds the tabs, so it is never read again. */
+/** Lets the stored strip go once the desk holds its layout, so it is never read again. */
 export function forgetStoredTabs(area: StorageArea | undefined = localArea()): void {
   area?.removeItem(STORAGE_KEY);
 }
 
 /**
- * Brings a stored strip to a desk that shows no chat yet, in one batch: each chat tab opens with new
- * IDs, as the old strip gave a tab's first pane the tab's own ID, and keeps its drafts by their IDs.
- * A tab that no longer fits the desk is left out, as are the desk's untouched New Chat tabs. Which
- * tab was active, the visit order, Reopen and Customize come back on this device.
+ * Brings a stored strip to a desk that shows no chat yet, in one batch, as the window's one
+ * layout: the tab that was showing, else the first that held chat panes, opens with new IDs, as
+ * the old strip gave a tab's first pane the tab's own ID, and keeps its drafts by their IDs; the
+ * desk's tabs close. The other tabs' chats stay in the sidebar, and a New Chat's typed text stays
+ * with this device's drafts.
  */
-export function importStrip(
-  strip: StoredStrip,
-  desk: Desk,
-  createId: () => string,
-  drafted: DraftedTab,
-): TabsChange {
-  const closed: readonly ClosedTab[] = strip.closed.map((entry) => ({
-    tab: { ...entry.tab, preview: false },
-    index: entry.index,
-  }));
-  const customize = strip.tabs.flatMap((tab) =>
-    tab.view.kind === "customize" ? [tab.view] : [],
-  )[0];
-  const seeded: TabsPresentation = {
-    activeTabId: "",
-    recent: [],
-    closed,
-    focus: new Map(),
-    customize,
-  };
-
-  if (openDeskChats(desk).size > 0) return { ops: [], local: seeded };
-  const untouched = desk.tabs.flatMap((tab) =>
-    untouchedPanes(listPanes(tab.layout.root), drafted) ? [tab.id] : [],
+export function importStrip(strip: StoredStrip, desk: Desk, createId: () => string): LayoutChange {
+  const none: LayoutChange = { ops: [], local: EMPTY_PRESENTATION };
+  const chats = desk.tabs.some((tab) =>
+    listPanes(tab.layout.root).some((pane) => pane.content.kind === "chat"),
   );
-  const ids = new Map<string, string>([[CUSTOMIZE_TAB_ID, CUSTOMIZE_TAB_ID]]);
-  const focus = new Map<string, readonly string[]>();
-  let current = desk;
-  const ops: DeskOp[] = [];
+  const kept = (strip.tabs.find((tab) => tab.id === strip.activeTabId) ?? strip.tabs[0])?.layout;
 
-  for (const tab of strip.tabs) {
-    if (tab.view.kind === "customize") {
-      ids.set(tab.id, CUSTOMIZE_TAB_ID);
-      continue;
-    }
+  if (chats || kept === undefined) return none;
+  const layout = renumberLayout(kept, createId);
+  const ops: DeskOp[] = [
+    { kind: "tab.open", new_tab: { id: createId(), preview: false, layout: deskLayout(layout) } },
+    ...desk.tabs.map((tab): DeskOp => ({ kind: "tab.close", tab: tab.id })),
+  ];
 
-    const kept = withoutChats(tab.view.layout, openDeskChats(current));
-
-    if (kept === undefined) continue;
-    const layout = renumberLayout(kept, createId);
-    const id = createId();
-    const op: DeskOp = {
-      kind: "tab.open",
-      new_tab: { id, preview: false, layout: deskLayout(layout) },
-    };
-    const result = applyDeskOps(current, [op]);
-
-    if (result.kind === "error") continue;
-    current = result.desk;
-    ops.push(op);
-    ids.set(tab.id, id);
-    focus.set(id, layout.focus);
-  }
-
-  if (ops.length === 0) return { ops: [], local: seeded };
-  const closing = untouched.map((tab): DeskOp => ({ kind: "tab.close", tab }));
-  const mapped = (id: string): string[] => {
-    const next = ids.get(id);
-
-    return next === undefined ? [] : [next];
-  };
-  const local: TabsPresentation = {
-    ...seeded,
-    activeTabId: mapped(strip.activeTabId)[0] ?? "",
-    recent: strip.recent.flatMap(mapped),
-    focus,
-  };
-  return { ops: [...ops, ...closing], local };
+  return applyDeskOps(desk, ops).kind === "ok" ? { ops, local: { focus: layout.focus } } : none;
 }

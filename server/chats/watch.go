@@ -15,6 +15,20 @@ type readChatParams struct {
 	api.Object
 	Chat      id.Chat `json:"chat"`
 	FullInbox bool    `json:"full_inbox,omitzero"`
+	Brief     bool    `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and live as work.watch does with brief"`
+}
+
+type watchChatParams struct {
+	api.Object
+	Chat  id.Chat `json:"chat"`
+	Brief bool    `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief, and live as work.watch does with brief"`
+}
+
+type built struct {
+	change   Change
+	sequence store.Sequence
+	going    *store.Run
+	latest   []store.Outlined
 }
 
 type Change struct {
@@ -45,21 +59,23 @@ type ChatHeader struct {
 }
 
 func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change, error) {
-	return c.turnsSnapshot(ctx, p, id.Entry{})
+	read, err := c.turnsSnapshot(ctx, p, id.Entry{}, nil)
+	return read.change, err
 }
 
-func (c *Chats) watch(ctx context.Context, _ api.Owner, p chatParams, emit func(Change) error) (api.None, error) {
+func (c *Chats) watch(ctx context.Context, _ api.Owner, p watchChatParams, emit func(Change) error) (api.None, error) {
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
-	var keep id.Entry
+	var last *built
 	return follow(ctx, changed, func(ctx context.Context) (Change, error) {
-		change, err := c.turnsSnapshot(ctx, readChatParams{Chat: p.Chat}, keep)
-		keep = id.Entry{}
-		if len(change.Turns) > 0 {
-			keep = change.Turns[0].ID
+		var keep id.Entry
+		if last != nil && len(last.change.Turns) > 0 {
+			keep = last.change.Turns[0].ID
 		}
-		return change, err
+		next, err := c.turnsSnapshot(ctx, readChatParams{Chat: p.Chat, Brief: p.Brief}, keep, last)
+		last = &next
+		return next.change, err
 	}, emit)
 }
 
@@ -90,24 +106,36 @@ func follow[E any](ctx context.Context, changed <-chan struct{}, build func(cont
 	}
 }
 
-func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Entry) (Change, error) {
-	var change Change
-	var going *store.Run
+func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Entry, last *built) (built, error) {
+	var next built
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, err := requireChat(ctx, from, p.Chat)
 		if err != nil {
 			return err
 		}
+		if last != nil && chat.Sequence == last.sequence {
+			next = *last
+			if next.going == nil || len(next.change.Turns) == 0 {
+				return nil
+			}
+			next.change.Turns = slices.Clone(last.change.Turns)
+			latest := &next.change.Turns[len(next.change.Turns)-1]
+			latest.Steps, latest.Earlier, err = c.turnSteps(storeBodies(ctx, from, chat.ID), next.latest, c.workOf(next.going.ID), "", p.Brief)
+			return err
+		}
+
+		next = built{sequence: chat.Sequence}
 		run, live, err := store.LiveRun(ctx, from, chat.ID)
 		if err != nil {
 			return err
 		}
 		if live {
-			going = &run
+			next.going = &run
 		}
+		change := &next.change
 
 		title, _ := clip(chat.Title, titleSize)
-		change = Change{
+		*change = Change{
 			ReadThrough: chat.ReadThrough,
 			Chat:        ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent, Tools: recast[ToolKind](chat.Tools)},
 			Head:        chat.Head,
@@ -124,11 +152,25 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			if change.Turns, named, change.Earlier, err = page(ctx, from, chat.ID, path, len(path), keep); err != nil {
 				return err
 			}
-			if going != nil {
-				named = append(named, going.ID)
+			if next.going != nil {
+				named = append(named, next.going.ID)
 			}
 			if change.Runs, err = runsOn(ctx, from, path, named); err != nil {
 				return err
+			}
+			var running *working
+			if next.going != nil {
+				running = c.workOf(next.going.ID)
+			}
+			if err = c.stepTurns(ctx, from, chat.ID, path, change.Turns, running, p.Brief); err != nil {
+				return err
+			}
+			if len(path) > 0 {
+				start := len(path) - 1
+				for start > 0 && !opensTurn(path, start) {
+					start--
+				}
+				next.latest = path[start:]
 			}
 		}
 
@@ -169,17 +211,24 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 		return nil
 	})
 	if err != nil {
-		return Change{}, err
+		return built{}, err
 	}
-	if going != nil {
-		change.Live = c.snapshotLive(*going, change.Head, liveKinds)
-		if at := slices.IndexFunc(change.Runs, func(run RunView) bool { return run.ID == going.ID }); at >= 0 {
-			if err := c.waitsOf(ctx, &change.Runs[at]); err != nil {
-				return Change{}, err
+	if next.going != nil {
+		detail := liveFull
+		if p.Brief {
+			detail = liveInputs
+		}
+		next.change.Live = c.snapshotLive(*next.going, next.change.Head, detail)
+		if at := slices.IndexFunc(next.change.Runs, func(run RunView) bool { return run.ID == next.going.ID }); at >= 0 {
+			next.change.Runs = slices.Clone(next.change.Runs)
+			run := &next.change.Runs[at]
+			run.Waiting, run.Retry = nil, nil
+			if err := c.waitsOf(ctx, run); err != nil {
+				return built{}, err
 			}
 		}
 	}
-	return change, nil
+	return next, nil
 }
 
 // waitsOf fills in what the going run is waiting on and the error it is

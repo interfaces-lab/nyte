@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ModelInfo, Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeQuery, ClaudeRun } from "../../src/harness/claude-code.ts";
 
@@ -116,32 +118,86 @@ export function fakeClaude(): FakeClaude {
       push({ type: "assistant", message: { id, content: [block] } });
     };
 
-    const runs = (command: string): string => {
+    const uses = (name: string, input: Record<string, unknown>, parent?: string): string => {
       const id = startMessage();
       const call = `toolu_${randomUUID().replaceAll("-", "")}`;
 
-      stream({
-        type: "content_block_start",
-        content_block: { type: "tool_use", id: call, name: "Bash" },
-      });
+      if (parent === undefined) {
+        stream({
+          type: "content_block_start",
+          content_block: { type: "tool_use", id: call, name },
+        });
+      }
       push({
         type: "assistant",
-        message: {
-          id,
-          content: [{ type: "tool_use", id: call, name: "Bash", input: { command } }],
-        },
+        message: { id, content: [{ type: "tool_use", id: call, name, input }] },
+        ...(parent === undefined ? {} : { parent_tool_use_id: parent }),
       });
 
       return call;
     };
 
-    const result = (call: string, text: string, isError = false): void =>
+    const runs = (command: string): string => uses("Bash", { command });
+
+    const result = (
+      call: string,
+      text: string,
+      isError = false,
+      extra: Record<string, unknown> = {},
+    ): void =>
       push({
         type: "user",
         message: {
           content: [{ type: "tool_result", tool_use_id: call, content: text, is_error: isError }],
         },
+        ...extra,
       });
+
+    const edits = (): void => {
+      const cwd = options.cwd ?? ".";
+      const notes = join(cwd, "notes.txt");
+      const originalFile = readFileSync(notes, "utf8");
+      const oldString = "beta $& gamma";
+      const newString = "BETA $1 $&";
+      const edited = originalFile.split(oldString).join(newString);
+
+      writeFileSync(notes, edited);
+      result(
+        uses("Edit", { file_path: notes, old_string: oldString, new_string: newString }),
+        "The file notes.txt has been updated.",
+        false,
+        {
+          tool_use_result: {
+            filePath: notes,
+            oldString,
+            newString,
+            originalFile,
+            structuredPatch: [],
+            userModified: false,
+            replaceAll: false,
+          },
+        },
+      );
+
+      const created = join(cwd, "created.txt");
+
+      writeFileSync(created, "made\n");
+      result(uses("Write", { file_path: created, content: "made\n" }), "File created", false, {
+        tool_use_result: {
+          type: "create",
+          filePath: created,
+          content: "made\n",
+          structuredPatch: [],
+          originalFile: null,
+        },
+      });
+
+      const failed = uses("Edit", { file_path: notes, old_string: "nope", new_string: "x" });
+
+      result(failed, "String to replace not found in file.", true, {
+        tool_use_result: "Error: String to replace not found in file.",
+      });
+    };
 
     const ends = (answered: string[], fields: Record<string, unknown> = {}): void => {
       costSoFar += 0.001;
@@ -210,6 +266,39 @@ export function fakeClaude(): FakeClaude {
           is_error: true,
           errors: ["[ede_diagnostic] result_type=user"],
         });
+
+        return;
+      }
+
+      if (text.includes("nyte tool")) {
+        result(uses("mcp__nyte__thread_list", {}), "no threads");
+        says("text", "Listed.");
+        ends(answered);
+
+        return;
+      }
+
+      if (text.includes("edit notes")) {
+        edits();
+        says("text", "Edited.");
+        ends(answered);
+
+        return;
+      }
+
+      if (text.includes("subagent")) {
+        const cwd = options.cwd ?? ".";
+        const task = uses("Task", { description: "Look around", prompt: "Read the app" });
+
+        uses("Read", { file_path: join(cwd, "src", "app.ts") }, task);
+        uses("Bash", { command: "pnpm test" }, task);
+        uses("Grep", { pattern: "useState", path: join(cwd, "src") }, task);
+        for (const waiter of waiters) waiter(session);
+        waiters = [];
+        await released.promise;
+        released = Promise.withResolvers<void>();
+        result(task, "Looked around.");
+        ends(answered);
 
         return;
       }

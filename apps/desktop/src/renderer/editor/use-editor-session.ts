@@ -106,11 +106,13 @@ export function useEditorSession(input: {
     return true;
   };
 
-  const takeKeyboard = (editor: Pick<Editor, "focus" | "getViewState" | "setSelections">): void => {
+  const takeKeyboard = (editor: Pick<Editor, "focus" | "getViewState" | "setViewState">): void => {
+    viewer.current?.getInstance()?.getContainerElement()?.focus({ preventScroll: true });
+
     if ((editor.getViewState().selections ?? []).length === 0) {
       const start = { line: 0, character: 0 };
 
-      editor.setSelections([{ start, end: start, direction: "none" }]);
+      editor.setViewState({ selections: [{ start, end: start, direction: 0 }] });
     }
     editor.focus({ preventScroll: true });
   };
@@ -142,6 +144,7 @@ export function useEditorSession(input: {
   });
 
   const showCurrentTarget = useEffectEvent(showTarget);
+  const takeCurrentKeyboard = useEffectEvent(takeKeyboard);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- applies line navigation to the imperative editor before paint
   useLayoutEffect(() => {
@@ -155,7 +158,9 @@ export function useEditorSession(input: {
   useLayoutEffect(() => {
     const editor = attached.current?.editor;
 
-    if (active && editor !== undefined && fileActions.takeFocus(file.id)) takeKeyboard(editor);
+    if (active && editor !== undefined && fileActions.takeFocus(file.id)) {
+      takeCurrentKeyboard(editor);
+    }
   }, [active, file.id, file.wantsFocus]);
 
   return {

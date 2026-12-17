@@ -31,7 +31,31 @@ function singleSnapshotStream<T>(snapshot: T, signal?: AbortSignal): AsyncIterab
   };
 }
 
-const OPEN_STATE = { kind: "open" } as const;
+function neverStream(signal?: AbortSignal): AsyncIterable<never> {
+  return {
+    [Symbol.asyncIterator]() {
+      return {
+        next(): Promise<IteratorResult<never>> {
+          if (signal?.aborted === true) {
+            return Promise.resolve({ value: undefined, done: true });
+          }
+          return new Promise<IteratorResult<never>>((resolve) => {
+            signal?.addEventListener("abort", () => resolve({ value: undefined, done: true }));
+          });
+        },
+        return(): Promise<IteratorResult<never>> {
+          return Promise.resolve({ value: undefined, done: true });
+        },
+      };
+    },
+  };
+}
+
+const OPEN_STATE = {
+  kind: "open",
+  server: { id: "local", name: "This Mac", version: "0.4.0", schema: "" },
+  sameSchema: true,
+} as const;
 
 function fixtureDesk(fixture: ScenarioFixture) {
   const content =
@@ -73,9 +97,13 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
           ? { commands: [] }
           : method === "chats.list"
             ? { chats: [] }
-            : method === "desks.change"
-              ? { revision: (revision += 1) }
-              : {},
+            : method === "usage.list"
+              ? { entries: [] }
+              : method === "work.list"
+                ? fixture.work
+                : method === "desks.change"
+                  ? { revision: (revision += 1) }
+                  : {},
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":
@@ -103,7 +131,7 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
         case "canvas.watch":
           return singleSnapshotStream({ canvases: [] }, options?.signal);
         default:
-          return singleSnapshotStream({}, options?.signal);
+          return neverStream(options?.signal);
       }
     },
     close: () => undefined,

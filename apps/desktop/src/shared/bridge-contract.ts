@@ -10,9 +10,6 @@ export interface ShellThemeState {
 export type ShellMenuCommand =
   | "about"
   | "new-chat"
-  | "new-tab"
-  | "close-tab"
-  | "reopen-tab"
   | "split-right"
   | "split-down"
   | "close-pane"
@@ -181,9 +178,6 @@ export function parseShellMenuCommand(value: unknown): ShellMenuCommand | undefi
   switch (value) {
     case "about":
     case "new-chat":
-    case "new-tab":
-    case "close-tab":
-    case "reopen-tab":
     case "split-right":
     case "split-down":
     case "close-pane":

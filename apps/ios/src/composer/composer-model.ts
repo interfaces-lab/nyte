@@ -192,19 +192,14 @@ export function useComposer(target: ComposerTarget, card: CardGeometry, shortcut
   useKeyCommand("stop", screenFocused && running && !stopping ? stop : undefined);
 
   return {
-    target,
     card,
-    delivery,
-    draft,
     phase,
     attachments,
     completion,
     trailing,
     dictation,
     running,
-    stopping,
     stopControl,
-    answering: answering !== undefined,
     status: composerStatus({
       state,
       blocked: blocked ?? answerWaits,

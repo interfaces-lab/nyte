@@ -189,6 +189,7 @@ function ToolWords({ words, detail }: { words: ToolLineWords; detail: string | u
           {words.subject}
         </html.span>
       )}
+      {words.place === undefined ? null : ` in ${words.place}`}
       {words.noun === undefined ? null : ` ${words.noun}`}
       {detail === undefined ? null : (
         <html.span style={textStyles.content}>{` · ${detail}`}</html.span>

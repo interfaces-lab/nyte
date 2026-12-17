@@ -21,9 +21,17 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
+import { createEditorCommands } from "../editor/editor-commands.ts";
 import { EDITOR_KEYMAP } from "../editor/editor-keymap.ts";
-import { editorViewOptions, editorWidgetSheet } from "../editor/editor-view-options.ts";
+import {
+  editorViewOptions,
+  editorWidgetSheet,
+  paintEditorTheme,
+} from "../editor/editor-view-options.ts";
+import type { ThemedFile } from "../editor/editor-view-options.ts";
 import { indentUnit, TAB_COLUMNS, visualColumn } from "../editor/indentation.ts";
+import { lineText } from "../editor/line-text.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { replaceContents } from "../editor/outside-edits.ts";
 import { useDisplayMode } from "./appearance.ts";
 import { errorMessage } from "./format.ts";
@@ -53,12 +61,26 @@ export async function primeDocument(
   folder: string,
   path: string,
 ): Promise<void> {
-  const reading = connection.call("documents.read", { folder, path }).then(
-    (revision) => void primed.set(`${folder}\0${path}`, revision.text),
+  const stop = new AbortController();
+  const reading = connection.call("documents.read", { folder, path }, { signal: stop.signal }).then(
+    (revision) => {
+      if (!stop.signal.aborted) primed.set(`${folder}\0${path}`, revision.text);
+    },
     () => undefined,
   );
 
-  await Promise.race([reading, new Promise((resolve) => setTimeout(resolve, PRIME_WAIT_MS))]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  await Promise.race([
+    reading,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        stop.abort();
+        resolve();
+      }, PRIME_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 /** Forgets a primed text once its tab has mounted, or turned out to be open already. */
@@ -93,6 +115,7 @@ export interface DocumentHandle {
   findReferences(): void;
   codeActions(): void;
   triggerCompletion(): void;
+  focus(): void;
   scrollToLine(line: number, column?: number): void;
   stop(): void;
 }
@@ -141,17 +164,15 @@ function adoptSheet(host: HTMLElement, sheet: CSSStyleSheet): void {
 
 function cursorFromSelections(
   selections: readonly EditorSelection[] | undefined,
-  editor: Pick<Editor, "getLineText"> | undefined,
+  editor: Pick<Editor, "getEditState"> | undefined,
 ): CursorLocation | null {
   const primary = selections?.at(-1);
 
   if (primary === undefined) return null;
   const head = primary.direction === -1 ? primary.start : primary.end;
-  const lineText = editor?.getLineText(head.line);
+  const text = lineText(editor, head.line);
   const column =
-    lineText === undefined
-      ? head.character + 1
-      : visualColumn(lineText, head.character, TAB_COLUMNS) + 1;
+    text === undefined ? head.character + 1 : visualColumn(text, head.character, TAB_COLUMNS) + 1;
 
   return { line: head.line + 1, column };
 }
@@ -162,6 +183,29 @@ function countTextLines(text: string): number {
   return text.split("\n").length;
 }
 
+function focusEditorWithoutScroll(
+  editor: Editor | undefined,
+  viewer: CodeViewHandle<undefined, undefined> | null,
+  defaultLine?: number,
+): boolean {
+  viewer?.getInstance()?.getContainerElement()?.focus({ preventScroll: true });
+
+  if (editor === undefined || editor.getFile() === undefined) return false;
+
+  if ((editor.getViewState().selections ?? []).length === 0) {
+    const doc = editor.getEditState()?.document;
+    const requested = Math.max(1, defaultLine ?? 1) - 1;
+    const line =
+      doc === undefined ? requested : Math.min(Math.max(0, doc.lineCount - 1), requested);
+    const start = { line, character: 0 };
+
+    editor.setViewState({ selections: [{ start, end: start, direction: 0 }] });
+  }
+  editor.focus({ preventScroll: true });
+
+  return true;
+}
+
 function createDocument(input: {
   readonly connection: Connection;
   readonly folder: string;
@@ -169,6 +213,7 @@ function createDocument(input: {
   readonly editor: () => Editor<"file"> | undefined;
   readonly viewer: () => CodeViewHandle<undefined, undefined> | null;
   readonly actions: () => IntellisenseController["actions"];
+  readonly onFocusRequest: () => void;
   readonly onReady: (text: string, opened: DocumentHandle) => void;
   readonly onError: (message: string) => void;
   readonly onState: (state: DocumentState) => void;
@@ -300,8 +345,31 @@ function createDocument(input: {
     findReferences: () => input.actions().findReferences(),
     codeActions: () => input.actions().openCodeActions(),
     triggerCompletion: () => input.actions().triggerCompletion(),
+    focus() {
+      input.onFocusRequest();
+    },
     scrollToLine(line, column) {
       const targetLine = Math.max(1, line);
+      const current = input.editor();
+      const attached = current?.getFile() !== undefined ? current : undefined;
+
+      if (attached !== undefined) {
+        const doc = attached.getEditState()?.document;
+        const maxLine = doc === undefined ? targetLine - 1 : Math.max(0, doc.lineCount - 1);
+        const zeroLine = Math.min(maxLine, targetLine - 1);
+        const lineLength = doc?.getLineLength(zeroLine) ?? 0;
+        const zeroColumn = column === undefined ? 0 : Math.max(0, Math.min(lineLength, column - 1));
+
+        attached.setViewState({
+          selections: [
+            {
+              start: { line: zeroLine, character: zeroColumn },
+              end: { line: zeroLine, character: zeroColumn },
+              direction: 0,
+            },
+          ],
+        });
+      }
 
       input.viewer()?.scrollTo({
         type: "line",
@@ -310,23 +378,8 @@ function createDocument(input: {
         align: "center",
       });
 
-      const current = input.editor();
-
-      if (current === undefined) return;
-      const doc = current.getEditState()?.document;
-      const maxLine = doc === undefined ? targetLine - 1 : Math.max(0, doc.lineCount - 1);
-      const zeroLine = Math.min(maxLine, targetLine - 1);
-      const lineLength = doc?.getLineLength(zeroLine) ?? 0;
-      const zeroColumn = column === undefined ? 0 : Math.max(0, Math.min(lineLength, column - 1));
-
-      current.setSelections([
-        {
-          start: { line: zeroLine, character: zeroColumn },
-          end: { line: zeroLine, character: zeroColumn },
-          direction: "none",
-        },
-      ]);
-      current.focus();
+      if (attached !== undefined) attached.focus({ preventScroll: true });
+      else input.onFocusRequest();
     },
     stop: () => stop.abort(),
   };
@@ -428,6 +481,7 @@ export function DocumentView({
   folder,
   path,
   line,
+  active = false,
   settings,
   onState,
   onOpened,
@@ -439,6 +493,7 @@ export function DocumentView({
   readonly folder: string;
   readonly path: string;
   readonly line?: number;
+  readonly active?: boolean;
   readonly settings: DeviceSettings;
   readonly onState: (state: DocumentState) => void;
   readonly onOpened: (opened: DocumentHandle) => void;
@@ -455,6 +510,7 @@ export function DocumentView({
       folder={folder}
       path={path}
       line={line}
+      active={active}
       settings={settings}
       onState={onState}
       onOpened={onOpened}
@@ -471,6 +527,7 @@ function DocumentSession({
   folder,
   path,
   line,
+  active,
   settings,
   onState,
   onOpened,
@@ -483,6 +540,7 @@ function DocumentSession({
   readonly folder: string;
   readonly path: string;
   readonly line?: number;
+  readonly active: boolean;
   readonly settings: DeviceSettings;
   readonly onState: (state: DocumentState) => void;
   readonly onOpened: (opened: DocumentHandle) => void;
@@ -494,6 +552,7 @@ function DocumentSession({
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
   const container = useRef<HTMLDivElement>(null);
   const markersRef = useRef<Marker[]>([]);
+  const pendingFocusRef = useRef(active);
   const symbolTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [seed] = useState(() => primed.get(`${folder}\0${path}`));
   const [load, setLoad] = useState<DocumentLoad>(
@@ -513,6 +572,7 @@ function DocumentSession({
 
   const [latestCallbacks] = useState(() =>
     latestValue({
+      line,
       onState,
       onOpened,
       onNavigate,
@@ -539,7 +599,7 @@ function DocumentSession({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps callbacks and intellisense actions current for stable mount subscriptions and Pierre options
   useLayoutEffect(() => {
-    latestCallbacks.set({ onState, onOpened, onNavigate, onCursor, onSymbols });
+    latestCallbacks.set({ line, onState, onOpened, onNavigate, onCursor, onSymbols });
     latestIntellisense.set(intellisense);
   });
 
@@ -570,6 +630,13 @@ function DocumentSession({
     editor: getEditor,
     viewer: () => viewer.current,
     actions: () => latestIntellisense.get().actions,
+    onFocusRequest: () => {
+      pendingFocusRef.current = !focusEditorWithoutScroll(
+        getEditor(),
+        viewer.current,
+        latestCallbacks.get().line,
+      );
+    },
     onReady: (text, handle) => {
       setLoad({ kind: "ready", text });
       announce(handle);
@@ -612,11 +679,13 @@ function DocumentSession({
     <DocumentCodeView
       path={path}
       line={line}
+      active={active}
       initialText={load.text}
       opened={opened}
       viewer={viewer}
       container={container}
       markersRef={markersRef}
+      pendingFocusRef={pendingFocusRef}
       intellisense={intellisense}
       mode={mode}
       codeFontSize={codeFontSize}
@@ -632,11 +701,13 @@ function DocumentSession({
 function DocumentCodeView({
   path,
   line,
+  active,
   initialText,
   opened,
   viewer,
   container,
   markersRef,
+  pendingFocusRef,
   intellisense,
   mode,
   codeFontSize,
@@ -648,11 +719,13 @@ function DocumentCodeView({
 }: {
   readonly path: string;
   readonly line: number | undefined;
+  readonly active: boolean;
   readonly initialText: string;
   readonly opened: DocumentHandle;
   readonly viewer: RefObject<CodeViewHandle<undefined, undefined> | null>;
   readonly container: RefObject<HTMLDivElement | null>;
   readonly markersRef: RefObject<Marker[]>;
+  readonly pendingFocusRef: RefObject<boolean>;
   readonly intellisense: IntellisenseController;
   readonly mode: ReturnType<typeof useDisplayMode>;
   readonly codeFontSize: number;
@@ -665,12 +738,12 @@ function DocumentCodeView({
   const pendingLine = useRef<number | undefined>(line);
   const highlighter = useEditorHighlighterOptions();
   const [latestView] = useState(() =>
-    latestValue({ intellisense, onCursor, onEdited, mode, highlighter }),
+    latestValue({ intellisense, onCursor, onEdited, mode, highlighter, line }),
   );
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps editor callbacks current while keeping Pierre editor options stable across renders
   useLayoutEffect(() => {
-    latestView.set({ intellisense, onCursor, onEdited, mode, highlighter });
+    latestView.set({ intellisense, onCursor, onEdited, mode, highlighter, line });
   });
 
   const [semantic] = useState(
@@ -679,7 +752,7 @@ function DocumentCodeView({
         fetch: semanticTokens,
         flush: () => opened.flush(),
         version: () => opened.editor()?.getEditState()?.document.version,
-        lineText: (index) => opened.editor()?.getLineText(index),
+        lineText: (index) => lineText(opened.editor(), index),
         colors: () => {
           const current = latestView.get();
 
@@ -705,6 +778,14 @@ function DocumentCodeView({
       pendingLine.current = line;
     }
   }, [line, path, viewer]);
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- focuses CodeView on mount while this tab is active so keyboard scrolling works immediately
+  useLayoutEffect(() => {
+    if (!active || !pendingFocusRef.current) return;
+    const current = opened.editor();
+
+    pendingFocusRef.current = !focusEditorWithoutScroll(current, viewer.current, line);
+  }, [active, line, opened, pendingFocusRef, viewer]);
 
   const [initialItems] = useState<readonly CodeViewItem<undefined>[]>(() => [
     {
@@ -732,6 +813,10 @@ function DocumentCodeView({
     onAttach: (editor) => {
       if (markersRef.current.length > 0) editor.setMarkers(markersRef.current);
       if (editor.type === "file") {
+        if (pendingFocusRef.current) {
+          pendingFocusRef.current = false;
+          focusEditorWithoutScroll(editor, viewer.current, latestView.get().line);
+        }
         const cursor = cursorFromSelections(editor.getViewState().selections, editor);
 
         if (cursor !== null) latestView.get().onCursor?.(cursor);
@@ -739,12 +824,15 @@ function DocumentCodeView({
     },
   }));
 
+  const [runCommand] = useState(() => createEditorCommands(getShellBridge().platform));
+
   const [postRenderHandler] = useState(() => ({
-    onPostRender: (...[node, , phase]: [HTMLElement, unknown, PostRenderPhase]): void => {
+    onPostRender: (...[node, file, phase]: [HTMLElement, ThemedFile, PostRenderPhase]): void => {
       if (phase === "unmount") return;
       applyDiffScopes(node);
       semantic.attach(node);
       adoptSheet(node, editorWidgetSheet());
+      paintEditorTheme(node, file);
       adoptSheet(node, markerPopoverSuppressionSheet());
       const targetLine = pendingLine.current;
 
@@ -780,7 +868,18 @@ function DocumentCodeView({
   };
 
   return (
-    <div ref={container} onKeyDownCapture={intellisense.onKeyDown} {...props(styles.document)}>
+    <div
+      ref={container}
+      onKeyDownCapture={(event) => {
+        intellisense.onKeyDown(event);
+
+        if (!event.isPropagationStopped() && runCommand(event.nativeEvent, opened.editor())) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      {...props(styles.document)}
+    >
       <CodeView
         ref={viewer}
         disableWorkerPool

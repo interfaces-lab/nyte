@@ -1,18 +1,11 @@
 import { expect, test } from "vitest";
 import { applyDeskOps } from "../layout/desk.ts";
 import type { Desk } from "../layout/desk.ts";
+import { focusedPane, listPanes } from "../layout/tree.ts";
+import { listDraftPanes, windowLayout } from "./chat-layout.ts";
+import type { LayoutChange, WindowLayout } from "./chat-layout.ts";
 import { importStrip, parseStrip, readStoredTabs } from "./stored-tabs.ts";
 import type { StoredStrip } from "./stored-tabs.ts";
-import {
-  CUSTOMIZE_TAB_ID,
-  EMPTY_PRESENTATION,
-  listDraftPanes,
-  tabPanes,
-  tabPlace,
-  windowTabs,
-} from "./tab-state.ts";
-import { reduceTabs } from "./tab-ops.ts";
-import type { TabAction, TabsSource, WindowTab } from "./tab-state.ts";
 
 const KEY = "nyte.desktop.window.v1:tabs";
 
@@ -110,10 +103,22 @@ function strip(): StoredStrip {
   return parsed;
 }
 
-function shown(tab: WindowTab | undefined): readonly string[] {
-  return tab === undefined
-    ? []
-    : tabPanes(tab).map((entry) => (entry.content.kind === "chat" ? entry.content.chat : "new"));
+function imported(desk: Desk, change: LayoutChange): WindowLayout {
+  const result = applyDeskOps(desk, change.ops);
+
+  if (result.kind === "error") throw new Error(result.code);
+  const shown = windowLayout({ desk: result.desk, local: change.local });
+
+  if (shown === undefined) throw new Error("No layout shows");
+  expect(result.desk.tabs).toHaveLength(1);
+
+  return shown;
+}
+
+function panes(shown: WindowLayout): readonly string[] {
+  return listPanes(shown.layout.root).map((entry) =>
+    entry.content.kind === "chat" ? entry.content.chat : "new",
+  );
 }
 
 test("a save that can't be read brings nothing in", () => {
@@ -126,30 +131,22 @@ test("a save that can't be read brings nothing in", () => {
   expect(readStoredTabs(area)).toBeUndefined();
 });
 
-test("the old strip comes to an empty desk in one batch, with new IDs and the drafts it held", () => {
+test("the old strip comes to an empty desk in one batch as the one layout: the tab that showed, with new IDs and its drafts", () => {
   const desk = freshDesk();
-  const change = importStrip(strip(), desk, createId, () => false);
+  const change = importStrip(strip(), desk, createId);
 
-  expect(change.ops.map((op) => op.kind)).toEqual(["tab.open", "tab.open", "tab.close"]);
+  expect(change.ops.map((op) => op.kind)).toEqual(["tab.open", "tab.close"]);
   expect(change.ops.at(-1)).toEqual({ kind: "tab.close", tab: "created" });
 
-  const result = applyDeskOps(desk, change.ops);
+  const shown = imported(desk, change);
 
-  if (result.kind === "error") throw new Error(result.code);
-  const view = windowTabs({ desk: result.desk, local: change.local });
-
-  expect(view.tabs.map((tab) => tab.id)).not.toContain("tab_1");
-  expect(view.tabs.map((tab) => shown(tab))).toEqual([["chat_a"], ["chat_b", "new"], []]);
-  expect(view.tabs.map((tab) => tabPlace(tab).kind)).toEqual(["chat", "blank", "customize"]);
-  expect(listDraftPanes(view).map((entry) => entry.draft)).toEqual(["draft_x"]);
-  expect(view.activeTabId).toBe(view.tabs[1]?.id);
-  expect(view.recent).toEqual([view.tabs[0]?.id, CUSTOMIZE_TAB_ID]);
-  expect(view.closed.map((entry) => tabPlace(entry.tab))).toEqual([
-    { kind: "chat", chatId: "chat_z" },
-  ]);
+  expect(shown.tabId).not.toBe("tab_2");
+  expect(panes(shown)).toEqual(["chat_b", "new"]);
+  expect(listDraftPanes(shown.layout).map((entry) => entry.draft)).toEqual(["draft_x"]);
+  expect(focusedPane(shown.layout).content).toMatchObject({ kind: "draft", draft: "draft_x" });
 });
 
-test("a desk another Mac already filled keeps its tabs; this device keeps Customize and Reopen", () => {
+test("a desk another Mac already filled keeps its layout", () => {
   const filled = applyDeskOps(freshDesk(), [
     {
       kind: "pane.replace",
@@ -160,24 +157,17 @@ test("a desk another Mac already filled keeps its tabs; this device keeps Custom
   ]);
 
   if (filled.kind === "error") throw new Error(filled.code);
-  const change = importStrip(strip(), filled.desk, createId, () => false);
 
-  expect(change.ops).toEqual([]);
-  expect(change.local.customize).toEqual({
-    kind: "customize",
-    section: "skills",
-    folder: undefined,
-  });
-  expect(change.local.closed).toHaveLength(1);
+  expect(importStrip(strip(), filled.desk, createId).ops).toEqual([]);
 });
 
-test("a New Chat tab holding typed text on this device stays through the import", () => {
-  const change = importStrip(strip(), freshDesk(), createId, (draft) => draft === "created");
+test("a strip whose shown tab was Customize brings its first chat tab", () => {
+  const change = importStrip({ ...strip(), activeTabId: "tab_3" }, freshDesk(), createId);
 
-  expect(change.ops.map((op) => op.kind)).toEqual(["tab.open", "tab.open"]);
+  expect(panes(imported(freshDesk(), change))).toEqual(["chat_a"]);
 });
 
-test("a window saved before panes comes back with one pane a tab, drafts kept by the tab's ID", () => {
+test("a window saved before panes comes back with one pane, its draft kept by the tab's ID", () => {
   const restored = parseStrip({
     version: 1,
     tabs: [
@@ -188,58 +178,10 @@ test("a window saved before panes comes back with one pane a tab, drafts kept by
     recent: ["tab_a"],
     closed: [],
   });
-  const change = importStrip(restored ?? strip(), freshDesk(), createId, () => false);
-  const result = applyDeskOps(freshDesk(), change.ops);
+  const shown = imported(freshDesk(), importStrip(restored ?? strip(), freshDesk(), createId));
 
-  if (result.kind === "error") throw new Error(result.code);
-  const view = windowTabs({ desk: result.desk, local: change.local });
-
-  expect(view.tabs.map((tab) => shown(tab))).toEqual([["chat_a"], ["new"]]);
-  expect(listDraftPanes(view)).toEqual([
-    { tabId: view.activeTabId, pane: expect.any(String), draft: "tab_b", startedAt: 5 },
+  expect(panes(shown)).toEqual(["new"]);
+  expect(listDraftPanes(shown.layout)).toEqual([
+    { pane: expect.any(String), draft: "tab_b", startedAt: 5 },
   ]);
-});
-
-test("a New Chat tab holding a draft stays its own tab, and Reopen brings it back once closed", () => {
-  const drafted = (draft: string): boolean => draft === "draft_first";
-  let source: TabsSource = {
-    desk: {
-      ...freshDesk(),
-      tabs: [
-        {
-          id: "tab_first",
-          preview: false,
-          layout: {
-            root: {
-              kind: "pane",
-              id: "pane_first",
-              content: { kind: "draft", draft: "draft_first", started_at: 1 },
-            },
-          },
-        },
-      ],
-    },
-    local: { ...EMPTY_PRESENTATION, activeTabId: "tab_first" },
-  };
-  const step = (action: TabAction): void => {
-    const change = reduceTabs(source, action, createId, drafted);
-    const result = applyDeskOps(source.desk, change.ops);
-
-    if (result.kind === "error") throw new Error(result.code);
-    source = { desk: result.desk, local: change.local };
-  };
-  const kinds = (): readonly string[] => windowTabs(source).tabs.map((tab) => tabPlace(tab).kind);
-
-  step({ kind: "open", place: { kind: "chat", chatId: "chat_a" }, intent: "preview" });
-  expect(kinds()).toEqual(["blank", "chat"]);
-
-  step({ kind: "new-tab" });
-  expect(kinds()).toEqual(["blank", "chat", "blank"]);
-  expect(windowTabs(source).activeTabId).not.toBe("tab_first");
-
-  step({ kind: "close-tab", tabId: "tab_first" });
-  step({ kind: "reopen-tab" });
-
-  expect(windowTabs(source).tabs[0]?.id).toBe("tab_first");
-  expect(windowTabs(source).activeTabId).toBe("tab_first");
 });

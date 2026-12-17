@@ -15,14 +15,26 @@ import {
   moveTabToSplit,
   openTab,
   pinTab,
-  resizeSplit,
   setTabDiffStyle,
+  hideTerminals,
+  renameTerminal,
+  showTerminals,
   splitPane,
   splitPaneAtEdge,
   tabKey,
+  terminalTabs,
   toggleZoomPane,
   totalTabCount,
 } from "./split-layout.ts";
+import type { Tab, TerminalTab } from "./split-layout.ts";
+
+function named(tab: Tab | undefined): string | undefined {
+  return tab === undefined ? undefined : tab.kind === "terminal" ? tab.id : tab.path;
+}
+
+function terminal(id: string): TerminalTab {
+  return { kind: "terminal", id, title: `Terminal ${id}` };
+}
 
 function counter(): () => string {
   let next = 0;
@@ -44,42 +56,42 @@ describe("split layout", () => {
 
     const pane = focusedPane(layout);
 
-    expect(pane.tabs.map((tab) => tab.path)).toEqual(["README.md", "src/main.ts"]);
-    expect(activeTab(pane)?.path).toBe("src/main.ts");
+    expect(pane.content.tabs.map(named)).toEqual(["README.md", "src/main.ts"]);
+    expect(named(activeTab(pane))).toBe("src/main.ts");
 
     layout = activateTab(layout, pane.id, tabKey({ kind: "file", path: "README.md" }));
-    expect(activeTab(focusedPane(layout))?.path).toBe("README.md");
+    expect(named(activeTab(focusedPane(layout)))).toBe("README.md");
 
     layout = closeTab(layout, pane.id, tabKey({ kind: "file", path: "README.md" }));
-    expect(activeTab(focusedPane(layout))?.path).toBe("src/main.ts");
+    expect(named(activeTab(focusedPane(layout)))).toBe("src/main.ts");
   });
 
-  test("splits right and down, zooms, resizes, and collapses cleanly when closed", () => {
+  test("splits right and down, zooms, and collapses cleanly when closed", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const firstId = layout.focusedId;
+    const firstId = layout.focus[0];
 
-    expect(toggleZoomPane(layout, firstId).zoomedId).toBeNull();
+    expect(toggleZoomPane(layout, firstId).zoom).toBeNull();
     expect(closePane(layout, firstId)).toBe(layout);
 
     layout = openTab(layout, { kind: "file", path: "a.go" });
     layout = splitPane(layout, firstId, "right", ids);
-    const secondId = layout.focusedId;
+    const secondId = layout.focus[0];
 
     expect(listPanes(layout.root)).toHaveLength(2);
-    expect(activeTab(focusedPane(layout))?.path).toBe("a.go");
+    expect(named(activeTab(focusedPane(layout)))).toBe("a.go");
 
     layout = toggleZoomPane(layout, secondId);
-    expect(layout.zoomedId).toBe(secondId);
+    expect(layout.zoom).toBe(secondId);
 
     layout = splitPane(layout, secondId, "down", ids, {
       kind: "diff",
       path: "b.go",
       style: "unified",
     });
-    const thirdId = layout.focusedId;
+    const thirdId = layout.focus[0];
 
-    expect(layout.zoomedId).toBeNull();
+    expect(layout.zoom).toBeNull();
     expect(listPanes(layout.root)).toHaveLength(3);
 
     layout = setTabDiffStyle(layout, thirdId, tabKey({ kind: "diff", path: "b.go" }), "split");
@@ -89,43 +101,42 @@ describe("split layout", () => {
       style: "split",
     });
 
-    if (layout.root.kind === "split") {
-      layout = resizeSplit(layout, layout.root.id, [0.3, 0.7]);
-      expect(layout.root.kind === "split" ? layout.root.children[0].weight : 0).toBeCloseTo(0.3);
-    }
-
     layout = closePane(layout, thirdId);
     layout = closePane(layout, secondId);
     expect(listPanes(layout.root)).toHaveLength(1);
-    expect(layout.focusedId).toBe(firstId);
+    expect(layout.focus[0]).toBe(firstId);
   });
 
   test("preview tabs replace each other in place and promote on pin or permanent open", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const paneId = layout.focusedId;
+    const paneId = layout.focus[0];
 
     layout = openTab(layout, { kind: "file", path: "a.ts", preview: true });
-    expect(focusedPane(layout).tabs).toEqual([{ kind: "file", path: "a.ts", preview: true }]);
+    expect(focusedPane(layout).content.tabs).toEqual([
+      { kind: "file", path: "a.ts", preview: true },
+    ]);
 
     layout = openTab(layout, { kind: "file", path: "b.ts", preview: true });
-    expect(focusedPane(layout).tabs).toEqual([{ kind: "file", path: "b.ts", preview: true }]);
+    expect(focusedPane(layout).content.tabs).toEqual([
+      { kind: "file", path: "b.ts", preview: true },
+    ]);
 
     layout = pinTab(layout, paneId, tabKey({ kind: "file", path: "b.ts" }));
-    expect(focusedPane(layout).tabs).toEqual([{ kind: "file", path: "b.ts" }]);
+    expect(focusedPane(layout).content.tabs).toEqual([{ kind: "file", path: "b.ts" }]);
 
     layout = openTab(layout, { kind: "file", path: "b.ts", preview: true });
-    expect(focusedPane(layout).tabs).toEqual([{ kind: "file", path: "b.ts" }]);
+    expect(focusedPane(layout).content.tabs).toEqual([{ kind: "file", path: "b.ts" }]);
 
     layout = openTab(layout, { kind: "file", path: "c.ts", preview: true });
     layout = openTab(layout, { kind: "file", path: "d.ts", preview: true });
-    expect(focusedPane(layout).tabs).toEqual([
+    expect(focusedPane(layout).content.tabs).toEqual([
       { kind: "file", path: "b.ts" },
       { kind: "file", path: "d.ts", preview: true },
     ]);
 
     layout = openTab(layout, { kind: "file", path: "d.ts" });
-    expect(focusedPane(layout).tabs).toEqual([
+    expect(focusedPane(layout).content.tabs).toEqual([
       { kind: "file", path: "b.ts" },
       { kind: "file", path: "d.ts" },
     ]);
@@ -134,7 +145,7 @@ describe("split layout", () => {
   test("counts tabs across panes and inserts tabs at exact slots without duplicates", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const paneId = layout.focusedId;
+    const paneId = layout.focus[0];
 
     expect(totalTabCount(layout)).toBe(0);
 
@@ -147,12 +158,12 @@ describe("split layout", () => {
       tabKey({ kind: "file", path: "c.ts" }),
     );
 
-    expect(focusedPane(layout).tabs).toEqual([
+    expect(focusedPane(layout).content.tabs).toEqual([
       { kind: "file", path: "a.ts" },
       { kind: "file", path: "b.ts" },
       { kind: "file", path: "c.ts" },
     ]);
-    expect(activeTab(focusedPane(layout))?.path).toBe("b.ts");
+    expect(named(activeTab(focusedPane(layout)))).toBe("b.ts");
     expect(totalTabCount(layout)).toBe(3);
 
     layout = insertTab(
@@ -161,7 +172,7 @@ describe("split layout", () => {
       { kind: "file", path: "c.ts", line: 42 },
       tabKey({ kind: "file", path: "a.ts" }),
     );
-    expect(focusedPane(layout).tabs).toEqual([
+    expect(focusedPane(layout).content.tabs).toEqual([
       { kind: "file", path: "c.ts", line: 42 },
       { kind: "file", path: "a.ts" },
       { kind: "file", path: "b.ts" },
@@ -173,13 +184,13 @@ describe("split layout", () => {
       { kind: "file", path: "c.ts", line: 42 },
       tabKey({ kind: "file", path: "c.ts" }),
     );
-    expect(focusedPane(layout).tabs.map((tab) => tab.path)).toEqual(["c.ts", "a.ts", "b.ts"]);
+    expect(focusedPane(layout).content.tabs.map(named)).toEqual(["c.ts", "a.ts", "b.ts"]);
   });
 
   test("moves tabs within a pane and across panes, collapsing empty source panes", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const firstId = layout.focusedId;
+    const firstId = layout.focus[0];
 
     layout = openTab(layout, { kind: "file", path: "a.ts" });
     layout = openTab(layout, { kind: "file", path: "b.ts" });
@@ -192,21 +203,13 @@ describe("split layout", () => {
       firstId,
       tabKey({ kind: "file", path: "c.ts" }),
     );
-    expect(findPane(layout, firstId)?.tabs.map((tab) => tab.path)).toEqual([
-      "b.ts",
-      "a.ts",
-      "c.ts",
-    ]);
+    expect(findPane(layout, firstId)?.content.tabs.map(named)).toEqual(["b.ts", "a.ts", "c.ts"]);
 
     layout = moveTab(layout, firstId, tabKey({ kind: "file", path: "b.ts" }), firstId);
-    expect(findPane(layout, firstId)?.tabs.map((tab) => tab.path)).toEqual([
-      "a.ts",
-      "c.ts",
-      "b.ts",
-    ]);
+    expect(findPane(layout, firstId)?.content.tabs.map(named)).toEqual(["a.ts", "c.ts", "b.ts"]);
 
     layout = splitPane(layout, firstId, "right", ids, { kind: "file", path: "d.ts" });
-    const secondId = layout.focusedId;
+    const secondId = layout.focus[0];
 
     expect(totalTabCount(layout)).toBe(4);
 
@@ -218,8 +221,8 @@ describe("split layout", () => {
       tabKey({ kind: "file", path: "c.ts" }),
     );
     expect(listPanes(layout.root)).toHaveLength(1);
-    expect(layout.focusedId).toBe(firstId);
-    expect(findPane(layout, firstId)?.tabs.map((tab) => tab.path)).toEqual([
+    expect(layout.focus[0]).toBe(firstId);
+    expect(findPane(layout, firstId)?.content.tabs.map(named)).toEqual([
       "a.ts",
       "d.ts",
       "c.ts",
@@ -230,31 +233,38 @@ describe("split layout", () => {
   test("detaches tabs, keeping the last single pane empty and collapsing empty split panes", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const firstId = layout.focusedId;
+    const firstId = layout.focus[0];
 
     layout = openTab(layout, { kind: "file", path: "a.ts" });
     layout = splitPane(layout, firstId, "right", ids, { kind: "file", path: "b.ts" });
-    const secondId = layout.focusedId;
+    const secondId = layout.focus[0];
 
     layout = detachTab(layout, secondId, tabKey({ kind: "file", path: "b.ts" }));
     expect(listPanes(layout.root)).toHaveLength(1);
-    expect(layout.focusedId).toBe(firstId);
+    expect(layout.focus[0]).toBe(firstId);
 
     layout = detachTab(layout, firstId, tabKey({ kind: "file", path: "a.ts" }));
     expect(listPanes(layout.root)).toHaveLength(1);
-    expect(findPane(layout, firstId)?.tabs).toEqual([]);
-    expect(findPane(layout, firstId)?.activeKey).toBeNull();
+    expect(findPane(layout, firstId)?.content.tabs).toEqual([]);
+    expect(findPane(layout, firstId)?.content.activeKey).toBeNull();
     expect(totalTabCount(layout)).toBe(0);
   });
 
   test("splits on left, right, top, and bottom edges via moveTabToSplit and respects MAX_PANES", () => {
     const ids = counter();
     let layout = createLayout(ids);
-    const firstId = layout.focusedId;
+    const firstId = layout.focus[0];
 
     layout = openTab(layout, { kind: "file", path: "a.ts" });
     expect(
-      moveTabToSplit(layout, firstId, tabKey({ kind: "file", path: "a.ts" }), firstId, "left", ids),
+      moveTabToSplit(
+        layout,
+        firstId,
+        tabKey({ kind: "file", path: "a.ts" }),
+        firstId,
+        "start",
+        ids,
+      ),
     ).toBe(layout);
 
     layout = openTab(layout, { kind: "file", path: "b.ts" });
@@ -263,24 +273,24 @@ describe("split layout", () => {
       firstId,
       tabKey({ kind: "file", path: "b.ts" }),
       firstId,
-      "left",
+      "start",
       ids,
     );
     expect(layout.root.kind).toBe("split");
     if (layout.root.kind === "split") {
-      expect(layout.root.direction).toBe("right");
+      expect(layout.root.direction).toBe("row");
       const firstChild = layout.root.children[0].node;
       const secondChild = layout.root.children[1].node;
 
-      expect(firstChild.kind === "pane" ? firstChild.tabs.map((tab) => tab.path) : []).toEqual([
+      expect(firstChild.kind === "pane" ? firstChild.content.tabs.map(named) : []).toEqual([
         "b.ts",
       ]);
-      expect(secondChild.kind === "pane" ? secondChild.tabs.map((tab) => tab.path) : []).toEqual([
+      expect(secondChild.kind === "pane" ? secondChild.content.tabs.map(named) : []).toEqual([
         "a.ts",
       ]);
     }
 
-    const leftPaneId = layout.focusedId;
+    const leftPaneId = layout.focus[0];
 
     layout = moveTabToSplit(
       layout,
@@ -292,24 +302,99 @@ describe("split layout", () => {
     );
     expect(layout.root.kind).toBe("split");
     if (layout.root.kind === "split") {
-      expect(layout.root.direction).toBe("down");
-      expect(listPanes(layout.root).map((pane) => pane.tabs.map((tab) => tab.path))).toEqual([
+      expect(layout.root.direction).toBe("column");
+      expect(listPanes(layout.root).map((pane) => pane.content.tabs.map(named))).toEqual([
         ["b.ts"],
         ["a.ts"],
       ]);
     }
 
     for (let index = 0; index < MAX_PANES; index += 1) {
-      layout = splitPaneAtEdge(layout, firstId, "right", ids, {
+      layout = splitPaneAtEdge(layout, firstId, "end", ids, {
         kind: "file",
         path: `extra-${String(index)}.ts`,
       });
     }
     expect(listPanes(layout.root)).toHaveLength(MAX_PANES);
     expect(
-      findPane(layout, firstId)?.tabs.some(
-        (tab) => tab.path === `extra-${String(MAX_PANES - 1)}.ts`,
+      findPane(layout, firstId)?.content.tabs.some(
+        (tab) => named(tab) === `extra-${String(MAX_PANES - 1)}.ts`,
       ),
     ).toBe(true);
+  });
+
+  describe("terminals", () => {
+    test("show in a pane of their own along the bottom edge of the whole layout", () => {
+      const ids = counter();
+      let layout = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
+      const editor = layout.focus[0];
+
+      layout = splitPane(layout, editor, "right", ids);
+      layout = showTerminals(layout, [terminal("1"), terminal("2")], ids);
+
+      const root = layout.root;
+
+      expect(root.kind === "split" && root.direction).toBe("column");
+      const below = root.kind === "split" ? root.children.at(-1)?.node : undefined;
+
+      expect(below?.kind === "pane" ? below.content.tabs.map(named) : []).toEqual(["1", "2"]);
+      expect(named(activeTab(focusedPane(layout)))).toBe("2");
+    });
+
+    test("move to another pane like any tab and keep their identity", () => {
+      const ids = counter();
+      let layout = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
+      const editor = layout.focus[0];
+
+      layout = showTerminals(layout, [terminal("1")], ids);
+      const shell = layout.focus[0];
+
+      layout = moveTabToSplit(layout, shell, tabKey(terminal("1")), editor, "end", ids);
+
+      expect(terminalTabs(layout).map((tab) => tab.id)).toEqual(["1"]);
+      expect(layout.root.kind === "split" && layout.root.direction).toBe("row");
+    });
+
+    test("hide closes the panes that held nothing else and leaves files alone", () => {
+      const ids = counter();
+      let layout = openTab(createLayout(ids), { kind: "file", path: "a.ts" });
+      const editor = layout.focus[0];
+
+      layout = showTerminals(layout, [terminal("1")], ids);
+      layout = insertTab(layout, editor, terminal("2"));
+      layout = hideTerminals(layout);
+
+      expect(listPanes(layout.root).map((pane) => pane.content.tabs.map(named))).toEqual([
+        ["a.ts"],
+      ]);
+    });
+
+    test("a split of a terminal's pane never shows the same terminal twice", () => {
+      const ids = counter();
+      let layout = showTerminals(createLayout(ids), [terminal("1")], ids);
+      const shell = layout.focus[0];
+
+      layout = splitPane(layout, shell, "right", ids);
+      expect(terminalTabs(layout).map((tab) => tab.id)).toEqual(["1"]);
+
+      layout = splitPane(layout, shell, "right", ids, terminal("2"));
+      expect(
+        terminalTabs(layout)
+          .map((tab) => tab.id)
+          .toSorted(),
+      ).toEqual(["1", "2"]);
+    });
+
+    test("take the title their shell gives them", () => {
+      const ids = counter();
+      const layout = renameTerminal(
+        showTerminals(createLayout(ids), [terminal("1")], ids),
+        "1",
+        "zsh",
+      );
+
+      expect(terminalTabs(layout).map((tab) => tab.title)).toEqual(["zsh"]);
+      expect(renameTerminal(layout, "1", "zsh")).toBe(layout);
+    });
   });
 });

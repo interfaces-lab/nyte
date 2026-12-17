@@ -32,7 +32,7 @@ export function Markdown(props: {
   const transcriptFont = useTranscriptFont();
   const links = useReplyLinks();
   const [measuredWidth, setMeasuredWidth] = useState(0);
-  const columnWidth = useReadingColumn().width - space.gutter * 2;
+  const columnWidth = useReadingColumn().width - space.turn * 2;
   const width = measuredWidth > 0 ? measuredWidth : columnWidth;
   const images = useReplyImages();
   const markdown = streaming ? streamingMarkdown(text) : text;

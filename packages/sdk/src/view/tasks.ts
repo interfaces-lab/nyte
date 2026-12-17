@@ -107,6 +107,8 @@ export interface JobTask {
   readonly run: IdRun | undefined;
   /** How its terminal ended, as "Exited with code 0.", once it has. */
   readonly exit: string | undefined;
+  /** The activity record's one-line status message, if any. */
+  readonly note: string | undefined;
   /** When its terminal started, in ms since the epoch. */
   readonly startedAt: number | undefined;
 }
@@ -147,6 +149,7 @@ export function describeJobs(
         exit:
           exitNote(terminal?.exit) ??
           (record.state === "done" || record.state === "error" ? record.msg : undefined),
+        note: record.msg,
         startedAt: terminal === undefined ? undefined : terminal.started_at * 1000,
       },
     ];

@@ -12,6 +12,7 @@ export * from "./fuzzy-match.ts";
 export * from "./git-changes.ts";
 export * from "./group-entries.ts";
 export * from "./group-headline.ts";
+export * from "./harness-tools.ts";
 export * from "./message-edit-state.ts";
 export * from "./model-catalog.ts";
 export * from "./model-modes.ts";

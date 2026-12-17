@@ -1,11 +1,14 @@
+import { View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { css, html } from "react-strict-dom";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { ChatAsksProvider } from "../answers/chat-asks.tsx";
+import { ScrollEdgeView } from "../../modules/nyte-native/src/scroll-edge.ts";
+import { useReduceTransparency } from "../ui/glass.tsx";
 import { useKeyCommand } from "../ui/key-commands.ts";
-import { ReadingColumn, Screen } from "../ui/layout.tsx";
+import { ReadingColumn, Screen, useScreenInsets } from "../ui/layout.tsx";
 import { OfflineEmptyState } from "../ui/offline-empty-state.tsx";
-import { tokens } from "../ui/theme.ts";
+import { space, tokens, useTheme } from "../ui/theme.ts";
 import { Unavailable } from "../ui/unavailable.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
 import { ChatProvider, useActiveChat } from "./active-chat.tsx";
@@ -78,6 +81,10 @@ function ChatBody() {
 
 function ChatContent() {
   const scroller = useMessageScroller();
+  const { top } = useScreenInsets();
+  const { paper } = useTheme();
+  const opaque = useReduceTransparency();
+  const headerHeight = top + space.turn;
 
   return (
     <html.div style={styles.screen}>
@@ -85,6 +92,32 @@ function ChatContent() {
         <ReadingColumn>
           <Transcript />
         </ReadingColumn>
+        {opaque ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: top,
+              backgroundColor: paper,
+            }}
+          />
+        ) : (
+          <ScrollEdgeView
+            edge="top"
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: headerHeight,
+              backgroundImage: `linear-gradient(180deg, ${paper}E6 0%, ${paper}BA 56%, ${paper}4D 80%, ${paper}00 100%)`,
+            }}
+          />
+        )}
         <ChatDock />
       </MessageScrollerContext>
     </html.div>

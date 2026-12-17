@@ -369,7 +369,9 @@ export const composerStyles = create({
   },
   modelSlotCompact: {
     gridArea: "model",
+    width: { default: "auto", "@container (width > 480px)": { ":not(:empty)": 220 } },
     maxWidth: 220,
+    justifyContent: "flex-end",
     overflow: "clip",
     "--_model-detail-display": { default: "inline", "@container (max-width: 480px)": "none" },
   },

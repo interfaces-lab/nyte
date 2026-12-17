@@ -28,10 +28,9 @@ const listeners = new Set<() => void>();
 
 /**
  * Tells the person, while the app is in front, when a chat they aren't looking at finishes or
- * fails, as the server's `notifications.*` settings choose. The app holds `push.foreground`
- * then, so the server sends no alert; in the background its alerts tell it instead. A chat that
- * waits on the person is the waiting banner's to tell. Nothing is told until every feed has been
- * read once, so what was already so when the app connected says nothing.
+ * fails, as the server's `notifications.*` settings choose. A chat that waits on the person is
+ * the waiting banner's to tell. Nothing is told until every feed has been read once, so what was
+ * already so when the app connected says nothing.
  */
 export function useChatNotifications(): void {
   const { connection } = useHost();

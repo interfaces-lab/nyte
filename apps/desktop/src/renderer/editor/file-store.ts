@@ -397,6 +397,8 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     }
 
     views.set(key, next(getRuntimeView(key)));
+    pendingFocus.clear();
+    pendingFocus.add(id);
     commit(key, {
       kind: "open-file",
       tab: { id, kind: "file", path: location.path, preview },

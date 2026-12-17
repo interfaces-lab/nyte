@@ -66,11 +66,6 @@ type Store struct {
 	deleteNext      uint64
 	deleteListeners map[uint64]func([]id.Chat)
 
-	// Ended, when set, is told each run a write ended, once the write has
-	// committed: completed, failed or stopped, with its reason. It runs on the
-	// writing goroutine, so it must not block or write.
-	Ended func(Run)
-
 	// Forget, when set, is told what a write took away for good, inside that
 	// write: what it changes commits with the write, and its error fails it.
 	// Set it before the first write.
@@ -100,7 +95,6 @@ type Tx struct {
 	hasTouched   bool
 	moreTouched  map[id.Chat]struct{}
 	deleted      []id.Chat
-	ended        []Run
 	queuedRun    bool
 	listed       bool
 	desks        bool
@@ -138,7 +132,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
 
-	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=foreign_keys(1)&"+sharedPragmas+"&_txlock=immediate")
+	writer, err := sql.Open("sqlite", file+"?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&"+sharedPragmas+"&_txlock=immediate")
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}
@@ -280,11 +274,6 @@ func (s *Store) Write(ctx context.Context, write func(*Tx) error) error {
 	}
 	if len(tx.deleted) > 0 {
 		s.notifyDelete(tx.deleted)
-	}
-	if s.Ended != nil {
-		for _, run := range tx.ended {
-			s.Ended(run)
-		}
 	}
 	return nil
 }

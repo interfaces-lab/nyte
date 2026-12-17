@@ -21,6 +21,7 @@ const turn: ChatsTurn = {
   sequence: "1",
   text: "Run the full suite.",
   work: { steps: 2, calls: 1 },
+  steps: [],
   answer: { id: "reply_1", created_at: AT, text: "Everything passes." },
 };
 

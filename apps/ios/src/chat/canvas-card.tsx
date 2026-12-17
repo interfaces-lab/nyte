@@ -39,7 +39,7 @@ export function CanvasCard({ view, canvases }: { view: CanvasView; canvases: Cha
   };
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.card}>
         <html.div style={styles.header}>
           <Glyph name="rectangle.3.group.fill" size="chip" />

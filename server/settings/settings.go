@@ -58,6 +58,31 @@ type Declaration struct {
 	Max         *float64 `json:"max,omitzero"`
 }
 
+// Section is how clients show the settings that name Title as their
+// section: the icon beside the page or heading.
+type Section struct {
+	Title string `json:"title" jsonschema:"the section its settings name"`
+	Icon  Icon   `json:"icon"`
+}
+
+// Icon names an icon every Nyte client draws.
+type Icon string
+
+var icons = []any{
+	"agent", "apps", "archive", "at", "atom", "bell", "bolt", "book", "box-3d", "brackets",
+	"browser", "bubble", "bug", "camera", "canvas-grid", "chart", "circles", "clock", "cloud",
+	"code-brackets", "command", "computer", "console", "cube", "cursor-click", "devices", "diff",
+	"eye", "file", "filters", "folder", "git", "git-branch", "globe", "hourglass", "imac", "key",
+	"keyboard", "laptop", "layers", "lightbulb", "list", "lock", "mcp", "moon", "paperclip",
+	"pencil", "phone", "plan", "ruler", "script", "search", "server", "settings", "shield",
+	"skills", "sparkle", "square-checklist", "star", "test-tube", "trending", "user", "user-key",
+	"website", "window-app", "writing",
+}
+
+func (Icon) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: icons}
+}
+
 type Setting struct {
 	Declaration
 
@@ -69,6 +94,7 @@ type Setting struct {
 type declared struct {
 	generation uint64
 	items      []Declaration
+	sections   []Section
 }
 
 type Settings struct {
@@ -83,14 +109,14 @@ type Settings struct {
 	changed  chan struct{}
 }
 
-func New(s *store.Store, builtIn []Declaration) *Settings {
+func New(s *store.Store, builtIn []Declaration, sections []Section) *Settings {
 	sources := map[string]string{}
 	for _, d := range builtIn {
 		sources[d.ID] = Server
 	}
 	return &Settings{
 		store:    s,
-		declared: map[string]declared{Server: {items: withDefaults(builtIn)}},
+		declared: map[string]declared{Server: {items: withDefaults(builtIn), sections: sections}},
 		sources:  sources,
 		changed:  make(chan struct{}),
 	}
@@ -100,6 +126,7 @@ type listResult struct {
 	api.Object
 
 	Settings []Setting `json:"settings"`
+	Sections []Section `json:"sections" jsonschema:"the icons the server and the extensions connected gave sections, one per title: the server's first, then each extension's by name"`
 }
 
 type setParams struct {
@@ -116,10 +143,11 @@ func (s *Settings) Methods() []api.Method {
 	}
 }
 
-// Declare replaces the settings source declares, which Check has passed. One
-// that names a setting another source declares is refused. withdraw takes
-// these settings away again, unless source has declared others since.
-func (s *Settings) Declare(source string, given []Declaration) (withdraw func(), err error) {
+// Declare replaces the settings and sections source declares, which Check has
+// passed. A setting another source declares is refused; a section another
+// source declares keeps the icon the first gave it. withdraw takes these away
+// again, unless source has declared others since.
+func (s *Settings) Declare(source string, given []Declaration, sections []Section) (withdraw func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -137,7 +165,7 @@ func (s *Settings) Declare(source string, given []Declaration) (withdraw func(),
 
 	s.nextGen++
 	gen := s.nextGen
-	s.declared[source] = declared{generation: gen, items: withDefaults(given)}
+	s.declared[source] = declared{generation: gen, items: withDefaults(given), sections: sections}
 	s.wake()
 
 	return func() {
@@ -206,7 +234,13 @@ func (s *Settings) watch(ctx context.Context, _ api.Owner, _ api.None, emit func
 		// The server's settings come first, then each extension's by name.
 		extensions := slices.DeleteFunc(slices.Sorted(maps.Keys(s.declared)), func(source string) bool { return source == Server })
 		var listed []Setting
+		sections := []Section{}
 		for _, source := range append([]string{Server}, extensions...) {
+			for _, section := range s.declared[source].sections {
+				if !slices.ContainsFunc(sections, func(given Section) bool { return given.Title == section.Title }) {
+					sections = append(sections, section)
+				}
+			}
 			for _, d := range s.declared[source].items {
 				shown := Setting{Declaration: d, Source: source, Value: d.Default}
 				if value, set := s.values[d.ID]; set {
@@ -225,7 +259,7 @@ func (s *Settings) watch(ctx context.Context, _ api.Owner, _ api.None, emit func
 			return api.None{}, err
 		}
 
-		if err := emit(listResult{Settings: listed}); err != nil {
+		if err := emit(listResult{Settings: listed, Sections: sections}); err != nil {
 			return api.None{}, err
 		}
 		select {

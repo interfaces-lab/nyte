@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import os from "node:os";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
+import type { ChatsWrite, ModelsModel, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
@@ -19,7 +21,7 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser, readFileText } from "./harness.ts";
 
 export interface CodexOptions {
   readonly executable?: string;
@@ -85,8 +87,9 @@ export function codex(options: CodexOptions = {}): Harness {
         const account = record(
           await rpcProcess.request("account/read", {}, { signal, timeoutMs: START_TIMEOUT_MS }),
         );
+        const requiresAuth = account?.["requiresOpenaiAuth"] !== false;
 
-        return record(account?.["account"]) === undefined
+        return requiresAuth && record(account?.["account"]) === undefined
           ? { unavailableReason: SIGNED_OUT, signedOut: true }
           : { models: await listModels(rpcProcess, signal) };
       } finally {
@@ -122,8 +125,12 @@ async function connect(
   signal?: AbortSignal,
 ): Promise<RpcProcess> {
   signal?.throwIfAborted();
+  const spawnEnv =
+    env["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"] === undefined
+      ? { ...env, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "nyte" }
+      : env;
   const rpcProcess = await spawnRpcProcess(
-    { name: "Codex", command, args: ["app-server"], cwd, env },
+    { name: "Codex", command, args: ["app-server"], cwd, env: spawnEnv },
     { name: "Codex", includeJsonRpcVersion: false, ...handlers },
   );
 
@@ -212,9 +219,11 @@ function formatPromptInput(prompt: AgentPrompt): unknown[] {
 
 interface ActiveTurn {
   readonly sink: TurnSink;
+  readonly cwd: string;
   readonly completion: PromiseWithResolvers<void>;
   readonly turnIdDeferred: PromiseWithResolvers<string>;
   readonly streamedItemIds: Set<string>;
+  readonly fileSnapshots: Map<string, Map<string, string>>;
   interrupted: boolean;
   lastError: Json | undefined;
 }
@@ -318,9 +327,11 @@ async function startSession(command: string, session: SessionOptions): Promise<H
 
       const turn: ActiveTurn = {
         sink,
+        cwd: session.cwd,
         completion: Promise.withResolvers<void>(),
         turnIdDeferred: Promise.withResolvers<string>(),
         streamedItemIds: new Set(),
+        fileSnapshots: new Map(),
         interrupted: false,
         lastError: undefined,
       };
@@ -440,11 +451,20 @@ function handleNotification(turn: ActiveTurn, method: string, notification: Json
       const id = nonEmpty(startedItem?.["id"]);
       const tool = startedItem === undefined ? undefined : extractToolCall(startedItem);
 
+      if (id !== undefined && startedItem?.["type"] === "fileChange") {
+        turn.fileSnapshots.set(
+          id,
+          snapshotFiles(startedItem, nonEmpty(startedItem["cwd"]) ?? turn.cwd),
+        );
+      }
       if (id !== undefined && tool !== undefined) writer.tool({ id, ...tool });
       break;
     }
     case "item/completed":
       handleItemCompleted(turn, record(notification["item"]));
+      break;
+    case "turn/plan/updated":
+      handlePlanUpdated(turn, notification);
       break;
     case "thread/tokenUsage/updated": {
       const last = record(record(notification["tokenUsage"])?.["last"]);
@@ -478,7 +498,10 @@ function handleNotification(turn: ActiveTurn, method: string, notification: Json
 function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
   switch (item["type"]) {
     case "commandExecution":
-      return { name: "shell", input: { command: item["command"], cwd: item["cwd"] } };
+      return {
+        name: "shell",
+        input: { command: item["command"], cwd: item["cwd"], actions: item["commandActions"] },
+      };
     case "fileChange":
       return { name: "apply_patch", input: { changes: item["changes"] } };
     case "mcpToolCall":
@@ -520,8 +543,64 @@ function handleItemCompleted(turn: ActiveTurn, item: Json | undefined): void {
   const tool = extractToolCall(item);
 
   if (tool === undefined) return;
+  const snapshot = turn.fileSnapshots.get(id);
+
   writer.tool({ id, ...tool });
-  writer.toolResult(id, buildToolResult(item));
+  writer.toolResult(id, {
+    ...buildToolResult(item),
+    edits:
+      snapshot === undefined || str(item["status"]) !== "completed"
+        ? []
+        : readFileChangeEdits(item, nonEmpty(item["cwd"]) ?? turn.cwd, snapshot),
+  });
+}
+
+function snapshotFiles(item: Json, cwd: string): Map<string, string> {
+  const snapshot = new Map<string, string>();
+
+  for (const change of records(item["changes"])) {
+    const file = path.resolve(cwd, str(change["path"]) ?? "");
+    const text = readFileText(file);
+
+    if (text !== undefined) snapshot.set(file, text);
+  }
+
+  return snapshot;
+}
+
+function readFileChangeEdits(item: Json, cwd: string, snapshot: Map<string, string>): ChatsWrite[] {
+  return records(item["changes"]).flatMap((change) => {
+    const kind = record(change["kind"]);
+    const file = path.resolve(cwd, str(change["path"]) ?? "");
+    const moved = nonEmpty(kind?.["move_path"]);
+    const to = moved === undefined ? file : path.resolve(cwd, moved);
+    const edits: ChatsWrite[] =
+      to === file
+        ? [
+            {
+              path: file,
+              old_text: snapshot.get(file),
+              new_text: kind?.["type"] === "delete" ? undefined : readFileText(file),
+            },
+          ]
+        : [
+            { path: file, old_text: snapshot.get(file) },
+            { path: to, new_text: readFileText(to) },
+          ];
+
+    return edits.filter((edit) => edit.old_text !== undefined || edit.new_text !== undefined);
+  });
+}
+
+function handlePlanUpdated(turn: ActiveTurn, notification: Json): void {
+  const id = `plan_${randomUUID()}`;
+
+  turn.sink.writer.tool({
+    id,
+    name: "update_plan",
+    input: { plan: notification["plan"], explanation: notification["explanation"] },
+  });
+  turn.sink.writer.toolResult(id, { text: "Plan updated", outcome: "ok" });
 }
 
 function buildToolResult(item: Json): AgentToolResult {
@@ -553,7 +632,6 @@ function buildToolResult(item: Json): AgentToolResult {
       return {
         text: error ?? extractContentText(record(item["result"])?.["content"]),
         outcome: failed || error !== undefined ? "error" : "ok",
-        fromNyteTools: item["server"] === TOOLS_SERVER_NAME,
       };
     }
     default:

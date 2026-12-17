@@ -121,6 +121,20 @@
   --tracking-mark: -0.04em;
 
   --shadow-plate-key: 0 1px 2px rgb(0 0 40 / 0.2), 0 6px 16px -6px rgb(0 0 40 / 0.4);
+  --shadow-window: 0 40px 80px -20px rgb(0 0 40 / 0.55), 0 12px 24px -12px rgb(0 0 40 / 0.4);
+  --shadow-panel: 0 16px 32px -16px rgb(0 0 0 / 0.25);
+  --shadow-chip: 0 8px 20px -10px rgb(0 0 0 / 0.3);
+
+  --color-diff-add: #2f9e5b;
+  --color-diff-remove: #d4504b;
+  --color-term: #101014;
+  --color-term-foreground: #e7e7ea;
+  --color-term-link: #8fb3ff;
+  --color-phone: #0b0b10;
+  --color-phone-screen: #1b1b22;
+  --color-light-close: #ff5f57;
+  --color-light-minimize: #febc2e;
+  --color-light-zoom: #28c840;
 
   --spacing-plate-foot: clamp(3rem, 8vh, 5rem);
   --spacing-section: clamp(5rem, 5rem + 2 * var(--fluid-step), 7rem);

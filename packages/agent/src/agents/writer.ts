@@ -21,11 +21,10 @@ export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
-  readonly fromNyteTools?: boolean;
 }
 
 export interface AgentWriterOptions {
-  readonly tools?: Pick<AgentTools, "takeEdits">;
+  readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
   readonly textOnly?: boolean;
 }
 
@@ -35,6 +34,7 @@ export interface AgentWriter {
   tool(call: AgentTool): void;
   toolOutput(id: string, delta: string): void;
   toolResult(id: string, result: AgentToolResult): void;
+  compact(summary: string): void;
   usage(usage: StoreUsage): void;
   takeText(): string;
   finish(): Promise<void>;
@@ -55,11 +55,16 @@ interface InFlightTool {
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
 const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
 
+export function nyteToolName(name: string): string | undefined {
+  return name.startsWith(NYTE_TOOL_PREFIX) ? name.slice(NYTE_TOOL_PREFIX.length) : undefined;
+}
+
 export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
   const { tools, textOnly = false } = options;
   const inFlightTools = new Map<string, InFlightTool>();
   let bufferedParts: BufferedPart[] = [];
   let pendingUsage: StoreUsage | undefined;
+  let pendingCompaction: string | undefined;
   let writeQueue = Promise.resolve();
   let firstWriteError: unknown;
 
@@ -106,17 +111,27 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     return usage;
   };
 
+  const flushPendingCompaction = (): void => {
+    if (pendingCompaction === undefined || inFlightTools.size > 0) return;
+    const summary = pendingCompaction;
+
+    pendingCompaction = undefined;
+    const parts = drainBufferedParts();
+    const usage = parts.length > 0 ? drainPendingUsage() : undefined;
+
+    enqueueWrite(async () => {
+      if (parts.length > 0) await turn.append(parts, usage);
+      await turn.compact(summary);
+    });
+  };
+
   const commitToolResult = (id: string, result: AgentToolResult): void => {
     if (textOnly) return;
     const existingTool = inFlightTools.get(id);
 
     inFlightTools.delete(id);
     const toolName = existingTool?.name ?? "tool";
-    const nyteEdits =
-      tools !== undefined &&
-      (result.fromNyteTools === true || toolName.startsWith(NYTE_TOOL_PREFIX))
-        ? tools.takeEdits()
-        : [];
+    const nyteEdits = tools?.names.has(toolName) === true ? tools.takeEdits() : [];
     const edits = [...(result.edits ?? []), ...nyteEdits];
     const call: ChatsPart = {
       type: "tool_call",
@@ -136,6 +151,7 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
         edits: edits.length === 0 ? undefined : edits,
       });
     });
+    flushPendingCompaction();
   };
 
   return {
@@ -146,7 +162,9 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
       if (textOnly) return;
       const existingTool = inFlightTools.get(call.id);
       const nextTool: InFlightTool = {
-        name: call.name === "" ? (existingTool?.name ?? "tool") : call.name,
+        name:
+          nyteToolName(call.name) ??
+          (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
         input: call.input ?? existingTool?.input,
         lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
       };
@@ -163,6 +181,15 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     },
 
     toolResult: commitToolResult,
+
+    compact(summary) {
+      if (textOnly) return;
+      const trimmed = summary.trim();
+
+      if (trimmed === "") return;
+      pendingCompaction = trimmed;
+      flushPendingCompaction();
+    },
 
     usage(usage) {
       pendingUsage = addUsage(pendingUsage, usage);
@@ -190,6 +217,7 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
       for (const id of inFlightTools.keys()) {
         commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
       }
+      flushPendingCompaction();
 
       const parts = drainBufferedParts();
       const usage = drainPendingUsage();

@@ -1,14 +1,14 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection } from "../../src/connect/index.ts";
-import type { ChatsStep, ChatsWorkChange, IdEntry } from "../../src/server/client.ts";
+import type { ChatsChange, ChatsStep, ChatsTurn, IdEntry } from "../../src/server/client.ts";
 import type { Document } from "happy-dom";
-import { act, createElement, useState } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
 import { useTurnsFeed } from "../../src/react/use-feed.ts";
-import { useTurnSteps } from "../../src/react/use-transcript-feed.ts";
-import type { TurnSteps } from "../../src/react/use-transcript-feed.ts";
+import { useTranscriptTurns, useTurnSteps } from "../../src/react/use-transcript-feed.ts";
+import type { TranscriptTurns, TurnSteps } from "../../src/react/use-transcript-feed.ts";
 import type { WorkReadOptions } from "../../src/react/use-feed.ts";
 
 declare const document: Document;
@@ -19,22 +19,36 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const PAGE = 2;
+const AT = "2026-12-11T16:58:00.000Z";
 
 function step(key: string, text = key): ChatsStep {
-  return { key, entry: key, created_at: "2026-12-11T16:58:00.000Z", kind: "text", text };
+  return { key, entry: key, created_at: AT, kind: "text", text };
 }
 
 function steps(count: number): ChatsStep[] {
   return Array.from({ length: count }, (_, index) => step(`s${String(index + 1)}`));
 }
 
-function serving(held: Record<IdEntry, ChatsStep[]>) {
-  const listed: (string | undefined)[] = [];
-  const asked: string[] = [];
-  const failing = new Set<string>();
-  const watchers = new Map<string, (snapshot: ChatsWorkChange) => void>();
+function numberedKeys(count: number): string[] {
+  return steps(count).map((one) => one.key);
+}
 
-  const page = (turn: IdEntry, before: string | undefined, brief: boolean): ChatsWorkChange => {
+function Shown<T>({ seen, frame }: { readonly seen: T[]; readonly frame: T }) {
+  seen.push(frame);
+
+  return null;
+}
+
+interface Sent {
+  readonly method: string;
+  readonly params: Record<string, unknown>;
+}
+
+function serving(held: Record<IdEntry, ChatsStep[]>) {
+  const sent: Sent[] = [];
+  const failing = new Set<string>();
+
+  const page = (turn: IdEntry, before: string | undefined, brief: boolean) => {
     const all = held[turn] ?? [];
     const end = before === undefined ? all.length : all.findIndex((one) => one.key === before);
     const start = Math.max(0, end - PAGE);
@@ -46,30 +60,49 @@ function serving(held: Record<IdEntry, ChatsStep[]>) {
     };
   };
 
+  const turn = (id: IdEntry, brief = false): ChatsTurn => {
+    const latest = page(id, undefined, brief);
+
+    return {
+      id,
+      run: "run_1",
+      created_at: AT,
+      sequence: "1",
+      work: {},
+      steps: latest.steps,
+      ...(latest.earlier === undefined ? {} : { earlier_steps: latest.earlier }),
+    };
+  };
+
+  const answer = (method: string, params: Record<string, unknown>) => {
+    const brief = params["brief"] === true;
+
+    if (method === "turns.list") return { turns: [turn("turn_0", brief)], runs: [] };
+    const listed = page(String(params["turn"]), String(params["before"]), brief);
+
+    return {
+      steps: listed.steps,
+      ...(listed.earlier === undefined ? {} : { earlier: listed.earlier }),
+    };
+  };
+
   const stub = {
     state: { get: () => ({ kind: "open" as const }), subscribe: () => () => undefined },
-    call: (method: string, params: { turn: IdEntry; before?: string; brief?: boolean }) => {
-      listed.push(params.before);
-      asked.push(`${method}${params.brief === true ? " brief" : ""}`);
+    call: (method: string, params: Record<string, unknown>) => {
+      sent.push({ method, params });
+      const before = params["before"];
 
-      return params.before !== undefined && failing.delete(params.before)
+      return typeof before === "string" && failing.delete(before)
         ? Promise.reject(new Error("socket closed"))
-        : Promise.resolve(page(params.turn, params.before, params.brief === true));
+        : Promise.resolve(answer(method, params));
     },
-    watch: (
-      method: string,
-      params: { turn: IdEntry; brief?: boolean },
-      call: { signal: AbortSignal },
-    ) => {
-      asked.push(`${method}${params.brief === true ? " brief" : ""}`);
+    watch: (method: string, params: Record<string, unknown>, call: { signal: AbortSignal }) => {
+      sent.push({ method, params });
 
       return {
         [Symbol.asyncIterator]: () => ({
           next: () =>
-            new Promise<IteratorResult<ChatsWorkChange>>((resolve) => {
-              watchers.set(`${params.turn}${params.brief === true ? " brief" : ""}`, (value) =>
-                resolve({ value, done: false }),
-              );
+            new Promise<IteratorResult<never>>((resolve) => {
               call.signal.addEventListener("abort", () =>
                 resolve({ value: undefined, done: true }),
               );
@@ -81,172 +114,284 @@ function serving(held: Record<IdEntry, ChatsStep[]>) {
   };
 
   return {
-    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the two methods the hook calls.
+    // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the methods the hooks call.
     connection: stub as unknown as Connection,
-    listed,
-    asked,
+    sent,
     failing,
-    send: (turn: IdEntry, brief = false) =>
-      act(async () =>
-        watchers.get(`${turn}${brief ? " brief" : ""}`)?.(page(turn, undefined, brief)),
-      ),
+    turn,
+    befores: () => sent.map(({ method, params }) => `${method} ${String(params["before"])}`),
   };
 }
 
 async function following(
   connection: Connection,
-  turns: readonly IdEntry[],
+  initial: readonly ChatsTurn[],
   options?: WorkReadOptions,
 ) {
   const seen: TurnSteps[] = [];
 
-  function Consumer() {
-    seen.push(useTurnSteps(connection, "chat_1", turns, options));
-
-    return null;
+  function Consumer({ turns }: { readonly turns: readonly ChatsTurn[] }) {
+    return createElement(Shown<TurnSteps>, {
+      seen,
+      frame: useTurnSteps(connection, "chat_1", turns, options),
+    });
   }
 
   const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(createElement(Consumer)));
+  const show = (turns: readonly ChatsTurn[]) =>
+    act(async () => root.render(createElement(Consumer, { turns })));
+  await show(initial);
+
+  const keysIn = (frame: TurnSteps | undefined, turn: IdEntry) => {
+    const held = frame?.work.get(turn);
+
+    return held?.status === "ready" ? held.data.steps.map((one) => one.key) : held?.status;
+  };
+  const latest = (turn: IdEntry) => seen.at(-1)?.work.get(turn);
 
   return {
     seen,
-    keys: (turn: IdEntry) => {
-      const held = seen.at(-1)?.work.get(turn);
+    keysIn,
+    keys: (turn: IdEntry) => keysIn(seen.at(-1), turn),
+    texts: (turn: IdEntry) => {
+      const held = latest(turn);
 
-      return held?.status === "ready" ? held.data.steps.map((one) => one.key) : held?.status;
+      return held?.status === "ready" ? held.data.steps.map((one) => one.text) : held?.status;
     },
     earlier: (turn: IdEntry) => {
-      const held = seen.at(-1)?.work.get(turn);
+      const held = latest(turn);
 
-      return held?.status === "ready" ? held.data.earlier : undefined;
+      return held?.status === "ready" ? held.data.earlier : held?.status;
     },
+    show,
+    loadEarlier: (turn: IdEntry) => act(async () => seen.at(-1)?.loadEarlier(turn)),
     close: () => act(() => root.unmount()),
   };
 }
 
-test("a settled turn longer than a page stays loading until every page is read, then holds them all in order", async () => {
-  const server = serving({ turn_1: steps(5), turn_2: [] });
-  const shown = await following(server.connection, ["turn_1", "turn_2"]);
+test("every turn shows its own steps on the first render, and a turn with none older reads nothing", async () => {
+  const server = serving({ turn_1: steps(2), turn_2: [step("a1", "Done.")] });
+  const shown = await following(server.connection, [server.turn("turn_1"), server.turn("turn_2")]);
 
-  expect(shown.keys("turn_1")).toEqual(["s1", "s2", "s3", "s4", "s5"]);
-  expect(shown.earlier("turn_1")).toBeUndefined();
-  expect(server.listed).toEqual([undefined, "s4", "s2"]);
-
-  const partial = shown.seen.filter((each) => {
-    const held = each.work.get("turn_1");
-
-    return held?.status === "ready" && held.data.steps.length < 5;
+  expect(shown.seen[0]?.work.get("turn_1")).toEqual({
+    status: "ready",
+    data: { steps: [step("s1"), step("s2")] },
   });
-
-  expect(partial).toHaveLength(0);
+  expect(shown.seen[0]?.work.get("turn_2")).toEqual({
+    status: "ready",
+    data: { steps: [step("a1", "Done.")] },
+  });
+  expect(server.sent).toEqual([]);
   shown.close();
 });
 
-test("the latest turn reads the steps before where its watch began, and keeps those the watch moves past", async () => {
+test("a turn with older steps shows its own at once, then every older page before them in order", async () => {
+  const server = serving({ turn_1: steps(7), turn_2: steps(1) });
+  const shown = await following(server.connection, [server.turn("turn_1"), server.turn("turn_2")]);
+
+  expect(shown.seen[0]?.work.get("turn_1")).toEqual({
+    status: "ready",
+    data: { steps: [step("s6"), step("s7")], earlier: "s6" },
+  });
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(7));
+  expect(shown.earlier("turn_1")).toBeUndefined();
+  expect(shown.keys("turn_2")).toEqual(["s1"]);
+  expect(server.sent).toStrictEqual([
+    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s6" } },
+    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s4" } },
+    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s2" } },
+  ]);
+  shown.close();
+});
+
+test("a turn past eight older pages says older steps are left, and reads the rest when asked", async () => {
+  const server = serving({ turn_1: steps(21) });
+  const shown = await following(server.connection, [server.turn("turn_1")]);
+
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(21).slice(3));
+  expect(shown.earlier("turn_1")).toBe("s4");
+  expect(server.befores()).toEqual([
+    "work.list s20",
+    "work.list s18",
+    "work.list s16",
+    "work.list s14",
+    "work.list s12",
+    "work.list s10",
+    "work.list s8",
+    "work.list s6",
+  ]);
+
+  await shown.loadEarlier("turn_1");
+
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(21));
+  expect(shown.earlier("turn_1")).toBeUndefined();
+  expect(server.befores().slice(8)).toEqual(["work.list s4", "work.list s2"]);
+  shown.close();
+});
+
+test("a turn whose first older page failed keeps its own steps with older ones left, and reads again when asked", async () => {
+  const server = serving({ turn_1: steps(5) });
+
+  server.failing.add("s4");
+  const shown = await following(server.connection, [server.turn("turn_1")]);
+
+  expect(shown.keys("turn_1")).toEqual(["s4", "s5"]);
+  expect(shown.earlier("turn_1")).toBe("s4");
+
+  await shown.loadEarlier("turn_1");
+
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(5));
+  expect(shown.earlier("turn_1")).toBeUndefined();
+  expect(server.befores()).toEqual(["work.list s4", "work.list s4", "work.list s2"]);
+  shown.close();
+});
+
+test("the latest turn keeps the steps its snapshots moved past, without reading them again", async () => {
   const held = { turn_1: steps(6) };
   const server = serving(held);
-  const shown = await following(server.connection, ["turn_1"]);
+  const shown = await following(server.connection, [server.turn("turn_1")]);
 
-  expect(shown.keys("turn_1")).toBe("loading");
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(6));
+  expect(server.befores()).toEqual(["work.list s5", "work.list s3"]);
 
-  await server.send("turn_1");
+  held.turn_1 = [...steps(5), step("s6", "settled"), step("s7")];
+  const from = shown.seen.length;
+  await shown.show([server.turn("turn_1")]);
 
-  expect(shown.keys("turn_1")).toEqual(["s1", "s2", "s3", "s4", "s5", "s6"]);
-  expect(server.listed).toEqual(["s5", "s3"]);
-
-  held.turn_1 = [...held.turn_1.slice(0, 5), step("s6", "settled"), step("s7")];
-  await server.send("turn_1");
-
-  expect(shown.keys("turn_1")).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7"]);
-  const latest = shown.seen.at(-1)?.work.get("turn_1");
-
-  expect(latest?.status === "ready" && latest.data.steps[5]?.text).toBe("settled");
-  expect(server.listed).toEqual(["s5", "s3"]);
-  shown.close();
-});
-
-test("a turn past eight pages, or one whose page failed, says older steps are left and reads on when asked", async () => {
-  const server = serving({ long: steps(19), cut: steps(5), turn_3: [] });
-
-  server.failing.add("s2");
-  const shown = await following(server.connection, ["long", "cut", "turn_3"]);
-
-  expect(shown.keys("long")).toHaveLength(16);
-  expect(shown.earlier("long")).toBe("s4");
-  expect(shown.keys("cut")).toEqual(["s2", "s3", "s4", "s5"]);
-  expect(shown.earlier("cut")).toBe("s2");
-
-  await act(() => shown.seen.at(-1)?.loadEarlier("long"));
-  await act(() => shown.seen.at(-1)?.loadEarlier("cut"));
-
-  expect(shown.keys("long")).toHaveLength(19);
-  expect(shown.earlier("long")).toBeUndefined();
-  expect(shown.keys("cut")).toEqual(["s1", "s2", "s3", "s4", "s5"]);
-  expect(shown.earlier("cut")).toBeUndefined();
-  shown.close();
-});
-
-test("brief steps are read and watched in the brief form, and the default reads the full one", async () => {
-  const briefly = serving({ turn_1: steps(3), turn_2: steps(3) });
-  const brief = await following(briefly.connection, ["turn_1", "turn_2"], { brief: true });
-
-  await briefly.send("turn_2", true);
-
-  expect(brief.keys("turn_1")).toEqual(["s1", "s2", "s3"]);
-  expect(brief.keys("turn_2")).toEqual(["s1", "s2", "s3"]);
-  expect(new Set(briefly.asked)).toEqual(new Set(["work.watch brief", "work.list brief"]));
-  const texts = brief.seen.flatMap((each) =>
-    [...each.work.values()].flatMap((held) =>
-      held.status === "ready" ? held.data.steps.map((one) => one.text) : [],
-    ),
+  expect(shown.seen.slice(from).map((frame) => shown.keysIn(frame, "turn_1"))).toEqual(
+    shown.seen.slice(from).map(() => numberedKeys(7)),
   );
-  expect(new Set(texts)).toEqual(new Set(["brief"]));
+  expect(shown.texts("turn_1")).toEqual(["s1", "s2", "s3", "s4", "s5", "settled", "s7"]);
+
+  held.turn_1 = [...held.turn_1, step("s8")];
+  await shown.show([server.turn("turn_1")]);
+
+  expect(shown.keys("turn_1")).toEqual(numberedKeys(8));
+  expect(shown.earlier("turn_1")).toBeUndefined();
+  expect(server.befores()).toEqual(["work.list s5", "work.list s3"]);
+  shown.close();
+});
+
+test("brief reads older steps with brief: true, and without it sends no brief at all", async () => {
+  const briefly = serving({ turn_1: steps(3) });
+  const brief = await following(briefly.connection, [briefly.turn("turn_1", true)], {
+    brief: true,
+  });
+
+  expect(brief.texts("turn_1")).toEqual(["brief", "brief", "brief"]);
+  expect(briefly.sent).toStrictEqual([
+    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s2", brief: true } },
+  ]);
   brief.close();
 
-  const fully = serving({ turn_1: steps(3), turn_2: steps(3) });
-  const full = await following(fully.connection, ["turn_1", "turn_2"]);
+  const fully = serving({ turn_1: steps(3) });
+  const full = await following(fully.connection, [fully.turn("turn_1")]);
 
-  await fully.send("turn_2");
-
-  expect(full.keys("turn_2")).toEqual(["s1", "s2", "s3"]);
-  expect(new Set(fully.asked)).toEqual(new Set(["work.watch", "work.list"]));
+  expect(full.texts("turn_1")).toEqual(["s1", "s2", "s3"]);
+  expect(fully.sent).toStrictEqual([
+    { method: "work.list", params: { chat: "chat_1", turn: "turn_1", before: "s2" } },
+  ]);
   full.close();
 });
 
-test("turning brief on reads every turn again in the brief form and never shows the full steps meanwhile", async () => {
-  const server = serving({ turn_1: steps(3), turn_2: steps(3) });
+test("turning brief on reads the older pages again in the brief form and never shows full steps meanwhile", async () => {
+  const server = serving({ turn_1: steps(5) });
+  const forms = { full: [server.turn("turn_1")], brief: [server.turn("turn_1", true)] };
   const seen: { brief: boolean; texts: (string | undefined)[] }[] = [];
-  let shorten = (): void => undefined;
+
+  function Consumer({ brief }: { readonly brief: boolean }) {
+    const turns = brief ? forms.brief : forms.full;
+    const held = useTurnSteps(server.connection, "chat_1", turns, { brief }).work.get("turn_1");
+
+    return createElement(Shown<{ brief: boolean; texts: (string | undefined)[] }>, {
+      seen,
+      frame: {
+        brief,
+        texts: held?.status === "ready" ? held.data.steps.map((one) => one.text) : [],
+      },
+    });
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Consumer, { brief: false })));
+
+  expect(seen.at(-1)?.texts).toEqual(numberedKeys(5));
+
+  await act(async () => root.render(createElement(Consumer, { brief: true })));
+
+  expect(seen.at(-1)?.texts).toEqual(Array.from({ length: 5 }, () => "brief"));
+  const mixed = seen.filter((each) => each.brief && each.texts.some((text) => text !== "brief"));
+  expect(mixed).toEqual([]);
+  expect(server.befores()).toEqual([
+    "work.list s4",
+    "work.list s2",
+    "work.list s4",
+    "work.list s2",
+  ]);
+  act(() => root.unmount());
+});
+
+async function readingEarlierTurns(options?: WorkReadOptions) {
+  const server = serving({});
+  const snapshot: ChatsChange = {
+    read_through: "1",
+    chat: { id: "chat_1", title: "Chat", held: false },
+    turns: [server.turn("turn_1")],
+    runs: [],
+    earlier: "turn_1",
+    inbox: [],
+  };
+  const seen: TranscriptTurns[] = [];
 
   function Consumer() {
-    const [brief, setBrief] = useState(false);
-
-    shorten = () => setBrief(true);
-    const { work } = useTurnSteps(server.connection, "chat_1", ["turn_1", "turn_2"], { brief });
-    seen.push({
-      brief,
-      texts: [...work.values()].flatMap((held) =>
-        held.status === "ready" ? held.data.steps.map((one) => one.text) : [],
-      ),
+    return createElement(Shown<TranscriptTurns>, {
+      seen,
+      frame: useTranscriptTurns(server.connection, "chat_1", snapshot, options),
     });
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Consumer)));
+  await act(async () => seen.at(-1)?.loadEarlier?.());
+  act(() => root.unmount());
+
+  return { sent: server.sent, turns: seen.at(-1)?.turns.map((turn) => turn.id) };
+}
+
+test("the earlier turns are read with brief: true when brief, and with no brief otherwise", async () => {
+  const brief = await readingEarlierTurns({ brief: true });
+
+  expect(brief.turns).toEqual(["turn_0", "turn_1"]);
+  expect(brief.sent).toStrictEqual([
+    { method: "turns.list", params: { chat: "chat_1", before: "turn_1", brief: true } },
+  ]);
+
+  const full = await readingEarlierTurns();
+
+  expect(full.turns).toEqual(["turn_0", "turn_1"]);
+  expect(full.sent).toStrictEqual([
+    { method: "turns.list", params: { chat: "chat_1", before: "turn_1" } },
+  ]);
+});
+
+test("the turns are watched with brief: true when brief, and with no brief otherwise", async () => {
+  const server = serving({});
+
+  function Consumer({ brief }: { readonly brief: boolean }) {
+    useTurnsFeed(server.connection, "chat_1", 0, { brief });
 
     return null;
   }
 
   const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(createElement(Consumer)));
-  await server.send("turn_2");
-
-  expect(seen.at(-1)?.texts).toEqual(["s1", "s2", "s3", "s1", "s2", "s3"]);
-
-  await act(async () => shorten());
-  await server.send("turn_2", true);
-
-  expect(seen.at(-1)?.texts).toEqual(Array.from({ length: 6 }, () => "brief"));
-  const mixed = seen.filter((each) => each.brief && each.texts.some((text) => text !== "brief"));
-  expect(mixed).toHaveLength(0);
+  await act(async () => root.render(createElement(Consumer, { brief: true })));
+  await act(async () => root.render(createElement(Consumer, { brief: false })));
   act(() => root.unmount());
+
+  expect(server.sent).toStrictEqual([
+    { method: "turns.watch", params: { chat: "chat_1", brief: true } },
+    { method: "turns.watch", params: { chat: "chat_1" } },
+  ]);
 });
 
 test("trying again after the turns watch failed watches again, from loading", async () => {
@@ -268,23 +413,19 @@ test("trying again after the turns watch failed watches again, from loading", as
   // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub for the one watch the hook opens.
   const connection = stub as unknown as Connection;
   const seen: string[] = [];
-  let retry = (): void => undefined;
 
-  function Consumer() {
-    const [attempt, setAttempt] = useState(0);
-
-    retry = () => setAttempt(attempt + 1);
+  function Consumer({ attempt }: { readonly attempt: number }) {
     seen.push(useTurnsFeed(connection, "chat_1", attempt).status);
 
     return null;
   }
 
   const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(createElement(Consumer)));
+  await act(async () => root.render(createElement(Consumer, { attempt: 0 })));
 
   expect(seen.at(-1)).toBe("error");
 
-  act(() => retry());
+  act(() => root.render(createElement(Consumer, { attempt: 1 })));
 
   expect(seen.at(-1)).toBe("loading");
   act(() => root.unmount());

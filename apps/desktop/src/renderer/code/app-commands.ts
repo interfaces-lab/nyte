@@ -182,6 +182,16 @@ export function shortcutCommand(
     return "toggle-terminal";
   }
 
+  if (
+    event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    event.shiftKey &&
+    (event.code === "Backquote" || event.key === "~")
+  ) {
+    return "new-terminal";
+  }
+
   if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key === "g") {
     return "go-to-line";
   }
@@ -292,7 +302,8 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       "panel-left",
       ["⌘", "B"],
     ],
-    ["toggle-terminal", "Toggle Terminal", "Layout", "console", ["⌃", "`"]],
+    ["toggle-terminal", "Toggle Terminal", "Layout", "panel-bottom", ["⌃", "`"]],
+    ["new-terminal", "New Terminal", "Layout", "console", ["⌃", "⇧", "`"]],
     ["toggle-problems", "Toggle Problems", "Layout", "triangle-alert", ["⇧", "⌘", "M"]],
     ["settings", "Settings…", "Application", "settings", ["⌘", ","]],
   );
@@ -306,7 +317,8 @@ export function closeDeletedTabs(layout: SplitLayout, deletedPath: string): Spli
   let next = layout;
 
   for (const pane of listPanes(layout.root)) {
-    for (const tab of pane.tabs) {
+    for (const tab of pane.content.tabs) {
+      if (tab.kind === "terminal") continue;
       if (tab.path === clean || tab.path.startsWith(prefix)) {
         next = closeTab(next, pane.id, tabKey(tab));
       }

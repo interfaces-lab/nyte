@@ -23,6 +23,7 @@ export function ChangesStrip({ card, chat }: { card: ChatsCard; chat: IdChat }) 
       })}
       height="line"
       lane="menu"
+      inset="composer"
       accessibilityLabel={`${files}, ${String(added)} added, ${String(removed)} removed`}
       leading={<ActivityIcon kind="changes" />}
       title={<html.span style={textStyles.cardButton}>{files}</html.span>}

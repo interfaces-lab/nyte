@@ -72,6 +72,7 @@ export function SessionRow({
           .filter((part) => part !== undefined)
           .join(", ")}
         height="chat"
+        inset="composer"
         separator={!last}
         leading={
           <ProviderTile provider={undefined} status={row.archived === true ? undefined : state} />

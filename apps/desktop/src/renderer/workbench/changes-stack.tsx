@@ -1,5 +1,4 @@
 import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
-import type { CodeViewSearch } from "@nyte-ai/ui/diffs";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type {
   CodeViewAnnotationArgs,
@@ -43,6 +42,8 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ReviewCheckbox } from "./changes-sidebar.tsx";
 import { changesShortcutAction } from "./changes-toolbar.tsx";
+import { useCodeViewFind } from "../editor/code-view-find.ts";
+import type { CodeViewFind } from "../editor/code-view-find.ts";
 import { FindWidget } from "./find-widget.tsx";
 import type { FindWidgetHandle } from "./find-widget.tsx";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -122,8 +123,6 @@ const STACK_CSS = `${PIERRE_TOKEN_CSS}${DIFF_SEPARATOR_CSS}${NOTICE_CSS}`;
 const SCROLL_SETTLE_MS = 150;
 
 const STACK_LAYOUT = { ...DEFAULT_CODE_VIEW_LAYOUT, paddingTop: 0 };
-
-const SEARCH_OPTIONS = { disableShortcuts: true };
 
 const metricsBySize = new Map<
   number,
@@ -303,7 +302,7 @@ export function ChangesStack({
 
   const mac = getShellBridge().platform === "darwin";
 
-  const [find, setFind] = useState<CodeViewSearch>();
+  const { find, renderSearchPanel } = useCodeViewFind();
   const findWidget = useRef<FindWidgetHandle>(null);
   const [headers] = useState(createHeaderStore);
 
@@ -319,12 +318,12 @@ export function ChangesStack({
     itemMetrics: stackMetrics(shown.codeFontSize),
     unsafeCSS: STACK_CSS,
     onPostRender,
-    searchOptions: SEARCH_OPTIONS,
-    onRevealSearchMatch: (item: { readonly id: string }) => {
+    searchOptions: { disableShortcuts: true, renderSearchPanel },
+    onItemCollapsedChange: (item, next) => {
       const latest = headers.get();
       const source = latest?.sources.get(item.id);
 
-      if (source !== undefined) latest?.onExpand(source.path);
+      if (source !== undefined && next.collapsed !== true) latest?.onExpand(source.path);
     },
   } satisfies CodeViewReactOptions<string, undefined>;
 
@@ -412,12 +411,12 @@ export function ChangesStack({
       onKeyDown={(event) => {
         if (changesShortcutAction(event.nativeEvent, mac) !== "filter-files") return;
 
-        const next = viewer.current?.getInstance()?.openHeadlessSearch({ scope: "all" });
+        const instance = viewer.current?.getInstance();
 
-        if (next === undefined) return;
+        if (instance === undefined) return;
         event.preventDefault();
+        instance.openSearch({ scope: "all", mode: "find" });
         findWidget.current?.focus();
-        setFind(next);
       }}
     >
       {find !== undefined && (
@@ -426,7 +425,6 @@ export function ChangesStack({
           search={find}
           onClose={() => {
             find.close();
-            setFind(undefined);
             viewer.current?.getInstance()?.getContainerElement()?.focus({ preventScroll: true });
           }}
         />
@@ -481,7 +479,7 @@ function ChangesFind({
   onClose,
 }: {
   readonly ref: Ref<FindWidgetHandle>;
-  readonly search: CodeViewSearch;
+  readonly search: CodeViewFind;
   readonly onClose: () => void;
 }): ReactElement | null {
   const open = useSyncExternalStore(search.subscribe, () => search.getSnapshot().open);

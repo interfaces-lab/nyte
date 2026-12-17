@@ -13,6 +13,7 @@ import type { RankedCompletion } from "./completion.ts";
 import type { ItemEditor } from "./file-code-view.tsx";
 import type { LanguageApi } from "./language-api.ts";
 import { languageDocuments } from "./language-documents.ts";
+import { lineText } from "./line-text.ts";
 import { findLanguage } from "./language-types.ts";
 import type {
   CompletionItem,
@@ -117,7 +118,7 @@ export function useCompletion(input: {
       return undefined;
     }
 
-    const line = editor.getLineText(only.end.line);
+    const line = lineText(editor, only.end.line);
 
     return line === undefined
       ? undefined

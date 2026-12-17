@@ -8,8 +8,8 @@ import {
 import Animated, { cubicBezier, useReducedMotion } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { haptic } from "../ui/haptics.ts";
-import { sizes } from "../ui/theme.ts";
-import { AddCircle, PlusGlyph } from "./add-circle.tsx";
+import { sizes, useTheme } from "../ui/theme.ts";
+import { SymbolView } from "expo-symbols";
 import { ADD } from "./composer-geometry.ts";
 import { useComposerContext } from "./composer-context.ts";
 import { HOLD_TRAY, findTile, trayAbove } from "./hold-tray-geometry.ts";
@@ -30,6 +30,7 @@ const ANY_TAP_MS = 60_000;
  * while the tray is open, since the finger that opened it is still down on this gesture.
  */
 export function AddButton() {
+  const theme = useTheme();
   const { attachments, card } = useComposerContext();
   const reduced = useReducedMotion();
   const tray = attachments.tray;
@@ -149,18 +150,21 @@ export function AddButton() {
               transitionTimingFunction: TURN.easing,
             }}
           >
-            <AddCircle>
-              <Animated.View
-                style={{
-                  transform: [{ rotate: `${String(trayOpen ? ADD.turn : 0)}deg` }],
-                  transitionProperty: "transform",
-                  transitionDuration: reduced ? 0 : TURN.duration,
-                  transitionTimingFunction: TURN.easing,
-                }}
-              >
-                <PlusGlyph muted={disabled} />
-              </Animated.View>
-            </AddCircle>
+            <Animated.View
+              style={{
+                transform: [{ rotate: `${String(trayOpen ? ADD.turn : 0)}deg` }],
+                transitionProperty: "transform",
+                transitionDuration: reduced ? 0 : TURN.duration,
+                transitionTimingFunction: TURN.easing,
+              }}
+            >
+              <SymbolView
+                name="plus"
+                size={ADD.glyph}
+                weight="regular"
+                tintColor={disabled ? theme.tertiaryLabel : theme.label}
+              />
+            </Animated.View>
           </Animated.View>
         </Animated.View>
       </GestureDetector>

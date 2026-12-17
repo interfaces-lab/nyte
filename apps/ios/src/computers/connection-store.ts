@@ -11,9 +11,10 @@ export interface SavedHostStorage {
   readonly remove: () => Promise<void>;
 }
 
-/** The saved hosts: still loading, none, unreadable (such as hosts an older build saved), or saved with one active. */
+/** The saved hosts: still loading, unavailable, none, unreadable (such as hosts an older build saved), or saved with one active. */
 export type SavedHosts =
   | { readonly kind: "loading" }
+  | { readonly kind: "unavailable" }
   | { readonly kind: "none" }
   | { readonly kind: "unreadable" }
   | { readonly kind: "saved"; readonly active: SavedHost; readonly hosts: readonly SavedHost[] };
@@ -47,19 +48,20 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
     for (const listener of listeners) listener();
   };
 
-  const readStored = async (): Promise<void> => {
-    if (snapshot.kind !== "loading") return;
-    try {
-      const text = await storage.read();
-      publish(text === null ? { kind: "none" } : parseStoredHosts(text));
-    } catch {
-      publish({ kind: "unreadable" });
-    }
-  };
-
-  const update = (change: (saved: Saved | undefined) => Saved | undefined | "same") => {
+  const update = (change?: (saved: Saved | undefined) => Saved | undefined | "same") => {
     const run = queue.then(async () => {
-      await readStored();
+      if (snapshot.kind === "loading" || snapshot.kind === "unavailable") {
+        let text: string | null;
+        try {
+          text = (await storage.read()) ?? (await storage.read());
+        } catch (cause) {
+          publish({ kind: "unavailable" });
+          if (change) throw cause;
+          return;
+        }
+        publish(text === null ? { kind: "none" } : parseStoredHosts(text));
+      }
+      if (!change) return;
       const next = change(snapshot.kind === "saved" ? snapshot : undefined);
       if (next === "same") return;
       await (next === undefined ? storage.remove() : storage.write(storedHosts(next)));
@@ -76,7 +78,7 @@ export function createSavedHostStore(storage: SavedHostStorage): SavedHostStore 
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    load: () => update(() => "same"),
+    load: () => update(),
     save: (host) =>
       update((saved) => {
         const hosts = saved?.hosts ?? [];

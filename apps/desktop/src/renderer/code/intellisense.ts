@@ -7,6 +7,7 @@ import { useEffectEvent, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { continuesWord, WORD_CHARACTER, wordStart } from "../editor/completion.ts";
 import { indentUnit, TAB_COLUMNS } from "../editor/indentation.ts";
+import { lineText } from "../editor/line-text.ts";
 import { errorMessage } from "./format.ts";
 import {
   caretFromSelection,
@@ -156,7 +157,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
       : new DOMRect(box.left + 24, box.top + 24, 1, 18);
   };
   const anchorForPosition = (position: LspPosition, explicitAnchor?: DOMRect) => {
-    const word = identifierAtPosition(options.editor()?.getLineText(position.line) ?? "", position);
+    const word = identifierAtPosition(lineText(options.editor(), position.line) ?? "", position);
     return {
       word,
       place:
@@ -180,7 +181,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
     ) {
       return undefined;
     }
-    const line = editor.getLineText(only.end.line);
+    const line = lineText(editor, only.end.line);
     return line === undefined ? undefined : { position: only.end, line };
   };
   const setLinkedToken = (element: HTMLElement | undefined): void => {
@@ -580,7 +581,7 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         prepared !== undefined && prepared.placeholder !== ""
           ? prepared.placeholder
           : prepared !== undefined
-            ? (editor.getLineText(prepared.range.start.line) ?? "").slice(
+            ? (lineText(editor, prepared.range.start.line) ?? "").slice(
                 prepared.range.start.character,
                 prepared.range.end.character,
               )

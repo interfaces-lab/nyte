@@ -69,15 +69,32 @@ const job = (id: string, state: ActivityRecord["state"], msg?: string): Activity
 
 test("a job reports the run that started it and how its terminal exited", () => {
   const jobs = describeJobs(
-    [job("t1", "working"), job("t2", "error"), job("t3", "done", "Exited with code 0.")],
+    [
+      job("t1", "working"),
+      job("t2", "error"),
+      job("t3", "working", "Running in agent terminal."),
+      job("t4", "error", "Exited with code 2."),
+      job("t5", "done", "Exited with code 0."),
+    ],
     [terminal("t1"), terminal("t2", { code: 2 })],
     "chat_a",
   );
 
-  expect(jobs.map((entry) => [entry.id, entry.run, entry.exit, entry.startedAt])).toEqual([
-    ["t1", "run_a", undefined, 1_765_472_280_000],
-    ["t2", "run_a", "Exited with code 2.", 1_765_472_280_000],
-    ["t3", "run_a", "Exited with code 0.", undefined],
+  expect(
+    jobs.map((entry) => [
+      entry.id,
+      entry.state,
+      entry.live,
+      entry.exit,
+      entry.note,
+      entry.startedAt,
+    ]),
+  ).toEqual([
+    ["t1", "working", false, undefined, undefined, 1_765_472_280_000],
+    ["t2", "failed", false, "Exited with code 2.", undefined, 1_765_472_280_000],
+    ["t3", "working", false, undefined, "Running in agent terminal.", undefined],
+    ["t4", "failed", false, "Exited with code 2.", "Exited with code 2.", undefined],
+    ["t5", "done", false, "Exited with code 0.", "Exited with code 0.", undefined],
   ]);
 });
 

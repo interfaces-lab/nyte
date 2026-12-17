@@ -4,10 +4,13 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
+import { preloadHighlighter } from "@nyte-ai/ui/diffs";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import { useGitFeed } from "@nyte-ai/sdk/react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { WORKBENCH_KINDS } from "../workbench/model.ts";
@@ -81,6 +84,17 @@ export function EditorPanel({
 }): ReactElement {
   const treeStatusTheme = useTreeStatusTheme();
   const mac = getShellBridge().platform === "darwin";
+
+  useMountEffect(() => {
+    void preloadHighlighter({
+      preferredHighlighter: PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.preferredHighlighter,
+      themes: [
+        PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.light,
+        PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.dark,
+      ],
+      langs: [],
+    }).catch(() => undefined);
+  });
   const shown = visible;
   const tabs = useFileTabs(viewKey);
   const activeFile = tabs.active;

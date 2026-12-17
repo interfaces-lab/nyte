@@ -1,27 +1,24 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { create, props } from "@stylexjs/stylex";
-import { Fragment, useRef } from "react";
-import type { PointerEvent as ReactPointerEvent, ReactElement } from "react";
+import { createContext, use } from "react";
+import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
+import type { PaneMetrics } from "../layout/geometry.ts";
+import { PaneLayout } from "../layout/pane-layout.tsx";
+import type { DropPreview } from "../layout/pane-layout.tsx";
+import type { Edge, LayoutAction } from "../layout/tree.ts";
+import { CARD_GAP, cardDrop, cardPane } from "../shell/pane-chrome.tsx";
 import type { DocumentDiagnostics, DocumentHandle } from "./document.tsx";
 import { EditorPane } from "./editor.tsx";
 import type { DefinitionTarget } from "./lsp.ts";
-import { ResizeSash } from "./resize-sash.tsx";
 import type { DeviceSettings } from "./settings/device.ts";
-import { findPane, listPanes } from "./split-layout.ts";
-import type {
-  DiffStyle,
-  LayoutNode,
-  Split,
-  SplitDirection,
-  SplitLayout,
-  Tab,
-} from "./split-layout.ts";
+import { MAX_PANES, activeTab } from "./split-layout.ts";
+import type { DiffStyle, Pane, PaneTabs, SplitLayout, Tab } from "./split-layout.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import type { DropTarget } from "./tab-drag.ts";
 
 interface StageCallbacks {
-  readonly onShowSidebar: () => void;
-  readonly onFocusPane: (paneId: string) => void;
+  /** A focus, a resize or a zoom the layout's view asks for. */
+  readonly onLayoutAction: (action: LayoutAction<PaneTabs>) => void;
   readonly onActivateTab: (paneId: string, key: string) => void;
   readonly onPinTab: (paneId: string, key: string) => void;
   readonly onCloseTab: (paneId: string, key: string) => void;
@@ -34,11 +31,10 @@ interface StageCallbacks {
   readonly onOpenDiff: (paneId: string, path: string) => void;
   readonly onNavigate: (paneId: string, target: DefinitionTarget, inSplit: boolean) => void;
   readonly onSetDiffStyle: (paneId: string, key: string, style: DiffStyle) => void;
-  readonly onSplit: (paneId: string, direction: SplitDirection) => void;
-  readonly onToggleZoom: (paneId: string) => void;
+  readonly onSplit: (paneId: string, edge: Edge) => void;
   readonly onClosePane: (paneId: string) => void;
-  readonly onResizeSplit: (splitId: string, weights: readonly number[]) => void;
   readonly onQuickOpen: () => void;
+  readonly onToggleTerminal: () => void;
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
   readonly onDiagnosticsChange: (
@@ -60,288 +56,115 @@ interface DraggingTab {
   readonly key: string;
 }
 
+interface StageProps {
+  readonly connection: Connection;
+  readonly folder: string;
+  readonly settings: DeviceSettings;
+  readonly files: readonly string[];
+  readonly changedPaths: ReadonlySet<string>;
+  readonly findOpen: boolean;
+  readonly findReplace: boolean;
+  readonly dropTarget: DropTarget | null;
+  readonly dragging: DraggingTab | null;
+  /** Whether any pane shows a terminal. */
+  readonly terminalOpen: boolean;
+  /** The element the terminal with this ID draws in. */
+  readonly terminalHost: (id: string) => HTMLElement;
+  readonly callbacks: StageCallbacks;
+}
+
+const Stage = createContext<StageProps | undefined>(undefined);
+
+const METRICS: PaneMetrics = { gap: CARD_GAP, min: { width: 240, height: 160 } };
+
+function paneLabel(pane: Pane): string {
+  const tab = activeTab(pane);
+
+  return tab === undefined ? "Editor pane" : tab.kind === "terminal" ? tab.title : tab.path;
+}
+
+function renderPane(pane: Pane): ReactNode {
+  return <StagePane pane={pane} />;
+}
+
+/**
+ * The editor's panes, as cards on the window: the shared pane layout places them, parts them with
+ * its separators and draws where a dragged tab would land.
+ */
 export function PaneStage({
-  connection,
-  folder,
-  settings,
   layout,
-  files,
-  changedPaths,
-  sidebarCollapsed,
-  findOpen,
-  findReplace,
-  dropTarget,
-  dragging,
   hidden,
-  callbacks,
-}: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly settings: DeviceSettings;
+  ...stage
+}: StageProps & {
   readonly layout: SplitLayout;
-  readonly files: readonly string[];
-  readonly changedPaths: ReadonlySet<string>;
-  readonly sidebarCollapsed: boolean;
-  readonly findOpen: boolean;
-  readonly findReplace: boolean;
-  readonly dropTarget: DropTarget | null;
-  readonly dragging: DraggingTab | null;
   readonly hidden: boolean;
-  readonly callbacks: StageCallbacks;
 }): ReactElement {
-  const panes = listPanes(layout.root);
-  const paneCount = panes.length;
-  const leadingId = panes[0]?.id;
-  const zoomed = layout.zoomedId === null ? undefined : findPane(layout, layout.zoomedId);
+  const { dropTarget, callbacks } = stage;
+  const drop: DropPreview | null =
+    dropTarget?.kind === "pane" ? { group: dropTarget.paneId, edge: dropTarget.zone } : null;
 
   return (
-    <div hidden={hidden} {...props(styles.stage)}>
-      <SplitTreeNode
-        connection={connection}
-        folder={folder}
-        settings={settings}
-        node={zoomed ?? layout.root}
-        focusedId={zoomed?.id ?? layout.focusedId}
-        zoomed={zoomed !== undefined}
-        topEdge
-        leadingId={zoomed?.id ?? leadingId}
-        paneCount={paneCount}
-        files={files}
-        changedPaths={changedPaths}
-        sidebarCollapsed={sidebarCollapsed}
-        findOpen={findOpen}
-        findReplace={findReplace}
-        dropTarget={dropTarget}
-        dragging={dragging}
-        callbacks={callbacks}
-      />
+    <div data-editor-stage="" hidden={hidden} {...props(styles.stage)}>
+      <Stage value={stage}>
+        <PaneLayout
+          layout={layout}
+          onAction={callbacks.onLayoutAction}
+          renderPane={renderPane}
+          paneLabel={paneLabel}
+          metrics={METRICS}
+          separatorLabel="Resize editor panes"
+          drop={drop}
+          onSplit={callbacks.onSplit}
+          onClose={callbacks.onClosePane}
+          maxGroups={MAX_PANES}
+          paneStyle={cardPane}
+          dropStyle={cardDrop}
+        />
+      </Stage>
     </div>
   );
 }
 
-function SplitTreeNode({
-  connection,
-  folder,
-  settings,
-  node,
-  focusedId,
-  zoomed,
-  topEdge,
-  leadingId,
-  paneCount,
-  files,
-  changedPaths,
-  sidebarCollapsed,
-  findOpen,
-  findReplace,
-  dropTarget,
-  dragging,
-  callbacks,
-}: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly settings: DeviceSettings;
-  readonly node: LayoutNode;
-  readonly focusedId: string;
-  readonly zoomed: boolean;
-  readonly topEdge: boolean;
-  readonly leadingId: string | undefined;
-  readonly paneCount: number;
-  readonly files: readonly string[];
-  readonly changedPaths: ReadonlySet<string>;
-  readonly sidebarCollapsed: boolean;
-  readonly findOpen: boolean;
-  readonly findReplace: boolean;
-  readonly dropTarget: DropTarget | null;
-  readonly dragging: DraggingTab | null;
-  readonly callbacks: StageCallbacks;
-}): ReactElement {
-  if (node.kind === "pane") {
-    return (
-      <EditorPane
-        connection={connection}
-        folder={folder}
-        settings={settings}
-        pane={node}
-        paneCount={paneCount}
-        focused={node.id === focusedId}
-        zoomed={zoomed}
-        topEdge={topEdge}
-        files={files}
-        changedPaths={changedPaths}
-        leadingInset={sidebarCollapsed && node.id === leadingId}
-        findOpen={findOpen}
-        findReplace={findReplace}
-        dropTarget={dropTarget !== null && dropTarget.paneId === node.id ? dropTarget : null}
-        draggingKey={dragging !== null && dragging.paneId === node.id ? dragging.key : null}
-        onShowSidebar={callbacks.onShowSidebar}
-        onFocus={() => callbacks.onFocusPane(node.id)}
-        onActivateTab={(key) => callbacks.onActivateTab(node.id, key)}
-        onPinTab={(key) => callbacks.onPinTab(node.id, key)}
-        onCloseTab={(key) => callbacks.onCloseTab(node.id, key)}
-        onTabPointerDown={(tab, event) => callbacks.onTabPointerDown(node.id, tab, event)}
-        onOpenFile={(path) => callbacks.onOpenFile(node.id, path)}
-        onOpenDiff={(path) => callbacks.onOpenDiff(node.id, path)}
-        onNavigate={(target, inSplit) => callbacks.onNavigate(node.id, target, inSplit)}
-        onSetDiffStyle={(key, style) => callbacks.onSetDiffStyle(node.id, key, style)}
-        onSplit={(direction) => callbacks.onSplit(node.id, direction)}
-        onToggleZoom={() => callbacks.onToggleZoom(node.id)}
-        onClosePane={() => callbacks.onClosePane(node.id)}
-        onQuickOpen={callbacks.onQuickOpen}
-        onCloseFind={callbacks.onCloseFind}
-        onToggleFindReplace={callbacks.onToggleFindReplace}
-        onDiagnosticsChange={(path, diagnostics) =>
-          callbacks.onDiagnosticsChange(node.id, path, diagnostics)
-        }
-        onSymbolsChange={(path, symbols) => callbacks.onSymbolsChange(node.id, path, symbols)}
-        onDocumentOpened={(path, document) => callbacks.onDocumentOpened(node.id, path, document)}
-        onDocumentClosed={(path) => callbacks.onDocumentClosed(node.id, path)}
-      />
-    );
-  }
+function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
+  const stage = use(Stage);
+
+  if (stage === undefined) throw new Error("An editor pane renders inside PaneStage.");
+  const { callbacks, dropTarget, dragging } = stage;
+  const id = pane.id;
 
   return (
-    <SplitGroup
-      connection={connection}
-      folder={folder}
-      settings={settings}
-      split={node}
-      focusedId={focusedId}
-      topEdge={topEdge}
-      leadingId={leadingId}
-      paneCount={paneCount}
-      files={files}
-      changedPaths={changedPaths}
-      sidebarCollapsed={sidebarCollapsed}
-      findOpen={findOpen}
-      findReplace={findReplace}
-      dropTarget={dropTarget}
-      dragging={dragging}
-      callbacks={callbacks}
+    <EditorPane
+      connection={stage.connection}
+      folder={stage.folder}
+      settings={stage.settings}
+      pane={pane}
+      files={stage.files}
+      changedPaths={stage.changedPaths}
+      findOpen={stage.findOpen}
+      findReplace={stage.findReplace}
+      dropTarget={dropTarget !== null && dropTarget.paneId === id ? dropTarget : null}
+      draggingKey={dragging !== null && dragging.paneId === id ? dragging.key : null}
+      onActivateTab={(key) => callbacks.onActivateTab(id, key)}
+      onPinTab={(key) => callbacks.onPinTab(id, key)}
+      onCloseTab={(key) => callbacks.onCloseTab(id, key)}
+      onTabPointerDown={(tab, event) => callbacks.onTabPointerDown(id, tab, event)}
+      onOpenFile={(path) => callbacks.onOpenFile(id, path)}
+      onOpenDiff={(path) => callbacks.onOpenDiff(id, path)}
+      onNavigate={(target, inSplit) => callbacks.onNavigate(id, target, inSplit)}
+      onSetDiffStyle={(key, style) => callbacks.onSetDiffStyle(id, key, style)}
+      onQuickOpen={callbacks.onQuickOpen}
+      onCloseFind={callbacks.onCloseFind}
+      onToggleFindReplace={callbacks.onToggleFindReplace}
+      onDiagnosticsChange={(path, diagnostics) =>
+        callbacks.onDiagnosticsChange(id, path, diagnostics)
+      }
+      onSymbolsChange={(path, symbols) => callbacks.onSymbolsChange(id, path, symbols)}
+      onDocumentOpened={(path, document) => callbacks.onDocumentOpened(id, path, document)}
+      onDocumentClosed={(path) => callbacks.onDocumentClosed(id, path)}
+      terminalOpen={stage.terminalOpen}
+      terminalHost={stage.terminalHost}
+      onToggleTerminal={callbacks.onToggleTerminal}
     />
-  );
-}
-
-function SplitGroup({
-  connection,
-  folder,
-  settings,
-  split,
-  focusedId,
-  topEdge,
-  leadingId,
-  paneCount,
-  files,
-  changedPaths,
-  sidebarCollapsed,
-  findOpen,
-  findReplace,
-  dropTarget,
-  dragging,
-  callbacks,
-}: {
-  readonly connection: Connection;
-  readonly folder: string;
-  readonly settings: DeviceSettings;
-  readonly split: Split;
-  readonly focusedId: string;
-  readonly topEdge: boolean;
-  readonly leadingId: string | undefined;
-  readonly paneCount: number;
-  readonly files: readonly string[];
-  readonly changedPaths: ReadonlySet<string>;
-  readonly sidebarCollapsed: boolean;
-  readonly findOpen: boolean;
-  readonly findReplace: boolean;
-  readonly dropTarget: DropTarget | null;
-  readonly dragging: DraggingTab | null;
-  readonly callbacks: StageCallbacks;
-}): ReactElement {
-  const groupRef = useRef<HTMLDivElement>(null);
-  const dragSnapshot = useRef<{
-    readonly span: number;
-    readonly initial: readonly number[];
-    readonly total: number;
-    readonly first: number;
-    readonly pairTotal: number;
-  } | null>(null);
-  const horizontal = split.direction === "right";
-
-  return (
-    <div ref={groupRef} {...props(styles.split, horizontal ? styles.splitRow : styles.splitColumn)}>
-      {split.children.map((child, index) => (
-        <Fragment key={child.node.id}>
-          {index > 0 && (
-            <ResizeSash
-              orientation={horizontal ? "vertical" : "horizontal"}
-              label={horizontal ? "Resize horizontal split" : "Resize vertical split"}
-              onStart={() => {
-                const container = groupRef.current;
-
-                if (container === null) {
-                  dragSnapshot.current = null;
-
-                  return 0;
-                }
-                const rect = container.getBoundingClientRect();
-                const span = horizontal ? rect.width : rect.height;
-                const initial = split.children.map((item) => item.weight);
-                const total = initial.reduce((sum, value) => sum + value, 0);
-                const first = initial[index - 1] ?? 1;
-                const second = initial[index] ?? 1;
-
-                dragSnapshot.current = {
-                  span,
-                  initial,
-                  total,
-                  first,
-                  pairTotal: first + second,
-                };
-
-                return first;
-              }}
-              onDrag={(delta) => {
-                const snap = dragSnapshot.current;
-
-                if (snap === null || snap.span <= 0) return;
-                const deltaWeight = (delta / snap.span) * snap.total;
-                const nextFirst = Math.max(
-                  0.15,
-                  Math.min(snap.pairTotal - 0.15, snap.first + deltaWeight),
-                );
-                const nextSecond = snap.pairTotal - nextFirst;
-                const nextWeights = snap.initial.map((value, idx) =>
-                  idx === index - 1 ? nextFirst : idx === index ? nextSecond : value,
-                );
-
-                callbacks.onResizeSplit(split.id, nextWeights);
-              }}
-            />
-          )}
-          <div {...props(styles.slot, styles.slotWeight(child.weight))}>
-            <SplitTreeNode
-              connection={connection}
-              folder={folder}
-              settings={settings}
-              node={child.node}
-              focusedId={focusedId}
-              zoomed={false}
-              topEdge={horizontal ? topEdge : topEdge && index === 0}
-              leadingId={leadingId}
-              paneCount={paneCount}
-              files={files}
-              changedPaths={changedPaths}
-              sidebarCollapsed={sidebarCollapsed}
-              findOpen={findOpen}
-              findReplace={findReplace}
-              dropTarget={dropTarget}
-              dragging={dragging}
-              callbacks={callbacks}
-            />
-          </div>
-        </Fragment>
-      ))}
-    </div>
   );
 }
 
@@ -352,19 +175,4 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
   },
-  split: {
-    display: "flex",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-  },
-  splitRow: { flexDirection: "row" },
-  splitColumn: { flexDirection: "column" },
-  slot: {
-    display: "flex",
-    flexBasis: 0,
-    minWidth: 0,
-    minHeight: 0,
-  },
-  slotWeight: (weight: number) => ({ flexGrow: weight }),
 });

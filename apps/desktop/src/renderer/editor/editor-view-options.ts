@@ -1,4 +1,4 @@
-import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
+import { DEFAULT_CODE_VIEW_LAYOUT, getHighlighterIfLoaded } from "@nyte-ai/ui/diffs";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS, PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
 import { button, glyph, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
@@ -25,6 +25,20 @@ ${DECLARATION_LINK_CSS}
 `;
 
 const EDITOR_WIDGET_CSS = `
+[data-line][data-editor-active-line]:not([data-selected-line]),
+[data-column-number][data-editor-active-line]:not([data-selected-line]) {
+  --diffs-computed-editor-active-line-bg: var(
+    --nyte-editor-line-highlight,
+    color-mix(
+      in lab,
+      var(--diffs-computed-selected-line-bg) var(--diffs-editor-active-line-source-mix, 100%),
+      var(--diffs-selection-emphasis-mix-target)
+    )
+  );
+}
+[data-column-number][data-editor-active-line]:not([data-selected-line]) {
+  color: var(--nyte-editor-line-number-active, var(--diffs-selection-number-fg));
+}
 @keyframes nyte-marker-popover-in {
   from {
     opacity: 0;
@@ -221,6 +235,52 @@ export function editorViewOptions(input: {
     searchOptions: { disableShortcuts: true },
     pointerEventsOnScroll: true,
   };
+}
+
+/**
+ * Gives an editor its theme's line-number colours and current-line fill, which Pierre's editor leaves to its own
+ * mix: `editorLineNumber.foreground`, `editorLineNumber.activeForeground` and `editor.lineHighlightBackground`.
+ * Set on the host, so they beat the shadow root's own `:host` rules; a colour the theme lacks is removed.
+ */
+export function paintEditorTheme(host: HTMLElement, file: ThemedFile): void {
+  const { theme, themeType } = file.options;
+
+  if (typeof theme !== "object") return;
+  const colors = getHighlighterIfLoaded({ theme })?.getTheme(
+    themeType === "dark" ? theme.dark : theme.light,
+  ).colors;
+
+  if (colors === undefined) return;
+  const highlight = colors["editor.lineHighlightBackground"]?.trim();
+  const number = colors["editorLineNumber.foreground"];
+
+  paint(host, "--nyte-editor-line-highlight", opaque(highlight) ? highlight : undefined);
+  paint(host, "--nyte-editor-line-number-active", colors["editorLineNumber.activeForeground"]);
+  paint(
+    host,
+    "--diffs-fg-number",
+    number === undefined ? undefined : `var(--diffs-fg-number-override, ${number})`,
+  );
+}
+
+/** The part of a Pierre `File` or `FileDiff` that names its themes. */
+export interface ThemedFile {
+  readonly options: {
+    readonly theme?: string | { readonly light: string; readonly dark: string };
+    readonly themeType?: string;
+  };
+}
+
+function paint(host: HTMLElement, property: string, value: string | undefined): void {
+  if (value === undefined) host.style.removeProperty(property);
+  else if (host.style.getPropertyValue(property) !== value) host.style.setProperty(property, value);
+}
+
+function opaque(color: string | undefined): color is string {
+  if (color === undefined || color === "" || color === "transparent") return false;
+  const hex = /^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/iu.exec(color);
+
+  return hex === null || !/^0+$/u.test(hex[1] ?? hex[2] ?? "");
 }
 
 export function colorChanges(...[node, , phase]: [HTMLElement, unknown, PostRenderPhase]): void {

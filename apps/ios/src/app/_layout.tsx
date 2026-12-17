@@ -1,6 +1,6 @@
 import "../runtime/polyfills.ts";
 import { useState } from "react";
-import { AppState, StatusBar, StyleSheet, useColorScheme } from "react-native";
+import { AppState, ScrollView, StatusBar, StyleSheet, useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -13,7 +13,7 @@ import {
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router/react-navigation";
 import { Stack } from "expo-router/stack";
 import { css, html } from "react-strict-dom";
-import { HostProvider, useActiveHost } from "../computers/host-context.tsx";
+import { HostProvider, retryHostRestore, useActiveHost } from "../computers/host-context.tsx";
 import { ServerFeedsProvider } from "../inbox/server-feeds.tsx";
 import type { ActiveHostState, HostRuntime } from "../computers/host-context.tsx";
 import type { SavedHost } from "../computers/connection.ts";
@@ -23,6 +23,7 @@ import { KeyboardMetricsProvider } from "../ui/keyboard.tsx";
 import { stackScreenOptions } from "../ui/stack-options.ts";
 import { themes, tokens, useTheme } from "../ui/theme.ts";
 import type { Theme } from "../ui/theme.ts";
+import { Unavailable } from "../ui/unavailable.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { WaitingAlert } from "../inbox/waiting-alert.tsx";
 import { DevelopmentMenu } from "../development/development-menu.ts";
@@ -92,6 +93,20 @@ function Gate({ active }: { active: ActiveHostState }) {
   switch (active.kind) {
     case "loading":
       return <html.div style={styles.root} />;
+    case "unavailable":
+      return (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={layoutRoot.recovery}
+        >
+          <Unavailable
+            title="Can’t open saved connections"
+            description="Make sure your device is unlocked, then try again."
+            systemImage="exclamationmark.circle"
+            actions={[{ label: "Try Again", onPress: () => void retryHostRestore() }]}
+          />
+        </ScrollView>
+      );
     case "pairing":
       return <PairingStack />;
     case "ready":
@@ -213,6 +228,7 @@ const SCANNER = {
 } as const;
 
 const layoutRoot = StyleSheet.create({
+  recovery: { flexGrow: 1, justifyContent: "center" },
   fill: { flex: 1 },
 });
 

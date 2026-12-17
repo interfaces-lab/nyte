@@ -32,6 +32,7 @@ const styles = create({
     inset: 0,
     zIndex: layer.commandBackdrop,
     backgroundColor: role.bgScrim,
+    pointerEvents: { default: null, "[data-closed]": "none" },
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
     transitionProperty: "opacity",
     transitionDuration: {
@@ -65,6 +66,7 @@ const styles = create({
     outlineColor: "CanvasText",
     overflow: "clip",
     color: role.contentPrimary,
+    pointerEvents: { default: null, "[data-closed]": "none" },
     opacity: { default: 1, "[data-starting-style]": 0, "[data-ending-style]": 0 },
     transform: {
       default: "none",

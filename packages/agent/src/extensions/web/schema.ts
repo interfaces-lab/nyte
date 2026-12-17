@@ -1,4 +1,4 @@
-import type { SettingsDeclaration } from "@nyte-ai/sdk/server";
+import type { SettingsDeclaration, SettingsSection } from "@nyte-ai/sdk/server";
 
 export const WEB_SEARCH_TOOL = "web_search";
 
@@ -25,7 +25,9 @@ export const DEFAULT_FETCH_SECONDS = 30;
 
 export const MAX_FETCH_SECONDS = 120;
 
-const SECTION = "Web search";
+const SECTION = "Web Search";
+
+export const searchSections: SettingsSection[] = [{ title: SECTION, icon: "globe" }];
 
 export const searchSettings: SettingsDeclaration[] = [
   {

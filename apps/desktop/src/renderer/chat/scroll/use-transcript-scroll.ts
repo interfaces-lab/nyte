@@ -1,5 +1,5 @@
 import type { IdChat } from "@nyte-ai/sdk/server";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
   IDLE_HISTORY,
@@ -64,6 +64,7 @@ export interface TranscriptScrollHandle {
   readonly follow: () => void;
   readonly earlierStalled: boolean;
   readonly askEarlier: () => void;
+  readonly openedAtEnd: boolean;
 }
 
 function rowKey(element: Element | null | undefined): string | undefined {
@@ -215,6 +216,19 @@ export function useTranscriptScroll({
     };
   };
 
+  const confirm = useEffectEvent(() => {
+    settle();
+    presentHistory();
+  });
+
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the chat's rows can be confirmed without any of them resizing, so opening also ends a frame after, once what this commit mounted is laid out
+  useLayoutEffect(() => {
+    if (!ready) return undefined;
+    const frame = requestAnimationFrame(() => confirm());
+
+    return () => cancelAnimationFrame(frame);
+  }, [ready]);
+
   // oxlint-disable-next-line nyte-code/no-direct-effect -- remembers where the reader left the chat while its rows are still laid out
   useLayoutEffect(
     () => () => {
@@ -335,6 +349,7 @@ export function useTranscriptScroll({
       write(viewport.scrollHeight - viewport.clientHeight);
     },
     earlierStalled,
+    openedAtEnd: opened.mode.kind === "following",
     askEarlier: () => {
       const viewport = scrollport.current;
       if (viewport === null) return;

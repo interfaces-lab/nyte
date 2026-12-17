@@ -31,6 +31,10 @@ const (
 	defaultName = "nyte"
 	certWithin  = time.Minute
 	retryCert   = 30 * time.Second
+	// A node that stops starts again after restartFrom, doubling up to
+	// restartWithin while it keeps stopping.
+	restartFrom   = time.Second
+	restartWithin = time.Minute
 )
 
 var whoisWithin = 5 * time.Second
@@ -78,11 +82,6 @@ type Options struct {
 	// Name answers with what the owner calls the server now, which a pairing
 	// link carries.
 	Name func() string
-
-	// Paired, when set, is told the node keys of the devices paired once they
-	// are loaded and whenever a device is paired or unpaired, so what is kept
-	// for a device can go with it.
-	Paired func(devices []string)
 }
 
 // Node manages the optional owner-only HTTPS listener on the tailnet and device pairing.
@@ -136,7 +135,7 @@ func New(opts Options) *Node {
 	close(settled)
 	return &Node{
 		opts:    opts,
-		pairs:   newPairs(opts.Dir, opts.Paired),
+		pairs:   newPairs(opts.Dir),
 		saved:   setting{Hostname: opts.Hostname},
 		status:  Status{State: StateDisabled, Hostname: opts.Hostname, HTTPS: HTTPSUnavailable},
 		woken:   make(chan struct{}),
@@ -164,7 +163,6 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	if err := t.pairs.load(); err != nil {
 		return err
 	}
-	t.pairs.notifyPaired()
 	if err := readJSONFile(filepath.Join(t.opts.Dir, "setting.json"), &t.saved); err != nil {
 		return err
 	}
@@ -221,7 +219,7 @@ func (t *Node) enable(ctx context.Context, _ api.Owner, p enableParams) (Status,
 	defer t.mu.Unlock()
 
 	name := cmp.Or(p.Hostname, t.saved.Hostname)
-	if t.stop != nil && name == t.saved.Hostname {
+	if t.stop != nil && name == t.saved.Hostname && t.status.State != StateStopped {
 		return t.status, nil
 	}
 
@@ -383,30 +381,43 @@ func (t *Node) run(ctx context.Context, name string, before <-chan struct{}, sto
 	}
 
 	disableLogsOnce.Do(envknob.SetNoLogsNoSupport)
-	node := &tsnet.Server{
-		Dir:        filepath.Join(t.opts.Dir, "node"),
-		Hostname:   name,
-		ControlURL: t.opts.ControlURL,
-		Logf:       func(string, ...any) {},
-		UserLogf:   func(format string, args ...any) { t.opts.Log.Info(fmt.Sprintf(format, args...)) },
-	}
-	defer node.Close()
+	for wait := restartFrom; ; wait = min(2*wait, restartWithin) {
+		err := t.follow(ctx, &tsnet.Server{
+			Dir:        filepath.Join(t.opts.Dir, "node"),
+			Hostname:   name,
+			ControlURL: t.opts.ControlURL,
+			Logf:       func(string, ...any) {},
+			UserLogf:   func(format string, args ...any) { t.opts.Log.Info(fmt.Sprintf(format, args...)) },
+		})
 
-	err := t.follow(ctx, node)
+		t.mu.Lock()
+		if ctx.Err() != nil {
+			t.mu.Unlock()
+			return
+		}
+		t.client, t.secured = nil, false
+		t.opts.Log.Error("the tailnet node stopped; it starts again", "error", err, "in", wait)
+		t.show(Status{Enabled: true, State: StateStopped, Hostname: t.saved.Hostname, HTTPS: HTTPSUnavailable, Error: err.Error()})
+		t.mu.Unlock()
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if ctx.Err() != nil {
-		return
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return
+		}
+		t.mu.Lock()
+		if ctx.Err() == nil {
+			t.show(Status{Enabled: true, State: StateStarting, Hostname: t.saved.Hostname, HTTPS: HTTPSPending})
+		}
+		t.mu.Unlock()
 	}
-	t.stop()
-	t.stop, t.client = nil, nil
-	t.pairs.closeWindow()
-	t.opts.Log.Error("the tailnet node stopped", "error", err)
-	t.show(Status{Enabled: true, State: StateStopped, Hostname: t.saved.Hostname, HTTPS: HTTPSUnavailable, Error: err.Error()})
 }
 
+// follow runs node until it fails, or until its HTTPS server does.
 func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
+	defer node.Close()
+	ctx, fail := context.WithCancelCause(ctx)
+	defer fail(nil)
 	if err := node.Start(); err != nil {
 		return err
 	}
@@ -455,7 +466,7 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
 	listening := false
 	for {
 		if _, err := notices.Next(); err != nil {
-			return err
+			return cmp.Or(context.Cause(ctx), err)
 		}
 		now, err := client.StatusWithoutPeers(ctx)
 		if err != nil {
@@ -475,7 +486,7 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
 			switch {
 			case !listening:
 				listening = true
-				serving.Go(func() { t.secure(ctx, node, client, server) })
+				serving.Go(func() { t.secure(ctx, node, client, server, fail) })
 			case *before != called:
 				// The first device to dial the new name would wait for its
 				// certificate, so ask for it now.
@@ -512,7 +523,7 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
 	}
 }
 
-func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Client, server *http.Server) {
+func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Client, server *http.Server, fail context.CancelCauseFunc) {
 	for {
 		var (
 			listener net.Listener
@@ -539,14 +550,8 @@ func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Cli
 				t.show(status)
 			}
 			t.mu.Unlock()
-			if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) && ctx.Err() == nil {
-				t.opts.Log.Warn("tailnet HTTPS server stopped unexpectedly", "name", domain, "error", serveErr)
-				t.mu.Lock()
-				t.secured = false
-				status := t.status
-				status.HTTPS, status.Error = HTTPSUnavailable, serveErr.Error()
-				t.show(status)
-				t.mu.Unlock()
+			if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				fail(fmt.Errorf("the tailnet HTTPS server stopped: %w", serveErr))
 			}
 			return
 		}

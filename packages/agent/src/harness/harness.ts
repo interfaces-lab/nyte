@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
   ActivityAct,
   ActivityAction,
@@ -108,4 +109,12 @@ export async function promptUser(
     response.action ??
     ""
   );
+}
+
+export function readFileText(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }

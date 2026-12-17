@@ -39,25 +39,9 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
       accelerator: "CommandOrControl+N",
       click: () => options.dispatch("new-chat"),
     },
-    {
-      label: "New Tab",
-      accelerator: "CommandOrControl+T",
-      click: () => options.dispatch("new-tab"),
-    },
   ];
 
-  const tabActions: MenuItemConstructorOptions[] = [
-    {
-      label: "Reopen Closed Tab",
-      accelerator: "Shift+CommandOrControl+T",
-      click: () => options.dispatch("reopen-tab"),
-    },
-    {
-      label: "Close Tab",
-      accelerator: "CommandOrControl+W",
-      click: () => options.dispatch("close-tab"),
-    },
-    { type: "separator" },
+  const paneActions: MenuItemConstructorOptions[] = [
     {
       label: "Split Right",
       accelerator: "CommandOrControl+D",
@@ -70,6 +54,7 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
     },
     {
       label: "Close Pane",
+      accelerator: "CommandOrControl+W",
       click: () => options.dispatch("close-pane"),
     },
   ];
@@ -112,13 +97,13 @@ export function applicationMenuTemplate(options: AppMenuOptions): MenuItemConstr
         ? [
             ...fileActions,
             { type: "separator" },
-            ...tabActions,
+            ...paneActions,
             { role: "close", accelerator: "Shift+CommandOrControl+W" },
           ]
         : [
             ...fileActions,
             { type: "separator" },
-            ...tabActions,
+            ...paneActions,
             { type: "separator" },
             update,
             ...(installCli === undefined ? [] : [installCli]),

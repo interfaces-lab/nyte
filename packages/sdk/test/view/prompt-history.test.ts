@@ -19,6 +19,7 @@ function turn(
     sequence: String(sequence),
     text,
     work: {},
+    steps: [],
     ...extra,
   };
 }

@@ -129,6 +129,11 @@ const CLASS_VERBS = {
   shell: RAN,
 } as const satisfies Readonly<Record<"read" | "list" | "edit" | "shell", ToolVerbs>>;
 
+const SEARCH_VERBS = {
+  text: { running: "Searching", past: "Searched" },
+  files: { running: "Finding files", past: "Found files" },
+} as const satisfies Readonly<Record<"text" | "files", ToolVerbs>>;
+
 const DELEGATE_VERBS = {
   task: { running: "Delegating", past: "Delegated" },
   create: { running: "Creating", past: "Created" },
@@ -179,6 +184,10 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ],
   ["browser_evaluate", { verbs: { running: "Executing JS", past: "Executed JS" } }],
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
+  ["update_plan", { verbs: { running: "Updating plan", past: "Updated plan" } }],
+  ["ExitPlanMode", { verbs: { running: "Proposing plan", past: "Proposed plan" } }],
+  ["Skill", { verbs: { running: "Using skill", past: "Used skill" } }],
+  ["AskUserQuestion", { verbs: { running: "Asking", past: "Asked" } }],
 ]);
 
 /** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
@@ -245,6 +254,8 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
     case "edit":
     case "shell":
       return CLASS_VERBS[toolClass.kind];
+    case "search":
+      return SEARCH_VERBS[toolClass.files ? "files" : "text"];
     case "delegate":
       return DELEGATE_VERBS[toolClass.role];
     case "custom":
@@ -268,6 +279,7 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
     case "read":
     case "list":
     case "edit":
+    case "search":
       return toolClass.kind;
     case "delegate":
       return DELEGATE_NOUNS[toolClass.role];
@@ -315,13 +327,35 @@ export function placeName(path: string, cwd: string | undefined): string {
   return basename(tidy.replace(/[\\/]+$/u, "")) || tidy;
 }
 
+const SHELL_WRAPPER = /^(?:\S*\/)?(?:sh|bash|zsh|dash)\s+-(?:c|lc|lic)\s+/u;
+
+const SINGLE_QUOTED = /^'(?<script>(?:[^']|'\\'')*)'$/u;
+
+const DOUBLE_QUOTED = /^"(?<script>(?:[^"\\]|\\.)*)"$/su;
+
+function shellScript(command: string): string {
+  const wrapper = SHELL_WRAPPER.exec(command);
+
+  if (wrapper === null) return command;
+  const quoted = command.slice(wrapper[0].length);
+  const single = SINGLE_QUOTED.exec(quoted)?.groups?.script;
+
+  if (single !== undefined) return single.replaceAll(String.raw`'\''`, "'");
+  const double = DOUBLE_QUOTED.exec(quoted)?.groups?.script;
+
+  return double === undefined ? command : double.replaceAll(/\\([$`"\\\n])/gu, "$1");
+}
+
 /**
- * A command on one line, without a leading `cd` into the working directory.
+ * A command on one line, without a leading `cd` into the working directory or a shell wrapper
+ * around all of it: `/bin/zsh -lc 'pnpm test'` reads as `pnpm test`. The wrapper is `sh`, `bash`,
+ * `zsh` or `dash`, by name or path, with `-c`, `-lc` or `-lic` and one quoted script, whose `'\''`
+ * or escapes are unquoted; any other command stays as it is.
  *
  * @category presentation
  */
 export function condensedCommand(command: string, cwd: string | undefined): string {
-  const compact = command.replaceAll(/\s+/gu, " ").trim();
+  const compact = shellScript(command.trim()).replaceAll(/\s+/gu, " ").trim();
 
   if (cwd === undefined) return compact;
 

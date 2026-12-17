@@ -48,12 +48,15 @@ export function CustomizeSurface({
   section,
   folder,
   onSection,
+  onClose,
 }: {
   readonly connection: Connection;
   readonly section: string | undefined;
   /** The folder whose skills show beside the home's: the chat's, when Customize was opened. */
   readonly folder: string | undefined;
   readonly onSection: (section: CustomizeTab) => void;
+  /** Goes back to the chat panes, as they were. */
+  readonly onClose: () => void;
 }): ReactElement {
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<CustomizeDialog | undefined>();
@@ -114,6 +117,7 @@ export function CustomizeSurface({
             <div {...props(styles.header)}>
               <div {...props(page.titleRow)}>
                 <h1 {...props(settingsPatterns.pageTitle)}>Customize</h1>
+                <Button iconOnly icon="x" aria-label="Close Customize" onClick={onClose} />
               </div>
               <div {...props(styles.toolbar)}>
                 <Tabs.Root

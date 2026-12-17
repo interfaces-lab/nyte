@@ -15,6 +15,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@nyte-a
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { control, glyph, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -179,7 +180,12 @@ const styles = create({
     gap: space.px,
     flexShrink: 0,
   },
-  leading: { display: "flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
+  leading: {
+    "--_tab-content-mask": "none",
+    flexShrink: 0,
+    minWidth: "auto",
+    WebkitAppRegion: "no-drag",
+  },
   sorting: {
     transitionProperty: "transform",
     transitionDuration: {
@@ -522,23 +528,23 @@ export function WorkbenchTabStrip({
       {...props(styles.root)}
     >
       {covered && (
-        <span data-strip-leading="" {...props(styles.leading)}>
+        <span data-strip-leading="" {...props(styles.item, styles.leading)}>
           <Tooltip>
             <TooltipTrigger
-              render={
-                <Button
-                  icon="bubble"
-                  variant="ghost"
-                  onClick={() =>
-                    workbench.dispatch(viewKey, {
-                      kind: narrowStage(frame) ? "toggle" : "toggle-maximized",
-                    })
-                  }
-                >
-                  Chat
-                </Button>
+              {...props(focus.ring, styles.tab)}
+              onClick={() =>
+                workbench.dispatch(viewKey, {
+                  kind: narrowStage(frame) ? "toggle" : "toggle-maximized",
+                })
               }
-            />
+            >
+              <span {...props(styles.content)}>
+                <span {...props(styles.tabIcon)}>
+                  <Icon name="bubble" size="md" />
+                </span>
+                Chat
+              </span>
+            </TooltipTrigger>
             <TooltipContent>Show Chat</TooltipContent>
           </Tooltip>
         </span>

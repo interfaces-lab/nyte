@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useEffectEvent, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import {
@@ -93,21 +93,14 @@ const KEEP_MAX_WAIT_MS = 5000;
 
 function useKeptChats(chats: ServerFeeds["chats"], limit: number): WatchedChats | undefined {
   const { store } = useHost();
-  const [kept] = useState(() => ({ store: store.id, list: readKeptChats(store.kept, limit) }));
+  const [kept] = useState(() => readKeptChats(store.kept, limit));
   const [keeper] = useState(() => debounced({ wait: KEEP_WAIT_MS, maxWait: KEEP_MAX_WAIT_MS }));
   const watched = chats.status === "ready" ? chats.data : undefined;
 
-  const schedule = useEffectEvent(() => {
-    if (watched === undefined) return;
-    const storage = store.kept;
-
-    keeper.schedule(() => {
-      writeKeptChats(storage, watched);
-    });
-  });
-
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps each list the server sends; the debounce decides when it is written
-  useEffect(() => schedule(), [watched]);
+  useEffect(() => {
+    if (watched !== undefined) keeper.schedule(() => writeKeptChats(store.kept, watched));
+  }, [keeper, store.kept, watched]);
 
   useMountEffect(() => {
     const stop = saveWhenBackgrounded(() => keeper.flush());
@@ -118,7 +111,7 @@ function useKeptChats(chats: ServerFeeds["chats"], limit: number): WatchedChats 
     };
   });
 
-  return kept.store === store.id ? kept.list : undefined;
+  return kept;
 }
 
 export function useServerFeeds(): ServerFeeds {

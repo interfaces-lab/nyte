@@ -42,6 +42,12 @@ public final class NyteNativeModule: Module {
       }
     }
 
+    View(ScrollEdgeView.self) {
+      Prop("edge") { (view: ScrollEdgeView, edge: String) in
+        view.setEdge(edge)
+      }
+    }
+
     OnCreate {
       self.observer = NotificationCenter.default.addObserver(
         forName: keyCommandPressed, object: nil, queue: .main

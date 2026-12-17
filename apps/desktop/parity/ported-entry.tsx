@@ -14,14 +14,15 @@ import { applyTransparency } from "../src/renderer/theme/appearance.ts";
 import { PortedScenarioRoot } from "./ported-scenarios.tsx";
 import { parseParityQuery } from "./scenarios.ts";
 
-const { scenario, mode } = parseParityQuery(window.location.search);
+const { scenario, mode, material } = parseParityQuery(window.location.search);
 
 window.nyteShell = { ...getShellBridge(), platform: "darwin" };
 
 document.documentElement.dataset["platform"] = "darwin";
 document.documentElement.dataset["nyteSurface"] = "desktop";
+document.documentElement.dataset["parityMaterial"] = material;
 applyDisplayMode(mode);
-applyTransparency(false);
+applyTransparency(material === "classic");
 
 const container = document.getElementById("root");
 

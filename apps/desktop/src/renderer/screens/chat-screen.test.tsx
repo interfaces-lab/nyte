@@ -186,33 +186,31 @@ test("a delegate step shows its child as an agent row that opens the child next 
     sequence: "2",
     status: "failed",
   };
-  const turn = {
+  const turn: ChatsChange["turns"][number] = {
     id: "entry_turn",
     run: "run_1",
     created_at: "2026-12-11T10:00:00Z",
     sequence: "1",
     text: "Audit the lint rules.",
     work: { steps: 1, calls: 1, failed: 0 },
+    steps: [
+      {
+        key: "call:1",
+        entry: "entry_call",
+        created_at: "2026-12-11T10:00:01Z",
+        kind: "tool",
+        name: "task",
+        label: "task: Audit lint rules",
+        tool: { kind: "delegate", title: "Task" },
+        input: { task: "Audit lint rules" },
+        child: "chat_child",
+        result: "entry_result",
+        outcome: "ok",
+      },
+    ],
   };
   const fake = fakeConnection({
     snapshot: snapshot([], [turn]),
-    work: {
-      steps: [
-        {
-          key: "call:1",
-          entry: "entry_call",
-          created_at: "2026-12-11T10:00:01Z",
-          kind: "tool",
-          name: "task",
-          label: "task: Audit lint rules",
-          tool: { kind: "delegate", title: "Task" },
-          input: { task: "Audit lint rules" },
-          child: "chat_child",
-          result: "entry_result",
-          outcome: "ok",
-        },
-      ],
-    },
     children: [child],
   });
   const opened: unknown[] = [];
@@ -227,7 +225,7 @@ test("a delegate step shows its child as an agent row that opens the child next 
 
   await act(async () => row?.click());
 
-  expect(opened).toEqual([["chat_child", CHAT, child, "next-to-parent"]]);
+  expect(opened).toEqual([["chat_child", CHAT, child]]);
 
   await act(async () => host.querySelector<HTMLElement>('[aria-description^="Agents"]')?.click());
   await settle();
@@ -322,8 +320,9 @@ test("a sent message shows its images, and an edit sends chats.edit with kept an
     text: "Match this.",
     files: [kept],
     work: { steps: 0, calls: 0, failed: 0 },
+    steps: [],
   };
-  const fake = fakeConnection({ snapshot: snapshot([], [turn]), work: { steps: [] } });
+  const fake = fakeConnection({ snapshot: snapshot([], [turn]) });
   const host = await render(fake);
 
   const bubble = host.querySelector<HTMLElement>('[data-testid="turn-user"]');
@@ -641,7 +640,7 @@ test("a subagent's question shows in its parent with who asked, and answering it
   expect(card?.textContent).not.toContain("Asked by this chat");
 
   await press(agentLink(card));
-  expect(opened).toEqual([[agent.id, CHAT, agent, "next-to-parent"]]);
+  expect(opened).toEqual([[agent.id, CHAT, agent]]);
 
   await choose(host, "SQLite");
   await press(submitButton(host));
@@ -732,6 +731,7 @@ const answered = [
     sequence: "1",
     text: "Why the move?",
     work: {},
+    steps: [],
     answer: { id: "entry_a", created_at: "2026-12-12T00:00:01Z", text: "To split the tests." },
   },
 ];
@@ -846,6 +846,7 @@ function turnFor(text: string, run: string): ChatsChange["turns"][number] {
     sequence: "1",
     text,
     work: {},
+    steps: [],
   };
 }
 
@@ -887,8 +888,6 @@ test("Scroll to Bottom sits in the dock with the composer and puts the caret the
 test("Ctrl+Alt+Up recalls the chat's earlier prompts, and Ctrl+Alt+Down brings the draft back", async () => {
   const fake = fakeConnection({
     snapshot: snapshot([], [turnFor("First ask.", "a"), turnFor("Second ask.", "b")]),
-    work: { steps: [] },
-    answer: (method) => (method === "work.list" ? { steps: [] } : undefined),
   });
   const host = await render(fake);
 

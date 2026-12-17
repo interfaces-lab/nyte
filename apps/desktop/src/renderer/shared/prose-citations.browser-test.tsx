@@ -25,6 +25,9 @@ const painted = (): Promise<void> =>
     requestAnimationFrame(() => setTimeout(resolve, 0));
   });
 
+const LATE =
+  "Look at `src/app.ts` first.\n\n```ts\nexport const answer = 42;\n```\n\nThen `src/` as a whole.";
+
 interface Report {
   readonly cited: readonly string[];
   readonly icons: number;
@@ -32,6 +35,9 @@ interface Report {
   readonly lostIcon: number;
   readonly refaded: readonly string[];
   readonly recited: readonly string[];
+  readonly beforeFiles: readonly string[];
+  readonly afterFiles: readonly string[];
+  readonly codeBlocksRemoved: number;
 }
 
 export async function run(): Promise<string> {
@@ -134,8 +140,42 @@ export async function run(): Promise<string> {
 
     draw(MESSAGE, false, FILES.slice(0, 1));
     await painted();
+    const recited = citedNow();
 
-    const report: Report = { cited, icons, lostCitation, lostIcon, refaded, recited: citedNow() };
+    root.render(<></>);
+    await painted();
+    draw(LATE, false, []);
+    await painted();
+    const beforeFiles = citedNow();
+    let codeBlocksRemoved = 0;
+    const blocks = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const removed of record.removedNodes) {
+          if (
+            removed instanceof Element &&
+            (removed.matches("figure") || removed.querySelector("figure") !== null)
+          ) {
+            codeBlocksRemoved += 1;
+          }
+        }
+      }
+    });
+    blocks.observe(host, { subtree: true, childList: true });
+    draw(LATE, false, FILES);
+    await painted();
+    blocks.disconnect();
+
+    const report: Report = {
+      cited,
+      icons,
+      lostCitation,
+      lostIcon,
+      refaded,
+      recited,
+      beforeFiles,
+      afterFiles: citedNow(),
+      codeBlocksRemoved,
+    };
 
     return JSON.stringify(report);
   } finally {

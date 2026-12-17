@@ -144,9 +144,9 @@ Silvia O'Dwyer.
 ## Pierre
 
 - Repository: https://github.com/pierrecomputer/pierre
-- Packages: `@pierre/diffs` 1.3.1, `@pierre/trees` 1.0.0-beta.4, with
-  `@pierre/theme` 2.0.0 and `@pierre/theming` 1.0.0 pulled transitively by the
-  diff renderer.
+- Packages: `@pierre/diffs` 1.7.3, `@pierre/trees` 1.3.0, `@pierre/theme`
+  2.1.0, `@pierre/highlights` 0.7.0 and `@pierre/words` 0.3.0, with
+  `@pierre/theming` 1.0.2 pulled transitively by the diff renderer.
 - What: the desktop app uses `@pierre/diffs` as a lazy leaf renderer for
   unified patches and uses `@pierre/trees` only for its complete file-icon
   resolver and sprite. The TUI's palettes (`packages/tui/src/lib/theme.ts`) take
@@ -414,6 +414,12 @@ SOFTWARE.
 - The SQLite reader and checkpoint workers, large-parameter statement cache
   bypass, and connection tuning in `packages/host/src/store/sqlite*.ts` are adapted
   from `bf8ffe81a63c82d3de5fbaa9991fd5f30034a452`.
+- The ACP v1/v2 handshake negotiation, generation detection, method/schema
+  translation, async prompt completion, and `subagent_update`/`session_message`
+  handling in `packages/agent/src/acp/` are adapted from
+  `packages/effect-acp/src/client.ts` and
+  `packages/provider-acp-registry/src/server/subagentSessions.ts` at commit
+  `61c3e166525f6d44925d2d70c70dc5afe07cd90a`.
 - Homepage: https://t3.codes
 
 License: MIT, with the following notice:
@@ -676,6 +682,15 @@ wherever the gameplay is used: "Gameplay – youtube.com/@Naybr".
   repository.
 
 License: every one is public domain or CC0. None requires attribution.
+
+## iPhone in Nyte Studio’s Director’s Cut
+
+[iPhone 17 Pro Max](https://sketchfab.com/3d-models/iphone-17-pro-max-87fc1df741384124a8ce0226d2b2058d)
+by [MajdyModels](https://sketchfab.com/MG990) is licensed under
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+The original USDZ comes from [Slice’s model collection](https://github.com/rit3zh/Slice/tree/5b43a3bb2576bc0c05bc4332c6b3942a90a59099/Sources/SliceCore/Resources/Models).
+Nyte Studio reorients and fits the mesh to the simulator footage, replaces
+the original textures and materials, and lights and animates the handset.
 
 ## Yoga (`facebook/yoga`)
 

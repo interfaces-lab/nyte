@@ -8,7 +8,7 @@ import { Kbd } from "@nyte-ai/ui/kbd";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { Tabs } from "@nyte-ai/ui/tabs";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { paletteTabStyles } from "../editor/palette-tabs.stylex.ts";
 import { fuzzyScore } from "./fuzzy-match.ts";
@@ -337,7 +337,10 @@ export function CommandMenu({
         )
       : [{ heading: undefined, rows }];
 
+  const skipFinalFocus = useRef(false);
+
   const run = (action: () => void): void => {
+    skipFinalFocus.current = true;
     onClose();
     action();
   };
@@ -354,6 +357,13 @@ export function CommandMenu({
         items={rows.map((row) => row.key)}
         value={query ?? ""}
         onValueChange={onQueryChange}
+        finalFocus={() => {
+          const skip = skipFinalFocus.current;
+
+          skipFinalFocus.current = false;
+
+          return !skip;
+        }}
       >
         <Command.Input
           aria-label={activeTab.placeholder.replace("…", "")}

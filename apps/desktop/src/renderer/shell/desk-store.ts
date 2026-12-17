@@ -20,6 +20,8 @@ export interface DeskStore {
    * `onRefused`.
    */
   readonly change: (ops: readonly DeskOp[]) => boolean;
+  /** Resolves once the server has answered every batch changed so far, refused ones included. */
+  readonly flushed: () => Promise<void>;
   readonly close: () => void;
 }
 
@@ -164,6 +166,7 @@ export function createDeskStore(options: DeskStoreOptions): DeskStore {
 
       return true;
     },
+    flushed: () => sending,
     close: stop,
   };
 }

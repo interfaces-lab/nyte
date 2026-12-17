@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type {
   EffortLevel,
   ModelInfo,
@@ -8,12 +10,18 @@ import type {
   PermissionResult,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ModelsModel, StoreFailure, StoreThinking, StoreUsage } from "@nyte-ai/sdk/server";
+import type {
+  ChatsWrite,
+  ModelsModel,
+  StoreFailure,
+  StoreThinking,
+  StoreUsage,
+} from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { parseThinkingLevel } from "../agents/thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
-import { addUsage } from "../agents/writer.ts";
+import { addUsage, nyteToolName } from "../agents/writer.ts";
 import {
   errorMessage,
   list,
@@ -37,7 +45,7 @@ import type {
   SessionOptions,
   TurnSink,
 } from "./harness.ts";
-import { classifyRunError, extractContentText, promptUser } from "./harness.ts";
+import { classifyRunError, extractContentText, promptUser, readFileText } from "./harness.ts";
 
 export interface ClaudeRun extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
@@ -74,6 +82,24 @@ const MAX_STDERR_CHARS = 4000;
 const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 const API_DEFAULT_EFFORT: StoreThinking = "high";
 const ROOT_ERROR = /root\/sudo|bypass_root|running as root/iu;
+const PROBE_SETTINGS = {
+  disableAllHooks: true,
+  disableClaudeAiConnectors: true,
+} as const;
+const CLAUDE_HOST_SESSION_VARS = {
+  CLAUDECODE: undefined,
+  CLAUDE_CODE_SESSION_ID: undefined,
+  CLAUDE_CODE_HOST_SESSION_ID: undefined,
+  CLAUDE_CODE_CHILD_SESSION: undefined,
+  CLAUDE_CODE_SESSION_ATTENDED: undefined,
+  CLAUDE_CODE_MESSAGING_SOCKET: undefined,
+  CLAUDE_CODE_MESSAGING_TOKEN: undefined,
+  CLAUDE_CODE_EXECPATH: undefined,
+  CLAUDE_CODE_DESKTOP_APP_VERSION: undefined,
+  CLAUDE_EFFORT: undefined,
+  CLAUDE_PID: undefined,
+  CLAUDE_AGENT_SDK_VERSION: undefined,
+} as const;
 
 const CLAUDE_FAILURES: Readonly<Record<string, StoreFailure>> = {
   authentication_failed: "auth",
@@ -118,8 +144,18 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
         options: {
           pathToClaudeCodeExecutable: claude,
           cwd: env["HOME"] ?? os.homedir(),
-          env: agentEnv(env, { CLAUDE_AGENT_SDK_CLIENT_APP: `nyte/${VERSION}` }),
+          env: claudeEnv(env, {
+            ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+            FORCE_CODE_TERMINAL: undefined,
+            CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
+            CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1",
+          }),
           persistSession: false,
+          settings: PROBE_SETTINGS,
+          allowedTools: [],
+          mcpServers: {},
+          ...(hasManagedMcpConfig() ? {} : { strictMcpConfig: true }),
+          stderr: () => {},
         },
       });
 
@@ -155,6 +191,28 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
   };
 }
 
+function claudeEnv(
+  env: NodeJS.ProcessEnv,
+  extra: Readonly<Record<string, string | undefined>> = {},
+): NodeJS.ProcessEnv {
+  return agentEnv(env, {
+    ...CLAUDE_HOST_SESSION_VARS,
+    CLAUDE_AGENT_SDK_CLIENT_APP: `nyte/${VERSION}`,
+    ...extra,
+  });
+}
+
+function hasManagedMcpConfig(): boolean {
+  const managedMcpPath =
+    process.platform === "darwin"
+      ? "/Library/Application Support/ClaudeCode/managed-mcp.json"
+      : process.platform === "win32"
+        ? String.raw`C:\Program Files\ClaudeCode\managed-mcp.json`
+        : "/etc/claude-code/managed-mcp.json";
+
+  return existsSync(managedMcpPath);
+}
+
 function checkAuthStatus(
   claude: string,
   env: NodeJS.ProcessEnv,
@@ -164,7 +222,7 @@ function checkAuthStatus(
     execFile(
       claude,
       ["auth", "status"],
-      { env: agentEnv(env), signal, timeout: STATUS_TIMEOUT_MS },
+      { env: claudeEnv(env), signal, timeout: STATUS_TIMEOUT_MS },
       (_error, stdout) => {
         const loggedIn = parseJson(stdout)?.["loggedIn"];
 
@@ -241,6 +299,7 @@ function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserM
 
 interface ActiveTurn {
   readonly sink: TurnSink;
+  readonly cwd: string;
   readonly pendingMessageUuids: Set<string>;
   readonly streamedBlocks: Set<string>;
   readonly completion: PromiseWithResolvers<void>;
@@ -270,7 +329,7 @@ async function startSession(
     options: {
       pathToClaudeCodeExecutable: claude,
       cwd: session.cwd,
-      env: { ...session.env, CLAUDE_AGENT_SDK_CLIENT_APP: `nyte/${VERSION}` },
+      env: claudeEnv(session.env),
       model: session.model,
       effort,
       resume: session.resume,
@@ -448,6 +507,7 @@ async function startSession(
 
       const turn: ActiveTurn = {
         sink,
+        cwd: session.cwd,
         pendingMessageUuids: new Set(),
         streamedBlocks: new Set(),
         completion: Promise.withResolvers<void>(),
@@ -534,7 +594,7 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
       if (block["type"] === "tool_use") {
         writer.toolOutput(
           parentToolUseId,
-          `${nonEmpty(block["name"]) ?? "tool"} ${JSON.stringify(block["input"] ?? {})}\n`,
+          `${describeInnerCall(nonEmpty(block["name"]) ?? "tool", record(block["input"]) ?? {}, turn.cwd)}\n`,
         );
       }
     }
@@ -570,15 +630,67 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
 
 function handleToolResults(turn: ActiveTurn, sent: Json): void {
   if (nonEmpty(sent["parent_tool_use_id"]) !== undefined) return;
-  for (const block of records(record(sent["message"])?.["content"])) {
+  const results = records(record(sent["message"])?.["content"]).filter(
+    (block) => block["type"] === "tool_result",
+  );
+  const output = results.length === 1 ? record(sent["tool_use_result"]) : undefined;
+
+  for (const block of results) {
     const id = nonEmpty(block["tool_use_id"]);
 
-    if (block["type"] !== "tool_result" || id === undefined) continue;
+    if (id === undefined) continue;
+    const failed = block["is_error"] === true;
+
     turn.sink.writer.toolResult(id, {
       text: extractContentText(block["content"]),
-      outcome: block["is_error"] === true ? "error" : "ok",
+      outcome: failed ? "error" : "ok",
+      edits: failed || output === undefined ? [] : readToolEdits(output, turn.cwd),
     });
   }
+}
+
+export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
+  const file = nonEmpty(output["filePath"]);
+  const before = str(output["originalFile"]);
+  const content = str(output["content"]);
+  const oldString = nonEmpty(output["oldString"]);
+
+  if (file === undefined || output["staged"] === true) return [];
+  const absolute = path.resolve(cwd, file);
+
+  if ((output["type"] === "create" || output["type"] === "update") && content !== undefined) {
+    return [{ path: absolute, old_text: before, new_text: content }];
+  }
+  if (before === undefined || oldString === undefined) return [];
+  const newString = str(output["newString"]) ?? "";
+  const after = !before.includes(oldString)
+    ? readFileText(absolute)
+    : output["replaceAll"] === true
+      ? before.split(oldString).join(newString)
+      : before.replace(oldString, () => newString);
+
+  return after === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
+}
+
+const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([
+  ["Read", ["Read", "file_path"]],
+  ["Bash", ["Ran", "command"]],
+  ["Grep", ["Searched", "pattern"]],
+  ["Glob", ["Found", "pattern"]],
+  ["Edit", ["Edited", "file_path"]],
+  ["MultiEdit", ["Edited", "file_path"]],
+  ["Write", ["Edited", "file_path"]],
+  ["NotebookEdit", ["Edited", "notebook_path"]],
+  ["WebFetch", ["Fetched", "url"]],
+  ["WebSearch", ["Searched the web for", "query"]],
+]);
+
+export function describeInnerCall(name: string, input: Json, cwd: string): string {
+  const [verb, key] = INNER_CALLS.get(name) ?? [nyteToolName(name) ?? name, undefined];
+  const subject = nonEmpty(key === undefined ? Object.values(input).find(nonEmpty) : input[key]);
+  const line = subject?.split("\n")[0]?.replaceAll(`${cwd}/`, "").slice(0, 160);
+
+  return line === undefined ? verb : `${verb} ${line}`;
 }
 
 function handleResultMessage(turn: ActiveTurn, result: Json, cumulativeCostUsd: number): number {

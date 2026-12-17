@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { networkPaths } from "../../modules/nyte-network/src/nyte-network.ts";
 import { createResume } from "./resume.ts";
@@ -67,15 +66,6 @@ export const network = {
 
     return () => resumes.delete(listener);
   },
-  /** Whether the app is in front, as {@link useForeground} reads it. */
+  /** Whether the app is in front: anything but the background, so a sheet over it still counts. */
   foreground: (): boolean => resume.foreground(),
 };
-
-export function useReachability(): Reachability {
-  return useSyncExternalStore(network.subscribe, network.snapshot);
-}
-
-/** Whether the app is in front: anything but the background, so a sheet over it still counts. */
-export function useForeground(): boolean {
-  return useSyncExternalStore(network.subscribe, resume.foreground);
-}

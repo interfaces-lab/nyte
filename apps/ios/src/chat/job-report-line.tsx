@@ -25,7 +25,7 @@ export function JobReportLine({ run }: { run: IdRun }) {
   if (jobs.length === 0) return null;
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.reports}>
         {jobs.map((job) => (
           <JobReport key={job.id} job={job} />

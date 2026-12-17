@@ -80,7 +80,12 @@ export function BackgroundWork({
               title: shown.title,
               actions: null,
               content: (
-                <JobOutput key={shown.id} connection={connection} terminal={shown.terminal} />
+                <JobOutput
+                  key={shown.id}
+                  connection={connection}
+                  terminal={shown.terminal}
+                  fallback={shown.exit ?? shown.note}
+                />
               ),
             }
       }
@@ -95,7 +100,7 @@ export function BackgroundWork({
       }
       onClose={() => onViewChange({ kind: "closed" })}
       onPick={(terminal) => {
-        if (folder === undefined) {
+        if (folder === undefined || terminal.terminal === undefined) {
           onViewChange({ kind: "job", job: terminal.id });
 
           return;

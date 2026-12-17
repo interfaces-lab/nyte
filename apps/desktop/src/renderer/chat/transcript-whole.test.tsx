@@ -64,6 +64,7 @@ test("a reply, a thought and a summary the server cut short are read whole, and 
       sequence: "1",
       text: "Why do pinned chats vanish?",
       work: { steps: 2 },
+      steps: [],
       answer: {
         id: "reply_1",
         created_at: AT,
@@ -71,7 +72,14 @@ test("a reply, a thought and a summary the server cut short are read whole, and 
         clipped: REPLY.length,
       },
     },
-    { id: "entry_summary", run: "run_2", created_at: AT, sequence: "4", work: { compacted: true } },
+    {
+      id: "entry_summary",
+      run: "run_2",
+      created_at: AT,
+      sequence: "4",
+      work: { compacted: true },
+      steps: [],
+    },
   ];
   const read = vi.fn<(id: IdEntry) => Promise<ChatsEntry>>((id) => {
     const found = ENTRIES.get(id);

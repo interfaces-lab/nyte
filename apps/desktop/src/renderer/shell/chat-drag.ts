@@ -10,7 +10,7 @@ export interface ChatDrag {
   readonly point: Point;
 }
 
-/** Where a dragged chat can land: the chat panes of the tab on screen. */
+/** Where a dragged chat can land: the window's chat panes. */
 export interface ChatDropTarget {
   readonly hover: (drag: ChatDrag | undefined) => void;
   readonly drop: (drag: ChatDrag) => void;

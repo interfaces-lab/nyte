@@ -78,6 +78,7 @@ function fakeServer(initial: Desk = EMPTY_DESK) {
 
         return true;
       },
+      flushed: () => Promise.resolve(),
       close: () => devices.delete(refresh),
     };
 

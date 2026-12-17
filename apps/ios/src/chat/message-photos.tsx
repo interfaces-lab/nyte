@@ -11,17 +11,12 @@ import { haptic } from "../ui/haptics.ts";
 import { Skeleton } from "../ui/skeleton.tsx";
 import { opacities, radii, space, textStyles, textTones, tokens } from "../ui/theme.ts";
 import { toast } from "../ui/toast.tsx";
+import type { MessageChoice } from "./chat-actions.ts";
+import { MessageContextMenu } from "./message-context-menu.tsx";
 import { PhotoViewer, measureFrame } from "./photo-viewer.tsx";
 import type { ThumbnailFrames, ViewerPhoto } from "./photo-viewer.tsx";
 import { ImageRemoved, attachmentQueryKey, loadAttachment } from "./reply-images.ts";
 import { attachmentFileUrl, quickLookServerFile } from "./server-files.ts";
-
-/** A choice from the message's long-press sheet, offered to VoiceOver on each photo too. */
-export interface PhotoChoice {
-  readonly name: string;
-  readonly label: string;
-  readonly run: () => void;
-}
 
 const THUMB = 180;
 
@@ -34,12 +29,10 @@ export function MessagePhotos({
   chat,
   files,
   choices,
-  onLongPress,
 }: {
   chat: string;
   files: readonly StoreFile[];
-  choices: readonly PhotoChoice[];
-  onLongPress: () => void;
+  choices: readonly MessageChoice[];
 }) {
   const { host } = useHost();
   const owner = useId();
@@ -97,7 +90,6 @@ export function MessagePhotos({
     onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => {
       choices.find((choice) => choice.name === nativeEvent.actionName)?.run();
     },
-    onLongPress,
   };
   const box = styles.box;
 
@@ -109,60 +101,63 @@ export function MessagePhotos({
 
         if (!shownAsPhoto(file)) {
           return (
-            <Pressable
-              key={at}
-              accessibilityRole="button"
-              accessibilityLabel={file.name}
-              accessibilityHint="Opens it in Quick Look"
-              onPress={() => preview(file)}
-              {...actions}
-            >
-              {({ pressed }) => (
-                <html.div style={[styles.tile, pressed && styles.pressed, box]}>
-                  <Glyph name="doc" size="row" />
-                  <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
-                    {file.name}
-                  </html.span>
-                </html.div>
-              )}
-            </Pressable>
+            <MessageContextMenu key={at} choices={choices}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={file.name}
+                accessibilityHint="Opens it in Quick Look"
+                onPress={() => preview(file)}
+                {...actions}
+              >
+                {({ pressed }) => (
+                  <html.div style={[styles.tile, pressed && styles.pressed, box]}>
+                    <Glyph name="doc" size="row" />
+                    <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
+                      {file.name}
+                    </html.span>
+                  </html.div>
+                )}
+              </Pressable>
+            </MessageContextMenu>
           );
         }
 
         if (load.error instanceof ImageRemoved) {
           return (
-            <Pressable
-              key={at}
-              accessible
-              accessibilityRole="image"
-              accessibilityLabel={`${file.name} was removed to save space`}
-              {...actions}
-            >
-              <html.div style={[styles.tile, box]}>
-                <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
-                  Image removed to save space
-                </html.span>
-              </html.div>
-            </Pressable>
+            <MessageContextMenu key={at} choices={choices}>
+              <Pressable
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={`${file.name} was removed to save space`}
+                {...actions}
+              >
+                <html.div style={[styles.tile, box]}>
+                  <html.span style={[textStyles.meta, textTones.secondaryLabel, styles.name]}>
+                    Image removed to save space
+                  </html.span>
+                </html.div>
+              </Pressable>
+            </MessageContextMenu>
           );
         }
 
         if (load.isError) {
           return (
-            <Pressable
-              key={at}
-              accessibilityRole="button"
-              accessibilityLabel={`${file.name} didn\u2019t load`}
-              accessibilityHint="Tries to load it again"
-              onPress={() => void load.refetch()}
-              {...actions}
-            >
-              {({ pressed }) => (
-                <html.div style={[styles.tile, pressed && styles.pressed, box]}>
-                  <Glyph name="exclamationmark.triangle" size="row" />
-                </html.div>
-              )}
-            </Pressable>
+            <MessageContextMenu key={at} choices={choices}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${file.name} didn\u2019t load`}
+                accessibilityHint="Tries to load it again"
+                onPress={() => void load.refetch()}
+                {...actions}
+              >
+                {({ pressed }) => (
+                  <html.div style={[styles.tile, pressed && styles.pressed, box]}>
+                    <Glyph name="exclamationmark.triangle" size="row" />
+                  </html.div>
+                )}
+              </Pressable>
+            </MessageContextMenu>
           );
         }
 
@@ -180,29 +175,32 @@ export function MessagePhotos({
         }
 
         return (
-          <Pressable
-            key={at}
-            ref={(view) => {
-              if (view !== null) thumbs.current.set(at, view);
+          <MessageContextMenu key={at} choices={choices}>
+            <Pressable
+              ref={(view) => {
+                if (view !== null) thumbs.current.set(at, view);
 
-              return () => {
-                thumbs.current.delete(at);
-              };
-            }}
-            accessibilityRole="imagebutton"
-            accessibilityLabel={
-              images.length > 1 ? `Photo ${String(order + 1)} of ${String(images.length)}` : "Photo"
-            }
-            accessibilityHint="Opens it full screen"
-            onPress={() => open(order)}
-            {...actions}
-          >
-            <html.img
-              alt={file.name}
-              src={load.data.display}
-              style={[styles.photo, box, standIn === order && styles.standIn]}
-            />
-          </Pressable>
+                return () => {
+                  thumbs.current.delete(at);
+                };
+              }}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={
+                images.length > 1
+                  ? `Photo ${String(order + 1)} of ${String(images.length)}`
+                  : "Photo"
+              }
+              accessibilityHint="Opens it full screen"
+              onPress={() => open(order)}
+              {...actions}
+            >
+              <html.img
+                alt={file.name}
+                src={load.data.display}
+                style={[styles.photo, box, standIn === order && styles.standIn]}
+              />
+            </Pressable>
+          </MessageContextMenu>
         );
       })}
       {viewing === undefined ? null : (

@@ -1,5 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import { AppState } from "react-native";
 import Constants from "expo-constants";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { open, webSocketDial } from "@nyte-ai/sdk/connect";
@@ -40,17 +41,14 @@ export interface HostRuntime {
   readonly epoch: number;
 }
 
-/** What the root gate draws: nothing while the Keychain loads, pairing with no host, else the app. */
+/** What the root gate draws: startup, recovery, pairing or the active server. */
 export type ActiveHostState =
   | { readonly kind: "loading" }
+  | { readonly kind: "unavailable" }
   | { readonly kind: "pairing"; readonly notice: string | undefined }
   | { readonly kind: "ready"; readonly runtime: HostRuntime; readonly hosts: readonly SavedHost[] };
 
-type StoreKey =
-  | { readonly kind: "loading" }
-  | { readonly kind: "ready"; readonly key: string }
-  | { readonly kind: "failed" };
-
+const RESTORE_RETRY_MS = 350;
 const UNREADABLE_NOTICE = "Pair with your Mac again to restore access.";
 const SEEN_KEY = "seen";
 
@@ -62,8 +60,7 @@ const savedHosts = createSavedHostStore({
 
 const listeners = new Set<() => void>();
 let state: ActiveHostState = { kind: "loading" };
-let storeKey: StoreKey = { kind: "loading" };
-let storeKeyLoad: Promise<string> | undefined;
+let storeKey: string | undefined;
 let running:
   | {
       readonly runtime: HostRuntime;
@@ -72,11 +69,15 @@ let running:
     }
   | undefined;
 let loaded = false;
+let retried = false;
 let opened = 0;
 let route = tailnet.snapshot().route;
 
 savedHosts.subscribe(follow);
 network.onResume(() => running?.runtime.connection.resume());
+AppState.addEventListener("change", (next) => {
+  if (next === "active" && state.kind === "unavailable") void retryHostRestore();
+});
 network.onWake(() => running?.runtime.connection.wake());
 tailnet.subscribe(() => {
   if (route === tailnet.snapshot().route) return;
@@ -94,7 +95,6 @@ export function controlDial(address: string): Dial {
  * pairing again stays refused. Rejects when the Keychain does.
  */
 export async function savePairedHost(host: SavedHost): Promise<void> {
-  await ensureStoreKey();
   if (running?.runtime.host.id === host.id) stopRunning();
   await savedHosts.save(host);
 }
@@ -111,9 +111,9 @@ export function activeHostId(): string | undefined {
 
 /** Removes the host from the Keychain, then wipes everything this iPhone kept for it. */
 export async function forgetHost(host: SavedHost): Promise<void> {
-  const key = await ensureStoreKey();
+  if (storeKey === undefined) throw new Error("Saved connections aren’t available.");
   await savedHosts.remove(host.id);
-  wipeHostStore(host.id, key);
+  wipeHostStore(host.id, storeKey);
 }
 
 /** When this iPhone last had the server's answer, by its own clock. */
@@ -122,41 +122,28 @@ export function lastSeen(store: HostStore): number | undefined {
   return text === undefined ? undefined : Number(text);
 }
 
-function ensureStoreKey(): Promise<string> {
-  storeKeyLoad ??= loadStoreKey().then(
-    (key) => {
-      storeKey = { kind: "ready", key };
-      follow();
-      return key;
-    },
-    (cause: unknown) => {
-      storeKey = { kind: "failed" };
-      storeKeyLoad = undefined;
-      follow();
-      throw cause;
-    },
-  );
-
-  return storeKeyLoad;
-}
-
 function follow(): void {
+  if (storeKey === undefined) return;
   const hosts = savedHosts.getSnapshot();
-
-  if (hosts.kind === "loading" || storeKey.kind === "loading") {
-    publish({ kind: "loading" });
-    return;
-  }
+  if (hosts.kind === "loading") return;
+  if (hosts.kind === "unavailable") return restoreFailed();
 
   tailnet.settle(hosts.kind === "saved");
 
-  if (hosts.kind !== "saved" || storeKey.kind === "failed") {
+  if (hosts.kind !== "saved") {
     stopRunning();
     publish({ kind: "pairing", notice: hosts.kind === "none" ? undefined : UNREADABLE_NOTICE });
     return;
   }
 
-  publish({ kind: "ready", runtime: runtimeFor(hosts.active, storeKey.key), hosts: hosts.hosts });
+  let runtime: HostRuntime;
+  try {
+    runtime = runtimeFor(hosts.active, storeKey);
+  } catch {
+    restoreFailed();
+    return;
+  }
+  publish({ kind: "ready", runtime, hosts: hosts.hosts });
 }
 
 function runtimeFor(host: SavedHost, key: string): HostRuntime {
@@ -223,6 +210,31 @@ function publish(next: ActiveHostState): void {
   for (const listener of listeners) listener();
 }
 
+function restoreFailed(): void {
+  if (retried || state.kind !== "loading") {
+    publish({ kind: "unavailable" });
+    return;
+  }
+  retried = true;
+  setTimeout(() => {
+    if (state.kind === "loading") void retryHostRestore();
+  }, RESTORE_RETRY_MS);
+}
+
+export async function retryHostRestore(): Promise<void> {
+  if (state.kind === "unavailable") publish({ kind: "loading" });
+  if (storeKey === undefined) {
+    try {
+      [storeKey] = await Promise.all([loadStoreKey(), savedHosts.load()]);
+    } catch {
+      return restoreFailed();
+    }
+  } else if (savedHosts.getSnapshot().kind === "unavailable") {
+    return savedHosts.load();
+  }
+  follow();
+}
+
 const activeHost = {
   getSnapshot: (): ActiveHostState => state,
   subscribe: (listener: () => void): (() => void) => {
@@ -233,8 +245,7 @@ const activeHost = {
     if (loaded) return;
     loaded = true;
     deleteLegacyStores();
-    void savedHosts.load();
-    void ensureStoreKey().catch(() => undefined);
+    void retryHostRestore();
   },
 };
 

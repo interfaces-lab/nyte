@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ActivityRecord, ChatsRow, TerminalsTerminal } from "@nyte-ai/sdk/server";
 import { expect, test } from "vitest";
 import {
@@ -7,7 +10,7 @@ import {
   taskStateForChat,
   trayTasks,
 } from "@nyte-ai/sdk/view";
-import { terminalText } from "./job-output.tsx";
+import { JobOutput, terminalText } from "./job-output.tsx";
 
 const terminal = (id: string, code?: number): TerminalsTerminal => ({
   id,
@@ -107,4 +110,25 @@ test("a chat's agents list without its side chats, retrying and waiting as their
       new Set(["chat_asks"]),
     ).map((task) => `${task.id} ${task.state} ${String(task.live)}`),
   ).toEqual(["chat_busy retrying true", "chat_asks waiting true", "chat_done done false"]);
+});
+
+test("JobOutput shows fallback status when no server terminal backs the job", () => {
+  const connection: Pick<Connection, "watch"> = {
+    watch() {
+      throw new Error("unexpected watch");
+    },
+  };
+
+  expect(
+    renderToStaticMarkup(
+      createElement(JobOutput, {
+        connection,
+        terminal: undefined,
+        fallback: "Running in agent terminal.",
+      }),
+    ),
+  ).toContain("Running in agent terminal.");
+  expect(
+    renderToStaticMarkup(createElement(JobOutput, { connection, terminal: undefined })),
+  ).toContain("No output yet.");
 });

@@ -6,7 +6,7 @@ import { rowHeights } from "../ui/row.tsx";
 
 export function Marker({ children }: { children: ReactNode }) {
   return (
-    <Inset start="sheet" end="sheet">
+    <Inset start="composer" end="composer">
       <html.div style={styles.marker}>
         <html.div style={styles.line} />
         <html.p style={[textStyles.meta, styles.text]}>{children}</html.p>

@@ -1,8 +1,8 @@
 import { Voltra } from "@use-voltra/ios";
 import type { LiveActivityEnvironment, LiveActivityVariants } from "@use-voltra/ios";
 import { tellStory } from "./activity-story.ts";
-import type { Story, StoryKind, StoryRow } from "./activity-story.ts";
-import { readWorkProps } from "./work-props.ts";
+import type { Story, StoryKind } from "./activity-story.ts";
+import type { WorkProps } from "./work-props.ts";
 
 // WARNING: the widget extension runs this alone, so it may import only `@use-voltra/ios` and plain modules.
 
@@ -36,18 +36,27 @@ const MOON = [
 
 /**
  * The `nyte_work` Dynamic Live Activity: the Lock Screen and Dynamic Island views of the chats that
- * wait on the owner or work, from the props the app or a server push last sent, in the shape
- * `push.register` documents. Voltra bundles it for the widget extension, so its colors are system
- * ones: iOS 26 hands a Live Activity an unreliable color scheme. A stale activity, one nobody
- * updates any more, stops its clocks.
+ * wait on the owner or work, from the props the app last sent. Voltra bundles it for the widget
+ * extension, so its colors are system ones: iOS 26 hands a Live Activity an unreliable color
+ * scheme. A stale activity, one nobody updates any more, stops its clocks.
  */
 // oxlint-disable-next-line import/no-default-export -- Voltra renders the entry's default export
 export default function WorkActivity(
-  props: unknown,
+  props: Partial<WorkProps>,
   environment: LiveActivityEnvironment,
 ): LiveActivityVariants {
-  const work = readWorkProps(props);
-  const story = work === undefined ? undefined : tellStory(work);
+  const { server, waiting, working, waitingCount, workingCount } = props;
+
+  if (
+    server === undefined ||
+    waiting === undefined ||
+    working === undefined ||
+    waitingCount === undefined ||
+    workingCount === undefined
+  ) {
+    return {};
+  }
+  const story = tellStory({ server, waiting, working, waitingCount, workingCount });
 
   if (story === undefined) return {};
   const live = !environment.isStale;
@@ -55,14 +64,15 @@ export default function WorkActivity(
   return {
     lockScreen: (
       <Voltra.VStack
+        alignment="leading"
+        spacing={ACTIVITY_SPACE.lines}
         style={{
           padding: ACTIVITY_SPACE.padding,
-          gap: ACTIVITY_SPACE.lines,
-          alignItems: "flex-start",
+          width: "100%",
         }}
       >
         <Headline story={story} live={live} trailing />
-        <ChatRows story={story} live={live} />
+        <ChatRows story={story} live={live} showMoon />
       </Voltra.VStack>
     ),
     island: {
@@ -71,7 +81,16 @@ export default function WorkActivity(
         leading: <StoryGlyph kind={story.kind} />,
         trailing:
           story.clock === undefined || !live ? (
-            <Voltra.Text style={{ color: ACCENT, fontWeight: "600" }}>{story.compact}</Voltra.Text>
+            <Voltra.Text
+              style={{
+                color: ACCENT,
+                fontSize: ACTIVITY_TYPE.detail,
+                fontWeight: "600",
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {story.compact}
+            </Voltra.Text>
           ) : (
             <Clock startAt={story.clock} />
           ),
@@ -88,7 +107,7 @@ export default function WorkActivity(
 function Headline({ story, live, trailing }: { story: Story; live: boolean; trailing?: boolean }) {
   return (
     <Voltra.Link destination={story.link}>
-      <Voltra.HStack style={{ gap: ACTIVITY_SPACE.glyph, alignItems: "center" }}>
+      <Voltra.HStack alignment="center" spacing={ACTIVITY_SPACE.glyph}>
         <StoryGlyph kind={story.kind} />
         <Voltra.Text
           style={{ color: ACCENT, fontSize: ACTIVITY_TYPE.row, fontWeight: "600" }}
@@ -108,19 +127,35 @@ function HeadlineTrailing({ story, live }: { story: Story; live: boolean }) {
     return live ? <Clock startAt={story.clock} /> : <Detail text={NOT_LIVE} />;
   }
 
-  return (
-    <Detail text={live ? story.rest : [story.rest, NOT_LIVE].filter(Boolean).join(" \u00B7 ")} />
-  );
+  const text = live ? story.rest : [story.rest, NOT_LIVE].filter(Boolean).join(" \u00B7 ");
+
+  return text === "" ? null : <Detail text={text} />;
 }
 
-function ChatRows({ story, live }: { story: Story; live: boolean }) {
+function ChatRows({
+  story,
+  live,
+  showMoon = false,
+}: {
+  story: Story;
+  live: boolean;
+  showMoon?: boolean;
+}) {
   const only = story.rows.length === 1 ? story.rows[0] : undefined;
 
   if (only !== undefined) {
     return (
       <Voltra.Link destination={only.link}>
-        <Voltra.HStack style={{ gap: ACTIVITY_SPACE.row, alignItems: "flex-end" }}>
-          <Voltra.VStack style={{ gap: ACTIVITY_SPACE.text, alignItems: "flex-start", flex: 1 }}>
+        <Voltra.HStack
+          alignment={showMoon ? "bottom" : "center"}
+          spacing={ACTIVITY_SPACE.row}
+          style={{ width: "100%" }}
+        >
+          <Voltra.VStack
+            alignment="leading"
+            spacing={ACTIVITY_SPACE.text}
+            style={{ width: "100%" }}
+          >
             <Voltra.Text
               style={{ color: LABEL, fontSize: ACTIVITY_TYPE.title, fontWeight: "600" }}
               numberOfLines={1}
@@ -129,18 +164,22 @@ function ChatRows({ story, live }: { story: Story; live: boolean }) {
             </Voltra.Text>
             {only.detail === undefined ? null : <Detail text={only.detail} />}
           </Voltra.VStack>
-          <Moon size={ACTIVITY_TYPE.moon} />
+          {showMoon ? <Moon size={ACTIVITY_TYPE.moon} /> : null}
         </Voltra.HStack>
       </Voltra.Link>
     );
   }
 
   return (
-    <Voltra.VStack style={{ gap: ACTIVITY_SPACE.rows, alignItems: "flex-start" }}>
+    <Voltra.VStack alignment="leading" spacing={ACTIVITY_SPACE.rows} style={{ width: "100%" }}>
       {story.rows.map((row) => (
         <Voltra.Link key={row.key} destination={row.link}>
-          <Voltra.HStack style={{ gap: ACTIVITY_SPACE.rows, alignItems: "flex-start" }}>
-            <Voltra.VStack style={{ gap: 0, alignItems: "flex-start", flex: 1 }}>
+          <Voltra.HStack
+            alignment={row.detail === undefined ? "center" : "top"}
+            spacing={ACTIVITY_SPACE.rows}
+            style={{ width: "100%" }}
+          >
+            <Voltra.VStack alignment="leading" spacing={0} style={{ width: "100%" }}>
               <Voltra.Text
                 style={{ color: LABEL, fontSize: ACTIVITY_TYPE.row, fontWeight: "600" }}
                 numberOfLines={1}
@@ -149,18 +188,12 @@ function ChatRows({ story, live }: { story: Story; live: boolean }) {
               </Voltra.Text>
               {row.detail === undefined ? null : <Detail text={row.detail} />}
             </Voltra.VStack>
-            <RowClock row={row} live={live} />
+            {row.since === undefined || !live ? null : <Clock startAt={row.since} />}
           </Voltra.HStack>
         </Voltra.Link>
       ))}
     </Voltra.VStack>
   );
-}
-
-function RowClock({ row, live }: { row: StoryRow; live: boolean }) {
-  if (row.since === undefined || !live) return null;
-
-  return <Clock startAt={row.since} />;
 }
 
 function Detail({ text }: { text: string }) {
@@ -171,6 +204,7 @@ function Detail({ text }: { text: string }) {
   );
 }
 
+// WARNING: SwiftUI Text(timerInterval:) expands to fill proposed width unless bounded.
 function Clock({ startAt }: { startAt: number }) {
   return (
     <Voltra.Timer
@@ -182,7 +216,11 @@ function Clock({ startAt }: { startAt: number }) {
         fontSize: ACTIVITY_TYPE.detail,
         fontWeight: "600",
         fontVariant: ["tabular-nums"],
+        textAlign: "right",
+        width: 42,
+        maxHeight: 18,
       }}
+      modifiers={[Voltra.modifiers.minimumScaleFactor(0.75), Voltra.modifiers.layoutPriority(1)]}
     />
   );
 }
@@ -200,9 +238,12 @@ function Moon({ size }: { size: number }) {
   const gap = size / 16;
 
   return (
-    <Voltra.VStack style={{ gap, padding: gap, width: size, height: size }}>
+    <Voltra.VStack
+      spacing={gap}
+      style={{ width: size, height: size, minWidth: size, minHeight: size }}
+    >
       {MOON.map((row, index) => (
-        <Voltra.HStack key={index} style={{ gap }}>
+        <Voltra.HStack key={index} spacing={gap}>
           {row.map((spot, column) => (
             <Voltra.View
               key={column}

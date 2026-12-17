@@ -22,80 +22,73 @@ export function ComposerNotes() {
   if (composer.edit === undefined && !unresponsive && status === undefined) return null;
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.notes}>
-        {composer.edit === undefined ? null : <EditingLine />}
-        {unresponsive ? <UnresponsiveLine /> : null}
+        {composer.edit === undefined ? null : (
+          <NoteRow
+            icon="pencil"
+            title="Editing"
+            detail={
+              composer.edit.message.kind === "queued"
+                ? " · a queued message"
+                : " · the chat goes on from your edit"
+            }
+            action="Cancel"
+            actionLabel="Cancel editing"
+            onPress={composer.cancelEdit}
+          />
+        )}
+        {unresponsive ? (
+          <NoteRow
+            icon="exclamationmark.triangle"
+            title="Not responding"
+            detail=" · stop again to force it"
+            action="Force stop"
+            onPress={composer.stop}
+          />
+        ) : null}
         {status === undefined ? null : <StatusLine status={status} />}
       </html.div>
     </Inset>
   );
 }
 
-function EditingLine() {
-  const composer = useComposerContext();
-  const queued = composer.edit?.message.kind === "queued";
-
-  return (
-    <html.div style={styles.row}>
-      <NoteGlyph name="pencil" />
-      <html.span style={[textStyles.meta, styles.text]}>
-        <html.span style={textTones.label}>Editing</html.span>
-        {queued ? " · a queued message" : " · the chat goes on from your edit"}
-      </html.span>
-      <LineAction
-        label="Cancel"
-        accessibilityLabel="Cancel editing"
-        onPress={composer.cancelEdit}
-      />
-    </html.div>
-  );
-}
-
-function NoteGlyph({ name }: { name: SFSymbol }) {
-  return (
-    <html.div style={styles.glyph}>
-      <Glyph name={name} size="chip" />
-    </html.div>
-  );
-}
-
-function LineAction({
-  label,
-  accessibilityLabel,
+function NoteRow({
+  icon,
+  title,
+  detail,
+  action,
+  actionLabel = action,
   onPress,
 }: {
-  label: string;
-  accessibilityLabel: string;
+  icon: SFSymbol;
+  title: string;
+  detail: string;
+  action: string;
+  actionLabel?: string;
   onPress: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      hitSlop={STOP_SLOP}
-      onPress={onPress}
-    >
-      {({ pressed }) => (
-        <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
-          {label}
-        </html.span>
-      )}
-    </Pressable>
-  );
-}
-
-function UnresponsiveLine() {
-  const composer = useComposerContext();
-
-  return (
     <html.div style={styles.row}>
-      <NoteGlyph name="exclamationmark.triangle" />
+      <html.div style={styles.glyph}>
+        <Glyph name={icon} size="chip" />
+      </html.div>
       <html.span style={[textStyles.meta, styles.text]}>
-        <html.span style={textTones.label}>Not responding</html.span>
-        {" · stop again to force it"}
+        <html.span style={textTones.label}>{title}</html.span>
+        {detail}
       </html.span>
-      <LineAction label="Force stop" accessibilityLabel="Force stop" onPress={composer.stop} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        hitSlop={STOP_SLOP}
+        onPress={onPress}
+      >
+        {({ pressed }) => (
+          <html.span style={[textStyles.meta, textTones.label, pressed && styles.pressed]}>
+            {action}
+          </html.span>
+        )}
+      </Pressable>
     </html.div>
   );
 }

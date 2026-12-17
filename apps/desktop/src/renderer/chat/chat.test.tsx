@@ -86,6 +86,7 @@ describe("ChatTranscript", () => {
         sequence: "1",
         text: "Keep pinned chats visible when I load older conversations.",
         work: { steps: 1, calls: 1, failed: 0, last: "pnpm --dir apps/renderer test" },
+        steps: [],
         answer: {
           id: "reply_1",
           created_at: new Date(endMs).toISOString(),
@@ -144,6 +145,7 @@ describe("ChatTranscript", () => {
         sequence: "2",
         text: "Check the archive and search results too.",
         work: { steps: 2, calls: 1, failed: 0, last: "Checking archived chats" },
+        steps: [],
       },
     ];
     const live: ChatsLive = {
@@ -191,6 +193,7 @@ describe("ChatTranscript", () => {
         sequence: "2",
         text: "Go.",
         work: {},
+        steps: [],
       },
     ];
 
@@ -215,6 +218,7 @@ describe("ChatTranscript", () => {
         sequence: "2",
         text: "Check the archive and search results too.",
         work: { steps: 1, calls: 1, failed: 0, last: "Checking archived chats" },
+        steps: [],
       },
     ];
     const steered: readonly StoreItem[] = [
@@ -247,6 +251,7 @@ describe("ChatTranscript", () => {
       sequence: "3",
       text: "Dedupe the pages",
       work: { steps: 2, calls: 2 },
+      steps: [],
     };
     const runs: readonly ChatsRunView[] = [
       {
@@ -291,6 +296,7 @@ describe("ChatTranscript", () => {
       sequence: "4",
       text: "Run the long job",
       work: { steps: 1, calls: 1, failed: 1 },
+      steps: [],
     };
     const runs: readonly ChatsRunView[] = [
       {
@@ -317,6 +323,7 @@ describe("ChatTranscript", () => {
       sequence: "6",
       text: "Count the frames",
       work: { steps: 1, calls: 1 },
+      steps: [],
     };
     const runs: readonly ChatsRunView[] = [
       {
@@ -383,6 +390,7 @@ describe("ChatTranscript", () => {
       sequence: "5",
       text: "Try again",
       work: {},
+      steps: [],
     };
     const runs: readonly ChatsRunView[] = [
       {
@@ -409,6 +417,7 @@ describe("ChatTranscript", () => {
       sequence: "5",
       text: "Go on",
       work: {},
+      steps: [],
     };
     const failed = (failure: ChatsRunView["failure"], error: string): string =>
       renderToStaticMarkup(
@@ -475,7 +484,15 @@ describe("ChatTranscript", () => {
       open: () => undefined,
     };
     const turns: readonly ChatsTurn[] = [
-      { id: "turn_ask", run: "run_1", created_at: at, sequence: "1", text: "Fix it.", work: {} },
+      {
+        id: "turn_ask",
+        run: "run_1",
+        created_at: at,
+        sequence: "1",
+        text: "Fix it.",
+        work: {},
+        steps: [],
+      },
       {
         id: "turn_report",
         run: "run_1",
@@ -485,6 +502,7 @@ describe("ChatTranscript", () => {
         end: "failed",
         text: "The pager audit ran out of budget.",
         work: {},
+        steps: [],
       },
       {
         id: "turn_answer",
@@ -494,6 +512,7 @@ describe("ChatTranscript", () => {
         answers: { question: "Should I squash the 6 commits?" },
         text: "The user answered your earlier question:\nSquash: yes",
         work: {},
+        steps: [],
       },
     ];
     const runs: readonly ChatsRunView[] = [
@@ -551,6 +570,7 @@ describe("ChatTranscript", () => {
       sequence: String(index * 10),
       text: `Question ${String(index)}`,
       work: { steps: 1 },
+      steps: [],
       answer: {
         id: `answer_${String(index)}`,
         created_at: "2026-12-11T16:58:01.000Z",

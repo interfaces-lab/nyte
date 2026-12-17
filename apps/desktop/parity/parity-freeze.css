@@ -24,9 +24,16 @@ body,
 }
 
 /* Paper has no desktop behind the window, so the vibrancy backdrop resolves to the
-   opaque chrome and surface colours. Popups keep their glass. */
-:root {
+   opaque chrome and surface colours. Glass leaves the window transparent so audits can
+   read true RGBA channels and composite over calibrated vibrancy backdrops. */
+:root[data-parity-material="paper"] {
   --nyte-window-wash: var(--nyte-bg-chrome);
   --nyte-sidebar-material: transparent;
   --nyte-surface-material: var(--nyte-bg-base);
+}
+
+:root[data-parity-material="glass"],
+:root[data-parity-material="glass"] body,
+:root[data-parity-material="glass"] #root {
+  background: transparent;
 }

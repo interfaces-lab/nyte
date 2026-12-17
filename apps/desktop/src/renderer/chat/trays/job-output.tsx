@@ -50,7 +50,7 @@ export function terminalText(raw: string): string {
 }
 
 function followOutput(
-  connection: Connection,
+  connection: Pick<Connection, "watch">,
   params: Params<"terminals.attach">,
   onOutput: (event: TerminalsOutput) => void,
   onError: (message: string) => void,
@@ -74,10 +74,13 @@ function followOutput(
 }
 
 interface Output {
+  readonly key: string;
   readonly raw: string;
   readonly cut: boolean;
   readonly error?: string;
 }
+
+const EMPTY_OUTPUT = (key: string): Output => ({ key, raw: "", cut: false });
 
 /**
  * Follows a job's terminal with `terminals.attach` from its first byte the server still keeps, and
@@ -86,15 +89,19 @@ interface Output {
 export function JobOutput({
   connection,
   terminal,
+  fallback,
 }: {
-  readonly connection: Connection;
+  readonly connection: Pick<Connection, "watch">;
   readonly terminal: TerminalsTerminal | undefined;
+  readonly fallback?: string;
 }): ReactElement {
-  const [output, setOutput] = useState<Output>({ raw: "", cut: false });
-  const scroller = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
   const id = terminal?.id;
   const epoch = terminal?.epoch;
+  const streamKey = `${id ?? ""}:${String(epoch ?? "")}`;
+  const [output, setOutput] = useState<Output>(() => EMPTY_OUTPUT(streamKey));
+  const scroller = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const currentOutput = output.key === streamKey ? output : EMPTY_OUTPUT(streamKey);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output stream for as long as the view shows it.
   useEffect(() => {
@@ -104,23 +111,34 @@ export function JobOutput({
       connection,
       epoch === undefined ? { id } : { id, after: 0, epoch },
       (event) =>
-        setOutput((current) => {
-          const raw = event.reset === true ? event.data : current.raw + event.data;
+        setOutput((previous) => {
+          const base = previous.key === streamKey ? previous : EMPTY_OUTPUT(streamKey);
+          const raw = event.reset === true ? event.data : base.raw + event.data;
           const cut = (event.reset === true && event.offset > 0) || raw.length > KEPT_BYTES;
 
-          return { raw: raw.slice(-KEPT_BYTES), cut: current.cut || cut };
+          return { key: streamKey, raw: raw.slice(-KEPT_BYTES), cut: base.cut || cut };
         }),
-      (error) => setOutput((current) => ({ ...current, error })),
+      (error) =>
+        setOutput((previous) => ({
+          ...(previous.key === streamKey ? previous : EMPTY_OUTPUT(streamKey)),
+          error,
+        })),
     );
-  }, [connection, id, epoch]);
+  }, [connection, id, epoch, streamKey]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the view at the end as output arrives, before paint
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [output.raw]);
+  }, [currentOutput.raw]);
 
-  const shown = terminalText(output.raw);
+  const shown = terminalText(currentOutput.raw);
+  const display =
+    shown.length > 0
+      ? shown
+      : currentOutput.error !== undefined
+        ? ""
+        : (fallback ?? "No output yet.");
 
   return (
     <div
@@ -133,16 +151,12 @@ export function JobOutput({
       }}
       {...props(styles.scroll)}
     >
-      {output.cut && <p {...props(text.sm, styles.note)}>Earlier output is no longer kept.</p>}
-      <pre {...props(text.code, styles.output)}>
-        {shown.length > 0
-          ? shown
-          : id === undefined || output.error !== undefined
-            ? ""
-            : "No output yet."}
-      </pre>
-      {output.error !== undefined && (
-        <p {...props(text.sm, styles.note)}>Couldn’t read the output: {output.error}</p>
+      {currentOutput.cut && (
+        <p {...props(text.sm, styles.note)}>Earlier output is no longer kept.</p>
+      )}
+      <pre {...props(text.code, styles.output)}>{display}</pre>
+      {currentOutput.error !== undefined && (
+        <p {...props(text.sm, styles.note)}>Couldn’t read the output: {currentOutput.error}</p>
       )}
     </div>
   );

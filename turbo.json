@@ -14,7 +14,14 @@
     "build": {
       "dependsOn": ["^build"],
       "passThroughEnv": ["CENTRAL_LICENSE_KEY"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**"
+      ],
       "outputs": [".output/**", "dist/**", "out/**"]
     },
     "@nyte-ai/ui#build": {
@@ -24,7 +31,11 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "src/glyphs/selected.generated.ts",
-        "$TURBO_ROOT$/scripts/icons.mjs"
+        "$TURBO_ROOT$/scripts/icons.mjs",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**"
       ],
       "outputs": ["dist/**"]
     },
@@ -36,14 +47,25 @@
         "$TURBO_DEFAULT$",
         ".env*",
         "src/lib/icon-set/selected.generated.ts",
-        "$TURBO_ROOT$/scripts/icons.mjs"
+        "$TURBO_ROOT$/scripts/icons.mjs",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**"
       ],
       "outputs": [".output/**", "dist/**"]
     },
     "@nyte-ai/tui#build": {
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/content/docs/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/content/docs/**",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**"
+      ],
       "outputs": [
         "dist/nyte",
         "dist/nyte.exe",
@@ -57,11 +79,26 @@
       "dependsOn": ["^build"],
       "env": ["NYTE_RELEASE_VERSION"],
       "passThroughEnv": ["CENTRAL_LICENSE_KEY"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**"
+      ],
       "outputs": ["dist/**"]
     },
     "@nyte-ai/desktop#build": {
       "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.test.*",
+        "!**/*.browser-test.*",
+        "!**/test/**",
+        "!**/e2e/**",
+        "!parity/**"
+      ],
       "outputs": ["out/main/**", "out/preload/**", "out/renderer/**"]
     },
     "package": {

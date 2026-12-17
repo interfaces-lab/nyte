@@ -101,7 +101,7 @@ export function addCenter(card: CardGeometry): { x: number; y: number } {
 export function useCapsuleGeometry(keyboardEnabled = true) {
   const keyboardHeight = useKeyboardHeight();
   const insets = useScreenInsets();
-  const windowBottomInset = insets.keyboardOffset;
+  const windowBottomInset = insets.bottom;
   const screen = useWindowDimensions();
   const [measured, setMeasured] = useState<{ left: number; width: number }>();
   const strip = useSharedValue(0);

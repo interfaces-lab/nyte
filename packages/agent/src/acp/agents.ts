@@ -22,6 +22,7 @@ export const ANTIGRAVITY: AcpAgent = {
   command: "agy",
   args: ["acp", "--dangerously-skip-permissions"],
   resolveSteeringMode(capabilities) {
+    if (capabilities.protocolGeneration !== 1) return undefined;
     const match = /^v?(\d+)\.(\d+)/u.exec(capabilities.version?.trim() ?? "");
 
     if (match === null) return undefined;

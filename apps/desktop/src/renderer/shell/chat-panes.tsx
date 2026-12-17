@@ -50,23 +50,22 @@ import {
   PaneHeader,
   PaneTitle,
 } from "./pane-chrome.tsx";
-import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES, paneMenu } from "./tab-state.ts";
-import type { ChatLayout, ChatPane, TabAction } from "./tab-state.ts";
-import { NewTabButton, RenameTitle, TabMenuItems } from "./tab-strip.tsx";
-import type { TabStripProps } from "./tab-strip.tsx";
+import { CHAT_PANE_MIN_WIDTH, chatRules, MAX_CHAT_PANES, paneMenu } from "./chat-layout.ts";
+import type { ChatLayout, ChatLayoutAction, ChatPane } from "./chat-layout.ts";
+import { PaneMenuItems, RenameTitle } from "./pane-menu.tsx";
+import type { PaneChatActions } from "./pane-menu.tsx";
 
-/** What every chat pane of the tab on screen needs from the window. */
+/** What every chat pane of the window needs from it. */
 export interface ChatPaneServices {
   readonly connection: Connection;
-  readonly tabId: string;
   readonly mac: boolean;
   readonly disabled: boolean;
   readonly chats: readonly ChatsRow[];
   readonly rowFor: (chatId: IdChat) => ChatsRow | undefined;
   /** The chats that wait on the person, whose runs count as going. */
   readonly blockedChatIds: ReadonlySet<IdChat>;
-  /** The window's tabs. With one there is no strip, and the first pane's header stands in for it. */
-  readonly tabs: Omit<TabStripProps, "mac">;
+  /** What the menu on each pane's title does with its chat. */
+  readonly chatActions: PaneChatActions;
   /** The chat that started this one, which its header offers a way back to. */
   readonly findParent: (chatId: IdChat) => IdChat | undefined;
   readonly onOpenParent: (parent: IdChat) => void;
@@ -74,15 +73,10 @@ export interface ChatPaneServices {
   readonly activityRecords: readonly ActivityRecord[];
   readonly workspaces: readonly WorkspacesWorkspace[];
   readonly draftFolder: string | undefined;
-  readonly onTabAction: (action: TabAction) => void;
+  readonly onLayoutAction: (action: ChatLayoutAction) => void;
   readonly onSelectFolder: (folder: string | undefined) => void;
   readonly onPickFolder: () => void;
-  readonly onOpenChat: (
-    child: IdChat,
-    parent: IdChat,
-    row: ChatsRow | undefined,
-    intent?: "next-to-parent",
-  ) => void;
+  readonly onOpenChat: (child: IdChat, parent: IdChat, row: ChatsRow | undefined) => void;
   readonly onMarkRead: (chatId: IdChat) => void;
   /** Moves the pane to a window of its own. */
   readonly onOpenInNewWindow: (pane: PaneNode<ChatPane>) => void;
@@ -94,14 +88,13 @@ const METRICS: PaneMetrics = { gap: CARD_GAP, min: { width: CHAT_PANE_MIN_WIDTH,
 
 const PROBE: ChatPane = { kind: "draft", draft: "probe" };
 
-/** The narrowest a tab's chat panes get side by side, for the workbench to leave them. */
+/** The narrowest the chat panes get side by side, for the workbench to leave them. */
 export function chatLayoutMinWidth(layout: ChatLayout): number {
   return minimumLength(layout.root, "row", METRICS);
 }
 
 const styles = create({
   control: { display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
-  preview: { fontStyle: "italic" },
   renameSlot: {
     display: "flex",
     flex: "0 1 auto",
@@ -152,13 +145,13 @@ function renderChatPane(pane: PaneNode<ChatPane>): ReactNode {
 }
 
 /**
- * The chat panes of one window tab: one chat or New Chat per pane, split side by side or stacked.
- * The layout engine places them; this owns what a split and a close mean for the tab, and dresses
+ * The window's chat panes: one chat or New Chat per pane, split side by side or stacked. The
+ * layout engine places them; this owns what a split and a close mean for the window, and dresses
  * each pane as a card on the window. A pane's first row is the one title it has: the chat's name
- * with the menu its tab would carry, its folder, then the pane's actions, which name what they ask
- * of the engine. The top start pane offers New Chat Tab while the window has one tab. Under its
- * header the focused pane seats the closed workbench's rail at its end edge. A sidebar chat
- * dragged over the panes shows where it would land, and lands there on release.
+ * with the chat's menu, its folder, then the pane's actions, which name what they ask of the
+ * engine. Under its header the focused pane seats the closed workbench's rail at its end
+ * edge. A sidebar chat dragged over the panes shows where it would land, and lands there on
+ * release.
  */
 export function ChatPanes({
   layout,
@@ -219,7 +212,7 @@ export function ChatPanes({
     const hit = place(drag);
 
     if (hit === undefined) return;
-    services.onTabAction({
+    services.onLayoutAction({
       kind: "drop-chat",
       chatId: drag.chatId,
       pane: hit.pane,
@@ -245,16 +238,15 @@ export function ChatPanes({
       <PaneLayout
         ref={handle}
         layout={layout}
-        onAction={(action) => services.onTabAction({ kind: "pane", tabId: services.tabId, action })}
-        onSplit={(pane, edge) => services.onTabAction({ kind: "split", edge, pane })}
-        onClose={(pane) =>
-          services.onTabAction({ kind: "close-pane", tabId: services.tabId, pane })
-        }
+        onAction={(action) => services.onLayoutAction({ kind: "pane", action })}
+        onSplit={(pane, edge) => services.onLayoutAction({ kind: "split", edge, pane })}
+        onClose={(pane) => services.onLayoutAction({ kind: "close-pane", pane })}
         maxGroups={MAX_CHAT_PANES}
         renderPane={renderChatPane}
         paneLabel={(pane) => paneTitle(pane.content, services.rowFor)}
         metrics={METRICS}
         separatorLabel="Resize chat panes"
+        separatorRule="none"
         paneStyle={cardPane}
         drop={drop}
         dropStyle={cardDrop}
@@ -307,9 +299,8 @@ function ChatPaneView({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactEle
               onSelectFolder={services.onSelectFolder}
               onPickFolder={services.onPickFolder}
               onCreatedChat={(chatId) =>
-                services.onTabAction({
+                services.onLayoutAction({
                   kind: "pane",
-                  tabId: services.tabId,
                   action: {
                     kind: "replace",
                     pane: pane.id,
@@ -339,22 +330,17 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
   const actions = usePaneActions();
   const services = useServices();
   const [renaming, setRenaming] = useState(false);
-  const { mac, tabId, tabs } = services;
+  const { mac, chatActions } = services;
   const chat = pane.content.kind === "chat" ? pane.content.chat : undefined;
   const row = chat === undefined ? undefined : services.rowFor(chat);
   const stage = useChatStage(chat);
   const folder = chat === undefined ? undefined : (stage?.folder ?? row?.folder);
   const parent = chat === undefined ? undefined : services.findParent(chat);
   const title = paneTitle(pane.content, services.rowFor);
-  const preview = tabs.tabs.find((tab) => tab.id === tabId)?.preview === true;
-  const menu = paneMenu(row, preview, services.blockedChatIds);
+  const menu = paneMenu(row, services.blockedChatIds);
 
   const name = (
-    <PaneTitle
-      label={preview ? <span {...props(styles.preview)}>{title}</span> : title}
-      detail={folder === undefined ? undefined : basename(folder)}
-      onDoubleClick={preview ? () => tabs.onKeep(tabId) : undefined}
-    />
+    <PaneTitle label={title} detail={folder === undefined ? undefined : basename(folder)} />
   );
 
   return (
@@ -374,35 +360,25 @@ function ChatPaneHeader({ pane }: { readonly pane: PaneNode<ChatPane> }): ReactE
           <RenameTitle
             title={title}
             xstyle={styles.rename}
-            onRename={(next) => tabs.onRenameChat(row.id, next)}
+            onRename={(next) => chatActions.onRenameChat(row.id, next)}
             onDone={() => setRenaming(false)}
           />
         </span>
-      ) : !menu.keepOpen && menu.chat === undefined ? (
+      ) : menu === undefined ? (
         name
       ) : (
         <ContextMenu>
           <ContextMenuTrigger render={name} />
           <ContextMenuContent aria-label={`${title} actions`}>
-            <TabMenuItems
+            <PaneMenuItems
               title={title}
-              menu={menu}
-              mac={mac}
-              onKeep={() => tabs.onKeep(tabId)}
-              onClose={() => tabs.onClose(tabId)}
-              onCloseOthers={() => tabs.onCloseOthers(tabId)}
-              onCloseRight={() => tabs.onCloseRight(tabId)}
-              onPinChat={tabs.onPinChat}
+              chat={menu}
+              onPinChat={chatActions.onPinChat}
               onRename={() => setRenaming(true)}
-              onForkChat={tabs.onForkChat}
+              onForkChat={chatActions.onForkChat}
             />
           </ContextMenuContent>
         </ContextMenu>
-      )}
-      {tabs.tabs.length < 2 && state.topStart && (
-        <span {...props(styles.control)}>
-          <NewTabButton mac={mac} onNewTab={tabs.onNewTab} />
-        </span>
       )}
       <PaneActions>
         {!state.zoomed && (

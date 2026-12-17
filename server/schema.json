@@ -568,7 +568,11 @@
           "type": "object",
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
-            "full_inbox": { "type": "boolean" }
+            "full_inbox": { "type": "boolean" },
+            "brief": {
+              "type": "boolean",
+              "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+            }
           },
           "required": ["chat"],
           "additionalProperties": false
@@ -664,7 +668,7 @@
         "events": { "$ref": "#/$defs/chats.ListChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Pinned roots are also listed in pinned, up to 50 within the byte budget, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, and the chats an agent started and the side chats whose run is going, up to 50, all within 48 KB for every 50 asked. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
+      "description": "Pinned roots are also listed in pinned, up to 50, so a pin stays visible outside the latest page. Follow the list of chats. Every event is a full snapshot of the top window: the newest non-archived chats no agent started, limit of them, 50 unless given and at most 1000, newest change first, more when older ones are there, within 48 KB for every 50 asked, then the chats an agent started and the side chats whose run is going, up to 50, which share a further 48 KB with pinned, so they never crowd out the newest chats. Replace what you hold with each event; to show more, call again with a larger limit. A row says what names the chat and where it is, its newest run's status unless that run completed, how many messages wait in its inbox, archived when it is, and unread when the assistant's message, a tool result or a compaction landed, or a run ended, after the chat's read marker, which chats.mark_read moves, retrying while its going run waits out a provider error before it tries again, tools, the tool kinds its runs may use, when they may not use every kind, model, the model its next run answers with unless it follows the server's default, started_at, when its going run started, activity, on a chat an agent started, what that run is doing now: its latest open call, with the tool's name, label and tool as a step has them and its input when small, or that it is thinking or writing its reply, error and failure, what ended its newest run when that failed, and new while it has never run. Archived and deleted chats leave the snapshot; chats.list with archived lists archived chats. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2305,112 +2309,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "push.devices": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "devices": { "type": "array", "items": { "$ref": "#/$defs/push.Registered" } }
-          },
-          "required": ["devices"]
-        }
-      },
-      "description": "Read the devices registered for pushes: each one's node key and name, the app and APNs environment it registered, which of its tokens the server holds, and whether it is in the foreground now. The tokens themselves are never sent.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "push.foreground": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "events": { "type": "object", "properties": {} },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Hold this call while the app is in the foreground, and cancel it when the app goes to the background. The first event says the server has it. While it is held, the device is sent no alerts and no Live Activity updates, since its open connection already shows the same things; once it ends, the server sends the device's Live Activity what it missed. A connection that closes ends it too. Only a device paired over the tailnet holds one.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "push.register": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "topic": {
-              "type": "string",
-              "description": "the app's bundle ID, such as dev.nyte.ios: the topic APNs delivers the device's pushes to"
-            },
-            "environment": {
-              "$ref": "#/$defs/push.Environment",
-              "description": "the aps-environment the build was signed with: sandbox for a development build, production for TestFlight, preview and App Store builds. A token works only in its own environment."
-            },
-            "token": {
-              "type": "string",
-              "description": "the device token iOS gave the app for remote notifications, in hex; without it the device gets no alerts"
-            },
-            "activity_token": {
-              "type": "string",
-              "description": "the push token of the app's running Live Activity, in hex; without it the server updates no Live Activity on the device"
-            },
-            "start_token": {
-              "type": "string",
-              "description": "the Live Activity push-to-start token, in hex (iOS 17.2 and later), so the server can start the activity while the app is in the background"
-            },
-            "attributes_type": {
-              "type": "string",
-              "description": "with start_token, the name of the ActivityAttributes type the server starts"
-            },
-            "attributes": {
-              "$ref": "#/$defs/api.JSONObject",
-              "description": "with start_token, the activity's attributes as ActivityKit decodes them, up to 2 KB"
-            }
-          },
-          "required": ["topic", "environment"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Register this device for pushes, replacing what it registered before. Only a device paired over the tailnet registers, and its registration goes when it is unpaired. Call it again whenever iOS gives the app a new token: on launch, when a Live Activity's push token changes, and when the activity ends (leave activity_token out then). The server sends pushes only once the owner has set push.apns_key, push.apns_key_id and push.apns_team_id.\n\nAlerts go to token with apns-push-type alert. The payload is {\"aps\":{\"alert\":{\"title\",\"body\"},\"sound\":\"default\",\"category\",\"thread-id\"},\"nyte\":{\"server\",\"chat\",\"event\",...}}: thread-id is the chat's ID, and nyte.server is the server's ID, as server.version reports it. category is one of:\n- needs-you: an agent waits on the owner. nyte.record is the activity record's ID, to answer with activity.act, and nyte.kind its kind: question, permission, secret or auth. The body is \"Needs your answer\", \"Needs your approval\", \"Needs a secret\" or \"Needs you to sign in\".\n- done: a run completed (notifications.done). nyte.run is the run's ID. The body is \"Done\".\n- failed: a run failed (notifications.failed). nyte.run is the run's ID. The body is \"Failed: \" and the run's error on one line, cut to 120 characters.\n- test: push.test.\nThe title is the chat's title, or \"New chat\". Alerts follow notifications.enabled, notifications.waiting, notifications.done and notifications.failed; a done or failed chat an agent started alerts only with notifications.subagents; an archived chat never alerts. A stopped run sends nothing.\n\nLive Activity pushes go to activity_token, or to start_token to start one, with apns-push-type liveactivity and the topic followed by .push-type.liveactivity, whenever what the activity shows changes, and every 10 minutes while something is shown. Their aps is {\"timestamp\",\"event\",\"content-state\":{\"props\":{...}},\"stale-date\"}: the content state of a Voltra dynamic Live Activity. event is update; start, with attributes-type, attributes and an alert, when only start_token is registered; or end, with dismissal-date, once nothing works or waits, after which the server forgets activity_token. stale-date is 15 minutes on, so an activity whose server has gone dims. props is {\"server\",\"waiting\":[{\"chat\",\"title\",\"kind\"}],\"working\":[{\"chat\",\"title\",\"since\"}],\"waiting_count\",\"working_count\"}: the chats whose agents wait on the owner, then the chats no agent started whose runs are going, up to three of each with their counts, since being when the run was queued, in Unix seconds.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "push.test": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "devices": { "type": "array", "items": { "$ref": "#/$defs/push.Tried" } }
-          },
-          "required": ["devices"]
-        }
-      },
-      "description": "Send every device registered with a device token an alert that says pushes work, and answer with how each went: sent, or APNs's reason, such as BadDeviceToken for a token of the other environment or InvalidProviderToken for a wrong key ID or team ID. Fails with conflict until push.apns_key, push.apns_key_id and push.apns_team_id are set.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "push.unregister": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Remove this device's push registration: the server sends it no more alerts and updates no Live Activity on it. Only a device paired over the tailnet has one; unpairing a device removes its registration too. Removing one that isn't there changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "runs.append": {
       "type": "object",
       "properties": {
@@ -3112,9 +3010,14 @@
         "events": {
           "type": "object",
           "properties": {
-            "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Setting" } }
+            "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Setting" } },
+            "sections": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/settings.Section" },
+              "description": "the icons the server and the extensions connected gave sections, one per title: the server's first, then each extension's by name"
+            }
           },
-          "required": ["settings"]
+          "required": ["settings", "sections"]
         },
         "result": { "type": "object", "properties": {} }
       },
@@ -3494,14 +3397,18 @@
           "type": "object",
           "properties": {
             "chat": { "$ref": "#/$defs/id.Chat" },
-            "before": { "$ref": "#/$defs/id.Entry" }
+            "before": { "$ref": "#/$defs/id.Entry" },
+            "brief": {
+              "type": "boolean",
+              "description": "read each turn's steps as work.list does with brief"
+            }
           },
           "required": ["chat", "before"],
           "additionalProperties": false
         },
         "result": { "$ref": "#/$defs/chats.Turns" }
       },
-      "description": "Read the page of turns before one on the chat's path, as turns.watch has turns: before is a turn's id, such as earlier from turns.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.",
+      "description": "Read the page of turns before one on the chat's path, as turns.watch has turns, steps included, brief with brief: before is a turn's id, such as earlier from turns.watch or from a page before. It holds up to 20 turns or 64 KB of them, oldest first, and earlier when older ones are left, and the runs they belong to. A turn no longer on the chat's path, because it was edited or moved since, is refused as a conflict. head is the chat's.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3512,14 +3419,20 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
+          "properties": {
+            "chat": { "$ref": "#/$defs/id.Chat" },
+            "brief": {
+              "type": "boolean",
+              "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+            }
+          },
           "required": ["chat"],
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/chats.Change" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Read a turn's work with work.list or work.watch, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, and thinking and tools' output, which carry only their kind here; work.watch carries their text. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
+      "description": "Follow one chat. Every event is a full snapshot of the chat and its latest turns: replace what you hold with it. A turn is one of the owner's messages on the chat's path and the work that answered it, up to the next message: the message's text, at most 8 KB, with clipped its whole length when longer; branch, its place among the messages an edit made beside it, with prev and next the entry to pass to chats.move to take up the branch before or after it where it was left; work, how many of the assistant's messages and tool results it took, how many results didn't end ok, and while it is the latest turn its latest call as a line; and answer, the turn's last entry when that is the assistant's message without tool calls, at most 16 KB. A compaction chats.compact asked for is a turn of its own, named by the compaction's entry: it has no text, compacted in its work, and the summary as its one step, so the turn before it keeps its answer and run; a compaction a run saved in the middle of its work is a step of that run's turn. Each turn carries its steps, the latest page of them as work.list sends it, brief with brief, and earlier_steps when older ones are left: read those with work.list, a clipped text whole with entries.read, and older turns with turns.list, passing earlier, which names the oldest turn sent when there are older ones. Each snapshot holds up to 20 turns or 64 KB of them, not counting their steps. The call then keeps the turn it began at: while that turn stays on the chat's path, every event starts there, up to 40 turns or 128 KB, so pages read with turns.list before earlier still join the snapshot without overlap. When earlier changes they no longer join it: drop them. runs are the runs the turns belong to: status, error, times, usage, every response's tokens and cost added up, and the change card's first 10 files with how many more there are and every file's lines summed; before and after on the card are trees to pass to git.changes and git.patches to review what the run left changed. before and after on a run name the folder when it was claimed and when it ended. The going run says what it is waiting on in waiting: on owner while a question, secret or permission it asked waits for the owner's answer, or on subagent while a call waits for a subagent's run, with the subagent's chat and title; and in retry, the provider error it is waiting out, the attempt that failed and when the next starts. A run that failed on quota says in resets_at when the provider said the quota resets, when its engine was told. A run marked partial goes on past the chat's path, which was moved back into it, so it has no status and shows no ending. head is the entry the path ends at. context on the chat is how many tokens the latest response on the path took in all, to show against its model's context_window; it is absent from a compaction until the next response. inbox holds the first 10 waiting messages in the order they are delivered, which inbox.move changes, each text at most 1 KB, waiting how many there are, and waiting_ids the ID of every one in the same order, so a client finds a message it sent though it is past the first 10. live is the run's unsaved work: the reply being written, thinking and tools' output, and a named tool's input; with brief, thinking and tools' output carry only their kind. A compaction item says the run is summarizing the chat: a run chats.compact started has one from the moment it is admitted until its compaction lands, and a run that compacts in the middle of its work has one while its engine shows it. A tool's item is named by its call's ID and a reply's by the engine's, which can be the same: tell them apart by kind. live always lists every active item whole, capped to 16 KB in all, with offset naming where an item's tail starts when longer than its remaining budget. An event without live means none is left. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3599,7 +3512,7 @@
         "events": { "$ref": "#/$defs/chats.WorkChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, but with the text of thinking and of tools' output and a named tool's input, and only while the turn is the chat's latest; with brief, thinking and tools' output carry only their kind there, as in turns.watch. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
+      "description": "Follow the work of one turn on the chat's path. Every event is a full snapshot of the turn's latest steps, up to 96 KB, oldest first, with earlier, the first step's key, when older ones are left: replace what you hold with it. A step is one piece of the work, named by key: text or thinking the assistant wrote, at most 2 KB, a compaction's summary, at most 2 KB, or a tool call, keyed call: and its ID, with its name and label, a line saying what it does, its input when that takes at most 2 KB, child, the chat it delegated to or works with, from the moment it does, and once its result has landed result, the result's entry, outcome, at most 2 KB of its output and the files it wrote with their lines. clipped is a text's whole length when it was cut; read it whole with entries.read. The turn's answer is its last step. Pass brief to read the work as a transcript draws it, by what each call was and how it ended: a tool call's step then has no output, files or images, and of the calls made inside it only those that delegate, so a page holds many more steps. live is as turns.watch has it, brief with brief, and only while the turn is the chat's latest. When the chat was edited or moved so the turn is off the chat's path, the call is refused as a conflict. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4614,9 +4527,18 @@
         "clipped": { "type": "integer" },
         "branch": { "$ref": "#/$defs/chats.Branch" },
         "work": { "$ref": "#/$defs/chats.Work" },
-        "answer": { "$ref": "#/$defs/chats.Reply" }
+        "answer": { "$ref": "#/$defs/chats.Reply" },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chats.Step" },
+          "description": "the turn's latest steps as work.list sends them, brief when the call asked for it"
+        },
+        "earlier_steps": {
+          "type": "string",
+          "description": "with steps, the first step's key when older ones are left, to pass to work.list as before"
+        }
       },
-      "required": ["created_at", "sequence", "id", "run", "work"]
+      "required": ["created_at", "sequence", "id", "run", "work", "steps"]
     },
     "chats.Turns": {
       "type": "object",
@@ -5183,6 +5105,11 @@
         "tools": { "type": "array", "items": { "$ref": "#/$defs/extensions.Tool" } },
         "commands": { "type": "array", "items": { "$ref": "#/$defs/extensions.Command" } },
         "settings": { "type": "array", "items": { "$ref": "#/$defs/settings.Declaration" } },
+        "settings_sections": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/settings.Section" },
+          "description": "icons for the sections its settings name"
+        },
         "prompts": {
           "type": "array",
           "items": { "$ref": "#/$defs/extensions.Prompt" },
@@ -5472,47 +5399,6 @@
       },
       "required": ["port", "address", "pid"]
     },
-    "push.Environment": { "type": "string", "enum": ["sandbox", "production"] },
-    "push.Registered": {
-      "type": "object",
-      "properties": {
-        "device": {
-          "type": "string",
-          "description": "the device's node key, as server.pairing.watch names it"
-        },
-        "name": { "type": "string" },
-        "topic": { "type": "string" },
-        "environment": { "$ref": "#/$defs/push.Environment" },
-        "alerts": {
-          "type": "boolean",
-          "description": "it registered a device token, so it gets alerts"
-        },
-        "activity": {
-          "type": "boolean",
-          "description": "it registered a running Live Activity's push token"
-        },
-        "start": { "type": "boolean", "description": "it registered a push-to-start token" },
-        "foreground": {
-          "type": "boolean",
-          "description": "it holds push.foreground now, so it is sent nothing"
-        },
-        "updated_at": { "type": "string" }
-      },
-      "required": ["device", "name", "topic", "environment", "updated_at"]
-    },
-    "push.Tried": {
-      "type": "object",
-      "properties": {
-        "device": { "type": "string" },
-        "name": { "type": "string" },
-        "sent": { "type": "boolean" },
-        "error": {
-          "type": "string",
-          "description": "why APNs didn't take it, such as BadDeviceToken or InvalidProviderToken"
-        }
-      },
-      "required": ["device", "name"]
-    },
     "resources.Catalog": {
       "type": "object",
       "properties": {
@@ -5601,6 +5487,85 @@
         "max": { "type": "number" }
       },
       "required": ["id", "title", "type"]
+    },
+    "settings.Icon": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "apps",
+        "archive",
+        "at",
+        "atom",
+        "bell",
+        "bolt",
+        "book",
+        "box-3d",
+        "brackets",
+        "browser",
+        "bubble",
+        "bug",
+        "camera",
+        "canvas-grid",
+        "chart",
+        "circles",
+        "clock",
+        "cloud",
+        "code-brackets",
+        "command",
+        "computer",
+        "console",
+        "cube",
+        "cursor-click",
+        "devices",
+        "diff",
+        "eye",
+        "file",
+        "filters",
+        "folder",
+        "git",
+        "git-branch",
+        "globe",
+        "hourglass",
+        "imac",
+        "key",
+        "keyboard",
+        "laptop",
+        "layers",
+        "lightbulb",
+        "list",
+        "lock",
+        "mcp",
+        "moon",
+        "paperclip",
+        "pencil",
+        "phone",
+        "plan",
+        "ruler",
+        "script",
+        "search",
+        "server",
+        "settings",
+        "shield",
+        "skills",
+        "sparkle",
+        "square-checklist",
+        "star",
+        "test-tube",
+        "trending",
+        "user",
+        "user-key",
+        "website",
+        "window-app",
+        "writing"
+      ]
+    },
+    "settings.Section": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "the section its settings name" },
+        "icon": { "$ref": "#/$defs/settings.Icon" }
+      },
+      "required": ["title", "icon"]
     },
     "settings.Setting": {
       "type": "object",
@@ -6399,11 +6364,6 @@
     "ports.forward",
     "ports.list",
     "ports.watch",
-    "push.devices",
-    "push.foreground",
-    "push.register",
-    "push.test",
-    "push.unregister",
     "runs.append",
     "runs.attachment",
     "runs.claim",
@@ -6531,7 +6491,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "cda651e292f2",
+  "hash": "42fc05651a8b",
   "services": {
     "type": "object",
     "properties": {

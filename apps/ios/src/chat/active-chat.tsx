@@ -12,9 +12,8 @@ import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { chatCanvases } from "./canvas-reads.ts";
 import type { ChatCanvases } from "./canvas-reads.ts";
-import { withKeptWork } from "./kept-transcript.ts";
 import { ChatFolder } from "./reply-links.tsx";
-import { useKeepTranscript, useKeptTranscript } from "./transcript-keeper.ts";
+import { useKeptTranscript } from "./transcript-keeper.ts";
 
 /** The chat a screen shows, as the shared feeds and view layer read it. */
 export interface ActiveChat {
@@ -49,11 +48,6 @@ export interface ActiveChat {
   readonly away: string | undefined;
   /** Whether what shows is current with the server. */
   readonly fresh: boolean;
-  /**
-   * Fresh, with every turn's steps read from the server on this visit rather than kept from the
-   * last one, so decisions about what the person has seen can rest on it.
-   */
-  readonly reconciled: boolean;
 }
 
 /** What rows read that changes far less often than the turns: who the chat is and its freshness. */
@@ -102,20 +96,12 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
   const waiting = unsent.some(
     (message) => message.create !== undefined && message.state !== "sent",
   );
-  const feed = useTurnsFeed(connection, waiting ? undefined : chat);
-  const kept = useKeptTranscript(chat);
-  const snapshot = feed.status === "ready" ? feed.data : kept?.snapshot;
-  const shown = useTranscriptTurns(connection, chat, snapshot);
-  const work = useTurnWork(
-    connection,
-    chat,
-    shown.turns.map((turn) => turn.id),
-    { brief: true },
-  );
-  const steps = withKeptWork(work, kept);
-  useKeepTranscript(chat, feed, steps.work);
-  const latest = steps.work.get(shown.turns.at(-1)?.id ?? "");
-  const live = (latest?.status === "ready" ? latest.data.live : undefined) ?? snapshot?.live;
+  const feed = useTurnsFeed(connection, waiting ? undefined : chat, 0, { brief: true });
+  const kept = useKeptTranscript(chat, feed);
+  const snapshot = feed.status === "ready" ? feed.data : kept;
+  const shown = useTranscriptTurns(connection, chat, snapshot, { brief: true });
+  const work = useTurnWork(connection, chat, shown.turns, { brief: true });
+  const live = snapshot?.live;
   const canvasFeed = useCanvasesFeed(connection, chat);
   const canvases = chatCanvases(connection, chat);
 
@@ -144,7 +130,7 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     turns: transcriptTurns({
       turns: shown.turns,
       runs: shown.runs,
-      work: steps.work,
+      work,
       live,
       canvases: canvasesByCall(
         canvasFeed.status === "ready" ? canvasFeed.data.canvases : undefined,
@@ -158,7 +144,6 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     host: status,
     away: hostUnavailableReason(status.status, host.name),
     fresh,
-    reconciled: fresh && !steps.kept,
   };
 
   return (

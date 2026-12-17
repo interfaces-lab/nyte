@@ -23,7 +23,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/language"
 	"github.com/interfaces-lab/nyte/server/models"
 	"github.com/interfaces-lab/nyte/server/ports"
-	"github.com/interfaces-lab/nyte/server/push"
 	"github.com/interfaces-lab/nyte/server/resources"
 	"github.com/interfaces-lab/nyte/server/secrets"
 	"github.com/interfaces-lab/nyte/server/settings"
@@ -63,9 +62,6 @@ type Options struct {
 	// After times Stop's wait for an engine to confirm; time.After when nil.
 	After func(time.Duration) <-chan time.Time
 
-	// APNs is where pushes go; Apple's hosts when zero.
-	APNs push.APNs
-
 	Log  *slog.Logger
 	Stop func()
 }
@@ -90,7 +86,6 @@ type App struct {
 	terminals *terminals.Terminals
 	language  *language.Language
 	data      *data.Server
-	pushes    *push.Push
 
 	maintaining sync.Mutex
 	pausing     sync.Mutex
@@ -157,7 +152,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	conversations := chats.New(records, files, opts.Version, choices, folderResources)
 	conversations.Outputs = opts.Attachments
 	conversations.Trees, conversations.After = trees, opts.After
-	owned := settings.New(records, builtIn)
+	owned := settings.New(records, builtIn, builtInSections)
 	added := extensions.New(records, owned, conversations)
 	called, err := loadName(ctx, records, opts.Name)
 	if err != nil {
@@ -190,15 +185,10 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		now, _ := called.now()
 		return now
 	}
-	pushes := push.New(push.Options{Store: records, Settings: owned, Activity: doing, ServerID: records.ID(), Name: said, APNs: opts.APNs, Log: opts.Log})
-	records.Ended = pushes.Ended
-	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Hostname: opts.Hostname, Name: said, Log: opts.Log, Paired: pushes.Keep})
-	if err := pushes.Start(); err != nil {
-		return nil, errors.Join(err, shells.Close(), servers.Close(), files.Close(), records.Close())
-	}
+	remote := tailscale.New(tailscale.Options{Dir: opts.Tailscale, ServerID: records.ID(), Hostname: opts.Hostname, Name: said, Log: opts.Log})
 
 	return &App{
-		API:       registry(opts, records.ID(), called, canvas.New(records), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, arranged, ports.New(channel), owned, added, kept, pushes),
+		API:       registry(opts, records.ID(), called, canvas.New(records), doing, conversations, choices, files, shells, servers, remote, folderResources, spaces, arranged, ports.New(channel), owned, added, kept),
 		Tailscale: remote,
 		Trees:     trees,
 		Routes: map[string]http.Handler{
@@ -217,7 +207,6 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		terminals: shells,
 		language:  servers,
 		data:      channel,
-		pushes:    pushes,
 	}, nil
 }
 
@@ -282,9 +271,9 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 }
 
 func Manifest() api.Manifest {
-	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn)
+	conversations, owned := chats.New(nil, nil, "", nil, nil), settings.New(nil, builtIn, builtInSections)
 
-	return registry(Options{}, "", nil, canvas.New(nil), activity.New(conversations.Answer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), desks.New(nil), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New(""), push.New(push.Options{})).Manifest()
+	return registry(Options{}, "", nil, canvas.New(nil), activity.New(conversations.Answer), conversations, models.New(nil), workspace.New(workspace.Options{}), terminals.New(nil, nil, nil), language.New(nil), tailscale.New(tailscale.Options{}), resources.New(nil, ""), workspaces.New(nil, ""), desks.New(nil), ports.New(nil), owned, extensions.New(nil, owned, conversations), secrets.New("")).Manifest()
 }
 
 func (a *App) Pause(ctx context.Context) error {
@@ -324,7 +313,6 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 func (a *App) Close() error {
 	a.data.Close()
 	a.secrets.Close()
-	a.pushes.Close()
 
 	a.pausing.Lock()
 	a.chats.Close()
@@ -333,7 +321,7 @@ func (a *App) Close() error {
 	return errors.Join(a.Tailscale.Close(), a.language.Close(), a.terminals.Close(), a.files.Close(), a.store.Close())
 }
 
-func registry(opts Options, serverID string, called *name, drawn *canvas.Service, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, spaces *workspaces.Workspaces, arranged *desks.Desks, forwarding *ports.Ports, owned *settings.Settings, added *extensions.Extensions, kept *secrets.Secrets, pushes *push.Push) *api.Registry {
+func registry(opts Options, serverID string, called *name, drawn *canvas.Service, doing *activity.Activity, conversations *chats.Chats, choices *models.Models, files *workspace.Workspace, shells *terminals.Terminals, servers *language.Language, remote *tailscale.Node, folderResources *resources.Resources, spaces *workspaces.Workspaces, arranged *desks.Desks, forwarding *ports.Ports, owned *settings.Settings, added *extensions.Extensions, kept *secrets.Secrets) *api.Registry {
 	var schema string
 
 	about := func() versionResult {
@@ -395,22 +383,27 @@ func registry(opts Options, serverID string, called *name, drawn *canvas.Service
 		spaces.Methods(),
 		arranged.Methods(),
 		forwarding.Methods(),
-		pushes.Methods(),
 	)...)
 	schema = r.Manifest().Hash()
 
 	return r
 }
 
-var builtIn = append([]settings.Declaration{
+var builtIn = []settings.Declaration{
 	{ID: "agents.keep_awake", Title: "Keep the Mac awake while agents work or a device is connected", Description: "While a run is working or a paired device is connected, the Nyte server keeps the Mac from going to sleep on its own, whatever app is open. Closing the lid or choosing Sleep still sleeps it, and the runs then pause or go on as the setting below says.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "agents.pause_on_sleep", Title: "Pause agents while the Mac sleeps", Description: "Runs that are working when the Mac goes to sleep are paused, and go on once it wakes and its network is back, or 45 seconds after it wakes.", Section: "Agents", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "storage.snapshot_days", Title: "Keep run snapshots for (days)", Description: "Each run keeps its folder as it was before and after, and the text its edits replaced, so its changes can be reviewed for this many days after it ends. Older runs keep the list of files they changed and the lines added and removed.", Section: "Storage", Type: settings.TypeInteger, Default: []byte("30"), Min: new(1.0), Max: new(3650.0)},
-	{ID: "notifications.enabled", Title: "Show notifications", Description: "Clients, and the iPhones paired once an APNs key is set below, notify the owner when a chat needs them, fails or is done, as the settings below choose.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
+	{ID: "notifications.enabled", Title: "Show notifications", Description: "Clients notify the owner when a chat needs them, fails or is done, as the settings below choose.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.waiting", Title: "Needs you", Description: "Notify when an agent asks a question or waits for an answer.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.failed", Title: "Failed", Description: "Notify when a run fails.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "notifications.done", Title: "Done", Description: "Notify when a run finishes.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "notifications.subagents", Title: "Include subagent chats", Description: "Notify for the chats agents start, too.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("false")},
 	{ID: "notifications.dock", Title: "Badge and bounce the Dock icon", Description: "The Nyte app's Dock icon counts the chats that need you, and bounces when one starts to while Nyte isn't in front.", Section: "Notifications", Type: settings.TypeSwitch, Default: []byte("true")},
 	{ID: "terminal.theme", Title: "Theme", Description: "The colours nyte uses in a terminal. Auto follows the terminal's own light or dark mode.", Section: "Terminal", Type: settings.TypeChoice, Default: []byte(`"auto"`), Choices: []settings.Choice{{Value: "auto", Title: "Auto"}, {Value: "dark", Title: "Dark"}, {Value: "light", Title: "Light"}}},
-}, push.Settings...)
+}
+
+var builtInSections = []settings.Section{
+	{Title: "Notifications", Icon: "bell"},
+	{Title: "Storage", Icon: "archive"},
+	{Title: "Terminal", Icon: "console"},
+}

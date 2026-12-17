@@ -43,7 +43,7 @@ export function InboxList({
         estimatedItemSize={rowHeights.chat}
         renderItem={({ item, index }) =>
           item.kind === "section" ? (
-            <Inset>
+            <Inset start="composer" end="composer">
               <html.div style={[styles.header, index !== 0 && styles.nextSection]}>
                 <html.h2 style={[textStyles.rowTitle, styles.headerName]}>{item.title}</html.h2>
                 <html.span style={textStyles.sectionLabel}>{String(item.count)}</html.span>
@@ -69,7 +69,7 @@ export function InboxList({
         }
         ListFooterComponent={
           content.kind === "rows" && paging !== "complete" ? (
-            <Inset>
+            <Inset start="composer" end="composer">
               <Button
                 variant="plain"
                 label={

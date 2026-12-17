@@ -1,0 +1,13 @@
+diff --git a/dist/render/FileTreeView.js b/dist/render/FileTreeView.js
+index acb0fd6..72c8ee0 100644
+--- a/dist/render/FileTreeView.js
++++ b/dist/render/FileTreeView.js
+@@ -2205,7 +2205,7 @@ function FileTreeView(viewProps) {
+ 					ref: contextMenuTriggerRef,
+ 					type: "button",
+ 					"data-type": CONTEXT_MENU_TRIGGER_TYPE,
+-					"aria-label": labels.contextMenuTrigger,
++					"aria-label": triggerPath == null ? labels.contextMenuTrigger : `${labels.contextMenuTrigger} for ${triggerPath}`,
+ 					"aria-haspopup": "menu",
+ 					"aria-expanded": contextMenuState != null ? "true" : "false",
+ 					"data-visible": triggerButtonVisible ? "true" : "false",

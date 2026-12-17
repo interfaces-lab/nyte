@@ -33,8 +33,10 @@ function fakeHost(): FakeHost {
     dialledAt: [],
     reachable: true,
     opens: true,
-    reply: (socket, request) =>
-      socket.answer(request.id, request.method === "server.version" ? INFO : {}),
+    reply: (socket, request) => {
+      if (request.method.endsWith(".watch")) return;
+      socket.answer(request.id, request.method === "server.version" ? INFO : {});
+    },
     dial: () => {
       const listeners: Record<"open" | "close" | "message", Listener[]> = {
         open: [],
@@ -91,6 +93,10 @@ function fakeHost(): FakeHost {
 const tick = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 const asked = (socket: FakeSocket | undefined, method: string): number =>
   socket?.requests.filter((request) => request.method === method).length ?? 0;
+const states = (sockets: FakeSocket[]): number[] => sockets.map((socket) => socket.readyState);
+const suspend = (ms: number): void => {
+  vi.setSystemTime(Date.now() + ms);
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -186,12 +192,12 @@ test("a drop before the connection carried traffic for 5 s waits to dial again; 
   connection.close();
 });
 
-test("a dial that never opens is given up after 8 s and tried again", async () => {
+test("a dial that never opens is given up after 15 s and tried again", async () => {
   const host = fakeHost();
   host.opens = false;
   const connection = open(host.dial);
 
-  await tick(7999);
+  await tick(14_999);
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([0]);
   await tick(1);
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([3]);
@@ -200,16 +206,16 @@ test("a dial that never opens is given up after 8 s and tried again", async () =
   connection.close();
 });
 
-test("a wake gives up on a dial pending more than a second and dials again", async () => {
+test("a wake gives up on a dial pending more than 5 s, which a slow relayed handshake stays under, and dials again", async () => {
   const host = fakeHost();
   host.opens = false;
   const connection = open(host.dial);
 
-  await tick(500);
+  await tick(4900);
   connection.wake();
   await tick();
   expect(host.sockets).toHaveLength(1);
-  await tick(600);
+  await tick(200);
   connection.wake();
   await tick();
   expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 0]);
@@ -283,7 +289,7 @@ test("wakes in a row send one probe, a quiet wake sends none, and a late probe s
 
   await tick(1000);
   await connection.call("chats.list", {});
-  await tick(2000);
+  await tick(15_000);
   expect(connection.state.get().kind).toBe("open");
   expect(host.sockets).toHaveLength(1);
 
@@ -453,3 +459,177 @@ function closingSocket(reason: string): WebSocketLike {
     },
   };
 }
+
+test("an idle connection asks the server every 10 s, so the server always hears it, and drops one that stopped answering", async () => {
+  const host = fakeHost();
+  let answering = true;
+  host.reply = (socket, request) => {
+    if (answering) socket.answer(request.id, request.method === "server.version" ? INFO : {});
+  };
+  const connection = open(host.dial);
+
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+  await tick(60_000);
+  expect(asked(host.sockets[0], "server.version")).toBe(1 + 6);
+  expect(host.sockets).toHaveLength(1);
+
+  answering = false;
+  await tick(10_000 + 15_000);
+  expect(host.sockets[0]?.readyState).toBe(3);
+  connection.close();
+});
+
+test("a wake after 45 s with nothing heard, longer than the server keeps a silent connection, redials at once without a probe", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+
+  vi.setSystemTime(Date.now() + 46_000);
+  connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(1);
+  expect(host.sockets.map((socket) => socket.readyState)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a stream goes out with the handshake instead of a round trip after it, and a message waits for the server to say who it is", async () => {
+  const host = fakeHost();
+  let versionAsked: FakeSocket | undefined;
+  host.reply = (socket, request) => {
+    if (request.method === "server.version") versionAsked = socket;
+    else socket.answer(request.id, {});
+  };
+  const connection = open(host.dial);
+  const glances = connection.watch("models.watch", {})[Symbol.asyncIterator]();
+  void glances.next();
+  void connection
+    .call("chats.send", { chat: "chat_1", id: "entry_1", text: "hi" })
+    .catch(() => undefined);
+
+  await tick();
+  expect(host.sockets[0]?.requests.map((request) => request.method)).toEqual([
+    "server.version",
+    "models.watch",
+  ]);
+  versionAsked?.answer(host.sockets[0]?.requests[0]?.id ?? "", INFO);
+  await tick();
+  expect(host.sockets[0]?.requests.map((request) => request.method)).toContain("chats.send");
+  connection.close();
+});
+
+test("a resume after minutes away redials at once, and reopens the streams", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  const turns = connection.watch("turns.watch", { chat: "chat_1" })[Symbol.asyncIterator]();
+  void turns.next().catch(() => undefined);
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+
+  suspend(5 * 60_000);
+  connection.resume();
+  await tick();
+
+  expect(states(host.sockets)).toEqual([3, 1]);
+  expect(host.sockets[1]?.requests.map((request) => request.method).toSorted()).toEqual([
+    "server.version",
+    "turns.watch",
+  ]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a resume after a short time away keeps a socket that answers, and drops a silent one at 2 s", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+
+  suspend(20_000);
+  connection.resume();
+  await tick(2000);
+  expect(states(host.sockets)).toEqual([1]);
+
+  host.reply = (socket, request) => {
+    if (socket !== host.sockets[0]) socket.answer(request.id, INFO);
+  };
+  suspend(20_000);
+  connection.resume();
+  await tick(1999);
+  expect(states(host.sockets)).toEqual([1]);
+  await tick(1);
+  expect(states(host.sockets)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a resume cuts a probe already waiting on a silent server to 2 s", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  await tick(100);
+  expect(connection.state.get().kind).toBe("open");
+
+  host.reply = (socket, request) => {
+    if (socket !== host.sockets[0]) socket.answer(request.id, INFO);
+  };
+  await tick(1500);
+  connection.wake();
+  await tick();
+  expect(asked(host.sockets[0], "server.version")).toBe(2);
+
+  connection.resume();
+  await tick(2000);
+  expect(states(host.sockets)).toEqual([3, 1]);
+  connection.close();
+});
+
+test("a resume gives up a dial from before the suspension and dials again at once, however young it is", async () => {
+  const host = fakeHost();
+  host.opens = false;
+  const connection = open(host.dial);
+  await tick(1000);
+  expect(states(host.sockets)).toEqual([0]);
+
+  host.opens = true;
+  connection.resume();
+  await tick();
+  expect(states(host.sockets)).toEqual([3, 1]);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("a resume skips the wait before the next retry", async () => {
+  const host = fakeHost();
+  host.reachable = false;
+  const connection = open(host.dial);
+  await tick(2000);
+  const failed = host.sockets.length;
+  expect(connection.retry.get()).toBeGreaterThan(Date.now());
+
+  host.reachable = true;
+  connection.resume();
+  await tick();
+  expect(host.sockets).toHaveLength(failed + 1);
+  expect(connection.state.get().kind).toBe("open");
+  connection.close();
+});
+
+test("drops a resume makes never mark the connection unstable", async () => {
+  const host = fakeHost();
+  const connection = open(host.dial);
+  const seen: ConnectionState[] = [];
+  connection.state.subscribe(() => seen.push(connection.state.get()));
+  await tick(100);
+
+  for (let away = 0; away < 5; away += 1) {
+    suspend(60_000);
+    connection.resume();
+    await tick();
+    expect(connection.state.get().kind).toBe("open");
+  }
+
+  expect(host.sockets).toHaveLength(6);
+  expect(seen.some((state) => state.kind === "away" && state.unstable)).toBe(false);
+  connection.close();
+});

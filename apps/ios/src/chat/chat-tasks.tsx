@@ -89,7 +89,8 @@ export function useChatTasks(): ChatTasks {
 /** Whether a subagent or a background job still goes, so the dock shows its pills. */
 export function tasksGoing(tasks: ChatTasks): boolean {
   return (
-    tasks.jobs.some((job) => job.live) || tasks.agents.some((agent) => !taskEnded(agent.state))
+    tasks.jobs.some((job) => !taskEnded(job.state)) ||
+    tasks.agents.some((agent) => !taskEnded(agent.state))
   );
 }
 

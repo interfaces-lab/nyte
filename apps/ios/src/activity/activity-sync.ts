@@ -30,11 +30,15 @@ let queue: Promise<void> = Promise.resolve();
 
 /**
  * Keeps the active server's Lock Screen and Dynamic Island activity in line with its chats while
- * the app runs; in the background the server's pushes take over. When the server stops answering,
- * the activity keeps its last chats and goes stale, which stops its clocks. It ends when nothing
- * runs or waits, or when no server is saved.
+ * the app runs. When the server stops answering or the app stays backgrounded past the stale
+ * window, the activity keeps its last chats and goes stale, which stops its clocks. It ends when
+ * nothing runs or waits, when switching to another server, or when no server is saved.
  */
-export function useWorkActivity(work: WorkProps | undefined, reachable: boolean): void {
+export function useWorkActivity(
+  server: string,
+  work: WorkProps | undefined,
+  reachable: boolean,
+): void {
   const [renewal, setRenewal] = useState(0);
 
   useMountEffect(() => {
@@ -51,17 +55,7 @@ export function useWorkActivity(work: WorkProps | undefined, reachable: boolean)
     return () => {
       clearInterval(timer);
       subscription.remove();
-      const last = lastLive;
-
-      if (last === undefined) return;
-
-      if (activeHostId() === undefined) {
-        endActivity(last.server);
-
-        return;
-      }
-
-      dimActivity();
+      if (activeHostId() !== server) endActivity(server);
     };
   });
 
@@ -102,6 +96,7 @@ export function startActivityPreview(kind: "needsYou" | "working"): void {
     await startDynamicLiveActivity(WORK_ACTIVITY, workPropsJson(work), {
       activityName: workActivityName(PREVIEW_SERVER),
       deepLinkUrl: appLink(""),
+      staleDate: Date.now() + STALE_AFTER_MS,
     });
   });
 }

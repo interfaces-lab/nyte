@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { testRenderer } from "../../../test/renderer.ts";
 
 test(
-  "a cited path keeps its look while the rest of its paragraph streams",
+  "a cited path keeps its look while the rest of its paragraph streams, and files that arrive after a reply drew cite its paths without drawing it again",
   { timeout: 180_000 },
   async () => {
     const output = await testRenderer(
@@ -19,6 +19,9 @@ test(
       lostIcon: 0,
       refaded: [],
       recited: ["file:src/app.ts"],
+      beforeFiles: [],
+      afterFiles: ["file:src/app.ts", "folder:src/"],
+      codeBlocksRemoved: 0,
     });
   },
 );

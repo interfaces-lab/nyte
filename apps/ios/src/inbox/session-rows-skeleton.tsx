@@ -25,7 +25,7 @@ export function SessionRowsSkeleton() {
     <>
       {SECTIONS.map((section, sectionIndex) => (
         <html.div key={sectionIndex} style={[styles.section, sectionIndex === 0 && styles.first]}>
-          <Inset>
+          <Inset start="composer" end="composer">
             <html.div style={styles.header}>
               <Skeleton width={SECTION_LABEL} height={LINE} />
             </html.div>
@@ -34,6 +34,7 @@ export function SessionRowsSkeleton() {
             <Row
               key={index}
               height="chat"
+              inset="composer"
               separator={index !== section.length - 1}
               leading={
                 <Skeleton width={sizes.glyphSlot} height={sizes.glyphSlot} radius={radii.tile} />

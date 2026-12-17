@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { setStringAsync } from "expo-clipboard";
+import type { SFSymbol } from "expo-symbols";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsRunView, IdChat, IdEntry, StoreItem } from "@nyte-ai/sdk/server";
 import { stopParams } from "@nyte-ai/sdk/view";
@@ -23,6 +24,7 @@ const STALE_INBOX = "This chat is still updating.";
 export interface MessageChoice {
   readonly name: string;
   readonly label: string;
+  readonly systemImage: SFSymbol;
   readonly destructive?: true;
   readonly run: () => void;
 }
@@ -59,7 +61,14 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
   const copy: readonly MessageChoice[] =
     row.text === ""
       ? []
-      : [{ name: "copy", label: "Copy Message", run: () => void setStringAsync(row.text) }];
+      : [
+          {
+            name: "copy",
+            label: "Copy Message",
+            systemImage: "doc.on.doc",
+            run: () => void setStringAsync(row.text),
+          },
+        ];
 
   switch (row.waiting) {
     case undefined:
@@ -70,6 +79,7 @@ export function useMessageChoices(row: UserRow): readonly MessageChoice[] {
               {
                 name: "edit",
                 label: "Edit Message",
+                systemImage: "pencil" as const,
                 run: () =>
                   openTextEdit(store.records, chat.chat, {
                     kind: "sent",
@@ -135,12 +145,17 @@ function inboxChoices(
   const before = row.queuedBefore;
 
   return [
-    ...(sendNow === undefined ? [] : [{ name: "send-now", label: "Send Now", run: sendNow }]),
+    ...(sendNow === undefined
+      ? []
+      : [
+          { name: "send-now", label: "Send Now", systemImage: "paperplane" as const, run: sendNow },
+        ]),
     ...(waits
       ? [
           {
             name: "edit",
             label: "Edit Message",
+            systemImage: "pencil" as const,
             run: whenCurrent("Couldn't edit", () =>
               openTextEdit(records, chat, { kind: "queued", item }),
             ),
@@ -153,6 +168,7 @@ function inboxChoices(
           {
             name: "move-up",
             label: "Move Up",
+            systemImage: "arrow.up" as const,
             run: onServer("Couldn't move", () =>
               connection.call("inbox.move", { chat, item: row.entry, before }),
             ),
@@ -162,6 +178,7 @@ function inboxChoices(
     {
       name: "remove",
       label: "Remove",
+      systemImage: "trash" as const,
       destructive: true as const,
       run: onServer("Couldn't remove", () =>
         connection.call("inbox.remove", { chat, item: row.entry }),
@@ -194,6 +211,7 @@ function outboxChoices(
           {
             name: "edit",
             label: "Edit Message",
+            systemImage: "pencil" as const,
             run: () => {
               const started = discard();
               returnToDraft(records, started ? undefined : chat, row.text);
@@ -202,7 +220,13 @@ function outboxChoices(
         ]
       : []),
     ...copy,
-    { name: "remove", label: "Remove", destructive: true as const, run: () => void discard() },
+    {
+      name: "remove",
+      label: "Remove",
+      systemImage: "trash" as const,
+      destructive: true as const,
+      run: () => void discard(),
+    },
   ];
 }
 

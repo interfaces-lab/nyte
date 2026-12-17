@@ -50,6 +50,7 @@ type Chat struct {
 
 	Fork        *Fork    `json:"-"`
 	ReadThrough Sequence `json:"-"`
+	Sequence    Sequence `json:"-"`
 	Side        *Side    `json:"side,omitzero"`
 	// Tools names the tool kinds the chat's runs may use, or is nil when they
 	// may use every kind.
@@ -303,7 +304,7 @@ func chatFrom(row db.Chat) (Chat, error) {
 	chat := Chat{
 		ID: row.ID, Title: row.Title, Folder: row.Folder,
 		Thinking: Thinking(row.Thinking), Head: row.Head, Held: row.Held, Archived: row.Archived,
-		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough),
+		CreatedAt: created, UpdatedAt: updated, ReadThrough: Sequence(row.ReadThrough), Sequence: Sequence(row.Sequence),
 	}
 
 	if row.Model != "" {

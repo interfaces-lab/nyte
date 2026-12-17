@@ -9,7 +9,7 @@ import { BottomChrome } from "../ui/layout.tsx";
 import { NoticeCard } from "../ui/notice-card.tsx";
 import { StatusGlyph } from "../ui/status-glyph.tsx";
 import { StatusLine } from "../ui/status-line.tsx";
-import { sizes, space, useTheme } from "../ui/theme.ts";
+import { sizes, space } from "../ui/theme.ts";
 import { dismissChatNotification, useChatNotification } from "./chat-notification.ts";
 import { CommandPullHost } from "./command-pull-view.tsx";
 import { CHATS_TAB_INDEX, INBOX_TABS } from "./inbox-navigation.ts";
@@ -30,10 +30,9 @@ const TOAST_SHOWN_MS = 5000;
 const EVERY_CHAT = { search: "", project: undefined, show: "all" } as const satisfies InboxFilter;
 
 /**
- * The app's primary sections: Chats, Home, and Folders, picked with the tray at the bottom of
- * every screen. The tab viewport sits in a flex column above the tray without poisoning
- * `SafeAreaInsetsContext`, so native sheets and `OverKeyboardView` surfaces still receive the real
- * physical bottom safe area while screens read `useScreenInsets()` for their local inset.
+ * The app's primary sections: Chats, Home, and Usage, picked with the tray at the bottom of
+ * every screen. Tab scenes extend behind the tray so scrolling lists shine softly to the bottom
+ * edge while reading `useScreenInsets()` for resting clearance and keyboard lift.
  */
 export function InboxTabs() {
   const shown = useIsFocused();
@@ -55,7 +54,6 @@ export function InboxTabs() {
 
 function InboxTabsFrame({ shown }: { shown: boolean }) {
   const insets = useSafeAreaInsets();
-  const theme = useTheme();
   const reserved = insets.bottom + TRAY_HEIGHT;
   const { width: windowWidth } = useWindowDimensions();
   const navigation = useInboxTabNavigation();
@@ -147,12 +145,7 @@ function InboxTabsFrame({ shown }: { shown: boolean }) {
           )}
         </BottomChrome>
       </View>
-      <View
-        style={[
-          frame.tray,
-          { height: reserved, paddingBottom: insets.bottom, backgroundColor: theme.paper },
-        ]}
-      >
+      <View style={[frame.tray, { height: reserved, paddingBottom: insets.bottom }]}>
         <HomeTray
           selected={navigation.current}
           active={shown && !menuTab && !drawer?.open}
@@ -196,6 +189,10 @@ const frame = StyleSheet.create({
   toastHost: { position: "absolute", zIndex: 5 },
   contextOverlay: { ...StyleSheet.absoluteFill, zIndex: 4 },
   tray: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
     justifyContent: "center",
     zIndex: 2,
   },

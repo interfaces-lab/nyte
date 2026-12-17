@@ -27,7 +27,7 @@ export function AnswerText({
   if (!/\S/u.test(text)) return null;
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <Markdown
         text={text}
         streaming={streaming && fresh}
@@ -44,7 +44,7 @@ export function RelayedMessage({ from, text }: { from: IdChat; text: string }) {
   const sender = useChatTasks().agents.find((agent) => agent.id === from)?.title ?? "Subagent";
 
   return (
-    <Inset>
+    <Inset start="composer" end="composer">
       <html.div style={styles.relayed}>
         <html.span style={textStyles.meta}>{`${sender} reports`}</html.span>
         {/\S/u.test(text) ? <Markdown text={text} copyMessage /> : null}

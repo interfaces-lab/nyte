@@ -12,15 +12,22 @@ const SCENARIO_IDS = [
 
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
 
+export type ParityMaterial = "paper" | "glass" | "classic";
+
 export function parseParityQuery(search: string): {
   readonly scenario: ScenarioId;
   readonly mode: "light" | "dark";
+  readonly material: ParityMaterial;
 } {
   const params = new URLSearchParams(search);
   const rawScenario = params.get("scenario");
+  const rawMaterial = params.get("material");
+  const material: ParityMaterial =
+    rawMaterial === "glass" || rawMaterial === "classic" ? rawMaterial : "paper";
 
   return {
     scenario: SCENARIO_IDS.find((id) => id === rawScenario) ?? "chat-01-new-chat",
     mode: params.get("mode") === "dark" ? "dark" : "light",
+    material,
   };
 }

@@ -131,6 +131,28 @@ const COMPLETED_ANSWER_MARKDOWN = `I updated \`displayChats\` in \`chat-pages.ts
 
 The regression tests cover both overlapping pages and an empty first page.`;
 
+const COMPLETED_STEPS: ChatsWorkChange["steps"] = [
+  {
+    key: "call:pnpm_test",
+    entry: "entry_call_01",
+    created_at: iso(NOW - 3 * HOUR - 10_000),
+    kind: "tool",
+    name: "shell",
+    label: "$ pnpm --dir apps/renderer test",
+    tool: { kind: "shell", title: "Shell" },
+    input: { command: "pnpm --dir apps/renderer test" },
+    result: "entry_result_01",
+    outcome: "ok",
+  },
+  {
+    key: "entry_reply_01:0",
+    entry: "entry_reply_01",
+    created_at: iso(NOW - 3 * HOUR),
+    kind: "text",
+    text: COMPLETED_ANSWER_MARKDOWN,
+  },
+];
+
 const COMPLETED_TURNS: ChatsChange = {
   read_through: "14",
   chat: {
@@ -149,6 +171,7 @@ const COMPLETED_TURNS: ChatsChange = {
       created_at: iso(NOW - 3 * HOUR - 19_000),
       sequence: "13",
       text: "Keep pinned chats visible when I load older conversations.",
+      steps: COMPLETED_STEPS,
       work: {
         steps: 1,
         calls: 1,
@@ -200,6 +223,7 @@ function makeStreamingTurns(inbox: readonly StoreItem[] = []): ChatsChange {
         created_at: iso(NOW - 15_000),
         sequence: "14",
         text: "Check the archive and search results too.",
+        steps: [],
         work: {
           steps: 2,
           calls: 1,
@@ -299,27 +323,7 @@ const EMPTY_WORK: ChatsWorkChange = {
 
 const COMPLETED_WORK: ChatsWorkChange = {
   head: "entry_reply_01",
-  steps: [
-    {
-      key: "call:pnpm_test",
-      entry: "entry_call_01",
-      created_at: iso(NOW - 3 * HOUR - 10_000),
-      kind: "tool",
-      name: "shell",
-      label: "$ pnpm --dir apps/renderer test",
-      tool: { kind: "shell", title: "Shell" },
-      input: { command: "pnpm --dir apps/renderer test" },
-      result: "entry_result_01",
-      outcome: "ok",
-    },
-    {
-      key: "entry_reply_01:0",
-      entry: "entry_reply_01",
-      created_at: iso(NOW - 3 * HOUR),
-      kind: "text",
-      text: COMPLETED_ANSWER_MARKDOWN,
-    },
-  ],
+  steps: COMPLETED_STEPS,
 };
 
 export interface ScenarioFixture {

@@ -68,6 +68,7 @@ test("the transcript holds a canvas's place at its height while its code is read
     sequence: "1",
     text: "Chart the revenue",
     work: { steps: 1, calls: 1, failed: 0 },
+    steps: [drew("toolu_first")],
   };
   const transcript = (canvases?: readonly CanvasView[]) =>
     renderToStaticMarkup(

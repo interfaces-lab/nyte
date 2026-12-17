@@ -11,6 +11,7 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { FileTree as FileTreeModel } from "@nyte-ai/ui/trees";
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
+import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
 import { create, props } from "@stylexjs/stylex";
@@ -20,6 +21,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactElement,
 } from "react";
+import { createDragHold, saveDrop } from "../editor/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
@@ -194,6 +196,8 @@ export function Explorer({
   const snapshot = useSyncExternalStore(feed.subscribe, feed.get);
   const treeStatusTheme = useTreeStatusTheme();
 
+  const [drag] = useState(createDragHold);
+
   const { model } = useFileTree({
     paths: [],
     density: "compact",
@@ -202,17 +206,38 @@ export function Explorer({
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
     search: false,
+    dragAndDrop: {
+      canDrag: () => {
+        if (connection === undefined) return false;
+        drag.hold();
+
+        return true;
+      },
+      onDropComplete: (event) => {
+        if (connection === undefined) return;
+
+        void saveDrop(model, event, (move) =>
+          connection.call("files.move", { folder, from: move.from, to: move.to }),
+        ).then((moves) => {
+          for (const move of moves) onRenamed?.(move.from, move.to);
+        });
+      },
+      onDropError: (message) => toast.add({ type: "error", title: message }),
+    },
   });
 
   const [expansion] = useState(() => createExpansionMemory(folder));
 
   useMountEffect(() => {
     const stopRecording = expansion.attach(model);
-    const detach = feed.attachTree(createTreeFeed(model, folder, { keepOpen: expansion.keepOpen }));
+    const detach = feed.attachTree(
+      createTreeFeed(model, folder, { keepOpen: expansion.keepOpen, drag }),
+    );
 
     return () => {
       detach();
       stopRecording();
+      drag.dispose();
     };
   });
 
@@ -420,7 +445,10 @@ export function Explorer({
             <>
               <ContextMenuItem
                 icon="split-right"
-                onClick={() => onOpen(menuTarget.path, { inSplit: true, preview: false })}
+                onClick={() => {
+                  skipMenuFocusReturn.current = true;
+                  onOpen(menuTarget.path, { inSplit: true, preview: false });
+                }}
               >
                 Open in Split Right
               </ContextMenuItem>

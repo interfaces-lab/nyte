@@ -46,6 +46,8 @@ export interface RowProps {
    * menu, where the whole row, its padding included, is `rowHeights.single` tall.
    */
   height?: keyof typeof heights;
+  /** Horizontal edge padding: `"screen"` (16pt) or `"composer"` (24pt). */
+  inset?: "screen" | "composer";
   /** Vertical placement of the leading glyph slot (`"top"` aligns with the title line on multi-line rows). */
   align?: "center" | "top";
   /** Whether a hairline follows the row. Leave it off the last row of a group. */
@@ -157,10 +159,13 @@ function RowBody(props: RowProps & { pressed: boolean }) {
       props.subtitle
     );
 
+  const wide = props.inset === "composer";
+
   return (
     <html.div
       style={[
         styles.row,
+        wide && styles.rowComposer,
         props.pressed && styles.pressed,
         props.disabled === true && styles.disabled,
       ]}
@@ -173,6 +178,7 @@ function RowBody(props: RowProps & { pressed: boolean }) {
       <html.div
         style={[
           styles.body,
+          wide && styles.bodyComposer,
           props.align === "top" && styles.bodyTop,
           heights[props.height ?? "single"],
           separated && styles.hairline,
@@ -203,6 +209,7 @@ const styles = css.create({
     backgroundColor: "transparent",
     textDecoration: "none",
   },
+  rowComposer: { paddingInlineStart: space.turn },
   pressed: { backgroundColor: tokens.translucentCard },
   disabled: { opacity: opacities.disabled },
   slot: (width: number) => ({
@@ -229,6 +236,7 @@ const styles = css.create({
     paddingBlock: space.control,
     paddingInlineEnd: space.gutter,
   },
+  bodyComposer: { paddingInlineEnd: space.turn },
   bodyTop: {
     alignItems: "flex-start",
     paddingBlock: space.control + 2,
