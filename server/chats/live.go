@@ -321,7 +321,7 @@ func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *
 				inputs = make([]api.JSONObject, len(items))
 			}
 			shown.Name, inputs[i] = item.name, item.input
-			if detail >= liveInputs && len(item.input) <= stepLimit {
+			if len(item.input) <= stepLimit {
 				shown.Input = item.input
 			}
 		}

@@ -72,11 +72,15 @@ func (b *built) inherit(last *built) {
 // since a state was built with its work and gen, for work, the run's state
 // now.
 func nestedMoved(was *working, gen uint64, work *working) bool {
-	var now uint64
-	if work != nil {
-		now = work.nestedGen.Load()
+	return work.gen() != gen || work != was && gen > 0
+}
+
+// gen is how many times the calls inside w's tools moved, 0 for no run.
+func (w *working) gen() uint64 {
+	if w == nil {
+		return 0
 	}
-	return now != gen || work != was && gen > 0
+	return w.nestedGen.Load()
 }
 
 // continues is where chain, entries in the order they were written, leads
@@ -120,6 +124,17 @@ type ChatHeader struct {
 	Parent   *store.Parent  `json:"parent,omitzero"`
 	Context  int64          `json:"context,omitzero"`
 	Tools    []ToolKind     `json:"tools,omitzero" jsonschema:"the tool kinds the chat's runs may use, absent when they may use every kind"`
+}
+
+// header is what a Change says of chat, with tokens what its latest response
+// took in all.
+func header(chat store.Chat, tokens int64) ChatHeader {
+	title, _ := clip(chat.Title, titleSize)
+	return ChatHeader{
+		ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model,
+		Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived,
+		Parent: chat.Parent, Context: tokens, Tools: recast[ToolKind](chat.Tools),
+	}
 }
 
 func (c *Chats) read(ctx context.Context, _ api.Owner, p readChatParams) (Change, error) {
@@ -342,19 +357,15 @@ func (c *Chats) turnsSnapshot(ctx context.Context, p readChatParams, keep id.Ent
 			return err
 		}
 		if live {
-			dst.going = &run
-			dst.work = c.workOf(run.ID)
-			if dst.work != nil {
-				dst.nestedGen = dst.work.nestedGen.Load()
-			}
+			dst.going, dst.work = &run, c.workOf(run.ID)
+			dst.nestedGen = dst.work.gen()
 		}
 		change := &dst.change
 
-		title, _ := clip(chat.Title, titleSize)
 		*change = Change{
 			ReadThrough: chat.ReadThrough,
 			Sequence:    ver,
-			Chat:        ChatHeader{ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model, Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived, Parent: chat.Parent, Tools: recast[ToolKind](chat.Tools)},
+			Chat:        header(chat, 0),
 			Head:        chat.Head,
 			Turns:       []Turn{},
 			Runs:        []RunView{},
@@ -602,9 +613,7 @@ func (c *Chats) advance(ctx context.Context, from *store.Snapshot, chat store.Ch
 	dst.going, dst.work, dst.nestedGen = nil, nil, 0
 	if live {
 		dst.going, dst.work = &run, c.workOf(run.ID)
-		if dst.work != nil {
-			dst.nestedGen = dst.work.nestedGen.Load()
-		}
+		dst.nestedGen = dst.work.gen()
 	}
 	if !c.extend(dst, chain, nestedMoved(last.work, last.nestedGen, dst.work), detail) {
 		return false, nil
@@ -619,13 +628,7 @@ func (c *Chats) advance(ctx context.Context, from *store.Snapshot, chat store.Ch
 	}
 
 	dst.sequence = chat.Version()
-	tokens := dst.change.Chat.Context
-	title, _ := clip(chat.Title, titleSize)
-	dst.change.Chat = ChatHeader{
-		ID: chat.ID, Title: title, Folder: chat.Folder, Model: chat.Model,
-		Thinking: chat.Thinking, Held: chat.Held, Archived: chat.Archived,
-		Parent: chat.Parent, Context: tokens, Tools: recast[ToolKind](chat.Tools),
-	}
+	dst.change.Chat = header(chat, dst.change.Chat.Context)
 	dst.change.ReadThrough, dst.change.Sequence, dst.change.Head = chat.ReadThrough, dst.sequence, chat.Head
 
 	changed, err := store.RunsAfter(ctx, from, chat.ID, last.sequence)

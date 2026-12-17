@@ -589,9 +589,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 					}
 					if live {
 						dst.going, dst.work = &run, c.workOf(run.ID)
-						if dst.work != nil {
-							dst.nestedGen = dst.work.nestedGen.Load()
-						}
+						dst.nestedGen = dst.work.gen()
 					}
 				}
 				moved := nestedMoved(last.work, last.nestedGen, dst.work) || key.Before != ""
@@ -626,9 +624,7 @@ func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *bui
 			}
 			if live {
 				dst.going, dst.work = &run, c.workOf(run.ID)
-				if dst.work != nil {
-					dst.nestedGen = dst.work.nestedGen.Load()
-				}
+				dst.nestedGen = dst.work.gen()
 			}
 		}
 		cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
