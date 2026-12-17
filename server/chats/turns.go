@@ -521,9 +521,18 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 		return pageResult{turns: []Turn{}}, nil
 	}
 
+	// The latest turn's last assistant message says its latest call.
 	var latestID id.Entry
+	lastAsst := -1
 	if r.end == len(r.path) {
-		latestID = all[len(all)-1][0].ID
+		latest := all[len(all)-1]
+		latestID = latest[0].ID
+		for i, entry := range slices.Backward(latest) {
+			if Role(entry.Role) == RoleAssistant {
+				lastAsst = i
+				break
+			}
+		}
 	}
 
 	floor := -1
@@ -606,12 +615,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 		for _, turn := range batch {
 			answering := -1
 			if latestID != (id.Entry{}) && turn[0].ID == latestID {
-				for i, entry := range slices.Backward(turn) {
-					if Role(entry.Role) == RoleAssistant {
-						answering = i
-						break
-					}
-				}
+				answering = lastAsst
 			}
 			tailStart := max(0, len(turn)-stepsRead)
 			for i, entry := range turn {
@@ -643,14 +647,9 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 		full := false
 		for _, entries := range slices.Backward(batch) {
 			isLatest := latestID != (id.Entry{}) && entries[0].ID == latestID
-			lastAsst := -1
+			answering := -1
 			if isLatest {
-				for i, e := range slices.Backward(entries) {
-					if Role(e.Role) == RoleAssistant {
-						lastAsst = i
-						break
-					}
-				}
+				answering = lastAsst
 			}
 			var t Turn
 			for i, entry := range entries {
@@ -672,7 +671,7 @@ func page(ctx context.Context, from store.Reader, chat id.Chat, r pathRange) (pa
 				case RoleAssistant:
 					t.Work.Steps++
 					t.Answer = nil
-					if i == len(entries)-1 || i == lastAsst {
+					if i == len(entries)-1 || i == answering {
 						if node, ok := held[entry.ID]; ok {
 							msg := node.Body
 							if call, hasCall := lastCall(msg); hasCall {
