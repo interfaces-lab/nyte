@@ -1,5 +1,6 @@
 import { toast } from "@nyte-ai/ui/toast";
 import { getShellBridge } from "./shell-bridge.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 export function openExternal(url: string, title?: string): void {
   void getShellBridge()
@@ -8,7 +9,7 @@ export function openExternal(url: string, title?: string): void {
       toast.add({
         type: "error",
         title: title ?? `Couldn't open ${URL.parse(url)?.host ?? "the link"}.`,
-        description: cause instanceof Error ? cause.message : String(cause),
+        description: errorMessage(cause),
       }),
     );
 }

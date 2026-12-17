@@ -1,29 +1,31 @@
 import type { JSX } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import { useApp } from "../app/context.tsx";
-import type { ScreenModel } from "../model/screen.ts";
+import type { QuestionModel } from "../model/screen.ts";
 import { ChoiceRow, Panel } from "./dialogs/panel.tsx";
 
-export function QuestionPanel(props: {
-  readonly model: NonNullable<ScreenModel["question"]>;
-}): JSX.Element {
+export function QuestionPanel(props: { readonly model: QuestionModel }): JSX.Element {
   const { theme } = useApp();
-  const options = (): readonly { readonly id: string; readonly label: string }[] =>
-    props.model.question.actions ?? [];
+  const title = (): string =>
+    props.model.total > 1
+      ? `${props.model.title} (${String(props.model.step + 1)}/${String(props.model.total)})`
+      : props.model.title;
 
   return (
     <Panel
       id="question"
-      title="Question"
+      title={title()}
       hints={
-        options().length === 0 ? "enter answer · esc later" : "enter answer · ↑↓ move · esc later"
+        props.model.options.length === 0
+          ? "enter answer · esc later"
+          : "enter answer · ↑↓ move · esc later"
       }
     >
       <text fg={theme().foreground} wrapMode="word" flexShrink={0}>
-        {props.model.question.msg}
+        {props.model.prompt}
       </text>
       <Show
-        when={options().length > 0}
+        when={props.model.options.length > 0}
         fallback={
           <text fg={theme().dim} wrapMode="none" selectable={false} flexShrink={0}>
             Type the answer in the box above.
@@ -31,9 +33,16 @@ export function QuestionPanel(props: {
         }
       >
         <box flexDirection="column" flexShrink={0}>
-          <For each={options()}>
+          <For each={props.model.options}>
             {(option, index) => (
-              <ChoiceRow label={option.label} selected={index() === props.model.selected} />
+              <ChoiceRow
+                label={
+                  option.description === undefined || option.description === ""
+                    ? option.label
+                    : `${option.label} · ${option.description}`
+                }
+                selected={index() === props.model.selected}
+              />
             )}
           </For>
         </box>

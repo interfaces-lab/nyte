@@ -91,19 +91,17 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
       subscribe: () => () => undefined,
     },
     call: async (method: string) =>
-      method === "files.list"
-        ? { cursor: "0", root: REPO_ROOT, files: FIXTURE_FILES, ignored: [] }
-        : method === "commands.list"
-          ? { commands: [] }
-          : method === "chats.list"
-            ? { chats: [] }
-            : method === "usage.list"
-              ? { entries: [] }
-              : method === "work.list"
-                ? fixture.work
-                : method === "desks.change"
-                  ? { revision: (revision += 1) }
-                  : {},
+      method === "commands.list"
+        ? { commands: [] }
+        : method === "chats.list"
+          ? { chats: [] }
+          : method === "usage.list"
+            ? { entries: [] }
+            : method === "work.list"
+              ? fixture.work
+              : method === "desks.change"
+                ? { revision: (revision += 1) }
+                : {},
     watch(method: string, _params: unknown, options?: { signal?: AbortSignal }) {
       switch (method) {
         case "chats.watch":
@@ -130,6 +128,11 @@ function createFixtureConnection(fixture: ScenarioFixture): Connection {
           return singleSnapshotStream({ servers: [] }, options?.signal);
         case "canvas.watch":
           return singleSnapshotStream({ canvases: [] }, options?.signal);
+        case "files.watch":
+          return singleSnapshotStream(
+            { cursor: "0", root: REPO_ROOT, files: FIXTURE_FILES },
+            options?.signal,
+          );
         default:
           return neverStream(options?.signal);
       }

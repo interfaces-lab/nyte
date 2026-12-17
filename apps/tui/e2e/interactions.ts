@@ -23,24 +23,15 @@ export const INTERACTIONS: readonly Interaction[] = [
     async play(qa) {
       await qa.seesLine("✗ The scripted model gave up on purpose.");
       await qa.seesLine("I wrote NOTES.md with two points, and pnpm build still passes.");
-      await qa.seesLine("✓ edited NOTES.md  +4 -0");
+      await qa.seesLine("✓ Edited NOTES.md  +4 -0");
       await scrollTo(qa, "◆ Thought");
-      await qa.seesLine("✓ ran ls -a  4 lines");
+      await qa.seesLine("✓ Ran ls -a  4 lines");
       await qa.seesLine("The folder holds a README and nothing else yet.");
       await qa.expect("the terminal is titled after the chat", () =>
         qa.tui.terminal.titles.includes(
           "Nyte - A chat with thinking, a shell call, an edit and a failed run is drawn whole",
         ),
       );
-    },
-  },
-  {
-    name: "Enter sends a message and the answer streams in",
-    async play(qa) {
-      await qa.sees("Ask anything");
-      await qa.type("say hello from qa");
-      await qa.press("enter");
-      await qa.seesLine("hello from qa");
     },
   },
   {

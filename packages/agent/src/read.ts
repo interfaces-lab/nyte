@@ -1,3 +1,6 @@
+import type { ApiJSONObject } from "@nyte-ai/sdk/server";
+import type { XStatic } from "typebox/schema";
+
 export type Json = Record<string, unknown>;
 
 function plainObject(value: unknown): value is Json {
@@ -38,6 +41,15 @@ export function strings(value: unknown): string[] {
 
 export function records(value: unknown): Json[] {
   return list(value).flatMap((item) => (plainObject(item) ? [item] : []));
+}
+
+/**
+ * Gives a tool's input the type its JSON Schema describes. The server checks every input against
+ * the tool's schema before it calls the extension, so the worker doesn't check it again.
+ */
+export function toolInput<const Schema>(input: ApiJSONObject, _schema: Schema): XStatic<Schema> {
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- The server validated it.
+  return input as XStatic<Schema>;
 }
 
 export function errorMessage(error: unknown): string {

@@ -14,7 +14,7 @@ import { DIFF_SEPARATOR_CSS, applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
 import { fileDiff, patchDiffs } from "./git-pierre.ts";
 import { useDisplayMode } from "./appearance.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { DiffStyle } from "./split-layout.ts";

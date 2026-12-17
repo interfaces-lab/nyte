@@ -1,5 +1,6 @@
 import type {
   ChatsLive,
+  ChatsReply,
   ChatsRunView,
   ChatsTurn,
   ChatsWorkChange,
@@ -33,10 +34,8 @@ import {
   parseTimestampMs,
   promptSpans,
   runFailure,
-  showsTool,
   stepRowView,
-  transcriptPartKey,
-  transcriptTurns,
+  turnGroupKey,
   visitBoundary,
 } from "@nyte-ai/sdk/view";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
@@ -64,7 +63,7 @@ import type {
   Failure,
   MessageSource,
   PromptSpan,
-  TranscriptDisplayPart,
+  TurnGroup,
   TurnView,
   UserContent,
 } from "@nyte-ai/sdk/view";
@@ -80,6 +79,7 @@ import { TurnFailure } from "./turn-failure.tsx";
 import { useWholeText } from "./use-whole-text.ts";
 import { UnreadDivider } from "./transcript-unread-view.tsx";
 import { LiveTurn, RetryMarker } from "./live-turn.tsx";
+import { turnViews } from "./turn-views.ts";
 
 const STOPPED: Failure = { class: "aborted", message: "" };
 
@@ -119,15 +119,15 @@ export interface ChatTranscriptProps {
   readonly loadPatch?: (path: string) => Promise<string>;
 }
 
-function TurnPart({
-  part,
+function TurnGroupView({
+  group,
   running,
   answer,
   cwd,
   files,
   onOpenUrl,
 }: {
-  readonly part: TranscriptDisplayPart;
+  readonly group: TurnGroup;
   readonly running: boolean;
   readonly answer:
     | Pick<MarkdownAnswerProps, "latest" | "atMs" | "workedMs" | "readWhole" | "onFork">
@@ -139,9 +139,9 @@ function TurnPart({
   const openFile = useFileOpener();
   const parent = useTranscriptScope()?.chatId;
 
-  switch (part.kind) {
+  switch (group.kind) {
     case "step": {
-      const view = stepRowView({ messages: part.messages, running });
+      const view = stepRowView({ parts: group.parts, running });
       if (view.kind === "entry") {
         return (
           <StepEntryView
@@ -153,28 +153,24 @@ function TurnPart({
           />
         );
       }
-      const changes = part.messages.flatMap((message) =>
-        showsTool(message) && message.state.phase === "settled" && message.state.changes !== null
-          ? [message.state.changes]
-          : [],
-      );
+      const edits = group.parts.flatMap((part) => (part.kind === "tool" ? part.edits : []));
       return (
         <StepGroupFactsView
           facts={view.facts}
           cwd={cwd}
-          added={changes.reduce((sum, change) => sum + change.added, 0)}
-          removed={changes.reduce((sum, change) => sum + change.removed, 0)}
+          added={edits.reduce((sum, edit) => sum + edit.added, 0)}
+          removed={edits.reduce((sum, edit) => sum + edit.removed, 0)}
           running={running}
         />
       );
     }
     case "agents":
-      return <SubagentGroupView messages={part.messages} parent={parent} />;
+      return <SubagentGroupView calls={group.parts} parent={parent} />;
     case "response":
       return (
         <MarkdownAnswer
-          markdown={part.messages.map((message) => message.state.markdown).join("\n\n")}
-          streaming={part.messages.some((message) => message.status.kind === "live")}
+          markdown={group.parts.map((text) => text.markdown).join("\n\n")}
+          streaming={group.parts.some((text) => text.live)}
           ended={answer !== undefined}
           latest={answer?.latest ?? false}
           atMs={answer?.atMs}
@@ -190,14 +186,10 @@ function TurnPart({
         />
       );
     case "part":
-      if (part.message.partKind === "tool") {
-        return <ToolCallView message={part.message} cwd={cwd} />;
-      }
-      if (part.message.partKind === "canvas") {
-        return <TranscriptCanvasView view={part.message.state} />;
-      }
-      return part.message.partKind === "compaction" ? (
-        <CompactionMarker summary={part.message.state.markdown} />
+      if (group.part.kind === "tool") return <ToolCallView call={group.part} cwd={cwd} />;
+      if (group.part.kind === "canvas") return <TranscriptCanvasView view={group.part.canvas} />;
+      return group.part.kind === "compaction" ? (
+        <CompactionMarker summary={group.part.markdown} />
       ) : null;
   }
 }
@@ -218,27 +210,136 @@ function lastScreens(spans: readonly PromptSpan[]): readonly PromptSpan[] {
   return spans.slice(from);
 }
 
-function spanSections(
-  spans: readonly PromptSpan[],
-  waiting: readonly StoreItem[],
-  rows: (shown: TurnView | StoreItem) => ReactElement,
-): readonly ReactElement[] {
-  return [
-    ...spans.map((span) => (
-      <section
-        key={span.id}
-        data-turn-id={span.id}
-        {...props(transcriptStyles.turn, span.joins && transcriptStyles.joinedTurn)}
-      >
-        {span.turns.map(rows)}
-      </section>
-    )),
-    ...waiting.map((item) => (
-      <section key={item.id} {...props(transcriptStyles.turn)}>
-        {rows(item)}
-      </section>
-    )),
-  ];
+function LeadRow({
+  id,
+  source,
+  text,
+  files = [],
+  clipped,
+  waiting,
+  editing,
+}: {
+  readonly id: IdEntry;
+  readonly source: MessageSource;
+  readonly text: string;
+  readonly files: UserContent["files"] | undefined;
+  readonly clipped: boolean;
+  readonly waiting: "held" | "next" | undefined;
+  readonly editing: MessageEditing | undefined;
+}): ReactElement | null {
+  if (source.kind !== "owner") {
+    return (
+      <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
+        <ReportLine source={source} waiting={waiting} />
+      </div>
+    );
+  }
+
+  if (text === "" && files.length === 0) return null;
+  const content = { text, files };
+
+  return (
+    <div
+      data-row-key={`prompt:${id}`}
+      data-sticky-prompt={waiting === undefined ? "" : undefined}
+      {...props(transcriptStyles.row, waiting === undefined && userMessageStyles.userSticky)}
+    >
+      {waiting === undefined ? (
+        <UserMessageView content={content} entry={id} clipped={clipped} editing={editing} />
+      ) : (
+        <UserMessageView content={content} pending />
+      )}
+    </div>
+  );
+}
+
+function TurnRows({
+  shown,
+  unread,
+  loadEarlierSteps,
+  cwd,
+  files,
+  readReply,
+  onFork,
+  onOpenUrl,
+}: {
+  readonly shown: TurnView;
+  readonly unread: string | undefined;
+  readonly loadEarlierSteps: ((turn: IdEntry) => Promise<void>) | undefined;
+  readonly cwd: string | undefined;
+  readonly files: readonly MentionFile[] | undefined;
+  readonly readReply: ((reply: ChatsReply) => Promise<string>) | undefined;
+  readonly onFork: ((entryId: IdEntry) => void) | undefined;
+  readonly onOpenUrl: ((url: string) => void) | undefined;
+}): ReactElement {
+  const { turn, working, groups, reply, retry } = shown;
+  const answer = turn.answer;
+  const failure = !shown.lastOfRun
+    ? undefined
+    : shown.state === "stopped"
+      ? STOPPED
+      : runFailure(shown.run);
+
+  return (
+    <>
+      {loadEarlierSteps !== undefined && (
+        <div data-row-key={`earlier:${turn.id}`} {...props(transcriptStyles.row)}>
+          <EarlierSteps load={() => loadEarlierSteps(turn.id)} />
+        </div>
+      )}
+
+      {!shown.loaded && (turn.work.calls ?? 0) > 0 && (
+        <div data-row-key={`steps:${turn.id}`} {...props(transcriptStyles.row)}>
+          <StepsPlaceholder />
+        </div>
+      )}
+
+      {(reply === undefined ? groups : [...groups, reply]).map((group, index) => {
+        const key = turnGroupKey(group);
+
+        return (
+          <Fragment key={key}>
+            {unread === (group === reply && answer !== undefined ? `answer:${answer.id}` : key) && (
+              <UnreadDivider />
+            )}
+            <div data-row-key={key} {...props(transcriptStyles.row)}>
+              <TurnGroupView
+                group={group}
+                running={
+                  working &&
+                  index === groups.length - 1 &&
+                  (retry === undefined || shown.live.state === "grouped")
+                }
+                answer={
+                  group === reply && answer !== undefined && shown.state !== "running"
+                    ? {
+                        latest: shown.latest,
+                        atMs: parseTimestampMs(answer.created_at) || undefined,
+                        workedMs: shown.workedMs,
+                        readWhole:
+                          answer.clipped !== undefined && readReply !== undefined
+                            ? () => readReply(answer)
+                            : undefined,
+                        onFork: onFork !== undefined ? () => onFork(answer.id) : undefined,
+                      }
+                    : undefined
+                }
+                cwd={cwd}
+                files={files}
+                onOpenUrl={onOpenUrl}
+              />
+            </div>
+          </Fragment>
+        );
+      })}
+
+      {failure !== undefined && (
+        <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
+          <TurnFailure failure={failure} />
+        </div>
+      )}
+    </>
+  );
 }
 
 export function ChatTranscript({
@@ -267,7 +368,26 @@ export function ChatTranscript({
   loadPatch,
 }: ChatTranscriptProps): ReactElement {
   const [mountedAll, setMountedAll] = useState(false);
-  const scroll = useTranscriptScroll({
+  const {
+    viewport,
+    setViewport,
+    content,
+    dockHeight,
+    onPresent,
+    onResize,
+    onHold,
+    onReveal,
+    onSelectionChange,
+    onInput,
+    onPress,
+    onDock,
+    onWheel,
+    onPage,
+    follow,
+    earlierStalled,
+    askEarlier,
+    openedAtEnd,
+  } = useTranscriptScroll({
     chat: transcriptScope?.chatId,
     ready: !loading,
     dock: dock?.element ?? null,
@@ -276,54 +396,20 @@ export function ChatTranscript({
 
   useMountEffect(() => startTransition(() => setMountedAll(true)));
 
-  const settleMounted = useEffectEvent(() => scroll.onResize());
+  const settleMounted = useEffectEvent(() => onResize());
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- the turns mounted above the first ones grow the transcript, and it has to be back at its end in the commit that adds them
   useLayoutEffect(() => {
     if (mountedAll) settleMounted();
   }, [mountedAll]);
 
-  useImperativeHandle(ref, () => ({ follow: scroll.follow }), [scroll.follow]);
-
-  const leadRow = (
-    id: IdEntry,
-    source: MessageSource,
-    content: UserContent,
-    landed: { readonly clipped: boolean } | undefined,
-  ): ReactElement | false =>
-    source.kind !== "owner" ? (
-      <div data-row-key={`prompt:${id}`} {...props(transcriptStyles.row)}>
-        <ReportLine
-          source={source}
-          waiting={landed !== undefined ? undefined : held ? "held" : "next"}
-        />
-      </div>
-    ) : (
-      (content.text !== "" || content.files.length > 0) && (
-        <div
-          data-row-key={`prompt:${id}`}
-          data-sticky-prompt={landed === undefined ? undefined : ""}
-          {...props(transcriptStyles.row, landed !== undefined && userMessageStyles.userSticky)}
-        >
-          {landed === undefined ? (
-            <UserMessageView content={content} pending />
-          ) : (
-            <UserMessageView
-              content={content}
-              entry={id}
-              clipped={landed.clipped}
-              editing={messageEditing}
-            />
-          )}
-        </div>
-      )
-    );
+  useImperativeHandle(ref, () => ({ follow }), [follow]);
 
   const whole = useWholeText(transcriptScope?.readEntry, turns, work);
   const readReply = whole.reply;
   const compacting = live?.items.some((item) => item.kind === "compaction") === true;
 
-  const shownTurns = transcriptTurns({
+  const shownTurns = turnViews({
     turns,
     runs,
     work,
@@ -333,7 +419,7 @@ export function ChatTranscript({
   });
 
   const everySpan = promptSpans(shownTurns);
-  const spans = mountedAll || !scroll.openedAtEnd ? everySpan : lastScreens(everySpan);
+  const spans = mountedAll || !openedAtEnd ? everySpan : lastScreens(everySpan);
   const latestTurn = shownTurns.at(-1);
   const changes =
     latestTurn === undefined
@@ -361,27 +447,27 @@ export function ChatTranscript({
 
   return (
     <TranscriptScopeContext value={transcriptScope && { ...transcriptScope, openUrl: onOpenUrl }}>
-      <TranscriptControlsContext value={{ hold: scroll.onHold, reveal: scroll.onReveal }}>
+      <TranscriptControlsContext value={{ hold: onHold, reveal: onReveal }}>
         <FileOpenerContext value={onOpenFile}>
           <div data-testid="transcript" {...props(transcriptStyles.frame)}>
             <FileTypeIconSprite />
             <div
-              ref={scroll.setViewport}
+              ref={setViewport}
               role="region"
               aria-label="Messages"
               tabIndex={-1}
               data-nyte-scrollport="balanced"
               {...props(
                 transcriptStyles.viewport,
-                scroll.dockHeight > 0 && transcriptStyles.docked(scroll.dockHeight),
+                dockHeight > 0 && transcriptStyles.docked(dockHeight),
               )}
             >
-              <div ref={scroll.content} {...props(text.lg, transcriptStyles.column)}>
+              <div ref={content} {...props(text.lg, transcriptStyles.column)}>
                 {loadEarlier !== undefined && mountedAll && (
                   <div data-row-key="earlier">
                     <Marker role="status" {...props(transcriptStyles.statusMarker)}>
-                      {scroll.earlierStalled ? (
-                        <Button variant="ghost" onClick={scroll.askEarlier}>
+                      {earlierStalled ? (
+                        <Button variant="ghost" onClick={askEarlier}>
                           Show Earlier Steps
                         </Button>
                       ) : (
@@ -416,102 +502,67 @@ export function ChatTranscript({
                   </Marker>
                 )}
 
-                {spanSections(spans, steered, (shown) => {
-                  if ("delivery" in shown) {
-                    return (
-                      <Fragment key={shown.id}>
-                        {leadRow(
-                          shown.id,
-                          messageSource(shown),
-                          { text: shown.text, files: shown.files ?? [] },
-                          undefined,
-                        )}
-                      </Fragment>
-                    );
-                  }
+                {[
+                  ...spans.map((span) => (
+                    <section
+                      key={span.id}
+                      data-turn-id={span.id}
+                      {...props(transcriptStyles.turn, span.joins && transcriptStyles.joinedTurn)}
+                    >
+                      {span.turns.map((shown) => {
+                        const { turn } = shown;
+                        const feed = work.get(turn.id);
 
-                  const { turn, source, latest, run, working, parts, reply, retry, lastOfRun } =
-                    shown;
-                  const liveRow = shown.live;
-                  const answer = turn.answer;
-                  const steps = work.get(turn.id);
-                  const failure = !lastOfRun
-                    ? undefined
-                    : shown.state === "stopped"
-                      ? STOPPED
-                      : runFailure(run);
-
-                  return (
-                    <Fragment key={turn.id}>
-                      {leadRow(
-                        turn.id,
-                        source,
-                        { text: turn.text ?? "", files: turn.files ?? [] },
-                        { clipped: turn.clipped !== undefined },
-                      )}
-
-                      {loadEarlierSteps !== undefined &&
-                        steps?.status === "ready" &&
-                        steps.data.earlier !== undefined && (
-                          <div data-row-key={`earlier:${turn.id}`} {...props(transcriptStyles.row)}>
-                            <EarlierSteps load={() => loadEarlierSteps(turn.id)} />
-                          </div>
-                        )}
-
-                      {!shown.loaded && (turn.work.calls ?? 0) > 0 && (
-                        <div data-row-key={`steps:${turn.id}`} {...props(transcriptStyles.row)}>
-                          <StepsPlaceholder />
-                        </div>
-                      )}
-
-                      {(reply === undefined ? parts : [...parts, reply]).map((part, partIndex) => (
-                        <Fragment key={transcriptPartKey(part)}>
-                          {unread ===
-                            (part === reply && answer !== undefined
-                              ? `answer:${answer.id}`
-                              : transcriptPartKey(part)) && <UnreadDivider />}
-                          <div
-                            data-row-key={transcriptPartKey(part)}
-                            {...props(transcriptStyles.row)}
-                          >
-                            <TurnPart
-                              part={part}
-                              running={
-                                working &&
-                                partIndex === parts.length - 1 &&
-                                (retry === undefined || liveRow.state === "grouped")
+                        return (
+                          <Fragment key={turn.id}>
+                            <LeadRow
+                              id={turn.id}
+                              source={shown.source}
+                              text={turn.text ?? ""}
+                              files={turn.files}
+                              clipped={turn.clipped !== undefined}
+                              waiting={undefined}
+                              editing={messageEditing}
+                            />
+                            <TurnRows
+                              shown={shown}
+                              unread={
+                                shown.replies.some((reply) => reply.row === unread)
+                                  ? unread
+                                  : undefined
                               }
-                              answer={
-                                part === reply && answer !== undefined && shown.state !== "running"
-                                  ? {
-                                      latest,
-                                      atMs: parseTimestampMs(answer.created_at) || undefined,
-                                      workedMs: shown.workedMs,
-                                      readWhole:
-                                        answer.clipped !== undefined && readReply !== undefined
-                                          ? () => readReply(answer)
-                                          : undefined,
-                                      onFork:
-                                        onFork !== undefined ? () => onFork(answer.id) : undefined,
-                                    }
+                              loadEarlierSteps={
+                                feed?.status === "ready" && feed.data.earlier !== undefined
+                                  ? loadEarlierSteps
                                   : undefined
                               }
                               cwd={cwd}
                               files={files}
+                              readReply={readReply}
+                              onFork={onFork}
                               onOpenUrl={onOpenUrl}
                             />
-                          </div>
-                        </Fragment>
-                      ))}
-
-                      {failure !== undefined && (
-                        <div data-row-key={`failure:${turn.id}`} {...props(transcriptStyles.row)}>
-                          <TurnFailure failure={failure} />
-                        </div>
-                      )}
-                    </Fragment>
-                  );
-                })}
+                          </Fragment>
+                        );
+                      })}
+                    </section>
+                  )),
+                  ...steered.map((item) => (
+                    <section key={item.id} {...props(transcriptStyles.turn)}>
+                      <Fragment key={item.id}>
+                        <LeadRow
+                          id={item.id}
+                          source={messageSource(item)}
+                          text={item.text}
+                          files={item.files}
+                          clipped={false}
+                          waiting={held ? "held" : "next"}
+                          editing={undefined}
+                        />
+                      </Fragment>
+                    </section>
+                  )),
+                ]}
 
                 {latestTurn?.retry !== undefined && (
                   <div
@@ -558,27 +609,27 @@ export function ChatTranscript({
                 )}
               </div>
             </div>
-            {scroll.viewport !== null && (
+            {viewport !== null && (
               <ViewportInput
-                viewport={scroll.viewport}
-                content={scroll.content}
-                onPresent={scroll.onPresent}
-                onResize={scroll.onResize}
-                onHold={scroll.onHold}
-                onInput={scroll.onInput}
-                onPress={scroll.onPress}
-                onSelectionChange={scroll.onSelectionChange}
+                viewport={viewport}
+                content={content}
+                onPresent={onPresent}
+                onResize={onResize}
+                onHold={onHold}
+                onInput={onInput}
+                onPress={onPress}
+                onSelectionChange={onSelectionChange}
               />
             )}
-            {scroll.viewport !== null && dock !== undefined && (
+            {viewport !== null && dock !== undefined && (
               <DockInput
                 dock={dock}
                 onResize={(height) => {
-                  flushSync(() => scroll.onDock(height));
-                  scroll.onResize();
+                  flushSync(() => onDock(height));
+                  onResize();
                 }}
-                onWheel={scroll.onWheel}
-                onPage={scroll.onPage}
+                onWheel={onWheel}
+                onPage={onPage}
               />
             )}
           </div>

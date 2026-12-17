@@ -3,6 +3,11 @@
   "version": "0.3.3",
   "private": true,
   "type": "module",
+  "exports": {
+    "./catalog": "./src/catalog.ts",
+    "./model": "./src/model.ts",
+    "./provider": "./src/provider.ts"
+  },
   "scripts": {
     "clean": "rm -rf node_modules .turbo",
     "typecheck": "tsc --noEmit",
@@ -11,9 +16,6 @@
     "catalog:publish": "curl --fail-with-body -X PUT -H \"Authorization: Bearer $(cat ~/.config/nyte/catalog-admin-token)\" --data-binary @models.json https://nyte-catalog.daniel-fu90.workers.dev/v1/models.json"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "~1.17.0",
-    "openai": "^7.71.0",
-    "partial-json": "^0.1.7",
     "typebox": "^1.4.8"
   },
   "devDependencies": {

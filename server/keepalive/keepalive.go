@@ -1,3 +1,6 @@
+// Package keepalive watches a WebSocket the server accepted: it pings a
+// peer that has gone quiet and closes a connection whose writes stall,
+// without dropping one whose machine was asleep.
 package keepalive
 
 import (
@@ -13,11 +16,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Limits configures idle ping and stalled-write timeouts for a WebSocket connection.
+// Limits are the times a watched connection waits.
 type Limits struct {
-	Quiet  time.Duration
+	// Quiet is how long the peer may send nothing before it is pinged.
+	Quiet time.Duration
+	// Answer is how long a ping waits for its pong.
 	Answer time.Duration
-	Stall  time.Duration
+	// Stall is how long a write may move no bytes before the connection
+	// is closed.
+	Stall time.Duration
 
 	asleep func() time.Duration
 }
@@ -67,12 +74,12 @@ func Accept(w http.ResponseWriter, r *http.Request, opts *websocket.AcceptOption
 	if limits.asleep == nil {
 		limits.asleep = asleep
 	}
-	taken := &hijacker{ResponseWriter: w, limits: limits}
-	ws, err := websocket.Accept(taken, r, opts)
+	h := &hijacker{ResponseWriter: w, limits: limits}
+	ws, err := websocket.Accept(h, r, opts)
 	if err != nil {
 		return nil, err
 	}
-	go taken.conn.keepalive(ws, limits)
+	go h.conn.keepalive(ws, limits)
 	return ws, nil
 }
 
@@ -197,9 +204,23 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 			continue
 		}
 
+		c.mu.Lock()
+		writing := c.writing
+		c.mu.Unlock()
+		if writing {
+			// A write is actively in flight and guarded by stall detection;
+			// calling ws.Ping here would contend on writeFrameMu and risk
+			// coder/websocket's 5s writeControl timeout closing a live link.
+			quiet.Reset(limits.Quiet)
+			continue
+		}
+
+		before := c.progress.Load()
 		pinged := int64(time.Since(c.start))
 		answer, cancel := context.WithTimeout(c.ctx, limits.Answer)
-		if ws.Ping(answer) != nil {
+		pingErr := ws.Ping(answer)
+		earlyFail := pingErr != nil && answer.Err() == nil
+		if earlyFail && c.progress.Load() == before {
 			<-answer.Done()
 		}
 		cancel()
@@ -208,7 +229,11 @@ func (c *watched) keepalive(ws *websocket.Conn, limits Limits) {
 			return
 		}
 		slept := limits.asleep()
-		if c.heard.Load() < pinged && slept-dozed <= jump {
+		c.mu.Lock()
+		writing = c.writing
+		c.mu.Unlock()
+		progressing := c.progress.Load() != before && (earlyFail || writing)
+		if c.heard.Load() < pinged && slept-dozed <= jump && !progressing {
 			_ = ws.CloseNow()
 			return
 		}

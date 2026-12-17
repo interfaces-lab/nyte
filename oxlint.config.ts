@@ -242,18 +242,6 @@ export default defineConfig({
       },
     },
     {
-      files: [
-        "packages/ai/src/api/openai-responses-stream.ts",
-        "packages/ai/src/models.ts",
-        "packages/ai/src/auth/oauth/anthropic.ts",
-      ],
-      rules: {
-        "unicorn/no-useless-fallback-in-spread": "off",
-        "typescript/restrict-template-expressions": "off",
-        "typescript/no-base-to-string": "off",
-      },
-    },
-    {
       files: ["apps/desktop/src/renderer/**/*.{ts,tsx}"],
       rules: {
         "react/forbid-elements": [

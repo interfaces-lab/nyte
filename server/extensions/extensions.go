@@ -1,3 +1,9 @@
+// Package extensions lets programs add to the server while they stay
+// connected: tools for agents, slash commands, settings, prompt sections and
+// skills. An extension registers with extensions.register and serves the
+// calls of its tools and commands on the same connection. The package also
+// keeps the owner's MCP servers, which the engine runs and registers as
+// extensions.
 package extensions
 
 import (
@@ -8,8 +14,8 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -23,13 +29,13 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-const (
-	nameLimit     = 40
-	toolNameLimit = 64
+var (
+	errWithdrawn = errors.New("the extension's registration ended")
+	toolName     = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 )
 
-var errWithdrawn = errors.New("the extension's registration ended")
-
+// Tool is a tool a run can call, as tools.list lists it: the server's own or
+// an extension's.
 type Tool struct {
 	Name        string         `json:"name" jsonschema:"lowercase letters, digits and underscores, starting with a letter, at most 64 bytes, unique among the server's tools and every extension's"`
 	Title       string         `json:"title,omitzero" jsonschema:"what a client calls the tool, such as Read or Open page"`
@@ -45,14 +51,19 @@ type Tool struct {
 type Exposure string
 
 const (
+	// ExposureModel is a tool offered to the model.
 	ExposureModel Exposure = "model"
-	ExposureCode  Exposure = "code"
+	// ExposureCode is a tool reached only from a tool that runs tools, such
+	// as a script.
+	ExposureCode Exposure = "code"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Exposure against.
 func (Exposure) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ExposureModel, ExposureCode}}
 }
 
+// Command is a command the owner runs by typing a slash and its name.
 type Command struct {
 	Name        string          `json:"name" jsonschema:"what follows the /, lowercase letters, digits, underscores and dashes"`
 	Description string          `json:"description"`
@@ -61,21 +72,25 @@ type Command struct {
 	Options     []CommandOption `json:"options,omitzero" jsonschema:"suggested arguments in display order; clients filter by value or label prefix"`
 }
 
+// CommandOption is an argument a command suggests.
 type CommandOption struct {
 	Value       string `json:"value" jsonschema:"the complete text to insert after the command name"`
 	Label       string `json:"label" jsonschema:"the name shown in the suggestions menu"`
 	Description string `json:"description,omitzero"`
 }
 
+// Prompt is a section an extension adds to every run's system prompt.
 type Prompt struct {
 	ID    string `json:"id"`
 	Order int    `json:"order" jsonschema:"where it goes among the sections, lower first: the folder's context files are 10 and the skills 90"`
 	Text  string `json:"text"`
 }
 
+// Manifest describes an extension as extensions.register takes it: its name,
+// and the tools, commands, settings, prompt sections and skills it adds.
 type Manifest struct {
 	api.Object
-	Name        string                 `json:"name" jsonschema:"the extension's name, lowercase letters, digits and underscores, at most 40 bytes"`
+	Name        Name                   `json:"name"`
 	Title       string                 `json:"title,omitzero"`
 	Version     string                 `json:"version,omitzero"`
 	Description string                 `json:"description,omitzero"`
@@ -87,11 +102,23 @@ type Manifest struct {
 	Skills      []string               `json:"skills,omitzero" jsonschema:"absolute paths of skill folders, each holding a SKILL.md; folders inside one that hold their own are skills too"`
 }
 
+// Name is an extension's name: lowercase letters, digits and underscores,
+// starting with a letter, at most 40 bytes.
+type Name string
+
+// JSONSchema returns the JSON Schema the API checks a Name against.
+func (Name) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Pattern: "^[a-z][a-z0-9_]{0,39}$"}
+}
+
+// Registered is an event of extensions.register: the values of the
+// extension's settings, sent once it is registered and whenever one changes.
 type Registered struct {
 	api.Object
 	Settings map[string]api.JSON `json:"settings" jsonschema:"every setting the extension declared, by ID, with its value now, secrets included; a secret nobody has set is left out"`
 }
 
+// Call is a call of an extension's tool, as Run takes it.
 type Call struct {
 	Tool   string         `json:"tool"`
 	Input  api.JSONObject `json:"input"`
@@ -173,6 +200,8 @@ type snapshot struct {
 	added    resources.Added
 }
 
+// Extensions is the service that keeps the registered extensions and the
+// owner's MCP servers.
 type Extensions struct {
 	store    *store.Store
 	settings *settings.Settings
@@ -187,44 +216,55 @@ type Extensions struct {
 	byTool    map[string]*registration
 	byCommand map[string]*registration
 	snap      snapshot
-	reports   map[string]mcpReportParams
+	reports   map[MCPName]mcpReportParams
 	changed   chan struct{}
 
 	mcpEngine mcpEngine
 	signIns   *models.SignIns
 }
 
-func New(s *store.Store, owned *settings.Settings, conversations *chats.Chats) *Extensions {
-	served := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
+// New returns the service. It keeps the MCP servers in s, declares the
+// extensions' settings in settings, and sends the messages their commands ask
+// for through chats.
+func New(s *store.Store, settings *settings.Settings, chats *chats.Chats) *Extensions {
+	service := api.NewService[api.Engine]("extension", "What an extension does for the server while it holds extensions.register open on the same connection: run its tools and its commands. The server calls the connection that registered them.")
+	mcp := api.NewService[api.Engine]("mcp", "What the engine does when the owner signs in to an MCP server or reconnects one. The owner's call of the same name brings each one to the latest engine connection that serves mcp; with none, those calls fail.")
 	return &Extensions{
-		store: s, settings: owned, chats: conversations, service: served,
-		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](served, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
-		cmdCall:   api.DefineCallback[commandParams, commandResult](served, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
+		store: s, settings: settings, chats: chats, service: service,
+		toolCall:  api.StreamCallback[toolParams, toolOutput, toolResult](service, "extension.tool", "Run one of the extension's tools for a run's tool call, with the input the model gave, which fits the tool's schema. Send output as events while it runs; the owner sees it live. Answer with the result: its text, its outcome (ok unless given: error for a failure the model should see, stopped when it was cut short), the files it wrote and the images it returned for the model to see. The server cancels the call when the run is stopped; answer promptly then. A call whose connection goes before it answers is recorded with the outcome unknown, so a tool that must not run twice is never run again on its own."),
+		cmdCall:   api.DefineCallback[commandParams, commandResult](service, "extension.command", "Run one of the extension's commands, with what the owner typed after its name and the chat it was typed in, when there is one. Answer with send to have the server send a message to that chat as the owner's, notice for a line to show the owner, or neither."),
 		byName:    map[string]*registration{},
 		byTool:    map[string]*registration{},
 		byCommand: map[string]*registration{},
 		snap:      snapshot{commands: []Listed{{Command: compact, Source: "server"}}},
-		reports:   map[string]mcpReportParams{},
+		reports:   map[MCPName]mcpReportParams{},
 		changed:   make(chan struct{}),
-		mcpEngine: newMCPEngine(),
-		signIns:   models.NewSignIns("mcp.login"),
+		mcpEngine: mcpEngine{
+			service:   mcp,
+			login:     api.StreamCallback[mcpLoginParams, models.Step, api.None](mcp, "mcp.login", "Sign in to the MCP server with this name over OAuth, under the ID the owner made. Send each step as an event: open, the sign-in page's URL; paste, when the owner may send back the address the browser ended on with mcp.answer; waiting, nothing to do yet. Keep what the sign-in yields where only the engine reads it, reconnect the server, then answer; or fail with why not. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
+			answer:    api.DefineCallback[mcpAnswerParams, api.None](mcp, "mcp.answer", "Take the owner's answer to the paste step of the MCP sign-in with this ID. Refuse it when that sign-in isn't waiting for one."),
+			reconnect: api.DefineCallback[mcpNameParams, api.None](mcp, "mcp.reconnect", "Stop the MCP server with this name and start it again."),
+		},
+		signIns: models.NewSignIns("mcp.login"),
 	}
 }
 
+// Reserve keeps extensions from registering tools under names, which the
+// server's own tools use.
 func (e *Extensions) Reserve(names ...string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.reserved = append(e.reserved, names...)
 }
 
+// Methods returns the API methods the service serves.
 func (e *Extensions) Methods() []api.Method {
 	return []api.Method{
 		e.service.Method(),
 		api.Stream("extensions.register", "Add an extension to the server for as long as this call stays open: its tools to tools.list, its commands to commands.list, its settings to settings.watch, its prompt sections to every run's system prompt and its skills to every folder's catalog. The connection must serve the extension service, whose callbacks run its tools and commands. The first event says the server took it and carries its settings' values, and another follows whenever one of them changes. A name another registration holds takes the extension over from it, whose call ends with a conflict, as a restarted extension replaces the one whose connection hasn't gone yet. A tool name the server or another extension uses is refused, as is a setting ID that doesn't start with the extension's name and a dot. Cancel the call, or close the connection, to take it all away; a tool call it was running is recorded with the outcome unknown.", e.register),
 		api.Define("commands.list", "Read the commands the owner can run by typing / and a name: the server's own, such as compact, and those of the extensions registered now, each with what to type after it and its source. A client adds its own, and offers the folder's skills from catalog.watch, which it sends in the message's text.", e.commands, api.Repeatable),
 		api.Define("commands.run", "Run a command with what the owner typed after its name. compact compacts the chat, as chats.compact does, with the text as what the summary should keep, and answers with the compaction. An extension's command runs on the extension, which can have the server send a message to the chat as the owner's, under the ID given, or show a notice. A name commands.list doesn't have is not found.", e.run),
-		api.Define("mcp.list", "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model.", e.mcpList, api.Repeatable),
-		api.Stream("mcp.watch", "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
+		api.Stream("mcp.watch", "Follow the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp__ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model. The first event lists them all, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.", e.mcpWatch, api.Repeatable),
 		api.Define("mcp.add", "Add an MCP server, or replace the one of the same name: a command the engine runs, speaking MCP over its stdin and stdout, or a url speaking it over HTTP. The engine starts it unless it is disabled, and its tools join tools.list once it has connected.", e.mcpAdd),
 		api.Define("mcp.remove", "Remove an MCP server. The engine stops it and its tools leave tools.list. Removing one that isn't there changes nothing.", e.mcpRemove),
 		api.Define("mcp.report", "Say how an MCP server the owner added is doing, for mcp.watch: starting, connected, needs_sign_in, failed with why, or off. A server's tools come from its registration as an extension, not from here.", e.mcpReport),
@@ -242,18 +282,16 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: the connection doesn't serve extension; connect with ?serve=extension so the server can run the extension's tools and commands")
 	}
 
-	switch {
-	case !validName(m.Name, nameLimit, ""):
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q; give lowercase letters, digits and underscores, starting with a letter, at most %d bytes", m.Name, nameLimit)
-	case m.Name == settings.Server:
-		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q, which the server's own settings use", m.Name)
+	name := string(m.Name)
+	if name == settings.Server {
+		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: name is %q, which the server's own settings use", name)
 	}
-	if err := settings.Check(m.Name, m.Settings); err != nil {
+	if err := settings.Check(name, m.Settings); err != nil {
 		return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 	}
 
 	mine := &registration{
-		name:       m.Name,
+		name:       name,
 		connection: engine.Connection,
 		tools:      make([]Tool, len(m.Tools)),
 		commands:   slices.Clone(m.Commands),
@@ -263,8 +301,8 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	for i, tool := range m.Tools {
 		var schema jsonschema.Schema
 		switch {
-		case !validName(tool.Name, toolNameLimit, ""):
-			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q isn't lowercase letters, digits and underscores, starting with a letter, at most %d bytes", tool.Name, toolNameLimit)
+		case !toolName.MatchString(tool.Name):
+			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q isn't lowercase letters, digits and underscores, starting with a letter, at most 64 bytes", tool.Name)
 		case json.Unmarshal(tool.Input, &schema) != nil || schema.Type != "object":
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that isn't an object's", tool.Name)
 		case mine.accepts[tool.Name] != nil:
@@ -274,14 +312,14 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		if err != nil {
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: tool %q has an input schema that doesn't resolve: %v", tool.Name, err)
 		}
-		tool.Extension, tool.Kind = m.Name, cmp.Or(tool.Kind, chats.ToolOther)
+		tool.Extension, tool.Kind = name, cmp.Or(tool.Kind, chats.ToolOther)
 		mine.tools[i], mine.accepts[tool.Name] = tool, resolved
 	}
 	for i, cmd := range m.Commands {
 		mine.commands[i].TakesText = cmd.TakesText || cmd.Hint != "" || len(cmd.Options) > 0
 	}
 	for _, p := range m.Prompts {
-		mine.sections = append(mine.sections, resources.Section{ID: m.Name + "/" + p.ID, Order: p.Order, Text: p.Text})
+		mine.sections = append(mine.sections, resources.Section{ID: name + "/" + p.ID, Order: p.Order, Text: p.Text})
 	}
 	for _, dir := range m.Skills {
 		mine.skills = append(mine.skills, resources.SkillsAt(filepath.Clean(dir))...)
@@ -294,7 +332,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 			if slices.Contains(e.reserved, t.Name) {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own tool %s", t.Name)
 			}
-			if other := e.byTool[t.Name]; other != nil && other.name != m.Name {
+			if other := e.byTool[t.Name]; other != nil && other.name != name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a tool named %s", other.name, t.Name)
 			}
 		}
@@ -302,17 +340,17 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 			if c.Name == compact.Name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the server has its own command %s", c.Name)
 			}
-			if other := e.byCommand[c.Name]; other != nil && other.name != m.Name {
+			if other := e.byCommand[c.Name]; other != nil && other.name != name {
 				return apiErrorf(api.CodeConflict, "extensions.register: the extension %s has a command named %s", other.name, c.Name)
 			}
 		}
-		if old := e.byName[m.Name]; old != nil {
+		if old := e.byName[name]; old != nil {
 			e.detachLocked(old)
 		}
 		mine.ctx, mine.cancel = context.WithCancel(context.Background())
-		e.byName[m.Name] = mine
-		for name := range mine.accepts {
-			e.byTool[name] = mine
+		e.byName[name] = mine
+		for tool := range mine.accepts {
+			e.byTool[tool] = mine
 		}
 		for _, c := range mine.commands {
 			e.byCommand[c.Name] = mine
@@ -325,8 +363,8 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	}
 	defer func() {
 		e.mu.Lock()
-		if e.byName[m.Name] == mine {
-			delete(e.byName, m.Name)
+		if e.byName[name] == mine {
+			delete(e.byName, name)
 			e.detachLocked(mine)
 			e.refreshLocked()
 			e.wake()
@@ -335,7 +373,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 	}()
 
 	if len(m.Settings) > 0 || len(m.Sections) > 0 {
-		withdraw, err := e.settings.Declare(m.Name, m.Settings, m.Sections)
+		withdraw, err := e.settings.Declare(name, m.Settings, m.Sections)
 		if err != nil {
 			return api.None{}, apiErrorf(api.CodeBadRequest, "extensions.register: %v", err)
 		}
@@ -344,7 +382,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 
 	var sent map[string]api.JSON
 	for {
-		values, changed, err := e.settings.Values(ctx, m.Name)
+		values, changed, err := e.settings.Values(ctx, name)
 		if err != nil {
 			return api.None{}, err
 		}
@@ -358,7 +396,7 @@ func (e *Extensions) register(ctx context.Context, engine api.Engine, m Manifest
 		case <-ctx.Done():
 			return api.None{}, ctx.Err()
 		case <-mine.ctx.Done():
-			return api.None{}, apiErrorf(api.CodeConflict, "extensions.register: another registration of %s took it over", m.Name)
+			return api.None{}, apiErrorf(api.CodeConflict, "extensions.register: another registration of %s took it over", name)
 		case <-changed:
 		}
 	}
@@ -411,12 +449,14 @@ func (e *Extensions) open(ctx context.Context, table map[string]*registration, n
 	}
 }
 
+// Tools returns the tools the registered extensions offer.
 func (e *Extensions) Tools() []Tool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.snap.tools
 }
 
+// Added returns the prompt sections and skills the registered extensions add.
 func (e *Extensions) Added() resources.Added {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -432,6 +472,11 @@ func (e *Extensions) Answers(tool string, connection uint64) bool {
 	return r != nil && r.connection == connection
 }
 
+// Run calls the tool c names on the extension that offers it, passes what the
+// tool shows as it runs to show, and returns its result. It reports false
+// when no extension offers the tool. A failure the model should see, such as
+// input that doesn't fit the tool's schema, is a Result with an error
+// outcome.
 func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) (Result, bool) {
 	owner, calling, finish := e.open(ctx, e.byTool, c.Tool)
 	if owner == nil {
@@ -471,10 +516,6 @@ func (e *Extensions) Run(ctx context.Context, c Call, show func(output string)) 
 	default:
 		return Result{Output: err.Error(), Outcome: chats.OutcomeError}, true
 	}
-}
-
-func validName(name string, limit int, extra string) bool {
-	return name != "" && len(name) <= limit && name[0] >= 'a' && name[0] <= 'z' && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789_"+extra) == ""
 }
 
 func apiErrorf(code api.Code, format string, args ...any) error {

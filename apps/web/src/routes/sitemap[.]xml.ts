@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { allDesignPages, allDocs } from "~/lib/docs";
+import { fixed } from "~/lib/cache";
+import { allDesignPages, allDocs, allLegalPages } from "~/lib/docs";
 import { designPublicUrl } from "~/lib/hosts";
 import { siteUrl } from "~/lib/shared";
 
@@ -9,9 +10,7 @@ export const Route = createFileRoute("/sitemap.xml")({
       GET: () => {
         const urls = [
           siteUrl,
-          `${siteUrl}/privacy`,
-          `${siteUrl}/terms`,
-          ...allDocs().map((page) => `${siteUrl}${page.url}`),
+          ...[...allDocs(), ...allLegalPages()].map((page) => `${siteUrl}${page.url}`),
           ...allDesignPages().map((page) => designPublicUrl(page.url)),
         ];
         const body = [
@@ -20,7 +19,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...urls.map((url) => `<url><loc>${url}</loc></url>`),
           "</urlset>",
         ].join("\n");
-        return new Response(body, { headers: { "Content-Type": "application/xml" } });
+        return new Response(body, { headers: { ...fixed, "Content-Type": "application/xml" } });
       },
     },
   },

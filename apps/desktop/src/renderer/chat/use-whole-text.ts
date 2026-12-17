@@ -1,7 +1,8 @@
 import type { ChatsEntry, ChatsReply, ChatsTurn, IdEntry } from "@nyte-ai/sdk/server";
-import { clippedTexts, entryText } from "@nyte-ai/sdk/view";
+import { entryText } from "@nyte-ai/sdk/view";
 import type { TurnSteps } from "@nyte-ai/sdk/view";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { turnClippedTexts } from "./turn-views.ts";
 
 type ReadEntry = (entry: IdEntry) => Promise<ChatsEntry>;
 
@@ -37,7 +38,7 @@ export function useWholeText(
     return reading;
   };
 
-  const wanted = clippedTexts(turns, work).filter((text) => !texts.has(text.key));
+  const wanted = turnClippedTexts(turns, work).filter((text) => !texts.has(text.key));
   const load = useEffectEvent(() => {
     if (read === undefined) return;
 

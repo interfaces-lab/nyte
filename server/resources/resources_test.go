@@ -36,7 +36,7 @@ func seed(t *testing.T, home string) world {
 	for path, content := range map[string]string{
 		w.home + "/.nyte/AGENTS.md":                   "User rules.\n",
 		w.home + "/.nyte/SYSTEM.md":                   "User system.\n",
-		w.home + "/.nyte/skills/review/SKILL.md":      "---\nname: review\ndescription: \"Reviews diffs.\"\n---\n\nUse review.\n",
+		w.home + "/.nyte/skills/review/SKILL.md":      "---\nname: review\ndescription:\n  \"Reviews diffs.\"\n---\n\nUse review.\n",
 		w.home + "/.agents/skills/shared/SKILL.md":    "---\nname: shared\ndescription: >-\n  The home's,\n  folded.\nmetadata:\n  owner: ada\n---\n",
 		w.work + "/CLAUDE.md":                         "Work claude.\n",
 		w.work + "/AGENTS.md":                         "Work rules.\n",
@@ -80,19 +80,19 @@ func TestTheCatalogHoldsEverySkillAndTheFoldersContextFilesOnlyOnceTrusted(t *te
 	untrusted := resources.Catalog{Home: w.home, ContextFiles: contexts[:1], Skills: skills}
 	trusted := resources.Catalog{Home: w.home, Trusted: true, ContextFiles: contexts, Skills: skills}
 
-	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, untrusted) {
 		t.Errorf("an untrusted folder's catalog is\n%+v\nwant\n%+v", got, untrusted)
 	}
 
 	owner.Call("workspace.trust", params{"folder": w.work, "trusted": true}).AssertOK()
-	got = owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, trusted) {
 		t.Errorf("once the folder above it is trusted the catalog is\n%+v\nwant\n%+v", got, trusted)
 	}
 
 	owner.Call("workspace.trust", params{"folder": w.project}).AssertOK()
-	got = owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 	if !reflect.DeepEqual(got, untrusted) {
 		t.Errorf("a folder distrusted under a trusted one has the catalog\n%+v\nwant\n%+v", got, untrusted)
 	}
@@ -160,9 +160,9 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 		Sections: []resources.Section{
 			{ID: "project-context", Order: 10, Text: "Instructions from the user and the project, in order; later files are more specific:\n\n" +
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules."},
-			{ID: "skills", Order: 90, Text: "Skills: read a skill's file when its description matches the task.\n" +
-				"- review: Reviews diffs. (" + w.home + "/.nyte/skills/review/SKILL.md)\n" +
-				"- shared: The home's, folded. (" + w.home + "/.agents/skills/shared/SKILL.md)"},
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
+				"In ~/.agents/skills:\n- shared: The home's, folded.\n" +
+				"In ~/.nyte/skills:\n- review: Reviews diffs."},
 		},
 		System: "User system.\n",
 	}
@@ -177,10 +177,10 @@ func TestAClaimCarriesTheFoldersSectionsInOrder(t *testing.T) {
 				"# " + w.home + "/.nyte/AGENTS.md\n\nUser rules.\n\n" +
 				"# " + w.work + "/AGENTS.md\n\nWork rules.\n\n" +
 				"# " + w.project + "/AGENTS.override.md\n\nProject override."},
-			{ID: "skills", Order: 90, Text: "Skills: read a skill's file when its description matches the task.\n" +
-				"- lint: (no description) (" + w.project + "/.nyte/skills/lint/SKILL.md)\n" +
-				"- review: Reviews diffs. (" + w.home + "/.nyte/skills/review/SKILL.md)\n" +
-				"- shared: The project's. (" + w.project + "/.agents/skills/shared/SKILL.md)"},
+			{ID: "skills", Order: 90, Text: "Skills: when a skill's description matches the task, read <folder>/<skill>/SKILL.md.\n" +
+				"In " + w.project + "/.agents/skills:\n- shared: The project's.\n" +
+				"In " + w.project + "/.nyte/skills:\n- lint: (no description)\n" +
+				"In ~/.nyte/skills:\n- review: Reviews diffs."},
 		},
 		System: "User system.\n",
 		Append: "Project append.\n",
@@ -202,7 +202,7 @@ func TestASkillsFolderHoldsSubSkillsNamedByTheirPath(t *testing.T) {
 	put(t, w.home+"/.agents/skills/tools/format/SKILL.md", "Formats.\n")
 	put(t, w.home+"/.agents/skills/.trash/1796/old-review/SKILL.md", "Deleted.\n")
 
-	got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 
 	want := []resources.Skill{
 		{Name: "lint", Scope: resources.ScopeProject, Path: w.project + "/.nyte/skills/lint/SKILL.md"},
@@ -227,13 +227,13 @@ func TestAWorktreeInsideItsCheckoutLoadsOnlyItsOwnCopyOfTheContextFile(t *testin
 	worktree := main.Dir + "/.worktrees/side"
 	owner.Call("workspace.trust", params{"folder": main.Dir, "trusted": true}).AssertOK()
 
-	got := owner.Call("catalog.read", params{"folder": worktree}).Decode[resources.Catalog]("")
+	got := owner.First("catalog.watch", params{"folder": worktree}).Decode[resources.Catalog]("")
 	want := []resources.ContextFile{{ID: "context:project:AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeProject, Path: worktree + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("the worktree's context files are %+v, want only its own %+v", got.ContextFiles, want)
 	}
 
-	got = owner.Call("catalog.read", params{"folder": main.Dir + "/.worktrees"}).Decode[resources.Catalog]("")
+	got = owner.First("catalog.watch", params{"folder": main.Dir + "/.worktrees"}).Decode[resources.Catalog]("")
 	want = []resources.ContextFile{{ID: "context:ancestor:" + main.Dir + "/AGENTS.md", Name: "AGENTS.md", Scope: resources.ScopeAncestor, Path: main.Dir + "/AGENTS.md"}}
 	if !reflect.DeepEqual(got.ContextFiles, want) {
 		t.Errorf("a folder of the checkout outside the worktree has the context files %+v, want the checkout's %+v", got.ContextFiles, want)
@@ -250,6 +250,7 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	nested := w.home + "/.nyte/skills/review/a/b/c/SKILL.md"
 	put(t, broken, "---\nname: fixme\ndescription: Br\xffken.\n---\n")
 	put(t, nested, "---\ndescription: Deep one.\n---\n")
+	put(t, w.home+"/.nyte/skills/quoted/SKILL.md", "---\r\nname: 'alpha''s'\r\ndescription: |\r\n  line one\r\n  line two\r\n---\r\nbody\r\n")
 
 	past := time.Now().Add(-time.Hour)
 	age := func() {
@@ -266,7 +267,7 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	}
 	skill := func(name string) (resources.Skill, bool) {
 		t.Helper()
-		got := owner.Call("catalog.read", params{"folder": w.project}).Decode[resources.Catalog]("")
+		got := owner.First("catalog.watch", params{"folder": w.project}).Decode[resources.Catalog]("")
 		for _, s := range got.Skills {
 			if s.Name == name {
 				return s, true
@@ -281,6 +282,9 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	}
 	if s, _ := skill("review/a/b/c"); s.Description != "Deep one." {
 		t.Fatalf("the nested skill is %+v, want the description Deep one.", s)
+	}
+	if s, _ := skill("alpha's"); s.Description != "line one\nline two" {
+		t.Errorf("a skill with CRLF lines and a quoted name is %+v, want the description line one, line two", s)
 	}
 
 	// The same size and time as the broken file, so no stamp can tell them apart.
@@ -299,6 +303,11 @@ func TestASkillFixedInPlaceAppearsInTheNextCatalog(t *testing.T) {
 	}
 	if s, _ := skill("review/a/b/c"); s.Description != "Deep two." {
 		t.Errorf("after a same-size edit three folders down the skill is %+v, want the description Deep two.", s)
+	}
+
+	put(t, w.home+"/.gemini/skills/late/SKILL.md", "---\ndescription: Late.\n---\n")
+	if s, _ := skill("late"); s.Description != "Late." {
+		t.Errorf("after a skills folder that wasn't there appeared, its skill is %+v, want the description Late.", s)
 	}
 }
 
@@ -329,7 +338,7 @@ func TestALinkedSkillReturnsWhenItsTargetReappears(t *testing.T) {
 	folder := t.TempDir()
 	read := func() *nytetest.JSON {
 		t.Helper()
-		return app.Owner().Call("catalog.read", params{"folder": folder}).JSON()
+		return app.Owner().First("catalog.watch", params{"folder": folder}).JSON()
 	}
 	read().Count("skills", 1).Equals("skills.0.name", "external")
 	if err := os.Rename(target, target+".away"); err != nil {

@@ -21,17 +21,32 @@ import (
 func apiCommand(e *env) *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List the running server's API methods",
+		Short: "List the running server's API methods, each in a sentence",
 		Args:  noArgs,
 		RunE:  func(*cobra.Command, []string) error { return e.apiList() },
 	}
 	list.Flags().BoolVar(&e.json, "json", false, "print the methods as JSON")
 
+	callCmd := &cobra.Command{
+		Use:   "call <METHOD> [<JSON> | -]",
+		Short: "Call a method as the owner and print its result",
+		Long:  "A method that sends events, such as turns.watch, prints each event as one\nJSON document and keeps going until you press Ctrl+C. With --first it prints\nthe first event and stops, which reads a watch once.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 || len(args) == 2 {
+				return nil
+			}
+			return usageFor(cmd, cmd.CommandPath()+" takes a method name and optional JSON params")
+		},
+		Example: "  Read a chat:\n    nyte api call chats.read '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call turns.watch '{\"chat\":\"<CHAT_ID>\"}'\n\n  List the terminals once:\n    nyte api call terminals.watch --first",
+		RunE:    func(_ *cobra.Command, args []string) error { return e.apiCall(args) },
+	}
+	callCmd.Flags().BoolVar(&e.first, "first", false, "print the first event of a method that sends events, and stop")
+
 	return group("api", "Call the running server's API directly",
 		list,
 		&cobra.Command{
 			Use:   "describe <METHOD>",
-			Short: "Print one method's description, its params and result schemas, and the types they name",
+			Short: "Print a method's whole description and its schemas",
 			Args: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 1 {
 					return nil
@@ -41,21 +56,12 @@ func apiCommand(e *env) *cobra.Command {
 			Example: "  See what chats.send takes:\n    nyte api describe chats.send",
 			RunE:    func(_ *cobra.Command, args []string) error { return e.apiDescribe(args[0]) },
 		},
-		&cobra.Command{
-			Use:   "call <METHOD> [<JSON> | -]",
-			Short: "Call a method as the owner and print its result",
-			Long:  "A method that sends events, such as turns.watch, prints each event as one JSON document and keeps going until you press Ctrl+C.",
-			Args: func(cmd *cobra.Command, args []string) error {
-				if len(args) == 1 || len(args) == 2 {
-					return nil
-				}
-				return usageFor(cmd, cmd.CommandPath()+" takes a method name and optional JSON params")
-			},
-			Example: "  Read a chat:\n    nyte api call chats.read '{\"chat\":\"<CHAT_ID>\"}'\n\n  Read the params from stdin:\n    nyte api call chats.send - < params.json\n\n  Follow a chat:\n    nyte api call turns.watch '{\"chat\":\"<CHAT_ID>\"}'",
-			RunE:    func(_ *cobra.Command, args []string) error { return e.apiCall(args) },
-		},
+		callCmd,
 	)
 }
+
+// errPrinted ends a call once --first has printed its event.
+var errPrinted = errors.New("printed the first event")
 
 func (e *env) apiList() error {
 	p, err := e.paths()
@@ -101,7 +107,11 @@ func (e *env) apiList() error {
 	}
 	for _, name := range names {
 		m := found.Methods[name]
-		if _, err := fmt.Fprintln(w, prefix+name+"\t"+strings.Join(m.Callers, ", ")+"\t"+m.Description); err != nil {
+		summary := m.Description
+		if first, _, more := strings.Cut(summary, ". "); more {
+			summary = first + "."
+		}
+		if _, err := fmt.Fprintln(w, prefix+name+"\t"+strings.Join(m.Callers, ", ")+"\t"+summary); err != nil {
 			return err
 		}
 	}
@@ -157,9 +167,17 @@ func (e *env) apiCall(args []string) error {
 	ctx, release := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer release()
 
-	result, err := call(ctx, p, method, params, answerWithin, func(event jsontext.Value) error { return e.printJSON(event) })
+	result, err := call(ctx, p, method, params, answerWithin, func(event jsontext.Value) error {
+		if err := e.printJSON(event); err != nil || !e.first {
+			return err
+		}
+		return errPrinted
+	})
 	if ctx.Err() != nil {
 		return &failure{reason: "canceled", exit: exitCanceled, headline: "Stopped waiting."}
+	}
+	if errors.Is(err, errPrinted) {
+		return nil
 	}
 	if err != nil {
 		return err

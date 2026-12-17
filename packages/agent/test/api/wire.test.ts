@@ -1,13 +1,7 @@
 import { afterEach, expect, test } from "vitest";
-import { APIS } from "../../src/api/types.ts";
-import type {
-  Api,
-  AssistantMessage,
-  Auth,
-  Model,
-  ModelRequest,
-  Wire,
-} from "../../src/api/types.ts";
+import { APIS } from "@nyte-ai/ai/model";
+import type { Api, Model } from "@nyte-ai/ai/model";
+import type { AssistantMessage, Auth, ModelRequest, Wire } from "../../src/api/types.ts";
 import { anthropicWire } from "../../src/api/wire/anthropic.ts";
 import { completionsWire } from "../../src/api/wire/completions.ts";
 import { responsesWire } from "../../src/api/wire/responses.ts";
@@ -45,8 +39,8 @@ const model = (api: Api, url: string, changes: Partial<Model> = {}): Model => ({
   api,
   baseUrl: `${url}/v1`,
   reasoning: true,
-  thinkingLevels: { off: null, minimal: null, xhigh: "xhigh" },
-  images: true,
+  thinkingLevelMap: { off: null, minimal: null, xhigh: "xhigh" },
+  input: ["text", "image"],
   cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   contextWindow: 200_000,
   maxTokens: 32_000,

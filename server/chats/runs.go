@@ -4,8 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -108,9 +111,23 @@ type (
 	}
 )
 
+var errEntryExists = errors.New("entry already exists")
+
+const committedCap = 8
+
+type committedAppend struct {
+	prevChatSeq   store.Sequence
+	prevGlobalSeq store.Sequence
+	nextSeq       store.Sequence
+	node          *store.Node[Message]
+	usage         *store.Usage
+	updatedAt     time.Time
+}
+
 type working struct {
 	connection uint64
 	chat       id.Chat
+	isChild    bool
 	folder     string
 	head       id.Entry
 	ended      context.Context
@@ -119,18 +136,65 @@ type working struct {
 	ending     bool
 	calls      map[string]*ToolCall
 	unsaved    map[string]unsavedCalls
+	nestedGen  atomic.Uint64
 	tools      sync.WaitGroup
 	draft      draft
 	waits      []*wait
 	reach      Reach
 	settling   *settling
 
+	committed     [committedCap]committedAppend
+	committedHead int
+	committedLen  int
+
 	writeMu  sync.RWMutex
 	synced   bool
+	usage    *store.Usage
 	made     map[string]Part
 	open     []Part
 	answered map[string]Entry
 	edits    []Edit
+}
+
+func (w *working) pushCommitted(a committedAppend) {
+	if w.committedLen < committedCap {
+		w.committed[(w.committedHead+w.committedLen)%committedCap] = a
+		w.committedLen++
+		return
+	}
+	w.committed[w.committedHead] = a
+	w.committedHead = (w.committedHead + 1) % committedCap
+}
+
+// committedGlobal reports whether w holds a contiguous chain of global
+// sequence transitions from fromSeq to toSeq, returning the last updatedAt.
+// The caller holds c.mu.
+func (w *working) committedGlobal(fromSeq, toSeq store.Sequence) (time.Time, bool) {
+	if w.committedLen == 0 {
+		return time.Time{}, false
+	}
+	start := -1
+	for i := range w.committedLen {
+		if w.committed[(w.committedHead+i)%committedCap].prevGlobalSeq == fromSeq {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return time.Time{}, false
+	}
+	cur := fromSeq
+	for i := start; i < w.committedLen; i++ {
+		entry := &w.committed[(w.committedHead+i)%committedCap]
+		if entry.prevGlobalSeq != cur {
+			return time.Time{}, false
+		}
+		cur = entry.nextSeq
+		if cur == toSeq {
+			return entry.updatedAt, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // endAs ends the claim, which answers with run, the run as it stood when it
@@ -209,26 +273,78 @@ func (c *Chats) ensureSynced(ctx context.Context, from store.Reader, run id.Run,
 	return nil
 }
 
-func (c *Chats) commitEntry(locked, claimed *working, entry Entry, forgetCall string) {
+// commitEntry records node, which tx appends to claimed's run, in claimed
+// once tx commits: as its head, in its mirror of the run when locked is
+// the one that wrote it, and among the entries a watch reads from memory.
+// It drops the live item of forgetCall, the call node answers, and takes
+// usage as the run's when it isn't nil.
+func (c *Chats) commitEntry(tx *store.Tx, locked, claimed *working, node store.Node[Message], forgetCall string, usage *store.Usage) {
 	if claimed == nil {
 		return
 	}
+	tx.AfterCommit(func(prevChat, prevGlobal store.Sequence) {
+		entry := entryFrom(node)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		claimed.head = node.ID
+		if claimed == locked && claimed.synced {
+			claimed.record(entry)
+		} else {
+			claimed.synced = false
+		}
+		if forgetCall != "" {
+			claimed.draft.forget(forgetCall)
+		}
+		if usage != nil {
+			claimed.usage = usage
+		}
+		if len(node.Body.Edits) == 0 {
+			claimed.pushCommitted(committedAppend{
+				prevChatSeq:   prevChat,
+				prevGlobalSeq: prevGlobal,
+				nextSeq:       tx.Sequence(),
+				node:          &node,
+				usage:         usage,
+				updatedAt:     tx.NowTime(),
+			})
+		}
+	})
+}
+
+func (c *Chats) committedSince(work *working, fromSeq, toSeq store.Sequence, dst []*store.Node[Message]) ([]*store.Node[Message], *store.Usage, bool) {
 	c.mu.Lock()
-	retrying, was := claimed.retry() != nil, claimed.doing()
-	claimed.head = entry.ID
-	if claimed == locked && claimed.synced {
-		claimed.record(entry)
-	} else {
-		claimed.synced = false
+	defer c.mu.Unlock()
+	if work.committedLen == 0 {
+		return nil, nil, false
 	}
-	if forgetCall != "" {
-		claimed.draft.forget(forgetCall)
+	start := -1
+	for i := range work.committedLen {
+		if work.committed[(work.committedHead+i)%committedCap].prevChatSeq == fromSeq {
+			start = i
+			break
+		}
 	}
-	moved := !claimed.doing().same(was)
-	c.mu.Unlock()
-	if retrying || moved {
-		c.store.WakeList()
+	if start < 0 {
+		return nil, nil, false
 	}
+	cur := fromSeq
+	var usage *store.Usage
+	out := dst[:0]
+	for i := start; i < work.committedLen; i++ {
+		entry := &work.committed[(work.committedHead+i)%committedCap]
+		if entry.prevChatSeq != cur {
+			return nil, nil, false
+		}
+		out = append(out, entry.node)
+		if entry.usage != nil {
+			usage = entry.usage
+		}
+		cur = entry.nextSeq
+		if cur == toSeq {
+			return out, usage, true
+		}
+	}
+	return nil, nil, false
 }
 
 func (c *Chats) findRunCall(ctx context.Context, from store.Reader, run store.Run, work *working, call string) (Part, *Entry, error) {
@@ -251,6 +367,9 @@ func (c *Chats) findRunCall(ctx context.Context, from store.Reader, run store.Ru
 	return findCall(ctx, from, run, call)
 }
 
+// Recover settles the runs a server that stopped left unfinished: a run that
+// was running with no tool call open and no external work held is queued
+// again, and any other ends as failed.
 func (c *Chats) Recover(ctx context.Context) error {
 	unfinished, err := store.UnfinishedRuns(ctx, c.store)
 	if err != nil {
@@ -259,9 +378,9 @@ func (c *Chats) Recover(ctx context.Context) error {
 	var requeued, failed []store.Run
 	var failedEdits [][]Edit
 	for _, run := range unfinished {
-		entries, readErr := store.RunEntries[Message](ctx, c.store, run.ID)
-		if readErr != nil {
-			return readErr
+		entries, err := store.RunEntries[Message](ctx, c.store, run.ID)
+		if err != nil {
+			return err
 		}
 		if _, open := calls(entries); run.Status == store.RunRunning && !run.External && len(open) == 0 {
 			requeued = append(requeued, run)
@@ -272,27 +391,27 @@ func (c *Chats) Recover(ctx context.Context) error {
 
 	after, net := make([]string, len(failed)), make([]trees, len(failed))
 	for i, run := range failed {
-		chat, chatErr := requireChat(ctx, c.store, run.Chat)
-		if chatErr != nil {
-			return chatErr
+		chat, err := requireChat(ctx, c.store, run.Chat)
+		if err != nil {
+			return err
 		}
 		after[i], net[i] = c.folders.Snapshot(ctx, chat.Folder), c.writeTreesFrom(ctx, chat.Folder, failedEdits[i])
 	}
 
 	return c.store.Write(ctx, func(tx *store.Tx) error {
 		for _, run := range requeued {
-			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunQueued, "", ""); statusErr != nil {
-				return statusErr
+			if err := store.SetRunStatus(ctx, tx, run, store.RunQueued, "", ""); err != nil {
+				return err
 			}
 		}
 		for i, run := range failed {
-			if endErr := c.conclude(ctx, tx, run, conclusion{
+			if err := c.conclude(ctx, tx, run, conclusion{
 				outcome: store.RunFailed,
 				reason:  "interrupted: the server stopped while the run was running",
 				after:   after[i],
 				net:     net[i],
-			}); endErr != nil {
-				return endErr
+			}); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -313,9 +432,9 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 			if c.paused() {
 				return store.Run{}, store.Chat{}, nil
 			}
-			run, found, pickErr := store.OldestQueuedRun(ctx, tx)
-			if pickErr != nil || !found {
-				return store.Run{}, store.Chat{}, pickErr
+			run, found, err := store.OldestQueuedRun(ctx, tx)
+			if err != nil || !found {
+				return store.Run{}, store.Chat{}, err
 			}
 			if statusErr := store.SetRunStatus(ctx, tx, run, store.RunRunning, "", ""); statusErr != nil {
 				return store.Run{}, store.Chat{}, statusErr
@@ -351,9 +470,9 @@ func (c *Chats) claimRun(ctx context.Context, engine api.Engine, p claimParams, 
 
 func (c *Chats) continueRun(ctx context.Context, engine api.Engine, p continueParams, emit func(claimed) error) (claimResult, error) {
 	taken, work, err := c.claimInTx(ctx, engine, func(tx *store.Tx) (store.Run, store.Chat, error) {
-		chat, chatErr := requireChat(ctx, tx, p.Chat)
-		if chatErr != nil {
-			return store.Run{}, store.Chat{}, chatErr
+		chat, err := requireChat(ctx, tx, p.Chat)
+		if err != nil {
+			return store.Run{}, store.Chat{}, err
 		}
 		if chat.Head == nil || *chat.Head != p.After {
 			return store.Run{}, store.Chat{}, apiErrf(api.CodeConflict, "chat %s moved past %s; can't continue from it", p.Chat, p.After)
@@ -412,7 +531,12 @@ func (c *Chats) claimInTx(ctx context.Context, engine api.Engine, pick func(*sto
 
 		running = run.ID
 		asked, end := context.WithCancel(context.Background())
-		work = &working{connection: engine.Connection, chat: run.Chat, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, reach: Reach{Kinds: tools, Agents: startsAgents(chat)}}
+		var runUsage *store.Usage
+		if run.Usage != nil {
+			u := *run.Usage
+			runUsage = &u
+		}
+		work = &working{connection: engine.Connection, chat: run.Chat, isChild: chat.Parent != nil, folder: chat.Folder, head: *chat.Head, ended: asked, end: end, calls: map[string]*ToolCall{}, unsaved: map[string]unsavedCalls{}, reach: Reach{Kinds: tools, Agents: startsAgents(chat)}, usage: runUsage}
 		start := len(path)
 		for start > 0 && path[start-1].Run == run.ID {
 			start--
@@ -483,9 +607,9 @@ func (c *Chats) serveClaim(ctx context.Context, taken *claimed, work *working, e
 		return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 	}
 	if side := taken.Chat.Side; side != nil {
-		section, sideErr := c.sideSection(ctx, *side)
-		if sideErr != nil {
-			return claimResult{}, c.dropped(ctx, taken.Run, work, sideErr)
+		section, err := c.sideSection(ctx, *side)
+		if err != nil {
+			return claimResult{}, c.dropped(ctx, taken.Run, work, err)
 		}
 		taken.Instructions.Sections = append(taken.Instructions.Sections, section)
 	}
@@ -553,16 +677,14 @@ func (c *Chats) holdRun(ctx context.Context, engine api.Engine, p holdParams, em
 			forced = work.settling.forced
 		}
 		c.mu.Unlock()
-		if emit(holdEvent{State: "stopping"}) == nil {
-			select {
-			case <-ctx.Done():
-			case <-forced:
-				reap = held.Kill
-			}
+		select {
+		case <-ctx.Done():
+		case <-forced:
+			reap = held.Kill
 		}
 		return api.None{}, nil
 	case <-ctx.Done():
-		if api.Connection(ctx).Err() != nil || work.ended.Err() != nil {
+		if api.Connection(ctx).Err() != nil {
 			reap = held.End
 		}
 		return api.None{}, ctx.Err()
@@ -603,66 +725,121 @@ func (c *Chats) writeRunEntry(ctx context.Context, engine api.Engine, runID id.R
 	}
 
 	var result entryResult
-	var work *working
-	appended := false
-	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		run, err := requireRun(ctx, tx, runID)
-		if err != nil {
-			return err
-		}
-		if existing, again, lookupErr := store.Lookup[Message](ctx, tx, entryID); lookupErr != nil {
-			return lookupErr
-		} else if again {
-			result.Entry = entryFrom(existing)
-			if existing.Run != run.ID || existing.Body.Role != msg.Role {
-				return idConflict(entryID)
-			}
-			return nil
-		}
-		if work, err = c.requireClaim(run, engine); err != nil {
-			return err
-		}
-		if syncErr := c.ensureSynced(ctx, tx, run.ID, work); syncErr != nil {
-			return syncErr
-		}
-
-		c.mu.Lock()
-		if len(work.open) > 0 {
-			openID := work.open[0].ID
-			c.mu.Unlock()
-			return apiErrf(api.CodeConflict, "run %s is waiting on the result of tool call %q; %s", run.ID, openID, openHint)
-		}
-		if msg.Role == RoleAssistant {
-			for _, part := range msg.Parts {
-				if part.Type == PartToolCall {
-					if _, dup := work.made[part.ID]; dup {
-						c.mu.Unlock()
-						return apiErrf(api.CodeConflict, "run %s already made a tool call with the id %q", run.ID, part.ID)
+	tryFast := locked != nil
+	for {
+		err := c.store.Write(ctx, func(tx *store.Tx) error {
+			var run store.Run
+			var work *working
+			fast := false
+			if tryFast {
+				c.mu.Lock()
+				if w := c.working[runID]; w == locked && !w.ending && w.connection == engine.Connection && w.synced && len(w.open) == 0 {
+					dupCall := false
+					if msg.Role == RoleAssistant {
+						for _, part := range msg.Parts {
+							if part.Type == PartToolCall {
+								if _, dup := w.made[part.ID]; dup {
+									dupCall = true
+									break
+								}
+							}
+						}
+					}
+					if !dupCall {
+						work = w
+						run = store.Run{ID: runID, Chat: w.chat, Status: store.RunRunning, Usage: w.usage}
+						if msg.Role == RoleAssistant {
+							msg.Spans = w.draft.spans(w.head, msg.Parts)
+						}
+						fast = true
 					}
 				}
+				c.mu.Unlock()
 			}
-			msg.Spans = work.draft.spans(work.head, msg.Parts)
-		}
-		c.mu.Unlock()
+			if !fast {
+				var err error
+				run, err = requireRun(ctx, tx, runID)
+				if err != nil {
+					return err
+				}
+				if existing, again, err := store.Lookup[Message](ctx, tx, entryID); err != nil {
+					return err
+				} else if again {
+					result.Entry = entryFrom(existing)
+					if existing.Run != run.ID || existing.Body.Role != msg.Role {
+						return idConflict(entryID)
+					}
+					return nil
+				}
+				if work, err = c.requireClaim(run, engine); err != nil {
+					return err
+				}
+				if err := c.ensureSynced(ctx, tx, run.ID, work); err != nil {
+					return err
+				}
 
-		if result.Entry, err = c.appendToRun(ctx, tx, run, work, nil, entryID, msg); err != nil {
-			return err
-		}
-		appended = true
-		if msg.Usage == nil {
+				c.mu.Lock()
+				if len(work.open) > 0 {
+					openID := work.open[0].ID
+					c.mu.Unlock()
+					return apiErrf(api.CodeConflict, "run %s is waiting on the result of tool call %q; %s", run.ID, openID, openHint)
+				}
+				if msg.Role == RoleAssistant {
+					for _, part := range msg.Parts {
+						if part.Type == PartToolCall {
+							if _, dup := work.made[part.ID]; dup {
+								c.mu.Unlock()
+								return apiErrf(api.CodeConflict, "run %s already made a tool call with the id %q", run.ID, part.ID)
+							}
+						}
+					}
+					msg.Spans = work.draft.spans(work.head, msg.Parts)
+				}
+				c.mu.Unlock()
+			}
+
+			node, err := c.appendToRun(ctx, tx, run, work, nil, entryID, msg)
+			if err != nil {
+				if fast && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+					return errEntryExists
+				}
+				return err
+			}
+			result.Entry = entryFrom(node)
+			var newUsage *store.Usage
+			if msg.Usage != nil {
+				total := *msg.Usage
+				if run.Usage != nil {
+					total.Input += run.Usage.Input
+					total.Output += run.Usage.Output
+					total.CacheRead += run.Usage.CacheRead
+					total.CacheWrite += run.Usage.CacheWrite
+					total.Cost += run.Usage.Cost
+				}
+				newUsage = &total
+				if err := store.AddRunUsage(ctx, tx, run, *msg.Usage); err != nil {
+					return err
+				}
+			}
+			c.commitEntry(tx, locked, work, node, "", newUsage)
 			return nil
+		})
+		if errors.Is(err, errEntryExists) && tryFast {
+			tryFast = false
+			continue
 		}
-		return store.AddRunUsage(ctx, tx, run, *msg.Usage)
-	})
-	if err == nil && appended {
-		c.commitEntry(locked, work, result.Entry, "")
+		return result, err
 	}
-	return result, err
 }
 
 func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultParams) (entryResult, error) {
-	if err := checkWrites(p.Edits); err != nil {
-		return entryResult{}, err
+	for i, w := range p.Edits {
+		if !filepath.IsAbs(w.Path) {
+			return entryResult{}, apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: path is %q; give an absolute path", i, w.Path)
+		}
+		if w.OldText == nil && w.NewText == nil {
+			return entryResult{}, apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: give old_text, new_text or both; a write with neither changed no file", i)
+		}
 	}
 
 	var edits []Edit
@@ -671,14 +848,14 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 		var folder string
 		if work := c.workOf(p.Run); work != nil {
 			work.writeMu.RLock()
-			var findErr error
-			_, first, findErr = c.findRunCall(ctx, c.store, store.Run{ID: p.Run}, work, p.Call)
+			var err error
+			_, first, err = c.findRunCall(ctx, c.store, store.Run{ID: p.Run}, work, p.Call)
 			folder = work.folder
 			work.writeMu.RUnlock()
-			if findErr != nil {
-				return entryResult{}, findErr
+			if err != nil {
+				return entryResult{}, err
 			}
-		} else if readErr := c.store.Read(ctx, func(from *store.Snapshot) error {
+		} else if err := c.store.Read(ctx, func(from *store.Snapshot) error {
 			run, err := requireRun(ctx, from, p.Run)
 			if err != nil {
 				return err
@@ -689,8 +866,8 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			chat, err := requireChat(ctx, from, run.Chat)
 			folder = chat.Folder
 			return err
-		}); readErr != nil {
-			return entryResult{}, readErr
+		}); err != nil {
+			return entryResult{}, err
 		}
 		if first != nil {
 			return entryResult{Entry: *first}, nil
@@ -709,52 +886,70 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 	}
 
 	var result entryResult
-	var run store.Run
-	var work *working
-	appended := false
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
-		var err error
-		if run, err = requireRun(ctx, tx, p.Run); err != nil {
-			return err
+		var run store.Run
+		var work *working
+		var called Part
+		fast := false
+		if locked != nil {
+			c.mu.Lock()
+			if w := c.working[p.Run]; w == locked && !w.ending && w.connection == engine.Connection && w.synced {
+				if part, ok := w.made[p.Call]; ok {
+					if _, answered := w.answered[p.Call]; !answered {
+						if running := w.calls[p.Call]; running == nil || running.direct {
+							work = w
+							run = store.Run{ID: p.Run, Chat: w.chat, Status: store.RunRunning}
+							called = part
+							fast = true
+						}
+					}
+				}
+			}
+			c.mu.Unlock()
 		}
-		called, answer, err := c.findRunCall(ctx, tx, run, locked, p.Call)
-		if err != nil {
-			return err
-		}
-		if answer != nil {
-			result.Entry = *answer
-			return nil
-		}
-		if work, err = c.requireClaim(run, engine); err != nil {
-			return err
-		}
-		c.mu.Lock()
-		running := work.calls[p.Call]
-		c.mu.Unlock()
-		if running != nil && !running.direct {
-			return apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
+		if !fast {
+			var err error
+			run, err = requireRun(ctx, tx, p.Run)
+			if err != nil {
+				return err
+			}
+			var answer *Entry
+			called, answer, err = c.findRunCall(ctx, tx, run, locked, p.Call)
+			if err != nil {
+				return err
+			}
+			if answer != nil {
+				result.Entry = *answer
+				return nil
+			}
+			work, err = c.requireClaim(run, engine)
+			if err != nil {
+				return err
+			}
+			c.mu.Lock()
+			running := work.calls[p.Call]
+			c.mu.Unlock()
+			if running != nil && !running.direct {
+				return apiErrf(api.CodeConflict, "the server is running tool call %q; tools.call answers with its result", p.Call)
+			}
 		}
 		answered := resultMessage(called, text, cmp.Or(p.Outcome, OutcomeOK), edits)
 		if output != nil {
 			answered.Parts = append(answered.Parts, *output)
 		}
-		if result.Entry, err = c.appendToRun(ctx, tx, run, work, nil, id.NewEntry(), answered); err != nil {
+		node, err := c.appendToRun(ctx, tx, run, work, nil, id.NewEntry(), answered)
+		if err != nil {
 			return err
 		}
-		appended = true
+		result.Entry = entryFrom(node)
+		c.commitEntry(tx, locked, work, node, p.Call, nil)
 		return nil
 	})
-	if err == nil && appended {
-		c.commitEntry(locked, work, result.Entry, p.Call)
-	}
 	if locked != nil {
 		locked.writeMu.Unlock()
 	}
 	if err != nil {
 		return entryResult{}, err
-	}
-	if appended {
-		c.store.Wake(run.Chat)
 	}
 	return result, nil
 }
@@ -786,9 +981,9 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 	if p.Error == "" {
 		outcome, failure = store.RunCompleted, ""
 		work.writeMu.RLock()
-		syncErr := c.ensureSynced(ctx, c.store, run.ID, work)
+		err := c.ensureSynced(ctx, c.store, run.ID, work)
 		var openID string
-		if syncErr == nil {
+		if err == nil {
 			c.mu.Lock()
 			if len(work.open) > 0 {
 				openID = work.open[0].ID
@@ -796,15 +991,15 @@ func (c *Chats) finishRun(ctx context.Context, engine api.Engine, p finishParams
 			c.mu.Unlock()
 		}
 		work.writeMu.RUnlock()
-		if syncErr != nil {
-			return runResult{}, syncErr
+		if err != nil {
+			return runResult{}, err
 		}
 		if openID != "" {
 			return runResult{}, apiErrf(api.CodeConflict, "run %s can't complete with tool call %q still open; record its result, or finish with an error", run.ID, openID)
 		}
 	}
-	if endErr := c.end(ctx, run, outcome, p.Error, failure); endErr != nil {
-		return runResult{}, endErr
+	if err := c.end(ctx, run, outcome, p.Error, failure); err != nil {
+		return runResult{}, err
 	}
 	run, err = requireRun(context.WithoutCancel(ctx), c.store, p.Run)
 	return runResult{Run: run}, err
@@ -862,9 +1057,9 @@ func (c *Chats) takeRead(ctx context.Context, run store.Run, work *working, afte
 	}
 	var entries []Entry
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		var readErr error
-		entries, _, readErr = entriesAfter(ctx, from, run, after)
-		return readErr
+		var err error
+		entries, _, err = entriesAfter(ctx, from, run, after)
+		return err
 	})
 	return entries, false, err
 }
@@ -884,9 +1079,9 @@ func (c *Chats) takeOnce(ctx context.Context, engine api.Engine, p takeParams) (
 
 	var newHead id.Entry
 	err = c.store.Write(ctx, func(tx *store.Tx) error {
-		claimedRun, claimedWork, claimErr := c.requireClaimed(ctx, tx, p.Run, engine)
-		if claimErr != nil {
-			return claimErr
+		claimedRun, claimedWork, err := c.requireClaimed(ctx, tx, p.Run, engine)
+		if err != nil {
+			return err
 		}
 		if syncErr := c.ensureSynced(ctx, tx, claimedRun.ID, claimedWork); syncErr != nil {
 			return syncErr
@@ -899,8 +1094,8 @@ func (c *Chats) takeOnce(ctx context.Context, engine api.Engine, p takeParams) (
 				return steerErr
 			}
 		}
-		entries, newHead, claimErr = entriesAfter(ctx, tx, claimedRun, p.After)
-		return claimErr
+		entries, newHead, err = entriesAfter(ctx, tx, claimedRun, p.After)
+		return err
 	})
 	if err == nil && newHead != (id.Entry{}) {
 		c.mu.Lock()
@@ -959,9 +1154,9 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 			return err
 		}
 		if !found || run.ID != p.Run {
-			named, runErr := requireRun(ctx, tx, p.Run)
-			if runErr != nil {
-				return runErr
+			named, err := requireRun(ctx, tx, p.Run)
+			if err != nil {
+				return err
 			}
 			if named.Chat != p.Chat {
 				return apiErrf(api.CodeNotFound, "run %s isn't in chat %s", named.ID, p.Chat)
@@ -974,10 +1169,21 @@ func (c *Chats) stopRun(ctx context.Context, _ api.Owner, p stopParams) (api.Non
 	if err != nil || live == nil {
 		return result, err
 	}
-	if p.Force {
-		return api.None{}, c.forceStop(ctx, *live)
+	if !p.Force {
+		return api.None{}, c.stop(ctx, *live)
 	}
-	return api.None{}, c.stop(ctx, *live)
+	// A forced stop kills the process trees of the run's holds and of every
+	// run it delegated to, without waiting for the engine, and answers once
+	// they are gone.
+	s, err := c.halt(ctx, *live)
+	if err != nil {
+		return api.None{}, err
+	}
+	if err := c.force(context.WithoutCancel(ctx), live.ID); err != nil {
+		return api.None{}, err
+	}
+	<-s.done
+	return api.None{}, s.err
 }
 
 // settling is a run on its way to its end. Whatever ends the run shares it,
@@ -1017,21 +1223,6 @@ func (c *Chats) stop(ctx context.Context, run store.Run) error {
 	return s.err
 }
 
-// forceStop kills the process trees of run's holds and of every run it
-// delegated to, without waiting for the engine, and answers once they are
-// gone.
-func (c *Chats) forceStop(ctx context.Context, run store.Run) error {
-	s, err := c.halt(ctx, run)
-	if err != nil {
-		return err
-	}
-	if err := c.force(context.WithoutCancel(ctx), run.ID); err != nil {
-		return err
-	}
-	<-s.done
-	return s.err
-}
-
 func (c *Chats) force(ctx context.Context, run id.Run) error {
 	c.mu.Lock()
 	if work := c.working[run]; work != nil && work.settling != nil {
@@ -1063,26 +1254,40 @@ func (c *Chats) force(ctx context.Context, run id.Run) error {
 func (c *Chats) halt(ctx context.Context, run store.Run) (*settling, error) {
 	ctx = context.WithoutCancel(ctx)
 	var going *store.Run
+	var fenced *working
 	if err := c.store.Write(ctx, func(tx *store.Tx) error {
 		now, err := requireRun(ctx, tx, run.ID)
 		if err != nil || !now.Status.Live() {
 			return err
 		}
-		if holdErr := store.SetHeld(ctx, tx, now.Chat, true); holdErr != nil {
-			return holdErr
+		if err := store.SetHeld(ctx, tx, now.Chat, true); err != nil {
+			return err
 		}
 		if now.Status == store.RunQueued {
 			return c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped})
 		}
 		if !now.Status.Stopping() {
-			if statusErr := store.SetRunStatus(ctx, tx, now, store.RunStopping, "", ""); statusErr != nil {
-				return statusErr
+			if err := store.SetRunStatus(ctx, tx, now, store.RunStopping, "", ""); err != nil {
+				return err
 			}
 			now.Status, now.Error, now.Failure = store.RunStopping, "", ""
 		}
+		c.mu.Lock()
+		if w := c.working[now.ID]; w != nil && !w.ending {
+			w.ending = true
+			fenced = w
+		}
+		c.mu.Unlock()
 		going = &now
 		return nil
 	}); err != nil {
+		if fenced != nil {
+			c.mu.Lock()
+			if fenced.settling == nil {
+				fenced.ending = false
+			}
+			c.mu.Unlock()
+		}
 		return nil, err
 	}
 	if going == nil {
@@ -1254,16 +1459,16 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	var edits []Edit
 	var unsaved map[string]unsavedCalls
 	if end.work != nil {
-		if syncErr := c.ensureSynced(ctx, tx, run.ID, end.work); syncErr != nil {
-			return syncErr
+		if err := c.ensureSynced(ctx, tx, run.ID, end.work); err != nil {
+			return err
 		}
 		c.mu.Lock()
 		open, edits, unsaved = slices.Clone(end.work.open), slices.Clone(end.work.edits), end.work.unsaved
 		c.mu.Unlock()
 	} else {
-		entries, readErr := store.RunEntries[Message](ctx, tx, run.ID)
-		if readErr != nil {
-			return readErr
+		entries, err := store.RunEntries[Message](ctx, tx, run.ID)
+		if err != nil {
+			return err
 		}
 		_, open = calls(entries)
 		edits = collectEdits(entries)
@@ -1275,30 +1480,30 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		if inside, ok := unsaved[call.ID]; ok {
 			unknown.Calls, unknown.MoreCalls = settledCalls(inside.calls), inside.more
 		}
-		added, appendErr := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), unknown)
-		if appendErr != nil {
-			return appendErr
+		added, err := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), unknown)
+		if err != nil {
+			return err
 		}
 		head = &added.ID
 	}
 	if len(open) == 0 && end.outcome != store.RunCompleted && head != nil && end.read.after == *head && len(end.read.text) > 0 {
-		if _, appendErr := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), Message{Role: RoleAssistant, Parts: end.read.text}); appendErr != nil {
-			return appendErr
+		if _, err := c.appendToRun(ctx, tx, run, nil, head, id.NewEntry(), Message{Role: RoleAssistant, Parts: end.read.text}); err != nil {
+			return err
 		}
 	}
-	if statusErr := store.SetRunStatus(ctx, tx, run, end.outcome, end.reason, end.failure); statusErr != nil {
-		return statusErr
+	if err := store.SetRunStatus(ctx, tx, run, end.outcome, end.reason, end.failure); err != nil {
+		return err
 	}
-	if afterErr := store.SetRunAfter(ctx, tx, run, end.after); afterErr != nil {
-		return afterErr
+	if err := store.SetRunAfter(ctx, tx, run, end.after); err != nil {
+		return err
 	}
-	if cardErr := saveCardFrom(ctx, tx, run, end.net, edits); cardErr != nil {
-		return cardErr
+	if err := saveCardFrom(ctx, tx, run, end.net, edits); err != nil {
+		return err
 	}
 
 	run.Status, run.Error, run.Failure = end.outcome, end.reason, end.failure
-	if reportErr := reportToParent(ctx, tx, chat, run); reportErr != nil {
-		return reportErr
+	if err := reportToParent(ctx, tx, chat, run); err != nil {
+		return err
 	}
 	waiting, err := store.Inbox(ctx, tx, run.Chat)
 	if err != nil {
@@ -1338,7 +1543,7 @@ func landSteers(ctx context.Context, tx *store.Tx, run store.Run) error {
 	return err
 }
 
-func (c *Chats) appendToRun(ctx context.Context, tx *store.Tx, run store.Run, work *working, parent *id.Entry, entry id.Entry, msg Message) (Entry, error) {
+func (c *Chats) appendToRun(ctx context.Context, tx *store.Tx, run store.Run, work *working, parent *id.Entry, entry id.Entry, msg Message) (store.Node[Message], error) {
 	var prevEdits []Edit
 	synced := false
 	if work != nil {
@@ -1358,29 +1563,29 @@ func (c *Chats) appendToRun(ctx context.Context, tx *store.Tx, run store.Run, wo
 	if parent == nil {
 		chat, err := requireChat(ctx, tx, run.Chat)
 		if err != nil {
-			return Entry{}, err
+			return store.Node[Message]{}, err
 		}
 		parent = chat.Head
 	}
 	node, err := store.Append(ctx, tx, run.Chat, entry, parent, run.ID, msg)
 	if err != nil {
-		return Entry{}, err
+		return store.Node[Message]{}, err
 	}
 	if len(msg.Edits) > 0 {
 		if synced {
-			if cardErr := saveCardFrom(ctx, tx, run, trees{}, prevEdits, msg.Edits); cardErr != nil {
-				return Entry{}, cardErr
+			if err := saveCardFrom(ctx, tx, run, trees{}, prevEdits, msg.Edits); err != nil {
+				return store.Node[Message]{}, err
 			}
-		} else if entries, readErr := store.RunEntries[Message](ctx, tx, run.ID); readErr != nil {
-			return Entry{}, readErr
+		} else if entries, err := store.RunEntries[Message](ctx, tx, run.ID); err != nil {
+			return store.Node[Message]{}, err
 		} else if cardErr := saveCardFrom(ctx, tx, run, trees{}, collectEdits(entries)); cardErr != nil {
-			return Entry{}, cardErr
+			return store.Node[Message]{}, cardErr
 		}
 	}
-	if headErr := store.MoveHead(ctx, tx, run.Chat, node.ID); headErr != nil {
-		return Entry{}, headErr
+	if err := store.MoveHead(ctx, tx, run.Chat, node.ID); err != nil {
+		return store.Node[Message]{}, err
 	}
-	return entryFrom(node), nil
+	return node, nil
 }
 
 func (c *Chats) requireClaimed(ctx context.Context, from store.Reader, run id.Run, engine api.Engine) (store.Run, *working, error) {

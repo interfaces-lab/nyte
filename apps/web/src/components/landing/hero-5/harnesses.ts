@@ -1,4 +1,4 @@
-export interface Harness {
+interface Harness {
   name: string;
   by: string;
   href: string;

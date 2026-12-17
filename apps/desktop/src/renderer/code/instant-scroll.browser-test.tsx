@@ -54,8 +54,6 @@ function stubConnection(): Connection {
       const text = (path === undefined ? undefined : FILES[path]) ?? "";
 
       switch (method) {
-        case "files.list":
-          return Promise.resolve({ root: FOLDER, files: Object.keys(FILES), ignored: [] });
         case "documents.read":
           return Promise.resolve({
             text,
@@ -83,7 +81,7 @@ function stubConnection(): Connection {
       if (method === "documents.open") {
         yield { text, version: 1, dirty: false, disk: "present", conflict: false };
       } else if (method === "files.watch") {
-        yield { folders: [] };
+        yield { cursor: "1", root: FOLDER, files: Object.keys(FILES), ignored: [] };
       } else if (method === "git.watch") {
         yield { repository: null, files: [] };
       } else if (method === "language.diagnostics") {

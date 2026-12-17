@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
-import type { Api } from "../../src/api/types.ts";
+import type { Api } from "@nyte-ai/ai/model";
 
 export interface Asked {
   readonly path: string;

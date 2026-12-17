@@ -2,7 +2,7 @@ import { Type } from "typebox";
 import { persisted } from "../lib/persisted.ts";
 
 /** What a folder's workbench keeps between sittings. */
-export interface SavedView {
+interface SavedView {
   readonly width: number;
   readonly maximized: boolean;
 }
@@ -13,8 +13,7 @@ export interface ViewMemory {
   readonly write: (folder: string, view: SavedView) => void;
 }
 
-/** How many folders keep their workbench, most recently changed first. */
-export const REMEMBERED_FOLDERS = 50;
+const REMEMBERED_FOLDERS = 50;
 
 const savedViews = persisted(
   "nyte.desktop.workbench-views.v1",

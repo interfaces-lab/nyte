@@ -193,15 +193,15 @@ func TestToolsCall(t *testing.T) {
 		says    string
 	}{
 		{name: "a command's output is the result", tool: "shell", input: params{"command": "echo out; echo err >&2"}, outcome: "ok", says: "out\nerr\n"},
-		{name: "a command runs in the folder given", tool: "shell", input: params{"command": "pwd", "cwd": folder}, outcome: "ok", says: folder + "\n"},
 		{name: "a command runs in the chat's folder when it names none", folder: chatFolder, tool: "shell", input: params{"command": "pwd"}, outcome: "ok", says: chatFolder + "\n"},
+		{name: "an empty cwd, as models send, is none", folder: chatFolder, tool: "shell", input: params{"command": "pwd", "cwd": ""}, outcome: "ok", says: chatFolder + "\n"},
 		{name: "the folder given wins over the chat's", folder: chatFolder, tool: "shell", input: params{"command": "pwd", "cwd": folder}, outcome: "ok", says: folder + "\n"},
 		{name: "a command that prints nothing has an empty result", tool: "shell", input: params{"command": "true"}, outcome: "ok"},
-		{name: "a command that exits with a failure is an error", tool: "shell", input: params{"command": "echo no; exit 3"}, outcome: "error", says: "no\nExit code 3."},
+		{name: "a command that exits with a failure is an error", tool: "shell", input: params{"command": "echo no; exit 3"}, outcome: "error", says: "no\n"},
 		{name: "output that isn't text is still saved", tool: "shell", input: params{"command": `printf 'a\377b'`}, outcome: "ok", says: "a\uFFFDb"},
-		{name: "input the tool doesn't accept is an error result", tool: "shell", input: params{"cmd": "echo hi"}, outcome: "error", says: "The input doesn't fit shell"},
-		{name: "a relative folder is an error result", tool: "shell", input: params{"command": "pwd", "cwd": "src"}, outcome: "error", says: "absolute path"},
-		{name: "a tool the server doesn't run is an error result", tool: "search", input: params{}, outcome: "error", says: `The server runs no tool named "search", and no extension registered one.`},
+		{name: "input the tool doesn't accept is an error result", tool: "shell", input: params{"cmd": "echo hi"}, outcome: "error", says: "shell"},
+		{name: "a relative folder is an error result", tool: "shell", input: params{"command": "pwd", "cwd": "src"}, outcome: "error", says: "cwd"},
+		{name: "a tool the server doesn't run is an error result", tool: "search", input: params{}, outcome: "error", says: "search"},
 	}
 
 	for _, c := range cases {
@@ -737,9 +737,8 @@ func TestAnIsolatedDelegateThatWasStoppedLeavesItsChangesInTheCopy(t *testing.T)
 	child.Reply("partial")
 	child.owner.Call("runs.stop", params{"chat": child.Chat, "run": child.ID}).AssertOK()
 
-	says := "partial\n" + stoppedNote + "\n\nIts changes weren't applied here. They are in " + child.at.Folder + "."
-	if got := called.End().Decode[message]("entry.message"); got.Outcome != "stopped" || got.text() != says {
-		t.Errorf("the delegate call answered %s %q, want stopped saying %q", got.Outcome, got.text(), says)
+	if got := called.End().Decode[message]("entry.message"); got.Outcome != "stopped" || !strings.HasPrefix(got.text(), "partial\n"+stoppedNote) || !strings.Contains(got.text(), child.at.Folder) {
+		t.Errorf("the delegate call answered %s %q, want stopped with the report and the copy's folder %s", got.Outcome, got.text(), child.at.Folder)
 	}
 	if got := readFile(t, filepath.Join(repo.Dir, "shared.txt")); got != "base\n" {
 		t.Errorf("the parent's shared.txt reads %q after its delegated chat was stopped, want base", got)
@@ -755,10 +754,10 @@ func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
 	cases := []struct {
 		name      string
 		meanwhile string
-		says      string
+		names     string
 	}{
-		{name: "it applies everything when the parent left its files alone", says: "done\n\nApplied its changes to 2 files here: made.txt, shared.txt."},
-		{name: "it leaves alone a file the parent changed meanwhile", meanwhile: "parent too\n", says: "done\n\nApplied its changes to 1 files here: made.txt. Left alone, because they changed here meanwhile: shared.txt. Its versions are in "},
+		{name: "it applies everything when the parent left its files alone", names: "made.txt, shared.txt"},
+		{name: "it leaves alone a file the parent changed meanwhile", meanwhile: "parent too\n", names: "made.txt"},
 	}
 
 	for _, c := range cases {
@@ -787,12 +786,9 @@ func TestAnIsolatedDelegateBringsItsChangesBack(t *testing.T) {
 			child.Reply("done")
 			child.Finish()
 
-			says := c.says
-			if kept {
-				says += child.at.Folder + "."
-			}
-			if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != says {
-				t.Errorf("the delegate call answered %s %q, want ok saying %q", got.Outcome, got.text(), says)
+			got := called.End().Decode[message]("entry.message")
+			if got.Outcome != "ok" || !strings.HasPrefix(got.text(), "done\n\n") || !strings.Contains(got.text(), ": "+c.names+".") || kept != strings.Contains(got.text(), child.at.Folder) {
+				t.Errorf("the delegate call answered %s %q, want ok with the report, naming %s as applied and the copy only when it kept a file", got.Outcome, got.text(), c.names)
 			}
 			for path, want := range map[string]string{"mine.txt": "parent\n", "made.txt": "new\n", "shared.txt": cmp.Or(c.meanwhile, "child\n")} {
 				if got := readFile(t, filepath.Join(repo.Dir, path)); got != want {

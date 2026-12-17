@@ -55,24 +55,19 @@ interface ActiveJobEntry {
   settled: Promise<void>;
 }
 
-export interface ToolResult {
+interface ToolResult {
   readonly call: string;
   readonly text: string;
   readonly outcome?: ChatsOutcome;
   readonly edits?: ChatsWrite[];
 }
 
-export interface RunningTool {
+interface RunningTool {
   readonly name: string;
   readonly input?: ApiJSONObject;
 }
 
-export interface ExternalHold {
-  readonly stopping: AbortSignal;
-  release(): Promise<void>;
-}
-
-export interface TakeOptions {
+interface TakeOptions {
   readonly wait?: boolean;
   readonly signal?: AbortSignal;
 }
@@ -88,7 +83,7 @@ export interface Turn {
   readonly input: IdEntry;
   readonly chat: StoreChat;
   readonly history: readonly ChatsEntry[];
-  readonly model?: StoreModel;
+  readonly model: StoreModel;
   readonly thinking?: StoreThinking;
   readonly instructions?: ResourcesInstructions;
   readonly compaction?: StoreCompaction;
@@ -110,7 +105,11 @@ export interface Turn {
   readBlob(name: string, callSignal?: AbortSignal): Promise<string | undefined>;
   writeBlob(name: string, value: string, callSignal?: AbortSignal): Promise<void>;
   setTitle(title: string, callSignal?: AbortSignal): Promise<void>;
-  hold(tree?: string): Promise<ExternalHold>;
+  /**
+   * Tells the server that an agent's process tree, tagged with tree in NYTE_TREE, works for the
+   * run, so a Stop ends it. It answers with the function that lets go.
+   */
+  hold(tree?: string): Promise<() => Promise<void>>;
 }
 
 type ProgressParams = Params<"runs.progress">;
@@ -122,12 +121,12 @@ export interface OpenTurn {
 
 export function openTurn(
   server: Server,
-  claimed: Events<"runs.claim">,
+  claimed: Events<"runs.claim"> & { readonly model: StoreModel },
   claimSignal: AbortSignal,
 ): OpenTurn {
   const runId = claimed.run.id;
   let latestEntry = claimed.history.at(-1);
-  let pendingProgress: ProgressParams[] = [];
+  let pendingProgress = new Map<string, ProgressParams>();
   let cachedToolsPromise: Promise<ExtensionsTool[]> | undefined;
   let flushTimer: NodeJS.Timeout | undefined;
   let progressOnTheWire = Promise.resolve();
@@ -137,10 +136,10 @@ export function openTurn(
     progressOnTheWire = progressOnTheWire.then(async () => {
       const batch = pendingProgress;
 
-      pendingProgress = [];
+      pendingProgress = new Map();
       flushTimer = undefined;
 
-      for (const params of batch) {
+      for (const params of batch.values()) {
         await server.call("runs.progress", params, { signal: claimSignal }).catch(() => undefined);
       }
     });
@@ -149,7 +148,7 @@ export function openTurn(
   const drainProgress = async (): Promise<void> => {
     clearTimeout(flushTimer);
     flushTimer = undefined;
-    pendingProgress = [];
+    pendingProgress = new Map();
 
     await progressOnTheWire;
     await Promise.allSettled([...jobEntries.values()].map((entry) => entry.settled));
@@ -192,13 +191,10 @@ export function openTurn(
 
       progress(item, kind, text, tool) {
         if (text === "" && tool === undefined && kind !== "compaction") return;
-        const latest = pendingProgress.at(-1);
+        const pending = pendingProgress.get(item);
 
-        if (latest?.item === item) {
-          latest.text = (latest.text ?? "") + text;
-          if (tool !== undefined) Object.assign(latest, { name: tool.name, input: tool.input });
-        } else {
-          pendingProgress.push({
+        if (pending === undefined) {
+          pendingProgress.set(item, {
             run: runId,
             item,
             kind,
@@ -206,13 +202,16 @@ export function openTurn(
             name: tool?.name,
             input: tool?.input,
           });
+        } else {
+          pending.text = (pending.text ?? "") + text;
+          if (tool !== undefined) Object.assign(pending, { name: tool.name, input: tool.input });
         }
 
         flushTimer ??= setTimeout(flushProgress, PROGRESS_BATCH_MS);
       },
 
       retrying(attempt, delayMs, reason) {
-        pendingProgress.push({
+        pendingProgress.set(`retry_${attempt}`, {
           run: runId,
           item: `retry_${attempt}`,
           kind: "retry",
@@ -398,50 +397,24 @@ export function openTurn(
       },
 
       async hold(tree) {
-        const leaseController = new AbortController();
-        const stopController = new AbortController();
+        const lease = new AbortController();
         const ready = Promise.withResolvers<void>();
-        let readySettled = false;
-
-        const settleReady = (error?: unknown): void => {
-          if (readySettled) return;
-          readySettled = true;
-          if (error === undefined) ready.resolve();
-          else ready.reject(error);
-        };
-
-        const watchTask = (async () => {
-          try {
-            for await (const event of server.watch(
-              "runs.hold",
-              { run: runId, tree },
-              { signal: leaseController.signal },
-            )) {
-              if (event.state === "ready") settleReady();
-              else if (event.state === "stopping") {
-                stopController.abort(new Error("The run is stopping."));
-              }
-            }
-
-            if (!leaseController.signal.aborted) {
-              stopController.abort(new Error("The run was force stopped."));
-            }
-          } catch (error) {
-            if (!readySettled) settleReady(error);
-            else if (!leaseController.signal.aborted) stopController.abort(error);
-          } finally {
-            settleReady(new Error("runs.hold ended before ready."));
+        const holding = (async () => {
+          for await (const { state } of server.watch(
+            "runs.hold",
+            { run: runId, tree },
+            { signal: lease.signal },
+          )) {
+            if (state === "ready") ready.resolve();
           }
-        })();
+          ready.reject(new Error("runs.hold ended before ready."));
+        })().catch((error: unknown) => ready.reject(error));
 
         await ready.promise;
 
-        return {
-          stopping: stopController.signal,
-          async release() {
-            leaseController.abort();
-            await watchTask.catch(() => undefined);
-          },
+        return async () => {
+          lease.abort();
+          await holding;
         };
       },
     },

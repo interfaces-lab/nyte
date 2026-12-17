@@ -18,9 +18,9 @@ import { toast } from "@nyte-ai/ui/toast";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { Empty, Section, revealLabel } from "./parts.tsx";
+import { Empty, Section } from "./parts.tsx";
 import { customizeStyles as styles } from "./customize.stylex.ts";
 import { PLACE_LABELS, shownPath, skillFolder, skillRoot } from "./skill-places.ts";
 import type { SkillAnchors, SkillGroup } from "./skill-places.ts";
@@ -69,7 +69,10 @@ function SkillRow({
             {revealLabel(bridge.platform)}
           </ContextMenuItem>
         )}
-        <ContextMenuItem layout="plain" onClick={() => void bridge.writeClipboardText(skill.path)}>
+        <ContextMenuItem
+          layout="plain"
+          onClick={() => void navigator.clipboard.writeText(skill.path)}
+        >
           Copy Path
         </ContextMenuItem>
         <ContextMenuSeparator />

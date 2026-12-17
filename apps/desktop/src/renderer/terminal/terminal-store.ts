@@ -1,5 +1,5 @@
 import type { IdTerminal } from "@nyte-ai/sdk/server";
-import { ServerError } from "@nyte-ai/sdk/server";
+import { first, ServerError } from "@nyte-ai/sdk/server";
 import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
 import type { LanePosition, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 import { toast } from "@nyte-ai/ui/toast";
@@ -10,6 +10,8 @@ import { createTerminalReader } from "./terminal-output.ts";
 import type { OscNotice } from "./terminal-notifications.ts";
 import type { ProgramRecord } from "./terminal-program-status.ts";
 import type { TerminalHost } from "./terminal-host.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 type ShellTerminalState =
   | { readonly kind: "starting" }
@@ -102,6 +104,7 @@ interface Feed {
   exited: boolean;
   closed: boolean;
   writes: Promise<void>;
+  unsent: Uint8Array[] | undefined;
 }
 
 interface TerminalSnapshot {
@@ -122,7 +125,7 @@ const encoder = new TextEncoder();
 
 let snapshot: TerminalSnapshot = { tabs: new Map() };
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 const output = new Map<WorkbenchTabId, TerminalOutput>();
 
@@ -134,14 +137,10 @@ const typedAhead = new Map<WorkbenchTabId, Uint8Array[]>();
 
 const creating = new Map<WorkbenchTabId, Promise<void>>();
 
-export function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 function publish(tabs: ReadonlyMap<WorkbenchTabId, TerminalTab>): void {
   snapshot = { tabs };
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function update(id: WorkbenchTabId, change: (tab: TerminalTab) => TerminalTab): void {
@@ -175,14 +174,8 @@ function getSnapshot(): TerminalSnapshot {
   return snapshot;
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
-
 export function useTerminalRuntime(): ReadonlyMap<WorkbenchTabId, TerminalTab> {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot).tabs;
+  return useSyncExternalStore(listeners.subscribe, getSnapshot, getSnapshot).tabs;
 }
 
 export function getTerminal(id: WorkbenchTabId): TerminalTab | undefined {
@@ -199,7 +192,7 @@ async function readName(
   host: TerminalHost,
   terminal: IdTerminal,
 ): Promise<void> {
-  const listed = await host.connection.call("terminals.list", {});
+  const listed = await first(host.connection, "terminals.watch", {});
   const name = listed.terminals.find((entry) => entry.id === terminal)?.title;
 
   update(id, (tab) => (tab.name === name ? tab : { ...tab, name }));
@@ -301,6 +294,7 @@ function newFeed(host: TerminalHost, terminal: IdTerminal, shell: boolean): Feed
     exited: false,
     closed: false,
     writes: Promise.resolve(),
+    unsent: undefined,
   };
 }
 
@@ -539,13 +533,27 @@ function newShellTab(
 }
 
 function sendWrite(id: WorkbenchTabId, feed: Feed, data: Uint8Array): Promise<void> {
+  if (feed.unsent !== undefined) {
+    feed.unsent.push(data);
+
+    return feed.writes;
+  }
+
+  const unsent = [data];
+
+  feed.unsent = unsent;
   feed.writes = feed.writes
-    .then(() =>
-      feed.host.connection.call("terminals.write", {
+    .then(() => {
+      feed.unsent = undefined;
+      const decoder = new TextDecoder();
+
+      return feed.host.connection.call("terminals.write", {
         id: feed.terminal,
-        data: new TextDecoder().decode(data),
-      }),
-    )
+        data:
+          unsent.map((chunk) => decoder.decode(chunk, { stream: true })).join("") +
+          decoder.decode(),
+      });
+    })
     .then(
       () => undefined,
       (cause: unknown) => writeFailed(id, cause),
@@ -581,9 +589,7 @@ function startShell(
     const ahead = typedAhead.get(id) ?? [];
     typedAhead.delete(id);
 
-    if (ahead.length > 0) {
-      void sendWrite(id, feed, Uint8Array.from(ahead.flatMap((chunk) => [...chunk])));
-    }
+    for (const chunk of ahead) void sendWrite(id, feed, chunk);
   })()
     .catch((cause: unknown) => {
       typedAhead.delete(id);
@@ -740,7 +746,7 @@ export const terminalActions = {
     const feed = feeds.get(id);
 
     if (feed === undefined || feed.exited) return true;
-    const listed = await feed.host.connection.call("terminals.list", {});
+    const listed = await first(feed.host.connection, "terminals.watch", {});
     const terminal = listed.terminals.find((entry) => entry.id === feed.terminal);
 
     return terminal === undefined || terminal.exit !== undefined || !terminal.busy;

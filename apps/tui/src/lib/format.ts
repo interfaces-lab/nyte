@@ -2,23 +2,6 @@ import type { StoreThinking } from "@nyte-ai/sdk/server";
 import { GLYPHS } from "./constants.ts";
 import { displayWidth } from "./width.ts";
 
-export function lowerFirst(phrase: string): string {
-  return `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`;
-}
-
-export function formatDuration(ms: number): string {
-  const seconds = Math.max(0, ms) / 1000;
-
-  if (seconds < 10) return `${seconds.toFixed(1)}s`;
-
-  if (seconds < 60) return `${String(Math.floor(seconds))}s`;
-  const minutes = Math.floor(seconds / 60);
-
-  if (minutes < 60) return `${String(minutes)}m ${String(Math.floor(seconds % 60))}s`;
-
-  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
-}
-
 export function resultSummary(text: string): string | undefined {
   const trimmed = text.replace(/\n+$/u, "");
 
@@ -75,12 +58,6 @@ export function earlierLinesLabel(omitted: number): string {
     : `${GLYPHS.ellipsis} ${String(omitted)} earlier lines`;
 }
 
-export function unchangedLinesLabel(omitted: number): string {
-  return omitted === 1
-    ? `${GLYPHS.ellipsis} 1 unchanged line`
-    : `${GLYPHS.ellipsis} ${String(omitted)} unchanged lines`;
-}
-
 export interface PowerlineState {
   readonly workspace: string;
   readonly branch?: string;
@@ -96,14 +73,6 @@ type PowerlineTone = "workspace" | "model" | "effort" | "context" | "queue";
 export interface PowerlineSegment {
   readonly text: string;
   readonly tone: PowerlineTone;
-}
-
-export function tokenCount(tokens: number): string {
-  if (tokens < 1000) return String(tokens);
-
-  if (tokens < 1_000_000) return `${String(Math.round(tokens / 1000))}k`;
-
-  return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/u, "")}M`;
 }
 
 export function powerlineSegments(state: Partial<PowerlineState>): PowerlineSegment[] {

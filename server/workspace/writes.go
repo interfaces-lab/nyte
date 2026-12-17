@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/supervisor"
 )
@@ -13,52 +14,52 @@ import (
 type (
 	pathsParams struct {
 		api.Object
-		Folder string   `json:"folder"`
+		Folder abs.Path `json:"folder"`
 		Paths  []string `json:"paths"`
 	}
 	commitParams struct {
 		api.Object
-		Folder  string `json:"folder"`
-		Message string `json:"message"`
+		Folder  abs.Path `json:"folder"`
+		Message string   `json:"message"`
 	}
 	branchParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Name   string `json:"name"`
+		Folder abs.Path `json:"folder"`
+		Name   string   `json:"name"`
 	}
 	checkoutParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Branch string `json:"branch"`
+		Folder abs.Path `json:"folder"`
+		Branch string   `json:"branch"`
 	}
 )
 
 var gitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_EDITOR=true", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C"}
 
 func (w *Workspace) stage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	return w.change(ctx, p.Folder, append([]string{"add", "-A", "--"}, p.Paths...)...)
+	return w.change(ctx, string(p.Folder), append([]string{"add", "-A", "--"}, p.Paths...)...)
 }
 
 func (w *Workspace) commit(ctx context.Context, _ api.Owner, p commitParams) (written, error) {
-	return w.change(ctx, p.Folder, "commit", "-q", "-m", p.Message)
+	return w.change(ctx, string(p.Folder), "commit", "-q", "-m", p.Message)
 }
 
 func (w *Workspace) branch(ctx context.Context, _ api.Owner, p branchParams) (written, error) {
-	return w.change(ctx, p.Folder, "switch", "-q", "-c", p.Name)
+	return w.change(ctx, string(p.Folder), "switch", "-q", "-c", p.Name)
 }
 
 func (w *Workspace) checkout(ctx context.Context, _ api.Owner, p checkoutParams) (written, error) {
-	return w.change(ctx, p.Folder, "switch", "-q", "--", p.Branch)
+	return w.change(ctx, string(p.Folder), "switch", "-q", "--", p.Branch)
 }
 
 func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (written, error) {
-		held, _, err := r.current(ctx)
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (written, error) {
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return written{}, err
 		}
 		cmd := []string{"restore", "--staged", "--"}
-		if held.repository.Head == "" {
+		if st.repository.Head == "" {
 			cmd = []string{"rm", "--cached", "-r", "-q", "--"}
 		}
 		return r.change(ctx, append(cmd, p.Paths...)...)
@@ -66,14 +67,14 @@ func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p pathsParams) (wr
 }
 
 func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (written, error) {
-		held, _, err := r.current(ctx)
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (written, error) {
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return written{}, err
 		}
 		var tracked, untracked []string
 		for _, p := range p.Paths {
-			if file, found := held.file(p); found && file.Worktree == "untracked" {
+			if file, found := st.file(p); found && file.Worktree == "untracked" {
 				untracked = append(untracked, p)
 			} else {
 				tracked = append(tracked, p)
@@ -85,14 +86,14 @@ func (w *Workspace) discard(ctx context.Context, _ api.Owner, p pathsParams) (wr
 			}
 		}
 		if len(untracked) > 0 {
-			root, openErr := os.OpenRoot(r.root)
-			if openErr != nil {
-				return written{}, openErr
+			root, err := os.OpenRoot(r.root)
+			if err != nil {
+				return written{}, err
 			}
 			defer root.Close()
 			for _, p := range untracked {
-				if rmErr := root.RemoveAll(p); rmErr != nil {
-					return written{}, rmErr
+				if err := root.RemoveAll(p); err != nil {
+					return written{}, err
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 import { HrefLink } from "~/components/site/href-link";
-import { designNav, docsNav } from "~/lib/docs";
 import type { NavSection } from "~/lib/docs";
+import { useNav } from "~/lib/pages";
 import { releasesUrl } from "~/lib/releases";
 import { githubUrl } from "~/lib/shared";
 
@@ -14,6 +14,7 @@ function footerLinks(nav: readonly NavSection[]) {
 }
 
 export function SiteFooter() {
+  const nav = useNav();
   const columns = [
     {
       label: "Nyte",
@@ -24,15 +25,9 @@ export function SiteFooter() {
         { title: "llms.txt", href: "/llms.txt" },
       ],
     },
-    { label: "Docs", links: footerLinks(docsNav) },
-    { label: "Design", links: footerLinks(designNav) },
-    {
-      label: "Legal",
-      links: [
-        { title: "Privacy policy", href: "/privacy" },
-        { title: "Terms of service", href: "/terms" },
-      ],
-    },
+    { label: "Docs", links: footerLinks(nav.docs) },
+    { label: "Design", links: footerLinks(nav.design) },
+    { label: "Legal", links: nav.legal.flatMap((section) => section.items) },
   ];
 
   return (

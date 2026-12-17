@@ -11,7 +11,7 @@
 //	run.Finish()
 //
 // Each Engine is a connection of its own, so only it can write the runs it
-// claims; the app's Engine connection is a stranger to them.
+// claims. The app's Engine connection is a stranger to them.
 package enginetest
 
 import (

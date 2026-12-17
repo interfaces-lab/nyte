@@ -82,7 +82,7 @@ import { QueuedTray, useQueuedRows } from "../composer/queued-tray.tsx";
 import { draftEmpty } from "../composer/key-bindings.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { canvasesByCall } from "../canvas/canvas-context.ts";
-import { TrustOffer, trustWithheld } from "./folder-trust.tsx";
+import { TrustOffer } from "./folder-trust.tsx";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
@@ -94,7 +94,7 @@ import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
 import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
 import { absolutePath } from "../workbench/paths.ts";
 import { PaneWhenFocused } from "../layout/pane-layout.tsx";
-import { publishChatStage } from "./published-stage.ts";
+import { usePublishedChatStage } from "./published-stage.ts";
 import { SideChatKeys } from "../side-chat/side-chat-panel.tsx";
 import {
   askOnTheSide,
@@ -105,6 +105,7 @@ import {
   useSideChatList,
   withSideChatCommand,
 } from "../side-chat/side-chats.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   stage: {
@@ -120,9 +121,6 @@ const styles = create({
 const fire = (work: Promise<unknown>): void => {
   void work.catch(() => undefined);
 };
-
-const errorText = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
 
 export interface ChatScreenProps {
   readonly connection: Connection;
@@ -166,7 +164,6 @@ export function ChatScreen({
   const recall = useRef(NO_RECALL);
   const [reader] = useState(() => promptReader(connection, chatId));
 
-  useMountEffect(() => () => patchDraft({ kind: "closed" }));
   const notify = (error: string | undefined): void =>
     setIntake((current) =>
       nextIntake(current, error === undefined ? { kind: "cleared" } : { kind: "read", error }),
@@ -206,14 +203,19 @@ export function ChatScreen({
       .map((row) => `${row.id}:${row.status ?? ""}`)
       .join(" "),
   );
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- the workbench beside the chat panes opens this chat's folder and lists its runs
-  useEffect(
-    () =>
-      sideOf === undefined ? publishChatStage(chatId, { folder, runs: shown.runs }) : undefined,
-    [chatId, folder, shown.runs, sideOf],
+  const parent = snapshot?.chat.parent;
+  const context = chatContext(snapshot?.chat.context, snapshot?.chat.model, modelsView);
+  usePublishedChatStage(
+    chatId,
+    sideOf === undefined && snapshot !== undefined
+      ? { folder, runs: shown.runs, parent, context }
+      : undefined,
   );
   const mentions = useMentionFiles(connection, folder);
-  const mentionFiles = composerSource(mentions.data, mentions.isError);
+  const mentionFiles = { ...composerSource(mentions.data, mentions.isError), load: mentions.load };
+  const loadMentions = mentions.load;
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- the transcript links the folder's files it cites, so a chat shown lists its folder again once that listing is 10 s old or failed
+  useEffect(() => loadMentions(), [loadMentions]);
   const gitFeed = useGitFeed(connection, folder);
 
   const hasSnapshot = snapshot !== undefined;
@@ -278,7 +280,7 @@ export function ChatScreen({
           stepPrompts({
             kind: "prompts-failed",
             token: effect.token,
-            message: `Couldn't read earlier prompts: ${errorText(cause)}`,
+            message: `Couldn't read earlier prompts: ${errorMessage(cause)}`,
           }),
       );
     }
@@ -295,20 +297,14 @@ export function ChatScreen({
     recall.current = recallTyped(recall.current, before, composerDrafts.get(owner));
   };
 
-  const subagents: Subagents = {
-    family: useFamilyRows(chats, chatId, listChildren),
-    blocked: new Set(
-      activityRecords.flatMap((record) =>
-        record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
-      ),
-    ),
-    open: (child, parent, row) => onOpenChat?.(child, parent, row),
-    models: modelsView,
-  };
-
-  const childRows = subagents.family.rows.filter((row) => row.parent === chatId);
-  const asks = dockAsks(activityRecords, chatId, childRows, (child) =>
-    subagents.open(child.id, chatId, child),
+  const family = useFamilyRows(chats, chatId, listChildren);
+  const openChild: Subagents["open"] = (child, parent, row) => onOpenChat?.(child, parent, row);
+  // WARNING: asks gets a list of its own; one shared with describeChildren keeps the compiler from memoizing subagents, so the transcript's agent context changed on every token.
+  const asks = dockAsks(
+    activityRecords,
+    chatId,
+    family.rows.filter((row) => row.parent === chatId),
+    (child) => openChild(child.id, chatId, child),
   );
   const currentApproval = asks.approval;
   const currentSecret = asks.secret;
@@ -327,7 +323,14 @@ export function ChatScreen({
     ),
     cleared,
   );
-  const agents = listAgents(describeChildren(childRows, subagents.blocked), cleared);
+  const blocked = new Set(
+    activityRecords.flatMap((record) =>
+      record.state === "blocked" && record.chat !== undefined ? [record.chat] : [],
+    ),
+  );
+  const subagents: Subagents = { family, blocked, open: openChild, models: modelsView };
+  const childRows = family.rows.filter((row) => row.parent === chatId);
+  const agents = listAgents(describeChildren(childRows, blocked), cleared);
   const trayView = showTray(kept, {
     agents: agents.map((agent) => agent.id),
     terminals: terminals.map((terminal) => terminal.id),
@@ -390,7 +393,7 @@ export function ChatScreen({
         patchDraft({ kind: "edit", item: whole });
         inputRef?.current?.focus();
       },
-      (cause: unknown) => notify(`Couldn't read the message: ${errorText(cause)}`),
+      (cause: unknown) => notify(`Couldn't read the message: ${errorMessage(cause)}`),
     );
   };
 
@@ -399,8 +402,8 @@ export function ChatScreen({
     patchDraft({ kind: "save" });
     notify(undefined);
 
-    try {
-      await connection.call("inbox.edit", {
+    const saved = await connection
+      .call("inbox.edit", {
         chat: chatId,
         item: queuedEdit.item.id,
         text: payload.text,
@@ -409,21 +412,29 @@ export function ChatScreen({
           ...payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
         ],
         delivery: payload.delivery,
-      });
+      })
+      .then(
+        () => true,
+        (cause: unknown) => {
+          const ended =
+            cause instanceof ServerError
+              ? cause.code === "conflict"
+                ? EDIT_ENDED_NOTICES.sent
+                : cause.code === "not_found"
+                  ? EDIT_ENDED_NOTICES.missing
+                  : undefined
+              : undefined;
+
+          patchDraft({ kind: ended === undefined ? "refused" : "lost" });
+          notify(ended ?? errorMessage(cause));
+
+          return false;
+        },
+      );
+
+    if (saved) {
       patchDraft({ kind: "saved" });
       transcript.current?.follow();
-    } catch (cause: unknown) {
-      const ended =
-        cause instanceof ServerError
-          ? cause.code === "conflict"
-            ? EDIT_ENDED_NOTICES.sent
-            : cause.code === "not_found"
-              ? EDIT_ENDED_NOTICES.missing
-              : undefined
-          : undefined;
-
-      patchDraft({ kind: ended === undefined ? "refused" : "lost" });
-      notify(ended ?? errorText(cause));
     }
     inputRef?.current?.focus({ preventScroll: true });
   };
@@ -468,7 +479,7 @@ export function ChatScreen({
     fire(
       sent.catch((cause: unknown) => {
         patchDraft({ kind: "unsent", view: sentView });
-        notify(errorText(cause));
+        notify(errorMessage(cause));
       }),
     );
   };
@@ -493,8 +504,9 @@ export function ChatScreen({
   };
 
   const chatModel = snapshot?.chat.model;
+  const chatThinking = snapshot?.chat.thinking;
   const messageEditing: MessageEditing = {
-    branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: snapshot?.chat.thinking },
+    branchModel: { catalog: modelsView, model: chatModel, thinkingLevel: chatThinking },
     sources: { suggestionCatalog, mentionFiles, folder },
     onStarModel: handleStarModel,
     upload,
@@ -503,7 +515,7 @@ export function ChatScreen({
         choice.model !== undefined &&
         (choice.model.provider !== chatModel?.provider ||
           choice.model.id !== chatModel.id ||
-          choice.thinkingLevel !== snapshot?.chat.thinking)
+          choice.thinkingLevel !== chatThinking)
       ) {
         await connection.call("chats.update", {
           chat: chatId,
@@ -575,7 +587,7 @@ export function ChatScreen({
               model: {
                 modelsView,
                 model: chatModel,
-                thinking: snapshot?.chat.thinking,
+                thinking: chatThinking,
                 disabled,
                 onSelect: handleSelectModel,
                 onStar: handleStarModel,
@@ -709,8 +721,8 @@ export function ChatScreen({
             onSteerQueued={steerQueued}
             disabled={disabled || answering?.pending === true || answering?.settled === true}
             modelsView={modelsView}
-            model={snapshot?.chat.model}
-            thinking={snapshot?.chat.thinking}
+            model={chatModel}
+            thinking={chatThinking}
             onSelectModel={handleSelectModel}
             onStarModel={handleStarModel}
             suggestionCatalog={suggestionCatalog}
@@ -756,18 +768,14 @@ export function ChatScreen({
                   tray: { open: true, close: () => void answering.dismiss() },
                 })}
           />
-          <ComposerFooterBar
-            connection={connection}
-            repository={repository}
-            context={chatContext(snapshot?.chat.context, chatModel, modelsView)}
-          />
+          <ComposerFooterBar connection={connection} repository={repository} context={context} />
         </div>
       </div>
       {sideOf === undefined &&
         folder !== undefined &&
         catalog.status === "ready" &&
-        trustWithheld(folder, catalog.data, mentions.data) && (
-          <TrustOffer key={folder} connection={connection} folder={folder} />
+        !catalog.data.trusted && (
+          <TrustOffer key={folder} connection={connection} folder={folder} catalog={catalog.data} />
         )}
       {stage !== null && (
         <FileDrop element={stage} onFiles={(files) => inputRef?.current?.takeFiles(files)} />
@@ -803,6 +811,22 @@ export function ChatScreen({
   );
 }
 
+/**
+ * Gives a chat's queued-message edit back to the composer's own draft once it unmounts, as when the
+ * chat leaves its pane: the edit can't be saved from a screen that is gone. It sits beside the
+ * chat's screen, outside the Activity that hides it, so a hidden screen keeps its edit.
+ */
+export function QueuedEditRelease({ chat }: { readonly chat: IdChat }): null {
+  useMountEffect(
+    () => () =>
+      void composerDrafts.update(`chat:${chat}`, (current) =>
+        nextDraft(current, { kind: "closed" }),
+      ),
+  );
+
+  return null;
+}
+
 /** A side chat in the Side Chat tab of the workbench, inside the host the window gives it. */
 export function SideConversation({
   chat,
@@ -817,14 +841,17 @@ export function SideConversation({
   const { connection, parent } = host;
 
   return (
-    <ChatScreen
-      {...host.screen}
-      connection={connection}
-      chatId={chat}
-      sideOf={parent}
-      inputRef={inputRef}
-      onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
-    />
+    <>
+      <QueuedEditRelease key={chat} chat={chat} />
+      <ChatScreen
+        {...host.screen}
+        connection={connection}
+        chatId={chat}
+        sideOf={parent}
+        inputRef={inputRef}
+        onMarkRead={(read) => fire(markSideChatRead(connection, parent, read))}
+      />
+    </>
   );
 }
 

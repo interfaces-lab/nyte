@@ -12,16 +12,20 @@ import (
 	"sync"
 )
 
+// The errors a Callback's call fails with when no connection answers it.
 var (
 	ErrNotServed    = errors.New("no connection serves it")
 	ErrAnswererGone = errors.New("the connection serving it went away before it answered")
 	ErrUnanswered   = errors.New("the connection serving it didn't answer in time once the call was canceled")
 )
 
+// Answerer answers the calls the server makes on the services a connection
+// serves.
 type Answerer interface {
 	Answer(ctx context.Context, method string, params jsontext.Value, emit func(jsontext.Value) error) (jsontext.Value, error)
 }
 
+// ServiceSchema describes a service in the manifest.
 type ServiceSchema struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
@@ -29,6 +33,8 @@ type ServiceSchema struct {
 	Callbacks   []MethodSchema `json:"callbacks"`
 }
 
+// Service is a set of callbacks a client serves to the server, answered by
+// the latest connection that serves it.
 type Service struct {
 	name        string
 	description string
@@ -40,6 +46,7 @@ type Service struct {
 	changed   chan struct{}
 }
 
+// NewService returns the service name, served by callers of type C.
 func NewService[C Caller](name, description string) *Service {
 	if !validPart(name) {
 		panic(fmt.Sprintf("api: service %q: name must be lowercase letters, digits and underscores, starting with a letter, like models", name))
@@ -51,8 +58,11 @@ func NewService[C Caller](name, description string) *Service {
 	return &Service{name: name, description: description, callers: callers, changed: make(chan struct{})}
 }
 
+// Method returns s as a Method, to give NewRegistry.
 func (s *Service) Method() Method { return Method{service: s} }
 
+// Served reports whether a connection serves s now, and returns a channel
+// that closes when that changes.
 func (s *Service) Served() (bool, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -98,14 +108,19 @@ type callbackCore struct {
 	result      validator
 }
 
+// Callback is a call the server makes on a service: P its params, E its
+// events and R its result.
 type Callback[P, E, R object] struct {
 	core *callbackCore
 }
 
+// DefineCallback defines the callback name of service.
 func DefineCallback[P, R object](service *Service, name, description string) Callback[P, None, R] {
 	return Callback[P, None, R]{core: defineCallback(service, name, description, reflect.TypeFor[P](), nil, reflect.TypeFor[R]())}
 }
 
+// StreamCallback defines the callback name of service, which answers with
+// events along the way.
 func StreamCallback[P, E, R object](service *Service, name, description string) Callback[P, E, R] {
 	return Callback[P, E, R]{core: defineCallback(service, name, description, reflect.TypeFor[P](), reflect.TypeFor[E](), reflect.TypeFor[R]())}
 }
@@ -124,6 +139,8 @@ func defineCallback(service *Service, name, description string, paramsType, even
 	return cb
 }
 
+// Call calls c on the connection that serves its service, sending its events
+// to emit.
 func (c Callback[P, E, R]) Call(ctx context.Context, params P, emit func(E) error) (R, error) {
 	answerer := c.core.service.answerer()
 	if answerer == nil {
@@ -133,6 +150,7 @@ func (c Callback[P, E, R]) Call(ctx context.Context, params P, emit func(E) erro
 	return c.CallOn(ctx, answerer, params, emit)
 }
 
+// CallOn calls c on answerer, sending its events to emit.
 func (c Callback[P, E, R]) CallOn(ctx context.Context, answerer Answerer, params P, emit func(E) error) (R, error) {
 	var answer R
 	encoded, err := json.Marshal(params)
@@ -144,8 +162,8 @@ func (c Callback[P, E, R]) CallOn(ctx context.Context, answerer Answerer, params
 			return nil
 		}
 		var decoded E
-		if decodeErr := decodeAnswer(c.core.name+"'s event", &c.core.events, event, &decoded); decodeErr != nil {
-			return decodeErr
+		if err := decodeAnswer(c.core.name+"'s event", &c.core.events, event, &decoded); err != nil {
+			return err
 		}
 		return emit(decoded)
 	})
@@ -156,10 +174,13 @@ func (c Callback[P, E, R]) CallOn(ctx context.Context, answerer Answerer, params
 	return answer, err
 }
 
+// Offer is the services a connection asked to serve.
 type Offer struct {
 	services []*Service
 }
 
+// Offer checks that caller may serve the services names, and answers with
+// them.
 func (r *Registry) Offer(caller Caller, names []string) (Offer, error) {
 	var offer Offer
 	for _, name := range names {
@@ -175,6 +196,7 @@ func (r *Registry) Offer(caller Caller, names []string) (Offer, error) {
 	return offer, nil
 }
 
+// Serve makes answerer the latest to serve o's services, until leave.
 func (o Offer) Serve(answerer Answerer) (leave func()) {
 	leaves := make([]func(), len(o.services))
 	for i, service := range o.services {
@@ -194,10 +216,14 @@ type serving struct {
 	answerer Answerer
 }
 
+// Bind returns ctx carrying that answerer serves o, so a service's Peer finds
+// it.
 func (o Offer) Bind(ctx context.Context, answerer Answerer) context.Context {
 	return context.WithValue(ctx, servingKey{}, serving{services: o.services, answerer: answerer})
 }
 
+// Peer returns the connection that serves s on the call ctx belongs to, when
+// that connection serves s.
 func (s *Service) Peer(ctx context.Context) (Answerer, bool) {
 	bound, ok := ctx.Value(servingKey{}).(serving)
 	if !ok || !slices.Contains(bound.services, s) {
@@ -206,6 +232,8 @@ func (s *Service) Peer(ctx context.Context) (Answerer, bool) {
 	return bound.answerer, true
 }
 
+// Forward defines a method that passes its params on to callback, refusing
+// with conflict when no client serves its service.
 func Forward[C Caller, P, R object](callback Callback[P, None, R], description string) Method {
 	cb := callback.core
 	return Define(cb.name, description, func(ctx context.Context, _ C, params P) (R, error) {

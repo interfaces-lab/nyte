@@ -1,9 +1,11 @@
 import type { Fetch } from "./body.ts";
 import { adapters } from "./providers.ts";
 import { DEFAULT_PROVIDER, PROVIDERS } from "./schema.ts";
-import type { SearchResult, ShippedProvider } from "./schema.ts";
+import type { ShippedProvider } from "./schema.ts";
 
 const TIMEOUT_MS = 25_000;
+
+const HIT_CHARS = 1500;
 
 export interface SearchCall {
   readonly query: string;
@@ -41,29 +43,25 @@ export async function webSearch({
     throw error;
   });
 
-  const results = hits.map(clean);
+  if (hits.length === 0) return "No search results found. Try a different query.";
 
-  return results.length === 0
-    ? "No search results found. Try a different query."
-    : results
-        .map((hit) => {
-          const published =
-            hit.published === undefined
-              ? ""
-              : `\nPublished: ${new Date(hit.published).toISOString()}`;
+  return hits
+    .map(({ url, title, content = "", published }) => {
+      const heading = title === undefined || title === "" ? url : title;
+      const date =
+        published !== undefined && Number.isFinite(published)
+          ? `\nPublished: ${new Date(published).toISOString()}`
+          : "";
+      const space = content.lastIndexOf(" ", HIT_CHARS);
+      const text =
+        content.length <= HIT_CHARS
+          ? content
+          : `${content
+              .slice(0, space > HIT_CHARS / 2 ? space : HIT_CHARS)
+              .replace(/\p{Cs}$/u, "")
+              .trimEnd()} …`;
 
-          return `## [${hit.title ?? hit.url}](${hit.url})${published}${hit.content === undefined ? "" : `\n\n${hit.content}`}`;
-        })
-        .join("\n\n");
-}
-
-function clean(hit: SearchResult): SearchResult {
-  return {
-    url: hit.url,
-    ...(hit.title !== undefined && hit.title !== "" ? { title: hit.title } : {}),
-    ...(hit.content !== undefined && hit.content !== "" ? { content: hit.content } : {}),
-    ...(hit.published !== undefined && Number.isFinite(hit.published)
-      ? { published: hit.published }
-      : {}),
-  };
+      return `## [${heading}](${url})${date}${text === "" ? "" : `\n\n${text}`}`;
+    })
+    .join("\n\n");
 }

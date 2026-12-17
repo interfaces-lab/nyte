@@ -7,7 +7,7 @@ import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { RpcOptions, RpcProcess } from "../agents/rpc-process.ts";
-import { parseThinkingLevel } from "../agents/thinking.ts";
+import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import type { AgentToolResult } from "../agents/writer.ts";
 import { list, nonEmpty, num, record, records, str, strings } from "../read.ts";
@@ -131,7 +131,7 @@ async function connect(
       : env;
   const rpcProcess = await spawnRpcProcess(
     { name: "Codex", command, args: ["app-server"], cwd, env: spawnEnv },
-    { name: "Codex", includeJsonRpcVersion: false, ...handlers },
+    { includeJsonRpcVersion: false, ...handlers },
   );
 
   try {
@@ -196,9 +196,8 @@ function toModel(model: Json): ModelsModel | undefined {
   return {
     id,
     name: nonEmpty(model["displayName"]) ?? id,
-    context_window: 0,
-    max_tokens: 0,
     images: list(model["inputModalities"]).includes("image"),
+    steer: true,
     ...(thinking.length === 0 ? {} : { thinking }),
     ...(preferred !== undefined && thinking.includes(preferred)
       ? { default_thinking: preferred }
@@ -495,15 +494,38 @@ function handleNotification(turn: ActiveTurn, method: string, notification: Json
   }
 }
 
+function commandCall(item: Json): { readonly name: string; readonly input: Json } {
+  const cwd = nonEmpty(item["cwd"]);
+  const command = { command: item["command"], cwd };
+  const actions = records(item["commandActions"]);
+  const [action] = actions;
+  const file = nonEmpty(action?.["path"]);
+  const at = file === undefined || cwd === undefined ? file : path.resolve(cwd, file);
+
+  if (
+    file !== undefined &&
+    actions.every((each) => each["type"] === "read" && each["path"] === file)
+  ) {
+    return { name: "read", input: { path: at, ...command } };
+  }
+  if (actions.length !== 1) return { name: "shell", input: command };
+  if (action?.["type"] === "listFiles") return { name: "list", input: { path: at, ...command } };
+  if (action?.["type"] === "search" && nonEmpty(action["query"]) !== undefined) {
+    return { name: "search", input: { query: action["query"], path: at, ...command } };
+  }
+
+  return { name: "shell", input: command };
+}
+
 function extractToolCall(item: Json): { readonly name: string; readonly input: Json } | undefined {
   switch (item["type"]) {
     case "commandExecution":
-      return {
-        name: "shell",
-        input: { command: item["command"], cwd: item["cwd"], actions: item["commandActions"] },
-      };
+      return commandCall(item);
     case "fileChange":
-      return { name: "apply_patch", input: { changes: item["changes"] } };
+      return {
+        name: "edit",
+        input: { path: str(records(item["changes"])[0]?.["path"]), changes: item["changes"] },
+      };
     case "mcpToolCall":
       return {
         name: `mcp__${nonEmpty(item["server"]) ?? "mcp"}__${nonEmpty(item["tool"]) ?? "tool"}`,
@@ -516,7 +538,7 @@ function extractToolCall(item: Json): { readonly name: string; readonly input: J
     case "webSearch":
       return { name: "web_search", input: { query: item["query"] } };
     case "imageView":
-      return { name: "view_image", input: { path: item["path"] } };
+      return { name: "read", input: { path: item["path"] } };
     default:
       return undefined;
   }

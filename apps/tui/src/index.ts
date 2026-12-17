@@ -20,7 +20,7 @@ async function main(args: readonly string[]): Promise<number> {
 
     return 0;
   }
-  const mode = resolveMode(process, flags.json);
+  const mode = resolveMode(process, flags.json ? "json" : "text");
   const endpoint = resolveEndpoint(flags, process.env);
 
   if (flags.print) {
@@ -57,7 +57,7 @@ try {
       ? cause
       : new CliError("internal_error", cause instanceof Error ? cause.message : String(cause));
 
-  const presentation = resolveMode(process, false).stderr;
+  const presentation = resolveMode(process).stderr;
 
   process.stderr.write(
     `${args.includes("--json") ? formatErrorJson(error) : formatError(error, presentation)}\n`,

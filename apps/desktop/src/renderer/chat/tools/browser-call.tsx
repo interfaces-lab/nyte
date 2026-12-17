@@ -9,7 +9,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { ToolCard, ToolMark, ToolVerb } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { ToolOutcome } from "./tool-line.tsx";
 import { useFullResult } from "./use-full-result.ts";
 
@@ -52,7 +52,7 @@ export function BrowserCallsView({
 
   if (steps.length === 1) return <BrowserStepRow step={last} reads />;
 
-  const facts = toolFacts(last.message);
+  const facts = toolFacts(last.call);
   const running = facts.running;
   const opened = steps.find((step) => step.tool === "browser_open");
   const page = opened === undefined ? undefined : browserCopy(opened).subject;
@@ -74,7 +74,7 @@ export function BrowserCallsView({
     >
       <div {...props(styles.steps)}>
         {steps.map((step) => (
-          <BrowserStepRow key={step.message.id} step={step} reads={open} />
+          <BrowserStepRow key={step.call.id} step={step} reads={open} />
         ))}
       </div>
     </ToolCard>
@@ -96,9 +96,7 @@ function BrowserPreview({
     );
   }
 
-  const shots = steps
-    .map((step) => toolImages(step.message))
-    .findLast((images) => images.length > 0);
+  const shots = steps.map((step) => step.call.images).findLast((images) => images.length > 0);
 
   return shots === undefined ? null : (
     <div {...props(styles.shots, hairline.blockStart)}>
@@ -114,9 +112,8 @@ function BrowserStepRow({
   readonly step: BrowserStep;
   readonly reads: boolean;
 }): ReactElement {
-  const message = step.message;
   const copy = browserCopy(step);
-  const facts = toolFacts(message, { state: useFullResult(message, reads) });
+  const facts = toolFacts(useFullResult(step.call, reads));
   const running = facts.running;
   const detail = stepDetail(step, facts);
 
@@ -147,13 +144,13 @@ function stepDetail(step: BrowserStep, facts: ToolFacts): ReactNode {
     return facts.output === "" ? null : <pre {...props(toolCardStyles.mono)}>{facts.output}</pre>;
   }
 
-  const shots = toolImages(step.message);
+  const shots = step.call.images;
 
   return shots.length === 0 ? null : <ToolImages images={shots} />;
 }
 
-function browserCopy({ tool, message }: BrowserStep): StepCopy {
-  const args = message.state.args;
+function browserCopy({ tool, call }: BrowserStep): StepCopy {
+  const args = call.args;
   const said = (key: string): string | undefined => {
     const value = args?.[key];
 

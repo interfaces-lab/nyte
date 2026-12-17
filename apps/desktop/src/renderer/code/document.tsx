@@ -1,5 +1,4 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { ServerError } from "@nyte-ai/sdk/server";
 import type { Events } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
@@ -34,7 +33,7 @@ import { lineText } from "../editor/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { replaceContents } from "../editor/outside-edits.ts";
 import { useDisplayMode } from "./appearance.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import { useIntellisense } from "./intellisense.ts";
 import type { IntellisenseController } from "./intellisense.ts";
 import { parseLspDiagnostics } from "./lsp.ts";
@@ -117,7 +116,6 @@ export interface DocumentHandle {
   triggerCompletion(): void;
   focus(): void;
   scrollToLine(line: number, column?: number): void;
-  stop(): void;
 }
 
 type DocumentLoad =
@@ -177,12 +175,6 @@ function cursorFromSelections(
   return { line: head.line + 1, column };
 }
 
-function countTextLines(text: string): number {
-  if (text === "") return 0;
-
-  return text.split("\n").length;
-}
-
 function focusEditorWithoutScroll(
   editor: Editor | undefined,
   viewer: CodeViewHandle<undefined, undefined> | null,
@@ -225,7 +217,9 @@ function createDocument(input: {
   let seeded = false;
   let version = 0;
   let applying = false;
-  let sending = Promise.resolve();
+  let pending: { readonly range: EditorChange["range"]; readonly text: string }[] = [];
+  let sending: Promise<void> | undefined;
+  let stale = false;
   let first = true;
   let latestText = "";
   let markers: Marker[] = [];
@@ -253,6 +247,7 @@ function createDocument(input: {
 
   const take = (text: string): void => {
     latestText = text;
+    pending = [];
     const current = input.editor();
 
     if (current === undefined) return;
@@ -278,43 +273,47 @@ function createDocument(input: {
     input.onSymbolsStale();
   };
 
+  const send = async (): Promise<void> => {
+    try {
+      while ((pending.length > 0 || stale) && !stop.signal.aborted) {
+        if (stale) {
+          stale = false;
+          await resync().catch(() => undefined);
+          continue;
+        }
+
+        const changes = pending;
+
+        pending = [];
+
+        try {
+          const revised = await input.connection.call(
+            "documents.change",
+            { folder: input.folder, path: input.path, version, origin, changes },
+            { signal: stop.signal },
+          );
+
+          version = revised.version;
+        } catch {
+          stale = true;
+        }
+      }
+    } finally {
+      sending = undefined;
+    }
+  };
+
   const opened: DocumentHandle = {
     edited(changes) {
       if (applying || stop.signal.aborted) return;
-      const base = version;
-      version += 1;
-
-      sending = sending
-        .then(() => {
-          if (stop.signal.aborted) return undefined;
-
-          return input.connection.call(
-            "documents.change",
-            {
-              folder: input.folder,
-              path: input.path,
-              version: base,
-              origin,
-              changes: changes
-                .toSorted((firstChange, secondChange) => secondChange.start - firstChange.start)
-                .map((change) => ({ range: change.range, text: change.text })),
-            },
-            { signal: stop.signal },
-          );
-        })
-        .then(
-          () => undefined,
-          (cause: unknown) => {
-            if (stop.signal.aborted) return undefined;
-            if (cause instanceof ServerError && cause.code === "conflict") {
-              return resync().catch(() => undefined);
-            }
-
-            return undefined;
-          },
-        );
+      pending.push(
+        ...changes
+          .toSorted((firstChange, secondChange) => secondChange.start - firstChange.start)
+          .map((change) => ({ range: change.range, text: change.text })),
+      );
+      sending ??= send();
     },
-    flush: () => sending,
+    flush: () => sending ?? Promise.resolve(),
     async save(overwrite) {
       await sending;
       if (stop.signal.aborted) return;
@@ -337,7 +336,9 @@ function createDocument(input: {
 
       if (doc !== undefined) return doc.lineCount;
 
-      return countTextLines(current?.getText() ?? latestText);
+      const text = current?.getText() ?? latestText;
+
+      return text === "" ? 0 : text.split("\n").length;
     },
     format: () => input.actions().formatDocument(),
     rename: () => input.actions().startRename(),
@@ -381,7 +382,6 @@ function createDocument(input: {
       if (attached !== undefined) attached.focus({ preventScroll: true });
       else input.onFocusRequest();
     },
-    stop: () => stop.abort(),
   };
 
   const follow = (event: Events<"documents.open">): void => {
@@ -396,10 +396,10 @@ function createDocument(input: {
       version = event.version;
 
       if (!seeded) {
-        latestText = event.text;
+        latestText = event.text ?? "";
         input.onReady(latestText, opened);
-      } else if (event.text !== latestText) {
-        take(event.text);
+      } else if ((event.text ?? "") !== latestText) {
+        take(event.text ?? "");
         input.onSymbolsStale();
       }
 
@@ -412,8 +412,31 @@ function createDocument(input: {
       return;
     }
 
-    version = event.version;
-    take(event.text);
+    const current = input.editor();
+
+    if (sending !== undefined) {
+      stale = true;
+
+      return;
+    }
+
+    if (event.from === undefined) {
+      version = event.version;
+      take(event.text ?? "");
+    } else if (event.from !== version || current === undefined) {
+      void resync().catch(() => undefined);
+
+      return;
+    } else {
+      version = event.version;
+      applying = true;
+      for (const edit of event.edits ?? []) {
+        if (edit.range === undefined) replaceContents(current, edit.text);
+        else current.applyEdits([{ range: edit.range, newText: edit.text }]);
+      }
+      applying = false;
+    }
+
     input.onSymbolsStale();
   };
 

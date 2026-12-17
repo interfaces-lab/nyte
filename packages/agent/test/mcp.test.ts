@@ -228,9 +228,9 @@ async function toolNames(): Promise<string[]> {
 }
 
 async function mcpState(name: string): Promise<ExtensionsMCPState | undefined> {
-  const { servers } = await active().rig.server.call("mcp.list", {});
-
-  return servers.find((server) => server.name === name)?.state;
+  for await (const { servers } of active().rig.server.watch("mcp.watch", {})) {
+    return servers.find((server) => server.name === name)?.state;
+  }
 }
 
 async function removeMcp(name: string): Promise<void> {

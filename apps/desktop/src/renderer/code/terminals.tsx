@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { create, props } from "@stylexjs/stylex";
 import { lazy, Suspense, useState } from "react";
 import type { ReactElement } from "react";
 import {
@@ -11,7 +12,6 @@ import {
   terminalTabs,
 } from "./split-layout.ts";
 import type { SplitLayout, TerminalTab } from "./split-layout.ts";
-import { createTerminalHost } from "./terminal-host.ts";
 
 const TerminalSession = lazy(async () => ({
   default: (await import("./terminal-session.tsx")).TerminalSession,
@@ -82,7 +82,9 @@ export function useTerminals({
     const kept = hosts.get(id);
 
     if (kept !== undefined) return kept;
-    const made = createTerminalHost();
+    const made = document.createElement("div");
+
+    made.className = props(styles.host).className ?? "";
 
     hosts.set(id, made);
 
@@ -103,7 +105,7 @@ export function useTerminals({
     };
   };
 
-  const create = (): void => {
+  const start = (): void => {
     const tab = fresh();
 
     onShow();
@@ -128,7 +130,7 @@ export function useTerminals({
     }
 
     if (away.length === 0) {
-      create();
+      start();
 
       return;
     }
@@ -150,7 +152,7 @@ export function useTerminals({
     open: shown.length > 0,
     host,
     toggle,
-    create,
+    create: start,
     fresh,
     sessions: (
       <Suspense fallback={null}>
@@ -168,3 +170,7 @@ export function useTerminals({
     ),
   };
 }
+
+const styles = create({
+  host: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
+});

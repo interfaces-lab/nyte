@@ -22,19 +22,7 @@ The server fails at startup when a page appears in no `meta.json`.
 
 ## Search
 
-When `VITE_ALGOLIA_APP_ID` and `VITE_ALGOLIA_SEARCH_KEY` are set at build time, search uses Algolia. Otherwise it uses the local `/api/search` index.
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `VITE_ALGOLIA_APP_ID` | unset | Algolia application ID for site search |
-| `VITE_ALGOLIA_SEARCH_KEY` | unset | Algolia search key |
-| `VITE_ALGOLIA_INDEX` | `docs` | Algolia index the site searches |
-
-After each deploy, replace the Algolia index with the deployed pages. The script reads them from the site's `/api/search-records` and writes to the index that `ALGOLIA_INDEX` names, `docs` by default:
-
-```sh
-ALGOLIA_APP_ID=… ALGOLIA_WRITE_KEY=… pnpm --dir apps/web sync:algolia https://nyte.sh
-```
+`/api/search` answers full-text queries over every page. The site's search palette and the MCP server's `search_docs` share its index, which the server builds on the first query. Each page is tagged with its site, so `?tag=docs` or `?tag=design` limits the results.
 
 ## MCP server
 

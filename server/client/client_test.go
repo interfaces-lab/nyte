@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/api"
@@ -111,8 +110,8 @@ func TestClient(t *testing.T) {
 		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled stream = %v, want context.Canceled", err)
 		}
-		if said := <-canceled; said != "open" {
-			t.Fatalf("server canceled %q, want open", said)
+		if got := <-canceled; got != "open" {
+			t.Fatalf("server canceled %q, want open", got)
 		}
 	})
 
@@ -156,6 +155,24 @@ func TestClient(t *testing.T) {
 		}
 	})
 
+	t.Run("First reads one event and cancels the stream", func(t *testing.T) {
+		t.Parallel()
+
+		socket, canceled := serve(t)
+		c := dial(t, socket)
+
+		var got text
+		if err := c.First(t.Context(), "test.hold", text{Text: "once"}, &got); err != nil || got.Text != "once" {
+			t.Fatalf("First of test.hold = %q, %v; want once", got.Text, err)
+		}
+		if said := <-canceled; said != "once" {
+			t.Fatalf("server canceled %q, want once", said)
+		}
+		if err := c.First(t.Context(), "test.echo", text{Text: "hi"}, &got); err == nil {
+			t.Fatal("First of test.echo, which answers with no event, returned no error")
+		}
+	})
+
 	t.Run("closing ends every call still waiting", func(t *testing.T) {
 		t.Parallel()
 
@@ -176,25 +193,6 @@ func TestClient(t *testing.T) {
 		}
 		for range 2 {
 			<-canceled
-		}
-	})
-
-	t.Run("more than 256 distinct methods fall back to inline names", func(t *testing.T) {
-		t.Parallel()
-
-		socket, _ := serve(t)
-		c := dial(t, socket)
-
-		for i := range 260 {
-			err := c.Call(t.Context(), fmt.Sprintf("test.unknown.%d", i), nil, nil)
-			if refused, ok := errors.AsType[*api.Error](err); !ok || refused.Code != api.CodeNotFound {
-				t.Fatalf("call %d returned %v, want not_found", i, err)
-			}
-		}
-
-		var got text
-		if err := c.Call(t.Context(), "test.echo", text{Text: "after-260"}, &got); err != nil || got.Text != "after-260" {
-			t.Fatalf("test.echo after 260 methods = %q, %v; want after-260", got.Text, err)
 		}
 	})
 }

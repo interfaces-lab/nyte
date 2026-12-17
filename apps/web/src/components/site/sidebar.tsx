@@ -102,7 +102,7 @@ export function DocNav({
   );
 }
 
-export function HeadingSpy(props: { toc: readonly TocEntry[]; onPass: (url: string) => void }) {
+function HeadingSpy(props: { toc: readonly TocEntry[]; onPass: (url: string) => void }) {
   useMountEffect(() => {
     let frame = 0;
 

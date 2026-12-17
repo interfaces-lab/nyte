@@ -5,12 +5,12 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
-import { readMcpCall, toolFacts, transcriptSlot } from "@nyte-ai/sdk/view";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { toolFacts, transcriptSlot } from "@nyte-ai/sdk/view";
+import { ToolImages } from "./tool-images.tsx";
 import { useFullInput } from "./use-full-input.ts";
 
 const styles = create({
@@ -30,27 +30,31 @@ const CLASS_ICONS = {
   edit: "pencil",
   shell: "console",
   delegate: "agent",
+  script: "script",
+  mcp: "mcp",
   custom: "bolt",
 } as const satisfies Readonly<Record<ToolClass["kind"], IconName>>;
 
 export function ScriptCallView({
-  message,
+  call,
   calls,
 }: {
-  readonly message: ToolMessage;
-  readonly calls: readonly ToolMessage[];
+  readonly call: ToolPart;
+  readonly calls: readonly ToolPart[];
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const code = useFullInput(message, open)?.["code"];
-  const { status, running } = toolFacts(message);
-  const more = message.moreCalls ?? 0;
+  const code = useFullInput(call, open)?.["code"];
+  const { status, running } = toolFacts(call);
+  const more = call.step?.more_calls ?? 0;
   const count = calls.length + more;
-  const images = toolImages(message);
+  const images = call.images;
   const rows = calls.filter((call) => transcriptSlot(call).kind !== "agents");
 
-  const places = [...new Set(calls.map((call) => callName(call).place))].filter(
-    (place) => place !== undefined,
-  );
+  const places = [
+    ...new Set(
+      calls.flatMap((call) => (call.class.kind === "mcp" ? [brandName(call.class.server)] : [])),
+    ),
+  ];
 
   return (
     <ToolCard
@@ -86,20 +90,22 @@ export function ScriptCallView({
   );
 }
 
-function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
+function ScriptCallRow({ call }: { readonly call: ToolPart }): ReactElement {
   const { status, running, output } = toolFacts(call);
-  const name = callName(call);
-  const args = call.state.args;
+  const called = call.class;
+  const args = call.args;
 
   return (
     <div {...props(toolCardStyles.stack)}>
       <div {...props(toolCardStyles.line)}>
         <ToolMark
-          brand={name.server}
-          icon={name.server === undefined ? CLASS_ICONS[call.state.class.kind] : "mcp"}
+          brand={called.kind === "mcp" ? called.server : undefined}
+          icon={CLASS_ICONS[called.kind]}
           running={running}
         />
-        <span {...props(toolCardStyles.subject)}>{name.title}</span>
+        <span {...props(toolCardStyles.subject)}>
+          {called.kind === "mcp" ? called.title : call.name}
+        </span>
         {args !== null && (
           <span {...props(toolCardStyles.muted)}>
             {Object.values(args)
@@ -114,15 +120,4 @@ function ScriptCallRow({ call }: { readonly call: ToolMessage }): ReactElement {
       )}
     </div>
   );
-}
-
-function callName(call: ToolMessage) {
-  const mcp = readMcpCall(
-    call.state.name,
-    call.state.class.kind === "custom" ? call.state.class.label : "",
-  );
-
-  return mcp === null
-    ? { title: call.state.name, server: undefined, place: undefined }
-    : { title: mcp.title, server: mcp.server, place: brandName(mcp.server) };
 }

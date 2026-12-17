@@ -1,11 +1,11 @@
-import { formatWholeDuration, showsThinking, showsTool, toolStatus } from "./tool-words.ts";
-import type { ToolMessage } from "./tool-words.ts";
+import { formatWholeDuration, toolStatus } from "./tool-words.ts";
 import { pathLeaf } from "./tool-facts.ts";
 import { thinkingHeading } from "./thinking-heading.ts";
 import { stepEntries } from "./group-entries.ts";
 import type { StepEntry } from "./group-entries.ts";
-import type { StepMessage } from "./turn-parts.ts";
-import { partKey } from "./work-to-messages.ts";
+import type { StepPart } from "./turn-groups.ts";
+import { partKey } from "./step-parts.ts";
+import type { ToolPart } from "./step-parts.ts";
 
 /** A step group's headline: the verb, such as "Explored", and what follows it. */
 export interface StepGroupLine {
@@ -41,42 +41,42 @@ export interface StepGroupFacts {
 }
 
 /** Reads a step group: its lines, headline, and whether it is a lone titled thought. */
-export function stepGroupFacts(messages: readonly StepMessage[], running: boolean): StepGroupFacts {
-  const first = messages[0];
-  const last = messages.at(-1);
-  const lastAt = last?.status.kind === "settled" ? (last.status.endedAt ?? last.at) : last?.at;
+export function stepGroupFacts(parts: readonly StepPart[], running: boolean): StepGroupFacts {
+  const first = parts[0];
+  const last = parts.at(-1);
+  const lastAt = last?.endedAt ?? last?.at;
 
   const durationMs =
     first === undefined || running ? 0 : Math.max(0, (lastAt ?? first.at) - first.at);
 
-  const thinkingOnly = messages.every(showsThinking);
-  const entries = stepEntries(messages, !thinkingOnly);
-  const titled = !running && thinkingOnly && messages.length === 1 && first !== undefined;
+  const thinkingOnly = parts.every((part) => part.kind === "thinking");
+  const entries = stepEntries(parts, !thinkingOnly);
+  const titled = !running && thinkingOnly && parts.length === 1 && first !== undefined;
 
   return {
     entries,
-    line: stepGroupLine({ messages, durationMs, running }),
+    line: stepGroupLine({ parts, durationMs, running }),
     thinkingOnly,
     titled,
     hasContent:
       entries.length > 0 &&
-      !(titled && showsThinking(first) && thinkingHeading(first.state.markdown).body.trim() === ""),
+      !(titled && first.kind === "thinking" && thinkingHeading(first.markdown).body.trim() === ""),
     openKey: first === undefined ? undefined : partKey(first),
   };
 }
 
 /** The headline of a step group, in the present tense while it runs. */
 export function stepGroupLine({
-  messages,
+  parts,
   durationMs,
   running,
 }: {
-  readonly messages: readonly StepMessage[];
+  readonly parts: readonly StepPart[];
   readonly durationMs: number;
   readonly running: boolean;
 }): StepGroupLine {
-  if (!running) return settledSummary(messages, durationMs);
-  const calls = messages.filter(showsTool);
+  if (!running) return settledSummary(parts, durationMs);
+  const calls = parts.filter((part) => part.kind === "tool");
 
   if (calls.length === 0) return { verb: "Thinking", detail: undefined };
   const lead = leadingWork(calls);
@@ -89,8 +89,8 @@ export function stepGroupLine({
   return { verb: LEAD_VERBS[lead].live, detail: detail === "" ? undefined : detail };
 }
 
-function settledSummary(messages: readonly StepMessage[], durationMs: number) {
-  const calls = messages.filter(showsTool);
+function settledSummary(parts: readonly StepPart[], durationMs: number) {
+  const calls = parts.filter((part) => part.kind === "tool");
   const tones = calls.map((call) => toolStatus(call).tone);
   const done = calls.filter((_, index) => tones[index] === "success");
   const failed = tones.filter((tone) => tone === "failure").length;
@@ -99,9 +99,7 @@ function settledSummary(messages: readonly StepMessage[], durationMs: number) {
 
   if (done.length + failed + stopped === 0) {
     const { title } = thinkingHeading(
-      messages
-        .map((message) => (showsThinking(message) ? message.state.markdown : ""))
-        .join("\n\n"),
+      parts.map((part) => (part.kind === "thinking" ? part.markdown : "")).join("\n\n"),
     );
 
     return {
@@ -148,25 +146,23 @@ function settledSummary(messages: readonly StepMessage[], durationMs: number) {
   return { verb: LEAD_VERBS[lead].past, detail: workDetail(work, lead) };
 }
 
-function leadingWork(calls: readonly ToolMessage[]): Lead {
-  const kinds = new Set(calls.map((call) => call.state.class.kind));
+function leadingWork(calls: readonly ToolPart[]): Lead {
+  const kinds = new Set(calls.map((call) => call.class.kind));
 
   if (kinds.has("edit")) return "edit";
 
   return kinds.has("read") || kinds.has("list") || kinds.has("search") ? "explore" : "run";
 }
 
-function tallyWork(calls: readonly ToolMessage[]): Work {
+function tallyWork(calls: readonly ToolPart[]): Work {
   const paths = (kind: "edit" | "read" | "list") =>
-    new Set(
-      calls.flatMap((call) => (call.state.class.kind === kind ? [call.state.class.path] : [])),
-    );
+    new Set(calls.flatMap((call) => (call.class.kind === kind ? [call.class.path] : [])));
   const changed = new Set(
-    calls.flatMap(({ state }) => {
-      if (state.class.kind !== "edit") return [];
-      const edited = state.phase === "settled" ? state.edits.map((edit) => edit.path) : [];
+    calls.flatMap((call) => {
+      if (call.class.kind !== "edit") return [];
+      const edited = call.edits.map((edit) => edit.path);
 
-      return edited.length > 1 ? edited : [state.class.path];
+      return edited.length > 1 ? edited : [call.class.path];
     }),
   );
 
@@ -174,9 +170,10 @@ function tallyWork(calls: readonly ToolMessage[]): Work {
     changed,
     read: paths("read"),
     listed: paths("list"),
-    searches: calls.filter((call) => call.state.class.kind === "search").length,
-    commands: calls.filter((call) => call.state.class.kind === "shell").length,
-    tools: calls.filter((call) => ["delegate", "custom"].includes(call.state.class.kind)).length,
+    searches: calls.filter((call) => call.class.kind === "search").length,
+    commands: calls.filter((call) => call.class.kind === "shell").length,
+    tools: calls.filter((call) => ["delegate", "script", "mcp", "custom"].includes(call.class.kind))
+      .length,
   };
 }
 

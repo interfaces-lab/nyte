@@ -14,8 +14,8 @@
   "scripts": {
     "build": "vite build && vite build -c vite.libraries.config.ts && node scripts/inline.mjs",
     "clean": "rm -rf node_modules .turbo dist",
-    "libraries": "node scripts/library-exports.mjs",
-    "typecheck": "tsc --noEmit && node scripts/library-exports.mjs --check"
+    "libraries": "node scripts/library-versions.mjs",
+    "typecheck": "tsc --noEmit && node scripts/library-versions.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

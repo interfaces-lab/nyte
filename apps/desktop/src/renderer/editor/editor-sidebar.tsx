@@ -25,10 +25,10 @@ const styles = create({
 });
 
 /** The views the editor's sidebar switches between. */
-export type SidebarTabName = "explorer" | "search";
+type SidebarTabName = "explorer" | "search";
 
 /** The sidebar's selected view, and whether its search has opened once. */
-export interface SidebarTab {
+interface SidebarTab {
   readonly tab: SidebarTabName;
   readonly searchOpened: boolean;
   readonly select: (tab: SidebarTabName) => void;

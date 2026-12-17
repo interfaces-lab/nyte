@@ -9,7 +9,8 @@ import { useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import type { MentionFile } from "../feeds/use-folder-files.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 const styles = create({
   popup: {
@@ -41,18 +42,12 @@ let prompt: TrustPrompt | undefined;
 
 const offered = new Set<string>();
 
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
-}
+const listeners = listenerSet();
 
 function setPrompt(next: TrustPrompt | undefined): void {
   prompt = next;
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function grant(connection: Connection, folder: string): void {
@@ -60,50 +55,58 @@ function grant(connection: Connection, folder: string): void {
     toast.add({
       type: "error",
       title: "Couldn't trust this folder",
-      description: cause instanceof Error ? cause.message : String(cause),
+      description: errorMessage(cause),
     }),
   );
 }
 
-/**
- * Whether an untrusted folder holds anything trust would load: its own skills, or a context file
- * at its top. The old host said so as the trust's notice; the new catalog lists project skills
- * either way, and the folder's file list shows its context files.
- */
-export function trustWithheld(
-  folder: string,
-  catalog: ResourcesCatalog,
-  files: readonly MentionFile[] | undefined,
-): boolean {
-  if (catalog.trusted) return false;
-
-  if (catalog.skills.some((skill) => skill.scope === "project")) return true;
-  const own = new Set(CONTEXT_FILES.map((name) => `${folder.replace(/\/$/u, "")}/${name}`));
-
-  return files?.some((file) => own.has(file.path)) === true;
-}
-
-export function observeTrust(connection: Connection, path: string): void {
+function observeTrust(connection: Connection, path: string): void {
   if (offered.has(path)) return;
   offered.add(path);
   setPrompt({ connection, path });
 }
 
-/** Asks once per folder and app session, as the old `TrustNotice` did when a chat opened. */
+/**
+ * Offers to trust an untrusted folder that holds anything trust would load: its own skills, or a
+ * context file at its top, which the catalog leaves out until the folder is trusted. It asks once
+ * per folder and app session, as the old `TrustNotice` did when a chat opened.
+ */
 export function TrustOffer({
   connection,
   folder,
+  catalog,
 }: {
   readonly connection: Connection;
   readonly folder: string;
+  readonly catalog: ResourcesCatalog;
 }): null {
-  useMountEffect(() => observeTrust(connection, folder));
+  useMountEffect(() => {
+    if (offered.has(folder)) return undefined;
+    let shown = true;
+    const top = folder.replace(/\/$/u, "");
+    const withheld = catalog.skills.some((skill) => skill.scope === "project")
+      ? Promise.resolve(true)
+      : Promise.all(
+          CONTEXT_FILES.map((name) => connection.call("files.stat", { path: `${top}/${name}` })),
+        ).then((found) => found.some((stat) => stat.exists && stat.folder !== true));
+
+    withheld.then(
+      (ask) => {
+        if (ask && shown) observeTrust(connection, folder);
+      },
+      () => undefined,
+    );
+
+    return () => {
+      shown = false;
+    };
+  });
 
   return null;
 }
 
 export function TrustDialogHost(): ReactElement | null {
-  const asked = useSyncExternalStore(subscribe, () => prompt);
+  const asked = useSyncExternalStore(listeners.subscribe, () => prompt);
 
   if (asked === undefined) return null;
 

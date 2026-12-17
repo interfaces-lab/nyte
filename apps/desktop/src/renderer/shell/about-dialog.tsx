@@ -7,9 +7,8 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
-import { useState } from "react";
+import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 import type { ReactElement } from "react";
-import { getShellBridge } from "../lib/shell-bridge.ts";
 import type { ShellAppInfo } from "../../shared/bridge-contract.ts";
 
 const styles = create({
@@ -81,7 +80,7 @@ export function AboutDialog({
   readonly info: ShellAppInfo;
   readonly onClose: () => void;
 }): ReactElement {
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const { status: copyStatus, copy } = useCopyConfirmation();
 
   const versionText = [
     `${info.name} ${info.version}`,
@@ -108,17 +107,7 @@ export function AboutDialog({
           Version {info.version}
         </Dialog.Description>
         <p {...props(text.base, styles.credit)}>Made by Interfaces</p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            void getShellBridge()
-              .writeClipboardText(versionText)
-              .then(
-                () => setCopyStatus("copied"),
-                () => setCopyStatus("failed"),
-              );
-          }}
-        >
+        <Button variant="outline" onClick={() => copy(versionText)}>
           <span aria-live="polite">{copyStatus === "copied" ? "Copied" : "Copy version info"}</span>
         </Button>
         {copyStatus === "failed" && (

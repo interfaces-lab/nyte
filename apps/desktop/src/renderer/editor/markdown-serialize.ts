@@ -1,7 +1,7 @@
 import type { Fragment, Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { MarkdownLayout } from "./markdown-parse.ts";
 
-export interface MarkdownOrigin {
+interface MarkdownOrigin {
   readonly layout: MarkdownLayout;
   readonly blocks: ReadonlyMap<number, ProseMirrorNode>;
   readonly inlines: ReadonlyMap<number, Fragment>;

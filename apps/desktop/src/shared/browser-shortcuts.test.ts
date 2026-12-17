@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { repeatsWhenHeld, resolveBrowserShortcut } from "./browser-shortcuts.ts";
+import { resolveBrowserShortcut } from "./browser-shortcuts.ts";
 
 function key(init: { key: string; code: string; shiftKey?: boolean; altKey?: boolean }) {
   return { ctrlKey: false, metaKey: true, shiftKey: false, altKey: false, ...init };
@@ -29,25 +29,4 @@ test("⌘← and ⌘→ go back and forward from the page, never in the panel's 
   expect(
     resolveBrowserShortcut({ ...left, metaKey: false, ctrlKey: true }, false, "page"),
   ).toBeUndefined();
-});
-
-test("a held key repeats navigation, zoom, and find steps, never a toggle", () => {
-  expect(
-    (["back", "forward", "zoom-in", "zoom-out", "find-next", "find-previous"] as const).every(
-      repeatsWhenHeld,
-    ),
-  ).toBe(true);
-  expect(
-    (
-      [
-        "bookmark",
-        "history",
-        "toggle-devtools",
-        "focus-address",
-        "find",
-        "reload",
-        "hard-reload",
-      ] as const
-    ).some(repeatsWhenHeld),
-  ).toBe(false);
 });

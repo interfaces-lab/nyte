@@ -15,7 +15,7 @@ export interface BrowserSurfaceState {
   readonly design: BrowserDesign;
 }
 
-export interface BrowserPageError {
+interface BrowserPageError {
   readonly code: number;
   readonly description: string;
   /** A local host whose certificate this computer doesn't trust, which the person may trust for this run. */
@@ -77,11 +77,6 @@ export interface BrowserKey {
   readonly altKey: boolean;
   readonly metaKey: boolean;
   readonly repeat: boolean;
-}
-
-export interface BrowserFocusMessage {
-  readonly surface: string;
-  readonly focused: boolean;
 }
 
 /** The channel a page's preload tells its embedding window on that a person pressed inside the page. */
@@ -203,7 +198,10 @@ export interface BrowserBridge {
   history(input: { owner: string | null }): Promise<readonly BrowserHistoryEntry[]>;
   forgetHistory(input: { owner: string | null; url: string }): Promise<void>;
   shield(input: { surface: string; change: BrowserShieldChange }): Promise<void>;
-  setFocus(message: BrowserFocusMessage): void;
+  /** Gives the window's own page the keyboard, as when the person clicks a Browser tab's toolbar after its page had it. */
+  focusWindow(): void;
+  /** What a renderer from v0.4.1 or before calls in place of `focusWindow`: `focused` true does what it does. */
+  setFocus(message: { readonly surface: string; readonly focused: boolean }): void;
   guests(): Promise<readonly BrowserGuest[]>;
   attach(input: { surface: string; webContentsId: number; generation: number }): Promise<void>;
   setShown(message: BrowserShownMessage): void;
@@ -223,14 +221,21 @@ export const BROWSER_CHANNELS = {
   history: "nyte-browser:history",
   forgetHistory: "nyte-browser:forget-history",
   shield: "nyte-browser:shield",
-  setFocus: "nyte-browser:set-focus",
+  focusWindow: "nyte-browser:focus-window",
   guests: "nyte-browser:guests",
   attach: "nyte-browser:attach",
   setShown: "nyte-browser:set-shown",
   onEvent: "nyte-browser:event",
-} as const satisfies Record<keyof BrowserBridge, `nyte-browser:${string}`>;
+} as const satisfies Record<Exclude<keyof BrowserBridge, "setFocus">, `nyte-browser:${string}`>;
 
 /** The agent's pages are surfaces named after their chat and page, so the chat's workbench finds them. */
 export function agentSurface(chat: string, page: string): string {
   return `agent:${chat}:${page}`;
+}
+
+/** The address as an http or https URL, or undefined when it is no web address. */
+export function webUrl(input: string): string | undefined {
+  const url = URL.parse(input.trim());
+
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
 }

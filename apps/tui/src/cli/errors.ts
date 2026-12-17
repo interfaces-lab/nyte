@@ -28,7 +28,7 @@ const REASONS = {
 
 export type Reason = keyof typeof REASONS;
 
-export type ErrorClass = (typeof REASONS)[Reason];
+type ErrorClass = (typeof REASONS)[Reason];
 
 export interface NextStep {
   readonly label: string;

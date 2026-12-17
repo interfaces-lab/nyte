@@ -9,6 +9,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
+// Listed is a command as commands.list lists it, with where it comes from.
 type Listed struct {
 	Command
 	Completes bool   `json:"completes,omitzero" jsonschema:"the command offers argument suggestions in options"`
@@ -58,7 +59,7 @@ func (e *Extensions) run(ctx context.Context, _ api.Owner, p runParams) (ranResu
 		return ranResult{}, apiErrorf(api.CodeNotFound, "commands.run: no command is named %q; commands.list names them", p.Name)
 	}
 	defer finish()
-	ran, err := e.cmdCall.CallOn(calling, owner.answerer, commandParams{Extension: owner.name, Command: p.Name, Text: p.Text, Chat: p.Chat, Folder: p.Folder}, nil)
+	result, err := e.cmdCall.CallOn(calling, owner.answerer, commandParams{Extension: owner.name, Command: p.Name, Text: p.Text, Chat: p.Chat, Folder: p.Folder}, nil)
 	finish()
 
 	switch refused, isAPI := errors.AsType[*api.Error](err); {
@@ -69,11 +70,11 @@ func (e *Extensions) run(ctx context.Context, _ api.Owner, p runParams) (ranResu
 		return ranResult{}, apiErrorf(api.CodeConflict, "commands.run: %s: %s", owner.name, refused.Message)
 	case err != nil:
 		return ranResult{}, err
-	case ran.Send != "" && p.Chat == nil:
-		return ranResult{Notice: ran.Notice}, apiErrorf(api.CodeConflict, "commands.run: %s answered with a message to send, and no chat was given", owner.name)
-	case ran.Send != "":
-		return ranResult{Sent: true, Notice: ran.Notice}, e.chats.Send(ctx, *p.Chat, p.ID, ran.Send)
+	case result.Send != "" && p.Chat == nil:
+		return ranResult{Notice: result.Notice}, apiErrorf(api.CodeConflict, "commands.run: %s answered with a message to send, and no chat was given", owner.name)
+	case result.Send != "":
+		return ranResult{Sent: true, Notice: result.Notice}, e.chats.Send(ctx, *p.Chat, p.ID, result.Send)
 	default:
-		return ranResult{Notice: ran.Notice}, nil
+		return ranResult{Notice: result.Notice}, nil
 	}
 }

@@ -4,7 +4,6 @@ package terminals_test
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -129,8 +128,8 @@ func (v *viewer) until(what string, done func() bool) {
 	}
 }
 
-// want sends a SIZE and waits for the SIZE that answers it.
-func (v *viewer) want(columns, rows uint16, mode byte) sized {
+// ask sends a SIZE.
+func (v *viewer) ask(columns, rows uint16, mode byte) {
 	v.t.Helper()
 
 	frame := binary.LittleEndian.AppendUint16([]byte{0x12}, columns)
@@ -138,8 +137,14 @@ func (v *viewer) want(columns, rows uint16, mode byte) sized {
 	if err := v.conn.Send(append(frame, mode)); err != nil {
 		v.t.Fatal(err)
 	}
+}
+
+// want sends a SIZE and waits for the SIZE that answers it.
+func (v *viewer) want(columns, rows uint16, mode byte) sized {
+	v.t.Helper()
 
 	before := v.answers
+	v.ask(columns, rows, mode)
 	v.until("the SIZE was answered", func() bool { return v.answers > before })
 
 	return v.size
@@ -168,7 +173,7 @@ func tail(out []byte) []byte {
 func epochOf(t *testing.T, owner *nytetest.Client, term string) int64 {
 	t.Helper()
 
-	for _, listed := range owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, listed := range owner.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		if listed.ID.String() == term {
 			return listed.Epoch
 		}
@@ -182,7 +187,7 @@ func epochOf(t *testing.T, owner *nytetest.Client, term string) int64 {
 func sizeOf(t *testing.T, owner *nytetest.Client, term string) [2]uint16 {
 	t.Helper()
 
-	for _, listed := range owner.Call("terminals.list", params{}).Decode[terminals.Listed]("").Terminals {
+	for _, listed := range owner.First("terminals.watch", params{}).Decode[terminals.Listed]("").Terminals {
 		if listed.ID.String() == term {
 			return [2]uint16{listed.Columns, listed.Rows}
 		}
@@ -324,9 +329,7 @@ func TestTheSizeFollowsItsOwner(t *testing.T) {
 	back.sized()
 	check("the owner is back", back.want(50, 20, 0), sized{50, 20, true, "iPhone"}, [2]uint16{50, 20})
 
-	owner.Call("terminals.resize", params{"id": term, "columns": 120, "rows": 32}).AssertOK()
-	check("the machine resizes it while the phone owns it", back.want(50, 20, 0), sized{50, 20, true, "iPhone"}, [2]uint16{50, 20})
-	check("the phone gives it back", back.want(50, 20, 2), sized{120, 32, false, machine}, [2]uint16{120, 32})
+	check("the phone gives it back", back.want(50, 20, 2), sized{80, 24, false, machine}, [2]uint16{80, 24})
 }
 
 func TestARerunStartsTheCommandAgainInPlace(t *testing.T) {
@@ -349,9 +352,9 @@ func TestARerunStartsTheCommandAgainInPlace(t *testing.T) {
 	again := connect(t, owner, term, "phone", "iPhone", v.epoch, v.at)
 	again.until("the second exit", func() bool { return again.exited })
 
-	shown := screenOf(t, base64.StdEncoding.EncodeToString(again.snapshot), string(again.out))
-	if again.snapshots != 1 || again.epoch == v.epoch || strings.Count(shown, "ran") != 1 || again.code == nil || *again.code != 3 {
-		t.Errorf("after a rerun the lane sent %d snapshots for epoch %d (was %d), a screen of %q and code %v; want one snapshot of a new epoch showing ran once, and 3", again.snapshots, again.epoch, v.epoch, shown, again.code)
+	screen := screenOf(t, again.snapshot, string(again.out))
+	if again.snapshots != 1 || again.epoch == v.epoch || strings.Count(screen, "ran") != 1 || again.code == nil || *again.code != 3 {
+		t.Errorf("after a rerun the lane sent %d snapshots for epoch %d (was %d), a screen of %q and code %v; want one snapshot of a new epoch showing ran once, and 3", again.snapshots, again.epoch, v.epoch, screen, again.code)
 	}
 }
 

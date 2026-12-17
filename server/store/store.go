@@ -1,3 +1,6 @@
+// Package store keeps the server's state in one SQLite database: chats, their
+// entries and runs, the inbox, terminals, desks and settings. One goroutine
+// commits every write, and readers read snapshots beside it.
 package store
 
 import (
@@ -41,15 +44,24 @@ const (
 	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 )
 
+// Store is the server's database.
 type Store struct {
 	lock          *os.File
 	writer        *sql.DB
 	wconn         *sql.Conn
+	wdb           *writeDBTX
 	writeQueries  *db.Queries
 	reader        *sql.DB
 	read          *db.Queries
+	readMu        sync.Mutex
+	readClosed    bool
+	readConns     []*readConn
+	maxReadConns  int
 	id            string
 	seq           atomic.Int64
+	lastDeleteSeq atomic.Int64
+	chatSeqMu     sync.RWMutex
+	chatSeq       map[id.Chat]Sequence
 	chatWatchers  waiters[id.Chat]
 	listWatchers  waiters[struct{}]
 	queueWatchers waiters[struct{}]
@@ -88,23 +100,32 @@ type writeReq struct {
 	done     chan struct{}
 }
 
+// Tx is a write, in the transaction it commits in.
 type Tx struct {
 	write        *db.Queries
+	now          string
+	nowTime      time.Time
 	sequence     Sequence
 	firstTouched id.Chat
 	hasTouched   bool
-	moreTouched  map[id.Chat]struct{}
+	firstUpdated bool
+	moreTouched  map[id.Chat]bool
+	marked       []id.Chat
 	deleted      []id.Chat
 	queuedRun    bool
 	listed       bool
 	desks        bool
 	forgetting   func(context.Context, *Tx, Gone) error
+	afterCommit  []func(prevChat, prevGlobal Sequence)
 }
 
+// Snapshot is a read of one consistent state of the database.
 type Snapshot struct {
 	read *db.Queries
 }
 
+// Sequence orders the store's changes: each write that changes a chat takes
+// the next one.
 type Sequence int64
 
 type waiters[K comparable] struct {
@@ -112,10 +133,13 @@ type waiters[K comparable] struct {
 	byKey map[K]map[chan struct{}]struct{}
 }
 
+// Reader is what the store's reads read from: a Store, a Snapshot or a Tx.
 type Reader interface {
 	queries() *db.Queries
 }
 
+// Open opens the database at path, creating and migrating it as needed. It
+// refuses one another server holds.
 func Open(ctx context.Context, path string) (*Store, error) {
 	held, err := lock(path)
 	if err != nil {
@@ -126,8 +150,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, unlock(held))
 	}
-	if closeErr := created.Close(); closeErr != nil {
-		return nil, errors.Join(closeErr, unlock(held))
+	if err := created.Close(); err != nil {
+		return nil, errors.Join(err, unlock(held))
 	}
 
 	file := "file:" + (&url.URL{Path: path}).EscapedPath()
@@ -138,8 +162,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	writer.SetMaxOpenConns(1)
 
-	if migrateErr := migrate(ctx, writer); migrateErr != nil {
-		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, migrateErr), writer.Close(), unlock(held))
+	if err := migrate(ctx, writer); err != nil {
+		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), writer.Close(), unlock(held))
 	}
 	rebuilt := vacuumIncrementally(ctx, writer)
 
@@ -147,20 +171,25 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, errors.Join(err, writer.Close(), unlock(held))
 	}
-	reader.SetMaxIdleConns(max(4, runtime.NumCPU()))
+	maxRead := max(4, runtime.NumCPU())
+	reader.SetMaxIdleConns(maxRead)
 
 	wconn, err := writer.Conn(ctx)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, err), reader.Close(), writer.Close(), unlock(held))
 	}
 
+	wdb := &writeDBTX{conn: wconn, stmts: map[string]*sql.Stmt{}}
 	s := &Store{
 		lock:         held,
 		writer:       writer,
 		wconn:        wconn,
-		writeQueries: db.New(writeDBTX{wconn}),
+		wdb:          wdb,
+		writeQueries: db.New(wdb),
 		reader:       reader,
 		read:         db.New(reader),
+		maxReadConns: maxRead,
+		chatSeq:      map[id.Chat]Sequence{},
 		written:      make(chan struct{}),
 		rebuilt:      rebuilt,
 	}
@@ -183,12 +212,36 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	s.seq.Store(latest)
 
+	chatSeqs, chatSeqErr := s.writeQueries.ChatSequences(ctx)
+	if chatSeqErr != nil {
+		return nil, errors.Join(fmt.Errorf("open store %s: %w", path, chatSeqErr), s.Close())
+	}
+	for _, row := range chatSeqs {
+		s.chatSeq[row.ID] = Sequence(row.Sequence)
+	}
+
 	return s, nil
 }
 
-func (s *Store) ID() string    { return s.id }
+// ID names the server the database belongs to.
+func (s *Store) ID() string { return s.id }
+
+// Seq is the latest sequence a write committed.
 func (s *Store) Seq() Sequence { return Sequence(s.seq.Load()) }
 
+// LastDeleteSeq is the sequence of the latest write that deleted a chat.
+func (s *Store) LastDeleteSeq() Sequence { return Sequence(s.lastDeleteSeq.Load()) }
+
+// ChatSequence returns the chat's latest committed sequence in memory, or
+// false when the chat doesn't exist.
+func (s *Store) ChatSequence(chat id.Chat) (Sequence, bool) {
+	s.chatSeqMu.RLock()
+	seq, ok := s.chatSeq[chat]
+	s.chatSeqMu.RUnlock()
+	return seq, ok
+}
+
+// InUse reports whether a server holds the database at path.
 func InUse(path string) bool {
 	held, err := lock(path)
 	if err == nil {
@@ -207,21 +260,22 @@ func lock(path string) (*os.File, error) {
 		return nil, err
 	}
 
-	if flockErr := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); flockErr != nil {
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		holder, _ := io.ReadAll(io.LimitReader(file, 256))
-		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, flockErr), file.Close())
+		return nil, errors.Join(fmt.Errorf("another nyte server (%s) is using %s: %w", cmp.Or(strings.Join(strings.Fields(string(holder)), " on "), "unknown"), path, err), file.Close())
 	}
 
 	host, _ := os.Hostname()
 	truncated := file.Truncate(0)
 	_, wrote := file.WriteAt(fmt.Appendf(nil, "%d\n%s\n", os.Getpid(), host), 0)
-	if writeErr := errors.Join(truncated, wrote); writeErr != nil {
-		return nil, errors.Join(writeErr, unlock(file))
+	if err := errors.Join(truncated, wrote); err != nil {
+		return nil, errors.Join(err, unlock(file))
 	}
 
 	return file, nil
 }
 
+// Close waits for the writes queued, then closes the database.
 func (s *Store) Close() error {
 	s.writeMu.Lock()
 	if s.writeClosed {
@@ -233,13 +287,26 @@ func (s *Store) Close() error {
 	s.writeMu.Unlock()
 	<-s.written
 
+	s.readMu.Lock()
+	s.readClosed = true
+	pooled := s.readConns
+	s.readConns = nil
+	s.readMu.Unlock()
+	var err error
+	for _, rc := range pooled {
+		err = errors.Join(err, rc.close())
+	}
+	readerErr := s.reader.Close()
+
 	_, ckptErr := s.wconn.ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)")
 
 	return errors.Join(
+		err,
+		readerErr,
 		ckptErr,
+		s.wdb.close(),
 		s.wconn.Close(),
 		s.writer.Close(),
-		s.reader.Close(),
 		unlock(s.lock),
 	)
 }
@@ -346,18 +413,28 @@ func (s *Store) join() *writeReq {
 
 // commit runs first, and the writes queued while it ran, in one transaction.
 func (s *Store) commit(first *writeReq) {
+	if first.err = first.ctx.Err(); first.err != nil {
+		close(first.done)
+		return
+	}
 	batch := []*writeReq{first}
 	_, failed := s.wconn.ExecContext(context.Background(), "BEGIN IMMEDIATE")
 	if failed == nil {
-		now := timestamp(time.Now())
-		failed = s.savepoint(first, now)
+		nowTime := time.Now().UTC().Round(0)
+		now := timestamp(nowTime)
+		s.execReq(first, nowTime, now)
+		if first.err != nil || first.panicked {
+			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
+			close(first.done)
+			return
+		}
 		for len(batch) < maxWriteBatch && failed == nil {
 			next := s.join()
 			if next == nil {
 				break
 			}
 			batch = append(batch, next)
-			failed = s.savepoint(next, now)
+			failed = s.savepoint(next, nowTime, now)
 		}
 		if failed == nil {
 			_, failed = s.wconn.ExecContext(context.Background(), "COMMIT")
@@ -367,22 +444,113 @@ func (s *Store) commit(first *writeReq) {
 		}
 	}
 
+	curGlobal := Sequence(s.seq.Load())
+	hasSeqUpdate := false
+	if failed == nil {
+		var batchChatSeq map[id.Chat]Sequence
+		for _, req := range batch {
+			if req.err != nil || req.panicked {
+				continue
+			}
+			tx := &req.tx
+			if tx.hasTouched || len(tx.marked) > 0 || len(tx.deleted) > 0 {
+				hasSeqUpdate = true
+			}
+			if len(tx.deleted) > 0 && int64(tx.sequence) > s.lastDeleteSeq.Load() {
+				s.lastDeleteSeq.Store(int64(tx.sequence))
+			}
+			if len(tx.afterCommit) > 0 {
+				var prevChat Sequence
+				if tx.hasTouched {
+					if seq, ok := batchChatSeq[tx.firstTouched]; ok {
+						prevChat = seq
+					} else {
+						s.chatSeqMu.RLock()
+						prevChat = s.chatSeq[tx.firstTouched]
+						s.chatSeqMu.RUnlock()
+					}
+				}
+				for _, fn := range tx.afterCommit {
+					fn(prevChat, curGlobal)
+				}
+			}
+			if tx.sequence > curGlobal {
+				curGlobal = tx.sequence
+			}
+			if len(batch) > 1 && (tx.hasTouched || len(tx.marked) > 0 || len(tx.deleted) > 0) {
+				if batchChatSeq == nil {
+					batchChatSeq = make(map[id.Chat]Sequence, len(batch))
+				}
+				if tx.hasTouched {
+					batchChatSeq[tx.firstTouched] = max(batchChatSeq[tx.firstTouched], tx.sequence)
+					for chat := range tx.moreTouched {
+						batchChatSeq[chat] = max(batchChatSeq[chat], tx.sequence)
+					}
+				}
+				for _, chat := range tx.marked {
+					batchChatSeq[chat] = max(batchChatSeq[chat], tx.sequence)
+				}
+				for _, chat := range tx.deleted {
+					batchChatSeq[chat] = 0
+				}
+			}
+		}
+	}
+	if hasSeqUpdate {
+		s.chatSeqMu.Lock()
+		for _, req := range batch {
+			if req.err != nil || req.panicked {
+				continue
+			}
+			if req.tx.hasTouched {
+				s.chatSeq[req.tx.firstTouched] = max(s.chatSeq[req.tx.firstTouched], req.tx.sequence)
+				for chat := range req.tx.moreTouched {
+					s.chatSeq[chat] = max(s.chatSeq[chat], req.tx.sequence)
+				}
+			}
+			for _, chat := range req.tx.marked {
+				if prev, ok := s.chatSeq[chat]; ok {
+					s.chatSeq[chat] = max(prev, req.tx.sequence)
+				}
+			}
+			for _, chat := range req.tx.deleted {
+				delete(s.chatSeq, chat)
+			}
+		}
+		s.chatSeqMu.Unlock()
+	}
+	if failed == nil && int64(curGlobal) > s.seq.Load() {
+		s.seq.Store(int64(curGlobal))
+	}
+
 	for _, req := range batch {
-		switch {
-		case req.err != nil || req.panicked:
-		case failed != nil:
+		if req.err == nil && !req.panicked && failed != nil {
 			req.err = failed
-		case int64(req.tx.sequence) > s.seq.Load():
-			s.seq.Store(int64(req.tx.sequence))
 		}
 		close(req.done)
+	}
+}
+
+func (s *Store) execReq(req *writeReq, nowTime time.Time, now string) {
+	req.tx = Tx{write: s.writeQueries, now: now, nowTime: nowTime, forgetting: s.Forget}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			req.panicked, req.panicVal = true, recovered
+		}
+	}()
+	req.err = req.fn(&req.tx)
+	if req.err == nil && req.tx.hasTouched {
+		req.err = req.tx.touchAll(req.ctx)
+	}
+	if req.err == nil {
+		req.err = req.ctx.Err()
 	}
 }
 
 // savepoint runs one write in a savepoint of the open transaction, keeping its
 // changes when it succeeds and undoing them when it fails or panics. It answers
 // an error only when the transaction itself can't go on.
-func (s *Store) savepoint(req *writeReq, now string) error {
+func (s *Store) savepoint(req *writeReq, nowTime time.Time, now string) error {
 	if req.err = req.ctx.Err(); req.err != nil {
 		return nil
 	}
@@ -390,21 +558,7 @@ func (s *Store) savepoint(req *writeReq, now string) error {
 		req.err = err
 		return err
 	}
-	req.tx = Tx{write: s.writeQueries, forgetting: s.Forget}
-	func() {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				req.panicked, req.panicVal = true, recovered
-			}
-		}()
-		req.err = req.fn(&req.tx)
-		if req.err == nil && req.tx.hasTouched {
-			req.err = req.tx.touchAll(req.ctx, now)
-		}
-		if req.err == nil {
-			req.err = req.ctx.Err()
-		}
-	}()
+	s.execReq(req, nowTime, now)
 	if req.err == nil && !req.panicked {
 		if _, req.err = s.wconn.ExecContext(context.Background(), "RELEASE SAVEPOINT w"); req.err == nil {
 			return nil
@@ -415,24 +569,69 @@ func (s *Store) savepoint(req *writeReq, now string) error {
 	return errors.Join(rolledBack, released)
 }
 
+// Read calls read with a snapshot of the database.
 func (s *Store) Read(ctx context.Context, read func(*Snapshot) error) error {
-	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	rc, err := s.getReadConn(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	if _, err := rc.ExecContext(ctx, "BEGIN"); err != nil {
+		_ = rc.close()
+		return err
+	}
+	defer func() {
+		if _, err := rc.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+			_ = rc.close()
+			return
+		}
+		s.putReadConn(rc)
+	}()
 
-	return read(&Snapshot{read: db.New(tx)})
+	return read(&Snapshot{read: db.New(rc)})
 }
 
+func (s *Store) getReadConn(ctx context.Context) (*readConn, error) {
+	s.readMu.Lock()
+	if n := len(s.readConns); n > 0 {
+		rc := s.readConns[n-1]
+		s.readConns[n-1] = nil
+		s.readConns = s.readConns[:n-1]
+		s.readMu.Unlock()
+		return rc, nil
+	}
+	s.readMu.Unlock()
+
+	conn, err := s.reader.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &readConn{conn: conn, stmts: map[string]*sql.Stmt{}}, nil
+}
+
+func (s *Store) putReadConn(rc *readConn) {
+	s.readMu.Lock()
+	if s.readClosed || len(s.readConns) >= s.maxReadConns {
+		s.readMu.Unlock()
+		_ = rc.close()
+		return
+	}
+	s.readConns = append(s.readConns, rc)
+	s.readMu.Unlock()
+}
+
+// WatchChat returns a channel that a change to chat wakes, and the func that
+// stops it.
 func (s *Store) WatchChat(chat id.Chat) (<-chan struct{}, func()) {
 	return s.chatWatchers.add(chat)
 }
 
+// WatchList returns a channel that a change to the list of chats wakes, and
+// the func that stops it.
 func (s *Store) WatchList() (<-chan struct{}, func()) {
 	return s.listWatchers.add(struct{}{})
 }
 
+// Wake wakes chat's watchers for a change the store doesn't hold.
 func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
@@ -443,14 +642,19 @@ func (s *Store) WakeList() {
 	s.listWatchers.wake(struct{}{})
 }
 
+// WakeQueue wakes the queue's watchers.
 func (s *Store) WakeQueue() {
 	s.queueWatchers.wake(struct{}{})
 }
 
+// WatchQueue returns a channel that a queued run wakes, and the func that
+// stops it.
 func (s *Store) WatchQueue() (<-chan struct{}, func()) {
 	return s.queueWatchers.add(struct{}{})
 }
 
+// OnDelete calls fn with the chats each write deletes, once it commits, until
+// the func it returns is called.
 func (s *Store) OnDelete(fn func([]id.Chat)) func() {
 	s.deleteMu.Lock()
 	defer s.deleteMu.Unlock()
@@ -501,6 +705,20 @@ func ptrs[T any](values []T) []*T {
 	return out
 }
 
+// Sequence is the sequence t's changes take, 0 until it changes a chat.
+func (t *Tx) Sequence() Sequence { return t.sequence }
+
+// NowTime is the time t's changes take.
+func (t *Tx) NowTime() time.Time { return t.nowTime }
+
+// AfterCommit runs fn on the writer goroutine once the transaction has
+// committed and before the store publishes the new sequences. Callbacks must
+// not call back into the store.
+func (t *Tx) AfterCommit(fn func(prevChat, prevGlobal Sequence)) {
+	t.afterCommit = append(t.afterCommit, fn)
+}
+
+// Position is the latest sequence, t's own when it has one.
 func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	if t.sequence != 0 {
 		return t.sequence, nil
@@ -509,15 +727,18 @@ func (t *Tx) Position(ctx context.Context) (Sequence, error) {
 	return Sequence(latest), err
 }
 
+// Position is the latest sequence s holds.
 func (s *Snapshot) Position(ctx context.Context) (Sequence, error) {
 	latest, err := s.read.LatestSequence(ctx)
 	return Sequence(latest), err
 }
 
+// MarshalText writes s in decimal.
 func (s Sequence) MarshalText() ([]byte, error) {
 	return strconv.AppendInt(nil, int64(s), 10), nil
 }
 
+// UnmarshalText reads s in decimal.
 func (s *Sequence) UnmarshalText(text []byte) error {
 	value, err := strconv.ParseUint(string(text), 10, 63)
 	if err != nil {
@@ -527,6 +748,7 @@ func (s *Sequence) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// JSONSchema returns the schema of a Sequence: a string of digits.
 func (Sequence) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Pattern: "^[0-9]+$"}
 }
@@ -546,11 +768,29 @@ func (t *Tx) stamp(ctx context.Context, chat id.Chat) (int64, error) {
 		t.hasTouched = true
 	} else if chat != t.firstTouched {
 		if t.moreTouched == nil {
-			t.moreTouched = map[id.Chat]struct{}{}
+			t.moreTouched = map[id.Chat]bool{}
 		}
-		t.moreTouched[chat] = struct{}{}
+		if _, ok := t.moreTouched[chat]; !ok {
+			t.moreTouched[chat] = false
+		}
 	}
 	return t.bump(ctx)
+}
+
+// stampUpdated marks chat as touched whose sequence and updated_at are being
+// written directly by the caller (e.g., MoveHead), so touchAll skips a second
+// UPDATE on the same chat row.
+func (t *Tx) stampUpdated(ctx context.Context, chat id.Chat) (int64, error) {
+	seq, err := t.stamp(ctx, chat)
+	if err != nil {
+		return 0, err
+	}
+	if chat == t.firstTouched {
+		t.firstUpdated = true
+	} else {
+		t.moreTouched[chat] = true
+	}
+	return seq, nil
 }
 
 func (t *Tx) bump(ctx context.Context) (int64, error) {
@@ -562,12 +802,17 @@ func (t *Tx) bump(ctx context.Context) (int64, error) {
 	return next, err
 }
 
-func (t *Tx) touchAll(ctx context.Context, now string) error {
-	if err := t.write.TouchChat(ctx, db.TouchChatParams{ID: t.firstTouched, Sequence: int64(t.sequence), UpdatedAt: now}); err != nil {
-		return err
+func (t *Tx) touchAll(ctx context.Context) error {
+	if !t.firstUpdated {
+		if err := t.write.TouchChat(ctx, db.TouchChatParams{ID: t.firstTouched, Sequence: int64(t.sequence), UpdatedAt: t.now}); err != nil {
+			return err
+		}
 	}
-	for chat := range t.moreTouched {
-		if err := t.write.TouchChat(ctx, db.TouchChatParams{ID: chat, Sequence: int64(t.sequence), UpdatedAt: now}); err != nil {
+	for chat, updated := range t.moreTouched {
+		if updated {
+			continue
+		}
+		if err := t.write.TouchChat(ctx, db.TouchChatParams{ID: chat, Sequence: int64(t.sequence), UpdatedAt: t.now}); err != nil {
 			return err
 		}
 	}
@@ -575,11 +820,24 @@ func (t *Tx) touchAll(ctx context.Context, now string) error {
 }
 
 func (t *Tx) wakeChats(w *waiters[id.Chat]) {
-	if !t.hasTouched {
-		return
+	if t.hasTouched {
+		w.wake(t.firstTouched)
+		for chat := range t.moreTouched {
+			w.wake(chat)
+		}
 	}
-	w.wake(t.firstTouched)
-	for chat := range t.moreTouched {
+	for i, chat := range t.marked {
+		if t.hasTouched {
+			if chat == t.firstTouched {
+				continue
+			}
+			if _, touched := t.moreTouched[chat]; touched {
+				continue
+			}
+		}
+		if slices.Contains(t.marked[:i], chat) {
+			continue
+		}
 		w.wake(chat)
 	}
 }
@@ -620,33 +878,135 @@ func (w *waiters[K]) wake(key K) {
 	}
 }
 
+const maxCachedStmts = 128
+
+func cacheableQuery(query string) bool {
+	return !strings.Contains(query, " IN (?")
+}
+
 // writeDBTX runs the writer's statements unaffected by a write's context, which
 // would otherwise interrupt a statement of the transaction other writes share.
 // A write whose context ends fails before its next statement instead.
 type writeDBTX struct {
-	conn *sql.Conn
+	conn  *sql.Conn
+	stmts map[string]*sql.Stmt
 }
 
-func (w writeDBTX) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+func (w *writeDBTX) stmt(query string) (*sql.Stmt, error) {
+	if s, ok := w.stmts[query]; ok {
+		return s, nil
+	}
+	if len(w.stmts) >= maxCachedStmts || !cacheableQuery(query) {
+		return nil, nil
+	}
+	s, err := w.conn.PrepareContext(context.Background(), query)
+	if err != nil {
+		return nil, err
+	}
+	w.stmts[query] = s
+	return s, nil
+}
+
+func (w *writeDBTX) close() error {
+	var err error
+	for k, s := range w.stmts {
+		err = errors.Join(err, s.Close())
+		delete(w.stmts, k)
+	}
+	return err
+}
+
+func (w *writeDBTX) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if s, err := w.stmt(query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.ExecContext(context.Background(), args...)
 	}
 	return w.conn.ExecContext(context.Background(), query, args...)
 }
 
-func (w writeDBTX) PrepareContext(_ context.Context, query string) (*sql.Stmt, error) {
+func (w *writeDBTX) PrepareContext(_ context.Context, query string) (*sql.Stmt, error) {
 	return w.conn.PrepareContext(context.Background(), query)
 }
 
-func (w writeDBTX) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+func (w *writeDBTX) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if s, err := w.stmt(query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.QueryContext(context.Background(), args...)
 	}
 	return w.conn.QueryContext(context.Background(), query, args...)
 }
 
-func (w writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+func (w *writeDBTX) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	if s, err := w.stmt(query); err == nil && s != nil {
+		return s.QueryRowContext(context.Background(), args...)
+	}
 	return w.conn.QueryRowContext(context.Background(), query, args...)
+}
+
+type readConn struct {
+	conn  *sql.Conn
+	stmts map[string]*sql.Stmt
+}
+
+func (r *readConn) stmt(ctx context.Context, query string) (*sql.Stmt, error) {
+	if s, ok := r.stmts[query]; ok {
+		return s, nil
+	}
+	if len(r.stmts) >= maxCachedStmts || !cacheableQuery(query) {
+		return nil, nil
+	}
+	s, err := r.conn.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	r.stmts[query] = s
+	return s, nil
+}
+
+func (r *readConn) close() error {
+	var err error
+	for k, s := range r.stmts {
+		err = errors.Join(err, s.Close())
+		delete(r.stmts, k)
+	}
+	return errors.Join(err, r.conn.Close())
+}
+
+func (r *readConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if s, err := r.stmt(ctx, query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.ExecContext(ctx, args...)
+	}
+	return r.conn.ExecContext(ctx, query, args...)
+}
+
+func (r *readConn) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return r.conn.PrepareContext(ctx, query)
+}
+
+func (r *readConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if s, err := r.stmt(ctx, query); err != nil {
+		return nil, err
+	} else if s != nil {
+		return s.QueryContext(ctx, args...)
+	}
+	return r.conn.QueryContext(ctx, query, args...)
+}
+
+func (r *readConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if s, err := r.stmt(ctx, query); err == nil && s != nil {
+		return s.QueryRowContext(ctx, args...)
+	}
+	return r.conn.QueryRowContext(ctx, query, args...)
 }
 
 // vacuumIncrementally rebuilds a database made before auto_vacuum was set, so
@@ -679,19 +1039,13 @@ func migrate(ctx context.Context, writer *sql.DB) error {
 		return err
 	}
 
-	tx, err := writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	var version int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	if err := writer.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
 
 	var application int64
-	if err := tx.QueryRowContext(ctx, "PRAGMA application_id").Scan(&application); err != nil {
+	if err := writer.QueryRowContext(ctx, "PRAGMA application_id").Scan(&application); err != nil {
 		return err
 	}
 
@@ -701,11 +1055,20 @@ func migrate(ctx context.Context, writer *sql.DB) error {
 	if version > len(steps) {
 		return fmt.Errorf("its schema version %d is newer than this nyte server reads", version)
 	}
+	if version == len(steps) {
+		return nil
+	}
+
+	tx, err := writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 
 	for _, step := range steps[version:] {
-		statements, readErr := fs.ReadFile(migrations, step)
-		if readErr != nil {
-			return readErr
+		statements, err := fs.ReadFile(migrations, step)
+		if err != nil {
+			return err
 		}
 		if _, execErr := tx.ExecContext(ctx, string(statements)); execErr != nil {
 			return fmt.Errorf("%s: %w", step, execErr)

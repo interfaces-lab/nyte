@@ -66,8 +66,8 @@ function fakeConnection(calls: Call[], failures: Map<string, string> = new Map()
     outbox: {},
     wake: () => undefined,
     close: () => undefined,
-    watch: (_method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
-      never(call?.signal),
+    watch: (method: string, _params: unknown, call?: { signal?: AbortSignal }) =>
+      method === "files.watch" ? [{ cursor: "0", root: "/" }] : never(call?.signal),
     call: (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
       const failure = failures.get(method);
@@ -78,7 +78,7 @@ function fakeConnection(calls: Call[], failures: Map<string, string> = new Map()
         return Promise.reject(new Error(failure));
       }
 
-      return Promise.resolve(method === "files.list" ? { root: "/", files: [] } : {});
+      return Promise.resolve({});
     },
   };
 

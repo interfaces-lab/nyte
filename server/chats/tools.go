@@ -1,8 +1,12 @@
 package chats
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -11,8 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// ToolKind is a kind of tool, which a chat may allow its runs or not.
 type ToolKind string
 
+// The tool kinds.
 const (
 	ToolRead     ToolKind = "read"
 	ToolList     ToolKind = "list"
@@ -28,6 +34,7 @@ const (
 	ToolOther    ToolKind = "other"
 )
 
+// JSONSchema returns the schema of a ToolKind.
 func (ToolKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ToolRead, ToolList, ToolSearch, ToolEdit, ToolShell, ToolFetch, ToolBrowse, ToolRender, ToolAsk, ToolDelegate, ToolScript, ToolOther}}
 }
@@ -84,6 +91,8 @@ func recast[To, From ~string](from []From) []To {
 	return to
 }
 
+// ToolView is how a tool presents itself in a step: its kind and title, and
+// the extension that serves it.
 type ToolView struct {
 	Kind      ToolKind `json:"kind"`
 	Title     string   `json:"title,omitzero"`
@@ -91,10 +100,12 @@ type ToolView struct {
 	Subject   string   `json:"-"`
 }
 
+// Presenter knows how each tool presents itself.
 type Presenter interface {
 	Present(name string) (ToolView, bool)
 }
 
+// Present makes presenter the one c asks how tools present themselves.
 func (c *Chats) Present(presenter Presenter) { c.tools = presenter }
 
 func (c *Chats) present(name string, input []byte) (*ToolView, string) {
@@ -104,11 +115,87 @@ func (c *Chats) present(name string, input []byte) (*ToolView, string) {
 	return nil, label(name, "", input)
 }
 
+var delegateKeys = map[string]string{"prompt": "task", "description": "title", "run_in_background": "background"}
+
+// harnessTools are the tools agent harnesses named their own in calls saved
+// before the agent wrote such calls as Nyte's, with the Nyte tool each stands
+// for and the input keys that tool names differently.
+var harnessTools = map[string]struct {
+	name string
+	keys map[string]string
+}{
+	"Bash":         {"shell", map[string]string{"run_in_background": "background"}},
+	"Read":         {"read", map[string]string{"file_path": "path"}},
+	"view_image":   {"read", nil},
+	"Edit":         {"edit", map[string]string{"file_path": "path", "old_string": "old", "new_string": "new", "replace_all": "all"}},
+	"MultiEdit":    {"edit", map[string]string{"file_path": "path"}},
+	"Write":        {"edit", map[string]string{"file_path": "path", "content": "new"}},
+	"NotebookEdit": {"edit", map[string]string{"notebook_path": "path", "new_source": "new"}},
+	"apply_patch":  {"edit", nil},
+	"Grep":         {"search", nil},
+	"Glob":         {"find_files", nil},
+	"LS":           {"list", nil},
+	"Task":         {"delegate", delegateKeys},
+	"Agent":        {"delegate", delegateKeys},
+	"WebFetch":     {"web_fetch", nil},
+	"WebSearch":    {"web_search", nil},
+	"TodoWrite":    {"update_plan", nil},
+}
+
+// harnessCall reads a call that an agent harness saved under its own tool's
+// name, such as Claude Code's Bash or Codex's apply_patch, as the Nyte tool
+// the agent now saves it as, so an old chat reads as a new one does: an
+// apply_patch edits the path of its first change, and a TodoWrite's todos are
+// an update_plan's plan. Nyte's tools that a harness called as
+// mcp__nyte__<tool> lose the prefix. Any other call comes back as it is.
+func harnessCall(name string, input api.JSONObject) (string, api.JSONObject) {
+	name = strings.TrimPrefix(name, "mcp__nyte__")
+	tool, ok := harnessTools[name]
+	var fields map[string]jsontext.Value
+	if !ok || json.Unmarshal(input, &fields) != nil {
+		return cmp.Or(tool.name, name), input
+	}
+	for from, to := range tool.keys {
+		if v, ok := fields[from]; ok {
+			fields[to] = v
+			delete(fields, from)
+		}
+	}
+	switch name {
+	case "apply_patch":
+		var changes []struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(fields["changes"], &changes) == nil && len(changes) > 0 {
+			fields["path"], _ = json.Marshal(changes[0].Path)
+		}
+	case "TodoWrite":
+		var todos []struct {
+			Content string `json:"content"`
+			Status  string `json:"status"`
+		}
+		_ = json.Unmarshal(fields["todos"], &todos)
+		plan := make([]map[string]string, len(todos))
+		for i, todo := range todos {
+			plan[i] = map[string]string{"step": todo.Content, "status": todo.Status}
+		}
+		delete(fields, "todos")
+		fields["plan"], _ = json.Marshal(plan, json.Deterministic(true))
+	}
+	out, err := json.Marshal(fields, json.Deterministic(true))
+	if err != nil {
+		return tool.name, input
+	}
+	return tool.name, out
+}
+
+// Send sends text to chat as the owner, as chats.send does.
 func (c *Chats) Send(ctx context.Context, chat id.Chat, entry id.Entry, text string) error {
 	_, err := c.send(ctx, api.Owner{}, sendParams{Chat: chat, ID: entry, Text: text})
 	return err
 }
 
+// Compact compacts chat as the owner, as chats.compact does.
 func (c *Chats) Compact(ctx context.Context, chat id.Chat, entry id.Entry, instructions string) (Entry, error) {
 	compacted, err := c.compactChat(ctx, api.Owner{}, compactionParams{Chat: chat, ID: entry, Instructions: instructions})
 	return compacted.Entry, err

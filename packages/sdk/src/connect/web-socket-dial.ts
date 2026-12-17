@@ -96,8 +96,7 @@ function serverSocket(socket: WebSocketLike): ServerSocket {
 
 /**
  * A {@linkcode Dial} to the server's control socket over WebSockets. Each dial makes a new socket
- * to `url`; when the connection serves services, their names go in the query as `serve=`, and
- * `patch=1` asks the server to send later events of a stream as patches of the one before.
+ * to `url`; when the connection serves services, their names go in the query as `serve=`.
  *
  * @param url The control socket's address, such as `wss://host.tailnet.ts.net/api/control`.
  * @example
@@ -109,7 +108,9 @@ export function webSocketDial(url: string, options: WebSocketDialOptions = {}): 
   const create = options.create ?? ((address: string) => new WebSocket(address));
 
   return (serve = []) => {
-    const query = [...serve.map((name) => `serve=${encodeURIComponent(name)}`), "patch=1"];
-    return serverSocket(create(`${url}${url.includes("?") ? "&" : "?"}${query.join("&")}`));
+    const query = serve.map((name) => `serve=${encodeURIComponent(name)}`).join("&");
+    return serverSocket(
+      create(query === "" ? url : `${url}${url.includes("?") ? "&" : "?"}${query}`),
+    );
   };
 }

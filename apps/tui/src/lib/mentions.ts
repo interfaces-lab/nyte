@@ -1,3 +1,5 @@
+import { fileReferenceText, skillReferenceText } from "@nyte-ai/sdk/view";
+
 export interface Mentionable {
   readonly folder: string;
   readonly skills: ReadonlyMap<string, string>;
@@ -10,32 +12,36 @@ export interface Span {
   readonly kind: "skill" | "file";
 }
 
-const TYPED = /(?<=^|\s)[/@][^\s]+/gu;
+const TYPED = /(?<=^|\s)\/[^\s]+|(?<=^|\s|\()@[^\s]+/gu;
 
-const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s]+/gu;
+const SENT = /\[\$(?<name>[^\]\r\n]+)\]\((?<path>[^)\r\n]*)\)|@file:\/\/[^\s)]+/gu;
 
-const TRAILING = /[.,;:!?)]+$/u;
+const TRAILING = /[.,;:!?)]$/u;
 
-function fileUrl(path: string): string {
-  const url = new URL("file:///");
+const CACHE_LIMIT = 256;
 
-  url.pathname = path;
+const shownCache = new Map<string, { readonly text: string; readonly mentions: readonly Span[] }>();
 
-  return `@${url.href}`;
+const codeCache = new Map<string, string>();
+
+function cacheKey(folder: string, text: string): string {
+  return `${folder}\0${text}`;
 }
 
 function sentAs(typed: string, known: Mentionable): string | null {
   const name = typed.slice(1);
   const skill = known.skills.get(name);
 
-  if (skill !== undefined) return `[$${name}](${skill})`;
+  if (skill !== undefined) return skillReferenceText({ name, path: skill });
 
   if (typed.startsWith("/")) return null;
   const folder = known.paths.has(`${name}/`) ? `${name}/` : null;
 
   if (folder === null && !known.paths.has(name)) return null;
 
-  return fileUrl(`${known.folder.replace(/\/$/u, "")}/${folder ?? name}`);
+  return fileReferenceText({
+    path: `${known.folder.replace(/\/$/u, "")}/${folder ?? name}`,
+  });
 }
 
 export function draftMentions(
@@ -43,17 +49,19 @@ export function draftMentions(
   known: Mentionable,
 ): readonly (Span & { readonly sent: string })[] {
   return [...text.matchAll(TYPED)].flatMap((match) => {
-    const whole = match[0];
-    const trimmed = whole.replace(TRAILING, "");
+    let candidate = match[0];
 
-    for (const typed of trimmed === whole ? [whole] : [whole, trimmed]) {
-      const sent = sentAs(typed, known);
+    while (candidate.length > 0) {
+      const sent = sentAs(candidate, known);
 
       if (sent !== null) {
         const kind = sent.startsWith("[$") ? "skill" : "file";
 
-        return [{ from: match.index, to: match.index + typed.length, kind, sent }];
+        return [{ from: match.index, to: match.index + candidate.length, kind, sent }];
       }
+
+      if (!TRAILING.test(candidate)) break;
+      candidate = candidate.slice(0, -1);
     }
 
     return [];
@@ -93,6 +101,13 @@ export function shownMentions(
   text: string,
   folder: string,
 ): { readonly text: string; readonly mentions: readonly Span[] } {
+  if (!text.includes("@file://") && !text.includes("[$")) return { text, mentions: [] };
+  const key = cacheKey(folder, text);
+  const cached = shownCache.get(key);
+
+  if (cached !== undefined) {
+    return { text: cached.text, mentions: cached.mentions.map((span) => ({ ...span })) };
+  }
   const mentions: Span[] = [];
   let out = "";
   let at = 0;
@@ -104,10 +119,20 @@ export function shownMentions(
     at = match.index + match[0].length;
   }
 
-  return { text: out + text.slice(at), mentions };
+  const result = { text: out + text.slice(at), mentions };
+
+  if (shownCache.size >= CACHE_LIMIT) shownCache.clear();
+  shownCache.set(key, result);
+
+  return { text: result.text, mentions: result.mentions.map((span) => ({ ...span })) };
 }
 
 export function codeMentions(text: string, folder: string): string {
+  if (!text.includes("@file://") && !text.includes("[$")) return text;
+  const key = cacheKey(folder, text);
+  const cached = codeCache.get(key);
+
+  if (cached !== undefined) return cached;
   let out = "";
   let at = 0;
 
@@ -116,5 +141,10 @@ export function codeMentions(text: string, folder: string): string {
     at = match.index + match[0].length;
   }
 
-  return out + text.slice(at);
+  const result = out + text.slice(at);
+
+  if (codeCache.size >= CACHE_LIMIT) codeCache.clear();
+  codeCache.set(key, result);
+
+  return result;
 }

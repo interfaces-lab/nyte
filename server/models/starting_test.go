@@ -31,7 +31,7 @@ func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing
 	}
 	starting := func() *nytetest.JSON {
 		t.Helper()
-		return owner.Call("models.list", params{}).JSON()
+		return owner.First("models.watch", params{}).JSON()
 	}
 	chat := nytetest.NewID("chat")
 	owner.Call("chats.create", params{"id": chat}).AssertOK()
@@ -48,8 +48,7 @@ func TestAChatThatNamesNoModelIsAnsweredWithTheFirstOneThatCanDoATurn(t *testing
 	harness := offering("claude-code", "harness", offered("opus", nil))
 	acme := offering("acme", "api",
 		offered("old-1", params{"status": "deprecated"}),
-		offered("wide-fast", params{"variant": params{"base": "wide-1", "modes": []string{"fast"}}}),
-		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low"}),
+		offered("wide-1", params{"thinking": []string{"low", "high"}, "default_thinking": "low", "modes": []string{"fast", "daybreak"}}),
 		offered("narrow-1", nil),
 	)
 	wide, narrow, opus := model{Provider: "acme", ID: "wide-1"}, model{Provider: "acme", ID: "narrow-1"}, model{Provider: "claude-code", ID: "opus"}
@@ -90,7 +89,7 @@ func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t 
 	agent := offering("opencode-acp", "acp", offered("big", nil))
 	listed := func(ids ...string) {
 		t.Helper()
-		view := app.Owner().Call("models.list", params{}).JSON().Count("providers", len(ids))
+		view := app.Owner().First("models.watch", params{}).JSON().Count("providers", len(ids))
 		for at, id := range ids {
 			view.Equals("providers."+string(rune('0'+at))+".id", id)
 		}
@@ -101,7 +100,7 @@ func TestTheProvidersLastPublishedInFullAreListedUntilTheEngineHasLookedAgain(t 
 	listed("claude-code")
 
 	app.Restart()
-	app.Owner().Call("models.list", params{}).JSON().
+	app.Owner().First("models.watch", params{}).JSON().
 		Equals("connected", false).
 		Equals("default.model", model{Provider: "acme", ID: "wide-1"})
 	listed("acme", "claude-code", "opencode-acp")
@@ -131,7 +130,7 @@ func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
 	app.Engine().Call("engine.publish", params{"providers": []params{harness, agent, acme}}).AssertOK()
 	list := func() *nytetest.JSON {
 		t.Helper()
-		return owner.Call("models.list", params{}).JSON()
+		return owner.First("models.watch", params{}).JSON()
 	}
 
 	owner.Call("models.set_default", params{"model": opus}).AssertOK()
@@ -150,4 +149,39 @@ func TestAHarnessOrAgentSwitchedOffAnswersNoChatThatNamesNoModel(t *testing.T) {
 	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
 	app.Engine().Call("engine.publish", params{"providers": []params{acme}}).AssertOK()
 	owner.Call("models.set_enabled", params{"provider": "acme", "enabled": false}).AssertCode(api.CodeBadRequest)
+}
+
+func TestAModelRunsWithItsModesOnUnderItsIDAndTheirs(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	owner := app.Owner()
+	acme := offering("acme", "api", offered("wide-1", params{"modes": []string{"fast", "daybreak"}}))
+	app.Engine().Call("engine.publish", params{"providers": []params{acme}}).AssertOK()
+
+	for _, id := range []string{"wide-1", "wide-1-fast", "wide-1-daybreak", "wide-1-fast-daybreak"} {
+		owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: id}}).AssertOK()
+	}
+	for _, id := range []string{"wide-1-daybreak-fast", "wide-1-fast-fast", "wide-1-turbo", "wide-1-"} {
+		owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: id}}).AssertCode(api.CodeBadRequest)
+	}
+}
+
+func TestAListPublishedWithAModelPerModeSetIsRestoredWithoutThem(t *testing.T) {
+	t.Parallel()
+
+	app := nytetest.New(t)
+	wide := offering("acme", "api",
+		offered("wide-1-fast", nil),
+		offered("wide-1", params{"modes": []string{"fast"}}),
+		offered("narrow-1", nil),
+	)
+	app.Engine().Call("engine.publish", params{"providers": []params{wide}}).AssertOK()
+	app.Restart()
+
+	app.Owner().First("models.watch", params{}).JSON().
+		Count("providers.0.models", 2).
+		Equals("providers.0.models.0.id", "wide-1").
+		Equals("providers.0.models.1.id", "narrow-1").
+		Equals("default.model", model{Provider: "acme", ID: "wide-1"})
 }

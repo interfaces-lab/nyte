@@ -26,6 +26,8 @@ type follower struct {
 	none, failed bool
 }
 
+// Change is the status of a repository, as git.status answers and git.watch
+// sends it.
 type Change struct {
 	api.Object
 	Cursor     Cursor      `json:"cursor"`
@@ -34,6 +36,8 @@ type Change struct {
 	More       int         `json:"more,omitzero"`
 }
 
+// Repository is a repository's state: where it is, its HEAD and branch, its
+// upstream, and an operation in progress, such as a rebase.
 type Repository struct {
 	Root      string    `json:"root"`
 	Head      string    `json:"head,omitzero"`
@@ -42,12 +46,14 @@ type Repository struct {
 	Operation string    `json:"operation,omitzero"`
 }
 
+// Upstream is the branch the current one tracks, and how far apart they are.
 type Upstream struct {
 	Name   string `json:"name"`
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 }
 
+// File is a file whose status isn't clean.
 type File struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
@@ -69,24 +75,24 @@ func (f *follower) hold(release func()) {
 
 func (f *follower) absent() (Change, bool, <-chan struct{}, error) {
 	f.hold(nil)
-	told := f.none
+	none := f.none
 	f.sent, f.none = nil, true
-	return Change{}, !told, nil, nil
+	return Change{}, !none, nil, nil
 }
 
 func (w *Workspace) status(ctx context.Context, _ api.Owner, p folderParams) (Change, error) {
-	if repo, letGo, err := w.repository(ctx, p.Folder); err == nil {
-		defer letGo()
+	if repo, release, err := w.repository(ctx, string(p.Folder)); err == nil {
+		defer release()
 		repo.stream.Flush()
 	}
-	following := &follower{folder: p.Folder, failed: true}
+	following := &follower{folder: string(p.Folder), failed: true}
 	defer following.hold(nil)
 	change, _, _, err := w.next(ctx, following)
 	return change, err
 }
 
 func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit func(Change) error) (api.None, error) {
-	following := &follower{folder: p.Folder, limit: 500}
+	following := &follower{folder: string(p.Folder), limit: 500}
 	defer following.hold(nil)
 	for {
 		change, moved, wake, err := w.next(ctx, following)
@@ -94,8 +100,8 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 			return api.None{}, err
 		}
 		if moved {
-			if emitErr := emit(change); emitErr != nil {
-				return api.None{}, emitErr
+			if err := emit(change); err != nil {
+				return api.None{}, err
 			}
 		}
 		var pause <-chan time.Time
@@ -104,8 +110,8 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 		}
 		select {
 		case <-wake:
-			if waitErr := sleepCtx(ctx, settleFor); waitErr != nil {
-				return api.None{}, waitErr
+			if err := sleepCtx(ctx, settleFor); err != nil {
+				return api.None{}, err
 			}
 		case <-pause:
 		case <-ctx.Done():
@@ -115,7 +121,7 @@ func (w *Workspace) watch(ctx context.Context, _ api.Owner, p folderParams, emit
 }
 
 func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool, <-chan struct{}, error) {
-	repo, letGo, err := w.repository(ctx, following.folder)
+	repo, release, err := w.repository(ctx, following.folder)
 	if refused, ok := errors.AsType[*api.Error](err); ok && refused.Code == api.CodeNotFound {
 		return following.absent()
 	}
@@ -123,7 +129,7 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		following.hold(nil)
 		return Change{}, false, nil, err
 	}
-	following.hold(letGo)
+	following.hold(release)
 	wake := repo.wait()
 	now, cursor, err := repo.current(ctx)
 	if ctx.Err() != nil {
@@ -131,7 +137,7 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		return Change{}, false, nil, ctx.Err()
 	}
 	if err != nil {
-		if found, locErr := locate(ctx, repo.root); locErr != nil || found.root != repo.root {
+		if found, err := locate(ctx, repo.root); err != nil || found.root != repo.root {
 			w.forget(repo)
 			return following.absent()
 		}
@@ -162,9 +168,9 @@ func (w *Workspace) next(ctx context.Context, following *follower) (Change, bool
 		if following.limit == 0 {
 			continue
 		}
-		encoded, marshalErr := json.Marshal(file)
-		if marshalErr != nil {
-			return Change{}, false, nil, marshalErr
+		encoded, err := json.Marshal(file)
+		if err != nil {
+			return Change{}, false, nil, err
 		}
 		if i > 0 {
 			size++

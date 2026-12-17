@@ -1,63 +1,25 @@
+import type { Mode, Model, TokenRates } from "@nyte-ai/ai/model";
 import type { ApiJSONObject, StoreFailure, StoreThinking } from "@nyte-ai/sdk/server";
-
-export type Api = "anthropic-messages" | "openai-responses" | "openai-completions";
-
-export const APIS: readonly Api[] = [
-  "anthropic-messages",
-  "openai-responses",
-  "openai-completions",
-];
-
-export const THINKING_LEVELS: readonly StoreThinking[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
+import { pickThinking, THINKING_LEVELS } from "../thinking.ts";
 
 export const OPENAI_ORIGINATOR = "nyte";
 
-export type Mode = "fast" | "daybreak";
-
-export const MODES: readonly Mode[] = ["fast", "daybreak"];
-
-export interface TokenRates {
-  readonly input: number;
-  readonly output: number;
-  readonly cacheRead: number;
-  readonly cacheWrite: number;
-}
-
-export interface ModelPricing extends TokenRates {
-  readonly tiers?: readonly (TokenRates & { readonly inputTokensAbove: number })[];
-}
-
-export type ThinkingLevelMap = Readonly<Partial<Record<StoreThinking, string | null>>>;
-
-export type Compat = Readonly<Record<string, unknown>>;
-
-export interface Model {
-  readonly id: string;
-  readonly name: string;
-  readonly provider: string;
-  readonly api: Api;
-  readonly baseUrl: string;
-  readonly reasoning: boolean;
-  readonly thinkingLevels?: ThinkingLevelMap;
-  readonly images: boolean;
-  readonly cost: ModelPricing;
-  readonly contextWindow: number;
-  readonly maxTokens: number;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly compat?: Compat;
-  readonly params?: Readonly<Record<string, unknown>>;
-  readonly modes?: readonly Mode[];
-  readonly serviceTiers?: Readonly<Record<string, number>>;
-  readonly status?: string;
-}
+/** The compatibility flags the wires read. The model catalog's cache keeps only these. */
+export const COMPAT_KEYS = [
+  "forceAdaptiveThinking",
+  "maxTokensField",
+  "promptCacheKeyMode",
+  "requiresNonNullAssistantContent",
+  "requiresToolResultName",
+  "sessionAffinityFormat",
+  "supportsCacheControlOnTools",
+  "supportsDeveloperRole",
+  "supportsEagerToolInputStreaming",
+  "supportsFinishReason",
+  "supportsMaxOutputTokens",
+  "supportsReasoningEffort",
+  "supportsUsageInStreaming",
+] as const;
 
 export interface TextPart {
   readonly type: "text";
@@ -181,10 +143,10 @@ export function extractText(
 }
 
 export function supportedThinkingLevels(
-  model: Pick<Model, "reasoning" | "thinkingLevels">,
+  model: Pick<Model, "reasoning" | "thinkingLevelMap">,
 ): StoreThinking[] {
   if (!model.reasoning) return [];
-  const levels = model.thinkingLevels ?? {};
+  const levels = model.thinkingLevelMap ?? {};
   return THINKING_LEVELS.filter((level) =>
     level === "xhigh" || level === "max"
       ? typeof levels[level] === "string"
@@ -193,22 +155,19 @@ export function supportedThinkingLevels(
 }
 
 export function resolveThinkingEffort(
-  model: Pick<Model, "reasoning" | "thinkingLevels">,
+  model: Pick<Model, "reasoning" | "thinkingLevelMap">,
   level: StoreThinking | undefined,
 ): string | undefined {
   if (!model.reasoning) return undefined;
-  const levels = model.thinkingLevels ?? {};
+  const levels = model.thinkingLevelMap ?? {};
   if (level === undefined || level === "off") {
     return typeof levels.off === "string" ? levels.off : undefined;
   }
-  const offered = supportedThinkingLevels(model).filter((each) => each !== "off");
-  const targetIndex = THINKING_LEVELS.indexOf(level);
-  const nearest = offered.toSorted(
-    (left, right) =>
-      Math.abs(THINKING_LEVELS.indexOf(left) - targetIndex) -
-      Math.abs(THINKING_LEVELS.indexOf(right) - targetIndex),
-  )[0];
-  return nearest === undefined ? undefined : (levels[nearest] ?? nearest);
+  const picked = pickThinking(
+    level,
+    supportedThinkingLevels(model).filter((each) => each !== "off"),
+  );
+  return picked === undefined ? undefined : (levels[picked] ?? picked);
 }
 
 export function calculateUsageCost(

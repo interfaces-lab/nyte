@@ -12,12 +12,16 @@ import (
 	"time"
 )
 
+// Pruned reports what Prune removed.
 type Pruned struct {
 	Objects int
 	Indexes int
 	Bytes   int64
 }
 
+// Prune removes snapshot data older than cutoff that no snapshot in use
+// refers to. keep returns the trees the caller still needs, such as those of
+// recent runs.
 func (w *Workspace) Prune(ctx context.Context, keep func(context.Context) ([]string, error), cutoff time.Time) (Pruned, error) {
 	var pruned Pruned
 	w.mu.Lock()
@@ -32,24 +36,24 @@ func (w *Workspace) Prune(ctx context.Context, keep func(context.Context) ([]str
 		roots = append(roots, repo.taken)
 		repo.taking.Unlock()
 	}
-	kept, err := keep(ctx)
+	extra, err := keep(ctx)
 	if err != nil {
 		return pruned, err
 	}
-	roots = append(roots, kept...)
+	roots = append(roots, extra...)
 	var failed []error
 	indexes := filepath.Join(w.dir, "indexes")
-	if listed, idxErr := os.ReadDir(indexes); idxErr != nil && !errors.Is(idxErr, fs.ErrNotExist) {
-		failed = append(failed, idxErr)
-	} else if idxErr == nil {
+	if listed, err := os.ReadDir(indexes); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		failed = append(failed, err)
+	} else if err == nil {
 		w.mu.Lock()
 		live := make(map[string]struct{}, len(w.repos))
 		for _, repo := range w.repos {
 			live[filepath.Base(repo.index)] = struct{}{}
 		}
 		for _, entry := range listed {
-			info, infoErr := entry.Info()
-			if _, used := live[entry.Name()]; !used && infoErr == nil && info.ModTime().Before(cutoff) && os.RemoveAll(filepath.Join(indexes, entry.Name())) == nil {
+			info, err := entry.Info()
+			if _, used := live[entry.Name()]; !used && err == nil && info.ModTime().Before(cutoff) && os.RemoveAll(filepath.Join(indexes, entry.Name())) == nil {
 				pruned.Indexes++
 				pruned.Bytes += info.Size()
 			}
@@ -78,13 +82,13 @@ func (w *Workspace) pruneObjects(ctx context.Context, dir string, roots []string
 		if !fan.IsDir() || len(fan.Name()) != 2 {
 			continue
 		}
-		files, readErr := os.ReadDir(filepath.Join(dir, fan.Name()))
-		if readErr != nil {
-			return readErr
+		files, err := os.ReadDir(filepath.Join(dir, fan.Name()))
+		if err != nil {
+			return err
 		}
 		for _, file := range files {
-			info, infoErr := file.Info()
-			if infoErr != nil || !info.ModTime().Before(cutoff) {
+			info, err := file.Info()
+			if err != nil || !info.ModTime().Before(cutoff) {
 				continue
 			}
 			p := filepath.Join(dir, fan.Name(), file.Name())
@@ -129,10 +133,10 @@ func (w *Workspace) pruneObjects(ctx context.Context, dir string, roots []string
 	w.pruning.Lock()
 	defer w.pruning.Unlock()
 	for name, p := range stale {
-		if _, kept := reached[name]; kept {
+		if _, ok := reached[name]; ok {
 			continue
 		}
-		if info, statErr := os.Lstat(p); statErr == nil && info.ModTime().Before(cutoff) && os.Remove(p) == nil {
+		if info, err := os.Lstat(p); err == nil && info.ModTime().Before(cutoff) && os.Remove(p) == nil {
 			pruned.Objects++
 			pruned.Bytes += info.Size()
 		}

@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { planSteps, toolFacts, toolVerbs } from "@nyte-ai/sdk/view";
-import type { PlanStatus, PlanStep, ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { PlanStatus, PlanStep, ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -105,24 +105,24 @@ function PlanList({ steps }: { readonly steps: readonly PlanStep[] }): ReactElem
 }
 
 /**
- * The plan the agent set, Codex's `update_plan` or Claude Code's `TodoWrite`: one line that says
- * how far it is, which opens to its steps, the done ones checked and the one in progress leading.
+ * The plan the agent set with `update_plan`: one line that says how far it is, which opens to its
+ * steps, the done ones checked and the one in progress leading.
  */
 export function PlanCallView({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: Extract<ToolClass, { readonly kind: "custom" }>;
   readonly cwd: string | undefined;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const steps = planSteps(useFullInput(message, true));
-  const { status, running, verb } = toolFacts(message, { verbs: toolVerbs(toolClass) });
+  const steps = planSteps(useFullInput(call, true));
+  const { status, running, verb } = toolFacts(call, { verbs: toolVerbs(toolClass) });
 
   if (steps.length === 0) {
-    return <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />;
+    return <ToolLineView call={call} toolClass={toolClass} cwd={cwd} />;
   }
 
   const dimmed = status.tone === "stopped" && toolLineStyles.dimmed;
@@ -137,7 +137,9 @@ export function PlanCallView({
         <span {...props(toolLineStyles.action, running && activityStyles.shimmer)}>
           {verb === undefined ? "Plan" : <MorphText text={verb} />}
         </span>
-        <span {...props(toolLineStyles.details)}>{`${String(done)} of ${String(steps.length)} done`}</span>
+        <span
+          {...props(toolLineStyles.details)}
+        >{`${String(done)} of ${String(steps.length)} done`}</span>
         <ToolOutcome status={status} />
         <Collapsible.Chevron size="xs" xstyle={toolLineStyles.chevron} />
       </Collapsible.Trigger>

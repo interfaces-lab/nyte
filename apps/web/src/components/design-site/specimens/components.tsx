@@ -102,10 +102,6 @@ const styles = create({
   questionnaire: { width: "100%", maxWidth: 240 },
 });
 
-function AutocompleteSpecimen() {
-  return <AutocompleteDemo />;
-}
-
 function AvatarSpecimen() {
   return (
     <div {...props(styles.avatars)}>
@@ -188,10 +184,6 @@ function ChartSpecimen() {
   );
 }
 
-function CheckboxSpecimen() {
-  return <CheckboxDemo />;
-}
-
 function CollapsibleSpecimen() {
   return (
     <Collapsible.Root defaultOpen xstyle={styles.collapsible}>
@@ -264,14 +256,6 @@ function CommandSpecimen() {
   );
 }
 
-function ContextMenuSpecimen() {
-  return <ContextMenuDemo />;
-}
-
-function DialogSpecimen() {
-  return <DialogDemo />;
-}
-
 const glyphs: readonly IconName[] = [
   "folder",
   "git-branch",
@@ -316,10 +300,6 @@ function InputSpecimen() {
   );
 }
 
-function KbdSpecimen() {
-  return <KbdDemo />;
-}
-
 function MarkerSpecimen() {
   return (
     <div className="design-xray">
@@ -331,10 +311,6 @@ function MarkerSpecimen() {
       </Marker>
     </div>
   );
-}
-
-function MenuSpecimen() {
-  return <MenuDemo />;
 }
 
 function MessageSpecimen() {
@@ -385,18 +361,6 @@ function MeterSpecimen() {
   );
 }
 
-function NumberFieldSpecimen() {
-  return <NumberFieldDemo />;
-}
-
-function PopoverSpecimen() {
-  return <PopoverDemo />;
-}
-
-function PreviewCardSpecimen() {
-  return <PreviewCardDemo />;
-}
-
 const timing = [{ name: "timing", choices: [{ value: "now" }, { value: "review" }] }] as const;
 
 function QuestionnaireSpecimen() {
@@ -442,10 +406,6 @@ function RowSpecimen() {
   );
 }
 
-function SelectSpecimen() {
-  return <SelectDemo />;
-}
-
 function SliderSpecimen() {
   return (
     <Slider.Root defaultValue={40} thumbAlignment="edge" {...props(styles.slider)}>
@@ -472,10 +432,6 @@ function SpinnerSpecimen() {
       </span>
     </>
   );
-}
-
-function SwitchSpecimen() {
-  return <SwitchDemo />;
 }
 
 function TabsSpecimen() {
@@ -521,50 +477,38 @@ function ToastSpecimen() {
   );
 }
 
-function ToggleSpecimen() {
-  return <ToggleGroupDemo />;
-}
-
-function ToolbarSpecimen() {
-  return <ToolbarDemo />;
-}
-
-function TooltipSpecimen() {
-  return <TooltipDemo />;
-}
-
 export const componentSpecimens = {
-  autocomplete: AutocompleteSpecimen,
+  autocomplete: AutocompleteDemo,
   avatar: AvatarSpecimen,
   bubble: BubbleSpecimen,
   button: ButtonSpecimen,
   chart: ChartSpecimen,
-  checkbox: CheckboxSpecimen,
+  checkbox: CheckboxDemo,
   collapsible: CollapsibleSpecimen,
   command: CommandSpecimen,
-  "context-menu": ContextMenuSpecimen,
-  dialog: DialogSpecimen,
+  "context-menu": ContextMenuDemo,
+  dialog: DialogDemo,
   icon: IconSpecimen,
   input: InputSpecimen,
-  kbd: KbdSpecimen,
+  kbd: KbdDemo,
   marker: MarkerSpecimen,
-  menu: MenuSpecimen,
+  menu: MenuDemo,
   message: MessageSpecimen,
   "message-scroller": MessageScrollerSpecimen,
   meter: MeterSpecimen,
-  "number-field": NumberFieldSpecimen,
-  popover: PopoverSpecimen,
-  "preview-card": PreviewCardSpecimen,
+  "number-field": NumberFieldDemo,
+  popover: PopoverDemo,
+  "preview-card": PreviewCardDemo,
   questionnaire: QuestionnaireSpecimen,
   row: RowSpecimen,
-  select: SelectSpecimen,
+  select: SelectDemo,
   slider: SliderSpecimen,
   spinner: SpinnerSpecimen,
-  switch: SwitchSpecimen,
+  switch: SwitchDemo,
   tabs: TabsSpecimen,
   textarea: TextareaSpecimen,
   toast: ToastSpecimen,
-  toggle: ToggleSpecimen,
-  toolbar: ToolbarSpecimen,
-  tooltip: TooltipSpecimen,
+  toggle: ToggleGroupDemo,
+  toolbar: ToolbarDemo,
+  tooltip: TooltipDemo,
 } satisfies Readonly<Record<string, () => ReactElement>>;

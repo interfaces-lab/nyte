@@ -1,6 +1,13 @@
+// Package supervisor runs a command so that nothing it starts outlives it. A
+// watcher process, the server's own executable started again, runs the
+// command in a session of its own and ends the command's whole process tree
+// when the command exits, when the caller cancels, or when the server dies.
+// The broker runs shell commands through it, the workspace runs git, and the
+// CLI runs the engine.
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,13 +19,21 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/interfaces-lab/nyte/server/tree"
 )
 
 const (
-	outputLimit    = 64 << 10
+	// OutputHead is how many bytes Run keeps from the start of a command's
+	// output.
+	OutputHead = 8 << 10
+
+	// OutputTail is how many bytes Run keeps from the end of a command's
+	// output.
+	OutputTail = 24 << 10
+
 	killAfter      = 2 * time.Second
 	drainFor       = 250 * time.Millisecond
 	watchFlag      = "__watch-command"
@@ -26,12 +41,16 @@ const (
 	aliveFD        = 3
 )
 
-// Command describes a process to run under a dedicated watcher session.
+// Command is a command for Run to run.
 type Command struct {
-	Path   string
-	Args   []string
-	Dir    string
-	Env    []string
+	// Path, Args, Dir and Env are the program, its arguments, the folder it
+	// runs in, and the variables it gets beside the server's own.
+	Path string
+	Args []string
+	Dir  string
+	Env  []string
+
+	// Output, when set, also gets what the command prints, as it prints it.
 	Output io.Writer
 
 	// Ledger, when set, records the command's tree before it starts, so a
@@ -39,16 +58,24 @@ type Command struct {
 	Ledger *tree.Ledger
 }
 
-// Exit reports a supervised command's exit status and captured tail output.
+// Exit reports how a command ended and what it printed.
 type Exit struct {
-	Code    int
-	Output  string
-	Dropped bool
-	Killed  bool
+	// Code is the command's exit code, or 128 plus the number of the signal
+	// that ended it.
+	Code int
+
+	// Output is what the command printed, stdout and stderr together, kept
+	// by a Clip of OutputHead and OutputTail bytes.
+	Output string
+
+	// Killed reports whether the command was ended because ctx ended.
+	Killed bool
 }
 
-// Run executes command in a supervised child session and tears down its entire
-// process tree before returning, including when ctx is canceled or the parent dies.
+// Run runs command and waits for it to exit, then ends every process the
+// command started. When ctx ends first, it ends them all at once. Run fails
+// only when the watcher can't be started or is killed. A command that fails,
+// or can't be found, ends with a nonzero Code.
 func Run(ctx context.Context, command Command) (Exit, error) {
 	if ctx.Err() != nil {
 		return Exit{Killed: true}, nil
@@ -62,10 +89,10 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	if err != nil {
 		return Exit{}, err
 	}
-	letGo := sync.OnceFunc(func() { _ = hold.Close() })
-	defer letGo()
+	release := sync.OnceFunc(func() { _ = hold.Close() })
+	defer release()
 
-	output := &tail{}
+	output := &Clip{Head: OutputHead, Tail: OutputTail}
 	var printed io.Writer = output
 	if command.Output != nil {
 		printed = io.MultiWriter(output, command.Output)
@@ -100,7 +127,7 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 	case err = <-exited:
 	case <-ctx.Done():
 		killed = true
-		letGo()
+		release()
 		err = <-exited
 	}
 
@@ -111,15 +138,7 @@ func Run(ctx context.Context, command Command) (Exit, error) {
 		return Exit{}, err
 	}
 
-	output.mu.Lock()
-	exit := Exit{
-		Code:    watcher.ProcessState.ExitCode(),
-		Output:  strings.ToValidUTF8(string(output.kept), "\uFFFD"),
-		Dropped: output.dropped,
-		Killed:  killed,
-	}
-	output.mu.Unlock()
-
+	exit := Exit{Code: watcher.ProcessState.ExitCode(), Output: output.String(), Killed: killed}
 	if exit.Code < 0 {
 		return exit, errors.New("the command's watcher was killed, so the command may still be running")
 	}
@@ -197,20 +216,71 @@ func watch(tag, dir, path string, args []string) int {
 	return command.ProcessState.ExitCode()
 }
 
-type tail struct {
-	mu      sync.Mutex
-	kept    []byte
-	dropped bool
+// Clip is a writer that keeps the first Head and the last Tail bytes written
+// to it. It is safe for concurrent use.
+type Clip struct {
+	Head, Tail int
+
+	mu   sync.Mutex
+	head []byte
+	tail []byte
+	cut  int
+	// before is the last byte cut, which says whether the tail starts a line.
+	before byte
 }
 
-func (t *tail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+// Write keeps what Head and Tail allow of p, and never fails.
+func (c *Clip) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-	t.kept = append(t.kept, p...)
-	if over := len(t.kept) - outputLimit; over > 0 {
-		t.dropped = true
-		t.kept = t.kept[over:]
+	n := len(p)
+	if room := c.Head - len(c.head); room > 0 {
+		took := min(room, len(p))
+		c.head = append(c.head, p[:took]...)
+		p = p[took:]
 	}
-	return len(p), nil
+	c.tail = append(c.tail, p...)
+	if over := len(c.tail) - c.Tail; over > 0 {
+		c.cut += over
+		c.before = c.tail[over-1]
+		c.tail = c.tail[over:]
+	}
+	return n, nil
+}
+
+// String returns what c kept, as valid UTF-8. When c cut bytes, a line
+// between the head and the tail says how many, and a line broken by the cut
+// is left out whole when the head or the tail holds a line break to end it.
+func (c *Clip) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	head, tail, cut := c.head, c.tail, c.cut
+	if cut == 0 {
+		return strings.ToValidUTF8(string(head)+string(tail), "\uFFFD")
+	}
+	if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+		cut += len(head) - end - 1
+		head = head[:end]
+	}
+	if start := bytes.IndexByte(tail, '\n'); c.before != '\n' && start >= 0 && start < len(tail)-1 {
+		cut += start + 1
+		tail = tail[start+1:]
+	}
+	// A character the cut went through is left out whole.
+	for i := len(head) - 1; i >= 0 && i >= len(head)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(head[i]) {
+			if !utf8.FullRune(head[i:]) {
+				cut += len(head) - i
+				head = head[:i]
+			}
+			break
+		}
+	}
+	for i := 0; i < utf8.UTFMax-1 && len(tail) > 0 && !utf8.RuneStart(tail[0]); i++ {
+		cut++
+		tail = tail[1:]
+	}
+	return strings.ToValidUTF8(fmt.Sprintf("%s\n[… %d bytes cut …]\n%s", head, cut, tail), "\uFFFD")
 }

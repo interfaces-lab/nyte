@@ -4,7 +4,7 @@ import type { DragHold } from "../editor/tree-drop.ts";
 import { treeStatus } from "./git-pierre.ts";
 
 /** A folder's listing: the whole of it when `snapshot`, else what changed since the event before. */
-export interface TreeFilesEvent {
+interface TreeFilesEvent {
   readonly snapshot: boolean;
   readonly files: readonly string[];
   readonly ignored: readonly string[];
@@ -12,7 +12,7 @@ export interface TreeFilesEvent {
 }
 
 /** The repository's dirty files, whole on every event, by path from the repository's root. */
-export interface TreeStatusEvent {
+interface TreeStatusEvent {
   readonly repository?: WorkspaceRepository;
   readonly files: readonly WorkspaceFile[];
 }

@@ -5,7 +5,6 @@ import type { ComponentProps, ReactElement } from "react";
 import { srOnly } from "./styles/a11y.stylex.ts";
 import { ChatButton } from "./chat-button.tsx";
 import { Icon } from "./icon.tsx";
-import { Input } from "./input.tsx";
 import { mergeStyleProps } from "./style.ts";
 import { styled } from "./styled.tsx";
 import type { StyledProps } from "./style.ts";
@@ -257,19 +256,6 @@ export const QuestionnaireChoiceDescription = styled(
   [text.sm, styles.choiceDescription],
   "questionnaire-choice-description",
 );
-
-export function QuestionnaireInput({
-  render,
-  ...componentProps
-}: ComponentProps<typeof Questionnaire.Input>): ReactElement {
-  return (
-    <Questionnaire.Input
-      data-slot="questionnaire-input"
-      render={render ?? <Input />}
-      {...componentProps}
-    />
-  );
-}
 
 export const QuestionnaireError = styled(
   "QuestionnaireError",

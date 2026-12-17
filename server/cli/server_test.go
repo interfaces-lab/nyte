@@ -129,7 +129,7 @@ func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 
 			server := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$")
 			server.Env = append(os.Environ(), stopping+"=1")
-			said, err := server.StdoutPipe()
+			stdout, err := server.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestASecondSignalWhileStoppingExitsAtOnce(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = server.Process.Kill() })
 
-			lines := bufio.NewScanner(said)
+			lines := bufio.NewScanner(stdout)
 			expect := func(line string) {
 				t.Helper()
 				if !lines.Scan() || lines.Text() != line {
@@ -203,6 +203,9 @@ func TestRenamingTheServerIsWhatItThenSaysItIsCalled(t *testing.T) {
 	}
 	if stdout, _, code := runNyte(t, home, "api", "call", "server.version"); code != 0 || !strings.Contains(stdout, `"name":"Studio"`) {
 		t.Errorf("after the rename server.version = exit %d, %q, want the name Studio", code, stdout)
+	}
+	if stdout, _, code := runNyte(t, home, "api", "call", "server.watch", "--first"); code != 0 || strings.Count(stdout, `"name":"Studio"`) != 1 {
+		t.Errorf("nyte api call server.watch --first = exit %d, %q, want one event naming Studio", code, stdout)
 	}
 	if stdout, _, code := runNyte(t, home, "server", "status"); code != 0 || !strings.Contains(stdout, "Studio") {
 		t.Errorf("after the rename nyte server status = exit %d, %q, want it to name the server Studio", code, stdout)

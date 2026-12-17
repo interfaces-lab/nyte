@@ -19,6 +19,8 @@ const (
 	nestedText    = 2 << 10
 )
 
+// ToolCall is a call of a tool the server runs for a run, from the moment it
+// starts until Finish saves its result.
 type ToolCall struct {
 	Part
 	Folder  string
@@ -74,6 +76,8 @@ type unsavedCalls struct {
 	more  int
 }
 
+// StartCall starts the call named call, which the run's latest message made
+// and which has no result yet. The caller must hold the run's claim.
 func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, call string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
@@ -92,19 +96,22 @@ func (c *Chats) StartCall(ctx context.Context, engine api.Engine, run id.Run, ca
 	return c.bindTool(ctx, work, &ToolCall{Part: part, Folder: work.folder, chats: c, run: saved, work: work})
 }
 
+// StartTool starts a call of the tool name that the engine runs itself before
+// saving the call, which marks the run external. The caller must hold the
+// run's claim.
 func (c *Chats) StartTool(ctx context.Context, engine api.Engine, run id.Run, call, name string) (*ToolCall, error) {
 	saved, work, err := c.requireClaimed(ctx, c.store, run, engine)
 	if err != nil {
 		return nil, err
 	}
 	if !saved.External {
-		if writeErr := c.store.Write(ctx, func(tx *store.Tx) error {
+		if err := c.store.Write(ctx, func(tx *store.Tx) error {
 			if saved, work, err = c.requireClaimed(ctx, tx, run, engine); err != nil || saved.External {
 				return err
 			}
 			return store.SetRunExternal(ctx, tx, run)
-		}); writeErr != nil {
-			return nil, writeErr
+		}); err != nil {
+			return nil, err
 		}
 	}
 	started := &ToolCall{Folder: work.folder, chats: c, run: saved, work: work, direct: true}
@@ -184,6 +191,7 @@ func (c *Chats) bindTool(ctx context.Context, work *working, started *ToolCall) 
 			outer.nest.more++
 		}
 		outer.nest.inside.Add(1)
+		work.nestedGen.Add(1)
 	}
 	work.tools.Add(1)
 
@@ -204,12 +212,19 @@ func (c *Chats) bindTool(ctx context.Context, work *working, started *ToolCall) 
 			if registered {
 				delete(work.calls, started.ID)
 			}
+			nestedChanged := outer != nil || started.child != nil
 			if !started.direct && !started.saved && len(started.nest.calls)+started.nest.more > 0 {
 				work.unsaved[started.ID] = unsavedCalls{calls: started.nest.calls, more: started.nest.more}
+				nestedChanged = true
 			}
-			work.draft.forget(started.ID)
+			if nestedChanged {
+				work.nestedGen.Add(1)
+			}
+			forgot := work.draft.forget(started.ID)
 			c.mu.Unlock()
-			c.store.Wake(started.run.Chat)
+			if forgot || nestedChanged || !started.saved {
+				c.store.Wake(started.run.Chat)
+			}
 		}
 		if outer != nil {
 			outer.nest.inside.Done()
@@ -237,6 +252,7 @@ func (t *ToolCall) delegatedTo(child id.Chat) {
 	if t.record >= 0 && t.parent != nil {
 		t.parent.nest.calls[t.record].Child = t.child
 	}
+	t.work.nestedGen.Add(1)
 	t.chats.mu.Unlock()
 	t.chats.store.Wake(t.run.Chat)
 }
@@ -256,18 +272,34 @@ func (t *ToolCall) waitOn(child id.Chat) func() {
 	}
 }
 
+// Chat is the chat the call's run belongs to.
 func (t *ToolCall) Chat() id.Chat { return t.run.Chat }
-func (t *ToolCall) Run() id.Run   { return t.run.ID }
-func (t *ToolCall) Release()      { t.release() }
+
+// Run is the run that made the call.
+func (t *ToolCall) Run() id.Run { return t.run.ID }
+
+// Release lets go of the call without a result.
+func (t *ToolCall) Release() { t.release() }
 
 // Writes are the files a call tools.run started wrote, itself and inside
 // it. Read them once the call is released.
 func (t *ToolCall) Writes() []Write { return t.writes }
 
+// Progress shows output as the call's live output.
 func (t *ToolCall) Progress(output string) {
-	if t.ID != "" && t.parent == nil {
-		t.chats.extendDraft(t.run, t.ID, LiveTool, output)
+	if t.ID == "" || t.parent != nil {
+		return
 	}
+	c := t.chats
+	c.mu.Lock()
+	work := c.working[t.run.ID]
+	if work == nil {
+		c.mu.Unlock()
+		return
+	}
+	_ = work.draft.append(work.head, progressParams{Item: t.ID, Kind: LiveTool, Text: output})
+	c.mu.Unlock()
+	c.store.Wake(t.run.Chat)
 }
 
 // Wrote records a file the call wrote. A nested call's writes are its
@@ -300,15 +332,8 @@ func (t *ToolCall) Settle(text string, outcome Outcome) {
 	t.chats.mu.Lock()
 	kept := &t.parent.nest.calls[t.record]
 	kept.Outcome, kept.Text, kept.Child = outcome, text[from:], t.child
+	t.work.nestedGen.Add(1)
 	t.chats.mu.Unlock()
-}
-
-// nested is what t holds of the calls made inside it now. A call still
-// running reads unknown.
-func (t *ToolCall) nested() ([]NestedCall, int) {
-	t.chats.mu.Lock()
-	defer t.chats.mu.Unlock()
-	return settledCalls(t.nest.calls), t.nest.more
 }
 
 func settledCalls(running []NestedCall) []NestedCall {
@@ -319,6 +344,7 @@ func settledCalls(running []NestedCall) []NestedCall {
 	return kept
 }
 
+// Finish saves the call's result, text with outcome, and releases it.
 func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 	defer t.release()
 	t.closeNest()
@@ -336,16 +362,20 @@ func (t *ToolCall) Finish(text string, outcome Outcome) (Entry, error) {
 		}
 		message := resultMessage(t.Part, text, outcome, t.edits)
 		message.Child = t.child
-		message.Calls, message.MoreCalls = t.nested()
 		t.chats.mu.Lock()
+		message.Calls, message.MoreCalls = settledCalls(t.nest.calls), t.nest.more
 		message.Parts = append(message.Parts, t.images...)
 		t.chats.mu.Unlock()
-		entry, err = t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
-		return err
+		node, err := t.chats.appendToRun(ctx, tx, run, t.work, nil, id.NewEntry(), message)
+		if err != nil {
+			return err
+		}
+		entry = entryFrom(node)
+		t.chats.commitEntry(tx, t.work, t.work, node, t.ID, nil)
+		return nil
 	})
 	if err == nil {
 		t.saved = true
-		t.chats.commitEntry(t.work, t.work, entry, "")
 	}
 	t.work.writeMu.Unlock()
 	return entry, err

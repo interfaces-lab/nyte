@@ -36,12 +36,12 @@ export function StepEntryView({
 }): ReactElement {
   switch (entry.kind) {
     case "tool":
-      return <ToolCallView message={entry.message} calls={entry.calls} cwd={cwd} />;
+      return <ToolCallView call={entry.call} calls={entry.calls} cwd={cwd} />;
     case "browser":
       return <BrowserCallsView steps={entry.steps} />;
     case "thinking": {
       if (thinkingOnly) {
-        const thought = thoughtProse(entry.message, entry.markdown, titled);
+        const thought = thoughtProse(entry.part, entry.markdown, titled);
 
         return (
           <div {...props(stepGroupStyles.thinking)}>
@@ -53,7 +53,7 @@ export function StepEntryView({
 
       return (
         <ThinkingLine
-          message={entry.message}
+          thought={entry.part}
           text={entry.markdown}
           live={live}
           thoughtKey={entry.key}

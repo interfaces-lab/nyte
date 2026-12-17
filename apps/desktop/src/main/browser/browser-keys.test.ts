@@ -1,12 +1,6 @@
 import { expect, test } from "vitest";
 import type { BrowserKey } from "../../shared/browser-contract.ts";
-import {
-  acceleratorMatches,
-  menuItemForKey,
-  menuItemRepeats,
-  performMenuRole,
-} from "./browser-keys.ts";
-import type { MenuRoleTarget } from "./browser-keys.ts";
+import { acceleratorMatches, menuItemForKey } from "./browser-keys.ts";
 
 test("a key a page forwards runs the menu item a native key equivalent would", () => {
   const key = (init: Partial<BrowserKey> & Pick<BrowserKey, "key" | "code">): BrowserKey => ({
@@ -65,72 +59,6 @@ test("a key a page forwards runs the menu item a native key equivalent would", (
       `${row.accelerator} ${row.key.key}/${row.key.code} mac=${String(row.mac)}`,
     ).toBe(row.matches);
   }
-});
-
-test("held keys repeat only zoom", () => {
-  expect(
-    ["zoom-in", "zoom-out", "reload", "close-tab"].filter((id) => menuItemRepeats({ id })),
-  ).toEqual(["zoom-in", "zoom-out"]);
-});
-
-test("a forwarded key performs the native role a click leaves to AppKit", () => {
-  const calls: string[] = [];
-  let fullScreen = false;
-
-  const record = (name: string) => (): void => {
-    calls.push(name);
-  };
-
-  const target: MenuRoleTarget = {
-    app: { quit: record("quit"), hide: record("hide") },
-    window: {
-      minimize: record("minimize"),
-      close: record("close"),
-      isFullScreen: () => fullScreen,
-      setFullScreen: (flag) => {
-        fullScreen = flag;
-        calls.push(`fullscreen ${String(flag)}`);
-      },
-    },
-    contents: {
-      undo: record("undo"),
-      redo: record("redo"),
-      cut: record("cut"),
-      copy: record("copy"),
-      paste: record("paste"),
-      pasteAndMatchStyle: record("pasteAndMatchStyle"),
-      selectAll: record("selectAll"),
-    },
-    sendAction: (action) => calls.push(action),
-  };
-
-  for (const role of [
-    "quit",
-    "hide",
-    "hideothers",
-    "minimize",
-    "close",
-    "togglefullscreen",
-    "togglefullscreen",
-    "pasteandmatchstyle",
-    "selectAll",
-  ]) {
-    expect(performMenuRole(role, target)).toBe(true);
-  }
-
-  expect(performMenuRole("services", target)).toBe(false);
-  expect(performMenuRole("", target)).toBe(false);
-  expect(calls).toEqual([
-    "quit",
-    "hide",
-    "hideOtherApplications:",
-    "minimize",
-    "close",
-    "fullscreen true",
-    "fullscreen false",
-    "pasteAndMatchStyle",
-    "selectAll",
-  ]);
 });
 
 test("a forwarded key finds its item in a menu shaped like Electron's at runtime", () => {

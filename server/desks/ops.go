@@ -26,7 +26,7 @@ const (
 type Desk struct {
 	ID       string  `json:"id"`
 	Label    string  `json:"label"`
-	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change, desks.rename and server cleanup"`
+	Revision int64   `json:"revision" jsonschema:"counts the desk's changes: one for each desks.change and server cleanup"`
 	Tabs     []Tab   `json:"tabs"`
 	Benches  []Bench `json:"benches"`
 }
@@ -46,8 +46,11 @@ type Bench struct {
 	Layout *Layout    `json:"layout,omitzero"`
 }
 
+// BenchKind says what a bench tab shows.
 type BenchKind string
 
+// The kinds of bench tab: a terminal, the changes of a scope, the Editor, a
+// file, a browser page, and a side chat.
 const (
 	BenchTerminal BenchKind = "terminal"
 	BenchChanges  BenchKind = "changes"
@@ -57,23 +60,31 @@ const (
 	BenchSide     BenchKind = "side"
 )
 
+// JSONSchema returns the JSON Schema the API checks a BenchKind against.
 func (BenchKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{BenchTerminal, BenchChanges, BenchEditor, BenchFile, BenchBrowser, BenchSide}}
 }
 
+// Owner says who opened a terminal tab.
 type Owner string
 
+// The owners of a terminal tab: the person, whose shell they type into, or an
+// agent's job, shown read-only.
 const (
 	OwnerUser Owner = "user"
 	OwnerJob  Owner = "job"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Owner against.
 func (Owner) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OwnerUser, OwnerJob}}
 }
 
+// ScopeKind says what a Changes tab compares.
 type ScopeKind string
 
+// The scopes a Changes tab compares: everything not committed, the staged or
+// the unstaged changes, a chat's changes, one run's, or one commit's.
 const (
 	ScopeUncommitted ScopeKind = "uncommitted"
 	ScopeStaged      ScopeKind = "staged"
@@ -83,6 +94,7 @@ const (
 	ScopeCommit      ScopeKind = "commit"
 )
 
+// JSONSchema returns the JSON Schema the API checks a ScopeKind against.
 func (ScopeKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ScopeUncommitted, ScopeStaged, ScopeUnstaged, ScopeThread, ScopeTurn, ScopeCommit}}
 }
@@ -128,8 +140,12 @@ type NewPane struct {
 	Content Content `json:"content"`
 }
 
+// OpKind says what an Op does. The description of desks.change says what each
+// kind does.
 type OpKind string
 
+// The ops desks.change applies, named for what they change: a chat tab, a
+// pane of a layout, or a bench.
 const (
 	TabOpen      OpKind = "tab.open"
 	TabClose     OpKind = "tab.close"
@@ -150,11 +166,13 @@ const (
 	BenchSet     OpKind = "bench.set"
 )
 
+// JSONSchema returns the JSON Schema the API checks an OpKind against.
 func (OpKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{TabOpen, TabClose, TabMove, TabSet, PaneOpen, PaneMove, PaneClose, PaneReplace, PaneReorder, PaneActivate, PaneResize, PaneZoom, PaneCollapse, BenchOpen, BenchAdd, BenchClose, BenchSet}}
 }
 
-// Op is one change to a desk; kind says which, and which fields it takes.
+// Op is one change to a desk. Its kind says which change, and which fields it
+// takes.
 type Op struct {
 	Kind      OpKind    `json:"kind"`
 	Tab       string    `json:"tab,omitzero" jsonschema:"tab.close, tab.move, tab.set: the chat tab; bench.close, bench.set: the bench tab"`
@@ -329,9 +347,9 @@ func (r rule) canPlace(root Node, source string, place Place) bool {
 	if place.Kind == Into {
 		return r.into
 	}
-	own, ok := findGroup(root, source)
+	group, ok := findGroup(root, source)
 	added := 1
-	if ok && own.Kind == KindPane {
+	if ok && group.Kind == KindPane {
 		added = 0
 	}
 	return len(listGroups(root))+added <= r.groups
@@ -475,11 +493,11 @@ func checkPlace(l Layout, r rule, pane string, place Place, moving bool) (Node, 
 		return Node{}, fail(api.CodeInvalid, "a place beside a node needs an edge")
 	}
 	if moving {
-		own, _ := findGroup(l.Root, pane)
-		if place.Kind == Beside && own.Kind == KindPane && target.ID == own.ID {
+		group, _ := findGroup(l.Root, pane)
+		if place.Kind == Beside && group.Kind == KindPane && target.ID == group.ID {
 			return Node{}, fail(api.CodeRefused, "pane %s can't go beside itself", pane)
 		}
-		if into, found := findGroup(l.Root, place.Target); place.Kind == Into && found && into.ID == own.ID {
+		if into, found := findGroup(l.Root, place.Target); place.Kind == Into && found && into.ID == group.ID {
 			return Node{}, fail(api.CodeRefused, "pane %s is in that group already", pane)
 		}
 	}
@@ -739,14 +757,14 @@ func openBench(d *Desk, op Op) error {
 		if err := checkLayout(*b.Layout, benchRule, inUse); err != nil {
 			return err
 		}
-		shown := map[string]bool{}
+		visible := map[string]bool{}
 		for _, pane := range listPanes(b.Layout.Root) {
-			if !slots[pane.Content.Slot] || shown[pane.Content.Slot] {
+			if !slots[pane.Content.Slot] || visible[pane.Content.Slot] {
 				return fail(api.CodeInvalid, "a bench's layout has a pane for each slot of its tabs, and only one")
 			}
-			shown[pane.Content.Slot] = true
+			visible[pane.Content.Slot] = true
 		}
-		if len(shown) != len(slots) {
+		if len(visible) != len(slots) {
 			return fail(api.CodeInvalid, "a bench's layout has a pane for each slot of its tabs, and only one")
 		}
 		normalized := normalize(*b.Layout)
@@ -803,8 +821,8 @@ func addBenchTab(d *Desk, op Op) error {
 	kind := slotKind(b.Tabs, slot)
 	groups := listGroups(b.Layout.Root)
 	group := groups[0]
-	if shown := visibleGroups(*b.Layout); len(shown) > 0 {
-		group = shown[0]
+	if visible := visibleGroups(*b.Layout); len(visible) > 0 {
+		group = visible[0]
 	}
 	if kin := slices.IndexFunc(groups, func(g Node) bool {
 		return slices.ContainsFunc(listPanes(g), func(p Node) bool { return slotKind(b.Tabs, p.Content.Slot) == kind })
@@ -827,12 +845,12 @@ func closeBenchTab(b *Bench, tab string) error {
 		return nil
 	}
 	panes := listPanes(b.Layout.Root)
-	shown := slices.IndexFunc(panes, func(p Node) bool { return p.Content.Slot == slot })
+	i := slices.IndexFunc(panes, func(p Node) bool { return p.Content.Slot == slot })
 	if len(panes) == 1 {
 		b.Layout = nil
 		return nil
 	}
-	root, _ := removePane(b.Layout.Root, panes[shown].ID)
+	root, _ := removePane(b.Layout.Root, panes[i].ID)
 	normalized := normalize(Layout{Root: root, Zoom: b.Layout.Zoom})
 	b.Layout = &normalized
 	return nil

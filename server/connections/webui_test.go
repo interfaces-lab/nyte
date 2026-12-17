@@ -50,13 +50,13 @@ func assertDenied(t *testing.T, status int, body string) {
 		t.Fatalf("status = %d, want 403; body = %q", status, body)
 	}
 
-	var apiErr api.Error
-	if err := json.Unmarshal([]byte(body), &apiErr); err != nil {
+	var err api.Error
+	if err := json.Unmarshal([]byte(body), &err); err != nil {
 		t.Fatalf("expected JSON api.Error, got %q (%v)", body, err)
 	}
 
-	if apiErr.Code != api.CodeDenied {
-		t.Errorf("error code = %q, want %q", apiErr.Code, api.CodeDenied)
+	if err.Code != api.CodeDenied {
+		t.Errorf("error code = %q, want %q", err.Code, api.CodeDenied)
 	}
 }
 

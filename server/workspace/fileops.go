@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -33,10 +34,13 @@ const (
 )
 
 type readParams struct {
-	pathParams
-	Base64 bool `json:"base64,omitzero"`
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	Base64 bool     `json:"base64,omitzero"`
 }
 
+// Content is a file's content, as files.read answers.
 type Content struct {
 	api.Object
 	Absent  bool   `json:"absent,omitzero"`
@@ -48,16 +52,23 @@ type Content struct {
 	Limit   int    `json:"limit,omitzero"`
 }
 
+// followParams lists readParams' fields again: the API builds a schema only
+// from exported fields, and an unexported embedded struct's aren't.
 type followParams struct {
-	readParams
-	Version string `json:"version,omitzero"`
+	api.Object
+	Folder  abs.Path `json:"folder"`
+	Path    string   `json:"path"`
+	Base64  bool     `json:"base64,omitzero"`
+	Version string   `json:"version,omitzero"`
 }
 
 type writeParams struct {
-	pathParams
-	Text   string `json:"text,omitzero"`
-	Base64 string `json:"base64,omitzero"`
-	Expect string `json:"expect,omitzero"`
+	api.Object
+	Folder abs.Path `json:"folder"`
+	Path   string   `json:"path"`
+	Text   string   `json:"text,omitzero"`
+	Base64 string   `json:"base64,omitzero"`
+	Expect string   `json:"expect,omitzero"`
 }
 
 type wrote struct {
@@ -68,15 +79,15 @@ type wrote struct {
 
 type moveParams struct {
 	api.Object
-	Folder string `json:"folder"`
-	From   string `json:"from"`
-	To     string `json:"to"`
+	Folder abs.Path `json:"folder"`
+	From   string   `json:"from"`
+	To     string   `json:"to"`
 }
 
 var httpStatuses = map[api.Code]int{api.CodeBadRequest: http.StatusBadRequest, api.CodeNotFound: http.StatusNotFound, api.CodeConflict: http.StatusConflict}
 
 func (w *Workspace) read(_ context.Context, _ api.Owner, p readParams) (Content, error) {
-	root, err := rooted(p.Folder)
+	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return Content{}, err
 	}
@@ -86,12 +97,13 @@ func (w *Workspace) read(_ context.Context, _ api.Owner, p readParams) (Content,
 }
 
 func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emit func(Content) error) (api.None, error) {
-	t, root, done, err := w.opened(p.Folder)
+	t, root, done, err := w.opened(string(p.Folder))
 	if err != nil {
 		return api.None{}, err
 	}
 	defer done()
-	held, size := p.Version, int64(-1)
+	reading := readParams{Folder: p.Folder, Path: p.Path, Base64: p.Base64}
+	ver, size := p.Version, int64(-1)
 	var last fs.FileInfo
 	for {
 		wake := t.wait()
@@ -102,20 +114,20 @@ func (w *Workspace) follow(ctx context.Context, _ api.Owner, p followParams, emi
 		case statErr != nil:
 			return api.None{}, refusal(statErr, p.Path)
 		case sameStat(info, last):
-			now.Version, now.Size = held, size
+			now.Version, now.Size = ver, size
 		default:
-			if now, _, err = p.read(root); err != nil {
+			if now, _, err = reading.read(root); err != nil {
 				return api.None{}, err
 			}
 		}
-		if now.Version != held || now.Version == "" && now.Size != size {
-			if emitErr := emit(now); emitErr != nil {
-				return api.None{}, emitErr
+		if now.Version != ver || now.Version == "" && now.Size != size {
+			if err := emit(now); err != nil {
+				return api.None{}, err
 			}
 		}
-		held, size, last = now.Version, now.Size, info
-		if waitErr := waitSettled(ctx, wake); waitErr != nil {
-			return api.None{}, waitErr
+		ver, size, last = now.Version, now.Size, info
+		if err := waitSettled(ctx, wake); err != nil {
+			return api.None{}, err
 		}
 	}
 }
@@ -176,7 +188,7 @@ func (w *Workspace) write(ctx context.Context, _ api.Owner, p writeParams) (wrot
 	if len(data) > contentLimit {
 		return wrote{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s would be %d bytes, over the limit of %d", p.Path, len(data), contentLimit)}
 	}
-	return w.put(ctx, p.Folder, p.Path, p.Expect, bytes.NewReader(data))
+	return w.put(ctx, string(p.Folder), p.Path, p.Expect, bytes.NewReader(data))
 }
 
 func (w *Workspace) put(ctx context.Context, folder, path, expect string, body io.Reader) (wrote, error) {
@@ -200,8 +212,8 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	defer func() { _ = root.Remove(spool) }()
 	sum := sha256.New()
 	_, copyErr := io.Copy(io.MultiWriter(file, sum), body)
-	if closeErr := errors.Join(copyErr, file.Close()); closeErr != nil {
-		return wrote{}, closeErr
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		return wrote{}, err
 	}
 	w.writing.Lock()
 	defer w.writing.Unlock()
@@ -220,17 +232,17 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is already there"}
 		}
 	case expect != "":
-		held, openErr := root.Open(path)
-		if openErr != nil {
-			if errors.Is(openErr, fs.ErrNotExist) {
+		f, err := root.Open(path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
 				return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " is gone since it was read"}
 			}
-			return wrote{}, refusal(openErr, path)
+			return wrote{}, refusal(err, path)
 		}
 		had := sha256.New()
-		_, readErr := io.Copy(had, held)
-		if closeErr := errors.Join(readErr, held.Close()); closeErr != nil {
-			return wrote{}, closeErr
+		_, readErr := io.Copy(had, f)
+		if err := errors.Join(readErr, f.Close()); err != nil {
+			return wrote{}, err
 		}
 		if version(had.Sum(nil)) != expect {
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since it was read"}
@@ -266,21 +278,21 @@ func (w *Workspace) mutate(ctx context.Context, folder string, fn func(root *os.
 		return written{}, err
 	}
 	defer done()
-	if fnErr := fn(root, t.root); fnErr != nil {
-		return written{}, fnErr
+	if err := fn(root, t.root); err != nil {
+		return written{}, err
 	}
 	cursor, err := t.settle(ctx)
 	return written{Cursor: cursor}, err
 }
 
 func (w *Workspace) mkdir(ctx context.Context, _ api.Owner, p pathParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		return refusal(root.MkdirAll(p.Path, 0o755), p.Path)
 	})
 }
 
 func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
 		from, err := root.Lstat(p.From)
@@ -298,7 +310,7 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 }
 
 func (w *Workspace) copy(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
 		if _, err := root.Lstat(p.From); err != nil {
@@ -328,26 +340,26 @@ func copyEntry(root *os.Root, from, to string) error {
 	}
 	switch {
 	case info.Mode()&fs.ModeSymlink != 0:
-		target, linkErr := root.Readlink(from)
-		if linkErr != nil {
-			return linkErr
+		target, err := root.Readlink(from)
+		if err != nil {
+			return err
 		}
 		return root.Symlink(target, to)
 	case info.IsDir():
-		if mkErr := root.Mkdir(to, info.Mode().Perm()); mkErr != nil {
-			return mkErr
+		if err := root.Mkdir(to, info.Mode().Perm()); err != nil {
+			return err
 		}
-		dir, openErr := root.Open(from)
-		if openErr != nil {
-			return openErr
+		dir, err := root.Open(from)
+		if err != nil {
+			return err
 		}
 		entries, readErr := dir.ReadDir(-1)
 		if closed := errors.Join(readErr, dir.Close()); closed != nil {
 			return closed
 		}
 		for _, entry := range entries {
-			if copyErr := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); copyErr != nil {
-				return copyErr
+			if err := copyEntry(root, filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -366,19 +378,19 @@ func copyEntry(root *os.Root, from, to string) error {
 }
 
 func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (written, error) {
-	return w.mutate(ctx, p.Folder, func(root *os.Root, dir string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
 		trash, err := exec.LookPath("trash")
 		if err != nil {
 			return &api.Error{Code: api.CodeConflict, Message: "this system has no trash command to remove files with"}
 		}
 		gone := make([]string, 0, len(p.Paths))
 		for _, path := range p.Paths {
-			if _, statErr := root.Lstat(path); statErr != nil {
-				return refusal(statErr, path)
+			if _, err := root.Lstat(path); err != nil {
+				return refusal(err, path)
 			}
 			gone = append(gone, filepath.Join(dir, path))
 		}
-		if out, runErr := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); runErr != nil { //nolint:gosec // G204: the paths were each found inside the folder.
+		if out, err := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); err != nil { //nolint:gosec // G204: the paths were each found inside the folder.
 			return &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
 		}
 		return nil
@@ -386,16 +398,16 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 }
 
 func (w *Workspace) opened(folder string) (*tree, *os.Root, func(), error) {
-	t, letGo, err := w.tree(folder)
+	t, release, err := w.tree(folder)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	root, err := os.OpenRoot(t.root)
 	if err != nil {
-		letGo()
+		release()
 		return nil, nil, nil, refusal(err, folder)
 	}
-	return t, root, func() { _ = root.Close(); letGo() }, nil
+	return t, root, func() { _ = root.Close(); release() }, nil
 }
 
 func refusal(err error, path string) error {
@@ -408,6 +420,8 @@ func refusal(err error, path string) error {
 	return err
 }
 
+// ServeFile serves /api/files: GET downloads the file that the folder and
+// path query parameters name, and PUT writes it.
 func (w *Workspace) ServeFile(rw http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	folder, path := q.Get("folder"), q.Get("path")

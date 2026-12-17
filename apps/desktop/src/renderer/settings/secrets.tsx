@@ -15,14 +15,11 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { ROW_MARK, SettingsSection } from "./rows.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const NARROW = "@container (max-width: 500px)";
 
 const SAVED_AT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 export function SavedSecretsSection({
   connection,

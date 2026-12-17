@@ -9,11 +9,11 @@ import (
 	"errors"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -23,7 +23,8 @@ const (
 )
 
 type searchParams struct {
-	folderParams
+	api.Object
+	Folder        abs.Path `json:"folder"`
 	Query         string   `json:"query"`
 	Regex         bool     `json:"regex,omitzero"`
 	CaseSensitive bool     `json:"case_sensitive,omitzero"`
@@ -33,12 +34,15 @@ type searchParams struct {
 	Limit         uint     `json:"limit,omitzero"`
 }
 
+// Found is a file with the lines files.search matched in it.
 type Found struct {
 	api.Object
 	Path    string  `json:"path"`
 	Matches []Match `json:"matches"`
 }
 
+// Match is a match of files.search: where it starts, how long it is, and the
+// line it is on.
 type Match struct {
 	Line   int    `json:"line"`
 	Column int    `json:"column"`
@@ -54,7 +58,7 @@ type searched struct {
 type searchLineParser func(line string) (path string, match Match, ok bool)
 
 func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emit func(Found) error) (searched, error) {
-	root, err := rooted(p.Folder)
+	root, err := rooted(string(p.Folder))
 	if err != nil {
 		return searched{}, err
 	}
@@ -133,15 +137,15 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := exec.CommandContext(runCtx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
-	cmd.Dir = filepath.Clean(p.Folder)
-	var said bytes.Buffer
-	cmd.Stderr = &said
+	cmd.Dir = string(p.Folder)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return searched{}, err
 	}
-	if startErr := cmd.Start(); startErr != nil {
-		return searched{}, startErr
+	if err := cmd.Start(); err != nil {
+		return searched{}, err
 	}
 	result, err := scanSearch(out, cmp.Or(p.Limit, searchDefault), parse, emit)
 	stop()
@@ -150,7 +154,7 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 		return searched{}, err
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](waited); ok && exit.ExitCode() > 1 && !result.Truncated && ctx.Err() == nil {
-		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(said.String())}
+		return searched{}, &api.Error{Code: api.CodeBadRequest, Message: strings.TrimSpace(stderr.String())}
 	}
 	return result, nil
 }
@@ -167,8 +171,8 @@ func scanSearch(out io.Reader, limit uint, parse searchLineParser, emit func(Fou
 		if path, match, ok := parse(line); ok {
 			path = strings.TrimPrefix(path, "./")
 			if path != found.Path && len(found.Matches) > 0 {
-				if emitErr := emit(found); emitErr != nil {
-					return searched{}, emitErr
+				if err := emit(found); err != nil {
+					return searched{}, err
 				}
 				found.Matches = nil
 			}

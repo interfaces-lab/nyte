@@ -5,7 +5,7 @@ import type { QuestionDock } from "@nyte-ai/sdk/react";
 import type { ActivityRecord, IdChat, Params } from "@nyte-ai/sdk/server";
 import { openAsks } from "@nyte-ai/sdk/view";
 import type { OpenAsks } from "@nyte-ai/sdk/view";
-import { useActiveChat } from "../chat/active-chat.tsx";
+import { useChatPresentation } from "../chat/active-chat.tsx";
 import { SUBAGENT_TITLE } from "../chat/agent-status.ts";
 import { useChatTasks } from "../chat/chat-tasks.tsx";
 import { describeError } from "../computers/connection.ts";
@@ -33,7 +33,7 @@ const Asks = createContext<ChatAsks | undefined>(undefined);
  * the composer: its own, then those of the subagents it started that wait on the owner.
  */
 export function ChatAsksProvider({ chat, children }: { chat: IdChat; children: ReactNode }) {
-  const { connection, away } = useActiveChat();
+  const { connection, away } = useChatPresentation();
   const activity = useServerFeeds().activity;
   const records = activity.status === "ready" ? activity.data.records : NO_RECORDS;
   const agents = useChatTasks().agents.filter((agent) => agent.state === "waiting");

@@ -20,7 +20,8 @@ import { appearance as appearanceStore, useAppearance } from "../theme/appearanc
 import type { Appearance } from "../theme/appearance-store.ts";
 import { diffStyles } from "./diff.stylex.ts";
 
-function patchDigest(patch: string): string {
+/** A short digest of a patch's text, for cache keys and the viewed marks that follow a file's changes. */
+export function patchDigest(patch: string): string {
   let low = 0x81_1c_9d_c5;
   let high = 0x01_00_01_93;
 

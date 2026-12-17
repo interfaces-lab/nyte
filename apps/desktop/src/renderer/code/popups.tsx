@@ -45,7 +45,7 @@ export interface CompletionPopupState {
   readonly resolvedDetail: CompletionCandidate | undefined;
 }
 
-export interface LocationPreviewItem {
+interface LocationPreviewItem {
   readonly target: DefinitionTarget;
   readonly snippet: string;
 }

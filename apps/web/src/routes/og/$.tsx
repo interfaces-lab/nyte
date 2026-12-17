@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ImageResponse } from "takumi-js/response";
+import { fixed } from "~/lib/cache";
 import { findPage } from "~/lib/docs";
 import type { DocPage } from "~/lib/docs";
 import { appName, designRoute } from "~/lib/shared";
@@ -26,14 +27,19 @@ export const Route = createFileRoute("/og/$")({
           return new ImageResponse(<LandingCard page={page} />, {
             ...cardSize,
             fonts: cardFonts(),
+            headers: fixed,
           });
         }
 
         if (page.url.startsWith(`${designRoute}/`)) {
-          return new ImageResponse(<PageCard page={page} />, { ...cardSize, fonts: cardFonts() });
+          return new ImageResponse(<PageCard page={page} />, {
+            ...cardSize,
+            fonts: cardFonts(),
+            headers: fixed,
+          });
         }
 
-        return new ImageResponse(<DocsCard page={page} />, cardSize);
+        return new ImageResponse(<DocsCard page={page} />, { ...cardSize, headers: fixed });
       },
     },
   },

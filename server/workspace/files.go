@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,22 +20,6 @@ const (
 	restFor      = 4
 	pendingLimit = 64
 )
-
-type FilesChange struct {
-	api.Object
-	Cursor  Cursor   `json:"cursor"`
-	Root    string   `json:"root"`
-	Folders []string `json:"folders"`
-}
-
-type Listed struct {
-	api.Object
-	Cursor    Cursor   `json:"cursor"`
-	Root      string   `json:"root"`
-	Files     []string `json:"files"`
-	Ignored   []string `json:"ignored"`
-	Truncated bool     `json:"truncated,omitzero"`
-}
 
 type tree struct {
 	lease
@@ -67,17 +50,29 @@ func (w *Workspace) tree(folder string) (*tree, func(), error) {
 		return nil, nil, err
 	}
 	w.mu.Lock()
+	if t, ok := w.trees[folder]; ok {
+		t.hold()
+		w.mu.Unlock()
+		return t, t.release, nil
+	}
+	w.mu.Unlock()
+
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
+	}
+	made := &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
+	made.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, made.changed)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	w.mu.Lock()
 	defer w.mu.Unlock()
 	t, ok := w.trees[folder]
-	if !ok {
-		if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
-			return nil, nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is not a folder"}
-		}
-		t = &tree{root: folder, cursor: Cursor(time.Now().UnixNano()), woken: make(chan struct{}), listed: make(chan struct{}), full: true, pending: map[string]struct{}{}}
-		t.stream, err = fsevents.Watch(fsevents.Options{Paths: []string{folder}, Exclude: []string{filepath.Join(folder, ".git", "objects"), filepath.Join(folder, ".git", "logs")}}, t.changed)
-		if err != nil {
-			return nil, nil, err
-		}
+	if ok {
+		made.stream.Close() // Another call watched it first.
+	} else {
+		t = made
 		t.release = w.letGo(&t.lease, func() { w.unwatch(t) })
 		w.trees[folder] = t
 	}
@@ -92,74 +87,6 @@ func (w *Workspace) unwatch(t *tree) {
 		t.stream.Close()
 		t.stir()
 	}
-}
-
-func (w *Workspace) list(ctx context.Context, _ api.Owner, p folderParams) (Listed, error) {
-	t, letGo, err := w.tree(p.Folder)
-	if err != nil {
-		return Listed{}, err
-	}
-	defer letGo()
-	t.stream.Flush()
-	now, cursor, _, err := w.latest(ctx, t)
-	if err != nil {
-		return Listed{}, err
-	}
-	return Listed{Cursor: cursor, Root: t.root, Files: now.files, Ignored: now.ignored, Truncated: now.truncated}, nil
-}
-
-func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
-	t, letGo, err := w.tree(p.Folder)
-	if err != nil {
-		return api.None{}, err
-	}
-	defer letGo()
-	var sent *listing
-	for {
-		now, cursor, wake, err := w.latest(ctx, t)
-		if err != nil {
-			return api.None{}, err
-		}
-		if sent != now {
-			event := FilesChange{Cursor: cursor, Root: t.root, Folders: []string{}}
-			if sent != nil {
-				event.Folders = changedFolders(sent, now)
-			}
-			if sent == nil || len(event.Folders) > 0 {
-				if emitErr := emit(event); emitErr != nil {
-					return api.None{}, emitErr
-				}
-			}
-		}
-		sent = now
-		if waitErr := waitSettled(ctx, wake); waitErr != nil {
-			return api.None{}, waitErr
-		}
-	}
-}
-
-// changedFolders names the folders whose entries differ between two
-// listings, sorted, each with a trailing slash and the root as "".
-func changedFolders(before, after *listing) []string {
-	folders := map[string]bool{}
-	for _, lists := range [][2][]string{{before.files, after.files}, {before.ignored, after.ignored}} {
-		old, now := lists[0], lists[1]
-		for len(old)+len(now) > 0 {
-			var path string
-			switch {
-			case len(now) == 0 || len(old) > 0 && old[0] < now[0]:
-				path, old = old[0], old[1:]
-			case len(old) == 0 || now[0] < old[0]:
-				path, now = now[0], now[1:]
-			default:
-				old, now = old[1:], now[1:]
-				continue
-			}
-			at := strings.LastIndexByte(strings.TrimSuffix(path, "/"), '/')
-			folders[path[:at+1]] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(folders))
 }
 
 func (w *Workspace) latest(ctx context.Context, t *tree) (*listing, Cursor, <-chan struct{}, error) {
@@ -187,7 +114,7 @@ func (t *tree) changed(events []fsevents.Event) {
 		switch {
 		case event.Rescan, changed == ".", changed == ".git", changed == ".git/index", changed == ".git/info/exclude", isIgnore:
 			t.full, wakeListing, wakeDisk = true, true, true
-		case inGitDir(changed):
+		case strings.Contains("/"+changed+"/", "/.git/"):
 		case t.listing != nil && ancestorMatches(changed, func(dir string) bool { return hasSorted(t.listing.ignored, dir) }):
 			wakeDisk = true
 		case len(t.pending) >= pendingLimit:
@@ -224,7 +151,7 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	t.reading.Lock()
 	defer t.reading.Unlock()
 	t.mu.Lock()
-	held, cursor, full := t.listing, t.cursor, t.full || t.listing == nil
+	last, cursor, full := t.listing, t.cursor, t.full || t.listing == nil
 	var paths map[string]struct{}
 	if len(t.pending) > 0 {
 		paths, t.pending = t.pending, map[string]struct{}{}
@@ -232,7 +159,7 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	t.full = false
 	t.mu.Unlock()
 	if !full && len(paths) == 0 {
-		return held, cursor, nil
+		return last, cursor, nil
 	}
 	var (
 		read    *listing
@@ -258,11 +185,11 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 				slices.Sort(read.ignored)
 				read.files, read.ignored = slices.Compact(read.files), slices.Compact(read.ignored)
 				t.rested = time.Now().Add(restFor * time.Since(began))
-				changed = held == nil || held.truncated != read.truncated || !slices.Equal(held.files, read.files) || !slices.Equal(held.ignored, read.ignored)
+				changed = last == nil || last.truncated != read.truncated || !slices.Equal(last.files, read.files) || !slices.Equal(last.ignored, read.ignored)
 			}
 		}
 	} else {
-		read, changed, err = t.incremental(ctx, held, paths)
+		read, changed, err = t.incremental(ctx, last, paths)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -277,21 +204,21 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 	return t.listing, t.cursor, nil
 }
 
-func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]struct{}) (*listing, bool, error) {
+func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]struct{}) (*listing, bool, error) {
 	var present []seenPath
 	for changed := range paths {
-		info, statErr := os.Lstat(joinRoot(t.root, changed))
-		if statErr != nil {
+		info, err := os.Lstat(joinRoot(t.root, changed))
+		if err != nil {
 			continue
 		}
-		if info.IsDir() && hasSorted(held.ignored, changed+"/") || !info.IsDir() && (hasSorted(held.files, changed) || hasSorted(held.ignored, changed)) {
+		if info.IsDir() && hasSorted(prev.ignored, changed+"/") || !info.IsDir() && (hasSorted(prev.files, changed) || hasSorted(prev.ignored, changed)) {
 			delete(paths, changed)
 			continue
 		}
 		present = append(present, seenPath{changed, info.Mode()})
 	}
 	if len(paths) == 0 {
-		return held, false, nil
+		return prev, false, nil
 	}
 	var ignored map[string]bool
 	if len(present) > 0 {
@@ -310,7 +237,7 @@ func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]
 			delta.ignored = append(delta.ignored, listed)
 		}
 	}
-	budget := max(0, listLimit-len(held.files)-len(held.ignored))
+	budget := max(0, listLimit-len(prev.files)-len(prev.ignored))
 	for _, item := range present {
 		if ancestorMatches(item.path, func(dir string) bool { return ignored[dir] }) || ignored["./"] && strings.Contains(item.path, "/") {
 			continue
@@ -325,24 +252,24 @@ func (t *tree) incremental(ctx context.Context, held *listing, paths map[string]
 			delta.walk(t.root, item.path, ignored, budget)
 		}
 	}
-	files, filesChanged := mergeListing(held.files, paths, delta.files)
-	ignoredList, ignoredChanged := mergeListing(held.ignored, paths, delta.ignored)
-	truncated := held.truncated || delta.truncated
-	if !filesChanged && !ignoredChanged && truncated == held.truncated {
-		return held, false, nil
+	files, filesChanged := mergeListing(prev.files, paths, delta.files)
+	ignoredList, ignoredChanged := mergeListing(prev.ignored, paths, delta.ignored)
+	truncated := prev.truncated || delta.truncated
+	if !filesChanged && !ignoredChanged && truncated == prev.truncated {
+		return prev, false, nil
 	}
 	return &listing{files: files, ignored: ignoredList, truncated: truncated}, true, nil
 }
 
 // mergeListing drops what held has at or under the changed paths and adds
 // what is there now.
-func mergeListing(held []string, paths map[string]struct{}, added []string) ([]string, bool) {
-	merged := slices.DeleteFunc(slices.Clone(held), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })
+func mergeListing(prev []string, paths map[string]struct{}, added []string) ([]string, bool) {
+	merged := slices.DeleteFunc(slices.Clone(prev), func(listed string) bool { return under(strings.TrimSuffix(listed, "/"), paths) })
 	merged = append(merged, added...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
-	if slices.Equal(held, merged) {
-		return held, false
+	if slices.Equal(prev, merged) {
+		return prev, false
 	}
 	return merged, true
 }
@@ -353,10 +280,10 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	return cursor, err
 }
 
-// Ignored asks git which paths under root it ignores, as files.list lists
+// Ignored asks git which paths under root it ignores, as files.watch lists
 // them: relative to root, a folder with a trailing slash, and ./ when root
 // itself is ignored. An ignored folder stands for everything in it. paths
-// narrow the question to those paths; none asks about all of root. A root
+// narrow the question to those paths, and none asks about all of root. A root
 // outside any repository ignores nothing.
 func Ignored(ctx context.Context, root string, paths []string) (map[string]bool, error) {
 	out, err := ask(ctx, root, []string{"GIT_LITERAL_PATHSPECS=1"}, nil, append([]string{"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--"}, paths...)...)
@@ -385,26 +312,23 @@ func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	out, err := ask(ctx, resolved, nil, nil, "rev-parse", "--show-toplevel")
-	if _, ok := errors.AsType[*gitError](err); ok {
-		return nil, false, nil
-	}
-	if err != nil {
+	g, err := GitOf(ctx, resolved)
+	if err != nil || g.Top == "" {
 		return nil, false, err
 	}
-	top := strings.TrimSuffix(string(out), "\n")
+	top := g.Top
 	rel, err := filepath.Rel(top, resolved)
 	if err != nil {
 		return nil, false, err
 	}
 
 	// git ls-files run from inside an ignored folder fails, so ask from the top.
-	var asked []string
+	var paths []string
 	prefix := ""
 	if rel != "." {
-		asked, prefix = []string{rel}, filepath.ToSlash(rel)+"/"
+		paths, prefix = []string{rel}, filepath.ToSlash(rel)+"/"
 	}
-	ignored, err := Ignored(ctx, top, asked)
+	ignored, err := Ignored(ctx, top, paths)
 	if err != nil {
 		return nil, false, err
 	}
@@ -459,14 +383,6 @@ func (l *listing) list(listed string, mode fs.FileMode, ignored map[string]bool)
 	} else {
 		l.files = append(l.files, listed)
 	}
-}
-
-func inGitDir(p string) bool {
-	if strings.HasPrefix(p, ".git") {
-		return len(p) == 4 || p[4] == '/'
-	}
-	i := strings.Index(p, "/.git")
-	return i >= 0 && (i+5 == len(p) || p[i+5] == '/')
 }
 
 func hasSorted(s []string, x string) bool {

@@ -1,3 +1,4 @@
+/** Nyte's thinking levels, from none to the most. */
 export const MODEL_THINKING_LEVELS = [
   "off",
   "minimal",
@@ -8,111 +9,71 @@ export const MODEL_THINKING_LEVELS = [
   "max",
 ] as const;
 
-export type ModelThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
-
-export type ThinkingLevel = Exclude<ModelThinkingLevel, "off">;
+type ThinkingLevel = (typeof MODEL_THINKING_LEVELS)[number];
 
 /** What a model sends for each Nyte thinking level. `null` means the level is not offered. */
-export type ThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
+export type ThinkingLevelMap = Readonly<Partial<Record<ThinkingLevel, string | null>>>;
 
+/** The modes a model can run in besides its default: priority processing, or OpenAI's Daybreak. */
 export const MODEL_MODES = ["fast", "daybreak"] as const;
 
-export type ModelMode = (typeof MODEL_MODES)[number];
+export type Mode = (typeof MODEL_MODES)[number];
 
-/** The wire formats this package speaks. A plugin can add more. */
-export type KnownApi = "anthropic-messages" | "openai-responses";
+/** The wire formats Nyte's clients speak. */
+export const APIS = ["anthropic-messages", "openai-responses", "openai-completions"] as const;
 
-export type Api = KnownApi | (string & {});
-
-export type ProviderId = string;
-
-export type CacheRetention = "none" | "short" | "long";
-
-/** Prompt-cache lifetimes in seconds. */
-export type ModelPromptCache = Partial<Record<Exclude<CacheRetention, "none">, number>>;
-
-export interface ModelCostRates {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
-
-export interface ModelCostTier extends ModelCostRates {
-  inputTokensAbove: number;
-}
+export type Api = (typeof APIS)[number];
 
 /** Dollars per million tokens. */
-export interface ModelCost extends ModelCostRates {
-  tiers?: ModelCostTier[];
+export interface TokenRates {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
 }
 
-export interface AnthropicAllowedFallbackModel {
-  provider: ProviderId;
-  model: string;
-  cost: ModelCost;
+/** The rates a request pays once its input is over `inputTokensAbove`. */
+export interface ModelCostTier extends TokenRates {
+  readonly inputTokensAbove: number;
 }
 
-export type SessionAffinityFormat = "openai" | "openai-nosession" | "openrouter";
-
-export interface OpenAIResponsesCompat {
-  supportsDeveloperRole?: boolean;
-  supportsMidConvoSystemMessages?: boolean;
-  sessionAffinityFormat?: SessionAffinityFormat;
-  supportsLongCacheRetention?: boolean;
-  supportsStrictMode?: boolean;
-  supportsOpenAIGrammarTools?: boolean;
-  supportsAdditionalTools?: boolean;
-  supportsToolSearch?: boolean;
-  supportsExplicitPromptCacheMode?: boolean;
+/** A model's rates, with the tiers that replace them for long inputs. */
+export interface ModelCost extends TokenRates {
+  readonly tiers?: readonly ModelCostTier[];
 }
 
-export interface AnthropicMessagesCompat {
-  supportsEagerToolInputStreaming?: boolean;
-  supportsLongCacheRetention?: boolean;
-  sendSessionAffinityHeaders?: boolean;
-  supportsCacheControlOnTools?: boolean;
-  supportsTemperature?: boolean;
-  forceAdaptiveThinking?: boolean;
-  allowEmptySignature?: boolean;
-  supportsStrictTools?: boolean;
-  supportsMidConvoSystemMessages?: boolean;
-  supportsMidConvoToolChanges?: boolean;
-  allowedFallbackModels?: AnthropicAllowedFallbackModel[];
-  supportsToolReferences?: boolean;
-}
-
-/** A model the engine can call: one models.dev entry, read through its provider row and the corrections table. */
-export interface Model<TApi extends Api = Api> {
-  id: string;
-  name: string;
+/**
+ * A model Nyte can call, as the catalog publishes it and a client runs it: one models.dev entry
+ * read through its provider row, with Nyte's and then the owner's `models.json` applied.
+ */
+export interface Model {
+  readonly id: string;
+  readonly name: string;
   /** The wire format. */
-  api: TApi;
-  provider: ProviderId;
-  baseUrl: string;
+  readonly api: Api;
+  readonly provider: string;
+  readonly baseUrl: string;
   /** models.dev's family, such as `claude-opus`. */
-  family?: string;
-  /** models.dev's canonical id, such as `anthropic/claude-opus-5`: the key of the corrections table. */
-  canonicalId?: string;
-  status?: "alpha" | "beta" | "deprecated";
-  /** Set when the provider listed this id and its details were borrowed from `borrowedFrom`. */
-  borrowedFrom?: string;
-  reasoning: boolean;
-  modes?: ModelMode[];
-  variant?: { modes: ModelMode[]; base: string };
-  thinkingLevelMap?: ThinkingLevelMap;
+  readonly family?: string;
+  /** models.dev's canonical ID, such as `anthropic/claude-opus-5`. */
+  readonly canonicalId?: string;
+  /** Such as `beta` or `deprecated`. */
+  readonly status?: string;
+  readonly reasoning: boolean;
+  readonly modes?: readonly Mode[];
+  readonly thinkingLevelMap?: ThinkingLevelMap;
   /** Price factor per service tier, such as `{ priority: 2, flex: 0.5 }`. */
-  serviceTiers?: Partial<Record<string, number>>;
-  promptCache?: ModelPromptCache;
-  input: ("text" | "image")[];
-  cost: ModelCost;
-  contextWindow: number;
-  maxTokens: number;
-  samplingParams?: Record<string, unknown>;
-  headers?: Record<string, string>;
-  compat?: TApi extends "openai-responses"
-    ? OpenAIResponsesCompat
-    : TApi extends "anthropic-messages"
-      ? AnthropicMessagesCompat
-      : never;
+  readonly serviceTiers?: Readonly<Record<string, number>>;
+  /** Prompt-cache lifetimes in seconds. */
+  readonly promptCache?: { readonly short?: number; readonly long?: number };
+  readonly input: readonly ("text" | "image")[];
+  readonly cost: ModelCost;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  /** Sent in every request's body, such as `temperature`. */
+  readonly samplingParams?: Readonly<Record<string, unknown>>;
+  /** Sent with every request; a value is resolved as `models.json` describes. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /** What the provider's endpoint does differently from the wire format's own, by flag. */
+  readonly compat?: Readonly<Record<string, unknown>>;
 }

@@ -40,26 +40,18 @@ describe("file runtime store", () => {
     assert.equal(workbench.getView(key).active, tabs[0]?.id);
   });
 
-  test("drafts survive tab switches and stay apart between workspaces", () => {
+  test("unsaved changes stay with their tab across switches and apart between workspaces", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);
     const other = "/other-workspace";
     store.actions.open(key, first);
-    store.actions.setDraft(key, first.path, {
-      contents: "unsaved",
-      savedContents: "disk",
-      version: "v1",
-    });
+    store.actions.setDirty(key, first.path, true);
     store.actions.open(key, second);
     store.actions.open(other, first);
-    store.actions.setDraft(other, first.path, {
-      contents: "other draft",
-      savedContents: "disk",
-      version: "v1",
-    });
+    store.actions.setDirty(other, first.path, false);
 
-    assert.equal(store.getView(key).tabs[0]?.draft?.contents, "unsaved");
-    assert.equal(store.getView(other).tabs[0]?.draft?.contents, "other draft");
+    assert.equal(store.getView(key).tabs[0]?.dirty, true);
+    assert.equal(store.getView(other).tabs[0]?.dirty, false);
     assert.notEqual(store.getView(key).tabs[0]?.id, store.getView(other).tabs[0]?.id);
   });
 
@@ -67,33 +59,25 @@ describe("file runtime store", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);
     store.actions.open(key, first);
-    store.actions.setDraft(key, first.path, {
-      contents: "unsaved",
-      savedContents: "disk",
-      version: "v1",
-    });
+    store.actions.setDirty(key, first.path, true);
 
     const id = store.getView(key).tabs[0]?.id ?? "";
     assert.equal(store.actions.close(key, id), false);
     assert.equal(workbench.getView(key).tabs.length, 1);
     store.actions.cancelClose(key);
-    assert.equal(store.getView(key).tabs[0]?.draft?.contents, "unsaved");
+    assert.equal(store.getView(key).tabs[0]?.dirty, true);
     store.actions.close(key, id);
     store.actions.discardClose(key);
     assert.equal(workbench.getView(key).tabs.length, 0);
   });
 
-  test("unsaved closes wait in request order and cancel keeps the remaining drafts", () => {
+  test("unsaved closes wait in request order and cancel keeps the remaining tabs unsaved", () => {
     const workbench = createWorkbenchStore();
     const store = createFileTabStore(workbench);
 
     for (const location of [first, second, third]) {
       store.actions.open(key, location);
-      store.actions.setDraft(key, location.path, {
-        contents: location.path,
-        savedContents: "disk",
-        version: "v1",
-      });
+      store.actions.setDirty(key, location.path, true);
     }
 
     const tabs = store.getView(key).tabs;
@@ -114,8 +98,8 @@ describe("file runtime store", () => {
     store.actions.cancelClose(key);
     assert.equal(store.getView(key).pendingClose, undefined);
     assert.deepEqual(
-      store.getView(key).tabs.map((tab) => tab.draft?.contents),
-      [second.path, third.path],
+      store.getView(key).tabs.map((tab) => tab.dirty),
+      [true, true],
     );
   });
 
@@ -156,16 +140,12 @@ describe("file runtime store", () => {
 
     for (const location of [first, second]) {
       store.actions.open(key, location);
-      store.actions.setDraft(key, location.path, {
-        contents: "draft",
-        savedContents: "disk",
-        version: "v1",
-      });
+      store.actions.setDirty(key, location.path, true);
     }
 
     for (const tab of store.getView(key).tabs) store.actions.close(key, tab.id);
     store.actions.setSaving(key, second.path, true);
-    store.actions.setDraft(key, second.path, undefined);
+    store.actions.setDirty(key, second.path, false);
     store.actions.discardClose(key);
     assert.equal(store.getView(key).pendingClose?.path, second.path);
     store.actions.setSaving(key, second.path, false);

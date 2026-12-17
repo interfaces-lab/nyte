@@ -28,16 +28,22 @@ const (
 	notWaitingMsg = "No device with that key is waiting to pair: it may have given up, or the window closed."
 )
 
-// Answer reports the state of a pairing request.
+// Answer says where a device's request to pair stands.
 type Answer string
 
 const (
-	AnswerWaiting  Answer = "waiting"
-	AnswerPaired   Answer = "paired"
+	// AnswerWaiting is a request the owner hasn't answered.
+	AnswerWaiting Answer = "waiting"
+	// AnswerPaired is a request the owner confirmed.
+	AnswerPaired Answer = "paired"
+	// AnswerRejected is a request the owner turned away.
 	AnswerRejected Answer = "rejected"
-	AnswerClosed   Answer = "closed"
+	// AnswerClosed is a request whose pairing window closed before the owner
+	// answered.
+	AnswerClosed Answer = "closed"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Answer against.
 func (Answer) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{AnswerWaiting, AnswerPaired, AnswerRejected, AnswerClosed}}
 }
@@ -134,20 +140,6 @@ func newPairs(dir string) *pairs {
 	}
 }
 
-func (p *pairs) load() error {
-	var devices []PairedDevice
-	if err := readJSONFile(p.path, &devices); err != nil {
-		return err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, device := range devices {
-		device.Connected = 0
-		p.devices[device.Key] = device
-	}
-	return nil
-}
-
 // admit atomically checks pairing and tracks the connection so removePairing
 // cannot miss an active owner session.
 func (p *pairs) admit(key string, cancel context.CancelCauseFunc) (func(), bool) {
@@ -239,18 +231,6 @@ func (p *pairs) save(devices map[string]PairedDevice) error {
 		listed = []PairedDevice{}
 	}
 	return writeJSONFile(p.path, listed)
-}
-
-func (t *Node) pairingMethods() []api.Method {
-	return []api.Method{
-		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and its name as server.version reports it, which is what the device saves the server under until it connects and follows server.watch. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
-		api.Stream("server.pairing.watch", "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.", t.watchPairing, api.Local, api.Repeatable),
-		api.Define("server.pairing.confirm", "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.", t.confirmPairing, api.Local),
-		api.Define("server.pairing.reject", "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.", t.rejectPairing, api.Local),
-		api.Define("server.pairing.close", "Close the window: the link stops working and the devices waiting are told it closed. Paired devices stay paired. Calling it with no window open changes nothing.", t.closePairing, api.Local),
-		api.Define("server.pairing.remove", "Unpair a device, by its node key. Its connections end, and it can't reach the server again unless it pairs again. If no device with that key is paired, the call fails with not_found.", t.removePairing, api.Local),
-		api.Stream("server.pairing.request", "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see. The first event says waiting, with the code to show: the owner confirms only when theirs matches. The last says how it ended: paired, then connect again, rejected, or closed when the window closed or another device was paired. A token that isn't the open link's, or a device rejected through it, is denied. Cancel the request to give up.", t.requestPairing),
-	}
 }
 
 func (t *Node) openPairing(context.Context, api.Owner, api.None) (opened, error) {

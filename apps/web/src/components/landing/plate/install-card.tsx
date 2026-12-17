@@ -1,13 +1,11 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { props } from "@stylexjs/stylex";
-import { glyphs } from "~/lib/glyphs";
+import { Icon } from "@nyte-ai/ui/icon";
 import { Link } from "@tanstack/react-router";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
 import { CopyCommand } from "./copy-command";
 import { ScanMoon } from "./scan-moon";
-
-const { IconArrowDown } = glyphs;
 
 export function InstallCard() {
   const release = useMacRelease();
@@ -38,7 +36,7 @@ export function InstallCard() {
           href={release?.downloadUrl ?? `${releasesUrl}/latest`}
           className="mt-8 inline-flex h-11 items-center gap-2 rounded-full bg-foreground pr-5 pl-4 text-body font-medium text-background outline-none transition active:scale-[0.96] hover:bg-foreground/85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <IconArrowDown size={16} />
+          <Icon name="arrow-down" />
           Download for Mac
         </a>
         <p className="mt-3 text-fine/5 text-muted-foreground">Apple Silicon.</p>
@@ -53,11 +51,12 @@ export function InstallCard() {
           Building your own?{" "}
           <Link
             to="/docs/$"
-            params={{ _splat: "build/composition" }}
+            params={{ _splat: "cli" }}
+            hash="api"
             {...props(intent.primary)}
             className="text-muted-foreground hover:underline"
           >
-            Build an agent app
+            Call the server’s API
           </Link>
         </p>
       </div>

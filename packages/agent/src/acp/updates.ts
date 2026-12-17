@@ -1,7 +1,7 @@
-import type { ChatsWrite } from "@nyte-ai/sdk/server";
-import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
+import type { ApiJSONObject, ChatsWrite } from "@nyte-ai/sdk/server";
 import type { AgentWriter } from "../agents/writer.ts";
-import type { Turn } from "../turn.ts";
+import type { TurnSink } from "../harness/harness.ts";
+import { nonEmpty } from "../read.ts";
 import type { AcpAgent } from "./agents.ts";
 import type {
   CompactionUpdate,
@@ -16,6 +16,9 @@ import type {
 
 interface ActiveToolCall {
   readonly name: string;
+  kind: string | undefined;
+  input: ApiJSONObject;
+  locations: readonly string[];
   content: readonly ToolContent[];
   rawOutput?: unknown;
   streamedOutput: string;
@@ -79,12 +82,8 @@ export function createMessageStream(
   };
 }
 
-export function createTurnUpdateTracker(
-  agent: AcpAgent,
-  turn: Turn,
-  writer: AgentWriter,
-  nyteToolNames: ReadonlySet<string> | undefined,
-): TurnUpdateTracker {
+export function createTurnUpdateTracker(agent: AcpAgent, sink: TurnSink): TurnUpdateTracker {
+  const { writer } = sink;
   const writeMessage = createMessageStream(writer);
   const activeCalls = new Map<string, ActiveToolCall>();
   const terminalLinks = new Map<string, string>();
@@ -126,27 +125,26 @@ export function createTurnUpdateTracker(
     let active = activeCalls.get(call.id);
 
     if (active === undefined) {
-      const rawName = call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool";
       active = {
-        name:
-          (nyteToolNames === undefined ? undefined : matchNyteToolName(rawName, nyteToolNames)) ??
-          rawName,
+        name: call.name ?? agent.extractToolName?.(call) ?? call.kind ?? "tool",
+        kind: call.kind,
+        input: {},
+        locations: [],
         content: [],
         streamedOutput: "",
         isComplete: false,
       };
       activeCalls.set(call.id, active);
-      writer.tool({ id: call.id, name: active.name, input: call.rawInput ?? {} });
-    } else if (call.rawInput !== undefined) {
-      writer.tool({ id: call.id, name: active.name, input: call.rawInput });
     }
 
     if (active.isComplete) return;
-    if (call.content !== undefined) {
-      active.content = call.content;
-      registerTerminalLinks(call.id, call.content);
-    }
+    active.kind = call.kind ?? active.kind;
+    if (call.rawInput !== undefined) active.input = call.rawInput;
+    if (call.locations !== undefined) active.locations = call.locations;
+    if (call.content !== undefined) active.content = call.content;
     if (call.rawOutput !== undefined) active.rawOutput = call.rawOutput;
+    writer.tool({ id: call.id, ...nyteCall(active) });
+    if (call.content !== undefined) registerTerminalLinks(call.id, call.content);
 
     const textOutput = streamToolText(call.id, active);
 
@@ -197,9 +195,9 @@ export function createTurnUpdateTracker(
     lastPlans.set(key, signature);
 
     const callId = `plan_${++planSeq}`;
-    const todos = entries.map((entry) => ({ content: entry.content, status: entry.status }));
+    const plan = entries.map((entry) => ({ step: entry.content, status: entry.status }));
 
-    writer.tool({ id: callId, name: "update_plan", input: { todos } });
+    writer.tool({ id: callId, name: "update_plan", input: { plan } });
     writer.toolResult(callId, { text: formatPlanText(entries), outcome: "ok" });
   };
 
@@ -267,7 +265,7 @@ export function createTurnUpdateTracker(
     }
 
     if (terminal.exit === undefined) {
-      turn.reportJob(terminal.terminalId, {
+      sink.reportJob(terminal.terminalId, {
         state: "working",
         title: active.command,
         msg: "Running in agent terminal.",
@@ -281,7 +279,7 @@ export function createTurnUpdateTracker(
       terminal.exit.signal !== undefined;
     const exitSummary = formatTerminalExit(terminal.exit.code, terminal.exit.signal);
 
-    turn.reportJob(terminal.terminalId, {
+    sink.reportJob(terminal.terminalId, {
       state: failed ? "error" : "done",
       title: active.command,
       msg: exitSummary,
@@ -328,7 +326,7 @@ export function createTurnUpdateTracker(
       case "in_progress":
         if (!active.liveShown) {
           active.liveShown = true;
-          turn.progress(`compaction_${compaction.compactionId}`, "compaction", "");
+          sink.progress(`compaction_${compaction.compactionId}`, "compaction", "");
         }
         return;
       case "completed":
@@ -353,7 +351,7 @@ export function createTurnUpdateTracker(
     if (active === undefined) {
       active = { summary: "", liveShown: true };
       compactions.set(compactionId, active);
-      turn.progress(`compaction_${compactionId}`, "compaction", "");
+      sink.progress(`compaction_${compactionId}`, "compaction", "");
     }
     active.summary += text;
   };
@@ -513,11 +511,33 @@ function formatToolResultText(
   return JSON.stringify(rawOutput);
 }
 
-function matchNyteToolName(name: string, offered: ReadonlySet<string>): string | undefined {
-  const bare = name.replace(/^mcp_+/u, "");
+function nyteCall({ name, kind, input, locations, content }: ActiveToolCall): {
+  readonly name: string;
+  readonly input: ApiJSONObject;
+} {
+  const diff = content.find((item) => item.type === "diff");
+  const file = diff?.path ?? locations[0] ?? nonEmpty(input["path"]);
 
-  if (!bare.startsWith(TOOLS_SERVER_NAME)) return undefined;
-  const tool = bare.slice(TOOLS_SERVER_NAME.length).replace(/^[_.:/-]+/u, "");
-
-  return offered.has(tool) ? tool : undefined;
+  switch (kind) {
+    case "execute":
+      return typeof input["command"] === "string" ? { name: "shell", input } : { name, input };
+    case "read":
+      return file === undefined
+        ? { name, input }
+        : { name: "read", input: { ...input, path: file } };
+    case "edit":
+    case "delete":
+    case "move":
+      return file === undefined
+        ? { name, input }
+        : { name: "edit", input: { ...input, path: file } };
+    case "search":
+      return nonEmpty(input["pattern"] ?? input["query"]) === undefined
+        ? { name, input }
+        : { name: "search", input };
+    case "fetch":
+      return nonEmpty(input["url"]) === undefined ? { name, input } : { name: "web_fetch", input };
+    default:
+      return { name, input };
+  }
 }

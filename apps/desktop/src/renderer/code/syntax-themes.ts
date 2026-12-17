@@ -23,7 +23,7 @@ export type SyntaxTheme =
     };
 
 /** The highlighter and the light and dark themes a surface colors code with. */
-export interface HighlighterOptions {
+interface HighlighterOptions {
   readonly theme: { readonly light: string; readonly dark: string };
   readonly preferredHighlighter: "highlights" | "shiki-js";
 }
@@ -32,15 +32,9 @@ const syntaxThemeNames = new Map<string, string>();
 
 const syntaxListeners = new Set<() => void>();
 
-let codeOptions: HighlighterOptions = {
-  ...PIERRE_HIGHLIGHTER_OPTIONS,
-  preferredHighlighter: "highlights",
-};
+let codeOptions: HighlighterOptions = PIERRE_HIGHLIGHTER_OPTIONS;
 
-let editorOptions: HighlighterOptions = {
-  ...PIERRE_EDITOR_HIGHLIGHTER_OPTIONS,
-  preferredHighlighter: "highlights",
-};
+let editorOptions: HighlighterOptions = PIERRE_EDITOR_HIGHLIGHTER_OPTIONS;
 
 let started = false;
 

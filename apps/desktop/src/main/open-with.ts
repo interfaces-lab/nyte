@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { errorMessage } from "../shared/error-message.ts";
 
 export interface OpenedPath {
   readonly path: string;
@@ -34,9 +35,7 @@ export function createOpenWith(options: {
   return {
     add(path: string): void {
       opening = opening.then(() =>
-        openPath(path).catch((cause: unknown) =>
-          options.failed(path, cause instanceof Error ? cause.message : String(cause)),
-        ),
+        openPath(path).catch((cause: unknown) => options.failed(path, errorMessage(cause))),
       );
     },
     ready(): void {

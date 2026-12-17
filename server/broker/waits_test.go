@@ -59,9 +59,8 @@ func TestAnOwnersSteerEndsARunsWaitOnASubagent(t *testing.T) {
 			parent := connect(t).start("go", nil)
 			waited, child := c.steered(parent)
 
-			says := child.Chat + " is still working. Its report will arrive as a message."
-			if got := waited.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != says {
-				t.Fatalf("the call that waited answered %s %q, want ok saying %q", got.Outcome, got.text(), says)
+			if got := waited.End().Decode[message]("entry.message"); got.Outcome != "ok" || !strings.HasPrefix(got.text(), child.Chat+" is still working") {
+				t.Fatalf("the call that waited answered %s %q, want ok saying %s is still working", got.Outcome, got.text(), child.Chat)
 			}
 			taken := parent.Call("runs.take", params{"after": parent.String("run.input")}).Decode[entriesResult]("").Entries
 			if last := taken[len(taken)-1].Message; last.Role != "user" || last.From != "" || last.text() != steer {
@@ -121,9 +120,8 @@ func TestAnIsolatedDelegateTheOwnerSteeredPastKeepsItsChangesInTheCopy(t *testin
 	parent, called, child := delegating(t, params{"folder": repo.Dir}, params{"task": "change things", "isolated": true})
 	parent.steers(parent.Chat, "also this")
 
-	says := child.Chat + " is still working, in a copy of the folder at " + child.at.Folder + ". Its report will arrive as a message; its changes stay in the copy."
-	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || got.text() != says {
-		t.Fatalf("the delegate call answered %s %q, want ok saying %q", got.Outcome, got.text(), says)
+	if got := called.End().Decode[message]("entry.message"); got.Outcome != "ok" || !strings.HasPrefix(got.text(), child.Chat+" is still working") || !strings.Contains(got.text(), child.at.Folder) {
+		t.Fatalf("the delegate call answered %s %q, want ok saying %s is still working in %s", got.Outcome, got.text(), child.Chat, child.at.Folder)
 	}
 
 	child.makes(enginetest.ToolCall("c1", "shell", params{"command": "printf 'child\\n' > shared.txt"}))

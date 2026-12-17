@@ -1,27 +1,25 @@
 import { props } from "@stylexjs/stylex";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { Command } from "@nyte-ai/ui/command";
 import { Icon } from "@nyte-ai/ui/icon";
-import type { IconName } from "@nyte-ai/ui/icon";
-import { Kbd } from "@nyte-ai/ui/kbd";
-import { Tabs } from "@nyte-ai/ui/tabs";
-import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { paletteTabStyles } from "./palette-tabs.stylex.ts";
 import { Button } from "@nyte-ai/ui/button";
 import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fuzzyScore } from "@nyte-ai/sdk/view";
+import type { WorkbenchViewKey } from "../workbench/model.ts";
+import { fileActions } from "./file-store.ts";
+import type { FileTab } from "./file-store.ts";
+import type { FolderListing } from "./folder-listing.ts";
+import { characterAtColumn, lineAt, TAB_COLUMNS } from "./indentation.ts";
 import type { OutlineSymbol } from "./outline.ts";
 import { SymbolKindGlyph } from "@nyte-ai/ui/editor/symbol-kind";
 
 const MATCH_LIMIT = 50;
 
 type Mode =
-  | { readonly kind: "commands"; readonly needle: string }
   | { readonly kind: "files"; readonly needle: string }
   | {
       readonly kind: "line";
@@ -31,98 +29,69 @@ type Mode =
   | { readonly kind: "symbol"; readonly needle: string };
 
 type PaletteTarget =
-  | { readonly kind: "command"; readonly command: PaletteCommand }
   | { readonly kind: "file"; readonly file: MentionFile }
   | { readonly kind: "symbol"; readonly symbol: OutlineSymbol }
-  | { readonly kind: "line" };
+  | { readonly kind: "line"; readonly line: number; readonly column: number | undefined };
 
 interface Row {
   readonly target: PaletteTarget;
   readonly key: string;
   readonly label: string;
   readonly detail?: string;
-  readonly run: () => void;
 }
 
-/** A command the palette's Commands tab runs. */
-export interface PaletteCommand {
-  readonly key: string;
-  readonly label: string;
-  readonly icon: IconName;
-  readonly keys: readonly string[];
-  readonly group: string;
-  readonly run: () => void;
+interface Shown {
+  readonly query: string;
+  readonly files: readonly MentionFile[] | undefined;
+  readonly recent: readonly string[];
 }
 
-const TABS = [
-  { value: "commands", prefix: ">", label: "Commands", placeholder: "Run a command…" },
-  { value: "files", prefix: "", label: "Files", placeholder: "Go to file…" },
-  { value: "symbol", prefix: "@", label: "Symbols", placeholder: "Go to symbol…" },
-  { value: "line", prefix: ":", label: "Go to Line", placeholder: "Go to line…" },
-] as const satisfies readonly {
-  readonly value: Mode["kind"];
-  readonly prefix: string;
-  readonly label: string;
-  readonly placeholder: string;
-}[];
-
-export interface PaletteFile {
-  readonly path: string;
-  readonly contents: string;
-  readonly symbols: readonly OutlineSymbol[];
-}
-
+/**
+ * The editor's palette: Go to File with the files opened lately first, the active file's symbols after `@`, and a
+ * line after `:`. While closed it keeps what it last listed, so the folder's files changing costs it nothing.
+ */
 export function FilePalette({
+  viewKey,
   query,
   files,
   recent,
-  filesError,
-  onRetryFiles,
-  active,
+  activeFile,
+  activeContents,
+  symbols,
   onQueryChange,
-  onClose,
-  onOpenFile,
-  onGoTo,
-  commands,
-  shortcut,
 }: {
+  readonly viewKey: WorkbenchViewKey;
+  /** What the palette's input holds, undefined while the palette is closed. */
   readonly query: string | undefined;
-  readonly files: readonly MentionFile[] | undefined;
-  readonly recent: readonly MentionFile[];
-  readonly filesError: Error | null;
-  /** Reads the files again; without it the palette only says they couldn't be loaded. */
-  readonly onRetryFiles?: () => void;
-  readonly active: PaletteFile | undefined;
-  readonly onQueryChange: (query: string) => void;
-  readonly onClose: () => void;
-  readonly onOpenFile: (file: MentionFile) => void;
-  readonly onGoTo: (line: number, column: number | undefined) => void;
-  /** The Commands tab's rows. Undefined leaves the palette to files, symbols and lines, with no tabs. */
-  readonly commands?: readonly PaletteCommand[];
-  /** The keys that open the palette on Commands, shown in its input. */
-  readonly shortcut?: readonly string[];
+  readonly files: FolderListing;
+  /** Absolute paths, the one opened last first. */
+  readonly recent: readonly string[];
+  readonly activeFile: FileTab | undefined;
+  readonly activeContents: string | undefined;
+  readonly symbols: readonly OutlineSymbol[];
+  readonly onQueryChange: (query: string | undefined) => void;
 }): ReactElement {
-  const mode = paletteMode(query ?? "", commands !== undefined);
-  const tab = TABS.find((entry) => entry.value === mode.kind) ?? TABS[1];
-
+  const [shown, setShown] = useState<Shown>({ query: query ?? "", files: files.data, recent });
   const skipFinalFocus = useRef(false);
 
-  const run = (action: () => void): void => {
-    skipFinalFocus.current = true;
-    onClose();
-    action();
-  };
+  if (
+    query !== undefined &&
+    (query !== shown.query || files.data !== shown.files || recent !== shown.recent)
+  ) {
+    setShown({ query, files: files.data, recent });
+  }
 
-  const rows = paletteRows(mode, {
-    files,
-    recent,
-    active,
-    commands: commands ?? [],
-    onOpenFile,
-    onGoTo,
-  });
+  const mode = paletteMode(shown.query);
+  const lineCount = mode.kind === "line" ? activeContents?.split("\n").length : undefined;
 
-  const recentPaths = new Set(recent.map((file) => file.path));
+  const rows =
+    mode.kind === "files"
+      ? fileRows(shown.files, mode.needle, shown.recent)
+      : mode.kind === "symbol"
+        ? symbolRows(symbols, mode.needle)
+        : lineRows(mode, lineCount);
+
+  const recentPaths = new Set(shown.recent);
 
   const groups =
     mode.kind === "files" && mode.needle === ""
@@ -130,25 +99,46 @@ export function FilePalette({
           { heading: "Recent", rows: rows.filter((row) => recentPaths.has(row.key)) },
           { heading: "All files", rows: rows.filter((row) => !recentPaths.has(row.key)) },
         ]
-      : mode.kind === "commands"
-        ? [
-            ...Map.groupBy(rows, (row) =>
-              row.target.kind === "command" ? row.target.command.group : "",
-            ),
-          ].map(([heading, grouped]) => ({ heading, rows: grouped }))
-        : [{ heading: undefined, rows }];
+      : [{ heading: undefined, rows }];
+
+  const choose = (target: PaletteTarget): void => {
+    skipFinalFocus.current = true;
+    onQueryChange(undefined);
+
+    if (target.kind === "file") {
+      fileActions.open(viewKey, target.file);
+
+      return;
+    }
+
+    if (activeFile === undefined) return;
+    const line = target.kind === "line" ? target.line : target.symbol.line;
+    const column = target.kind === "line" ? target.column : undefined;
+
+    fileActions.open(viewKey, {
+      path: activeFile.path,
+      target: {
+        kind: "position",
+        line,
+        column:
+          column === undefined || activeContents === undefined
+            ? column
+            : characterAtColumn(lineAt(activeContents, line - 1), column - 1, TAB_COLUMNS) + 1,
+      },
+    });
+  };
 
   return (
     <Command.Root
       open={query !== undefined}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) onQueryChange(undefined);
       }}
     >
       <Command.Popup
-        title={commands === undefined ? "Go to file" : "Command palette"}
+        title="Go to file"
         items={rows.map((row) => row.key)}
-        value={query ?? ""}
+        value={shown.query}
         onValueChange={onQueryChange}
         finalFocus={() => {
           const skip = skipFinalFocus.current;
@@ -160,71 +150,36 @@ export function FilePalette({
       >
         <FileTypeIconSprite />
         <Command.Input
-          aria-label={commands === undefined ? "Go to file" : tab.placeholder.replace("…", "")}
-          placeholder={commands === undefined ? "Go to file, :line or @symbol" : tab.placeholder}
-          trailing={
-            shortcut === undefined ? undefined : <Kbd keys={[...shortcut]} variant="plain" />
-          }
+          aria-label="Go to file"
+          placeholder="Go to file, :line or @symbol"
           onKeyDown={(event) => {
             const input = event.currentTarget;
 
-            if (
-              event.key.length === 1 &&
-              input.selectionEnd === 0 &&
-              /^[:@>]$/u.test(input.value)
-            ) {
+            if (event.key.length === 1 && input.selectionEnd === 0 && /^[:@]$/u.test(input.value)) {
               input.setSelectionRange(1, 1);
             }
           }}
         />
-        {commands !== undefined && (
-          <Tabs.Root
-            variant="plain"
-            value={tab.value}
-            xstyle={[paletteTabStyles.tabsBar, hairline.blockEnd]}
-            onValueChange={(value) => {
-              const next = TABS.find((entry) => entry.value === value);
-
-              if (next !== undefined) onQueryChange(next.prefix);
-            }}
-          >
-            <Tabs.List aria-label="Palette categories" xstyle={paletteTabStyles.tabs}>
-              {TABS.map((entry) => (
-                <Tabs.Tab
-                  key={entry.value}
-                  value={entry.value}
-                  variant="bare"
-                  xstyle={[text.base, paletteTabStyles.tab]}
-                >
-                  {entry.label}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-          </Tabs.Root>
-        )}
         <div role="status" {...props(srOnly)}>
           {`${String(rows.length)} ${rows.length === 1 ? "result" : "results"}`}
         </div>
-        <Command.List
-          aria-label={
-            commands !== undefined ? tab.label : mode.kind === "symbol" ? "Symbols" : "Files"
-          }
-          xstyle={commands === undefined ? undefined : paletteTabStyles.list}
-        >
+        <Command.List aria-label={mode.kind === "symbol" ? "Symbols" : "Files"}>
           <Command.Empty>
-            {mode.kind === "files" && filesError !== null ? (
-              <div>
-                <p>Could not load files.</p>
-                {onRetryFiles !== undefined && <Button onClick={onRetryFiles}>Retry</Button>}
-              </div>
-            ) : mode.kind === "files" && files === undefined ? (
+            {mode.kind === "files" && files.error !== null ? (
+              <p>Could not load files.</p>
+            ) : mode.kind === "files" && shown.files === undefined ? (
               <div>
                 <Loader />
                 <p>Loading files…</p>
               </div>
             ) : (
               <div>
-                <p>{emptyMessage(mode, active)}</p>
+                <p>
+                  {emptyMessage(
+                    mode,
+                    activeContents === undefined ? undefined : { lineCount, symbols },
+                  )}
+                </p>
                 {mode.kind === "files" && mode.needle !== "" && (
                   <Button onClick={() => onQueryChange("")}>Clear Search</Button>
                 )}
@@ -240,9 +195,7 @@ export function FilePalette({
                     key={row.key}
                     value={row.key}
                     leading={
-                      row.target.kind === "command" ? (
-                        <Icon name={row.target.command.icon} size="md" />
-                      ) : row.target.kind === "file" ? (
+                      row.target.kind === "file" ? (
                         <FileTypeIcon path={row.target.file.displayPath} />
                       ) : row.target.kind === "symbol" ? (
                         <SymbolKindGlyph kind={row.target.symbol.kind} />
@@ -251,8 +204,7 @@ export function FilePalette({
                       )
                     }
                     meta={row.detail}
-                    shortcut={row.target.kind === "command" ? row.target.command.keys : undefined}
-                    onClick={() => run(row.run)}
+                    onClick={() => choose(row.target)}
                   >
                     {row.label}
                   </Command.Item>
@@ -260,17 +212,12 @@ export function FilePalette({
               </Command.Group>
             ))}
         </Command.List>
-        {commands !== undefined && <Command.Footer />}
       </Command.Popup>
     </Command.Root>
   );
 }
 
-function paletteMode(query: string, commands: boolean): Mode {
-  if (commands && query.startsWith(">")) {
-    return { kind: "commands", needle: query.slice(1).trim().toLocaleLowerCase() };
-  }
-
+function paletteMode(query: string): Mode {
   if (query.startsWith(":")) {
     const match = /^:\s*(\d+)?(?:[:,]\s*(\d+))?/u.exec(query);
 
@@ -304,128 +251,119 @@ function alphabeticalFiles(files: readonly MentionFile[]): readonly MentionFile[
   return sorted;
 }
 
-function paletteRows(
-  mode: Mode,
-  input: {
-    readonly files: readonly MentionFile[] | undefined;
-    readonly recent: readonly MentionFile[];
-    readonly active: PaletteFile | undefined;
-    readonly commands: readonly PaletteCommand[];
-    readonly onOpenFile: (file: MentionFile) => void;
-    readonly onGoTo: (line: number, column: number | undefined) => void;
-  },
+const lastFileRows = new WeakMap<
+  readonly MentionFile[],
+  { readonly needle: string; readonly recent: readonly string[]; readonly rows: readonly Row[] }
+>();
+
+function fileRows(
+  files: readonly MentionFile[] | undefined,
+  needle: string,
+  recent: readonly string[],
 ): readonly Row[] {
-  switch (mode.kind) {
-    case "commands":
-      return input.commands
-        .flatMap((command) => {
-          const score = mode.needle === "" ? 0 : fuzzyScore(command.label, mode.needle);
+  if (files === undefined) return [];
+  const last = lastFileRows.get(files);
 
-          return score === undefined ? [] : [{ command, score }];
-        })
-        .sort((left, right) => (mode.needle === "" ? 0 : right.score - left.score))
-        .map(({ command }) => ({
-          target: { kind: "command", command },
-          key: `command:${command.key}`,
-          label: command.label,
-          run: command.run,
-        }));
-    case "files": {
-      const recentPaths = new Set(input.recent.map((file) => file.path));
+  if (last?.needle === needle && last.recent === recent) return last.rows;
+  let matches: readonly MentionFile[];
 
-      const matches =
-        mode.needle === ""
-          ? [
-              ...input.recent.filter((file) => file.kind === "file"),
-              ...alphabeticalFiles(input.files ?? [])
-                .slice(0, MATCH_LIMIT + recentPaths.size)
-                .filter((file) => !recentPaths.has(file.path))
-                .slice(0, MATCH_LIMIT),
-            ]
-          : (input.files ?? [])
-              .filter((file) => file.kind === "file")
-              .flatMap((file) => {
-                const name = file.displayPath.slice(file.displayPath.lastIndexOf("/") + 1);
-                const filename = fuzzyScore(name, mode.needle);
-                const score = filename ?? fuzzyScore(file.displayPath, mode.needle);
+  if (needle === "") {
+    const wanted = new Set(recent);
+    const listed = new Map(
+      files
+        .values()
+        .filter((file) => file.kind === "file" && wanted.has(file.path))
+        .map((file) => [file.path, file]),
+    );
 
-                return score === undefined
-                  ? []
-                  : [{ file, score, filename: filename !== undefined }];
-              })
-              .sort(
-                (left, right) =>
-                  Number(right.filename) - Number(left.filename) || right.score - left.score,
-              )
-              .slice(0, MATCH_LIMIT)
-              .map((match) => match.file);
+    matches = [
+      ...recent.flatMap((path) => listed.get(path) ?? []),
+      ...alphabeticalFiles(files)
+        .values()
+        .filter((file) => !listed.has(file.path))
+        .take(MATCH_LIMIT),
+    ];
+  } else {
+    matches = files
+      .filter((file) => file.kind === "file")
+      .flatMap((file) => {
+        const name = file.displayPath.slice(file.displayPath.lastIndexOf("/") + 1);
+        const filename = fuzzyScore(name, needle);
+        const score = filename ?? fuzzyScore(file.displayPath, needle);
 
-      return matches.map((file) => {
-        const slash = file.displayPath.lastIndexOf("/");
-
-        return {
-          target: { kind: "file", file },
-          key: file.path,
-          label: file.displayPath.slice(slash + 1),
-          detail: slash > 0 ? file.displayPath.slice(0, slash) : undefined,
-          run: () => input.onOpenFile(file),
-        };
-      });
-    }
-
-    case "line": {
-      const active = input.active;
-      const line = mode.line;
-
-      if (active === undefined || line === undefined) return [];
-      const target = Math.min(Math.max(line, 1), active.contents.split("\n").length);
-
-      return [
-        {
-          target: { kind: "line" },
-          key: `line:${String(target)}`,
-          label:
-            mode.column === undefined
-              ? `Go to line ${String(target)}`
-              : `Go to line ${String(target)}, column ${String(mode.column)}`,
-          run: () => input.onGoTo(target, mode.column),
-        },
-      ];
-    }
-
-    case "symbol":
-      return (input.active?.symbols ?? [])
-        .flatMap((symbol) => {
-          const score = fuzzyScore(symbol.name, mode.needle);
-
-          return score === undefined ? [] : [{ symbol, score }];
-        })
-        .sort((left, right) => right.score - left.score)
-        .map((match) => ({
-          target: { kind: "symbol", symbol: match.symbol },
-          key: `symbol:${String(match.symbol.line)}:${match.symbol.name}`,
-          label: match.symbol.name,
-          detail: `${match.symbol.kind} \u00B7 line ${String(match.symbol.line)}`,
-          run: () => input.onGoTo(match.symbol.line, undefined),
-        }));
-    default: {
-      const exhaustive: never = mode;
-
-      return exhaustive;
-    }
+        return score === undefined ? [] : [{ file, score, filename: filename !== undefined }];
+      })
+      .sort(
+        (left, right) => Number(right.filename) - Number(left.filename) || right.score - left.score,
+      )
+      .slice(0, MATCH_LIMIT)
+      .map((match) => match.file);
   }
+
+  const rows = matches.map((file): Row => {
+    const slash = file.displayPath.lastIndexOf("/");
+
+    return {
+      target: { kind: "file", file },
+      key: file.path,
+      label: file.displayPath.slice(slash + 1),
+      detail: slash > 0 ? file.displayPath.slice(0, slash) : undefined,
+    };
+  });
+
+  lastFileRows.set(files, { needle, recent, rows });
+
+  return rows;
 }
 
-function emptyMessage(mode: Mode, active: PaletteFile | undefined): string {
+function symbolRows(symbols: readonly OutlineSymbol[], needle: string): readonly Row[] {
+  return symbols
+    .flatMap((symbol) => {
+      const score = fuzzyScore(symbol.name, needle);
+
+      return score === undefined ? [] : [{ symbol, score }];
+    })
+    .sort((left, right) => right.score - left.score)
+    .map(({ symbol }) => ({
+      target: { kind: "symbol", symbol },
+      key: `symbol:${String(symbol.line)}:${symbol.name}`,
+      label: symbol.name,
+      detail: `${symbol.kind} \u00B7 line ${String(symbol.line)}`,
+    }));
+}
+
+function lineRows(
+  mode: Extract<Mode, { readonly kind: "line" }>,
+  lineCount: number | undefined,
+): readonly Row[] {
+  if (lineCount === undefined || mode.line === undefined) return [];
+  const line = Math.min(Math.max(mode.line, 1), lineCount);
+
+  return [
+    {
+      target: { kind: "line", line, column: mode.column },
+      key: `line:${String(line)}`,
+      label:
+        mode.column === undefined
+          ? `Go to line ${String(line)}`
+          : `Go to line ${String(line)}, column ${String(mode.column)}`,
+    },
+  ];
+}
+
+function emptyMessage(
+  mode: Mode,
+  active:
+    | { readonly lineCount: number | undefined; readonly symbols: readonly OutlineSymbol[] }
+    | undefined,
+): string {
   switch (mode.kind) {
-    case "commands":
-      return mode.needle === "" ? "No commands" : `No commands match "${mode.needle}"`;
     case "files":
       return mode.needle === "" ? "No files in this folder" : `No files match "${mode.needle}"`;
     case "line":
       return active === undefined
         ? "Open a file to go to a line"
-        : `Type a line number from 1 to ${String(active.contents.split("\n").length)}`;
+        : `Type a line number from 1 to ${String(active.lineCount)}`;
     case "symbol":
       if (active === undefined) return "Open a file to go to a symbol";
 

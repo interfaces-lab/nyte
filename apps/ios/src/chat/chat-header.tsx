@@ -14,8 +14,8 @@ import { useSessionActions } from "../inbox/session-actions.ts";
 import { pushMenuAction } from "../ui/navigation-menu.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
 import { sizes, space, textStyles } from "../ui/theme.ts";
-import { useActiveChat } from "./active-chat.tsx";
-import type { ActiveChat } from "./active-chat.tsx";
+import { useChatStructure } from "./active-chat.tsx";
+import type { ChatStructure } from "./active-chat.tsx";
 import { useFork } from "./chat-actions.ts";
 
 /**
@@ -23,15 +23,15 @@ import { useFork } from "./chat-actions.ts";
  * ··· menu. The transcript scrolls under it with a soft edge.
  */
 export function ChatHeader() {
-  const active = useActiveChat();
+  const active = useChatStructure();
   const actions = useSessionActions(active.host.status);
   const row = chatRowOrHeader(active);
   const pinned = row.pinned === true;
   const fork = useFork();
   const models = useModelsFeed(active.connection);
   const context = chatContext(
-    active.snapshot?.chat.context,
-    active.snapshot?.chat.model,
+    active.header?.context,
+    active.header?.model,
     models.status === "ready" ? models.data : undefined,
   );
   const percent = context === undefined ? undefined : contextPercent(context);
@@ -44,7 +44,7 @@ export function ChatHeader() {
           // WARNING: the native stack calls headerTitle as a function, so a component with hooks there takes over the screen's hooks.
           headerTitle: renderChatTitle,
           // WARNING: screens sets the edge only on push or when this changes, so flip it once the transcript mounts.
-          scrollEdgeEffects: active.snapshot === undefined ? HIDDEN_EDGES : SOFT_HEADER,
+          scrollEdgeEffects: active.hasSnapshot ? SOFT_HEADER : HIDDEN_EDGES,
         }}
       />
       <Stack.Toolbar placement="right">
@@ -108,17 +108,17 @@ function leave(): void {
   else router.replace("/");
 }
 
-function chatRowOrHeader(active: ActiveChat): ChatsRow {
+function chatRowOrHeader(active: ChatStructure): ChatsRow {
   if (active.row !== undefined) return active.row;
-  const at = active.turns.at(-1)?.turn.created_at ?? "";
+  const at = active.lastTurnCreatedAt ?? "";
 
   return {
     id: active.id,
     title: active.title,
     created_at: at,
     updated_at: at,
-    sequence: active.snapshot?.read_through ?? "0",
-    archived: active.snapshot?.chat.archived,
+    sequence: active.readThrough ?? "0",
+    archived: active.header?.archived,
   };
 }
 

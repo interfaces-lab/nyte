@@ -2,11 +2,13 @@ package supervisor_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -218,19 +220,33 @@ func TestAProcessOnItsWayIntoASessionOfItsOwnEndsWithItsCommand(t *testing.T) {
 	}
 }
 
-func TestOutputTailBoundsAndMarksDropped(t *testing.T) {
+func TestOutputKeepsWholeLinesOfTheHeadAndTheTail(t *testing.T) {
 	t.Parallel()
 
-	exit, err := supervisor.Run(t.Context(), supervisor.Command{
-		Path: "/bin/sh",
-		Args: []string{"-c", "dd if=/dev/zero bs=1024 count=80 2>/dev/null | tr '\\0' 'a'; printf 'TAIL'"},
-		Dir:  t.TempDir(),
-	})
-	if err != nil {
-		t.Fatal(err)
+	var lines []string
+	for n := range 10000 {
+		lines = append(lines, fmt.Sprintf("%07d\n", n))
 	}
-	if !exit.Dropped || len(exit.Output) != 64<<10 || exit.Output[len(exit.Output)-4:] != "TAIL" {
-		t.Errorf("exit = (Dropped=%v len=%d tail=%q); want Dropped=true len=65536 tail=TAIL",
-			exit.Dropped, len(exit.Output), exit.Output[max(0, len(exit.Output)-4):])
+	cases := []struct {
+		name, before, after, want string
+	}{
+		{"lines end where the cut does", "", "", strings.Join(lines[:1024], "") + "[… 47232 bytes cut …]\n" + strings.Join(lines[6928:], "")},
+		{"lines broken by the cut", "x", "y", "x" + strings.Join(lines[:1023], "") + "[… 47248 bytes cut …]\n" + strings.Join(lines[6929:], "") + "y"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			exit, err := supervisor.Run(t.Context(), supervisor.Command{
+				Path: "/bin/sh",
+				Args: []string{"-c", "printf '" + c.before + "'; seq -f %07g 0 9999; printf '" + c.after + "'"},
+				Dir:  t.TempDir(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if exit.Output != c.want {
+				t.Errorf("the output is %d bytes around %q, want %d bytes around %q", len(exit.Output), exit.Output[8170:8220], len(c.want), c.want[8170:8220])
+			}
+		})
 	}
 }

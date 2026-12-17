@@ -1,22 +1,10 @@
-import type { ComponentProps } from "react";
-
-interface WordmarkProps extends ComponentProps<"span"> {
-  size?: number;
-}
-
-export function NyteWordmark({ size = 18, className, style, ...props }: WordmarkProps) {
+export function NyteWordmark({ size = 18 }: { size?: number }) {
   return (
     <span
-      className={`inline-flex items-center text-current ${className ?? ""}`}
-      style={style}
-      {...props}
+      style={{ "--mark-size": `${size}px` }}
+      className="inline-flex items-center text-(length:--mark-size) leading-none font-semibold tracking-mark"
     >
-      <span
-        style={{ "--mark-size": `${size}px` }}
-        className="text-(length:--mark-size) leading-none font-semibold tracking-mark"
-      >
-        Nyte
-      </span>
+      Nyte
     </span>
   );
 }

@@ -40,6 +40,7 @@ import type {
   UserEditEvent,
   UserEditState,
 } from "@nyte-ai/sdk/view";
+import { errorMessage } from "../../shared/error-message.ts";
 
 function UserMessagePreview({
   expandable,
@@ -227,10 +228,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
     if (decision.kind === "empty") return;
     const messages = rowRef.current?.closest<HTMLElement>('[role="region"]');
 
-    const failure = await onEdit(draft, decision.choice).then(
-      () => undefined,
-      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
-    );
+    const failure = await onEdit(draft, decision.choice).then(() => undefined, errorMessage);
 
     if (failure !== undefined) {
       patchEdit({ kind: "failed", error: failure });

@@ -85,6 +85,8 @@ type root struct {
 	path, resolved string
 }
 
+// Stream watches folders and passes their changes to the function Watch was
+// given, one batch at a time.
 type Stream struct {
 	roots   []root
 	cookies string
@@ -102,6 +104,9 @@ type Stream struct {
 	dropped, closing, ended bool
 }
 
+// Watch starts watching opts.Paths and calls handle with each batch of
+// changes, from one goroutine. Paths are reported as Watch was given them,
+// even where a link resolves them elsewhere.
 func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	if err := load(); err != nil {
 		return nil, fmt.Errorf("fsevents: %w", err)
@@ -189,6 +194,8 @@ func Watch(opts Options, handle func([]Event)) (*Stream, error) {
 	return s, nil
 }
 
+// Flush returns once handle has been given every change made before Flush was
+// called.
 func (s *Stream) Flush() {
 	s.system.Lock()
 	if s.ref == 0 {
@@ -213,6 +220,7 @@ func (s *Stream) Flush() {
 	}
 }
 
+// Close stops watching. handle isn't called once Close returns.
 func (s *Stream) Close() {
 	s.system.Lock()
 	defer s.system.Unlock()

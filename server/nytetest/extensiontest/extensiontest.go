@@ -162,7 +162,7 @@ func (e *Extension) answer(ctx context.Context, method string, params jsontext.V
 		}
 	}
 
-	if err, failed := result.(error); failed {
+	if err, ok := result.(error); ok {
 		return nil, err
 	}
 
@@ -170,9 +170,9 @@ func (e *Extension) answer(ctx context.Context, method string, params jsontext.V
 }
 
 // Call is one call of a tool or a command. Its JSON is what the server
-// called with: for a tool, the extension, the tool, the run's chat, run and
-// call, the input and the folder; for a command, the command, its text and
-// the chat.
+// called with. For a tool that is the extension, the tool, the run's chat, run
+// and call, the input and the folder. For a command it is the command, its
+// text and the chat.
 type Call struct {
 	*nytetest.JSON
 

@@ -1,17 +1,14 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult, McpHttpHandler } from "@modelcontextprotocol/server";
-import { createSearchAPI } from "fumadocs-core/search/server";
 import { z } from "zod";
 import type { DocPage } from "~/lib/docs";
-import { allDocs, docsNav, findPage, searchIndexes } from "~/lib/docs";
+import { allDocs, docsNav, findPage, pageText, search } from "~/lib/docs";
 import { mainOrigin } from "~/lib/hosts";
 
 const INSTRUCTIONS =
   "Nyte's documentation: the desktop app, the `nyte` terminal client, configuration, the SDK, plugins and hosts. Search with search_docs, then read the pages it finds with read_doc; list_docs shows every page.";
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
-
-const search = createSearchAPI("advanced", { indexes: searchIndexes });
 
 const handlers = new Map<string, McpHttpHandler>();
 
@@ -82,7 +79,7 @@ function docsServer(origin: string): McpServer {
         };
       }
 
-      return answer(`${await page.text()}\n\nSource: ${origin}${page.url}`);
+      return answer(`${await pageText(page)}\n\nSource: ${origin}${page.url}`);
     },
   );
 
@@ -112,9 +109,7 @@ function listDocs(): string {
 }
 
 async function searchDocs(query: string, origin: string, limit: number): Promise<string> {
-  const hits = (await search.search(query, { limit: 60 })).filter((hit) =>
-    hit.url.startsWith("/docs"),
-  );
+  const hits = await search.search(query, { limit: 60, tag: "docs" });
 
   const pages = new Map<string, string[]>();
 

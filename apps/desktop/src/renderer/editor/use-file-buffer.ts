@@ -1,11 +1,10 @@
 import { useImperativeHandle, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Ref } from "react";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
-import { mirrorDraft } from "./draft-mirror.ts";
 import { bufferState, createFileDocument, sameBufferState } from "./file-document.ts";
 import type { BufferState, FileBuffer, TextFile, WriteOutcome } from "./file-document.ts";
 import type { FileEditorHandle } from "./file-editor.tsx";
-import { holdDocument } from "./file-store.ts";
+import { fileActions, holdDocument } from "./file-store.ts";
 import type { FileTab } from "./file-store.ts";
 
 function useBufferState(buffer: FileBuffer): BufferState {
@@ -53,11 +52,19 @@ export function useFileBuffer(input: {
 
   const save = (): Promise<void> => buffer.save({ write });
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- buffer subscription that mirrors drafts into the file store
-  useLayoutEffect(
-    () => mirrorDraft({ buffer, viewKey, path: file.path }),
-    [buffer, file.path, viewKey],
-  );
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- tells the file store whether the tab has unsaved changes or a save going, so closing it can ask first
+  useLayoutEffect(() => {
+    const mirror = (): void => {
+      const now = buffer.getSnapshot();
+
+      fileActions.setSaving(viewKey, file.path, now.status.kind === "saving");
+      fileActions.setDirty(viewKey, file.path, now.dirty);
+    };
+
+    mirror();
+
+    return buffer.subscribe(mirror);
+  }, [buffer, file.path, viewKey]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- hands the disk document to the buffer to detect outside edits
   useLayoutEffect(() => {

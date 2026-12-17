@@ -5,22 +5,22 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"math/bits"
 
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// A binary frame starts with its tag. A client's are TagRequest, TagRequestDef,
-// TagRequestRef and TagCancel; the server answers a binary request with
-// binary frames: tag | uvarint id | payload.
+// A binary frame starts with its tag. A client's are TagRequest: 1 | uvarint id
+// | uvarint length | method | params, TagCancel and TagAck; the server answers
+// a binary request with binary frames: tag | uvarint id | payload. The server
+// also reads TagRequestDef and TagRequestRef, which name the method by a slot
+// the connection defined, as the iPhone app builds made before December 17,
+// 2026 send every request.
 //
-// Two kinds of frame are sent only to a client that asked for them in the
-// query of GET /api/control:
-//
-// With patch=1, an event of a stream may come as TagPatch: 9 | uvarint id |
-// patch, where the patch is JSON that turns the call's previous event, as the
-// client rebuilt it, into this one. A call's first event is always a full
-// TagEvent, and responses are never patched. A patch P on a base B is one of:
+// An event of a stream the manifest marks repeatable may come as TagPatch: 9 |
+// uvarint id | patch, where the patch is JSON that turns the call's previous
+// event, as the client rebuilt it, into this one; api.ApplyPatch rebuilds it.
+// A call's first event is always a full TagEvent, and responses are never
+// patched. A patch P on a base B is one of:
 //
 //	[0, V]           V.
 //	[1, M, R?, O?]   B is an object. M maps a key to the patch of its value; a
@@ -34,19 +34,21 @@ import (
 //	[3, F, K, S]     B is a string: B[F:F+K] + S, offsets in UTF-16 code
 //	                 units as JavaScript counts them.
 //
-// With deflate=1, the server keeps one DEFLATE stream for the connection's
-// life: raw DEFLATE (RFC 1951, no zlib or gzip header, a 32 KB window) that it
-// never resets and never ends with a final block, so each frame compresses
-// against the frames before it. A binary frame of at least deflateFrom (64)
-// bytes, patches included, is written whole into the stream, tag and id and
-// payload, and sync-flushed; the bytes that write and flush made, ending in
-// the empty stored block 00 00 ff ff, go as one message: TagDeflated (10) |
-// those bytes. Frames enter the stream in the order they go on the socket. The
-// client inflates the bytes after the tag of every TagDeflated message, in the
-// order they arrive, with one inflater it keeps for the connection, and gets
-// exactly the one frame. Shorter binary frames, and every text frame, go as
-// they are and never enter the stream. iOS's WebSocket refuses
-// permessage-deflate, so the app inflates these in its own socket.
+// A client that asks for it with deflate=1 in the query of GET /api/control
+// gets its binary frames through one DEFLATE stream the server keeps for the
+// connection's life: raw DEFLATE (RFC 1951, no zlib or gzip header, a 32 KB
+// window) that it never resets and never ends with a final block, so each
+// frame compresses against the frames before it. A binary frame of at least
+// deflateFrom (64) bytes, patches included, is written whole into the
+// stream, tag and id and payload, and sync-flushed; the bytes that write and
+// flush made, ending in the empty stored block 00 00 ff ff, go as one
+// message: TagDeflated (10) | those bytes. Frames enter the stream in the
+// order they go on the socket. The client inflates the bytes after the tag of
+// every TagDeflated message, in the order they arrive, with one inflater it
+// keeps for the connection, and gets exactly the one frame. Shorter binary
+// frames, and every text frame, go as they are and never enter the stream.
+// iOS's WebSocket refuses permessage-deflate, so the app inflates these in
+// its own socket.
 const (
 	TagRequest       byte = 1
 	TagCancel        byte = 2
@@ -58,6 +60,7 @@ const (
 	TagRequestRef    byte = 8
 	TagPatch         byte = 9
 	TagDeflated      byte = 10
+	TagAck           byte = 12
 
 	maxMethodName = 128
 	maxSlots      = 256
@@ -72,6 +75,8 @@ var (
 	binaryEmptyJSON = jsontext.Value("{}")
 )
 
+// BinaryFrame is a binary frame decoded: a tag and the call's id, with the
+// event or response it carries, or the error it ended with.
 type BinaryFrame struct {
 	Tag     byte
 	ID      uint64
@@ -79,55 +84,39 @@ type BinaryFrame struct {
 	Error   *api.Error
 }
 
-func uvarintLen(x uint64) int {
-	if x < 0x80 {
-		return 1
-	}
-	return (bits.Len64(x) + 6) / 7
-}
-
-func EncodeBinaryRequest(id, slot uint64, method string, params jsontext.Value, define bool) []byte {
+// EncodeBinaryRequest encodes a binary request for method with params.
+func EncodeBinaryRequest(id uint64, method string, params jsontext.Value) []byte {
 	if isEmptyParams(params) {
 		params = nil
 	}
-	tag := TagRequestRef
-	switch {
-	case slot == 0:
-		tag = TagRequest
-	case define:
-		tag = TagRequestDef
-	}
-	need := 1 + uvarintLen(id) + len(params)
-	if slot != 0 {
-		need += uvarintLen(slot)
-	}
-	if slot == 0 || define {
-		need += uvarintLen(uint64(len(method))) + len(method)
-	}
-	buf := make([]byte, 0, need)
-	buf = binary.AppendUvarint(append(buf, tag), id)
-	if slot != 0 {
-		buf = binary.AppendUvarint(buf, slot)
-	}
-	if slot == 0 || define {
-		buf = append(binary.AppendUvarint(buf, uint64(len(method))), method...)
-	}
+	buf := make([]byte, 0, 1+2*binary.MaxVarintLen64+len(method)+len(params))
+	buf = binary.AppendUvarint(append(buf, TagRequest), id)
+	buf = append(binary.AppendUvarint(buf, uint64(len(method))), method...)
 	return append(buf, params...)
 }
 
+// EncodeBinaryCancel encodes a cancel of the call id.
 func EncodeBinaryCancel(id uint64) []byte {
 	var out [1 + binary.MaxVarintLen64]byte
 	out[0] = TagCancel
 	return out[:1+binary.PutUvarint(out[1:], id)]
 }
 
+// EncodeBinaryAck encodes the ack of the call id's latest event.
+func EncodeBinaryAck(id uint64) []byte {
+	var out [1 + binary.MaxVarintLen64]byte
+	out[0] = TagAck
+	return out[:1+binary.PutUvarint(out[1:], id)]
+}
+
+// DecodeBinaryFrame decodes a frame the server sent.
 func DecodeBinaryFrame(raw []byte) (BinaryFrame, error) {
 	tag, id, rest, err := readHeader(raw)
 	if err != nil {
 		return BinaryFrame{}, err
 	}
 	switch tag {
-	case TagEvent, TagResponse:
+	case TagEvent, TagPatch, TagResponse:
 		return BinaryFrame{Tag: tag, ID: id, Payload: jsontext.Value(rest)}, nil
 	case TagResponseEmpty:
 		return BinaryFrame{Tag: TagResponse, ID: id, Payload: binaryEmptyJSON}, nil
@@ -174,9 +163,13 @@ func decodeBinaryClientFrame(raw []byte, slots map[uint64]string) (callID, inbou
 	switch tag {
 	case TagCancel:
 		return key, inbound{Type: FrameCancel}, nil
+	case TagAck:
+		return key, inbound{Type: FrameAck}, nil
 	case TagRequest:
 		method, rest, err = readMethod(rest)
 	case TagRequestDef, TagRequestRef:
+		// Only iPhone app builds made before December 17, 2026 send these:
+		// delete this case, the slots and maxSlots once none is installed.
 		slot, sn := binary.Uvarint(rest)
 		if sn <= 0 {
 			return key, inbound{}, errShortFrame

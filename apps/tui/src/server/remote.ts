@@ -15,8 +15,7 @@ function fallbackDeviceName(): string {
   return hostname().replace(/\.local$/u, "");
 }
 
-/** What people call this Mac: its computer name, else its host name. */
-export function deviceName(): Promise<string> {
+function deviceName(): Promise<string> {
   if (cachedDeviceName !== null) return cachedDeviceName;
 
   if (process.platform !== "darwin") {

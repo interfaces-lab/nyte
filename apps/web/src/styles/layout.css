@@ -221,40 +221,26 @@
     position: relative;
   }
 
-  .doc-code-tabs {
+  .doc-code-head {
     display: flex;
-    gap: 0;
     overflow-x: auto;
     scrollbar-width: none;
     @apply bg-fill-selected;
     box-shadow: inset 0 -0.5px 0 var(--color-border-subtle);
   }
 
-  .doc-code-tab {
+  .doc-code-title {
     display: inline-flex;
     flex-shrink: 0;
-    gap: 6px;
     align-items: center;
     min-height: 34px;
     padding: 0 14px;
     box-shadow: inset -0.5px 0 0 var(--color-border-subtle);
-    @apply text-muted-foreground;
+    @apply bg-sidebar;
+    @apply text-foreground;
     font-size: 13px;
     line-height: 20px;
     white-space: nowrap;
-    transition:
-      color 120ms ease-out,
-      background-color 120ms ease-out;
-  }
-
-  :hover > .doc-code-tab {
-    @apply text-foreground;
-  }
-
-  .doc-code-tab[data-active],
-  [data-active] > .doc-code-tab {
-    @apply bg-sidebar;
-    @apply text-foreground;
   }
 
   .doc-code-copy {

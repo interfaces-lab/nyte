@@ -1,9 +1,9 @@
 import type { FileContents, FileDiffLoadedFiles, FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { Result, WorkspaceSide } from "@nyte-ai/sdk/server";
-import { patchDigest } from "./changes-viewed.ts";
+import { patchDigest } from "../shared/diff-view.tsx";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 
-export type DiffContents = Result<"git.file">;
+type DiffContents = Result<"git.file">;
 
 interface DiffExpansionSource {
   readonly readContents: (input: {

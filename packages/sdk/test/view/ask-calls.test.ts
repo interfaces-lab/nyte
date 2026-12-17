@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { askedQuestions, questionAnswers, secretRequest } from "../../src/view/ask-calls.ts";
-import { stepMessages } from "../../src/view/work-to-messages.ts";
+import { turnParts } from "../../src/view/step-parts.ts";
 import type { ChatsStep } from "../../src/server/client.ts";
 
 const ASKED = [
@@ -56,7 +56,7 @@ test("dismissed questions read as skipped, and ones the agent stopped waiting on
 });
 
 function secret(step: Partial<ChatsStep>, run: "running" | "completed" = "completed") {
-  const [message] = stepMessages({
+  const [message] = turnParts({
     steps: [
       {
         key: "call:c1",
@@ -74,7 +74,7 @@ function secret(step: Partial<ChatsStep>, run: "running" | "completed" = "comple
     run,
   });
 
-  if (message?.partKind !== "tool") throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
 
   return secretRequest(message);
 }

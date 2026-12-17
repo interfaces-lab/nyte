@@ -196,6 +196,52 @@ func TestAToolCallCarriesItsSmallInput(t *testing.T) {
 	}
 }
 
+func TestACallAHarnessSavedUnderItsOwnNameReadsAsNytesTool(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("look around", "steer")
+	s.claims()
+	s.held.Append(
+		enginetest.ToolCall("bash", "Bash", params{"command": "ls", "description": "List it"}),
+		enginetest.ToolCall("read", "Read", params{"file_path": "/repo/a.ts", "limit": 20}),
+		enginetest.ToolCall("task", "Task", params{"description": "Review", "prompt": "Review it all"}),
+		enginetest.ToolCall("plan", "TodoWrite", params{"todos": []params{{"content": "Fix it", "status": "in_progress", "activeForm": "Fixing it"}}}),
+		enginetest.ToolCall("nyte", "mcp__nyte__list", params{"path": "src"}),
+		enginetest.ToolCall("patch", "apply_patch", params{"changes": []params{{"path": "/repo/a.ts", "diff": ""}}}),
+	).AssertOK()
+	for _, call := range []string{"bash", "read", "task", "plan", "nyte", "patch"} {
+		s.held.Respond(call, "done")
+	}
+	s.held.Finish()
+
+	type tool struct {
+		Kind  string `json:"kind"`
+		Title string `json:"title"`
+	}
+	type step struct {
+		Key   string         `json:"key"`
+		Name  string         `json:"name"`
+		Label string         `json:"label"`
+		Tool  *tool          `json:"tool"`
+		Input map[string]any `json:"input"`
+	}
+	got := s.Owner().Call("work.list", params{"chat": s.chat, "turn": turn}).Decode[[]step]("steps")
+
+	want := []step{
+		{Key: "call:bash", Name: "shell", Label: "$ ls", Tool: &tool{"shell", "Shell"}, Input: map[string]any{"command": "ls", "description": "List it"}},
+		{Key: "call:read", Name: "read", Label: "read /repo/a.ts", Tool: &tool{"read", "Read"}, Input: map[string]any{"path": "/repo/a.ts", "limit": 20.0}},
+		{Key: "call:task", Name: "delegate", Label: "delegate: Review", Tool: &tool{"delegate", "Delegate"}, Input: map[string]any{"title": "Review", "task": "Review it all"}},
+		{Key: "call:plan", Name: "update_plan", Label: `update_plan {"plan":[{"status":"in_progress","step":"Fix it"}]}`, Input: map[string]any{"plan": []any{map[string]any{"step": "Fix it", "status": "in_progress"}}}},
+		{Key: "call:nyte", Name: "list", Label: "list src", Tool: &tool{"list", "List"}, Input: map[string]any{"path": "src"}},
+		{Key: "call:patch", Name: "edit", Label: "edit /repo/a.ts", Tool: &tool{"edit", "Edit"}, Input: map[string]any{"path": "/repo/a.ts", "changes": []any{map[string]any{"path": "/repo/a.ts", "diff": ""}}}},
+	}
+	got = slices.DeleteFunc(got, func(each step) bool { return each.Name == "" })
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the harness's calls read as\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestStepsSayWhenTheirWorkStreamedAndWhenACallsResultLanded(t *testing.T) {
 	t.Parallel()
 
@@ -653,4 +699,53 @@ func TestBriefWorkWatchCarriesARunningToolsInputButNotWhatItPrints(t *testing.T)
 		Equals("steps.1.input", params{"command": "make test"}).
 		Missing("steps.1.text").
 		Equals("steps.0.text", "Let me look.")
+}
+
+func TestToolDraftOutputCapsMemoryWhileKeepingExactTailAndOffset(t *testing.T) {
+	t.Parallel()
+
+	s := play(t)
+	turn := s.say("run", "steer")
+	s.claims()
+
+	working := s.Owner().Watch("work.watch", params{"chat": s.chat, "turn": turn})
+	working.Next()
+
+	// Stream 24 KB of UTF-8 tool output in chunks so the draft must trim its head.
+	chunk := strings.Repeat("a", 4093) + "é" // 4095 bytes (multi-byte UTF-8 at end)
+	var all strings.Builder
+	for range 6 {
+		all.WriteString(chunk)
+		s.held.Progress("c1", "tool", chunk)
+	}
+	whole := all.String()
+	wantText := whole[len(whole)-(16<<10):]
+	// Adjust expected start if landing inside the 2-byte UTF-8 rune.
+	for len(wantText) > 0 && (wantText[0]&0xc0) == 0x80 {
+		wantText = wantText[1:]
+	}
+	wantOffset := len(whole) - len(wantText)
+
+	type liveTool struct {
+		ID     string `json:"id"`
+		Kind   string `json:"kind"`
+		Offset int    `json:"offset"`
+		Text   string `json:"text"`
+	}
+	got := working.Until(func(j *nytetest.JSON) bool {
+		live := j.Decode[struct {
+			Live *struct {
+				Items []liveTool `json:"items"`
+			} `json:"live"`
+		}]("").Live
+		return live != nil && len(live.Items) == 1 && live.Items[0].Offset == wantOffset
+	}).Decode[struct {
+		Live *struct {
+			Items []liveTool `json:"items"`
+		} `json:"live"`
+	}]("").Live.Items[0]
+
+	if got.Text != wantText || got.Offset != wantOffset {
+		t.Errorf("tool draft got offset %d len %d, want offset %d len %d", got.Offset, len(got.Text), wantOffset, len(wantText))
+	}
 }

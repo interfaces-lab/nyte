@@ -3,9 +3,9 @@ import { toast } from "@nyte-ai/ui/toast";
 import { props } from "@stylexjs/stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import {
   attachTerminalOutput,
-  errorMessage,
   getTerminal,
   terminalActions,
   terminalPrinted,
@@ -433,7 +433,7 @@ export function focusTerminal(id: string): void {
   if (view?.element.checkVisibility()) view.focus();
 }
 
-export function copyTerminal(id: string): void {
+function copyTerminal(id: string): void {
   const selection = views.get(id)?.surface.terminal.selectionText();
 
   if (selection) {

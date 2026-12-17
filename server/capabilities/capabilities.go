@@ -1,3 +1,5 @@
+// Package capabilities lets the engine reach what a client offers, such as
+// the owner's browser, through the client that serves it.
 package capabilities
 
 import (
@@ -7,8 +9,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
+// Action is what browser.act does on a page.
 type Action string
 
+// The actions browser.act does on a page.
 const (
 	ActionOpen     Action = "open"
 	ActionSnapshot Action = "snapshot"
@@ -22,6 +26,8 @@ const (
 	ActionEvaluate Action = "evaluate"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Action against: one of
+// the actions above.
 func (Action) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{ActionOpen, ActionSnapshot, ActionClick, ActionType, ActionPress, ActionScroll, ActionWait, ActionConsole, ActionCapture, ActionEvaluate}}
 }
@@ -43,6 +49,8 @@ type actResult struct {
 	Image string `json:"image,omitzero" jsonschema:"for capture, the absolute path of the PNG the client saved"`
 }
 
+// Methods returns the browser service and the method that forwards an
+// engine's action to it.
 func Methods() []api.Method {
 	browser := api.NewService[api.Owner]("browser", "Drive the pages of the owner's browser for an agent, a set of pages for each chat. The engine's browser.act brings each action to the latest client serving browser.")
 	act := api.DefineCallback[actParams, actResult](browser, "browser.act", "Do one action on a page of the chat's: open a URL in a new page, snapshot the page as text with a ref for each node to act on, click, type, press a key, scroll, wait for it to load or for text, read the console, capture it as an image, or evaluate an expression. Answer with what the model is told. Fail with why the action couldn't be done, such as a ref that is gone, so the model can try again.")

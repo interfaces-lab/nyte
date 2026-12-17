@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { DropPreview, PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import type { WorkbenchViewKey, WorkbenchViewState } from "./model.ts";
 import { WORKBENCH_CENTER_WIDTH_MIN, workbenchWidthBounds } from "./width.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 /**
  * What a folder's workbench measures and draws on screen, kept beside its view: the stage's width,
@@ -27,7 +28,7 @@ const frames = new Map<WorkbenchViewKey, WorkbenchFrame>();
 
 const handles = new Map<WorkbenchViewKey, PaneLayoutHandle>();
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 export function readFrame(key: WorkbenchViewKey): WorkbenchFrame {
   return frames.get(key) ?? EMPTY;
@@ -50,19 +51,13 @@ export function updateFrame(key: WorkbenchViewKey, patch: Partial<WorkbenchFrame
 
   frames.set(key, next);
 
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
+  listeners.notify();
 }
 
 export function useWorkbenchFrame(key: WorkbenchViewKey): WorkbenchFrame {
   const read = (): WorkbenchFrame => readFrame(key);
 
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(listeners.subscribe, read, read);
 }
 
 /** Keeps the body's layout handle, so a command outside it can focus a pane's content. */

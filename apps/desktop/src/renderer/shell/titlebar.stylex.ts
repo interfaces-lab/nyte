@@ -22,7 +22,12 @@ export const titlebarStyles = create({
   },
   /** With the sidebar hidden, the top start card's first row starts past the head. */
   leadClear: { "--nyte-shell-lead-clear": `calc(${START_PAST_HEAD} - ${shell.cardInset})` },
-  control: { position: "relative", display: "inline-flex", flexShrink: 0, WebkitAppRegion: "no-drag" },
+  control: {
+    position: "relative",
+    display: "inline-flex",
+    flexShrink: 0,
+    WebkitAppRegion: "no-drag",
+  },
   /** Something waits on the person while the sidebar, and its bell, is hidden. */
   attention: {
     position: "absolute",

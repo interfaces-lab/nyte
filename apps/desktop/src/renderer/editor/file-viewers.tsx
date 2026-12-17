@@ -5,7 +5,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import type { MediaFile } from "./file-reads.ts";
 
 export const viewerStyles = create({
@@ -93,12 +93,6 @@ export function FileMessage(input: {
       </div>
     </div>
   );
-}
-
-function revealLabel(platform: string): string {
-  if (platform === "darwin") return "Reveal in Finder";
-
-  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
 }
 
 export function RevealButton(input: { readonly path: string }): ReactElement | null {

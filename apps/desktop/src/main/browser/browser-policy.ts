@@ -9,12 +9,6 @@ const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
   "clipboard-sanitized-write",
 ]);
 
-export function webUrl(input: string): string | undefined {
-  const url = URL.parse(input.trim());
-
-  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : undefined;
-}
-
 export function onLocalNetwork(hostname: string): boolean {
   const host = hostname.toLowerCase();
 

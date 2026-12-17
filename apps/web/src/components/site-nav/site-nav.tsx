@@ -4,8 +4,8 @@ import { SiteMobileNav } from "~/components/site-nav/mobile-menu";
 import { SiteSearch } from "~/components/site-nav/search";
 import { SiteNavSections } from "~/components/site-nav/sections";
 import { ThemeToggle } from "~/components/site-nav/theme-toggle";
-import { docsNav } from "~/lib/docs";
 import type { NavSection } from "~/lib/docs";
+import { useNav } from "~/lib/pages";
 import { designRoute, githubUrl } from "~/lib/shared";
 import { products } from "~/lib/products";
 
@@ -39,7 +39,7 @@ export function SiteNav() {
             <ThemeToggle />
             <SiteSearch />
             <SiteMobileNav
-              docs={docsNav}
+              docs={useNav().docs}
               site={[productSection, designSite]}
               githubHref={githubUrl}
             />

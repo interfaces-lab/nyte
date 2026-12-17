@@ -4,7 +4,7 @@ import { taskLabel } from "./task-state.ts";
 import type { TaskState } from "./task-state.ts";
 import { failureNotice } from "./tool-words.ts";
 import type { FailureNotice } from "./tool-words.ts";
-import { runFailure } from "./work-to-messages.ts";
+import { runFailure } from "./step-parts.ts";
 
 /** How many of a chat's subagents are working or waiting on the owner. */
 export interface BackgroundWork {

@@ -119,7 +119,7 @@ describe("the host connection's gate", () => {
 
     tailnet.set(RUNNING);
     await flush();
-    expect(sockets).toEqual(["wss://studio.tail1234.ts.net/api/control?patch=1"]);
+    expect(sockets).toEqual(["wss://studio.tail1234.ts.net/api/control"]);
   });
 
   it("ends the old host's wait when the host switches, and dials only the new one", async () => {
@@ -135,7 +135,7 @@ describe("the host connection's gate", () => {
 
     tailnet.set(RUNNING);
     await flush();
-    expect(sockets).toEqual(["wss://mini.tail1234.ts.net/api/control?patch=1"]);
+    expect(sockets).toEqual(["wss://mini.tail1234.ts.net/api/control"]);
   });
 
   it("takes a new status object that says the same as the same status", () => {
@@ -147,15 +147,15 @@ describe("the host connection's gate", () => {
   });
 });
 
-describe("resume", () => {
-  function resumeWith(wakeNode: () => Promise<void> = () => Promise.resolve()) {
-    const node = vi.fn(wakeNode);
-    const connections = vi.fn();
-    const wake = vi.fn();
-    const resume = createResume({ backgrounded: false, wakeNode: node, resume: connections, wake });
-    return { resume, node, connections, wake };
-  }
+function resumeWith(wakeNode: () => Promise<void> = () => Promise.resolve()) {
+  const node = vi.fn(wakeNode);
+  const connections = vi.fn();
+  const wake = vi.fn();
+  const resume = createResume({ backgrounded: false, wakeNode: node, resume: connections, wake });
+  return { resume, node, connections, wake };
+}
 
+describe("resume", () => {
   it("does nothing when the app comes back from inactive, and stays in the foreground", async () => {
     const { resume, node, connections, wake } = resumeWith();
     const foreground: boolean[] = [];
@@ -265,6 +265,111 @@ describe("the return to the foreground", () => {
       expect(sockets).toEqual([]);
       await vi.advanceTimersByTimeAsync(1);
       expect(sockets).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("queues one follow-up node wake when a path change arrives while a wake is already in flight", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    let calls = 0;
+    const { resume, node, wake } = resumeWith(() => {
+      calls += 1;
+      return calls === 1 ? first.promise : second.promise;
+    });
+
+    resume.path({ satisfied: true, interfaces: "wifi:en0" });
+    resume.appState("background");
+    resume.appState("active");
+    await flush();
+    expect(node).toHaveBeenCalledTimes(1);
+    expect(wake).not.toHaveBeenCalled();
+
+    resume.path({ satisfied: true, interfaces: "cellular:pdp_ip0" });
+    resume.path({ satisfied: true, interfaces: "cellular:pdp_ip0,wifi:en0" });
+    await flush();
+    expect(node).toHaveBeenCalledTimes(1);
+
+    first.resolve();
+    await flush();
+    expect(node).toHaveBeenCalledTimes(2);
+    expect(wake).not.toHaveBeenCalled();
+
+    second.resolve();
+    await flush();
+    expect(node).toHaveBeenCalledTimes(2);
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
+  it("wakes connections immediately without waiting on the node when the route does not use it", () => {
+    const node = vi.fn(() => new Promise<void>(() => undefined));
+    const wake = vi.fn();
+    const resume = createResume({
+      backgrounded: false,
+      resume: vi.fn(),
+      usesNode: () => false,
+      wakeNode: node,
+      wake,
+      nodeWakeBudgetMs: 1500,
+    });
+
+    resume.appState("background");
+    resume.appState("active");
+    expect(node).not.toHaveBeenCalled();
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
+  it("wakes connections once the node wake budget elapses, and cancels the timer if the node finishes sooner", async () => {
+    vi.useFakeTimers();
+    try {
+      const stalled = Promise.withResolvers<void>();
+      const node = vi.fn(() => stalled.promise);
+      const wake = vi.fn();
+      const resume = createResume({
+        backgrounded: false,
+        resume: vi.fn(),
+        wakeNode: node,
+        wake,
+        nodeWakeBudgetMs: 1500,
+      });
+
+      resume.appState("background");
+      resume.appState("active");
+      expect(node).toHaveBeenCalledTimes(1);
+      expect(wake).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(wake).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledTimes(1);
+
+      stalled.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(wake).toHaveBeenCalledTimes(2);
+
+      const fast = Promise.withResolvers<void>();
+      const fastWake = vi.fn();
+      const fastResume = createResume({
+        backgrounded: false,
+        resume: vi.fn(),
+        wakeNode: () => fast.promise,
+        wake: fastWake,
+        nodeWakeBudgetMs: 1500,
+      });
+
+      fastResume.appState("background");
+      fastResume.appState("active");
+      await vi.advanceTimersByTimeAsync(200);
+      fast.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fastWake).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(fastWake).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

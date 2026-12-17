@@ -1,7 +1,7 @@
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { toolFacts, toolOutput } from "@nyte-ai/sdk/view";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import { toolFacts } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
@@ -43,8 +43,8 @@ function site(url: URL): string {
   return url.hostname.replace(/^www\./u, "");
 }
 
-function stringArg(message: ToolMessage, key: string): string | undefined {
-  const value = message.state.args?.[key];
+function stringArg(call: ToolPart, key: string): string | undefined {
+  const value = call.args?.[key];
 
   return typeof value === "string" ? value : undefined;
 }
@@ -95,11 +95,11 @@ export function searchResults(output: string): readonly SearchResult[] {
   return [...new Map([...headed, ...linked].map((result) => [result.url, result])).values()];
 }
 
-export function SearchCallView({ message }: { readonly message: ToolMessage }): ReactElement {
-  const { status, running } = toolFacts(message);
-  const state = useFullResult(message, true);
+export function SearchCallView({ call }: { readonly call: ToolPart }): ReactElement {
+  const { status, running } = toolFacts(call);
+  const shown = useFullResult(call, true);
 
-  const output = state.phase === "settled" && state.outcome.kind === "ok" ? toolOutput(state) : "";
+  const output = shown.phase === "ok" ? shown.output : "";
 
   const sources = searchResults(output).flatMap((result) => {
     const url = URL.parse(result.url);
@@ -112,7 +112,7 @@ export function SearchCallView({ message }: { readonly message: ToolMessage }): 
       <div {...props(toolCardStyles.line)}>
         <ToolMark icon="search" running={running} />
         <ToolVerb running={running}>{running ? "Searching web" : "Searched web"}</ToolVerb>
-        <span {...props(toolCardStyles.muted)}>{stringArg(message, "query")}</span>
+        <span {...props(toolCardStyles.muted)}>{stringArg(call, "query")}</span>
         <ToolOutcome status={status} />
       </div>
       {sources.length > 0 && (
@@ -129,9 +129,9 @@ export function SearchCallView({ message }: { readonly message: ToolMessage }): 
   );
 }
 
-export function FetchCallView({ message }: { readonly message: ToolMessage }): ReactElement {
-  const { status, running } = toolFacts(message);
-  const target = stringArg(message, "url");
+export function FetchCallView({ call }: { readonly call: ToolPart }): ReactElement {
+  const { status, running } = toolFacts(call);
+  const target = stringArg(call, "url");
   const url = target === undefined ? null : URL.parse(target);
 
   return (

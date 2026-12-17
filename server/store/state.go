@@ -7,6 +7,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
+// SetArchived archives chat or brings it back.
 func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error {
 	if err := tx.touch(ctx, chat); err != nil {
 		return err
@@ -19,6 +20,7 @@ func SetArchived(ctx context.Context, tx *Tx, chat id.Chat, archived bool) error
 	return tx.forget(ctx, Gone{Chats: []id.Chat{chat}})
 }
 
+// MarkRead marks chat read through the sequence through.
 func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error {
 	sequence, err := tx.bump(ctx)
 	if err != nil {
@@ -26,18 +28,24 @@ func MarkRead(ctx context.Context, tx *Tx, chat id.Chat, through Sequence) error
 	}
 
 	tx.listed = true
+	tx.marked = append(tx.marked, chat)
 
 	return tx.write.MarkRead(ctx, db.MarkReadParams{ID: chat, Through: int64(through), Sequence: sequence})
 }
 
+// Subtree lists chat and every chat started under it, however deep.
 func Subtree(ctx context.Context, from Reader, chat id.Chat) ([]id.Chat, error) {
 	return from.queries().Subtree(ctx, chat)
 }
 
+// LiveRunIn reads a run queued or going in one of chats, or reports there is
+// none.
 func LiveRunIn(ctx context.Context, from Reader, chats []id.Chat) (Run, bool, error) {
 	return runFrom(from.queries().LiveRunIn(ctx, chats))
 }
 
+// DeleteChats deletes chats with their entries, runs, inbox and canvases, and
+// releases their terminals.
 func DeleteChats(ctx context.Context, tx *Tx, chats []id.Chat) error {
 	if len(chats) == 0 {
 		return nil
@@ -108,8 +116,14 @@ func DeleteChats(ctx context.Context, tx *Tx, chats []id.Chat) error {
 	return tx.forget(ctx, Gone{Chats: chats})
 }
 
+// Deleted reports whether chat was deleted.
 func Deleted(ctx context.Context, from Reader, chat id.Chat) (bool, error) {
 	count, err := from.queries().Deleted(ctx, chat)
 
 	return count > 0, err
+}
+
+// DeletedAfter lists the chats deleted past after.
+func DeletedAfter(ctx context.Context, from Reader, after Sequence) ([]id.Chat, error) {
+	return from.queries().DeletedAfter(ctx, int64(after))
 }

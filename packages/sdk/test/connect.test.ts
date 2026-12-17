@@ -806,3 +806,47 @@ test("closing leaves no timer behind to keep the process running", async () => {
 
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test("reconnecting an idle turns.watch skips resending the unchanged snapshot and delivers the next change at once", async () => {
+  const baseDial = localSocket(rig.socket);
+  const sockets: ServerSocket[] = [];
+  const redialed = Promise.withResolvers<void>();
+  const connection = open((serve) => {
+    const socket = baseDial(serve);
+    sockets.push(socket);
+    if (sockets.length === 2) redialed.resolve();
+    return socket;
+  });
+  const chat = newChat();
+
+  try {
+    await opened(connection);
+    await connection.call("chats.create", { id: chat, title: "idle reconnect" });
+    const chatView = record(connection, chat);
+    try {
+      const first = await chatView.next((event) => event.chat.title === "idle reconnect");
+      expect(first.sequence).toBeTruthy();
+      expect(chatView.events).toHaveLength(1);
+
+      sockets.at(-1)?.close();
+      await expect.poll(() => connection.state.get().kind, POLL).toBe("away");
+      connection.wake();
+      await redialed.promise;
+      await opened(connection);
+      await connection.call("server.version", {});
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(chatView.events).toHaveLength(1);
+
+      const entryId = `entry_${crypto.randomUUID()}`;
+      const arrived = chatView.next((event) => shows(event, entryId));
+      await rig.server.call("chats.send", { chat, id: entryId, text: "wakes the idle watch" });
+      const updated = await arrived;
+      expect(updated.sequence).not.toBe(first.sequence);
+      expect(chatView.events).toHaveLength(2);
+    } finally {
+      chatView.stop();
+    }
+  } finally {
+    connection.close();
+  }
+});

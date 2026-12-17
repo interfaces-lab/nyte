@@ -1,5 +1,5 @@
 import { create, props, when } from "@stylexjs/stylex";
-import { createContext, use, useState, useSyncExternalStore } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactElement } from "react";
 import type { ModelsProvider } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
@@ -43,6 +43,7 @@ import {
   usageLine,
 } from "@nyte-ai/sdk/view";
 import { modelSettings } from "./saved-settings.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { modelIcon } from "./picker-state.ts";
 
 export interface ModelPickerChange {
@@ -179,7 +180,7 @@ export function ModelPicker({
 }): ReactElement {
   const composer = use(ComposerPicker);
   const onManageProviders = use(ManageProviders);
-  const saved = useSyncExternalStore(modelSettings.subscribe, modelSettings.get, modelSettings.get);
+  const saved = usePersisted(modelSettings);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [edited, setEdited] = useState<string | null>(null);

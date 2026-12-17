@@ -121,12 +121,12 @@ func signsInWithACode(t *testing.T, app *nytetest.App) {
 	app.Engine().Serve(func(ctx context.Context, method string, input jsontext.Value, emit func(any) error) (any, error) {
 		switch method {
 		case "accounts.login":
-			for _, shown := range []params{
+			for _, step := range []params{
 				{"type": "open", "url": "https://acme.test/device", "code": "WXYZ-1234"},
 				{"type": "waiting"},
 				{"type": "paste", "message": "Paste what the page shows", "secret": true},
 			} {
-				if err := emit(shown); err != nil {
+				if err := emit(step); err != nil {
 					return nil, err
 				}
 			}
@@ -189,9 +189,9 @@ func TestASignInOutlivesTheConnectionThatStartedIt(t *testing.T) {
 	after.End().AssertOK()
 	after.AssertNoMore()
 
-	view := owner.Call("models.list", params{}).JSON().Raw("")
-	if shown := string(view); !strings.Contains(shown, `"configured":true`) || strings.Contains(shown, "the-secret") {
-		t.Errorf("models.list answered %s, want configured without secret", shown)
+	view := owner.First("models.watch", params{}).JSON().Raw("")
+	if text := string(view); !strings.Contains(text, `"configured":true`) || strings.Contains(text, "the-secret") {
+		t.Errorf("models.watch sent %s, want configured without secret", text)
 	}
 }
 
@@ -239,8 +239,8 @@ func TestTheOwnersChoicesShowOnModelsWatch(t *testing.T) {
 	owner.Call("models.refresh", params{}).AssertCode(api.CodeConflict)
 	signsInWithACode(t, app)
 	connected := views.Until(func(j *nytetest.JSON) bool { return j.Decode[bool]("connected") })
-	if listed := owner.Call("models.list", params{}).JSON(); string(listed.Raw("")) != string(connected.Raw("")) {
-		t.Errorf("models.watch sent %s, want what models.list answers: %s", connected.Raw(""), listed.Raw(""))
+	if listed := owner.First("models.watch", params{}).JSON(); string(listed.Raw("")) != string(connected.Raw("")) {
+		t.Errorf("a models.watch followed to %s, and a new one began with %s; want the same", connected.Raw(""), listed.Raw(""))
 	}
 	owner.Call("models.set_default", params{"model": model{Provider: "acme", ID: "gone-1"}}).AssertCode(api.CodeBadRequest)
 }
@@ -260,7 +260,7 @@ func TestAPublishedProviderHasOneKindAndOneID(t *testing.T) {
 		"problems":  []params{problem},
 	}).AssertOK()
 
-	app.Owner().Call("models.list", params{}).JSON().
+	app.Owner().First("models.watch", params{}).JSON().
 		Count("providers", 3).
 		Equals("providers.0.id", "opencode").Equals("providers.0.kind", "api").
 		Equals("providers.1.id", "claude-code").Equals("providers.1.kind", "harness").
@@ -269,5 +269,5 @@ func TestAPublishedProviderHasOneKindAndOneID(t *testing.T) {
 
 	publish(params{"providers": []params{provider("opencode", "api"), provider("opencode", "acp")}}).AssertCode(api.CodeBadRequest)
 	publish(params{"providers": []params{provider("opencode", "agent")}}).AssertCode(api.CodeBadRequest)
-	app.Owner().Call("models.list", params{}).JSON().Count("providers", 3)
+	app.Owner().First("models.watch", params{}).JSON().Count("providers", 3)
 }

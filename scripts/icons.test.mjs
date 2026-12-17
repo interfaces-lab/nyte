@@ -3,33 +3,37 @@ import { createRequire } from "node:module";
 import { describe, test } from "node:test";
 
 import { ICON_CONSUMERS, iconSet } from "./icons.mjs";
-/* oxlint-disable nyte-code/no-cross-package-relative-imports, import/no-namespace -- this test covers the Lucide sets of three packages; none of them is a package export, and it compares every export of each module */
+/* oxlint-disable nyte-code/no-cross-package-relative-imports, import/no-namespace -- this test covers the Lucide sets of two packages; neither is a package export, and it compares every export of each module */
 import * as uiNames from "../packages/ui/src/icon-names.ts";
 import * as uiLucide from "../packages/ui/src/glyphs/lucide.ts";
-import * as docsNames from "../apps/web/src/lib/icon-set/names.ts";
-import * as docsLucide from "../apps/web/src/lib/icon-set/lucide.ts";
 import { MOBILE_GLYPH_NAMES } from "../apps/ios/scripts/icon-set/names.mjs";
 import * as mobileLucide from "../apps/ios/scripts/icon-set/lucide.mjs";
 /* oxlint-enable nyte-code/no-cross-package-relative-imports, import/no-namespace */
 
-const require = createRequire(new URL("../packages/ui/package.json", import.meta.url));
+// WARNING: each package pins its own React, and a glyph renders only with the React its Lucide imports.
+function renderer(packageJson) {
+  const require = createRequire(new URL(packageJson, import.meta.url));
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
 
-const { createElement } = require("react");
+  return (glyph) => renderToStaticMarkup(createElement(glyph, { size: 16 }));
+}
 
-const { renderToStaticMarkup } = require("react-dom/server");
+const ui = renderer("../packages/ui/package.json");
+
+const mobile = renderer("../apps/ios/package.json");
 
 const names = [
-  ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name]]),
-  ...uiNames.FILLED_ICON_NAMES.map((name) => ["ui filled", name, uiLucide.FILLED_GLYPHS[name]]),
-  ...docsNames.DOCS_GLYPH_NAMES.map((name) => ["docs", name, docsLucide.glyphs[name]]),
-  ...MOBILE_GLYPH_NAMES.map((name) => ["mobile", name, mobileLucide.glyphs[name]]),
+  ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name], ui]),
+  ...uiNames.FILLED_ICON_NAMES.map((name) => ["ui filled", name, uiLucide.FILLED_GLYPHS[name], ui]),
+  ...MOBILE_GLYPH_NAMES.map((name) => ["mobile", name, mobileLucide.glyphs[name], mobile]),
 ];
 
 void describe(`every icon name has a Lucide glyph (${names.length} names)`, () => {
-  for (const [source, name, glyph] of names) {
+  for (const [source, name, glyph, render] of names) {
     void test(`${source}: ${name}`, () => {
       assert.equal(typeof glyph, "function", `${source} "${name}" has no Lucide glyph`);
-      const markup = renderToStaticMarkup(createElement(glyph, { size: 16 }));
+      const markup = render(glyph);
       assert.match(markup, /^<svg[\s>]/u, `${source} "${name}" didn't render an <svg>`);
       assert.match(markup, /<(path|circle|rect|line|polyline|polygon|ellipse)\b/u);
 
@@ -45,7 +49,6 @@ void describe("each Lucide set maps exactly its names", () => {
   const sets = [
     ["ui", uiNames.ICON_NAMES, uiLucide.GLYPHS],
     ["ui filled", uiNames.FILLED_ICON_NAMES, uiLucide.FILLED_GLYPHS],
-    ["docs", docsNames.DOCS_GLYPH_NAMES, docsLucide.glyphs],
     ["mobile", MOBILE_GLYPH_NAMES, mobileLucide.glyphs],
   ];
 

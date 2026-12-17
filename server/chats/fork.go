@@ -24,16 +24,16 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 		if err != nil {
 			return err
 		}
-		if made, exists, getErr := store.GetChat(ctx, tx, p.ID); getErr != nil {
-			return getErr
+		if made, exists, err := store.GetChat(ctx, tx, p.ID); err != nil {
+			return err
 		} else if exists {
 			if made.Fork == nil || made.Fork.Chat != p.Chat || !reflect.DeepEqual(made.Fork.Entry, p.Entry) {
 				return apiErrf(api.CodeConflict, "the ID %s is already used for another chat; make a new ID for each chat", p.ID)
 			}
 			return nil
 		}
-		if delErr := rejectDeleted(ctx, tx, p.ID); delErr != nil {
-			return delErr
+		if err := rejectDeleted(ctx, tx, p.ID); err != nil {
+			return err
 		}
 		tip := cmp.Or(p.Entry, source.Head)
 		if tip == nil {
@@ -49,13 +49,13 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 		if _, open := calls(path); len(open) > 0 {
 			return apiErrf(api.CodeConflict, "entry %s leaves tool call %q without its result; fork from an entry after the results", *tip, open[0].ID)
 		}
-		if live, running, liveErr := store.LiveRun(ctx, tx, p.Chat); liveErr != nil {
-			return liveErr
+		if live, running, err := store.LiveRun(ctx, tx, p.Chat); err != nil {
+			return err
 		} else if running && path[len(path)-1].Run == live.ID {
 			return apiErrf(api.CodeConflict, "entry %s is part of run %s, which is %s; stop it, or fork from an entry before it", *tip, live.ID, live.Status)
 		}
 		now := time.Now().UTC()
-		if insertErr := store.InsertChat(ctx, tx, store.Chat{
+		if err := store.InsertChat(ctx, tx, store.Chat{
 			ID:        p.ID,
 			Title:     source.Title,
 			Folder:    source.Folder,
@@ -65,8 +65,8 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 			CreatedAt: now,
 			UpdatedAt: now,
 			Fork:      &store.Fork{Chat: p.Chat, Entry: p.Entry},
-		}); insertErr != nil {
-			return insertErr
+		}); err != nil {
+			return err
 		}
 		return store.CopyPath(ctx, tx, p.Chat, *tip, p.ID)
 	})

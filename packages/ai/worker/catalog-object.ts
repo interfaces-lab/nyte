@@ -1,8 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import shipped from "../models.json" with { type: "json" };
-import { readModelsConfig, unpublishable } from "../src/catalog/config.ts";
-import type { ModelsConfig } from "../src/catalog/config.ts";
+import { unpublishable } from "../src/catalog.ts";
 import { ACP_REGISTRY_URL, generateCatalog, MODELS_DEV_API_URL } from "./generate.ts";
 
 /** The part of a Durable Object's storage this object uses. */
@@ -76,37 +75,39 @@ export class CatalogObject {
     });
   }
 
-  private async config(): Promise<ModelsConfig> {
-    return (
-      readModelsConfig(await this.storage.get("config")) ??
-      readModelsConfig(shipped) ?? { providers: {} }
-    );
+  private async config(): Promise<unknown> {
+    return (await this.storage.get("config")) ?? shipped;
   }
 
   private async replaceConfig(request: Request): Promise<Response> {
-    const config = readModelsConfig(await request.json().catch(() => undefined));
-    const refusal = config === undefined ? "it is not a models.json config" : unpublishable(config);
+    const config: unknown = await request.json().catch(() => undefined);
+    const refusal =
+      typeof config === "object" && config !== null
+        ? unpublishable(config)
+        : "it is not a models.json config";
 
-    if (config === undefined || refusal !== undefined) {
-      return new Response(`Refused: ${refusal ?? ""}`, { status: 400 });
-    }
+    if (refusal !== undefined) return new Response(`Refused: ${refusal}`, { status: 400 });
 
-    await this.storage.put("config", config);
-
-    return this.generate();
+    return this.generate(config);
   }
 
-  private async generate(): Promise<Response> {
+  private async generate(replacing?: unknown): Promise<Response> {
     const [modelsDev, registry] = await Promise.all([
       download(MODELS_DEV_API_URL),
       download(ACP_REGISTRY_URL),
     ]);
-    const { catalog, problems } = generateCatalog({
+    const { catalog, problems, refused } = generateCatalog({
       modelsDev,
       registry,
-      config: await this.config(),
+      config: replacing ?? (await this.config()),
       now: new Date(),
     });
+
+    if (replacing !== undefined && refused.length > 0) {
+      return new Response(`Refused: ${refused.join("\n")}`, { status: 400 });
+    }
+
+    if (replacing !== undefined) await this.storage.put("config", replacing);
     const body = JSON.stringify(catalog);
     const etag = await hashEtag(body);
     const stored = await this.storage.get("catalog");
@@ -114,6 +115,6 @@ export class CatalogObject {
 
     if (changed) await this.storage.put("catalog", { body, etag });
 
-    return Response.json({ changed, problems });
+    return Response.json({ changed, problems: [...problems, ...refused] });
   }
 }

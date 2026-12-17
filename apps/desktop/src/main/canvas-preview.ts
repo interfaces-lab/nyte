@@ -6,6 +6,7 @@ import { CANVAS_PREVIEW_CHANNELS, CANVAS_PREVIEW_QUERY } from "../shared/canvas-
 import type { CanvasHostContext, CanvasHostInfo, CanvasModule } from "@nyte-ai/canvas/protocol";
 import type { CanvasPreviewReport } from "../shared/canvas-preview.ts";
 import { runCanvasPreview } from "./canvas-preview-run.ts";
+import { errorMessage } from "../shared/error-message.ts";
 
 const VIEWPORT_LIMIT = 4096;
 
@@ -191,10 +192,9 @@ export function registerCanvasPreview(): () => void {
       try {
         return await previewOffscreen(event.sender.getURL(), request, stop.signal);
       } catch (error) {
-        throw new Error(
-          `The preview window could not render the canvas: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
+        throw new Error(`The preview window could not render the canvas: ${errorMessage(error)}`, {
+          cause: error,
+        });
       } finally {
         if (running.get(id) === stop) running.delete(id);
       }

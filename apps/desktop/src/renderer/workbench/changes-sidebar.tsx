@@ -23,7 +23,7 @@ import type { ChangeStatus } from "./change-tree.ts";
 import type { ViewedState } from "./changes-viewed.ts";
 import type { LineStat } from "@nyte-ai/sdk/view";
 import { PIERRE_TREE_CSS } from "@nyte-ai/ui/worker-pool";
-import { syncTreePaths } from "./tree-paths.ts";
+import { TreePaths } from "./tree-paths.ts";
 import { treeItemHeight, treeStatus, useTreeStatusTheme } from "./tree-theme.ts";
 import { workbenchStyles } from "./workbench.stylex.ts";
 import { SidePanel } from "./side-panel.tsx";
@@ -154,7 +154,7 @@ export function ChangesSidebar({
     current.current = { fileByPath, onRevealPath };
   });
   const syncing = useRef(false);
-  const paths = useRef<ReadonlySet<string>>(new Set());
+  const [paths] = useState(() => new TreePaths());
 
   const [itemHeight] = useState(treeItemHeight);
 
@@ -198,9 +198,9 @@ export function ChangesSidebar({
   // oxlint-disable-next-line nyte-code/no-direct-effect -- applies path changes to the imperative Pierre tree
   useLayoutEffect(() => {
     syncing.current = true;
-    paths.current = syncTreePaths(model, paths.current, shownPaths);
+    paths.sync(model, shownPaths);
     syncing.current = false;
-  }, [model, shownPaths]);
+  }, [model, paths, shownPaths]);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- selects the active path in the imperative Pierre tree
   useLayoutEffect(() => {
     syncing.current = true;

@@ -9,7 +9,8 @@ import type { ReactElement } from "react";
 import type { ShellFontCatalog } from "../../shared/bridge-contract.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { subscribeSystemTransparency, systemReducesTransparency } from "../theme/appearance.ts";
-import { CHAT_WIDTH, preferences, useSetting } from "../theme/appearance-store.ts";
+import { CHAT_WIDTH, preferences } from "../theme/appearance-store.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import {
   codeFontFamily,
   localFontFamily,
@@ -70,8 +71,8 @@ function TintSlider({
 }
 
 function HueRow(): ReactElement {
-  const hue = useSetting(preferences.tintHue);
-  const active = useSetting(preferences.tintIntensity) > 0;
+  const hue = usePersisted(preferences.tintHue);
+  const active = usePersisted(preferences.tintIntensity) > 0;
 
   return (
     <SettingsRow title="Hue" description="Tint backgrounds and surfaces toward one color">
@@ -98,7 +99,7 @@ function HueRow(): ReactElement {
 }
 
 function IntensityRow(): ReactElement {
-  const intensity = useSetting(preferences.tintIntensity);
+  const intensity = usePersisted(preferences.tintIntensity);
 
   return (
     <SettingsRow
@@ -120,7 +121,7 @@ function IntensityRow(): ReactElement {
 }
 
 function ChatWidthRow(): ReactElement {
-  const width = useSetting(preferences.chatWidth);
+  const width = usePersisted(preferences.chatWidth);
 
   return (
     <SettingsRow title="Chat width" description="The widest a conversation grows">
@@ -149,7 +150,7 @@ function ChatWidthRow(): ReactElement {
 }
 
 function ReduceTransparencyRow(): ReactElement {
-  const reduced = useSetting(preferences.reduceTransparency);
+  const reduced = usePersisted(preferences.reduceTransparency);
 
   const system = useSyncExternalStore(
     subscribeSystemTransparency,
@@ -173,8 +174,8 @@ function ReduceTransparencyRow(): ReactElement {
 }
 
 function FontFamilyRows(): ReactElement {
-  const uiFont = useSetting(preferences.uiFont);
-  const codeFont = useSetting(preferences.codeFont);
+  const uiFont = usePersisted(preferences.uiFont);
+  const codeFont = usePersisted(preferences.codeFont);
   const [fonts, setFonts] = useState<ShellFontCatalog>();
 
   useMountEffect(() => {
@@ -232,7 +233,7 @@ function FontFamilyRows(): ReactElement {
 }
 
 function FontSmoothingRow(): ReactElement | null {
-  const smoothing = useSetting(preferences.fontSmoothing);
+  const smoothing = usePersisted(preferences.fontSmoothing);
 
   if (getShellBridge().platform !== "darwin") return null;
 

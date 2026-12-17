@@ -66,14 +66,14 @@ function savedHost(value: unknown): SavedHost | null {
 }
 
 export function fileHostStore(path: string): HostStore {
-  const readHosts = (strict: boolean): readonly SavedHost[] => {
+  const readHosts = (onError: "ignore" | "throw"): readonly SavedHost[] => {
     let raw: string;
 
     try {
       raw = readFileSync(path, "utf8");
     } catch (cause) {
       if (errorCode(cause) === "ENOENT") return [];
-      if (strict) throw cause;
+      if (onError === "throw") throw cause;
 
       return [];
     }
@@ -83,7 +83,7 @@ export function fileHostStore(path: string): HostStore {
     try {
       parsed = JSON.parse(raw);
     } catch (cause) {
-      if (strict) throw cause;
+      if (onError === "throw") throw cause;
 
       return [];
     }
@@ -97,7 +97,7 @@ export function fileHostStore(path: string): HostStore {
       : [];
   };
 
-  const load = (): readonly SavedHost[] => readHosts(false);
+  const load = (): readonly SavedHost[] => readHosts("ignore");
 
   return {
     load,
@@ -116,7 +116,7 @@ export function fileHostStore(path: string): HostStore {
     save(host) {
       const normalized = normalizeAddress(host.address) ?? host.address.replace(/\/+$/u, "");
       const next: SavedHost = { ...host, address: normalized };
-      const existing = readHosts(true);
+      const existing = readHosts("throw");
       const kept = [
         ...existing.filter((one) => one.id !== next.id && one.address !== next.address),
         next,

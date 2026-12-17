@@ -48,7 +48,7 @@ func TestAFolderNobodyFollowsIsLetGoOnceItHasBeenIdle(t *testing.T) {
 	r.Call("documents.change", params{"folder": kept.Dir, "path": "a.txt", "version": opened.Version, "changes": []params{{"text": "unsaved\n"}}}).AssertOK()
 
 	r.Call("git.status", params{"folder": idle.Dir}).AssertOK()
-	r.Call("files.list", params{"folder": idle.Dir}).AssertOK()
+	r.First("files.watch", params{"folder": idle.Dir}).AssertOK()
 
 	followed := func(repos, trees []string) func() bool {
 		wantRepos, wantTrees := slices.Clone(repos), slices.Clone(trees)

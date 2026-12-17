@@ -12,12 +12,8 @@ import { useMutation } from "../lib/use-mutation.ts";
 import { taskLabel } from "@nyte-ai/sdk/view";
 import type { TerminalOwner, WorkbenchTabId } from "../workbench/model.ts";
 import { focusTerminal, mountTerminal } from "./terminal-runtime.ts";
-import {
-  errorMessage,
-  getTerminal,
-  terminalActions,
-  useTerminalRuntime,
-} from "./terminal-store.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { getTerminal, terminalActions, useTerminalRuntime } from "./terminal-store.ts";
 import type { TerminalTab } from "./terminal-store.ts";
 import type { TerminalHost } from "./terminal-host.ts";
 import { terminalStyles } from "./terminal.stylex.ts";

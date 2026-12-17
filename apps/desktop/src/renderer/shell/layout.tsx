@@ -90,10 +90,7 @@ export function ShellLayout({
   return (
     <TooltipProvider>
       <ToastProvider>
-        <div
-          data-nyte-shell
-          {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}
-        >
+        <div data-nyte-shell {...props(styles.shell, !sidebarOpen && titlebarStyles.leadClear)}>
           <div aria-hidden {...props(styles.dragBand)} />
           <div
             {...props(

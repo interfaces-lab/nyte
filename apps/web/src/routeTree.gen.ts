@@ -17,18 +17,14 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as OpengraphImageDotpngRouteImport } from './routes/opengraph-image[.]png'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as SiteLandingRouteImport } from './routes/_site/_landing'
-import { Route as SiteLegalRouteImport } from './routes/_site/_legal'
+import { Route as SiteIndexRouteImport } from './routes/_site/index'
+import { Route as SitePageRouteImport } from './routes/_site/$page'
+import { Route as SiteNextRouteImport } from './routes/_site/next'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
-import { Route as ApiSearchRecordsRouteImport } from './routes/api/search-records'
 import { Route as DesignIndexRouteImport } from './routes/design/index'
 import { Route as DesignSplatRouteImport } from './routes/design/$'
 import { Route as LlmsDotmdxSplatRouteImport } from './routes/llms[.]mdx/$'
 import { Route as OgSplatRouteImport } from './routes/og/$'
-import { Route as SiteLandingIndexRouteImport } from './routes/_site/_landing/index'
-import { Route as SiteLandingNextRouteImport } from './routes/_site/_landing/next'
-import { Route as SiteLegalPrivacyRouteImport } from './routes/_site/_legal/privacy'
-import { Route as SiteLegalTermsRouteImport } from './routes/_site/_legal/terms'
 import { Route as SiteDocsSplatRouteImport } from './routes/_site/docs/$'
 
 const SiteRoute = SiteRouteImport.update({
@@ -70,22 +66,24 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SiteLandingRoute = SiteLandingRouteImport.update({
-  id: '/_landing',
+const SiteIndexRoute = SiteIndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => SiteRoute,
 } as any)
-const SiteLegalRoute = SiteLegalRouteImport.update({
-  id: '/_legal',
+const SitePageRoute = SitePageRouteImport.update({
+  id: '/$page',
+  path: '/$page',
+  getParentRoute: () => SiteRoute,
+} as any)
+const SiteNextRoute = SiteNextRouteImport.update({
+  id: '/next',
+  path: '/next',
   getParentRoute: () => SiteRoute,
 } as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
   id: '/api/search',
   path: '/api/search',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSearchRecordsRoute = ApiSearchRecordsRouteImport.update({
-  id: '/api/search-records',
-  path: '/api/search-records',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesignIndexRoute = DesignIndexRouteImport.update({
@@ -108,26 +106,6 @@ const OgSplatRoute = OgSplatRouteImport.update({
   path: '/og/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SiteLandingIndexRoute = SiteLandingIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => SiteLandingRoute,
-} as any)
-const SiteLandingNextRoute = SiteLandingNextRouteImport.update({
-  id: '/next',
-  path: '/next',
-  getParentRoute: () => SiteLandingRoute,
-} as any)
-const SiteLegalPrivacyRoute = SiteLegalPrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
-  getParentRoute: () => SiteLegalRoute,
-} as any)
-const SiteLegalTermsRoute = SiteLegalTermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
-  getParentRoute: () => SiteLegalRoute,
-} as any)
 const SiteDocsSplatRoute = SiteDocsSplatRouteImport.update({
   id: '/docs/$',
   path: '/docs/$',
@@ -136,41 +114,37 @@ const SiteDocsSplatRoute = SiteDocsSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/design': typeof DesignRouteRouteWithChildren
-  '/': typeof SiteLandingIndexRoute
+  '/': typeof SiteIndexRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/$page': typeof SitePageRoute
+  '/next': typeof SiteNextRoute
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
   '/design/': typeof DesignIndexRoute
-  '/next': typeof SiteLandingNextRoute
-  '/privacy': typeof SiteLegalPrivacyRoute
-  '/terms': typeof SiteLegalTermsRoute
   '/docs/$': typeof SiteDocsSplatRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof SiteLandingIndexRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/mcp': typeof McpRoute
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/$page': typeof SitePageRoute
+  '/next': typeof SiteNextRoute
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
+  '/': typeof SiteIndexRoute
   '/design': typeof DesignIndexRoute
-  '/next': typeof SiteLandingNextRoute
-  '/privacy': typeof SiteLegalPrivacyRoute
-  '/terms': typeof SiteLegalTermsRoute
   '/docs/$': typeof SiteDocsSplatRoute
 }
 export interface FileRoutesById {
@@ -183,19 +157,15 @@ export interface FileRoutesById {
   '/opengraph-image.png': typeof OpengraphImageDotpngRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/_site/_landing': typeof SiteLandingRouteWithChildren
-  '/_site/_legal': typeof SiteLegalRouteWithChildren
+  '/_site/$page': typeof SitePageRoute
+  '/_site/next': typeof SiteNextRoute
   '/api/search': typeof ApiSearchRoute
-  '/api/search-records': typeof ApiSearchRecordsRoute
   '/design/$': typeof DesignSplatRoute
   '/llms.mdx/$': typeof LlmsDotmdxSplatRoute
   '/og/$': typeof OgSplatRoute
+  '/_site/': typeof SiteIndexRoute
   '/design/': typeof DesignIndexRoute
-  '/_site/_landing/next': typeof SiteLandingNextRoute
-  '/_site/_legal/privacy': typeof SiteLegalPrivacyRoute
-  '/_site/_legal/terms': typeof SiteLegalTermsRoute
   '/_site/docs/$': typeof SiteDocsSplatRoute
-  '/_site/_landing/': typeof SiteLandingIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -208,34 +178,30 @@ export interface FileRouteTypes {
     | '/opengraph-image.png'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/$page'
+    | '/next'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
     | '/design/'
-    | '/next'
-    | '/privacy'
-    | '/terms'
     | '/docs/$'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
     | '/llms-full.txt'
     | '/llms.txt'
     | '/mcp'
     | '/opengraph-image.png'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/$page'
+    | '/next'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
+    | '/'
     | '/design'
-    | '/next'
-    | '/privacy'
-    | '/terms'
     | '/docs/$'
   id:
     | '__root__'
@@ -247,19 +213,15 @@ export interface FileRouteTypes {
     | '/opengraph-image.png'
     | '/robots.txt'
     | '/sitemap.xml'
-    | '/_site/_landing'
-    | '/_site/_legal'
+    | '/_site/$page'
+    | '/_site/next'
     | '/api/search'
-    | '/api/search-records'
     | '/design/$'
     | '/llms.mdx/$'
     | '/og/$'
+    | '/_site/'
     | '/design/'
-    | '/_site/_landing/next'
-    | '/_site/_legal/privacy'
-    | '/_site/_legal/terms'
     | '/_site/docs/$'
-    | '/_site/_landing/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -272,7 +234,6 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiSearchRoute: typeof ApiSearchRoute
-  ApiSearchRecordsRoute: typeof ApiSearchRecordsRoute
   LlmsDotmdxSplatRoute: typeof LlmsDotmdxSplatRoute
   OgSplatRoute: typeof OgSplatRoute
 }
@@ -335,18 +296,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_site/_landing': {
-      id: '/_site/_landing'
-      path: ''
+    '/_site/': {
+      id: '/_site/'
+      path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof SiteLandingRouteImport
+      preLoaderRoute: typeof SiteIndexRouteImport
       parentRoute: typeof SiteRoute
     }
-    '/_site/_legal': {
-      id: '/_site/_legal'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof SiteLegalRouteImport
+    '/_site/$page': {
+      id: '/_site/$page'
+      path: '/$page'
+      fullPath: '/$page'
+      preLoaderRoute: typeof SitePageRouteImport
+      parentRoute: typeof SiteRoute
+    }
+    '/_site/next': {
+      id: '/_site/next'
+      path: '/next'
+      fullPath: '/next'
+      preLoaderRoute: typeof SiteNextRouteImport
       parentRoute: typeof SiteRoute
     }
     '/api/search': {
@@ -354,13 +322,6 @@ declare module '@tanstack/react-router' {
       path: '/api/search'
       fullPath: '/api/search'
       preLoaderRoute: typeof ApiSearchRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/search-records': {
-      id: '/api/search-records'
-      path: '/api/search-records'
-      fullPath: '/api/search-records'
-      preLoaderRoute: typeof ApiSearchRecordsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/design/': {
@@ -391,34 +352,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OgSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_site/_landing/': {
-      id: '/_site/_landing/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof SiteLandingIndexRouteImport
-      parentRoute: typeof SiteLandingRoute
-    }
-    '/_site/_landing/next': {
-      id: '/_site/_landing/next'
-      path: '/next'
-      fullPath: '/next'
-      preLoaderRoute: typeof SiteLandingNextRouteImport
-      parentRoute: typeof SiteLandingRoute
-    }
-    '/_site/_legal/privacy': {
-      id: '/_site/_legal/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof SiteLegalPrivacyRouteImport
-      parentRoute: typeof SiteLegalRoute
-    }
-    '/_site/_legal/terms': {
-      id: '/_site/_legal/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof SiteLegalTermsRouteImport
-      parentRoute: typeof SiteLegalRoute
-    }
     '/_site/docs/$': {
       id: '/_site/docs/$'
       path: '/docs/$'
@@ -443,43 +376,17 @@ const DesignRouteRouteWithChildren = DesignRouteRoute._addFileChildren(
   DesignRouteRouteChildren,
 )
 
-interface SiteLandingRouteChildren {
-  SiteLandingNextRoute: typeof SiteLandingNextRoute
-  SiteLandingIndexRoute: typeof SiteLandingIndexRoute
-}
-
-const SiteLandingRouteChildren: SiteLandingRouteChildren = {
-  SiteLandingNextRoute: SiteLandingNextRoute,
-  SiteLandingIndexRoute: SiteLandingIndexRoute,
-}
-
-const SiteLandingRouteWithChildren = SiteLandingRoute._addFileChildren(
-  SiteLandingRouteChildren,
-)
-
-interface SiteLegalRouteChildren {
-  SiteLegalPrivacyRoute: typeof SiteLegalPrivacyRoute
-  SiteLegalTermsRoute: typeof SiteLegalTermsRoute
-}
-
-const SiteLegalRouteChildren: SiteLegalRouteChildren = {
-  SiteLegalPrivacyRoute: SiteLegalPrivacyRoute,
-  SiteLegalTermsRoute: SiteLegalTermsRoute,
-}
-
-const SiteLegalRouteWithChildren = SiteLegalRoute._addFileChildren(
-  SiteLegalRouteChildren,
-)
-
 interface SiteRouteChildren {
-  SiteLandingRoute: typeof SiteLandingRouteWithChildren
-  SiteLegalRoute: typeof SiteLegalRouteWithChildren
+  SitePageRoute: typeof SitePageRoute
+  SiteNextRoute: typeof SiteNextRoute
+  SiteIndexRoute: typeof SiteIndexRoute
   SiteDocsSplatRoute: typeof SiteDocsSplatRoute
 }
 
 const SiteRouteChildren: SiteRouteChildren = {
-  SiteLandingRoute: SiteLandingRouteWithChildren,
-  SiteLegalRoute: SiteLegalRouteWithChildren,
+  SitePageRoute: SitePageRoute,
+  SiteNextRoute: SiteNextRoute,
+  SiteIndexRoute: SiteIndexRoute,
   SiteDocsSplatRoute: SiteDocsSplatRoute,
 }
 
@@ -495,7 +402,6 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiSearchRoute: ApiSearchRoute,
-  ApiSearchRecordsRoute: ApiSearchRecordsRoute,
   LlmsDotmdxSplatRoute: LlmsDotmdxSplatRoute,
   OgSplatRoute: OgSplatRoute,
 }

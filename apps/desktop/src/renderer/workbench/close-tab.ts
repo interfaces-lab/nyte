@@ -1,4 +1,6 @@
-import { errorMessage, getTerminal, terminalActions } from "../terminal/terminal-store.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { listenerSet } from "../lib/listener-set.ts";
+import { getTerminal, terminalActions } from "../terminal/terminal-store.ts";
 import { forgetTerminalTab } from "../terminal/terminal-tabs.ts";
 import type { WorkbenchTab, WorkbenchTabId, WorkbenchViewKey } from "./model.ts";
 import { workbench } from "./store.ts";
@@ -20,22 +22,17 @@ type TerminalClose =
 
 let terminalClose: TerminalClose = { kind: "closed" };
 
-const terminalCloseListeners = new Set<() => void>();
+const terminalCloseListeners = listenerSet();
 
 function setTerminalClose(next: TerminalClose): void {
   terminalClose = next;
-
-  for (const notice of terminalCloseListeners) notice();
+  terminalCloseListeners.notify();
 }
 
 /** The close waiting on the person, read with `useSyncExternalStore`. */
 export const pendingTerminalClose = {
   read: (): TerminalClose => terminalClose,
-  subscribe: (notice: () => void): (() => void) => {
-    terminalCloseListeners.add(notice);
-
-    return () => terminalCloseListeners.delete(notice);
-  },
+  subscribe: terminalCloseListeners.subscribe,
 };
 
 /** Closes a workbench tab other than the Editor's. A running terminal, or a close that fails, waits in `pendingTerminalClose` for the person. */

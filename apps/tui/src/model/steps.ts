@@ -1,8 +1,13 @@
 import type { Method, Params } from "@nyte-ai/sdk/server";
-import fuzzysort from "fuzzysort";
+import {
+  createMentionRanking,
+  mentionPaths,
+  rankSlashChoices,
+  stopParams,
+} from "@nyte-ai/sdk/view";
+import type { MentionPath, RankedMention } from "@nyte-ai/sdk/view";
 import { shownMentions } from "../lib/mentions.ts";
 import type { Mentionable } from "../lib/mentions.ts";
-import { basename } from "../lib/paths.ts";
 import { liveRun, userTurns } from "./chat.ts";
 import type { ChatView } from "./chat.ts";
 import { listDialog, offered } from "./dialogs.ts";
@@ -34,12 +39,6 @@ export const HELP = [
   "ctrl+g           write the message in your editor",
   "pgup pgdn        scroll, ctrl+end for the latest",
 ].join("\n");
-
-export const MENTION = /(?:^|\s)@([^\s@]*)$/u;
-
-export const SLASH = /(?:^|\s)\/([^\s]*)$/u;
-
-const MENU_ROWS = 8;
 
 export interface CompletionItem {
   readonly label: string;
@@ -75,13 +74,11 @@ export const call = <M extends Method>(
   method: M,
   params: Params<M>,
   done: string | null = null,
-  next: Effect | null = null,
 ): Effect => ({
   kind: "call",
   method,
   params,
   done,
-  next,
 });
 
 export const FOCUS: Effect = { kind: "composer", op: { kind: "focus" } };
@@ -95,42 +92,77 @@ export const emptied = (state: State): State => ({
 
 export const CLEAR: Effect = { kind: "composer", op: { kind: "set", text: "", cursor: 0 } };
 
+const mentionRankers = new WeakMap<
+  readonly string[],
+  {
+    readonly folder: string;
+    readonly rank: (query: string) => readonly RankedMention<MentionPath>[];
+  }
+>();
+
+function mentionRanker(
+  folder: string,
+  paths: readonly string[],
+): (query: string) => readonly RankedMention<MentionPath>[] {
+  const held = mentionRankers.get(paths);
+
+  if (held !== undefined && held.folder === folder) return held.rank;
+  const rank = createMentionRanking(mentionPaths(folder, paths));
+
+  mentionRankers.set(paths, { folder, rank });
+
+  return rank;
+}
+
 export function completionItems(state: State): readonly CompletionItem[] {
   const { completion } = state;
 
   if (completion === null) return [];
 
-  const skills = (state.skills?.list ?? []).map((skill) => ({
-    label: `/${skill.name}`,
-    detail: skill.description,
-    insert: `/${skill.name}`,
-    action: null,
-  }));
+  if (completion.trigger === "@") {
+    const files = state.files;
 
-  const items: CompletionItem[] =
-    completion.trigger === "@"
-      ? (state.files?.paths ?? []).map((path) => ({
-          label: path.endsWith("/") ? `${basename(path)}/` : basename(path),
-          detail: path,
-          insert: `@${path}`,
-          action: null,
-        }))
-      : BUILTINS.filter((builtin) => completion.from === 0 && offered(state, builtin.action)).map(
-          (builtin) => ({
-            label: `/${builtin.name}`,
-            detail: builtin.description,
-            insert: `/${builtin.name}`,
-            action: builtin.action,
-          }),
-        );
+    if (files === null) return [];
 
-  if (completion.query === "") {
-    return completion.trigger === "@" ? items.slice(0, MENU_ROWS) : [...items, ...skills];
+    return mentionRanker(
+      files.folder,
+      files.paths,
+    )(completion.query).map(({ file }) => ({
+      label: file.label,
+      detail: file.displayPath,
+      insert: `@${file.displayPath}`,
+      action: null,
+    }));
   }
 
-  return fuzzysort
-    .go(completion.query, [...items, ...skills], { key: "insert", limit: MENU_ROWS * 4 })
-    .map((hit) => hit.obj);
+  const choices: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly description: string;
+    readonly action: string | null;
+  }[] = [
+    ...BUILTINS.filter((builtin) => completion.from === 0 && offered(state, builtin.action)).map(
+      (builtin) => ({
+        id: `builtin:${builtin.name}`,
+        label: builtin.name,
+        description: builtin.description,
+        action: builtin.action,
+      }),
+    ),
+    ...(state.skills?.list ?? []).map((skill) => ({
+      id: `skill:${skill.name}`,
+      label: skill.name,
+      description: skill.description,
+      action: null,
+    })),
+  ];
+
+  return rankSlashChoices(choices, completion.query).map((choice) => ({
+    label: `/${choice.label}`,
+    detail: choice.description,
+    insert: `/${choice.label}`,
+    action: choice.action,
+  }));
 }
 
 export function interrupt(state: State): Step {
@@ -139,11 +171,7 @@ export function interrupt(state: State): Step {
   if (state.editing !== null) return stay({ ...emptied(state), editing: null }, CLEAR);
   const run = liveRun(state.chat.view);
 
-  if (run !== null) {
-    const force = run.status === "unresponsive" ? { force: true } : {};
-
-    return stay(state, call("runs.stop", { chat: state.chat.id, run: run.id, ...force }));
-  }
+  if (run !== null) return stay(state, call("runs.stop", stopParams(state.chat.id, run)));
 
   if (state.draft !== "" || !state.chat.created) return stay(state);
 
@@ -160,10 +188,10 @@ export function openTree(state: State): Step {
   return stay(
     {
       ...state,
-      dialog: listDialog({ kind: "tree", tree: null, mine: false, folded: new Set() }, true),
+      dialog: listDialog({ kind: "tree", tree: null, mine: false, folded: new Set() }),
       completion: null,
     },
-    { kind: "read-tree", chat: state.chat.id },
+    { kind: "call", method: "entries.list", params: { chat: state.chat.id }, reply: null },
   );
 }
 
@@ -186,7 +214,12 @@ export function beginEdit(state: State, turn: string): Step {
   if (found === undefined || found.clipped !== undefined) {
     return stay(
       { ...state, dialog: null, notice: { tone: "dim", text: "Reading the whole message…" } },
-      { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "edit" },
+      {
+        kind: "call",
+        method: "entries.read",
+        params: { chat: state.chat.id, entry: turn },
+        reply: { purpose: "edit" },
+      },
     );
   }
 
@@ -199,7 +232,12 @@ export function beginFork(state: State, turn: string): Step {
 
   return stay(
     { ...state, dialog: null, notice: { tone: "dim", text: "Forking the chat…" } },
-    { kind: "read-entry", chat: state.chat.id, entry: turn, purpose: "fork" },
+    {
+      kind: "call",
+      method: "entries.read",
+      params: { chat: state.chat.id, entry: turn },
+      reply: { purpose: "fork" },
+    },
   );
 }
 
@@ -249,7 +287,12 @@ export function followWork(chat: string, view: ChatView): readonly Effect[] {
   return [
     ...view.turns
       .filter((turn) => turn !== latest)
-      .map((turn): Effect => ({ kind: "load-work", chat, turn: turn.id, generation })),
+      .map((turn): Effect => ({
+        kind: "call",
+        method: "work.list",
+        params: { chat, turn: turn.id },
+        reply: { generation },
+      })),
     { kind: "watch-work", chat, turn: latest?.id ?? null, generation },
   ];
 }
@@ -302,10 +345,10 @@ export function readEarlier(state: State): Step {
   if (view === null || view.earlier === null) return stay(state);
 
   return stay(state, {
-    kind: "load-turns",
-    chat: state.chat.id,
-    before: view.earlier,
-    generation: view.generation,
+    kind: "call",
+    method: "turns.list",
+    params: { chat: state.chat.id, before: view.earlier },
+    reply: { generation: view.generation },
   });
 }
 

@@ -7,7 +7,7 @@ import type {
   StoreModel,
   StoreThinking as Thinking,
 } from "../server/client.ts";
-import type { ModelInfo } from "./model-modes.ts";
+import type { ModelInfo, ModelMode } from "./model-modes.ts";
 
 /** A provider as `models.watch` lists it, with whether it is configured. */
 export type ProviderStatus = ModelsProvider;
@@ -37,6 +37,8 @@ export interface ModelOption {
   readonly info: ModelInfo;
   readonly listing: ModelListing;
   readonly listed: boolean;
+  /** Set when the model is not a plain release, such as `beta` or `deprecated`. */
+  readonly status?: string;
 }
 
 /** The models a picker offers, by provider; see {@linkcode toModelCatalog}. */
@@ -51,32 +53,46 @@ export interface ModelCatalog {
   readonly models: readonly ModelOption[];
 }
 
-type ModelVariant = ModelInfo["variants"][number];
+/**
+ * The models that run `model` with some of its modes on: each set of its modes, under its ID and
+ * theirs joined by dashes in the order it lists them, such as `opus-fast-daybreak`.
+ */
+export function modelVariants(provider: string, model: ModelsModel): ModelInfo["variants"] {
+  const modes = model.modes ?? [];
 
-function groupVariantsByBase(
-  providerId: string,
-  models: readonly ModelsModel[],
-): ReadonlyMap<string, readonly ModelVariant[]> {
-  const grouped = new Map<string, ModelVariant[]>();
+  return Array.from({ length: 2 ** modes.length - 1 }, (_, set) => {
+    const on = modes.filter((_mode, bit) => ((set + 1) >> bit) % 2 === 1);
 
-  for (const model of models) {
-    if (model.variant === undefined) continue;
-    const entry: ModelVariant = {
-      modes: model.variant.modes,
-      ref: { provider: providerId, id: model.id },
-    };
-    const existing = grouped.get(model.variant.base);
-
-    if (existing === undefined) grouped.set(model.variant.base, [entry]);
-    else existing.push(entry);
-  }
-
-  return grouped;
+    return { modes: on, ref: { provider, id: [model.id, ...on].join("-") } };
+  });
 }
 
 /**
- * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows; variants fold
- * into their base model.
+ * The model `ref` names in a `models.watch` snapshot, and the modes it turns on: a model by its own
+ * ID, or one of its {@linkcode modelVariants}. A chat that names a variant, such as `opus-fast`,
+ * reads its context window, price and traits from the model it runs.
+ */
+export function findModel(
+  view: Pick<ModelsView, "providers"> | undefined,
+  ref: StoreModel | undefined,
+): { readonly model: ModelsModel; readonly modes: readonly ModelMode[] } | undefined {
+  if (ref === undefined) return undefined;
+  const models = view?.providers.find((provider) => provider.id === ref.provider)?.models ?? [];
+  const exact = models.find((model) => model.id === ref.id);
+
+  if (exact !== undefined) return { model: exact, modes: [] };
+  for (const model of models) {
+    const variant = modelVariants(ref.provider, model).find((each) => each.ref.id === ref.id);
+
+    if (variant !== undefined) return { model, modes: variant.modes };
+  }
+
+  return undefined;
+}
+
+/**
+ * Reads a `models.watch` snapshot as the {@linkcode ModelCatalog} a picker shows, each model with
+ * its {@linkcode modelVariants}.
  */
 export function toModelCatalog(view: ModelsView): ModelCatalog {
   const listings = new Map(
@@ -84,10 +100,8 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
   );
   const models = view.providers.flatMap((provider) => {
     const off = view.disabled.includes(provider.id);
-    const variantsByBase = groupVariantsByBase(provider.id, provider.models);
 
     return provider.models.flatMap((model): ModelOption[] => {
-      if (model.variant !== undefined) return [];
       const key = `${provider.id}/${model.id}`;
       const savedListing = listings.get(key);
       const listing =
@@ -104,15 +118,16 @@ export function toModelCatalog(view: ModelsView): ModelCatalog {
           kind: provider.kind,
           id: model.id,
           name: model.name,
-          contextWindow: model.context_window,
+          contextWindow: model.context_window ?? 0,
           thinkingLevels: model.thinking ?? ["off"],
           defaultThinking: model.default_thinking ?? "off",
           info: {
             ref: { provider: provider.id, id: model.id },
-            variants: variantsByBase.get(model.id) ?? [],
+            variants: modelVariants(provider.id, model),
           },
           listing,
           listed: provider.configured && !off && savedListing?.hidden !== true,
+          ...(model.status === undefined ? {} : { status: model.status }),
         },
       ];
     });

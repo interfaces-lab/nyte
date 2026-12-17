@@ -1,14 +1,20 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import type { Params, TerminalsOutput, TerminalsTerminal } from "@nyte-ai/sdk/server";
+import type { TerminalsTerminal } from "@nyte-ai/sdk/server";
+import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
+import type { LanePosition } from "@nyte-ai/sdk/server/terminal";
+import { terminalText } from "@nyte-ai/sdk/view";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { terminalHost } from "../../terminal/terminal-host.ts";
 import { tray } from "../../theme/schema.stylex.ts";
 
 const KEPT_BYTES = 256 * 1024;
+const RETRY_MS = 1000;
+const TERMINAL_GONE = 4012;
 
 const styles = create({
   scroll: {
@@ -28,117 +34,136 @@ const styles = create({
   note: { color: role.contentTertiary },
 });
 
-const ESCAPES =
-  // oxlint-disable-next-line no-control-regex -- terminal escape sequences start with ESC
-  /\u001B\][\s\S]*?(?:\u0007|\u001B\\)|\u001B\[[0-?]*[ -/]*[@-~]|\u001B[()][0-9A-Za-z]|\u001B[@-Z\\-_]/gu;
-
-// oxlint-disable-next-line no-control-regex -- the control characters a plain view drops
-const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F]/gu;
-
-/**
- * A terminal's output as plain text: escape sequences and control characters dropped, and a line
- * rewritten with carriage returns, as a progress bar does, kept as it was last written.
- */
-export function terminalText(raw: string): string {
-  return raw
-    .replaceAll(ESCAPES, "")
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .map((line) => line.split("\r").findLast((part) => part.length > 0) ?? "")
-    .join("\n")
-    .replaceAll(CONTROLS, "");
-}
-
-function followOutput(
-  connection: Pick<Connection, "watch">,
-  params: Params<"terminals.attach">,
-  onOutput: (event: TerminalsOutput) => void,
-  onError: (message: string) => void,
-): () => void {
-  const controller = new AbortController();
-
-  void (async () => {
-    try {
-      for await (const event of connection.watch("terminals.attach", params, {
-        signal: controller.signal,
-      })) {
-        onOutput(event);
-      }
-    } catch (cause: unknown) {
-      if (controller.signal.aborted) return;
-      onError(cause instanceof Error ? cause.message : String(cause));
-    }
-  })();
-
-  return () => controller.abort();
-}
-
 interface Output {
-  readonly key: string;
+  readonly run: string;
   readonly raw: string;
   readonly cut: boolean;
   readonly error?: string;
 }
 
-const EMPTY_OUTPUT = (key: string): Output => ({ key, raw: "", cut: false });
+interface Followed {
+  readonly run: string;
+  position: LanePosition | undefined;
+  decoder: TextDecoder;
+}
 
 /**
- * Follows a job's terminal with `terminals.attach` from its first byte the server still keeps, and
- * shows it as plain text, following the end while the view is scrolled to it.
+ * Follows a job's terminal over `/api/data` from its first byte the server still keeps, and shows
+ * it as plain text, following the end while the view is scrolled to it. It goes on from the last
+ * byte it showed when it is shown again or the lane drops, and starts over when the job runs
+ * again.
  */
 export function JobOutput({
   connection,
   terminal,
   fallback,
 }: {
-  readonly connection: Pick<Connection, "watch">;
+  readonly connection: Connection;
   readonly terminal: TerminalsTerminal | undefined;
   readonly fallback?: string;
 }): ReactElement {
   const id = terminal?.id;
   const epoch = terminal?.epoch;
-  const streamKey = `${id ?? ""}:${String(epoch ?? "")}`;
-  const [output, setOutput] = useState<Output>(() => EMPTY_OUTPUT(streamKey));
+  const run = `${id ?? ""} ${String(epoch)}`;
+  const [kept, setOutput] = useState<Output>({ run, raw: "", cut: false });
+  const output = kept.run === run ? kept : { run, raw: "", cut: false };
+  const followed = useRef<Followed | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
-  const currentOutput = output.key === streamKey ? output : EMPTY_OUTPUT(streamKey);
 
-  // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output stream for as long as the view shows it.
+  // oxlint-disable-next-line nyte-code/no-direct-effect -- Follows the terminal's output for as long as the view shows it.
   useEffect(() => {
     if (id === undefined) return undefined;
 
-    return followOutput(
-      connection,
-      epoch === undefined ? { id } : { id, after: 0, epoch },
-      (event) =>
-        setOutput((previous) => {
-          const base = previous.key === streamKey ? previous : EMPTY_OUTPUT(streamKey);
-          const raw = event.reset === true ? event.data : base.raw + event.data;
-          const cut = (event.reset === true && event.offset > 0) || raw.length > KEPT_BYTES;
+    const host = terminalHost(connection);
+    const held: Followed =
+      followed.current?.run === run
+        ? followed.current
+        : {
+            run,
+            position: epoch === undefined ? undefined : { epoch, after: 0 },
+            decoder: new TextDecoder(),
+          };
+    const show = (change: (current: Output) => Output): void =>
+      setOutput((current) => change(current.run === run ? current : { run, raw: "", cut: false }));
+    const print = (printed: string): void =>
+      show((current) => {
+        const raw = current.raw + printed;
 
-          return { key: streamKey, raw: raw.slice(-KEPT_BYTES), cut: base.cut || cut };
-        }),
-      (error) =>
-        setOutput((previous) => ({
-          ...(previous.key === streamKey ? previous : EMPTY_OUTPUT(streamKey)),
-          error,
-        })),
-    );
-  }, [connection, id, epoch, streamKey]);
+        return { run, raw: raw.slice(-KEPT_BYTES), cut: current.cut || raw.length > KEPT_BYTES };
+      });
+    let stopped = false;
+    let lane: TerminalLane | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    followed.current = held;
+
+    const connect = async (): Promise<void> => {
+      const connected = await connection.call("terminals.connect", {}).catch(() => undefined);
+
+      if (stopped) return;
+      if (connected === undefined) {
+        retry = setTimeout(() => void connect(), RETRY_MS);
+
+        return;
+      }
+
+      const socket = host.open(DATA_PATH, TERMINAL_SUBPROTOCOL);
+      let closedWith: number | undefined;
+      socket.addEventListener("close", (event) => {
+        closedWith = event.code;
+      });
+      const opened: TerminalLane = new TerminalLane(
+        socket,
+        {
+          ticket: connected.ticket,
+          terminal: id,
+          client: `job:${id}`,
+          name: host.name,
+          ...(held.position === undefined ? {} : { resume: held.position }),
+        },
+        (frame) => {
+          held.position = opened.position ?? held.position;
+          if (frame.type === "snapshot") {
+            held.decoder = new TextDecoder();
+            show((current) => ({ run, raw: "", cut: current.cut || frame.offset > 0 }));
+          } else if (frame.type === "data") {
+            print(held.decoder.decode(frame.bytes, { stream: true }));
+          } else if (frame.type === "exit") {
+            print(held.decoder.decode());
+          }
+        },
+        (end) => {
+          if (stopped || end === "exited") return;
+          if (closedWith === TERMINAL_GONE) {
+            show((current) => ({ ...current, error: "The server no longer has this job." }));
+          } else if (end instanceof Error) {
+            show((current) => ({ ...current, error: end.message }));
+          } else {
+            retry = setTimeout(() => void connect(), RETRY_MS);
+          }
+        },
+      );
+      lane = opened;
+    };
+    void connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      lane?.close();
+    };
+  }, [connection, id, epoch, run]);
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps the view at the end as output arrives, before paint
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [currentOutput.raw]);
+  }, [output.raw]);
 
-  const shown = terminalText(currentOutput.raw);
+  const shown = terminalText(output.raw);
   const display =
-    shown.length > 0
-      ? shown
-      : currentOutput.error !== undefined
-        ? ""
-        : (fallback ?? "No output yet.");
+    shown.length > 0 ? shown : output.error !== undefined ? "" : (fallback ?? "No output yet.");
 
   return (
     <div
@@ -151,12 +176,10 @@ export function JobOutput({
       }}
       {...props(styles.scroll)}
     >
-      {currentOutput.cut && (
-        <p {...props(text.sm, styles.note)}>Earlier output is no longer kept.</p>
-      )}
+      {output.cut && <p {...props(text.sm, styles.note)}>Earlier output is no longer kept.</p>}
       <pre {...props(text.code, styles.output)}>{display}</pre>
-      {currentOutput.error !== undefined && (
-        <p {...props(text.sm, styles.note)}>Couldn’t read the output: {currentOutput.error}</p>
+      {output.error !== undefined && (
+        <p {...props(text.sm, styles.note)}>Couldn’t read the output: {output.error}</p>
       )}
     </div>
   );

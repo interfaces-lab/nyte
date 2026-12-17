@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { connect, errorCodes, ServerError } from "../src/server/client.ts";
+import { connect, errorCodes, first, ServerError } from "../src/server/client.ts";
 import type { ServerSocket } from "../src/server/client.ts";
 
 const encode = new TextEncoder();
@@ -57,11 +57,12 @@ it("yields the events that arrive with the response while the consumer is busy w
   const seen: unknown[] = [];
 
   const watching = (async () => {
-    for await (const event of connect(socket).watch("terminals.attach", { id: "term_1" })) {
-      seen.push(event.data);
+    const search = connect(socket).watch("files.search", { folder: "/repo", query: "hi" });
+    for await (const event of search) {
+      seen.push(event.path);
 
-      if (event.data === "first") {
-        frame({ type: "event", event: { offset: 2, data: "last" } });
+      if (event.path === "first.ts") {
+        frame({ type: "event", event: { path: "last.ts", matches: [] } });
         frame({ type: "response", result: {} });
         await Promise.resolve();
       }
@@ -69,10 +70,25 @@ it("yields the events that arrive with the response while the consumer is busy w
   })();
 
   await Promise.resolve();
-  frame({ type: "event", event: { offset: 1, data: "first" } });
+  frame({ type: "event", event: { path: "first.ts", matches: [] } });
   await watching;
 
-  expect(seen).toEqual(["first", "last"]);
+  expect(seen).toEqual(["first.ts", "last.ts"]);
+});
+
+it("reads a watch once: its first event, or an error when it answers without one", async () => {
+  const { socket, deliver } = mockSocket();
+  const server = connect(socket);
+
+  const read = first(server, "files.search", { folder: "/repo", query: "hi" });
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "1", type: "event", event: { path: "a.ts", matches: [] } }));
+  await expect(read).resolves.toEqual({ path: "a.ts", matches: [] });
+
+  const empty = first(server, "files.search", { folder: "/repo", query: "none" });
+  await Promise.resolve();
+  deliver(JSON.stringify({ id: "2", type: "response", result: {} }));
+  await expect(empty).rejects.toThrow("files.search ended before its first event");
 });
 
 it("returns the final streaming result from a JSON response frame", async () => {
@@ -329,4 +345,65 @@ it("resolves server.closed on close(), socket close, and an already-closed socke
     addEventListener: () => undefined,
   });
   await alreadyClosed.closed;
+});
+
+it("sends binary TagAck (12) as watch consumes binary event and patch frames, and not after stream end or on text sockets", async () => {
+  const sent: (string | Uint8Array)[] = [];
+  let onMessage: (event: { readonly data: unknown }) => void = () => undefined;
+  const socket: ServerSocket = {
+    readyState: 1,
+    binaryType: "blob",
+    send: (data) => void sent.push(data),
+    close: () => undefined,
+    addEventListener(type: string, listener: (event: { readonly data: unknown }) => void) {
+      if (type === "message") onMessage = listener;
+    },
+  };
+
+  const server = connect(socket);
+  const iter = server.watch("models.watch", {})[Symbol.asyncIterator]();
+  const first = iter.next();
+  await Promise.resolve();
+
+  onMessage({ data: binaryJSON(3, 1, { count: 1 }) });
+  onMessage({ data: binaryJSON(9, 1, [1, { count: [0, 2] }]) });
+  await expect(first).resolves.toEqual({ done: false, value: { count: 1 } });
+
+  const acksAfterFirst = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterFirst).toEqual([new Uint8Array([12, 1])]);
+
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 2 } });
+  const acksAfterSecond = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterSecond).toEqual([new Uint8Array([12, 1]), new Uint8Array([12, 1])]);
+
+  onMessage({ data: binaryJSON(3, 1, { count: 3 }) });
+  onMessage({ data: binaryFrame(6, 1) });
+  await expect(iter.next()).resolves.toEqual({ done: false, value: { count: 3 } });
+  await expect(iter.next()).resolves.toEqual({ done: true, value: {} });
+  const acksAfterEnd = sent.filter((f) => f instanceof Uint8Array && f[0] === 12);
+  expect(acksAfterEnd).toHaveLength(2);
+});
+
+it("names the method in every binary request, as TagRequest (1)", async () => {
+  const sent: (string | Uint8Array)[] = [];
+  const socket: ServerSocket = {
+    readyState: 1,
+    binaryType: "blob",
+    send: (data) => void sent.push(data),
+    close: () => undefined,
+    addEventListener: () => undefined,
+  };
+  const server = connect(socket);
+
+  void server.call("server.version", {}).catch(() => undefined);
+  void server.call("server.version", {}).catch(() => undefined);
+  void server.call("chats.read", { chat: "chat_1" }).catch(() => undefined);
+  await Promise.resolve();
+
+  const method = (name: string): number[] => [name.length, ...encode.encode(name)];
+  expect(sent).toEqual([
+    new Uint8Array([1, 1, ...method("server.version")]),
+    new Uint8Array([1, 2, ...method("server.version")]),
+    new Uint8Array([1, 3, ...method("chats.read"), ...encode.encode('{"chat":"chat_1"}')]),
+  ]);
 });

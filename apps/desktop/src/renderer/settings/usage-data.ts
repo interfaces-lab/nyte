@@ -1,7 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ChatsUsageList, ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { useEffect, useState } from "react";
-import { findWorkspace } from "@nyte-ai/sdk/view";
+import { findWorkspace, modelVariants } from "@nyte-ai/sdk/view";
 import { daysBetween, shiftDay } from "./usage-view.ts";
 import type { ListPrice, UsageSnapshot, UsageTotals, UsageWindow } from "./usage-view.ts";
 
@@ -85,24 +85,18 @@ export function useUsageReport(connection: Connection, window: UsageWindow): Usa
   };
 }
 
-/** List prices by `provider/model`, from the catalog. */
+/** List prices by `provider/model`, from the catalog; a model's mode variants share its prices. */
 export function listPrices(view: ModelsView | undefined): ReadonlyMap<string, ListPrice> {
   return new Map(
     (view?.providers ?? []).flatMap((provider) =>
-      provider.models.flatMap((model) =>
-        model.cost === undefined
-          ? []
-          : [
-              [
-                `${provider.id}/${model.id}`,
-                {
-                  input: model.cost.input,
-                  output: model.cost.output,
-                  cacheRead: model.cost.cache_read,
-                },
-              ] as const,
-            ],
-      ),
+      provider.models.flatMap(({ cost, ...model }) => {
+        if (cost === undefined) return [];
+        const price = { input: cost.input, output: cost.output, cacheRead: cost.cache_read };
+
+        return [model, ...modelVariants(provider.id, model).map((variant) => variant.ref)].map(
+          ({ id }) => [`${provider.id}/${id}`, price] as const,
+        );
+      }),
     ),
   );
 }

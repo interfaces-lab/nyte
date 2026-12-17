@@ -1,14 +1,14 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { secretRequest, toolFacts } from "@nyte-ai/sdk/view";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 import { ToolMark, ToolVerb } from "./tool-card.tsx";
 import { toolCardStyles } from "./tool-card.stylex.ts";
 import { ToolOutcome } from "./tool-line.tsx";
 
-export function SecretCallView({ message }: { readonly message: ToolMessage }): ReactElement {
-  const facts = toolFacts(message);
-  const asked = secretRequest(message);
+export function SecretCallView({ call }: { readonly call: ToolPart }): ReactElement {
+  const facts = toolFacts(call);
+  const asked = secretRequest(call);
 
   return (
     <div {...props(toolCardStyles.line)}>

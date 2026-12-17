@@ -2,7 +2,7 @@ import type { ChatsStep } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TranscriptScopeContext } from "../transcript-context.ts";
-import { showsTool, stepMessages } from "@nyte-ai/sdk/view";
+import { turnParts } from "@nyte-ai/sdk/view";
 import { ToolCallView } from "./tool-call.tsx";
 import { searchResults } from "./web-call.tsx";
 
@@ -15,7 +15,7 @@ const SEARCHED = [
 ].join("\n\n");
 
 function row(step: Partial<ChatsStep>): string {
-  const [message] = stepMessages({
+  const [message] = turnParts({
     steps: [
       {
         key: "call:c1",
@@ -32,11 +32,11 @@ function row(step: Partial<ChatsStep>): string {
     run: "completed",
   });
 
-  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
 
   return renderToStaticMarkup(
     <TranscriptScopeContext value={{ chatId: "chat_1", readEntry: () => new Promise(() => {}) }}>
-      <ToolCallView message={message} cwd="/repo" />
+      <ToolCallView call={message} cwd="/repo" />
     </TranscriptScopeContext>,
   );
 }
@@ -76,4 +76,26 @@ test("a fetch reads as the page it read: its site and path", () => {
   expect(html).toContain('href="https://www.example.com/docs/start"');
   expect(html).toContain(">example.com<");
   expect(html).toContain(">/docs/start<");
+});
+
+const CLAUDE_SEARCH = [
+  'Web search results for query: "electron 45"',
+  "",
+  'Links: [{"title":"Electron releases","url":"https://www.electronjs.org/releases"},{"title":"https://github.com/electron/electron","url":"https://github.com/electron/electron"},{"url":"https://nodejs.org/en"},{"title":"React","url":"https://react.dev/blog"},{"title":"MDN","url":"https://developer.mozilla.org/"}]',
+  "",
+  "Electron 45 shipped in December.",
+  "",
+  'Links: [{"title":"Electron releases","url":"https://www.electronjs.org/releases"}]',
+].join("\n");
+
+test("Claude Code's web search results are read from its Links lines, once each", () => {
+  expect(searchResults(CLAUDE_SEARCH)).toEqual([
+    { url: "https://www.electronjs.org/releases", title: "Electron releases" },
+    { url: "https://github.com/electron/electron", title: undefined },
+    { url: "https://nodejs.org/en", title: undefined },
+    { url: "https://react.dev/blog", title: "React" },
+    { url: "https://developer.mozilla.org/", title: "MDN" },
+  ]);
+  expect(searchResults('Links: [{"title":"cut short","url":"https://a.dev"')).toEqual([]);
+  expect(searchResults('Links: [{"title":"No URL"}, 4, null]')).toEqual([]);
 });

@@ -8,6 +8,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
+// CopyPath copies the path of from that ends at tip, and the runs that wrote
+// it, into the chat to, and moves to's path to its end.
 func CopyPath(ctx context.Context, tx *Tx, from id.Chat, tip id.Entry, to id.Chat) error {
 	rows, err := tx.write.Path(ctx, db.PathParams{Chat: from, Tip: tip})
 	if err != nil {

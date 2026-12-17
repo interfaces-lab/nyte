@@ -4,12 +4,6 @@ import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { settingsPatterns } from "../theme/settings-patterns.stylex.ts";
 import { customizeStyles as styles } from "./customize.stylex.ts";
 
-export function revealLabel(platform: string): string {
-  if (platform === "darwin") return "Reveal in Finder";
-
-  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
-}
-
 /** A titled list: the title, where its entries live, and the list's own actions at the end. */
 export function Section({
   title,

@@ -14,6 +14,7 @@ import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { SearchOptions } from "./find-widget.tsx";
 import { workbench } from "./tokens.stylex.ts";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const DEBOUNCE_MS = 250;
 
@@ -74,27 +75,26 @@ function useWorkspaceSearch(
         )
         [Symbol.asyncIterator]();
 
-      for (let next = await events.next(); ; next = await events.next()) {
+      let next = await events.next();
+
+      while (next.done !== true) {
         if (stop.signal.aborted) return;
-
-        if (next.done === true) {
-          setHeld({
-            key,
-            searched: { kind: "done", files, truncated: next.value?.truncated === true },
-          });
-
-          return;
-        }
         files.push(next.value);
         setHeld({ key, searched: { kind: "searching", files: [...files] } });
+        next = await events.next();
       }
+      if (stop.signal.aborted) return;
+      setHeld({
+        key,
+        searched: { kind: "done", files, truncated: next.value?.truncated === true },
+      });
     })().catch((cause: unknown) => {
       if (stop.signal.aborted) return;
       setHeld({
         key,
         searched: {
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         },
       });
     });

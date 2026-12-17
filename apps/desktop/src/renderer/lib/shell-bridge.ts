@@ -1,4 +1,4 @@
-import type { ShellBridge, ShellTheme } from "../../shared/bridge-contract.ts";
+import type { ShellBridge, ShellNotification } from "../../shared/bridge-contract.ts";
 
 export type { ShellMenuCommand } from "../../shared/bridge-contract.ts";
 
@@ -8,29 +8,29 @@ declare global {
   }
 }
 
+/**
+ * Shows a notification from a page in a browser while it isn't focused, when the browser allows
+ * it. A click focuses the page and calls `onClick`.
+ */
+export function notifyInPage(input: ShellNotification, onClick?: () => void): void {
+  if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") {
+    return;
+  }
+  const notification = new Notification(input.title, { body: input.body, silent: input.silent });
+
+  notification.addEventListener("click", () => {
+    window.focus();
+    onClick?.();
+  });
+}
+
 function createBrowserFallback(): ShellBridge {
-  let preference: ShellTheme = "system";
   let zoom = 1;
-  const themeListeners = new Set<(resolved: "light" | "dark") => void>();
   const zoomListeners = new Set<(factor: number) => void>();
-  const notificationClickListeners = new Set<(chatId: string) => void>();
-
-  const resolveTheme = (): "light" | "dark" => {
-    if (preference === "dark" || preference === "light") return preference;
-
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  };
-
-  const emitTheme = (): void => {
-    const resolved = resolveTheme();
-
-    for (const listener of themeListeners) listener(resolved);
-  };
 
   return {
     platform: "web",
     pickFolder: () => Promise.resolve(null),
-    pickFiles: () => Promise.resolve([]),
     pathForFile: () => "",
     openExternal: (url) => {
       window.open(url, "_blank", "noopener,noreferrer");
@@ -38,37 +38,7 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     revealInFolder: () => Promise.resolve(),
-    openPath: () => Promise.resolve(),
-    showContextMenu: () => Promise.resolve(null),
-    readClipboardText: () =>
-      navigator.clipboard !== undefined
-        ? navigator.clipboard.readText().catch(() => "")
-        : Promise.resolve(""),
-    writeClipboardText: (text) =>
-      navigator.clipboard !== undefined
-        ? navigator.clipboard.writeText(text).catch(() => undefined)
-        : Promise.resolve(),
-    getTheme: () => Promise.resolve({ preference, resolved: resolveTheme() }),
-    setTheme: (theme) => {
-      preference = theme;
-      emitTheme();
-
-      return Promise.resolve();
-    },
-    onThemeChange: (listener) => {
-      themeListeners.add(listener);
-      const media = window.matchMedia("(prefers-color-scheme: dark)");
-      const handleMediaChange = (): void => {
-        if (preference === "system") listener(resolveTheme());
-      };
-
-      media.addEventListener("change", handleMediaChange);
-
-      return () => {
-        themeListeners.delete(listener);
-        media.removeEventListener("change", handleMediaChange);
-      };
-    },
+    setTheme: () => Promise.resolve(),
     windowReady: () => undefined,
     onFullscreenChange: () => () => undefined,
     onZoomChange: (listener) => {
@@ -90,19 +60,10 @@ function createBrowserFallback(): ShellBridge {
 
       return Promise.resolve();
     },
-    closeWindow: () => window.close(),
-    minimizeWindow: () => undefined,
-    toggleMaximizeWindow: () => undefined,
-    focusWindow: () => window.focus(),
     setWindowTitle: (title) => {
       document.title = title;
     },
-    startWindowDrag: () => undefined,
-    newTab: (url) => {
-      window.open(url ?? window.location.href, "_blank", "noopener,noreferrer");
 
-      return Promise.resolve();
-    },
     getZoom: () => Promise.resolve(zoom),
     setZoom: (factor) => {
       zoom = factor;
@@ -117,37 +78,24 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     notify: (input) => {
-      if (
-        !document.hasFocus() &&
-        "Notification" in window &&
-        Notification.permission === "granted"
-      ) {
-        const notification = new Notification(input.title, {
-          body: input.body,
-          silent: input.silent,
-        });
-
-        notification.addEventListener("click", () => {
-          window.focus();
-          if (input.chatId !== undefined) {
-            for (const listener of notificationClickListeners) listener(input.chatId);
-          }
-        });
-      }
+      notifyInPage(input);
 
       return Promise.resolve();
     },
-    onNotificationClick: (listener) => {
-      notificationClickListeners.add(listener);
-
-      return () => notificationClickListeners.delete(listener);
-    },
+    onNotificationClick: () => () => undefined,
     onMenuCommand: () => () => undefined,
     onOpenFolder: () => () => undefined,
     checkForUpdates: () => Promise.resolve({ status: "unavailable" as const }),
-    getLaunchAgentStatus: () => Promise.resolve({ installed: false, path: "" }),
     listFonts: () => Promise.resolve({ sans: [], monospace: [] }),
+    writeClipboardText: (text) => navigator.clipboard.writeText(text),
   };
+}
+
+/** What a menu calls showing a file in the system's file manager, on `platform`. */
+export function revealLabel(platform: string): string {
+  if (platform === "darwin") return "Reveal in Finder";
+
+  return platform === "win32" ? "Reveal in File Explorer" : "Open Containing Folder";
 }
 
 let browserFallback: ShellBridge | undefined;

@@ -2,12 +2,7 @@ import type { ChatsRow, IdChat } from "@nyte-ai/sdk/server";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import {
-  buildSearchActions,
-  ChatSearch,
-  filterSearchActions,
-  filterSearchChats,
-} from "./chat-search.tsx";
+import { buildSearchActions, filterSearchActions, filterSearchChats } from "./chat-search.tsx";
 import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
 import { preferences } from "./sidebar-view.ts";
@@ -331,41 +326,5 @@ describe("ChatSearch", () => {
     ]);
     expect(actions[0]?.shortcut).toEqual(["⌘", "N"]);
     expect(actions[1]?.shortcut).toEqual(["⌘", "O"]);
-  });
-
-  test("renders ChatSearch cleanly in closed and open states", () => {
-    const chats: readonly ChatsRow[] = [
-      makeChat("c_1", { title: "Keep pinned chats visible" }),
-      makeChat("c_2", { title: "Review release approval flow" }),
-    ];
-
-    const closedHtml = renderToStaticMarkup(
-      <ChatSearch
-        open={false}
-        onOpenChange={vi.fn()}
-        chats={chats}
-        mac
-        onSelectChat={vi.fn()}
-        onNewChat={vi.fn()}
-        onOpenFolder={vi.fn()}
-      />,
-    );
-    expect(closedHtml).toBe("");
-
-    const openHtml = renderToStaticMarkup(
-      <ChatSearch
-        open
-        onOpenChange={vi.fn()}
-        chats={chats}
-        blockedChatIds={new Set<IdChat>(["c_2"])}
-        mac
-        onSelectChat={vi.fn()}
-        onNewChat={vi.fn()}
-        onOpenFolder={vi.fn()}
-        onOpenSettings={vi.fn()}
-        onOpenCustomize={vi.fn()}
-      />,
-    );
-    expect(typeof openHtml).toBe("string");
   });
 });

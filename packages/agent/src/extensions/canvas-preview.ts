@@ -34,7 +34,7 @@ export function describeCanvasPreview(report: CanvasPreview): string {
   ].join("\n");
 }
 
-export function describeCanvasFindings(findings: readonly CanvasLayoutFinding[]): string[] {
+function describeCanvasFindings(findings: readonly CanvasLayoutFinding[]): string[] {
   if (findings.length === 0) return [];
   const widths = Object.values(CANVAS_PREVIEW_WIDTHS).length;
 

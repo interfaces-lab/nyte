@@ -11,9 +11,8 @@ import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { useCursor } from "./cursors.ts";
+import { useEnclosingSymbol } from "./cursors.ts";
 import { baseName } from "./format.ts";
-import { enclosingSymbolIndex } from "./symbols.ts";
 
 interface OutlineEntry {
   readonly name: string;
@@ -78,7 +77,7 @@ function Outline({ path, symbols, cursorSlot, onSelectLine }: OutlineProps): Rea
   const filter = filterState.path === path ? filterState.value : "";
   const trimmed = filter.trim().toLowerCase();
   const terms = trimmed === "" ? [] : trimmed.split(/\s+/u);
-  const activeIndex = enclosingSymbolIndex(symbols, useCursor(cursorSlot)?.line);
+  const activeIndex = useEnclosingSymbol(cursorSlot, symbols);
   const activeSymbol = activeIndex === undefined ? undefined : symbols[activeIndex];
   const filtered =
     terms.length === 0 ? symbols : symbols.filter((symbol) => matchesFilter(symbol, terms));

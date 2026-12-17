@@ -18,7 +18,8 @@ const handshakeTimeout = 5 * time.Second
 
 var liveness = keepalive.Limits{Quiet: 30 * time.Second, Answer: 15 * time.Second, Stall: 10 * time.Second}
 
-// Handler serves one redeemed binary data stream.
+// Handler serves the Stream a ticket opened. The stream closes when it
+// returns.
 type Handler func(ctx context.Context, stream *Stream)
 
 type issued struct {
@@ -29,7 +30,8 @@ type issued struct {
 	expires     time.Time
 }
 
-// Server issues single-use tickets and upgrades /api/data WebSockets into Streams.
+// Server issues tickets and serves the streams they open. It is the
+// http.Handler of Path.
 type Server struct {
 	ttl  time.Duration
 	ctx  context.Context
@@ -44,25 +46,29 @@ type Server struct {
 	streams sync.WaitGroup
 }
 
-// New creates a data Server whose tickets expire after ttl.
+// New returns a Server whose tickets expire after ttl. Its streams reset when
+// ctx ends.
 func New(ctx context.Context, ttl time.Duration) *Server {
 	s := &Server{ttl: ttl, open: map[Ticket]issued{}}
 	s.ctx, s.stop = context.WithCancel(ctx)
 	return s
 }
 
-// Issue mints a single-use ticket for a [Bytes] stream bound to owner's lifetime.
+// Issue returns a ticket for a Bytes stream that handle serves, and when it
+// expires. The ticket can't be redeemed once owner ends, and the stream it
+// opened resets then.
 func (s *Server) Issue(owner context.Context, handle Handler) (Ticket, time.Time) {
 	return s.issue(issued{owner: owner, subprotocol: Bytes, bytes: handle})
 }
 
-// IssueMessages mints a single-use ticket for a stream of subprotocol, such as
-// [Terminal], bound to owner's lifetime.
+// IssueMessages returns a ticket for a stream of subprotocol, such as
+// Terminal, that handle serves, and when it expires. The ticket can't be
+// redeemed once owner ends, and the stream it opened resets then.
 func (s *Server) IssueMessages(owner context.Context, subprotocol string, handle MessageHandler) (Ticket, time.Time) {
 	return s.issue(issued{owner: owner, subprotocol: subprotocol, messages: handle})
 }
 
-func (s *Server) issue(ticketed issued) (Ticket, time.Time) {
+func (s *Server) issue(entry issued) (Ticket, time.Time) {
 	var ticket Ticket
 	_, _ = rand.Read(ticket[:])
 
@@ -85,25 +91,14 @@ func (s *Server) issue(ticketed issued) (Ticket, time.Time) {
 		s.issued = slices.Delete(s.issued, 0, drop)
 	}
 
-	ticketed.expires = expires
-	s.open[ticket] = ticketed
+	entry.expires = expires
+	s.open[ticket] = entry
 	s.issued = append(s.issued, ticket)
 	return ticket, expires
 }
 
-func (s *Server) redeem(ticket Ticket) (issued, bool) {
-	s.ticketMu.Lock()
-	found, ok := s.open[ticket]
-	delete(s.open, ticket)
-	s.ticketMu.Unlock()
-
-	if !ok || time.Now().After(found.expires) || found.owner.Err() != nil {
-		return issued{}, false
-	}
-	return found, true
-}
-
-// Close rejects new streams, resets active ones, and waits for all handlers to finish.
+// Close refuses new streams, resets the open ones and waits for their
+// handlers to return.
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.stopped = true
@@ -113,6 +108,8 @@ func (s *Server) Close() {
 	s.streams.Wait()
 }
 
+// ServeHTTP upgrades a request to a WebSocket, redeems the ticket in its
+// HELLO and serves the stream to the handler the ticket was issued for.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if s.stopped {
@@ -136,7 +133,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ticketed, hello, ok := s.handshake(r.Context(), ws)
+	entry, hello, ok := s.handshake(r.Context(), ws)
 	if !ok {
 		return
 	}
@@ -145,22 +142,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stream interface{ Reset(reason string) }
 		serve  func()
 	)
-	if ticketed.bytes != nil {
+	if entry.bytes != nil {
 		bytes := newStream(s.ctx, ws)
 		stream, serve = bytes, func() {
-			ticketed.bytes(bytes.Context(), bytes)
+			entry.bytes(bytes.Context(), bytes)
 			_ = bytes.Close()
 		}
 	} else {
 		messages := newMessages(s.ctx, ws, helloLimit)
 		stream, serve = messages, func() {
-			ticketed.messages(messages.Context(), hello, messages)
+			entry.messages(messages.Context(), hello, messages)
 			_ = messages.Close()
 		}
 	}
 
 	defer context.AfterFunc(s.ctx, func() { stream.Reset("the Nyte server is stopping") })()
-	defer context.AfterFunc(ticketed.owner, func() { stream.Reset("the connection that asked for the stream closed") })()
+	defer context.AfterFunc(entry.owner, func() { stream.Reset("the connection that asked for the stream closed") })()
 	defer context.AfterFunc(r.Context(), func() {
 		if cause := context.Cause(r.Context()); !errors.Is(cause, context.Canceled) {
 			stream.Reset(cause.Error())
@@ -191,12 +188,16 @@ func (s *Server) handshake(reqCtx context.Context, ws *websocket.Conn) (issued, 
 		return issued{}, nil, false
 	}
 
-	ticketed, ok := s.redeem(Ticket(hello[1:helloLength]))
-	if !ok {
+	ticket := Ticket(hello[1:helloLength])
+	s.ticketMu.Lock()
+	entry, ok := s.open[ticket]
+	delete(s.open, ticket)
+	s.ticketMu.Unlock()
+	if !ok || time.Now().After(entry.expires) || entry.owner.Err() != nil {
 		reject(ws, ErrRejectedTicket)
 		return issued{}, nil, false
 	}
-	if ticketed.subprotocol != ws.Subprotocol() {
+	if entry.subprotocol != ws.Subprotocol() {
 		reject(ws, ErrRejectedSubprotocol)
 		return issued{}, nil, false
 	}
@@ -205,7 +206,7 @@ func (s *Server) handshake(reqCtx context.Context, ws *websocket.Conn) (issued, 
 		_ = ws.CloseNow()
 		return issued{}, nil, false
 	}
-	return ticketed, hello[helloLength:], true
+	return entry, hello[helloLength:], true
 }
 
 func reject(ws *websocket.Conn, reason RejectError) {

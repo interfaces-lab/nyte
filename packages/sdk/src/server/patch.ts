@@ -41,10 +41,25 @@ function patchObject(base: unknown, members: unknown, removed: unknown, order: u
   if (!plainObject(base) || !plainObject(members)) throw new Error("not an object patch");
   const gone = Array.isArray(removed) && removed.length > 0 ? new Set<unknown>(removed) : undefined;
 
+  if (gone === undefined && order === undefined) {
+    let out: JSONObject | undefined;
+    for (const key in members) {
+      if (!Object.hasOwn(members, key)) continue;
+      const had = Object.hasOwn(base, key);
+      const before = had ? base[key] : undefined;
+      const after = applyPatch(before, members[key]);
+      if (had && after === before) continue;
+      out ??= { ...base };
+      put(out, key, after);
+    }
+    return out ?? base;
+  }
+
   let changed = gone !== undefined;
   let added = 0;
   const patched: JSONObject = {};
-  for (const key of Object.keys(members)) {
+  for (const key in members) {
+    if (!Object.hasOwn(members, key)) continue;
     const had = Object.hasOwn(base, key);
     const before = had ? base[key] : undefined;
     const after = applyPatch(before, members[key]);
@@ -62,8 +77,8 @@ function patchObject(base: unknown, members: unknown, removed: unknown, order: u
       put(out, key, Object.hasOwn(patched, key) ? patched[key] : base[key]);
     }
     if (added > 0) {
-      for (const key of Object.keys(patched)) {
-        if (!Object.hasOwn(base, key)) put(out, key, patched[key]);
+      for (const key in patched) {
+        if (Object.hasOwn(patched, key) && !Object.hasOwn(base, key)) put(out, key, patched[key]);
       }
     }
     return out;
@@ -96,21 +111,28 @@ function patchArray(
   if (members !== undefined && !plainObject(members)) throw new Error("not an array patch");
   if (tail !== undefined && !Array.isArray(tail)) throw new Error("not an array patch");
 
-  let changed = from !== 0 || count !== base.length || (tail !== undefined && tail.length > 0);
-  const out: unknown[] = base.slice(from, from + count);
+  const hasTail = tail !== undefined && tail.length > 0;
+  const sameSpan = from === 0 && count === base.length;
+  if (sameSpan && !hasTail && members === undefined) return base;
+
+  let out: unknown[] | undefined =
+    sameSpan && !hasTail ? undefined : base.slice(from, from + count);
   if (members !== undefined) {
-    for (const key of Object.keys(members)) {
+    for (const key in members) {
+      if (!Object.hasOwn(members, key)) continue;
       const i = Number(key);
-      const before = out[i];
+      const before = out !== undefined ? out[i] : base[i];
       const after = applyPatch(before, members[key]);
       if (after !== before) {
+        out ??= base.slice();
         out[i] = after;
-        changed = true;
       }
     }
   }
-  if (!changed) return base;
-  if (tail !== undefined) for (const value of tail) out.push(value);
+  if (out === undefined) return base;
+  if (hasTail) {
+    for (let i = 0; i < tail.length; i++) out.push(tail[i]);
+  }
   return out;
 }
 

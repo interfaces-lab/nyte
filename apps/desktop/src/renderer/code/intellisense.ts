@@ -8,7 +8,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { continuesWord, WORD_CHARACTER, wordStart } from "../editor/completion.ts";
 import { indentUnit, TAB_COLUMNS } from "../editor/indentation.ts";
 import { lineText } from "../editor/line-text.ts";
-import { errorMessage } from "./format.ts";
+import { getShellBridge } from "../lib/shell-bridge.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 import {
   caretFromSelection,
   codeActionContextFor,
@@ -58,8 +59,6 @@ const TRIGGER_CHARS = new Set([".", ":", "/", "<", '"', "'", "@", "#"]);
 const AUTO_PAIRS = new Set(["()", "[]", "{}", '""', "''", "``"]);
 
 export interface IntellisenseController {
-  readonly completion: CompletionPopupState | undefined;
-  readonly popup: IntellisensePopupState | undefined;
   readonly popupProps: IntellisensePopupsProps;
   readonly tokenHandlers: {
     readonly onTokenEnter: (token: TokenEventBase, event: PointerEvent) => void;
@@ -78,12 +77,10 @@ export interface IntellisenseController {
     readonly openCodeActions: () => void;
     readonly formatDocument: () => Promise<void>;
     readonly loadSymbols: () => Promise<readonly DocumentSymbol[]>;
-    readonly showHoverAtCaret: () => void;
-    readonly closeAll: () => void;
   };
 }
 
-export interface UseIntellisenseOptions {
+interface UseIntellisenseOptions {
   readonly connection: Connection;
   readonly folder: string;
   readonly path: string;
@@ -126,7 +123,7 @@ interface RuntimeRefs {
 export function useIntellisense(options: UseIntellisenseOptions): IntellisenseController {
   const [completion, setCompletion] = useState<CompletionPopupState>();
   const [popup, setPopup] = useState<IntellisensePopupState>();
-  const mac = typeof navigator !== "undefined" && /mac/iu.test(navigator.platform);
+  const mac = getShellBridge().platform === "darwin";
   const refs = useRef<RuntimeRefs>({
     compTicket: 0,
     resolveCache: new Map(),
@@ -820,8 +817,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
   };
 
   return {
-    completion,
-    popup,
     popupProps: {
       completion,
       popup,
@@ -971,11 +966,6 @@ export function useIntellisense(options: UseIntellisenseOptions): IntellisenseCo
         const symbols = await requestDocumentSymbols(fileReq()).catch(() => []);
         options.onSymbols?.(symbols);
         return symbols;
-      },
-      showHoverAtCaret,
-      closeAll: () => {
-        closeCompletion();
-        closePopup();
       },
     },
   };

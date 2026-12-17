@@ -7,10 +7,11 @@ import (
 )
 
 func FuzzBinaryClientFrame(f *testing.F) {
-	f.Add(EncodeBinaryRequest(1, 0, "test.echo", jsontext.Value(`{"text":"hi"}`), false))
-	f.Add(EncodeBinaryRequest(2, 1, "test.echo", nil, true))
-	f.Add(EncodeBinaryRequest(3, 1, "test.echo", jsontext.Value(`{}`), false))
+	f.Add(EncodeBinaryRequest(1, "test.echo", jsontext.Value(`{"text":"hi"}`)))
+	f.Add(append([]byte{TagRequestDef, 2, 1, 9}, "test.echo"...))
+	f.Add([]byte{TagRequestRef, 3, 1, '{', '}'})
 	f.Add(EncodeBinaryCancel(1))
+	f.Add(EncodeBinaryAck(1))
 	f.Add([]byte{TagRequest, 1, 129})
 	f.Add([]byte{TagRequestRef, 1, 99})
 	f.Add([]byte{255, 1})
@@ -25,7 +26,7 @@ func FuzzBinaryClientFrame(f *testing.F) {
 		if !key.binary {
 			t.Fatal("decoded binary frame without binary key")
 		}
-		if call.Type != FrameRequest && call.Type != FrameCancel {
+		if call.Type != FrameRequest && call.Type != FrameCancel && call.Type != FrameAck {
 			t.Fatalf("unexpected frame type %q", call.Type)
 		}
 	})
@@ -68,30 +69,6 @@ func FuzzTextFrameUnmarshal(f *testing.F) {
 		errB := json.Unmarshal(raw, &b)
 		if (errA == nil) != (errB == nil) {
 			t.Fatalf("nondeterministic unmarshal: %v vs %v", errA, errB)
-		}
-	})
-}
-
-func FuzzPatch(f *testing.F) {
-	long := `the model writes on and on; the model writes on and on; the model writes on and on`
-	f.Add([]byte(`{"a":1,"b":"x"}`), []byte(`{"b":"x","c":[1,2]}`))
-	f.Add([]byte(`[{"id":"a","n":1},{"id":"b"}]`), []byte(`[{"id":"b","n":2},{"id":"c"}]`))
-	f.Add([]byte(`{"text":"`+long+`"}`), []byte(`{"text":"`+long+` 😀 more"}`))
-	f.Add([]byte(`"0123é`+long+`"`), []byte(`"3é`+long+`\n\u00e9"`))
-	f.Add([]byte(`["a","b","c"]`), []byte(`["b","c","d"]`))
-	f.Add([]byte(`{"\u0061":1, "b" : [ 1 , 2 ]}`), []byte(`{"b":[2],"a":1}`))
-
-	f.Fuzz(func(t *testing.T, base, next []byte) {
-		if !jsontext.Value(base).IsValid() || !jsontext.Value(next).IsValid() {
-			return
-		}
-		patch := diffJSON(base, next)
-		got, err := ApplyPatch(base, patch)
-		if err != nil {
-			t.Fatalf("patch %s on %s: %v", patch, base, err)
-		}
-		if normal(t, got) != normal(t, next) {
-			t.Fatalf("patch %s on %s made %s, want %s", patch, base, got, next)
 		}
 	})
 }

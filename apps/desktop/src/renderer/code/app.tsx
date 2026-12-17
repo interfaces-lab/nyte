@@ -1,14 +1,14 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { EditProvider } from "@nyte-ai/ui/diffs/react";
-import { FileTypeIcon, FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
+import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { appearance, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
@@ -67,7 +67,6 @@ import {
 import type { DiffStyle, DocumentTab, SplitDirection, Tab } from "./split-layout.ts";
 import { useTerminals } from "./terminals.tsx";
 import { StatusBar } from "./status-bar.tsx";
-import { flattenDocumentSymbols } from "./symbols.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { pruneMapKey, useWindowTabDrag } from "./tab-drag.ts";
 import type {
@@ -77,6 +76,7 @@ import type {
   WindowDragBridge,
 } from "./tab-drag.ts";
 import { createWorkspaceFeed } from "./workspace-feed.ts";
+import { DragGhost } from "./drag-ghost.tsx";
 
 export type { AcceptTabEvent, CommitDropResult, DragHoverEvent, WindowDragBridge };
 
@@ -383,8 +383,8 @@ export function App({
 
   const activeSlot =
     currentTab?.kind === "file" ? documentSlotKey(activePane.id, currentTab.path) : undefined;
-  const activeFlatSymbols =
-    activeFilePath === null ? [] : flattenDocumentSymbols(symbolsByPath.get(activeFilePath) ?? []);
+  const activeSymbols =
+    (activeFilePath === null ? undefined : symbolsByPath.get(activeFilePath)) ?? [];
   const openFilePaths = new Set(
     panes.flatMap((pane) =>
       pane.content.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path),
@@ -625,7 +625,7 @@ export function App({
                       open={outlineOpen}
                       onToggle={() => setOutlineOpen((open) => !open)}
                       path={activeFilePath ?? undefined}
-                      symbols={activeFlatSymbols}
+                      symbols={activeSymbols}
                       cursorSlot={activeSlot}
                       onSelectLine={goToLine}
                     />
@@ -698,6 +698,7 @@ export function App({
                   findOpen={findOpen}
                   findReplace={findReplace}
                   dropTarget={tabDrag.dropTarget}
+                  symbols={symbolsByPath}
                   terminalOpen={terminals.open}
                   terminalHost={terminals.host}
                   dragging={
@@ -795,7 +796,7 @@ export function App({
           query={paletteQuery}
           files={workspace.files}
           commands={commands}
-          symbols={activeFlatSymbols}
+          symbols={activeSymbols}
           activeFileLineCount={paletteLineCount}
           activePath={activeFilePath ?? undefined}
           onQueryChange={(next) => {
@@ -811,21 +812,11 @@ export function App({
         />
 
         {tabDrag.activeDrag !== null && !tabDrag.activeDrag.outsideViewport && (
-          <div
-            aria-hidden="true"
-            {...props(
-              styles.dragGhost,
-              styles.dragGhostAt(tabDrag.activeDrag.clientX, tabDrag.activeDrag.clientY),
-              hairline.ringAfter,
-            )}
-          >
-            {tabDrag.activeDrag.tab.kind === "terminal" ? (
-              <Icon name="console" size="sm" />
-            ) : (
-              <FileTypeIcon path={tabDrag.activeDrag.tab.path} />
-            )}
-            <span {...props(styles.dragGhostLabel, truncate)}>{tabDrag.activeDrag.label}</span>
-          </div>
+          <DragGhost
+            tab={tabDrag.activeDrag.tab}
+            label={tabDrag.activeDrag.label}
+            pointer={tabDrag.pointer}
+          />
         )}
         <ToastStack />
         <WindowHead
@@ -923,34 +914,6 @@ const styles = create({
     insetBlock: 0,
     insetInlineEnd: `calc(${sidebar.handleWidth} / -2)`,
     width: sidebar.handleWidth,
-  },
-  dragGhost: {
-    "--nyte-hairline-elevation": shadow.shadowMdOutline,
-    position: "fixed",
-    insetBlockStart: 0,
-    // oxlint-disable-next-line nyte-design/logical-properties -- PointerEvent.clientX is always measured from the physical left viewport edge
-    left: 0,
-    zIndex: layer.dragPreview,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space.s1_5,
-    maxWidth: 220,
-    paddingBlock: space.s1,
-    paddingInline: space.s2,
-    borderRadius: radius.control,
-    backgroundColor: role.popupMaterial,
-    backdropFilter: appearance.popupMaterialFilter,
-    color: role.contentPrimary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
-    pointerEvents: "none",
-    userSelect: "none",
-  },
-  dragGhostAt: (x: number, y: number) => ({
-    transform: `translate3d(${String(Math.round(x + 12))}px, ${String(Math.round(y + 12))}px, 0)`,
-  }),
-  dragGhostLabel: {
-    minWidth: 0,
   },
   main: {
     display: "flex",

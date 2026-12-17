@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
+import { entryText, questionFields, runIsActive } from "@nyte-ai/sdk/view";
 import { CliError, shellCommand } from "./cli/errors.ts";
 import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
@@ -21,8 +22,6 @@ import { nextJson, paint, printable } from "./cli/report.ts";
 import type { Flags } from "./flags.ts";
 import { encode } from "./lib/program-status.ts";
 import type { ProgramState } from "./lib/program-status.ts";
-import { applyChatEvent, choices, entryText } from "./model/chat.ts";
-import type { ChatView } from "./model/chat.ts";
 import { openReachableServer } from "./server/endpoint.ts";
 import type { Endpoint } from "./server/endpoint.ts";
 import { attachmentsFor, remoteUploader, startFolder } from "./server/remote-files.ts";
@@ -36,7 +35,6 @@ interface PrintOptions {
   readonly signal: AbortSignal;
 }
 
-const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "stopped"]);
 const MAX_PARALLEL_UPLOADS = 4;
 
 function endpointArgs(flags: Flags): readonly string[] {
@@ -284,25 +282,43 @@ async function askSecret(question: ActivityRecord): Promise<{ readonly text: str
 
 async function ask(
   question: ActivityRecord,
-): Promise<{ readonly action: string } | { readonly text: string }> {
-  const options = choices(question);
+): Promise<
+  { readonly action: string } | { readonly text: string } | { readonly answers: string[][] }
+> {
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  const typed = (question.questions ?? []).length > 0;
+  const actions = question.actions ?? [];
 
   try {
-    process.stderr.write(`? ${printable(question.msg ?? "")}\n`);
+    const answers: string[][] = [];
 
-    for (const [index, option] of (options ?? []).entries()) {
-      process.stderr.write(`  ${String(index + 1)}. ${printable(option.label)}\n`);
+    for (const field of questionFields(question)) {
+      process.stderr.write(`? ${printable(field.question)}\n`);
+
+      for (const [index, option] of field.options.entries()) {
+        process.stderr.write(`  ${String(index + 1)}. ${printable(option.label)}\n`);
+      }
+
+      for (;;) {
+        const label =
+          field.options.length === 0 ? "  Answer: " : typed ? "  Number or answer: " : "  Number: ";
+        const reply = (await prompt.question(label)).trim();
+
+        if (reply === "") continue;
+        const picked = field.options[Number(reply) - 1];
+
+        if (typed) {
+          answers.push([picked === undefined ? reply : picked.label]);
+          break;
+        }
+        if (actions.length === 0) return { text: reply };
+        const action = actions[Number(reply) - 1];
+
+        if (action !== undefined) return { action: action.id };
+      }
     }
 
-    for (;;) {
-      const typed = (await prompt.question(options === null ? "  Answer: " : "  Number: ")).trim();
-      const picked = options?.[Number(typed) - 1];
-
-      if (options === null && typed !== "") return { text: typed };
-
-      if (picked !== undefined) return { action: picked.id };
-    }
+    return { answers };
   } finally {
     prompt.close();
   }
@@ -333,14 +349,14 @@ async function stepText(server: Server, chat: IdChat, step: ChatsStep): Promise<
   const read = await server.call("entries.read", { chat, entry: step.entry });
   const part = Number(step.key.slice(step.key.lastIndexOf(":") + 1));
 
-  return read.entry.message.parts[part]?.text ?? step.text ?? "";
+  return entryText(read.entry, part) || (step.text ?? "");
 }
 
 async function answerText(server: Server, chat: IdChat, answer: ChatsReply): Promise<string> {
   if (answer.clipped === undefined) return answer.text;
   const read = await server.call("entries.read", { chat, entry: answer.id });
 
-  return entryText(read.entry);
+  return entryText(read.entry, undefined);
 }
 
 function out(document: object | string): void {
@@ -370,7 +386,6 @@ export async function printRun(options: PrintOptions): Promise<number> {
       argv: ["nyte", ...endpointArgs(flags), "--chat", chat],
     };
 
-    let view: ChatView | null = null;
     let mine: ChatsTurn | null = null;
     let ended: ChatsRunView | null = null;
     let followed: IdRun | null = null;
@@ -464,8 +479,7 @@ export async function printRun(options: PrintOptions): Promise<number> {
     report({ state: "working", msg: "Working" });
 
     for await (const event of server.watch("turns.watch", { chat }, { signal: watching.signal })) {
-      view = applyChatEvent(view, event);
-      mine = view.turns.find((turn) => turn.id === sent) ?? mine;
+      mine = event.turns?.find((turn) => turn.id === sent) ?? mine;
 
       if (mine === null) continue;
       const turnRun = mine.run;
@@ -479,9 +493,9 @@ export async function printRun(options: PrintOptions): Promise<number> {
         process.stderr.write(`  ${printable(last)}\n`);
         progress = last;
       }
-      const run = view.runs.get(turnRun);
+      const run = event.runs?.find((candidate) => candidate.id === turnRun);
 
-      if (run?.status !== undefined && ENDED.has(run.status)) {
+      if (run?.status !== undefined && !runIsActive(run)) {
         ended = run;
         break;
       }

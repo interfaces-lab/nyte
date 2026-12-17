@@ -1,29 +1,5 @@
 import { formatResetsIn } from "./resets.ts";
-import type { Failure, Message, ToolClass, ToolPartState } from "./work-to-messages.ts";
-
-/** A {@linkcode Message} that is a tool call. */
-export type ToolMessage = Extract<Message, { readonly partKind: "tool" }>;
-
-/** A {@linkcode Message} that is reply text. */
-export type TextMessage = Message & { readonly partKind: "text" };
-
-/** A {@linkcode Message} that is a thought. */
-export type ThinkingMessage = Message & { readonly partKind: "thinking" };
-
-/** Whether the message is a tool call. */
-export function showsTool(message: Message): message is ToolMessage {
-  return message.partKind === "tool";
-}
-
-/** Whether the message is reply text. */
-export function showsText(message: Message): message is TextMessage {
-  return message.partKind === "text";
-}
-
-/** Whether the message is a thought. */
-export function showsThinking(message: Message): message is ThinkingMessage {
-  return message.partKind === "thinking";
-}
+import type { Failure, ToolClass, ToolPart, ToolPhase } from "./step-parts.ts";
 
 /**
  * The tense a tool line speaks in: running, done, or none when the call did
@@ -37,7 +13,7 @@ export type ToolTense = "running" | "past" | "none";
 export type ToolTone = "running" | "attention" | "success" | "failure" | "stopped";
 
 /** The word a tool line shows when the call didn't simply finish. */
-export type ToolWord = "Needs input" | "Failed" | "Blocked" | "Stopped" | "Interrupted";
+export type ToolWord = "Needs input" | "Failed" | "Stopped" | "Interrupted";
 
 /** How a tool call's line reads; see {@linkcode toolStatus}. */
 export interface ToolStatus {
@@ -46,71 +22,22 @@ export interface ToolStatus {
   readonly word: ToolWord | undefined;
 }
 
-const RUNNING: ToolStatus = { tense: "running", tone: "running", word: undefined };
+const TOOL_STATUS = {
+  running: { tense: "running", tone: "running", word: undefined },
+  ok: { tense: "past", tone: "success", word: undefined },
+  failed: { tense: "none", tone: "failure", word: "Failed" },
+  stopped: { tense: "none", tone: "stopped", word: "Stopped" },
+  interrupted: { tense: "none", tone: "stopped", word: "Interrupted" },
+} as const satisfies Record<ToolPhase, ToolStatus>;
 
 /**
- * A settled call reads its outcome. An open call whose run failed was cut off,
- * not failed by the tool: the user's stop reads "Stopped", anything else
- * "Interrupted", and the turn's failure notice says why.
+ * How a call's line reads in its phase. A call that ended without finishing, or that its run cut
+ * off, has no true verb, so it reads by its word: "Failed", "Stopped" or "Interrupted".
  *
  * @category presentation
  */
-export function toolStatus(message: Pick<ToolMessage, "state" | "status">): ToolStatus {
-  const { state, status } = message;
-
-  if (state.phase !== "settled") {
-    if (status.kind === "failed") {
-      return status.failure.class === "aborted"
-        ? { tense: "none", tone: "stopped", word: "Stopped" }
-        : { tense: "none", tone: "stopped", word: "Interrupted" };
-    }
-
-    return RUNNING;
-  }
-
-  switch (state.outcome.kind) {
-    case "ok":
-      return { tense: "past", tone: "success", word: undefined };
-    case "failed":
-      return { tense: "none", tone: "failure", word: "Failed" };
-    case "rejected":
-      return { tense: "none", tone: "failure", word: "Blocked" };
-    case "stopped":
-      return { tense: "none", tone: "stopped", word: "Stopped" };
-    case "interrupted":
-      return { tense: "none", tone: "stopped", word: "Interrupted" };
-    default: {
-      const _exhaustive: never = state.outcome;
-
-      return _exhaustive;
-    }
-  }
-}
-
-/** A settled call's output as text: its text content, or why it failed. */
-export function toolOutput(state: ToolPartState): string {
-  if (state.phase !== "settled") return "";
-
-  switch (state.outcome.kind) {
-    case "ok":
-      return state.outcome.content
-        .flatMap((content) =>
-          content.kind === "text" && content.text !== "" ? [content.text] : [],
-        )
-        .join("\n");
-    case "failed":
-      return state.outcome.message;
-    case "rejected":
-      return state.outcome.reason;
-    case "stopped":
-    case "interrupted":
-      return "";
-    default: {
-      const _exhaustive: never = state.outcome;
-
-      return _exhaustive;
-    }
-  }
+export function toolStatus(call: Pick<ToolPart, "phase">): ToolStatus {
+  return TOOL_STATUS[call.phase];
 }
 
 /** A tool's verb while it runs and once it ran. */
@@ -152,16 +79,18 @@ const DELEGATE_NOUNS = {
   stop: "stop",
 } as const satisfies Readonly<Record<DelegateRole, string>>;
 
-/** A tool outside the built-in classes, as its line names it. */
-export interface CustomTool {
+/** The words a tool has of its own; see {@linkcode namedTool}. */
+export interface ToolWords {
   readonly verbs: ToolVerbs;
-  readonly name?: string;
-  readonly server?: string;
+  /** What its line reads after the verb when a call names nothing. */
   readonly detail?: string;
+  /** The input key naming what a call of the tool acted on, which its line reads after the verb. */
+  readonly subject?: string;
 }
 
-const NAMED_TOOLS = new Map<string, CustomTool>([
-  ["codemode", { verbs: { running: "Running script", past: "Ran script" } }],
+const SCRIPT_VERBS: ToolVerbs = { running: "Running script", past: "Ran script" };
+
+const NAMED_TOOLS = new Map<string, ToolWords>([
   ["tool_search", { verbs: { running: "Exploring", past: "Explored" }, detail: "available tools" }],
   ["websearch", { verbs: { running: "Searching web", past: "Searched web" } }],
   ["web_search", { verbs: { running: "Searching web", past: "Searched web" } }],
@@ -186,64 +115,15 @@ const NAMED_TOOLS = new Map<string, CustomTool>([
   ["browser_capture", { verbs: { running: "Taking screenshot", past: "Took screenshot" } }],
   ["update_plan", { verbs: { running: "Updating plan", past: "Updated plan" } }],
   ["ExitPlanMode", { verbs: { running: "Proposing plan", past: "Proposed plan" } }],
-  ["Skill", { verbs: { running: "Using skill", past: "Used skill" } }],
+  ["Skill", { verbs: { running: "Using skill", past: "Used skill" }, subject: "skill" }],
   ["AskUserQuestion", { verbs: { running: "Asking", past: "Asked" } }],
+  ["canvas_render", { verbs: { running: "Rendering", past: "Rendered" }, subject: "title" }],
+  ["canvas_preview", { verbs: { running: "Previewing canvas", past: "Previewed canvas" } }],
 ]);
 
 /** The words a tool has of its own, by its name; `undefined` for a tool that has none. */
-export function namedTool(name: string): CustomTool | undefined {
+export function namedTool(name: string): ToolWords | undefined {
   return NAMED_TOOLS.get(name);
-}
-
-const MCP_LABEL = /^(?<server>[^:\s]+): (?<name>.+)$/u;
-
-const MCP_NAME = /^mcp__(?<server>.+?)__(?<name>.+)$/u;
-
-/**
- * Reads a custom tool's label: a built-in's own words, an MCP tool's name and
- * server, a phrase used as its own verb, or a bare name that "Ran".
- *
- * @category presentation
- */
-export function customTool(label: string): CustomTool {
-  const named = namedTool(label);
-
-  if (named !== undefined) return named;
-  const mcp = (MCP_LABEL.exec(label) ?? MCP_NAME.exec(label))?.groups;
-
-  if (mcp?.server !== undefined && mcp.name !== undefined) {
-    return { verbs: RAN, name: mcp.name, server: mcp.server };
-  }
-
-  if (/\s/u.test(label)) return { verbs: { running: label, past: label } };
-
-  return { verbs: RAN, name: label };
-}
-
-/**
- * An MCP call's server and tool title, or null when the tool isn't an MCP tool. The server names
- * MCP tools `mcp__<server>__<tool>`, which the transcript labels `<server>: <title>`; older chats
- * name them `mcp_<server>_<tool>`.
- *
- * @category presentation
- */
-export function readMcpCall(
-  name: string,
-  label: string,
-): { readonly server: string; readonly title: string } | null {
-  const at = label.indexOf(": ");
-
-  if (name.startsWith("mcp_") && !name.startsWith("mcp__") && at > 0) {
-    return { server: label.slice(0, at), title: label.slice(at + 2) };
-  }
-
-  const named = MCP_NAME.exec(name)?.groups;
-
-  if (named?.server === undefined || named.name === undefined) return null;
-
-  return at > 0
-    ? { server: label.slice(0, at), title: label.slice(at + 2) }
-    : { server: named.server, title: named.name };
 }
 
 /** The verbs a tool line uses for its class. */
@@ -258,8 +138,12 @@ export function toolVerbs(toolClass: ToolClass): ToolVerbs {
       return SEARCH_VERBS[toolClass.files ? "files" : "text"];
     case "delegate":
       return DELEGATE_VERBS[toolClass.role];
+    case "script":
+      return SCRIPT_VERBS;
+    case "mcp":
+      return RAN;
     case "custom":
-      return customTool(toolClass.label).verbs;
+      return toolClass.verbs ?? RAN;
     default: {
       const _exhaustive: never = toolClass;
 
@@ -284,6 +168,8 @@ export function toolNoun(toolClass: ToolClass): string | undefined {
     case "delegate":
       return DELEGATE_NOUNS[toolClass.role];
     case "shell":
+    case "script":
+    case "mcp":
     case "custom":
       return undefined;
     default: {

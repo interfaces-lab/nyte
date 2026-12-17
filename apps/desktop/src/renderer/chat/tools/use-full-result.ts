@@ -1,13 +1,13 @@
 import { withWholeResult } from "@nyte-ai/sdk/view";
-import type { ToolMessage, ToolPartState } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { useTranscriptScope } from "../transcript-context.ts";
 
-export function useFullResult(message: ToolMessage, open: boolean): ToolPartState {
+export function useFullResult(call: ToolPart, open: boolean): ToolPart {
   const scope = useTranscriptScope();
-  const [whole, setWhole] = useState<ToolPartState>();
-  const reads = open && message.elided === true;
-  const result = message.result;
+  const [whole, setWhole] = useState<ToolPart>();
+  const reads = open && (call.step?.clipped ?? 0) > 0;
+  const result = call.step?.result;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reads the whole result once the row opens
   useEffect(() => {
@@ -15,12 +15,12 @@ export function useFullResult(message: ToolMessage, open: boolean): ToolPartStat
 
     void scope.readEntry(result).then(
       (read) => {
-        if (message.state.phase === "settled") setWhole(withWholeResult(message.state, read));
+        setWhole(withWholeResult(call, read));
       },
       () => undefined,
     );
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- a result entry never changes, so its id names the read
   }, [reads, scope, result]);
 
-  return reads && whole?.call === message.state.call ? whole : message.state;
+  return reads && whole?.id === call.id ? whole : call;
 }

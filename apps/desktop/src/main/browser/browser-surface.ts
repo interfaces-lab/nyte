@@ -1,4 +1,5 @@
 import type { BrowserWindow, Session, WebContents } from "electron";
+import { webUrl } from "../../shared/browser-contract.ts";
 import type {
   BrowserDesign,
   BrowserEvent,
@@ -11,8 +12,7 @@ import type { BrowserHistoryStore } from "./browser-history.ts";
 import type { BrowserShieldStore } from "./browser-shield.ts";
 import { holderKey } from "../../shared/browser-agent.ts";
 import type { BrowserHolder, BrowserOwner, HostWindow } from "../../shared/browser-agent.ts";
-import { surfaceSecurity, webUrl } from "./browser-policy.ts";
-import type { SurfaceRuntime } from "./browser-runtime.ts";
+import { surfaceSecurity } from "./browser-policy.ts";
 
 export interface GuestSession {
   readonly session: Session;
@@ -35,7 +35,7 @@ export interface BrowserSurfacesDependencies {
   }) => void;
 }
 
-export interface HostingWindow {
+interface HostingWindow {
   readonly id: HostWindow;
   readonly window: BrowserWindow;
 }
@@ -43,7 +43,8 @@ export interface HostingWindow {
 export interface Surface {
   readonly id: string;
   readonly holders: Map<string, BrowserHolder>;
-  readonly runtime: SurfaceRuntime;
+  /** The page's latest console lines, for the agent's console action. */
+  readonly consoleLines: string[];
   readonly guestSession: GuestSession;
   guest: WebContents | undefined;
   readonly waiting: Set<(guest: WebContents | undefined) => void>;
@@ -130,20 +131,13 @@ export function dropHolder(page: HeldPage, holder: BrowserHolder): "absent" | "h
   return page.holders.size === 0 ? "unheld" : "held";
 }
 
-export function dropWindowHolders(
-  page: HeldPage,
-  window: HostWindow,
-): ReturnType<typeof dropHolder> {
-  return dropHolder(page, { kind: "tab", window });
-}
-
 export function leaveWindow(page: HeldPage, window: HostWindow): ReturnType<typeof dropHolder> {
   if (page.home === window) {
     page.home = undefined;
     page.visible = false;
   }
 
-  return dropWindowHolders(page, window);
+  return dropHolder(page, { kind: "tab", window });
 }
 
 export function liveGuest(surface: Pick<Surface, "guest"> | undefined): WebContents | undefined {

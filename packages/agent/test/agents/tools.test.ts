@@ -29,7 +29,7 @@ async function connect(url: string, token: string): Promise<Client> {
   return client;
 }
 
-test("an agent is offered only the tools it lacks, calls require the token, and calls run on the attached turn", async () => {
+test("an agent is offered only the tools it lacks, calls require the token, and calls run on the turn they arrive in", async () => {
   expect(await serveTools(TOOLS.slice(0, 2))).toBeUndefined();
 
   const tools = await serveTools(TOOLS);
@@ -59,11 +59,11 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
       content: [{ type: "text", text: "No run is going for this tool call." }],
     });
 
-    tools.attach(turn);
-    expect(await client.callTool({ name: "delegate", arguments: { task: "look" } })).toMatchObject({
-      isError: false,
-      content: [{ type: "text", text: "handed over" }],
-    });
+    expect(
+      await tools.withTurn(turn, () =>
+        client.callTool({ name: "delegate", arguments: { task: "look" } }),
+      ),
+    ).toMatchObject({ isError: false, content: [{ type: "text", text: "handed over" }] });
     expect(ran).toEqual([{ name: "delegate", input: { task: "look" }, call: "nyte_run_1_1" }]);
     expect(tools.takeEdits()).toEqual([{ path: "a.txt", new_text: "a" }]);
     expect(tools.takeEdits()).toEqual([]);

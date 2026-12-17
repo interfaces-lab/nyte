@@ -1,11 +1,9 @@
-import { glyphs } from "~/lib/glyphs";
+import { Icon } from "@nyte-ai/ui/icon";
 import { HrefLink } from "~/components/site/href-link";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
 import { CopyCommand } from "../plate/copy-command";
 import { pillClass } from "./hero";
-
-const { IconArrowDown } = glyphs;
 
 export function Closing() {
   const release = useMacRelease();
@@ -27,7 +25,7 @@ export function Closing() {
           href={release?.downloadUrl ?? `${releasesUrl}/latest`}
           className={`${pillClass} bg-foreground pl-4 text-background hover:bg-foreground/85 focus-visible:ring-ring focus-visible:ring-offset-background`}
         >
-          <IconArrowDown size={16} />
+          <Icon name="arrow-down" />
           Download for Mac
         </a>
         <HrefLink

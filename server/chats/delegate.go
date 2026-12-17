@@ -11,8 +11,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// Model is a model by its provider and its ID there.
 type Model = store.Model
 
+// Delegation is a task a run gives a subagent.
 type Delegation struct {
 	Task       string
 	Title      string
@@ -21,6 +23,8 @@ type Delegation struct {
 	Background bool
 }
 
+// Delegate starts a subagent on task, a chat of its own under call's, and
+// answers with the run it queued there.
 func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (store.Run, error) {
 	var delegated store.Run
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
@@ -28,8 +32,8 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 		if err != nil {
 			return err
 		}
-		if offeredErr := c.offered(task.Model); offeredErr != nil {
-			return offeredErr
+		if err := c.offered(task.Model); err != nil {
+			return err
 		}
 
 		now := time.Now().UTC()
@@ -44,11 +48,11 @@ func (c *Chats) Delegate(ctx context.Context, call *ToolCall, task Delegation) (
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if insertErr := store.InsertChat(ctx, tx, child); insertErr != nil {
-			return insertErr
+		if err := store.InsertChat(ctx, tx, child); err != nil {
+			return err
 		}
-		if sendErr := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); sendErr != nil {
-			return sendErr
+		if err := enqueue(ctx, tx, child, store.Item{ID: id.NewEntry(), Delivery: store.DeliverySteer, Text: task.Task}); err != nil {
+			return err
 		}
 		delegated, _, err = store.LiveRun(ctx, tx, child.ID)
 		return err

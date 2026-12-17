@@ -64,7 +64,7 @@ func TestABackgroundCommandIsAJobTheOwnerSeesAndCanStop(t *testing.T) {
 		t.Errorf("the owner sees the job as %+v, want a working job of the chat that can be stopped", shown)
 	}
 
-	listed := r.owner.Call("terminals.list", params{"chat": parent.Chat}).Decode[[]terminal]("terminals")
+	listed := r.owner.First("terminals.watch", params{"chat": parent.Chat}).Decode[[]terminal]("terminals")
 	if !slices.ContainsFunc(listed, func(term terminal) bool { return term.ID == job }) {
 		t.Errorf("the chat's terminals are %+v, want the job among them", listed)
 	}

@@ -10,7 +10,7 @@ import {
   taskStateForChat,
   trayTasks,
 } from "@nyte-ai/sdk/view";
-import { JobOutput, terminalText } from "./job-output.tsx";
+import { JobOutput } from "./job-output.tsx";
 
 const terminal = (id: string, code?: number): TerminalsTerminal => ({
   id,
@@ -80,14 +80,6 @@ test("a chat whose run ended while a job still runs reads as working in the back
   expect(taskStateForChat({ ...row, id: "chat_b" }, undefined, jobs)).toBe("done");
 });
 
-test("terminal output reads as plain text", () => {
-  expect(
-    terminalText(
-      "\u001B]0;title\u0007\u001B[1;32mok\u001B[0m 12 tests\r\nprogress 10%\rprogress 100%\n\u001B[?25hdone\u0008",
-    ),
-  ).toBe("ok 12 tests\nprogress 100%\ndone");
-});
-
 test("a chat's agents list without its side chats, retrying and waiting as their rows say", () => {
   const child = (id: string, extra: Partial<ChatsRow> = {}): ChatsRow => ({
     id,
@@ -113,11 +105,10 @@ test("a chat's agents list without its side chats, retrying and waiting as their
 });
 
 test("JobOutput shows fallback status when no server terminal backs the job", () => {
-  const connection: Pick<Connection, "watch"> = {
-    watch() {
-      throw new Error("unexpected watch");
-    },
-  };
+  // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- with no terminal the output never calls the server
+  const connection = {
+    call: () => Promise.reject(new Error("unexpected call")),
+  } as unknown as Connection;
 
   expect(
     renderToStaticMarkup(

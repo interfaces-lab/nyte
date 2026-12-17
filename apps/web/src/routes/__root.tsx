@@ -1,9 +1,12 @@
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SelectionHue } from "~/components/selection-hue";
+import { cachedPage, fixed } from "~/lib/cache";
+import { loadNav } from "~/lib/pages";
 import { appName, siteDescription, siteTitle, siteUrl } from "~/lib/shared";
 import { themeScript } from "~/lib/theme";
 import globalCss from "~/styles/global.css?url";
+import interLatin from "@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url";
 
 const devStylex = import.meta.env.DEV
   ? {
@@ -13,6 +16,9 @@ const devStylex = import.meta.env.DEV
   : { links: [], scripts: [] };
 
 export const Route = createRootRoute({
+  loader: () => loadNav(),
+  staleTime: Infinity,
+  headers: cachedPage(fixed),
   head: () => ({
     meta: [
       { charSet: "utf8" },
@@ -32,6 +38,13 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: globalCss },
+      {
+        rel: "preload",
+        href: interLatin,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
       ...devStylex.links,
       { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
       { rel: "apple-touch-icon", href: "/apple-icon.png" },

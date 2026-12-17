@@ -175,11 +175,11 @@ func TestTheListingFollowsRandomChanges(t *testing.T) {
 				done = append(done, weighted[random.IntN(len(weighted))]())
 			}
 
-			got := server.Call("files.list", params{"folder": dir}).Decode[workspace.Listed]("")
+			got := server.First("files.watch", params{"folder": dir}).Decode[workspace.FilesChange]("")
 			files, ignored := onDisk(t, dir, r)
 
 			if !slices.Equal(got.Files, files) || !slices.Equal(got.Ignored, ignored) {
-				t.Fatalf("seed %d, batch %d, after\n%s\nfiles.list says\n%q\nignoring\n%q\nthe disk has\n%q\nignoring\n%q", seed, batch, strings.Join(done, "\n"), got.Files, got.Ignored, files, ignored)
+				t.Fatalf("seed %d, batch %d, after\n%s\nfiles.watch began with\n%q\nignoring\n%q\nthe disk has\n%q\nignoring\n%q", seed, batch, strings.Join(done, "\n"), got.Files, got.Ignored, files, ignored)
 			}
 		}
 	}
@@ -216,7 +216,7 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
 		t.Helper()
 		event := events.Until(func(*nytetest.JSON) bool {
-			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+			return slices.Equal(server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files"), want)
 		})
 		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
 			t.Errorf("the event with %s has the cursor %d, after %d, which the write answered", what, got, cursor)
@@ -230,18 +230,18 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 
 	seen("the first listing", ^workspace.Cursor(0), "kept.txt")
 
-	made := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"}).Decode[written]("")
-	seen("the new file and its folder", made.Cursor, "kept.txt", "src/", "src/new.txt")
+	wrote := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "text": "one\r\n", "expect": "absent"}).Decode[written]("")
+	seen("the new file and its folder", wrote.Cursor, "kept.txt", "src/", "src/new.txt")
 
 	read := server.Call("files.read", params{"folder": r.Dir, "path": "src/new.txt"}).Decode[workspace.Content]("")
-	if read.Text != "one\r\n" || read.Version != made.Version || read.Size != 5 {
-		t.Errorf("files.read answered %+v, want the text as written with the version %s", read, made.Version)
+	if read.Text != "one\r\n" || read.Version != wrote.Version || read.Size != 5 {
+		t.Errorf("files.read answered %+v, want the text as written with the version %s", read, wrote.Version)
 	}
 
 	for what, input := range map[string]params{
 		"a file that must be absent and isn't":  {"folder": r.Dir, "path": "src/new.txt", "text": "two", "expect": "absent"},
 		"a file with an older version":          {"folder": r.Dir, "path": "src/new.txt", "text": "two", "expect": strings.Repeat("0", 32)},
-		"a file that is gone since it was read": {"folder": r.Dir, "path": "src/gone.txt", "text": "two", "expect": made.Version},
+		"a file that is gone since it was read": {"folder": r.Dir, "path": "src/gone.txt", "text": "two", "expect": wrote.Version},
 	} {
 		t.Log(what)
 		server.Call("files.write", input).AssertCode(api.CodeConflict)
@@ -265,7 +265,7 @@ func TestFilesAreWrittenOnlyOverWhatWasRead(t *testing.T) {
 	}
 
 	bytes := []byte{0, 1, 2, 0xff}
-	saved := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": made.Version}).Decode[written]("")
+	saved := server.Call("files.write", params{"folder": r.Dir, "path": "src/new.txt", "base64": base64.StdEncoding.EncodeToString(bytes), "expect": wrote.Version}).Decode[written]("")
 
 	if got, err := os.ReadFile(filepath.Join(r.Dir, "src", "new.txt")); err != nil || !slices.Equal(got, bytes) {
 		t.Errorf("after a write of bytes the file holds %v (%v), want %v", got, err, bytes)
@@ -315,7 +315,7 @@ func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
 	seen := func(what string, cursor workspace.Cursor, want ...string) {
 		t.Helper()
 		event := events.Until(func(*nytetest.JSON) bool {
-			return slices.Equal(server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files"), want)
+			return slices.Equal(server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files"), want)
 		})
 		if got := event.Decode[workspace.Cursor]("cursor"); got > cursor {
 			t.Errorf("the event with %s has the cursor %d, after %d, which the copy answered", what, got, cursor)
@@ -351,7 +351,7 @@ func TestACopyHoldsWhatItCameFromAndTakesNoPathThatIsTaken(t *testing.T) {
 	server.Call("files.copy", params{"folder": r.Dir, "from": "gone.txt", "to": "here.txt"}).AssertCode(api.CodeNotFound)
 	server.Call("files.copy", params{"folder": r.Dir, "from": "notes.txt", "to": "../out.txt"}).AssertCode(api.CodeBadRequest)
 
-	if got, _ := onDisk(t, r.Dir, r); !slices.Equal(got, server.Call("files.list", params{"folder": r.Dir}).Decode[[]string]("files")) || slices.Contains(got, "src/deep/src/") || slices.Contains(got, "here.txt") {
+	if got, _ := onDisk(t, r.Dir, r); !slices.Equal(got, server.First("files.watch", params{"folder": r.Dir}).Decode[[]string]("files")) || slices.Contains(got, "src/deep/src/") || slices.Contains(got, "here.txt") {
 		t.Errorf("after the refused copies the disk has %q, want nothing new", got)
 	}
 }
@@ -578,44 +578,40 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	server := nytetest.New(t).Owner()
 
 	first, second := server.Watch("documents.open", at), server.Watch("documents.open", at)
-	opened := first.Next().Has("text").Missing("changes").Decode[workspace.Revision]("")
-	second.Next().Equals("text", opened.Text).Equals("version", opened.Version).Missing("changes")
+	opened := first.Next().Missing("from").Decode[workspace.Opened]("")
+	second.Next().Equals("text", opened.Text).Equals("version", opened.Version).Missing("from")
 
 	if opened.Text != "one\ntwo 😀 smile\nthree\n" || opened.Dirty || opened.Conflict {
 		t.Fatalf("a document opens as %+v, want the file's text, saved", opened)
 	}
 
-	changed := server.Call("documents.change", with(params{
-		"version": opened.Version, "origin": "first",
-		"changes": []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}},
-	})).Decode[workspace.Revision]("")
+	grin := []params{{"range": params{"start": params{"line": 1, "character": 7}, "end": params{"line": 1, "character": 12}}, "text": "grin"}}
+	changed := server.Call("documents.change", with(params{"version": opened.Version, "origin": "first", "changes": grin})).Decode[workspace.Revision]("")
 
 	const edited = "one\ntwo 😀 grin\nthree\n"
 
-	for name, stream := range map[string]*nytetest.Stream{"the one who changed it": first, "the other": second} {
-		got := stream.Next().Missing("changes").Decode[workspace.Revision]("")
-		if got.Version != changed.Version || got.Text != edited || got.Origin != "first" || !got.Dirty {
-			t.Errorf("after a change, %s holds %+v, want %q from first, unsaved", name, got, edited)
-		}
+	for _, stream := range []*nytetest.Stream{first, second} {
+		stream.Next().Missing("text").Equals("from", opened.Version).Equals("version", changed.Version).Equals("edits", grin).Equals("origin", "first").Equals("dirty", true)
 	}
 
 	server.Call("documents.change", with(params{"version": opened.Version, "changes": []params{{"text": "late"}}})).AssertCode(api.CodeConflict)
 
+	if now := server.Call("documents.read", at).Decode[workspace.Revision](""); now.Text != edited || now.Version != changed.Version {
+		t.Errorf("after a change, documents.read answers %+v, want %q at version %d", now, edited, changed.Version)
+	}
+
 	server.Call("documents.save", at).AssertOK()
-	second.Next().Equals("text", edited).Missing("changes").Missing("dirty")
+	second.Next().Equals("from", changed.Version).Equals("version", changed.Version).Missing("edits").Missing("text").Missing("dirty")
 
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != edited {
 		t.Errorf("after a save the file holds %q (%v), want %q", saved, err, edited)
 	}
 
-	if err := os.WriteFile(file, []byte("one\ntwo 😀 grin\nthree\nfour\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(edited+"four\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	followed := second.Next().Missing("changes").Equals("text", edited+"four\n").Decode[workspace.Revision]("")
-	if followed.Origin != "disk" || followed.Dirty {
-		t.Errorf("after the file changed under a saved document, a follower holds %+v, want the file's text from disk", followed)
-	}
+	followed := second.Next().Equals("origin", "disk").Equals("edits", []params{{"text": edited + "four\n"}}).Missing("dirty").Decode[workspace.Opened]("")
 
 	server.Call("documents.change", with(params{
 		"version": followed.Version,
@@ -626,7 +622,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second.Until(func(j *nytetest.JSON) bool { return j.Decode[workspace.Revision]("").Conflict }).Equals("text", "ONE\ntwo 😀 grin\nthree\nfour\n").Missing("changes")
+	second.Until(func(j *nytetest.JSON) bool { return j.Decode[workspace.Opened]("").Conflict }).Missing("edits")
 
 	server.Call("documents.save", at).AssertCode(api.CodeConflict)
 
@@ -634,7 +630,7 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 
 	const merged = "ONE\ntwo 😀 grin\nthree\nFOUR\n"
 
-	if got := second.Next().Equals("origin", "merge").Missing("changes").Decode[workspace.Revision](""); got.Text != merged || got.Conflict || !got.Dirty {
+	if got := second.Next().Equals("origin", "merge").Equals("edits", []params{{"text": merged}}).Decode[workspace.Opened](""); got.Conflict || !got.Dirty {
 		t.Errorf("after a merge a follower holds %+v, want %q, unsaved and without a conflict", got, merged)
 	}
 
@@ -643,6 +639,35 @@ func TestADocumentIsOneTextToEveryoneWhoHasItOpen(t *testing.T) {
 	if saved, err := os.ReadFile(file); err != nil || string(saved) != merged {
 		t.Errorf("after the merge was saved the file holds %q (%v), want %q", saved, err, merged)
 	}
+
+	late := server.Watch("documents.open", at)
+	late.Next().Equals("text", merged).Missing("from")
+
+	whole := strings.Repeat("a long line\n", 1<<17)
+	server.Call("documents.change", with(params{"version": server.Call("documents.read", at).Decode[int]("version"), "changes": []params{{"text": whole}}})).AssertOK()
+	late.Next().Equals("text", whole).Missing("from").Missing("edits")
+}
+
+func TestAnEditPastTheEndOfALineReachesFollowersWhereItLanded(t *testing.T) {
+	t.Parallel()
+
+	dir := realTempDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "crlf.txt"), []byte("abc\r\ndef\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := params{"folder": dir, "path": "crlf.txt"}
+	change := func(character int) params {
+		return params{"folder": dir, "path": "crlf.txt", "version": 1, "changes": []params{{"range": params{"start": params{"line": 0, "character": character}, "end": params{"line": 0, "character": character}}, "text": "X"}}}
+	}
+
+	server := nytetest.New(t).Owner()
+	follower := server.Watch("documents.open", at)
+	follower.Next()
+
+	server.Call("documents.change", change(-1)).AssertCode(api.CodeBadRequest)
+	server.Call("documents.change", change(99)).AssertOK()
+	follower.Next().Equals("edits", []params{{"range": params{"start": params{"line": 0, "character": 3}, "end": params{"line": 0, "character": 3}}, "text": "X"}})
+	server.Call("documents.read", at).JSON().Equals("text", "abcX\r\ndef\r\n")
 }
 
 func uploading(t *testing.T, server *nytetest.Client, dir, head string) (net.Conn, *bufio.Reader) {
@@ -725,12 +750,12 @@ func TestAStalledUploadHoldsUpNoOtherWrite(t *testing.T) {
 	server := nytetest.New(t).Owner()
 	conn, answers := uploading(t, server, dir, "Content-Length: 100000\r\nExpect: 100-continue\r\n")
 
-	asked, err := http.ReadResponse(answers, nil)
-	if err != nil || asked.StatusCode != http.StatusContinue {
-		t.Fatalf("the upload was answered %v (%v), want 100 Continue", asked, err)
+	resp, err := http.ReadResponse(answers, nil)
+	if err != nil || resp.StatusCode != http.StatusContinue {
+		t.Fatalf("the upload was answered %v (%v), want 100 Continue", resp, err)
 	}
 
-	_ = asked.Body.Close()
+	_ = resp.Body.Close()
 
 	if _, err = fmt.Fprint(conn, "partial!!\n"); err != nil {
 		t.Fatal(err)
@@ -839,7 +864,7 @@ func TestAWriteKeepsTheLinksToAFile(t *testing.T) {
 	}
 }
 
-func TestFilesWatchNamesTheFoldersThatChanged(t *testing.T) {
+func TestFilesWatchSendsTheListingThenWhatChanged(t *testing.T) {
 	t.Parallel()
 	r := gittest.New(t)
 	r.Write(".gitignore", "*.log\n")
@@ -849,20 +874,55 @@ func TestFilesWatchNamesTheFoldersThatChanged(t *testing.T) {
 	r.Write("z.txt", "last")
 	owner := nytetest.New(t).Owner()
 
+	files, ignored := map[string]bool{}, map[string]bool{}
+	held := func(event workspace.FilesChange) (listed, hidden []string) {
+		if event.From == 0 {
+			clear(files)
+			clear(ignored)
+		}
+		for _, path := range event.Files {
+			files[path] = true
+			delete(ignored, path)
+		}
+		for _, path := range event.Ignored {
+			ignored[path] = true
+			delete(files, path)
+		}
+		for _, path := range event.Removed {
+			delete(files, path)
+			delete(ignored, path)
+		}
+		return slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored))
+	}
+	matches := func(j *nytetest.JSON) bool {
+		listed, hidden := held(j.Decode[workspace.FilesChange](""))
+		want, wantIgnored := onDisk(t, r.Dir, r)
+		return slices.Equal(listed, want) && slices.Equal(hidden, wantIgnored)
+	}
+
 	tree := owner.Watch("files.watch", params{"folder": r.Dir})
-	tree.Next().Equals("folders", []string{}).Equals("root", r.Dir).Missing("entries").Missing("files")
+	first := tree.Next().Missing("from").Equals("root", r.Dir).Equals("ignored", []string{"src/debug.log"})
+	if !matches(first) {
+		t.Fatalf("the first event lists %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
 
 	r.Write(".gitignore", "")
-	tree.Next().Equals("folders", []string{"src/"})
+	unignored := tree.Next().Equals("from", first.Decode[workspace.Cursor]("cursor")).Equals("files", []string{"src/debug.log"}).Missing("ignored").Missing("removed")
+	if !matches(unignored) {
+		t.Errorf("after the ignore rule went, the events say %q, ignoring %q", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
+
 	if err := os.Remove(filepath.Join(r.Dir, "src", "view.ts")); err != nil {
 		t.Fatal(err)
 	}
-	tree.Next().Equals("folders", []string{"src/"})
+	held(tree.Next().Equals("removed", []string{"src/view.ts"}).Missing("files").Decode[workspace.FilesChange](""))
+
 	r.Write("src/ui/more.ts", "more")
 	r.Write("a.txt", "first")
-	tree.Until(func(j *nytetest.JSON) bool { return slices.Contains(j.Decode[[]string]("folders"), "") })
+	tree.Until(matches)
 
-	files, ignored := onDisk(t, r.Dir, r)
-	owner.Call("files.list", params{"folder": r.Dir}).JSON().Equals("files", files).Equals("ignored", ignored)
+	if !matches(owner.First("files.watch", params{"folder": r.Dir}).JSON()) {
+		t.Errorf("a new files.watch began with %q, ignoring %q; want the folder as it is on disk", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(ignored)))
+	}
 	owner.Watch("files.watch", params{"folder": r.Dir, "expanded": []string{"src"}}).End().AssertCode(api.CodeBadRequest)
 }

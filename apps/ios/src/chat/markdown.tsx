@@ -124,12 +124,41 @@ function streamingMarkdown(text: string): string {
   const tail = text.slice(start);
   if (!/[*_`~]/u.test(tail)) return text;
 
-  if (/```|~~~|\$\$/u.test(text)) {
-    const end = text.length - 1;
-    if (isWithinCodeBlock(text, end) || isWithinMathBlock(text, end)) return text;
-    if (start > 0 && (isWithinCodeBlock(text, start) || isWithinMathBlock(text, start))) {
-      return remend(text, INLINE_REPAIR);
+  const tailHasFence = tail.includes("```") || tail.includes("~~~") || tail.includes("$$");
+  if (!tailHasFence) {
+    const repaired = remend(tail, INLINE_REPAIR);
+    if (repaired === tail) return text;
+
+    const hasCodeFence = text.includes("```") || text.includes("~~~");
+    const hasMathFence = text.includes("$$");
+    if (hasCodeFence || hasMathFence) {
+      const end = text.length - 1;
+      if (
+        (hasCodeFence && isWithinCodeBlock(text, end)) ||
+        (hasMathFence && isWithinMathBlock(text, end))
+      ) {
+        return text;
+      }
     }
+
+    return text.slice(0, start) + repaired;
+  }
+
+  const hasCodeFence = text.includes("```") || text.includes("~~~");
+  const hasMathFence = text.includes("$$");
+  const end = text.length - 1;
+  if (
+    (hasCodeFence && isWithinCodeBlock(text, end)) ||
+    (hasMathFence && isWithinMathBlock(text, end))
+  ) {
+    return text;
+  }
+  if (
+    start > 0 &&
+    ((hasCodeFence && isWithinCodeBlock(text, start)) ||
+      (hasMathFence && isWithinMathBlock(text, start)))
+  ) {
+    return remend(text, INLINE_REPAIR);
   }
 
   const repaired = remend(tail, INLINE_REPAIR);

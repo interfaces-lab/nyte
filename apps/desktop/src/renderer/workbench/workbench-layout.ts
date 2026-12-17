@@ -9,8 +9,7 @@ import type {
   WorkbenchViewState,
 } from "./model.ts";
 
-/** The most groups the workbench's body splits into. */
-export const MAX_GROUPS = 4;
+const MAX_GROUPS = 4;
 
 /** How the workbench body lays out its groups. */
 export const WORKBENCH_METRICS: PaneMetrics = {
@@ -18,11 +17,7 @@ export const WORKBENCH_METRICS: PaneMetrics = {
   min: { width: 240, height: 120 },
 };
 
-/**
- * The rules of the workbench's pane tree: each slot shows once, and a place that would add a group
- * past `MAX_GROUPS` is refused.
- */
-export const WORKBENCH_RULES: LayoutRules<string> = {
+const WORKBENCH_RULES: LayoutRules<string> = {
   identify: (content) => content,
   newId: () => `node-${crypto.randomUUID()}`,
   canPlace: ({ source, place, root }) => {

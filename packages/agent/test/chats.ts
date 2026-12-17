@@ -10,7 +10,7 @@ import type {
   Params,
   Server,
 } from "@nyte-ai/sdk/server";
-import { joinText } from "../src/index.ts";
+import { joinText } from "../src/turn.ts";
 
 export interface Events {
   next(): Promise<ChatsChange>;

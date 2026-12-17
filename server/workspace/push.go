@@ -16,12 +16,16 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 )
 
+// Outcome says how a push ended.
 type Outcome string
 
+// The outcomes of a push. A push cut short, as by a restart, is unknown until
+// the server asks the remote.
 const (
 	OutcomePushed   Outcome = "pushed"
 	OutcomeUpToDate Outcome = "up_to_date"
@@ -30,10 +34,13 @@ const (
 	OutcomeUnknown  Outcome = "unknown"
 )
 
+// JSONSchema returns the JSON Schema the API checks an Outcome against.
 func (Outcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomePushed, OutcomeUpToDate, OutcomeRejected, OutcomeFailed, OutcomeUnknown}}
 }
 
+// Push is a push of a branch, as git.push answers. It is recorded before it
+// starts, so a push is made once even when the call is sent again.
 type Push struct {
 	api.Object
 	ID      id.Push `json:"id"`
@@ -50,8 +57,8 @@ type Push struct {
 type (
 	pushParams struct {
 		api.Object
-		Folder string  `json:"folder"`
-		ID     id.Push `json:"id"`
+		Folder abs.Path `json:"folder"`
+		ID     id.Push  `json:"id"`
 	}
 	journal struct {
 		mu      sync.Mutex
@@ -62,16 +69,24 @@ type (
 )
 
 func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, error) {
-	return withRepo(ctx, w, p.Folder, func(repo *repository) (Push, error) {
+	return withRepo(ctx, w, string(p.Folder), func(repo *repository) (Push, error) {
 		pushes, err := w.journal()
 		if err != nil {
 			return Push{}, err
 		}
-		record, sent, done, err := pushes.begin(p.ID)
-		if err != nil {
-			return Push{}, err
+		pushes.mu.Lock()
+		if _, running := pushes.running[p.ID]; running {
+			pushes.mu.Unlock()
+			return Push{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("push %s is still running; wait for it to answer", p.ID)}
 		}
-		defer done()
+		pushes.running[p.ID] = struct{}{}
+		record, sent := pushes.records[p.ID]
+		pushes.mu.Unlock()
+		defer func() {
+			pushes.mu.Lock()
+			delete(pushes.running, p.ID)
+			pushes.mu.Unlock()
+		}()
 		if sent {
 			if record.Root != repo.root {
 				return Push{}, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the ID %s is already used for a push from %s; make a new ID for each push", p.ID, record.Root)}
@@ -79,9 +94,9 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			if record.Outcome != "" {
 				return record, nil
 			}
-			exit, runErr := startGit(ctx, record.Root, "ls-remote", record.Remote, record.Ref)
-			if runErr != nil {
-				return Push{}, runErr
+			exit, err := startGit(ctx, record.Root, "ls-remote", record.Remote, record.Ref)
+			if err != nil {
+				return Push{}, err
 			}
 			if exit.Code != 0 {
 				record.Outcome, record.Detail = OutcomeUnknown, "the remote couldn't be asked: "+strings.TrimSpace(exit.Output)
@@ -104,11 +119,11 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			}
 			return record, pushes.append(record)
 		}
-		held, _, err := repo.current(ctx)
+		st, _, err := repo.current(ctx)
 		if err != nil {
 			return Push{}, err
 		}
-		head := held.repository
+		head := st.repository
 		if head.Branch == "" || head.Head == "" {
 			return Push{}, &api.Error{Code: api.CodeConflict, Message: "HEAD is on no branch with a commit, so there is nothing to push"}
 		}
@@ -123,13 +138,13 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			if old, unknown := repo.git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", upstream[2]); unknown == nil {
 				record.Old = strings.TrimSpace(string(old))
 			}
-		} else if remotes, remErr := repo.remotes(ctx); remErr != nil {
-			return Push{}, remErr
+		} else if remotes, err := repo.remotes(ctx); err != nil {
+			return Push{}, err
 		} else if len(remotes) == 1 {
 			record.Remote = remotes[0]
 		}
-		if saveErr := pushes.append(record); saveErr != nil {
-			return Push{}, saveErr
+		if err := pushes.append(record); err != nil {
+			return Push{}, err
 		}
 		exit, err := startGit(ctx, record.Root, "push", "--porcelain", record.Remote, record.New+":"+record.Ref)
 		if err != nil {
@@ -154,8 +169,8 @@ func (w *Workspace) push(ctx context.Context, _ api.Owner, p pushParams) (Push, 
 			}
 			break
 		}
-		if saveErr := pushes.append(record); saveErr != nil {
-			return Push{}, saveErr
+		if err := pushes.append(record); err != nil {
+			return Push{}, err
 		}
 		if (record.Outcome == OutcomePushed || record.Outcome == OutcomeUpToDate) && head.Upstream == nil {
 			_, _ = runGit(ctx, repo.root, "branch", "-q", "--set-upstream-to="+record.Remote+"/"+strings.TrimPrefix(record.Ref, "refs/heads/"), record.Branch)
@@ -180,35 +195,20 @@ func (w *Workspace) journal() (*journal, error) {
 	}
 	opened := &journal{file: file, records: map[id.Push]Push{}, running: map[id.Push]struct{}{}}
 	for lines := bufio.NewReader(file); ; {
-		line, readErr := lines.ReadBytes('\n')
+		line, err := lines.ReadBytes('\n')
 		var record Push
 		if json.Unmarshal(bytes.TrimSpace(line), &record) == nil {
 			opened.records[record.ID] = record
 		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
+		if err != nil {
+			if errors.Is(err, io.EOF) {
 				break
 			}
-			return nil, errors.Join(readErr, file.Close())
+			return nil, errors.Join(err, file.Close())
 		}
 	}
 	w.pushes = opened
 	return opened, nil
-}
-
-func (j *journal) begin(push id.Push) (Push, bool, func(), error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if _, running := j.running[push]; running {
-		return Push{}, false, nil, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("push %s is still running; wait for it to answer", push)}
-	}
-	j.running[push] = struct{}{}
-	record, sent := j.records[push]
-	return record, sent, func() {
-		j.mu.Lock()
-		delete(j.running, push)
-		j.mu.Unlock()
-	}, nil
 }
 
 func (j *journal) append(record Push) error {

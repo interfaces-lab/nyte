@@ -15,6 +15,7 @@ const (
 	readBatch = 500
 )
 
+// Node is an entry on a chat's tree, as chats.tree draws it.
 type Node struct {
 	ID     id.Entry  `json:"id"`
 	Parent *id.Entry `json:"parent,omitzero"`
@@ -23,6 +24,7 @@ type Node struct {
 	OnPath bool      `json:"on_path,omitzero"`
 }
 
+// Tree is a chat's tree, as chats.tree reads it.
 type Tree struct {
 	api.Object
 	Head  *id.Entry `json:"head,omitzero"`

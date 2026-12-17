@@ -9,7 +9,7 @@
       "ignoreDependencies": ["tsrs"],
     },
     "packages/ai": {
-      "ignoreBinaries": ["wrangler"],
+      "entry": ["worker/index.ts"],
     },
     "packages/canvas": {
       "ignoreDependencies": [
@@ -26,10 +26,15 @@
       ],
     },
     "apps/desktop": {
-      "entry": ["src/preload/{index,browser-page,canvas-preview}.ts", "electron-builder.config.ts"],
+      "entry": [
+        "src/preload/{index,browser-page,canvas-preview}.ts",
+        "electron-builder.config.ts",
+        "bench/**/*.test.ts",
+      ],
     },
     "apps/web": {
-      "entry": ["src/lib/icon-set/{central,lucide}.ts"],
+      // Listed so the server build leaves it to the bundler that links its react.
+      "ignoreDependencies": ["use-sync-external-store"],
     },
     "apps/ios": {
       "entry": ["plugins/*.cjs", "fingerprint.config.cjs", "scripts/icon-set/*.mjs"],

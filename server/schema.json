@@ -317,22 +317,6 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "catalog.read": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "folder": { "type": "string" } },
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/resources.Catalog" }
-      },
-      "description": "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result. folder is the chat's absolute path; without one, only the home's are found.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "catalog.watch": {
       "type": "object",
       "properties": {
@@ -783,7 +767,7 @@
             "label": { "type": "string" },
             "revision": {
               "type": "integer",
-              "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+              "description": "counts the desk's changes: one for each desks.change and server cleanup"
             },
             "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
             "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
@@ -792,72 +776,6 @@
         }
       },
       "description": "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft. The caller makes the IDs, and they make a resend safe: an ID already used for a desk of the same label answers with that desk as it is and changes nothing; for another label it is refused as id_in_use. Answers with the desk.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/desks.DeskList" }
-      },
-      "description": "Read the desks once: the first event desks.watch would send, as a plain result.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "desks.move": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" }, "index": { "type": "integer" } },
-          "required": ["desk", "index"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.remove": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" } },
-          "required": ["desk"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are. Removing one already removed changes nothing.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "ordered": true,
-      "repeatable": true
-    },
-    "desks.rename": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "desk": { "type": "string" }, "label": { "type": "string" } },
-          "required": ["desk", "label"],
-          "additionalProperties": false
-        },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Give a desk another label. It counts as a change of the desk, so its revision goes up.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -883,7 +801,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "version": { "type": "integer" },
             "changes": { "type": "array", "items": { "$ref": "#/$defs/workspace.Edit" } },
@@ -898,7 +816,7 @@
           "required": ["version"]
         }
       },
-      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the latest complete text. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end, before the line break, and documents.open sends the change with that character. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -908,14 +826,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
-        "events": { "$ref": "#/$defs/workspace.Revision" },
+        "events": { "$ref": "#/$defs/workspace.Opened" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a file's text as its editors share it, unsaved changes included. Every event replaces the document with its whole text and version. Each edit increments the version. origin identifies who made the latest edit. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version the event before had, and the edits that made its version from that one, applied in order as documents.change applies changes; when those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from is its version changed no text, only disk, dirty or conflict. Each edit increments the version. origin identifies who made the event's edits. disk is the version of the file the text was read from or last saved as, dirty says the text differs from that file, and conflict that the file changed on disk under unsaved text. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -926,7 +844,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -944,7 +862,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "merge": { "type": "boolean" }
           },
@@ -968,7 +886,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "overwrite": { "type": "boolean" }
           },
@@ -1084,7 +1002,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "from": { "type": "string" },
             "to": { "type": "string" }
           },
@@ -1108,7 +1026,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "base64": { "type": "boolean" },
             "version": { "type": "string" }
@@ -1125,29 +1043,12 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "files.list": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "folder": { "type": "string" } },
-          "required": ["folder"],
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/workspace.Listed" }
-      },
-      "description": "List a folder's files and ignored paths once. folder is an absolute path. Paths in the answer are relative to root, which is that folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; list an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "files.mkdir": {
       "type": "object",
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1168,7 +1069,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "from": { "type": "string" },
             "to": { "type": "string" }
           },
@@ -1192,7 +1093,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "base64": { "type": "boolean" }
           },
@@ -1213,7 +1114,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1236,7 +1137,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "query": { "type": "string" },
             "regex": { "type": "boolean" },
             "case_sensitive": { "type": "boolean" },
@@ -1261,7 +1162,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "path": { "type": "string" } },
+          "properties": { "path": { "$ref": "#/$defs/abs.Path" } },
           "required": ["path"],
           "additionalProperties": false
         },
@@ -1278,14 +1179,14 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
         "events": { "$ref": "#/$defs/workspace.FilesChange" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files in a folder. The first event lists no folders: read what you show with files.list. Every event after it names the folders whose entries changed since the one before, a file or folder added, removed, or ignored or no longer ignored, sorted, relative to the folder with a trailing slash, the folder itself as an empty path; read again the ones you show. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path. Git directories are never listed and symbolic links are listed as files.",
+      "description": "Follow the files in a folder. The first event lists them all, with what was written before the call: files, ignored and truncated. Each event after it has from, the cursor of the event before, and what changed since: files has the paths listed now that weren't and ignored the paths ignored now that weren't, each leaving the other list if it was there, and removed has the paths that are in neither any more. Paths are relative to root, which is the folder, use slashes, and end in one for a folder. Inside a repository, what git ignores is listed in ignored and not looked into; watch an ignored folder itself to see inside it. Git directories are never listed, and a symbolic link is listed as a file. truncated says the folder holds more than the 200,000 paths listed, which are then the ones nearest the top. The cursor identifies the state after a write. Editing a listed file alone sends nothing. Removing the folder ends the call with not_found. Cancel the request to stop. folder is an absolute path.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -1297,7 +1198,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "text": { "type": "string" },
             "base64": { "type": "string" },
@@ -1325,7 +1226,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1349,7 +1250,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "id": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "id": { "type": "string" } },
           "required": ["folder", "id"],
           "additionalProperties": false
         },
@@ -1370,7 +1271,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "name": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "name": { "type": "string" } },
           "required": ["folder", "name"],
           "additionalProperties": false
         },
@@ -1391,7 +1292,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "ignore_whitespace": { "type": "boolean" }
@@ -1418,7 +1319,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "branch": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "branch": { "type": "string" }
+          },
           "required": ["folder", "branch"],
           "additionalProperties": false
         },
@@ -1438,7 +1342,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "message": { "type": "string" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "message": { "type": "string" }
+          },
           "required": ["folder", "message"],
           "additionalProperties": false
         },
@@ -1459,7 +1366,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1482,7 +1389,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "path": { "type": "string" }
@@ -1510,7 +1417,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "rev": { "type": "string" },
             "skip": { "type": "integer", "minimum": 0 },
             "limit": { "type": "integer", "minimum": 0 }
@@ -1539,7 +1446,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "old": { "type": "string" },
             "new": { "type": "string" },
             "paths": { "type": "array", "items": { "type": "string" } },
@@ -1567,7 +1474,10 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "id": { "$ref": "#/$defs/id.Push" } },
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "id": { "$ref": "#/$defs/id.Push" }
+          },
           "required": ["folder", "id"],
           "additionalProperties": false
         },
@@ -1584,7 +1494,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1611,7 +1521,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1633,7 +1543,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1651,7 +1561,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "paths": { "type": "array", "items": { "type": "string" } }
           },
           "required": ["folder", "paths"],
@@ -1673,7 +1583,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1692,7 +1602,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "title": { "type": "string" },
             "body": { "type": "string" },
             "draft": { "type": "boolean" }
@@ -1713,7 +1623,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
           "required": ["folder"],
           "additionalProperties": false
         },
@@ -1816,7 +1726,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1841,7 +1751,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "path": { "type": "string" },
             "method": { "type": "string" },
             "params": { "$ref": "#/$defs/api.JSONObject" }
@@ -1861,7 +1771,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1884,7 +1794,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "folder": { "type": "string" }, "path": { "type": "string" } },
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" }, "path": { "type": "string" } },
           "required": ["folder", "path"],
           "additionalProperties": false
         },
@@ -1950,24 +1860,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "mcp.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": {
-          "type": "object",
-          "properties": {
-            "servers": { "type": "array", "items": { "$ref": "#/$defs/extensions.MCPView" } }
-          },
-          "required": ["servers"]
-        }
-      },
-      "description": "Read the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp_ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner", "engine"],
-      "repeatable": true
-    },
     "mcp.login": {
       "type": "object",
       "properties": {
@@ -1975,7 +1867,7 @@
           "type": "object",
           "properties": {
             "id": { "type": "string" },
-            "name": { "type": "string" },
+            "name": { "$ref": "#/$defs/extensions.MCPName" },
             "browser": {
               "type": "string",
               "description": "host when the browser is on the server's machine, elsewhere otherwise"
@@ -1998,7 +1890,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "name": { "type": "string" } },
+          "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
           "required": ["name"],
           "additionalProperties": false
         },
@@ -2014,7 +1906,7 @@
       "properties": {
         "params": {
           "type": "object",
-          "properties": { "name": { "type": "string" } },
+          "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
           "required": ["name"],
           "additionalProperties": false
         },
@@ -2031,7 +1923,7 @@
         "params": {
           "type": "object",
           "properties": {
-            "name": { "type": "string" },
+            "name": { "$ref": "#/$defs/extensions.MCPName" },
             "state": { "$ref": "#/$defs/extensions.MCPState" },
             "error": { "type": "string" }
           },
@@ -2058,95 +1950,11 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the MCP servers: the first event lists them as mcp.list does, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.",
+      "description": "Follow the MCP servers the owner added, each with how it is started, whether it is disabled, how the model reaches its tools, and how it is doing: starting, connected with the tools it offers, failed with why, or off. The engine starts each one that isn't disabled and registers its tools as the extension mcp__ and its name, so they are in tools.list as that extension's: with the exposure codemode, the default, as code tools that only scripts call, and with direct as tools offered to the model. The first event lists them all, and the call sends the whole list again whenever one is added, changed or removed, or how one is doing changes; replace what you hold. The engine follows it to start and stop them. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner", "engine"],
       "repeatable": true
-    },
-    "models.add_provider": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string" },
-            "address": { "type": "string" },
-            "api": { "$ref": "#/$defs/models.Wire" },
-            "key": { "type": "string" },
-            "models": { "type": "array", "items": { "type": "string" } }
-          },
-          "required": ["name", "address", "api", "models"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "provider": { "type": "string" }, "file": { "type": "string" } },
-          "required": ["provider", "file"]
-        }
-      },
-      "description": "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models. It is saved to the owner's models.json under an ID made from its name, and listed once this answers. Answers with that ID and the file's path. A name whose ID another provider or an agent has is refused.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "models.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/models.View" }
-      },
-      "description": "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models, with connected, which says an engine is there, and the owner's choices: default, listings, the models starred or hidden, and disabled, the harnesses and ACP agents switched off. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model listed that isn't hidden, deprecated, in beta or of a provider switched off, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. models.watch sends the same and follows it.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "models.offered": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "provider": { "type": "string" } },
-          "required": ["provider"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": {
-            "models": { "type": "array", "items": { "$ref": "#/$defs/models.Model" } }
-          },
-          "required": ["models"]
-        }
-      },
-      "description": "Read every model a provider lists once it is signed in, signed in or not: what Add Provider offers to choose from. A provider there isn't is refused.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
-    "models.probe": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "provider": { "type": "string" },
-            "address": { "type": "string" },
-            "api": { "$ref": "#/$defs/models.Wire" },
-            "key": { "type": "string" }
-          },
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "models": { "type": "array", "items": { "type": "string" } } },
-          "required": ["models"]
-        }
-      },
-      "description": "Scan a provider's own list of models, which says what a key can use: give provider, a provider's ID, with key to scan with a key not yet saved; or, for a provider that isn't in the catalog, its address, the wire format it speaks and its key when it takes one, which may name an environment variable as $NAME. Answers with the IDs it lists, and fails saying why when the key is refused or the list can't be read.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
     },
     "models.refresh": {
       "type": "object",
@@ -2178,7 +1986,7 @@
           }
         }
       },
-      "description": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the choice as it is now. Until a model is chosen here, or while no provider offers the one chosen, a chat without one is answered with the default models.list names.",
+      "description": "Choose what a chat that names no model of its own is answered with: the model, by its provider and its ID there, the thinking level, or both. What is left out stays as it was. It applies from the next run claimed; a chat with a model or thinking level of its own keeps it. A model the engine doesn't offer is refused. Answers with the choice as it is now. Until a model is chosen here, or while no provider offers the one chosen, a chat without one is answered with the default models.watch names.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -2256,7 +2064,7 @@
         "events": { "$ref": "#/$defs/models.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and models, problems, the providers the engine refused and why, and the owner's default, listings and disabled. The call stays open and sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
+      "description": "Follow every provider: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it reported them, and its models; connected, which says an engine is there (without one, models.refresh and the accounts calls fail); problems, the providers the engine refused and why; and the owner's choices: default, listings, the models starred or hidden, and disabled, the harnesses and ACP agents switched off. default is what a chat that names no model is answered with now: the model chosen with models.set_default while a provider offers it, and otherwise the first model listed that isn't hidden, deprecated, in beta or of a provider switched off, an API provider's before a harness's and a harness's before an ACP agent's, so it names no model only when no provider has one. Before an engine has published, the providers are the ones last published in full. The first event is all of it, and the call sends all of it again whenever any of it has changed; replace what you hold. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2268,7 +2076,12 @@
         "params": {
           "type": "object",
           "properties": {
-            "port": { "type": "integer", "description": "the port to connect to, from 1 to 65535" },
+            "port": {
+              "type": "integer",
+              "description": "the port to connect to, from 1 to 65535",
+              "minimum": 0,
+              "maximum": 65535
+            },
             "host": {
               "type": "string",
               "description": "the host the server connects to; localhost, the server's own machine, when left out"
@@ -2283,18 +2096,6 @@
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
-    },
-    "ports.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/ports.Listening" }
-      },
-      "description": "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result. Each port has the address it is bound to, the pid of a process that holds it and that process's command line; a socket two processes hold is listed for each. complete is false when some of the owner's processes couldn't be read: a port missing from such a list may still be open, so keep what you held for it.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
     },
     "ports.watch": {
       "type": "object",
@@ -2497,7 +2298,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. On runs.stop it emits stopping once: interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
+      "description": "Hold an external work lease on a claimed run before starting side-effecting external work. Marks the run external so server recovery never requeues it and emits ready. When runs.stop ends the run's claim, interrupt the harness once, and release the hold by canceling this call once the harness has stopped. That release is the stop's confirmation; without one in 10 seconds the run reads unresponsive. If tree is given, the server records that NYTE_TREE tag, so a server that crashed ends it when it starts again, and ends what still carries it after a release or a disconnect. A forced runs.stop kills it and ends this call without a release.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["engine"]
@@ -2606,7 +2407,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, runs.hold tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
+      "description": "Stop a run of the chat, queued or going, and answer once it has stopped. run names it: a run that has already ended isn't stopped again, and the run after it isn't stopped, so a Stop that arrives late or is sent twice changes nothing. The run takes no more writes from its engine at once and reads stopping while the server interrupts it and the runs it delegated to, all at once: their claims end, which tells each held harness to stop, and the processes of the tools the server runs end. It reads stopped once every hold is released and those processes have exited; its after snapshot comes later. A run still stopping after 10 seconds reads unresponsive, with the reason as its error, and the call answers conflict; a release that comes later still stops it. With force, the server doesn't wait for the engine: it kills every process under the NYTE_TREE tags the run's holds and its delegated runs' holds named, ends those holds, and answers once the processes are gone, and the run reads stopped with an error that says it was forced. Work on other machines, such as a model's response or a remote MCP server, is out of Stop's reach. Text the run was showing through runs.progress and hadn't saved is saved as its last message, so what was read stays. A tool call left open gets a result with the outcome unknown, and a tool the server was running gets the outcome stopped. Messages still waiting are then held, and the chat says so, until inbox.deliver, until another message is sent, or until an edit starts a run.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -2662,14 +2463,13 @@
         "params": {
           "type": "object",
           "properties": {
-            "name": {
-              "type": "string",
-              "description": "letters, digits and underscores, not starting with a digit, such as GITHUB_TOKEN"
-            },
+            "name": { "$ref": "#/$defs/secrets.Name", "description": "such as GITHUB_TOKEN" },
             "value": { "type": "string" },
             "days": {
               "type": "integer",
-              "description": "days to keep this secret, 1 to 30, omitted for no expiry"
+              "description": "days to keep this secret, omitted for no expiry",
+              "minimum": 0,
+              "maximum": 30
             }
           },
           "required": ["name", "value"],
@@ -2913,18 +2713,6 @@
       "callers": ["owner"],
       "local": true
     },
-    "server.tailscale.status": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/tailscale.Status" }
-      },
-      "description": "Read the server's Tailscale device status once.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "server.tailscale.watch": {
       "type": "object",
       "properties": {
@@ -3027,34 +2815,13 @@
       "callers": ["owner"],
       "repeatable": true
     },
-    "terminals.attach": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "id": { "$ref": "#/$defs/id.Terminal" },
-            "after": { "type": "integer" },
-            "epoch": { "type": "integer" }
-          },
-          "required": ["id"],
-          "additionalProperties": false
-        },
-        "events": { "$ref": "#/$defs/terminals.Output" },
-        "result": { "type": "object", "properties": {} }
-      },
-      "description": "Follow a terminal's output. Offsets count every byte the terminal's process has printed since it started, and each event's offset is the one after its last byte; epoch names that process, and changes when the server starts the terminal's agent again after a restart. Pass the last offset you applied as after, with the epoch of the event it came from, to get only what follows it; after without epoch is a bad request, and an epoch that isn't the terminal's now is taken as no after. The server keeps the last 2 MiB of output. Without after, or when after is no longer kept, the first event says reset and has no data; its offset can be a few bytes short of what was printed when output ends inside a character: drop what you hold, decode snapshot, the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP) in base64, into a new emulator, and apply data from its offset on. A terminal an earlier server ran has no snapshot. after 0 replays the output from its first byte while the server keeps it. While output stops inside an escape sequence longer than 2 MiB, the screen can't be sent: attach waits for the sequence to end, and read answers conflict. data is text: output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD, while offsets count the bytes printed. An event carries at most 64 KiB. The call ends once the process has exited and all its output has been sent. The program never waits for a call to read: a call that falls behind what is kept gets a reset. terminals.connect follows the same output as raw bytes on /api/data.",
-      "required": ["params", "events", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "terminals.connect": {
       "type": "object",
       "properties": {
         "params": { "type": "object", "properties": {}, "additionalProperties": false },
         "result": { "$ref": "#/$defs/terminals.Ticket" }
       },
-      "description": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start or terminals.resize gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write.",
+      "description": "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3078,22 +2845,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "terminals.list": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": { "chat": { "$ref": "#/$defs/id.Chat" } },
-          "additionalProperties": false
-        },
-        "result": { "$ref": "#/$defs/terminals.Listed" }
-      },
-      "description": "List the terminals once, as in the first terminals.watch event. With chat, only that chat's terminals.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
     "terminals.read": {
       "type": "object",
       "properties": {
@@ -3109,7 +2860,7 @@
         },
         "result": { "$ref": "#/$defs/terminals.Output" }
       },
-      "description": "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result. data is empty when nothing follows after.",
+      "description": "Read up to 64 KiB of a terminal's output as text. Offsets count every byte the terminal's process has printed since it started, and epoch names that process: it changes when the server starts the terminal's agent again after a restart. Pass the offset of the last output you read as after, with the epoch it came from, to read what follows it; after without epoch is a bad request. Without after, or when after is from another epoch or older than the last 2 MiB the server keeps, the read starts at the oldest byte kept and says reset. offset is the one after the last byte read: read again from it for more. Output is cut only between whole characters, and bytes that aren't UTF-8 arrive as U+FFFD. terminals.connect follows the output as it comes, as raw bytes on /api/data.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3175,30 +2926,6 @@
       "additionalProperties": false,
       "callers": ["owner"]
     },
-    "terminals.resize": {
-      "type": "object",
-      "properties": {
-        "params": {
-          "type": "object",
-          "properties": {
-            "id": { "$ref": "#/$defs/id.Terminal" },
-            "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
-            "rows": { "type": "integer", "minimum": 0, "maximum": 65535 }
-          },
-          "required": ["id", "columns", "rows"],
-          "additionalProperties": false
-        },
-        "result": {
-          "type": "object",
-          "properties": { "cursor": { "$ref": "#/$defs/api.Cursor" } },
-          "required": ["cursor"]
-        }
-      },
-      "description": "Set a terminal's size in columns and rows. The program on it is told, as when a window is resized. While a client attached through terminals.connect owns the terminal's size, the size is kept for when no client owns it. A terminal that has exited is a conflict. The answer is the list's cursor after the change: a terminals.watch that has reached it has seen the change.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"]
-    },
     "terminals.start": {
       "type": "object",
       "properties": {
@@ -3206,7 +2933,7 @@
           "type": "object",
           "properties": {
             "id": { "$ref": "#/$defs/id.Terminal" },
-            "folder": { "type": "string" },
+            "folder": { "$ref": "#/$defs/abs.Path" },
             "command": { "type": "string" },
             "chat": { "$ref": "#/$defs/id.Chat" },
             "columns": { "type": "integer", "minimum": 0, "maximum": 65535 },
@@ -3257,7 +2984,7 @@
         "events": { "$ref": "#/$defs/terminals.Listed" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.attach says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
+      "description": "Follow the list of terminals, or with chat only that chat's. The call stays open and sends an event whenever a terminal starts, is renamed, is resized, becomes busy or idle, exits, or is removed. Every event, including the first, replaces the entire list sorted by ID. The cursor marks the latest change included. A terminal has its folder, its command unless it runs the login shell, the title terminals.rename gave it if any, the chat it was started in if any, its size in columns and rows, the pid of its process and started_at in seconds since 1970. busy says a program other than the shell has the terminal's foreground, as when a command is running in it. resume is how the agent in its foreground continues its session, when it is claude, codex or opencode and its arguments name the session: after a crash the server starts the terminal again in that agent's folder, running resume and then the user's shell. epoch names the terminal's process, as terminals.read says. exit is there once the process has ended, with its code, which is -1 when a signal ended it. An exit with no code says the server went down while the process ran, so nothing saw it end. An exited terminal stays listed until it is removed, across restarts of the server, with its output until the server that ran it stops. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3424,6 +3151,10 @@
             "brief": {
               "type": "boolean",
               "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+            },
+            "after": {
+              "$ref": "#/$defs/store.Sequence",
+              "description": "the chat sequence the caller already holds; when the chat hasn't moved and has no run going, the watch waits without resending the opening snapshot"
             }
           },
           "required": ["chat"],
@@ -3541,7 +3272,7 @@
           "type": "object",
           "properties": {
             "id": { "$ref": "#/$defs/id.Workspace" },
-            "path": { "type": "string" },
+            "path": { "$ref": "#/$defs/abs.Path" },
             "name": { "type": "string" }
           },
           "required": ["id", "path"],
@@ -3564,18 +3295,6 @@
         }
       },
       "description": "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it; without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing; for another path it is refused as a conflict.",
-      "required": ["params", "result"],
-      "additionalProperties": false,
-      "callers": ["owner"],
-      "repeatable": true
-    },
-    "workspaces.list": {
-      "type": "object",
-      "properties": {
-        "params": { "type": "object", "properties": {}, "additionalProperties": false },
-        "result": { "$ref": "#/$defs/workspaces.WorkspaceList" }
-      },
-      "description": "Read the workspaces once: the first event workspaces.watch would send, as a plain result.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3640,6 +3359,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "abs.Path": { "type": "string", "pattern": "^/" },
     "activity.Act": {
       "type": "object",
       "properties": {
@@ -3730,8 +3450,8 @@
           "description": "minimum canvas shell runtime version required"
         },
         "theme": {
-          "type": "string",
-          "description": "light or dark; the theme the window shows when left out"
+          "$ref": "#/$defs/canvas.Theme",
+          "description": "the theme the window shows when left out"
         }
       },
       "required": ["chat", "run", "code", "runtime"]
@@ -3916,8 +3636,8 @@
           "additionalProperties": { "type": "string" }
         },
         "theme": {
-          "type": "string",
-          "description": "light or dark; the theme the owner's window shows when left out"
+          "$ref": "#/$defs/canvas.Theme",
+          "description": "the theme the owner's window shows when left out"
         }
       },
       "required": ["chat", "run", "source"]
@@ -3975,6 +3695,7 @@
         }
       }
     },
+    "canvas.Theme": { "type": "string", "enum": ["", "light", "dark"] },
     "canvas.View": {
       "type": "object",
       "properties": {
@@ -4090,6 +3811,7 @@
       "type": "object",
       "properties": {
         "read_through": { "$ref": "#/$defs/store.Sequence" },
+        "sequence": { "$ref": "#/$defs/store.Sequence" },
         "chat": { "$ref": "#/$defs/chats.ChatHeader" },
         "head": { "$ref": "#/$defs/id.Entry" },
         "turns": { "type": "array", "items": { "$ref": "#/$defs/chats.Turn" } },
@@ -4688,7 +4410,7 @@
         "label": { "type": "string" },
         "revision": {
           "type": "integer",
-          "description": "counts the desk's changes: one for each desks.change, desks.rename and server cleanup"
+          "description": "counts the desk's changes: one for each desks.change and server cleanup"
         },
         "tabs": { "type": "array", "items": { "$ref": "#/$defs/desks.Tab" } },
         "benches": { "type": "array", "items": { "$ref": "#/$defs/desks.Bench" } }
@@ -5008,13 +4730,11 @@
       "required": ["name", "description", "source"]
     },
     "extensions.MCPExposure": { "type": "string", "enum": ["direct", "codemode"] },
+    "extensions.MCPName": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,34}$" },
     "extensions.MCPServer": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.MCPName" },
         "command": {
           "type": "string",
           "description": "the program that serves MCP over its stdin and stdout; give it or url"
@@ -5050,10 +4770,7 @@
     "extensions.MCPView": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "lowercase letters, digits and underscores, starting with a letter, at most 35 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.MCPName" },
         "command": {
           "type": "string",
           "description": "the program that serves MCP over its stdin and stdout; give it or url"
@@ -5095,10 +4812,7 @@
     "extensions.Manifest": {
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "the extension's name, lowercase letters, digits and underscores, at most 40 bytes"
-        },
+        "name": { "$ref": "#/$defs/extensions.Name" },
         "title": { "type": "string" },
         "version": { "type": "string" },
         "description": { "type": "string" },
@@ -5123,6 +4837,7 @@
       },
       "required": ["name"]
     },
+    "extensions.Name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
     "extensions.Prompt": {
       "type": "object",
       "properties": {
@@ -5275,13 +4990,21 @@
         "images": { "type": "boolean" },
         "thinking": { "type": "array", "items": { "$ref": "#/$defs/store.Thinking" } },
         "default_thinking": { "$ref": "#/$defs/store.Thinking" },
-        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } },
-        "variant": { "$ref": "#/$defs/models.Variant" },
+        "modes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/models.Mode" },
+          "description": "switches the model offers; it runs with some on under its ID and theirs, in this order, such as opus-fast or opus-fast-daybreak"
+        },
         "steer": { "type": "boolean" },
         "cost": { "$ref": "#/$defs/models.Cost" },
         "status": { "type": "string" }
       },
-      "required": ["id", "name", "context_window", "max_tokens"]
+      "required": ["id", "name"]
+    },
+    "models.Option": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
+      "required": ["id", "label"]
     },
     "models.Problem": {
       "type": "object",
@@ -5321,21 +5044,13 @@
         "code": { "type": "string" },
         "placeholder": { "type": "string" },
         "secret": { "type": "boolean" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/store.Option" } }
+        "options": { "type": "array", "items": { "$ref": "#/$defs/models.Option" } }
       },
       "required": ["type"]
     },
     "models.StepType": {
       "type": "string",
       "enum": ["open", "paste", "choose", "waiting", "done", "failed"]
-    },
-    "models.Variant": {
-      "type": "object",
-      "properties": {
-        "base": { "type": "string" },
-        "modes": { "type": "array", "items": { "$ref": "#/$defs/models.Mode" } }
-      },
-      "required": ["base", "modes"]
     },
     "models.View": {
       "type": "object",
@@ -5448,6 +5163,7 @@
       },
       "required": ["name", "description", "scope", "path"]
     },
+    "secrets.Name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
     "secrets.Secret": {
       "type": "object",
       "properties": {
@@ -5735,11 +5451,6 @@
       "properties": { "provider": { "type": "string" }, "id": { "type": "string" } },
       "required": ["provider", "id"]
     },
-    "store.Option": {
-      "type": "object",
-      "properties": { "id": { "type": "string" }, "label": { "type": "string" } },
-      "required": ["id", "label"]
-    },
     "store.Parent": {
       "type": "object",
       "properties": {
@@ -5907,8 +5618,7 @@
         "offset": { "type": "integer" },
         "epoch": { "type": "integer" },
         "data": { "type": "string" },
-        "reset": { "type": "boolean" },
-        "snapshot": { "type": "string" }
+        "reset": { "type": "boolean" }
       },
       "required": ["offset", "data"]
     },
@@ -6060,10 +5770,29 @@
       "type": "object",
       "properties": {
         "cursor": { "$ref": "#/$defs/api.Cursor" },
+        "from": {
+          "$ref": "#/$defs/api.Cursor",
+          "description": "the cursor of the event before, whose listing this event changes; absent when the event lists the whole folder"
+        },
         "root": { "type": "string" },
-        "folders": { "type": "array", "items": { "type": "string" } }
+        "files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths listed now that weren't, or every path listed when from is absent"
+        },
+        "ignored": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths ignored now that weren't, or every path ignored when from is absent"
+        },
+        "removed": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "the paths neither listed nor ignored any more"
+        },
+        "truncated": { "type": "boolean" }
       },
-      "required": ["cursor", "root", "folders"]
+      "required": ["cursor", "root"]
     },
     "workspace.Found": {
       "type": "object",
@@ -6095,17 +5824,6 @@
       },
       "required": ["owner", "name", "remote", "url"]
     },
-    "workspace.Listed": {
-      "type": "object",
-      "properties": {
-        "cursor": { "$ref": "#/$defs/api.Cursor" },
-        "root": { "type": "string" },
-        "files": { "type": "array", "items": { "type": "string" } },
-        "ignored": { "type": "array", "items": { "type": "string" } },
-        "truncated": { "type": "boolean" }
-      },
-      "required": ["cursor", "root", "files", "ignored"]
-    },
     "workspace.Match": {
       "type": "object",
       "properties": {
@@ -6115,6 +5833,27 @@
         "text": { "type": "string" }
       },
       "required": ["line", "column", "length", "text"]
+    },
+    "workspace.Opened": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "text": { "type": "string", "description": "the whole text, when from is absent" },
+        "from": {
+          "type": "integer",
+          "description": "the version edits apply to, the event before's; absent when text is the whole text"
+        },
+        "edits": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/workspace.Edit" },
+          "description": "what changed from version from to version, applied in order as documents.change applies changes"
+        },
+        "origin": { "type": "string" },
+        "disk": { "type": "string" },
+        "dirty": { "type": "boolean" },
+        "conflict": { "type": "boolean" }
+      },
+      "required": ["version", "disk"]
     },
     "workspace.OpenedOutcome": { "type": "string", "enum": ["created", "exists"] },
     "workspace.Outcome": {
@@ -6270,7 +6009,6 @@
     "canvas.read",
     "canvas.render",
     "canvas.watch",
-    "catalog.read",
     "catalog.watch",
     "chats.archive",
     "chats.compact",
@@ -6290,10 +6028,6 @@
     "commands.run",
     "desks.change",
     "desks.create",
-    "desks.list",
-    "desks.move",
-    "desks.remove",
-    "desks.rename",
     "desks.watch",
     "documents.change",
     "documents.open",
@@ -6307,7 +6041,6 @@
     "extensions.register",
     "files.copy",
     "files.follow",
-    "files.list",
     "files.mkdir",
     "files.move",
     "files.read",
@@ -6345,16 +6078,11 @@
     "mcp.add",
     "mcp.answer",
     "mcp.cancel",
-    "mcp.list",
     "mcp.login",
     "mcp.reconnect",
     "mcp.remove",
     "mcp.report",
     "mcp.watch",
-    "models.add_provider",
-    "models.list",
-    "models.offered",
-    "models.probe",
     "models.refresh",
     "models.set_default",
     "models.set_enabled",
@@ -6362,7 +6090,6 @@
     "models.set_listings",
     "models.watch",
     "ports.forward",
-    "ports.list",
     "ports.watch",
     "runs.append",
     "runs.attachment",
@@ -6391,21 +6118,17 @@
     "server.tailscale.disable",
     "server.tailscale.enable",
     "server.tailscale.logout",
-    "server.tailscale.status",
     "server.tailscale.watch",
     "server.version",
     "server.watch",
     "settings.set",
     "settings.watch",
-    "terminals.attach",
     "terminals.connect",
     "terminals.input",
-    "terminals.list",
     "terminals.read",
     "terminals.remove",
     "terminals.rename",
     "terminals.rerun",
-    "terminals.resize",
     "terminals.start",
     "terminals.stop",
     "terminals.watch",
@@ -6421,7 +6144,6 @@
     "work.watch",
     "workspace.trust",
     "workspaces.add",
-    "workspaces.list",
     "workspaces.remove",
     "workspaces.update",
     "workspaces.watch"
@@ -6491,7 +6213,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "42fc05651a8b",
+  "hash": "16dd9fbfd08b",
   "services": {
     "type": "object",
     "properties": {
@@ -6674,7 +6396,7 @@
                 "type": "object",
                 "properties": {
                   "id": { "type": "string" },
-                  "name": { "type": "string" },
+                  "name": { "$ref": "#/$defs/extensions.MCPName" },
                   "browser": {
                     "type": "string",
                     "description": "host when the browser is on the server's machine, elsewhere otherwise"
@@ -6710,7 +6432,7 @@
             "properties": {
               "params": {
                 "type": "object",
-                "properties": { "name": { "type": "string" } },
+                "properties": { "name": { "$ref": "#/$defs/extensions.MCPName" } },
                 "required": ["name"]
               },
               "result": { "type": "object", "properties": {} }

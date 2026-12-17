@@ -19,10 +19,7 @@ import { PairDeviceDialog, usePairingFeed } from "./pair-device.tsx";
 import { SettingsRow, SettingsSection, SettingsSwitchRow } from "./rows.tsx";
 import { ConnectionStatus, FactRow } from "./connection-list.tsx";
 import { CopyButton } from "./remote-share.tsx";
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
+import { errorMessage } from "../../shared/error-message.ts";
 
 function useTailscaleFeed(connection: Connection): FeedState<TailscaleStatus> {
   return useSnapshotFeed(

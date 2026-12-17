@@ -1,4 +1,4 @@
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Connection, Unsent } from "@nyte-ai/sdk/connect";
 import { useCanvasesFeed, useTranscriptTurns, useTurnsFeed, useTurnWork } from "@nyte-ai/sdk/react";
@@ -12,8 +12,12 @@ import type { HostStatus, StatusCopy } from "../computers/host-status.ts";
 import { useServerFeeds } from "../inbox/server-feeds.tsx";
 import { chatCanvases } from "./canvas-reads.ts";
 import type { ChatCanvases } from "./canvas-reads.ts";
+import { sameChatStructure } from "./chat-structure.ts";
+import type { ChatStructure } from "./chat-structure.ts";
 import { ChatFolder } from "./reply-links.tsx";
 import { useKeptTranscript } from "./transcript-keeper.ts";
+
+export type { ChatStructure } from "./chat-structure.ts";
 
 /** The chat a screen shows, as the shared feeds and view layer read it. */
 export interface ActiveChat {
@@ -68,6 +72,15 @@ export function useChatPresentation(): ChatPresentation {
   return value;
 }
 
+const Structure = createContext<ChatStructure | undefined>(undefined);
+
+/** The open chat's steady structure, isolated from streaming text updates. */
+export function useChatStructure(): ChatStructure {
+  const value = use(Structure);
+  if (value === undefined) throw new Error("A chat part needs a ChatProvider.");
+  return value;
+}
+
 const ActiveChatContext = createContext<ActiveChat | undefined>(undefined);
 
 export function useActiveChat(): ActiveChat {
@@ -78,13 +91,48 @@ export function useActiveChat(): ActiveChat {
   return chat;
 }
 
+const NO_UNSENT: readonly Unsent[] = [];
+const NO_CANVASES: ReadonlyMap<string, CanvasView> = new Map();
+
 function useUnsent(connection: Connection, chat: IdChat): readonly Unsent[] {
   const all = useSyncExternalStore(connection.outbox.subscribe, connection.outbox.get);
-  return all.filter((message) => message.chat === chat);
+  if (all.length === 0) return NO_UNSENT;
+  const matching = all.filter((message) => message.chat === chat);
+  return matching.length === 0 ? NO_UNSENT : matching;
 }
 
+const canvasesMapCache = new WeakMap<readonly CanvasView[], ReadonlyMap<string, CanvasView>>();
+
 function canvasesByCall(views: readonly CanvasView[] | undefined): ReadonlyMap<string, CanvasView> {
-  return new Map((views ?? []).map((view) => [view.call, view]));
+  if (views === undefined || views.length === 0) return NO_CANVASES;
+  const cached = canvasesMapCache.get(views);
+  if (cached !== undefined) return cached;
+  const map = new Map<string, CanvasView>();
+  for (let i = 0; i < views.length; i += 1) {
+    const view = views[i];
+    if (view !== undefined) map.set(view.call, view);
+  }
+  canvasesMapCache.set(views, map);
+  return map;
+}
+
+function useStableValue<T>(next: T, equals: (a: T, b: T) => boolean): T {
+  const [held, setHeld] = useState(next);
+
+  if (equals(held, next)) return held;
+  setHeld(next);
+
+  return next;
+}
+
+function sameChatPresentation(a: ChatPresentation, b: ChatPresentation): boolean {
+  return (
+    a.chat === b.chat &&
+    a.connection === b.connection &&
+    a.fresh === b.fresh &&
+    a.away === b.away &&
+    a.canvases.chat === b.canvases.chat
+  );
 }
 
 /** Opens a chat for the screen under it: its turns, steps, live work, row and subagents. */
@@ -107,10 +155,61 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
 
   const { listed } = feeds;
   const row = listed.find((candidate) => candidate.id === chat);
-  const parentId = row?.side === true ? undefined : snapshot?.chat.parent?.chat;
+  const header = snapshot?.chat;
+  const parentId = row?.side === true ? undefined : header?.parent?.chat;
   const parentRow = listed.find((candidate) => candidate.id === parentId);
+  const parent =
+    parentId === undefined
+      ? undefined
+      : {
+          id: parentId,
+          name: parentRow === undefined ? "Parent agent" : chatDisplayTitle(parentRow),
+        };
   const fresh = useHostLive() && feed.status === "ready";
   const status = useHostStatus(fresh);
+  const away = hostUnavailableReason(status.status, host.name);
+  const title = chatDisplayTitle(header ?? row);
+  const folder = header?.folder ?? row?.folder;
+  const activeRun =
+    feed.status === "ready" ? feed.data.runs.find((run) => runIsActive(run)) : undefined;
+  const latestRun = shown.runs.at(-1);
+  const lastTurn = shown.turns.at(-1);
+  const lastTurnRun =
+    lastTurn === undefined
+      ? undefined
+      : shown.runs.find((candidate) => candidate.id === lastTurn.run);
+  const latestTurnWorking = lastTurnRun !== undefined && runIsActive(lastTurnRun);
+
+  const structure = useStableValue<ChatStructure>(
+    {
+      id: chat,
+      connection,
+      hasSnapshot: snapshot !== undefined,
+      feedError: feed.status === "error" ? feed.message : undefined,
+      header,
+      row,
+      title,
+      folder,
+      parent,
+      readThrough: snapshot?.read_through,
+      lastTurnCreatedAt: lastTurn?.created_at,
+      latestRun,
+      activeRun,
+      latestTurnWorking,
+      latestTurnChanges: latestTurnWorking ? undefined : lastTurnRun?.changes,
+      liveInbox: feed.status === "ready" ? feed.data.inbox : undefined,
+      started: creating,
+      host: status,
+      away,
+      fresh,
+    },
+    sameChatStructure,
+  );
+
+  const presentation = useStableValue<ChatPresentation>(
+    { chat, connection, fresh, away, canvases },
+    sameChatPresentation,
+  );
 
   const value: ActiveChat = {
     id: chat,
@@ -118,15 +217,9 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     feed,
     snapshot,
     row,
-    title: chatDisplayTitle(snapshot?.chat ?? row),
-    folder: snapshot?.chat.folder ?? row?.folder,
-    parent:
-      parentId === undefined
-        ? undefined
-        : {
-            id: parentId,
-            name: parentRow === undefined ? "Parent agent" : chatDisplayTitle(parentRow),
-          },
+    title,
+    folder,
+    parent,
     turns: transcriptTurns({
       turns: shown.turns,
       runs: shown.runs,
@@ -138,19 +231,21 @@ export function ChatProvider({ chat, children }: { chat: IdChat; children: React
     }),
     runs: shown.runs,
     loadEarlier: shown.loadEarlier,
-    activeRun: feed.status === "ready" ? feed.data.runs.find((run) => runIsActive(run)) : undefined,
+    activeRun,
     unsent,
     started: creating,
     host: status,
-    away: hostUnavailableReason(status.status, host.name),
+    away,
     fresh,
   };
 
   return (
-    <ActiveChatContext value={value}>
-      <Presentation value={{ chat, connection, fresh, away: value.away, canvases }}>
-        <ChatFolder value={value.folder}>{children}</ChatFolder>
+    <Structure value={structure}>
+      <Presentation value={presentation}>
+        <ChatFolder value={structure.folder}>
+          <ActiveChatContext value={value}>{children}</ActiveChatContext>
+        </ChatFolder>
       </Presentation>
-    </ActiveChatContext>
+    </Structure>
   );
 }

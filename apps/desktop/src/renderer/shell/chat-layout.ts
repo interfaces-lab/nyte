@@ -3,15 +3,7 @@ import { taskStateForChat } from "@nyte-ai/sdk/view";
 import type { TaskState } from "@nyte-ai/sdk/view";
 import type { ChatPaneContent, Desk, DeskLayout, DeskOp, DeskTab } from "../layout/desk.ts";
 import { findGroup, firstPane, listGroups, listPanes, visibleGroups } from "../layout/tree.ts";
-import type {
-  Edge,
-  Layout,
-  LayoutAction,
-  LayoutNode,
-  LayoutRules,
-  PaneNode,
-  SplitChild,
-} from "../layout/tree.ts";
+import type { Edge, Layout, LayoutAction, LayoutRules, PaneNode } from "../layout/tree.ts";
 
 /** What a chat pane shows, as the desk keeps it: a chat, or a New Chat whose text stays on this device. */
 export type ChatPane = ChatPaneContent;
@@ -194,49 +186,6 @@ export function findChatPane(layout: ChatLayout, chatId: IdChat): string | undef
   return listPanes(layout.root).find(
     (pane) => pane.content.kind === "chat" && pane.content.chat === chatId,
   )?.id;
-}
-
-/** The same layout with a new ID for every node, the focus order kept. */
-export function renumberLayout<C>(layout: Layout<C>, createId: () => string): Layout<C> {
-  const ids = new Map<string, string>();
-  const fresh = (id: string): string => {
-    const known = ids.get(id);
-
-    if (known !== undefined) return known;
-    const next = createId();
-
-    ids.set(id, next);
-
-    return next;
-  };
-  const pane = (node: PaneNode<C>): PaneNode<C> => ({ ...node, id: fresh(node.id) });
-  const child = (entry: SplitChild<C>): SplitChild<C> => ({ ...entry, node: walk(entry.node) });
-  const walk = (node: LayoutNode<C>): LayoutNode<C> => {
-    if (node.kind === "pane") return pane(node);
-
-    if (node.kind === "stack") {
-      const [first, second, ...rest] = node.panes;
-
-      return {
-        ...node,
-        id: fresh(node.id),
-        panes: [pane(first), pane(second), ...rest.map(pane)],
-        active: fresh(node.active),
-      };
-    }
-
-    const [first, second, ...rest] = node.children;
-
-    return {
-      ...node,
-      id: fresh(node.id),
-      children: [child(first), child(second), ...rest.map(child)],
-    };
-  };
-  const root = walk(layout.root);
-  const [head, ...rest] = layout.focus.map(fresh);
-
-  return { root, focus: [head, ...rest], zoom: layout.zoom === null ? null : fresh(layout.zoom) };
 }
 
 /** ⌘D splits the focused pane to the right and ⌘⇧D splits it down; Ctrl on Windows and Linux. */

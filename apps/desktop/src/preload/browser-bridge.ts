@@ -16,7 +16,10 @@ const browser: BrowserBridge = {
   history: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.history, input),
   forgetHistory: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.forgetHistory, input),
   shield: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.shield, input),
-  setFocus: (message) => ipcRenderer.send(BROWSER_CHANNELS.setFocus, message),
+  focusWindow: () => ipcRenderer.send(BROWSER_CHANNELS.focusWindow),
+  setFocus: (message) => {
+    if (message.focused) ipcRenderer.send(BROWSER_CHANNELS.focusWindow);
+  },
   guests: () => ipcRenderer.invoke(BROWSER_CHANNELS.guests),
   attach: (input) => ipcRenderer.invoke(BROWSER_CHANNELS.attach, input),
   setShown: (message) => ipcRenderer.send(BROWSER_CHANNELS.setShown, message),

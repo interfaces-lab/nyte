@@ -283,7 +283,7 @@ test("a sign-in page opens once, not again when the step is sent again after a r
   expect(again.effects.filter((effect) => effect.kind === "open-url")).toHaveLength(0);
 });
 
-test("send-refused restores the draft, chat-created respects active chat, and offline banner avoids double periods", () => {
+test("send-refused restores the draft and reports the reason", () => {
   const refused = play(start("studio"), {
     kind: "send-refused",
     chat: CHAT,
@@ -293,7 +293,9 @@ test("send-refused restores the draft, chat-created respects active chat, and of
 
   expect(refused.state.draft).toBe("look at /tmp/huge.mov");
   expect(refused.state.notice?.text).toContain("over 100 MB");
+});
 
+test("chat-created follows only the active chat", () => {
   const otherChat = "chat_00000000-0000-7000-8000-000000000002";
 
   expect(play(start("studio"), { kind: "chat-created", chat: otherChat }).effects).toEqual([]);
@@ -301,15 +303,6 @@ test("send-refused restores the draft, chat-created respects active chat, and of
     kind: "follow",
     chat: CHAT,
   });
-
-  const away = play(start("studio"), {
-    kind: "connection",
-    state: { kind: "away", reason: "The server didn't answer.", since: 0, unstable: false },
-  });
-
-  expect(deriveScreen(away.state).connection?.text).toBe(
-    "Can't reach studio: The server didn't answer. It may be asleep, or off the tailnet.",
-  );
 });
 
 test("a new chat is created on the server's default as its own model, unless one was picked", () => {

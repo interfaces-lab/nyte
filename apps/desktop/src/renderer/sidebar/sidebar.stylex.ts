@@ -348,11 +348,4 @@ export const sidebarStyles = create({
   },
   accountLabel: { display: "flex", alignItems: "center", gap: space.s1_5 },
   accountName: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
-  updateDot: {
-    flexShrink: 0,
-    width: 6,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentAccent,
-  },
 });

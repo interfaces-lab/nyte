@@ -2,7 +2,7 @@ import type { CanvasView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { ChatTranscript } from "../chat/transcript.tsx";
-import { displayTranscriptParts, stepMessages } from "@nyte-ai/sdk/view";
+import { turnGroups, turnParts } from "@nyte-ai/sdk/view";
 import { canvasesByCall } from "./canvas-context.ts";
 
 function drew(call: string, outcome: ChatsStep["outcome"] = "ok"): ChatsStep {
@@ -29,7 +29,7 @@ const revenue: CanvasView = {
 };
 
 test("a canvas shows right after the call that first drew it, and a call that replaced it shows none", () => {
-  const messages = stepMessages({
+  const parts = turnParts({
     steps: [drew("toolu_first"), drew("toolu_again"), drew("toolu_broken", "error")],
     live: [],
     answer: undefined,
@@ -37,27 +37,21 @@ test("a canvas shows right after the call that first drew it, and a call that re
     canvases: canvasesByCall([revenue]),
   });
 
-  expect(messages.map((message) => message.partKind)).toEqual(["tool", "canvas", "tool", "tool"]);
-  expect(messages[1]).toMatchObject({ id: "canvas:cv_0a1b2c3d4e", state: revenue });
-  expect(messages[0]).toMatchObject({
-    state: { class: { kind: "custom", label: "Rendering Revenue" } },
-  });
-  expect(displayTranscriptParts(messages).map((part) => part.kind)).toEqual([
-    "step",
-    "part",
-    "step",
-  ]);
+  expect(parts.map((part) => part.kind)).toEqual(["tool", "canvas", "tool", "tool"]);
+  expect(parts[1]).toMatchObject({ id: "canvas:cv_0a1b2c3d4e", canvas: revenue });
+  expect(parts[0]).toMatchObject({ class: { kind: "custom", name: "Canvas", detail: "Revenue" } });
+  expect(turnGroups(parts).map((group) => group.kind)).toEqual(["step", "part", "step"]);
 });
 
 test("a chat whose canvases haven't arrived shows its calls alone", () => {
-  const messages = stepMessages({
+  const parts = turnParts({
     steps: [drew("toolu_first")],
     live: [],
     answer: undefined,
     run: "running",
   });
 
-  expect(messages.map((message) => message.partKind)).toEqual(["tool"]);
+  expect(parts.map((part) => part.kind)).toEqual(["tool"]);
 });
 
 test("the transcript holds a canvas's place at its height while its code is read", () => {
@@ -92,6 +86,6 @@ test("the transcript holds a canvas's place at its height while its code is read
       />,
     );
 
-  expect(transcript([revenue])).toMatch(/Rendering Revenue[\s\S]*height:212px/u);
+  expect(transcript([revenue])).toMatch(/Revenue[\s\S]*height:212px/u);
   expect(transcript()).not.toContain("height:212px");
 });

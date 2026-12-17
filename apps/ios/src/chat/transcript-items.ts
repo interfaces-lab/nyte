@@ -16,9 +16,16 @@ import {
   runFailure,
   stepGroupLine,
   toolStatus,
-  transcriptPartKey,
+  turnGroupKey,
 } from "@nyte-ai/sdk/view";
-import type { Recovery, ToolMessage, TurnView } from "@nyte-ai/sdk/view";
+import type {
+  Recovery,
+  StepPart,
+  ToolClass,
+  ToolPart,
+  TurnGroup,
+  TurnView,
+} from "@nyte-ai/sdk/view";
 
 /** How a message of the person's stands: landed, on its way, refused, or waiting in the inbox. */
 export type UserDelivery =
@@ -86,7 +93,7 @@ export type TranscriptRow =
       /** When the run started, while the line keeps its time. */
       readonly startedAt: number | undefined;
     }
-  | { readonly kind: "agents"; readonly id: string; readonly messages: readonly ToolMessage[] }
+  | { readonly kind: "agents"; readonly id: string; readonly calls: readonly ToolPart[] }
   | { readonly kind: "canvas"; readonly id: string; readonly view: CanvasView }
   | { readonly kind: "summary"; readonly id: string; readonly text: string }
   | { readonly kind: "marker"; readonly id: string; readonly text: string }
@@ -127,32 +134,96 @@ function words(tone: WorkTone, lead: string, detail?: string, note?: string): Wo
   return { tone, lead, detail: detail === undefined ? undefined : `· ${detail}`, note };
 }
 
-function cutOff(message: ToolMessage): boolean {
-  const word = toolStatus(message).word;
+function cutOff(call: ToolPart): boolean {
+  const word = toolStatus(call).word;
   return word === "Stopped" || word === "Interrupted";
 }
 
-function workingWords(view: TurnView, fresh: boolean): WorkWords {
-  if (!fresh) return words("stale", "Last seen working");
-  if (view.run?.status === "stopping") return words("working", "Stopping…");
-  if (view.run?.status === "unresponsive") {
-    return words("failed", "Not responding", undefined, "Stop again to force it");
+interface CachedStepGroupWords {
+  readonly parts: readonly StepPart[];
+  readonly words: WorkWords;
+}
+
+function sameRunningStepTools(prev: readonly StepPart[], next: readonly StepPart[]): boolean {
+  if (prev === next) return true;
+  const prevLen = prev.length;
+  const nextLen = next.length;
+  if (prevLen === nextLen) {
+    if (prevLen === 0) return true;
+    const prefixEnd = prevLen - 1;
+    for (let i = 0; i < prefixEnd; i += 1) {
+      if (prev[i] !== next[i]) return false;
+    }
+    const a = prev[prefixEnd];
+    const b = next[prefixEnd];
+    if (a === b) return true;
+    if (a === undefined || b === undefined) return false;
+    if (a.kind === "thinking" && b.kind === "thinking") return true;
+    if (
+      a.kind === "tool" &&
+      b.kind === "tool" &&
+      a.phase === b.phase &&
+      a.phase !== "ok" &&
+      sameToolClass(a.class, b.class)
+    ) {
+      return true;
+    }
+    return false;
   }
-  if (view.run?.waiting?.on === "owner") return words("needsYou", "Waiting for your answer");
-  if (view.live.waiting !== undefined) return words("working", view.live.waiting);
+  if (nextLen === prevLen + 1) {
+    if (next[prevLen]?.kind !== "thinking") return false;
+    for (let i = 0; i < prevLen; i += 1) {
+      if (prev[i] !== next[i]) return false;
+    }
+    return true;
+  }
+  if (prevLen === nextLen + 1) {
+    if (prev[nextLen]?.kind !== "thinking") return false;
+    for (let i = 0; i < nextLen; i += 1) {
+      if (prev[i] !== next[i]) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function workingWords(
+  view: TurnView,
+  fresh: boolean,
+  prevStepGroup: CachedStepGroupWords | undefined,
+): { readonly words: WorkWords; readonly stepGroup?: CachedStepGroupWords } {
+  if (!fresh) return { words: words("stale", "Last seen working") };
+  if (view.run?.status === "stopping") return { words: words("working", "Stopping…") };
+  if (view.run?.status === "unresponsive") {
+    return { words: words("failed", "Not responding", undefined, "Stop again to force it") };
+  }
+  if (view.run?.waiting?.on === "owner") {
+    return { words: words("needsYou", "Waiting for your answer") };
+  }
+  if (view.live.waiting !== undefined) return { words: words("working", view.live.waiting) };
   if (view.retry !== undefined) {
-    return { ...words("retrying", "Retrying", view.retry.reason), retry: view.retry };
+    return { words: { ...words("retrying", "Retrying", view.retry.reason), retry: view.retry } };
   }
 
-  const last = view.parts.at(-1);
+  const last = view.groups.at(-1);
   if (last?.kind === "step" && view.live.state === "grouped") {
-    const line = stepGroupLine({ messages: last.messages, durationMs: 0, running: true });
-    return words("working", line.detail === undefined ? line.verb : `${line.verb} ${line.detail}`);
+    if (prevStepGroup !== undefined && sameRunningStepTools(prevStepGroup.parts, last.parts)) {
+      return {
+        words: prevStepGroup.words,
+        stepGroup: { parts: last.parts, words: prevStepGroup.words },
+      };
+    }
+    const line = stepGroupLine({ parts: last.parts, durationMs: 0, running: true });
+    const built = words(
+      "working",
+      line.detail === undefined ? line.verb : `${line.verb} ${line.detail}`,
+    );
+    return { words: built, stepGroup: { parts: last.parts, words: built } };
   }
-  if (last?.kind === "response" && last.messages.some((m) => m.status.kind === "live")) {
-    return words("working", "Writing");
+  if (last?.kind === "response" && last.parts.some((text) => text.live)) {
+    return { words: words("working", "Writing") };
   }
-  return words("working", PLANNING_LABEL);
+  return { words: words("working", PLANNING_LABEL) };
 }
 
 function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
@@ -170,9 +241,7 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
     };
   }
   if (view.lastOfRun && view.state === "stopped") {
-    const unfinished = view.messages.filter(
-      (message): message is ToolMessage => message.partKind === "tool" && cutOff(message),
-    ).length;
+    const unfinished = view.parts.filter((part) => part.kind === "tool" && cutOff(part)).length;
     return words(
       "stopped",
       "Stopped",
@@ -183,63 +252,94 @@ function endedWords(view: TurnView, replied: boolean): WorkWords | undefined {
     );
   }
   const worked =
-    view.parts.some((part) => part.kind === "step" || part.kind === "agents") ||
+    view.groups.some((group) => group.kind === "step" || group.kind === "agents") ||
     (view.turn.work.calls ?? 0) > 0;
   return !replied && worked && view.run !== undefined
     ? words("done", "Finished without a reply")
     : undefined;
 }
 
+const EARLIER_ROW: TranscriptRow = { kind: "earlier", id: "earlier" };
+const UNREAD_ROW: TranscriptRow = { kind: "unread", id: "unread" };
+const SENT_DELIVERY: UserDelivery = { kind: "sent" };
+const SENDING_DELIVERY: UserDelivery = { kind: "sending" };
+const QUEUED_DELIVERY: UserDelivery = { kind: "queued" };
+const HELD_DELIVERY: UserDelivery = { kind: "held" };
+const JOINING_DELIVERY: UserDelivery = { kind: "joining" };
+const EMPTY_FILES: readonly StoreFile[] = [];
+
 function promptRow(view: TurnView, parent: IdChat | undefined): TranscriptRow | undefined {
   const { turn } = view;
   const text = turn.text ?? "";
-  const files = turn.files ?? [];
+  const files = turn.files ?? EMPTY_FILES;
   if (text === "" && files.length === 0) return undefined;
   const id = `prompt:${turn.id}`;
   if (turn.from !== undefined) return { kind: "relayed", id, from: turn.from, text };
   if (parent !== undefined) return { kind: "parent", id, text, parent };
-  return { kind: "user", id, entry: turn.id, text, files, delivery: { kind: "sent" } };
+  return { kind: "user", id, entry: turn.id, text, files, delivery: SENT_DELIVERY };
 }
 
-function replyPart(view: TurnView): TurnView["parts"][number] | undefined {
+const groupRowCache = new WeakMap<TurnGroup, TranscriptRow | null>();
+
+function groupRow(group: TurnGroup): TranscriptRow | null {
+  if (group.kind === "step") return null;
+  const cached = groupRowCache.get(group);
+  if (cached !== undefined) return cached;
+  const id = turnGroupKey(group);
+  let row: TranscriptRow | null = null;
+  switch (group.kind) {
+    case "agents":
+      row = { kind: "agents", id, calls: group.parts };
+      break;
+    case "response": {
+      const texts = group.parts;
+      const only = texts.length === 1 ? texts[0] : undefined;
+      row = {
+        kind: "answer",
+        id,
+        text: only !== undefined ? only.markdown : texts.map((text) => text.markdown).join("\n\n"),
+        streaming: only !== undefined ? only.live : texts.some((text) => text.live),
+      };
+      break;
+    }
+    case "part": {
+      const { part } = group;
+      if (part.kind === "canvas") row = { kind: "canvas", id, view: part.canvas };
+      else if (part.kind === "compaction") {
+        row = /\S/u.test(part.markdown)
+          ? { kind: "summary", id, text: part.markdown }
+          : { kind: "marker", id, text: "Earlier context summarized" };
+      }
+      break;
+    }
+  }
+  groupRowCache.set(group, row);
+  return row;
+}
+
+function replyGroup(view: TurnView): TurnGroup | undefined {
   if (view.turn.answer !== undefined) return undefined;
-  const last = view.parts.at(-1);
+  const last = view.groups.at(-1);
   return last?.kind === "response" ? last : undefined;
 }
 
-function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work?: WorkRow } {
+function turnRows(
+  view: TurnView,
+  fresh: boolean,
+  prevStepGroup: CachedStepGroupWords | undefined,
+): {
+  readonly rows: TranscriptRow[];
+  readonly work?: WorkRow;
+  readonly stepGroup?: CachedStepGroupWords;
+} {
   const rows: TranscriptRow[] = [];
-  const shown = replyPart(view);
-  for (const part of view.parts) {
-    const id = transcriptPartKey(part);
-    switch (part.kind) {
-      case "step":
-        break;
-      case "agents":
-        rows.push({ kind: "agents", id, messages: part.messages });
-        break;
-      case "response":
-        if (part !== shown) break;
-        rows.push({
-          kind: "answer",
-          id,
-          text: part.messages.map((message) => message.state.markdown).join("\n\n"),
-          streaming: part.messages.some((message) => message.status.kind === "live"),
-        });
-        break;
-      case "part": {
-        const { message } = part;
-        if (message.partKind === "canvas") rows.push({ kind: "canvas", id, view: message.state });
-        else if (message.partKind === "compaction") {
-          rows.push(
-            /\S/u.test(message.state.markdown)
-              ? { kind: "summary", id, text: message.state.markdown }
-              : { kind: "marker", id, text: "Earlier context summarized" },
-          );
-        }
-        break;
-      }
-    }
+  const shown = replyGroup(view);
+  for (let i = 0; i < view.groups.length; i += 1) {
+    const group = view.groups[i];
+    if (group === undefined || group.kind === "step") continue;
+    if (group.kind === "response" && group !== shown) continue;
+    const row = groupRow(group);
+    if (row !== null) rows.push(row);
   }
 
   const answer = view.turn.answer;
@@ -253,8 +353,16 @@ function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work
     });
   }
 
-  const replied = rows.some((row) => row.kind === "answer" && /\S/u.test(row.text));
-  const lead = view.working ? workingWords(view, fresh) : endedWords(view, replied);
+  let lead: WorkWords | undefined;
+  let stepGroup: CachedStepGroupWords | undefined;
+  if (view.working) {
+    const working = workingWords(view, fresh, prevStepGroup);
+    lead = working.words;
+    stepGroup = working.stepGroup;
+  } else {
+    const replied = rows.some((row) => row.kind === "answer" && /\S/u.test(row.text));
+    lead = endedWords(view, replied);
+  }
   if (lead !== undefined) {
     const work: WorkRow = {
       kind: "work",
@@ -266,10 +374,10 @@ function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work
           ? parseTimestampMs(view.run?.created_at)
           : undefined,
     };
-    return { rows, work };
+    return { rows, work, stepGroup };
   }
 
-  const worked = view.parts.some((part) => part !== shown);
+  const worked = view.groups.some((group) => group !== shown);
   const last = rows.findLastIndex((row) => row.kind === "answer");
   const reply = rows[last];
   if (worked && reply?.kind === "answer") rows[last] = { ...reply, activity: view.turn.id };
@@ -277,131 +385,256 @@ function turnRows(view: TurnView, fresh: boolean): { rows: TranscriptRow[]; work
 }
 
 function waitingRows(source: TranscriptSource): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  const { inbox, unsent } = source;
   const working = source.turns.at(-1)?.working === true;
-  const landed = new Set<string>([
-    ...source.turns.map((view) => view.turn.id),
-    ...source.inbox.map((item) => item.id),
-  ]);
 
-  const inbox = source.inbox.map((item): TranscriptRow => {
-    const before = earlierQueued(source.inbox, item.id);
+  for (let i = 0; i < inbox.length; i += 1) {
+    const item = inbox[i];
+    if (item === undefined) continue;
+    const before = earlierQueued(inbox, item.id);
     const delivery: UserDelivery =
       item.delivery === "queue"
-        ? { kind: "queued" }
+        ? QUEUED_DELIVERY
         : source.held
-          ? { kind: "held" }
+          ? HELD_DELIVERY
           : working
-            ? { kind: "joining" }
-            : { kind: "sending" };
-    return {
+            ? JOINING_DELIVERY
+            : SENDING_DELIVERY;
+    rows.push({
       kind: "user",
       id: `inbox:${item.id}`,
       entry: item.id,
       text: item.text,
-      files: item.files ?? [],
+      files: item.files ?? EMPTY_FILES,
       delivery,
       waiting: "inbox",
       ...(before === undefined ? {} : { queuedBefore: before }),
-    };
-  });
+    });
+  }
 
-  const outbox = source.unsent.flatMap((message): TranscriptRow[] =>
-    landed.has(message.id)
-      ? []
-      : [
-          {
-            kind: "user",
-            id: `outbox:${message.id}`,
-            entry: message.id,
-            text: message.text,
-            files: [],
-            delivery:
-              message.state === "refused"
-                ? { kind: "refused", reason: message.error.message }
-                : { kind: "sending" },
-            waiting: "outbox",
-          },
-        ],
-  );
-
-  return [...inbox, ...outbox];
-}
-
-function transcriptRows(source: TranscriptSource): TranscriptRow[] {
-  const rows: TranscriptRow[] = [];
-  let prompted: number | undefined;
-  let live: WorkRow | undefined;
-
-  if (source.earlier) rows.push({ kind: "earlier", id: "earlier" });
-
-  for (const view of source.turns) {
-    const prompt = promptRow(view, source.parent);
-    if (prompt !== undefined) {
-      const at = parseTimestampMs(view.turn.created_at);
-      if (prompted === undefined || at - prompted >= TIMESTAMP_GAP) {
-        rows.push({ kind: "time", id: `time:${view.turn.id}`, at });
-      }
-      prompted = at;
-      rows.push(prompt);
+  if (unsent.length > 0) {
+    const landed = new Set<string>();
+    for (let i = 0; i < source.turns.length; i += 1) {
+      const view = source.turns[i];
+      if (view !== undefined) landed.add(view.turn.id);
     }
-
-    const turn = turnRows(view, source.fresh);
-    for (const row of turn.rows) {
-      if (row.id === source.unread) rows.push({ kind: "unread", id: "unread" });
-      rows.push(row);
+    for (let i = 0; i < inbox.length; i += 1) {
+      const item = inbox[i];
+      if (item !== undefined) landed.add(item.id);
     }
-    if (turn.work !== undefined) {
-      if (view.working) live = turn.work;
-      else rows.push(turn.work);
-    }
-    const run = view.lastOfRun ? view.run?.id : undefined;
-    if (run !== undefined && source.reports?.has(run) === true) {
-      rows.push({ kind: "jobs", id: `jobs:${run}`, run });
+    for (let i = 0; i < unsent.length; i += 1) {
+      const message = unsent[i];
+      if (message === undefined || landed.has(message.id)) continue;
+      rows.push({
+        kind: "user",
+        id: `outbox:${message.id}`,
+        entry: message.id,
+        text: message.text,
+        files: EMPTY_FILES,
+        delivery:
+          message.state === "refused"
+            ? { kind: "refused", reason: message.error.message }
+            : SENDING_DELIVERY,
+        waiting: "outbox",
+      });
     }
   }
 
-  rows.push(...waitingRows(source));
-  if (live !== undefined) rows.push(live);
   return rows;
 }
 
-function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
+function sameFiles(a: readonly StoreFile[], b: readonly StoreFile[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const fa = a[i];
+    const fb = b[i];
+    if (fa === fb) continue;
+    if (
+      fa === undefined ||
+      fb === undefined ||
+      fa.path !== fb.path ||
+      fa.name !== fb.name ||
+      fa.mime !== fb.mime ||
+      fa.size !== fb.size
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameDelivery(a: UserDelivery, b: UserDelivery): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  return a.kind !== "refused" || (b.kind === "refused" && a.reason === b.reason);
+}
+
+function sameRetry(a: ChatsRetry | undefined, b: ChatsRetry | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return a.attempt === b.attempt && a.until === b.until && a.reason === b.reason;
+}
+
+function sameWorkWords(a: WorkWords, b: WorkWords): boolean {
+  if (a === b) return true;
+  return (
+    a.tone === b.tone &&
+    a.lead === b.lead &&
+    a.detail === b.detail &&
+    a.note === b.note &&
+    a.recovery === b.recovery &&
+    sameRetry(a.retry, b.retry)
+  );
+}
+
+function sameCanvasView(a: CanvasView, b: CanvasView): boolean {
+  if (a === b) return true;
+  return (
+    a.canvas === b.canvas &&
+    a.call === b.call &&
+    a.title === b.title &&
+    a.runtime === b.runtime &&
+    a.height === b.height &&
+    a.revision === b.revision
+  );
+}
+
+function sameToolClass(a: ToolClass, b: ToolClass): boolean {
+  if (a === b) return true;
   switch (a.kind) {
+    case "read":
+      return b.kind === "read" && a.path === b.path;
+    case "list":
+      return b.kind === "list" && a.path === b.path;
+    case "edit":
+      return b.kind === "edit" && a.path === b.path;
+    case "search":
+      return b.kind === "search" && a.query === b.query && a.path === b.path && a.files === b.files;
+    case "shell":
+      return b.kind === "shell" && a.command === b.command && a.description === b.description;
+    case "delegate":
+      return (
+        b.kind === "delegate" && a.role === b.role && a.title === b.title && a.child === b.child
+      );
+    case "script":
+      return b.kind === "script";
+    case "mcp":
+      return b.kind === "mcp" && a.server === b.server && a.title === b.title;
+    case "custom":
+      return (
+        b.kind === "custom" &&
+        a.name === b.name &&
+        a.detail === b.detail &&
+        a.verbs?.running === b.verbs?.running
+      );
+    default: {
+      const exhaustive: never = a;
+      return exhaustive;
+    }
+  }
+}
+
+function sameAgentCalls(a: readonly ToolPart[], b: readonly ToolPart[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ma = a[i];
+    const mb = b[i];
+    if (ma === mb) continue;
+    if (
+      ma === undefined ||
+      mb === undefined ||
+      ma.id !== mb.id ||
+      ma.phase !== mb.phase ||
+      !sameToolClass(ma.class, mb.class)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id) return false;
+  switch (a.kind) {
+    case "earlier":
+      return b.kind === "earlier";
+    case "unread":
+      return b.kind === "unread";
+    case "time":
+      return b.kind === "time" && Object.is(a.at, b.at);
+    case "user":
+      return (
+        b.kind === "user" &&
+        a.entry === b.entry &&
+        a.text === b.text &&
+        a.waiting === b.waiting &&
+        a.queuedBefore === b.queuedBefore &&
+        sameDelivery(a.delivery, b.delivery) &&
+        sameFiles(a.files, b.files)
+      );
+    case "parent":
+      return b.kind === "parent" && a.text === b.text && a.parent === b.parent;
+    case "relayed":
+      return b.kind === "relayed" && a.from === b.from && a.text === b.text;
     case "answer":
       return (
         b.kind === "answer" &&
         a.text === b.text &&
         a.streaming === b.streaming &&
-        a.activity === b.activity
+        a.activity === b.activity &&
+        a.fork === b.fork
+      );
+    case "work":
+      return (
+        b.kind === "work" &&
+        a.turn === b.turn &&
+        Object.is(a.startedAt, b.startedAt) &&
+        sameWorkWords(a.words, b.words)
       );
     case "agents":
-      return (
-        b.kind === "agents" &&
-        a.messages.length === b.messages.length &&
-        a.messages.every((message, index) => {
-          const other = b.messages[index];
-          return (
-            other !== undefined &&
-            message.id === other.id &&
-            message.status.kind === other.status.kind &&
-            message.state.phase === other.state.phase &&
-            JSON.stringify(message.state.class) === JSON.stringify(other.state.class)
-          );
-        })
-      );
-    case "summary":
-    case "parent":
-    case "relayed":
-    case "user":
+      return b.kind === "agents" && sameAgentCalls(a.calls, b.calls);
     case "canvas":
-    case "work":
-    case "time":
+      return b.kind === "canvas" && sameCanvasView(a.view, b.view);
+    case "summary":
+      return b.kind === "summary" && a.text === b.text;
     case "marker":
-    case "earlier":
-    case "unread":
+      return b.kind === "marker" && a.text === b.text;
     case "jobs":
-      return JSON.stringify(a) === JSON.stringify(b);
+      return b.kind === "jobs" && a.run === b.run;
+    default: {
+      const exhaustive: never = a;
+      return exhaustive;
+    }
   }
+}
+
+interface CachedTurnSlice {
+  readonly view: TurnView;
+  readonly parent: IdChat | undefined;
+  readonly fresh: boolean;
+  readonly unread: string | undefined;
+  readonly containsUnread: boolean;
+  readonly hasReport: boolean;
+  readonly hasPrompt: boolean;
+  readonly promptAt: number;
+  readonly showTime: boolean;
+  readonly prevWasWork: boolean;
+  readonly endWasWork: boolean;
+  readonly liveWork: WorkRow | undefined;
+  readonly stepGroup: CachedStepGroupWords | undefined;
+  readonly items: readonly TranscriptItem[];
+  gen: number;
+}
+
+function sliceContainsId(items: readonly TranscriptItem[], id: string): boolean {
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i]?.messageId === id) return true;
+  }
+  return false;
 }
 
 /**
@@ -409,18 +642,250 @@ function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
  * same object, so the list doesn't render it again or lose its measured height.
  */
 export function createTranscriptItems(): (source: TranscriptSource) => readonly TranscriptItem[] {
-  let previous = new Map<string, TranscriptItem>();
+  const previous = new Map<string, TranscriptItem>();
+  const prevById = new Map<IdEntry, CachedTurnSlice>();
+  let prevSlices: CachedTurnSlice[] = [];
+  let prevEarlier: TranscriptItem | undefined;
+  let prevWaiting: TranscriptItem[] = [];
+  let prevLive: TranscriptItem | undefined;
+  let generation = 0;
 
   return (source) => {
-    const rows = transcriptRows(source);
-    const items = rows.map((row, index): TranscriptItem => {
-      const afterWork = rows[index - 1]?.kind === "work";
+    generation += 1;
+    const gen = generation;
+    const stale: TranscriptItem[] = [];
+    const { turns, parent, fresh, unread, reports } = source;
+    const turnCount = turns.length;
+
+    const resolveItem = (row: TranscriptRow, afterWork: boolean): TranscriptItem => {
       const old = previous.get(row.id);
-      return old !== undefined && old.afterWork === afterWork && sameRow(old.row, row)
-        ? old
-        : { messageId: row.id, row, afterWork };
-    });
-    previous = new Map(items.map((item) => [item.messageId, item]));
+      if (
+        old !== undefined &&
+        old.afterWork === afterWork &&
+        (old.row === row || sameRow(old.row, row))
+      ) {
+        return old;
+      }
+      const next: TranscriptItem = { messageId: row.id, row, afterWork };
+      previous.set(row.id, next);
+      return next;
+    };
+
+    const items: TranscriptItem[] = [];
+    const nextSlices: CachedTurnSlice[] = [];
+    let prevWasWork = false;
+    let prompted: number | undefined;
+    let live: WorkRow | undefined;
+
+    if (source.earlier) {
+      const earlierItem = resolveItem(EARLIER_ROW, false);
+      items.push(earlierItem);
+      prevEarlier = earlierItem;
+    } else if (prevEarlier !== undefined) {
+      stale.push(prevEarlier);
+      prevEarlier = undefined;
+    }
+
+    let sameTurnIds = prevSlices.length === turnCount;
+
+    for (let i = 0; i < turnCount; i += 1) {
+      const view = turns[i];
+      if (view === undefined) continue;
+      const turnId = view.turn.id;
+      const atSameIndex = prevSlices[i];
+      const cached =
+        atSameIndex !== undefined && atSameIndex.view.turn.id === turnId
+          ? atSameIndex
+          : prevById.get(turnId);
+      if (sameTurnIds && atSameIndex?.view.turn.id !== turnId) sameTurnIds = false;
+
+      const runId = view.lastOfRun ? view.run?.id : undefined;
+      const hasReport = runId !== undefined && reports !== undefined && reports.has(runId);
+
+      if (cached !== undefined && cached.view === view) {
+        const showTime =
+          cached.hasPrompt &&
+          (prompted === undefined || cached.promptAt - prompted >= TIMESTAMP_GAP);
+        if (cached.hasPrompt) prompted = cached.promptAt;
+
+        const unreadMatch =
+          cached.unread === unread || (unread === undefined && !cached.containsUnread);
+
+        if (
+          cached.parent === parent &&
+          cached.fresh === fresh &&
+          unreadMatch &&
+          cached.hasReport === hasReport &&
+          cached.showTime === showTime &&
+          cached.prevWasWork === prevWasWork
+        ) {
+          cached.gen = gen;
+          nextSlices.push(cached);
+          const sliceItems = cached.items;
+          for (let j = 0; j < sliceItems.length; j += 1) {
+            const item = sliceItems[j];
+            if (item !== undefined) items.push(item);
+          }
+          prevWasWork = cached.endWasWork;
+          if (cached.liveWork !== undefined) live = cached.liveWork;
+          continue;
+        }
+      }
+
+      const startWasWork = prevWasWork;
+      const sliceItems: TranscriptItem[] = [];
+      const pushRow = (row: TranscriptRow): void => {
+        const item = resolveItem(row, prevWasWork);
+        sliceItems.push(item);
+        items.push(item);
+        prevWasWork = row.kind === "work";
+      };
+
+      const prompt = promptRow(view, parent);
+      let hasPrompt = false;
+      let promptAt = 0;
+      let showTime = false;
+      if (prompt !== undefined) {
+        hasPrompt = true;
+        promptAt =
+          cached !== undefined &&
+          cached.hasPrompt &&
+          cached.view.turn.created_at === view.turn.created_at
+            ? cached.promptAt
+            : parseTimestampMs(view.turn.created_at);
+        if (prompted === undefined || promptAt - prompted >= TIMESTAMP_GAP) {
+          showTime = true;
+          pushRow({ kind: "time", id: `time:${turnId}`, at: promptAt });
+        }
+        prompted = promptAt;
+        pushRow(prompt);
+      }
+
+      const turn = turnRows(view, fresh, cached?.stepGroup);
+      let containsUnread = false;
+      for (let j = 0; j < turn.rows.length; j += 1) {
+        const row = turn.rows[j];
+        if (row === undefined) continue;
+        if (unread !== undefined && row.id === unread) {
+          containsUnread = true;
+          pushRow(UNREAD_ROW);
+        }
+        pushRow(row);
+      }
+
+      let liveWork: WorkRow | undefined;
+      if (turn.work !== undefined) {
+        if (view.working) {
+          liveWork = turn.work;
+          live = turn.work;
+        } else {
+          pushRow(turn.work);
+        }
+      }
+
+      if (runId !== undefined && hasReport) {
+        pushRow({ kind: "jobs", id: `jobs:${runId}`, run: runId });
+      }
+
+      if (cached !== undefined) {
+        cached.gen = gen;
+        const oldItems = cached.items;
+        for (let j = 0; j < oldItems.length; j += 1) {
+          const oldItem = oldItems[j];
+          if (oldItem !== undefined && !sliceContainsId(sliceItems, oldItem.messageId)) {
+            stale.push(oldItem);
+          }
+        }
+      }
+
+      const slice: CachedTurnSlice = {
+        view,
+        parent,
+        fresh,
+        unread,
+        containsUnread,
+        hasReport,
+        hasPrompt,
+        promptAt,
+        showTime,
+        prevWasWork: startWasWork,
+        endWasWork: prevWasWork,
+        liveWork,
+        stepGroup: turn.stepGroup,
+        items: sliceItems,
+        gen,
+      };
+      nextSlices.push(slice);
+      prevById.set(turnId, slice);
+    }
+
+    if (!sameTurnIds) {
+      for (let i = 0; i < prevSlices.length; i += 1) {
+        const oldSlice = prevSlices[i];
+        if (oldSlice === undefined || oldSlice.gen === gen) continue;
+        if (prevById.get(oldSlice.view.turn.id) === oldSlice) {
+          prevById.delete(oldSlice.view.turn.id);
+        }
+        for (let j = 0; j < oldSlice.items.length; j += 1) {
+          const oldItem = oldSlice.items[j];
+          if (oldItem !== undefined) stale.push(oldItem);
+        }
+      }
+    }
+    prevSlices = nextSlices;
+
+    if (source.inbox.length > 0 || source.unsent.length > 0) {
+      const waiting = waitingRows(source);
+      const nextWaiting: TranscriptItem[] = [];
+      for (let i = 0; i < waiting.length; i += 1) {
+        const row = waiting[i];
+        if (row === undefined) continue;
+        const item = resolveItem(row, prevWasWork);
+        nextWaiting.push(item);
+        items.push(item);
+        prevWasWork = row.kind === "work";
+      }
+      for (let i = 0; i < prevWaiting.length; i += 1) {
+        const oldItem = prevWaiting[i];
+        if (oldItem !== undefined && !sliceContainsId(nextWaiting, oldItem.messageId)) {
+          stale.push(oldItem);
+        }
+      }
+      prevWaiting = nextWaiting;
+    } else if (prevWaiting.length > 0) {
+      for (let i = 0; i < prevWaiting.length; i += 1) {
+        const oldItem = prevWaiting[i];
+        if (oldItem !== undefined) stale.push(oldItem);
+      }
+      prevWaiting = [];
+    }
+
+    if (live !== undefined) {
+      const liveItem = resolveItem(live, prevWasWork);
+      items.push(liveItem);
+      if (prevLive !== undefined && prevLive.messageId !== liveItem.messageId) {
+        stale.push(prevLive);
+      }
+      prevLive = liveItem;
+    } else if (prevLive !== undefined) {
+      stale.push(prevLive);
+      prevLive = undefined;
+    }
+
+    if (stale.length > 0) {
+      const activeSet = stale.length > 4 ? new Set(items) : undefined;
+      for (let i = 0; i < stale.length; i += 1) {
+        const oldItem = stale[i];
+        if (
+          oldItem !== undefined &&
+          previous.get(oldItem.messageId) === oldItem &&
+          (activeSet !== undefined ? !activeSet.has(oldItem) : !items.includes(oldItem))
+        ) {
+          previous.delete(oldItem.messageId);
+        }
+      }
+    }
+
     return items;
   };
 }

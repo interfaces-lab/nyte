@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { fileAddress } from "../workbench/paths.ts";
 import type { TextFile, WriteOutcome } from "./file-document.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 /** A file the old app's host named by its media type, shown by a viewer of its own. */
 export interface MediaFile {
@@ -93,7 +94,7 @@ async function followContent(
   }
 }
 
-export type FollowedFile =
+type FollowedFile =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "ready"; readonly document: FileDocument };
@@ -125,7 +126,7 @@ export function useFollowedFile(
         if (current.signal.aborted) return;
         setFile({
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         });
       });
     };

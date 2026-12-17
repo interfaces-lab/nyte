@@ -1,27 +1,17 @@
-import { ServerError } from "@nyte-ai/sdk/server";
 import type { ChatsEntry, ChatsMessage, ChatsPart } from "@nyte-ai/sdk/server";
+import { readMessage, renderHistory } from "../history.ts";
 import { parseJson, str } from "../read.ts";
 import { joinText } from "../turn.ts";
 import type { Turn } from "../turn.ts";
 import { NO_USAGE } from "./types.ts";
 import type {
   AssistantMessage,
-  ImagePart,
   Message,
   ModelRequest,
-  TextPart,
   ToolResultMessage,
   UserMessage,
 } from "./types.ts";
 
-const IMAGE_TYPES: ReadonlySet<string> = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-]);
-const UNREADABLE_ATTACHMENT_CODES: ReadonlySet<string> = new Set(["not_found", "bad_request"]);
-const MAX_TOOL_RESULT_CHARS = 2000;
 const NO_TITLE = "NONE";
 const MAX_TITLE_LENGTH = 100;
 const MAX_TITLE_CONTEXT = 8000;
@@ -136,37 +126,6 @@ export function buildTranscript(
   );
 }
 
-function renderContentAsText(content: readonly (TextPart | ImagePart)[]): string {
-  return content.map((part) => (part.type === "text" ? part.text : "[image]")).join("");
-}
-
-export function formatTranscriptForSummary(
-  transcript: readonly Message[],
-  maxCharacters: number,
-): string {
-  const lines = transcript.flatMap((message): string[] => {
-    if (message.role === "user") return [`User: ${renderContentAsText(message.content)}`];
-    if (message.role === "tool") {
-      const output = renderContentAsText(message.content);
-      const suffix = output.length > MAX_TOOL_RESULT_CHARS ? "… [cut]" : "";
-      return [
-        `Result of ${message.name}${message.failed ? " (failed)" : ""}: ${output.slice(0, MAX_TOOL_RESULT_CHARS)}${suffix}`,
-      ];
-    }
-    return message.content.flatMap((part): string[] =>
-      part.type === "text"
-        ? [`Assistant: ${part.text}`]
-        : part.type === "tool_call"
-          ? [`Assistant called ${part.name}: ${JSON.stringify(part.input)}`]
-          : [],
-    );
-  });
-  const text = lines.join("\n\n");
-  return text.length > maxCharacters
-    ? `[The start of the conversation is left out.]\n\n${text.slice(-maxCharacters)}`
-    : text;
-}
-
 export function extractSteeredUserMessages(
   entries: readonly ChatsEntry[],
   turn: Pick<Turn, "attachment">,
@@ -178,69 +137,16 @@ export function extractSteeredUserMessages(
   );
 }
 
-async function resolveAttachmentPart(
-  file: ChatsPart,
-  turn: Pick<Turn, "attachment">,
-): Promise<TextPart | ImagePart> {
-  const filePath = file.path ?? "";
-  const description = `${filePath} (${file.mime ?? "of unknown type"}, ${file.size ?? 0} bytes)`;
-  if (!IMAGE_TYPES.has(file.mime ?? "")) {
-    return { type: "text", text: `Attached file: ${description}` };
-  }
-  try {
-    const attachment = await turn.attachment(filePath);
-    if (IMAGE_TYPES.has(attachment.mime)) {
-      return { type: "image", mime: attachment.mime, base64: attachment.base64 };
-    }
-    return {
-      type: "text",
-      text: `Attached file: ${filePath} (${attachment.mime}, no longer an image)`,
-    };
-  } catch (error) {
-    if (!(error instanceof ServerError) || !UNREADABLE_ATTACHMENT_CODES.has(error.code)) {
-      throw error;
-    }
-    return {
-      type: "text",
-      text: `Attached file ${description} can no longer be read: ${error.message}`,
-    };
-  }
-}
-
-async function resolveAttachments(
-  files: readonly ChatsPart[],
-  turn: Pick<Turn, "attachment">,
-  includeCaption: boolean,
-): Promise<(TextPart | ImagePart)[]> {
-  const resolved = await Promise.all(
-    files.map(async (file): Promise<(TextPart | ImagePart)[]> => {
-      const part = await resolveAttachmentPart(file, turn);
-      if (!includeCaption || part.type !== "image" || file.text === undefined || file.text === "") {
-        return [part];
-      }
-      return [part, { type: "text", text: file.text }];
-    }),
-  );
-  return resolved.flat();
-}
-
 export async function toToolResultMessage(
   message: ChatsMessage,
   turn: Pick<Turn, "attachment">,
 ): Promise<ToolResultMessage> {
-  const text = joinText(message);
-  const imageFiles = message.parts.filter(
-    (part) => part.type === "file" && IMAGE_TYPES.has(part.mime ?? ""),
-  );
-  const resolvedImages = await resolveAttachments(imageFiles, turn, true);
+  const content = await readMessage(message, turn, { images: true });
   return {
     role: "tool",
     call: message.call ?? "",
     name: message.name ?? "",
-    content:
-      imageFiles.length === 0 || text !== ""
-        ? [{ type: "text", text }, ...resolvedImages]
-        : resolvedImages,
+    content: content.length === 0 ? [{ type: "text", text: "" }] : content,
     failed: message.outcome !== "ok",
   };
 }
@@ -249,15 +155,7 @@ async function toUserMessage(
   message: ChatsMessage,
   turn: Pick<Turn, "attachment">,
 ): Promise<UserMessage> {
-  const rawText = joinText(message);
-  const text =
-    message.from === undefined ? rawText : `Report from the chat you delegated to:\n\n${rawText}`;
-  const files = message.parts.filter((part) => part.type === "file");
-  const resolvedFiles = await resolveAttachments(files, turn, false);
-  return {
-    role: "user",
-    content: text === "" ? resolvedFiles : [{ type: "text", text }, ...resolvedFiles],
-  };
+  return { role: "user", content: await readMessage(message, turn, { images: true }) };
 }
 
 function toAssistantMessage(message: ChatsMessage): AssistantMessage {
@@ -301,20 +199,19 @@ function stripLeadingCommand(message: ChatsMessage): string {
 
 function historyPrompt(first: ChatsMessage, messages: readonly ChatsMessage[]): string {
   const original = `Original request:\n${stripLeadingCommand(first).slice(0, MAX_FIRST_MESSAGE)}`;
-  const recent = messages
-    .flatMap((message) => {
-      if (message.role === "user" && message !== first) {
-        return [`User: ${stripLeadingCommand(message)}`];
-      }
-      const text = message.role === "assistant" ? joinText(message).trim() : "";
-      return text === "" ? [] : [`Assistant: ${text}`];
-    })
-    .join("\n\n");
-  if (recent === "") return conversationPrompt(original);
   const prefix = `${original}\n\nRecent conversation:\n`;
-  const budget = Math.max(0, MAX_TITLE_CONTEXT - conversationPrompt("").length - prefix.length);
-  if (budget === 0) return conversationPrompt(original);
-  return conversationPrompt(`${prefix}${recent.slice(-budget)}`);
+  const recent = renderHistory(
+    messages.flatMap((message) =>
+      message === first || (message.role !== "user" && message.role !== "assistant")
+        ? []
+        : [{ ...message, parts: message.parts.filter((part) => part.type === "text") }],
+    ),
+    {
+      partChars: MAX_FIRST_MESSAGE,
+      totalChars: MAX_TITLE_CONTEXT - conversationPrompt("").length - prefix.length,
+    },
+  );
+  return conversationPrompt(recent === "" ? original : `${prefix}${recent}`);
 }
 
 export async function titleChat(

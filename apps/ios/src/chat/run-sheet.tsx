@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Stack } from "expo-router/stack";
 import { LegendList } from "@legendapp/list/react-native";
 import { css, html } from "react-strict-dom";
@@ -14,10 +14,10 @@ import {
   runSpan,
   runState,
   secondsUntil,
-  stepMessages,
+  turnParts,
   waitingLabel,
 } from "@nyte-ai/sdk/view";
-import type { Message } from "@nyte-ai/sdk/view";
+import type { TurnPart } from "@nyte-ai/sdk/view";
 import { useConnection, useHostUnavailable } from "../computers/host-context.tsx";
 import { Button } from "../ui/button.tsx";
 import { DEVICE } from "../ui/device.ts";
@@ -41,7 +41,7 @@ const NOTHING_WAITS: ReadonlySet<string> = new Set();
 const UNRESPONSIVE_NOTE = "Not responding. Stop again to force it.";
 
 type RunSheetLoad =
-  | { kind: "content"; messages: readonly Message[] }
+  | { kind: "content"; parts: readonly TurnPart[] }
   | { kind: "loading" }
   | { kind: "unavailable"; title: string; description: string };
 
@@ -51,7 +51,7 @@ type RunSheetLoad =
  */
 export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) {
   const connection = useConnection();
-  const turns = useTurnsFeed(connection, chat);
+  const turns = useTurnsFeed(connection, chat, 0, { brief: true });
   const work = useWorkFeed(connection, chat, turn);
   const { agents, frozen } = useChildTasks(chat);
   const snapshot = turns.status === "ready" ? turns.data : undefined;
@@ -105,7 +105,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
         </Stack.Toolbar>
         {load.kind === "content" ? (
           <LegendList
-            data={load.messages}
+            data={load.parts}
             ListHeaderComponent={
               run === undefined ? undefined : (
                 <Inset start="sheet" end="sheet">
@@ -122,8 +122,8 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
                 </html.div>
               </Inset>
             }
-            keyExtractor={(message) => message.id}
-            getItemType={(message) => message.partKind}
+            keyExtractor={(part) => part.id}
+            getItemType={(part) => part.kind}
             extraData={scope}
             estimatedItemSize={STEP_ESTIMATE}
             recycleItems={false}
@@ -133,7 +133,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
             contentContainerStyle={{ paddingBottom: space.turn }}
             renderItem={({ item }) => (
               <Inset start="sheet" end="sheet">
-                <RunSheetRow message={item} scope={scope} />
+                <RunSheetRow part={item} scope={scope} />
               </Inset>
             )}
           />
@@ -156,12 +156,12 @@ function runSheetLoad(
 
     return {
       kind: "content",
-      messages: stepMessages({
+      parts: turnParts({
         steps: work.data.steps,
         live: live !== undefined && (run === undefined || live.run === run.id) ? live.items : [],
         answer,
         run: runState(run),
-      }).filter((message) => message.partKind !== "canvas"),
+      }).filter((part) => part.kind !== "canvas"),
     };
   }
 
@@ -181,9 +181,10 @@ function runSheetLoad(
 }
 
 function RunStatus({ run, frozen }: { run: ChatsRunView; frozen: boolean }) {
+  const focused = useIsFocused();
   const state = runAgentState(run, frozen);
   const retry = state === "retrying" ? run.retry : undefined;
-  const now = useSecondClock(running(state));
+  const now = useSecondClock(focused && running(state));
   const status = agentStatus({ state, ...runSpan(run), now });
   const failure = runFailure(run);
   const note =

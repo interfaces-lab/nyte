@@ -42,7 +42,7 @@ func (m *Models) answer(ctx context.Context, _ api.Owner, p answerParams) (api.N
 		return api.None{}, err
 	}
 	_, err := m.engine.answer.Call(ctx, p, nil)
-	return api.None{}, engineFailed(err)
+	return api.None{}, EngineError(err)
 }
 
 func (m *Models) cancel(_ context.Context, _ api.Owner, p cancelParams) (api.None, error) {
@@ -51,10 +51,10 @@ func (m *Models) cancel(_ context.Context, _ api.Owner, p cancelParams) (api.Non
 
 func (m *Models) login(ctx context.Context, _ api.Owner, p loginParams, emit func(Step) error) (api.None, error) {
 	return api.None{}, m.signIns.Follow(ctx, p.ID, func(ctx context.Context, step func(Step)) error {
-		_, err := m.engine.login.Call(ctx, p, func(shown Step) error {
-			step(shown)
+		_, err := m.engine.login.Call(ctx, p, func(s Step) error {
+			step(s)
 			return nil
 		})
-		return engineFailed(err)
+		return EngineError(err)
 	}, emit)
 }

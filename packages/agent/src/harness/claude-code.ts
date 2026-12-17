@@ -19,7 +19,7 @@ import type {
 } from "@nyte-ai/sdk/server";
 import { agentEnv, findExecutable } from "../agents/find.ts";
 import type { AgentPrompt } from "../agents/prompt.ts";
-import { parseThinkingLevel } from "../agents/thinking.ts";
+import { parseThinkingLevel } from "../thinking.ts";
 import { TOOLS_SERVER_NAME } from "../agents/tools.ts";
 import { addUsage, nyteToolName } from "../agents/writer.ts";
 import {
@@ -243,9 +243,8 @@ function toModel(model: ModelInfo): ModelsModel {
   return {
     id: model.value,
     name: model.displayName,
-    context_window: 0,
-    max_tokens: 0,
     images: true,
+    steer: true,
     ...(thinking.length === 0 ? {} : { thinking, default_thinking }),
   };
 }
@@ -557,7 +556,7 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
     const name = nonEmpty(block?.["name"]);
 
     if (block?.["type"] === "tool_use" && id !== undefined && name !== undefined) {
-      writer.tool({ id, name });
+      writer.tool({ id, ...nyteCall(name, undefined) });
     }
   } else if (event["type"] === "content_block_delta") {
     const delta = record(event["delta"]);
@@ -610,7 +609,7 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
       const name = nonEmpty(block["name"]);
 
       if (id !== undefined && name !== undefined) {
-        writer.tool({ id, name, input: record(block["input"]) ?? {} });
+        writer.tool({ id, ...nyteCall(name, record(block["input"]) ?? {}) });
       }
     } else if (
       block["type"] === "text" &&
@@ -649,7 +648,7 @@ function handleToolResults(turn: ActiveTurn, sent: Json): void {
   }
 }
 
-export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
+function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
   const file = nonEmpty(output["filePath"]);
   const before = str(output["originalFile"]);
   const content = str(output["content"]);
@@ -672,6 +671,52 @@ export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
   return after === undefined ? [] : [{ path: absolute, old_text: before, new_text: after }];
 }
 
+const DELEGATE_KEYS = { prompt: "task", description: "title", run_in_background: "background" };
+
+const NYTE_TOOLS = new Map<
+  string,
+  readonly [name: string, keys?: Readonly<Record<string, string>>]
+>([
+  ["Bash", ["shell", { run_in_background: "background" }]],
+  ["Read", ["read", { file_path: "path" }]],
+  [
+    "Edit",
+    ["edit", { file_path: "path", old_string: "old", new_string: "new", replace_all: "all" }],
+  ],
+  ["MultiEdit", ["edit", { file_path: "path" }]],
+  ["Write", ["edit", { file_path: "path", content: "new" }]],
+  ["NotebookEdit", ["edit", { notebook_path: "path", new_source: "new" }]],
+  ["Grep", ["search"]],
+  ["Glob", ["find_files"]],
+  ["LS", ["list"]],
+  ["Task", ["delegate", DELEGATE_KEYS]],
+  ["Agent", ["delegate", DELEGATE_KEYS]],
+  ["WebFetch", ["web_fetch"]],
+  ["WebSearch", ["web_search"]],
+]);
+
+function nyteCall(name: string, input: Json | undefined): { name: string; input?: Json } {
+  if (name === "TodoWrite") {
+    return {
+      name: "update_plan",
+      input: input && {
+        plan: records(input["todos"]).map((todo) => ({
+          step: todo["content"],
+          status: todo["status"],
+        })),
+      },
+    };
+  }
+  const [nyte, keys = {}] = NYTE_TOOLS.get(name) ?? [name];
+
+  return {
+    name: nyte,
+    input:
+      input &&
+      Object.fromEntries(Object.entries(input).map(([key, value]) => [keys[key] ?? key, value])),
+  };
+}
+
 const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([
   ["Read", ["Read", "file_path"]],
   ["Bash", ["Ran", "command"]],
@@ -685,7 +730,7 @@ const INNER_CALLS = new Map<string, readonly [verb: string, key: string]>([
   ["WebSearch", ["Searched the web for", "query"]],
 ]);
 
-export function describeInnerCall(name: string, input: Json, cwd: string): string {
+function describeInnerCall(name: string, input: Json, cwd: string): string {
   const [verb, key] = INNER_CALLS.get(name) ?? [nyteToolName(name) ?? name, undefined];
   const subject = nonEmpty(key === undefined ? Object.values(input).find(nonEmpty) : input[key]);
   const line = subject?.split("\n")[0]?.replaceAll(`${cwd}/`, "").slice(0, 160);

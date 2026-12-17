@@ -16,7 +16,7 @@ export interface LoopHost {
   callTool(call: ToolCallPart, signal: AbortSignal): Promise<ToolResultMessage>;
   refuseTool(call: ToolCallPart, reason: string): Promise<ToolResultMessage>;
   takeSteered(): Promise<readonly UserMessage[]>;
-  compact?(transcript: readonly Message[], signal: AbortSignal): Promise<Message[]>;
+  compact?(signal: AbortSignal): Promise<Message[]>;
 }
 
 export interface Clock {
@@ -91,7 +91,7 @@ export async function runLoop(
   for (;;) {
     signal.throwIfAborted();
     if (shouldCompactBeforeNext && host.compact !== undefined) {
-      transcript = await host.compact(transcript, signal);
+      transcript = await host.compact(signal);
       compactedForThisResponse = true;
       shouldCompactBeforeNext = false;
     }
@@ -105,7 +105,7 @@ export async function runLoop(
     const { failure } = message;
     if (failure?.class === "context_window") {
       if (host.compact !== undefined && !compactedForThisResponse) {
-        transcript = await host.compact(transcript, signal);
+        transcript = await host.compact(signal);
         compactedForThisResponse = true;
         continue;
       }

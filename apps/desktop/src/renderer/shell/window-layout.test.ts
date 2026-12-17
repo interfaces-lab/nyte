@@ -1,7 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { expect, test } from "vitest";
 import type { Desk, DeskTab } from "../layout/desk.ts";
-import { parseStrip } from "./stored-tabs.ts";
 import { createDeskStore } from "./desk-store.ts";
 import type { DeskStore } from "./desk-store.ts";
 import { focusedPane, listPanes } from "../layout/tree.ts";
@@ -208,45 +207,6 @@ test("a desk an older version left with several tabs folds to its first in one b
   });
   expect(ready(store.getSnapshot()).tabId).toBe("a");
   expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "chat", chat: "chat_a" }]);
-  stop();
-});
-
-test("the strip kept before desks comes in once, as the one layout, and the key is let go", async () => {
-  const server = fakeServer();
-  let forgotten = 0;
-  const strip = parseStrip({
-    version: 1,
-    tabs: [
-      { id: "other", place: { kind: "chat", chatId: "chat_other" }, preview: false },
-      { id: "old", place: { kind: "chat", chatId: "chat_old" }, preview: false },
-    ],
-    activeTabId: "old",
-    recent: [],
-    closed: [],
-  });
-
-  if (strip === undefined) throw new Error("The strip doesn't read");
-  const { store, stop } = open(server, {
-    imported: { strip, forget: () => (forgotten += 1) },
-  });
-
-  server.push([
-    desk(1, [
-      {
-        id: "first",
-        preview: false,
-        layout: { root: { kind: "pane", id: "first", content: { kind: "draft", draft: "first" } } },
-      },
-    ]),
-  ]);
-  await settle();
-
-  expect(forgotten).toBe(1);
-  expect(changes(server)).toHaveLength(1);
-  expect(changes(server)[0]?.params).toMatchObject({
-    ops: [{ kind: "tab.open" }, { kind: "tab.close", tab: "first" }],
-  });
-  expect(shownPanes(store.getSnapshot())).toEqual([{ kind: "chat", chat: "chat_old" }]);
   stop();
 });
 

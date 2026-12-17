@@ -1,7 +1,7 @@
 import { parseDiffFromFile } from "@nyte-ai/ui/diffs";
 import type { FileContents, FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import type { WorkspaceSide } from "@nyte-ai/sdk/server";
-import type { ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolPart } from "@nyte-ai/sdk/view";
 
 interface EditPatch {
   readonly path: string;
@@ -15,11 +15,9 @@ interface EditPatch {
   readonly kept: boolean;
 }
 
-export function editDiff(message: ToolMessage): EditPatch | undefined {
-  const { state } = message;
-
-  if (state.phase !== "settled" || state.outcome.kind !== "ok") return undefined;
-  const [edit] = state.edits;
+export function editDiff(call: ToolPart): EditPatch | undefined {
+  if (call.phase !== "ok") return undefined;
+  const [edit] = call.edits;
 
   if (edit === undefined) return undefined;
 

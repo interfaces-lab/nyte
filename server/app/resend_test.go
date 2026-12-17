@@ -43,10 +43,10 @@ func TestWhatTheTerminalCallsCanBeSentAgainAfterADrop(t *testing.T) {
 
 	for _, method := range []string{
 		"git.push", "accounts.login", "inbox.deliver", "inbox.remove",
-		"models.list", "catalog.read", "files.list", "files.read", "documents.read",
+		"models.watch", "catalog.watch", "files.watch", "files.read", "documents.read",
 		"git.status", "git.changes", "git.patches", "git.file", "git.refs", "git.log", "git.blame",
-		"terminals.list", "terminals.read", "ports.list", "language.status", "language.tokens",
-		"server.tailscale.status", "server.version",
+		"terminals.watch", "terminals.read", "ports.watch", "language.status", "language.tokens",
+		"server.tailscale.watch", "server.version",
 	} {
 		described, ok := help.Properties[method]
 		if !ok {

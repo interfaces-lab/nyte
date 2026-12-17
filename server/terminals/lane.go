@@ -31,8 +31,10 @@ const (
 	modeGive    byte = 2
 )
 
-const connectDescription = "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start or terminals.resize gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write."
+const connectDescription = "Get a ticket to follow a terminal over /api/data, as raw bytes, and to say what size it should be. Redeem it once before it expires: open a WebSocket on /api/data with the subprotocol nyte.data.terminal.v1 and send one binary message, the HELLO: the byte 0x01, the ticket's 16 bytes decoded from URL-safe base64, epoch and after as little-endian 64-bit integers, one byte for the length of client and then client, one byte for the length of name and then name, and last the terminal's ID. client names this view of the terminal, from 1 to 64 bytes, and stays the same when it reconnects; name is the device's name for people, up to 64 bytes. after is the offset of the last output you applied, with the epoch it came from, to resume right after it; -1 starts fresh, and so does an epoch that isn't the terminal's now or an offset the server no longer keeps (the last 2 MiB). The server answers 0x81, or refuses with 0x82 and a reason (1 ticket, 5 malformed, 7 subprotocol), and then sends frames, each one binary message starting with its type: 0x10 SNAPSHOT, the epoch and offset as 64-bit integers and then the terminal's screen and scrollback as a libghostty snapshot (GHOSTSNP), empty for a terminal an earlier server ran: drop what you hold, restore it into a new emulator and apply output from offset on; 0x11 DATA, the 64-bit offset of its first byte and then the bytes the program printed, raw, up to 64 KiB; 0x12 SIZE, the terminal's columns and rows as 16-bit integers, a flags byte, and the name of whoever it is sized for: sent before any output printed at that size, and in answer to each SIZE you send, with flag 2 set; flag 1 says this client owns the size; 0x13 EXIT, a byte that is 1 when a code follows, the exit code as a 32-bit integer, -1 when a signal ended it, and when it exited in milliseconds since 1970 as a 64-bit integer, 0 when no one saw, after all the output: the server then closes the stream with 1000, and terminals.rerun starts it again. A client that falls behind what is kept, or a HELLO that can't resume, gets a SNAPSHOT. Send 0x03 ACK and the 64-bit offset you have applied up to: the server sends DATA only while less than 2 MiB is unacknowledged, so acknowledge every 512 KiB or so; the program never waits for you. Send 0x12 with the columns and rows you want as 16-bit integers and a mode byte: 0 request, 1 take or 2 give. take makes you the owner and the terminal takes your size; request makes you the owner only when no client has claimed the size, and otherwise changes nothing; give hands the size back to the client that owned it before you. A terminal no client owns has the size terminals.start gave it, sized for the server's machine. An owner keeps its claim while it is away: the terminal goes to the owner before it, and comes back when it attaches again. Send SIZE again whenever your view's size changes. A terminal that doesn't exist resets the stream with 4012 and why. Type with terminals.input or terminals.write."
 
+// Ticket answers terminals.connect: a ticket for the terminal's lane on
+// /api/data, and when it expires.
 type Ticket struct {
 	api.Object
 
@@ -116,21 +118,21 @@ func parseHello(raw []byte) (hello, error) {
 }
 
 func (t *Terminals) serveLane(ctx context.Context, raw []byte, conn *data.Messages) {
-	asked, err := parseHello(raw)
+	hello, err := parseHello(raw)
 	if err != nil {
 		conn.Reset(err.Error())
 		return
 	}
 
-	term, err := t.find(asked.terminal)
+	term, err := t.find(hello.terminal)
 	if err != nil {
 		conn.Reset(err.Error())
 		return
 	}
 
-	l := &lane{client: asked.client, name: asked.name, at: -1, acknowledged: make(chan struct{}, 1)}
-	if asked.after >= 0 && asked.epoch == term.Epoch {
-		l.at, l.acked = asked.after, asked.after
+	l := &lane{client: hello.client, name: hello.name, at: -1, acknowledged: make(chan struct{}, 1)}
+	if hello.after >= 0 && hello.epoch == term.Epoch {
+		l.at, l.acked = hello.after, hello.after
 	}
 
 	term.mu.Lock()
@@ -211,7 +213,7 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 		return frame, nil
 	}
 
-	now := shown{columns: term.cols, rows: term.rows, name: machine, sized: true}
+	now := shown{columns: term.Columns, rows: term.Rows, name: machine, sized: true}
 	if owner := term.owner(); owner != nil {
 		now.yours, now.name = owner == l, owner.name
 	}
@@ -251,9 +253,13 @@ func (term *terminal) laneFrame(frame []byte, l *lane, seen *shown, machine stri
 	}
 
 	if term.done {
-		frame = append(frame, frameExit)
-		frame = append(frame, boolByte(term.hasExitCode))
-		frame = binary.LittleEndian.AppendUint32(frame, uint32(term.exitCode)) //nolint:gosec // Exit codes travel as two's complement.
+		var code int
+		coded := term.Exit != nil && term.Exit.Code != nil
+		if coded {
+			code = *term.Exit.Code
+		}
+		frame = append(frame, frameExit, boolByte(coded))
+		frame = binary.LittleEndian.AppendUint32(frame, uint32(code)) // A negative code travels as two's complement.
 
 		var at int64
 		if !term.exitedAt.IsZero() {
@@ -359,7 +365,7 @@ func (t *Terminals) fit(term *terminal) {
 		columns, rows = owner.columns, owner.rows
 	}
 
-	if term.exitedFlag || columns == term.cols && rows == term.rows {
+	if term.Exit != nil || columns == term.Columns && rows == term.Rows {
 		term.wake()
 		term.mu.Unlock()
 
@@ -369,7 +375,7 @@ func (t *Terminals) fit(term *terminal) {
 
 	if _, err := t.setSize(context.Background(), term, columns, rows); err != nil {
 		term.mu.Lock()
-		exited := term.exitedFlag
+		exited := term.Exit != nil
 		term.mu.Unlock()
 
 		if !exited {

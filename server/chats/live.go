@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -12,8 +13,12 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// LiveKind is what a live item shows.
 type LiveKind string
 
+// The kinds of live item: the reply being written, thinking, a tool's output,
+// a provider error the run waits out, and a summary of the chat being
+// written.
 const (
 	LiveText     LiveKind = "text"
 	LiveThinking LiveKind = "thinking"
@@ -25,15 +30,18 @@ const (
 	LiveCompaction LiveKind = "compaction"
 )
 
+// JSONSchema returns the schema of a LiveKind.
 func (LiveKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{LiveText, LiveThinking, LiveTool, LiveRetry, LiveCompaction}}
 }
 
+// Live is a going run's unsaved work.
 type Live struct {
 	Run   id.Run     `json:"run"`
 	Items []LiveItem `json:"items"`
 }
 
+// LiveItem is one piece of a run's unsaved work, its text's tail when long.
 type LiveItem struct {
 	ID     string   `json:"id"`
 	Kind   LiveKind `json:"kind"`
@@ -80,9 +88,13 @@ type draft struct {
 }
 
 type draftItem struct {
-	id           string
-	kind         LiveKind
-	text         []byte
+	id   string
+	kind LiveKind
+	text []byte
+	// jsonLen is text's length written out in JSON, or -1 once text isn't
+	// valid UTF-8.
+	jsonLen      int
+	dropped      int
 	start, until time.Time
 	// name and input are a tool's the engine runs before saving its call;
 	// attempt and next are a retry notice's.
@@ -116,7 +128,7 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 		chat := work.chat
 		was, did := work.retry(), work.doing()
 		taken := work.draft.append(work.head, p)
-		moved := (was == nil) != (work.retry() == nil) || !work.doing().same(did)
+		moved := (was == nil) != (work.retry() == nil) || (work.isChild && !work.doing().same(did))
 		c.mu.Unlock()
 		if !taken {
 			return api.None{}, apiErrf(api.CodeBadRequest, "runs.progress: a run shows at most %d items at once; save one with runs.append or runs.result first", liveItems)
@@ -133,18 +145,6 @@ func (c *Chats) progress(ctx context.Context, engine api.Engine, p progressParam
 		return api.None{}, err
 	}
 	return api.None{}, ended(p.Run, "ending")
-}
-
-func (c *Chats) extendDraft(run store.Run, item string, kind LiveKind, text string) {
-	c.mu.Lock()
-	work := c.working[run.ID]
-	if work == nil {
-		c.mu.Unlock()
-		return
-	}
-	_ = work.draft.append(work.head, progressParams{Item: item, Kind: kind, Text: text})
-	c.mu.Unlock()
-	c.store.Wake(run.Chat)
 }
 
 // retry is the notice the run is waiting out before its next attempt, while
@@ -192,6 +192,32 @@ func (d *draft) append(head id.Entry, p progressParams) bool {
 	}
 	shown := (*items)[at]
 	shown.text = append(shown.text, p.Text...)
+	if shown.jsonLen >= 0 && utf8.ValidString(p.Text) {
+		shown.jsonLen += jsonSize(p.Text)
+	} else {
+		shown.jsonLen = -1
+	}
+	if kind == LiveTool && len(shown.text) > liveLimit {
+		cut := len(shown.text) - liveLimit
+		for cut < len(shown.text) && !utf8.RuneStart(shown.text[cut]) {
+			cut++
+		}
+		if cut > 0 {
+			if shown.jsonLen >= 0 {
+				shown.jsonLen -= jsonSize(string(shown.text[:cut]))
+			}
+			shown.dropped += cut
+			remain := len(shown.text) - cut
+			if cap(shown.text) > 2*liveLimit {
+				buf := make([]byte, remain, liveLimit)
+				copy(buf, shown.text[cut:])
+				shown.text = buf
+			} else {
+				copy(shown.text, shown.text[cut:])
+				shown.text = shown.text[:remain]
+			}
+		}
+	}
 	shown.until = time.Now().UTC()
 	if p.Name != "" {
 		shown.name, shown.input = p.Name, p.Input
@@ -233,8 +259,10 @@ func (d *draft) spans(head id.Entry, parts []Part) []Span {
 	return spans
 }
 
-func (d *draft) forget(call string) {
+func (d *draft) forget(call string) bool {
+	before := len(d.tools)
 	d.tools = slices.DeleteFunc(d.tools, func(item *draftItem) bool { return item.id == call })
+	return len(d.tools) != before
 }
 
 func (d *draft) read() shown {
@@ -261,7 +289,11 @@ func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *
 	if work := c.working[run.ID]; work != nil {
 		items = work.draft.tools
 		if head != nil && work.draft.after == *head && len(work.draft.reply) > 0 {
-			items = slices.Concat(work.draft.reply, work.draft.tools)
+			if len(work.draft.tools) == 0 {
+				items = work.draft.reply
+			} else {
+				items = slices.Concat(work.draft.reply, work.draft.tools)
+			}
 		}
 	}
 	if len(items)+len(summarizing) == 0 {
@@ -270,16 +302,24 @@ func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *
 	}
 
 	live := &Live{Run: run.ID, Items: make([]LiveItem, len(items))}
-	inputs := make([]api.JSONObject, len(items))
+	var inputs []api.JSONObject
 	budget := liveLimit
 	for i, item := range items {
 		shown := LiveItem{ID: item.id, Kind: item.kind}
 		if detail == liveFull || item.kind == LiveText || item.kind == LiveRetry {
-			offset, used := tail(item.text, budget)
+			var offset, used int
+			if item.jsonLen >= 0 && item.jsonLen <= budget {
+				used = item.jsonLen
+			} else {
+				offset, used = tail(item.text, budget)
+			}
 			budget = max(budget-used, 0)
-			shown.Offset, shown.Text = offset, string(item.text[offset:])
+			shown.Offset, shown.Text = item.dropped+offset, string(item.text[offset:])
 		}
 		if item.name != "" {
+			if inputs == nil {
+				inputs = make([]api.JSONObject, len(items))
+			}
 			shown.Name, inputs[i] = item.name, item.input
 			if detail >= liveInputs && len(item.input) <= stepLimit {
 				shown.Input = item.input
@@ -289,11 +329,15 @@ func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail liveDetail) *
 	}
 	c.mu.Unlock()
 
-	for i, item := range live.Items {
-		if item.Name != "" {
-			live.Items[i].Tool, live.Items[i].Label = c.present(item.Name, inputs[i])
+	if inputs != nil {
+		for i, item := range live.Items {
+			if item.Name != "" {
+				live.Items[i].Tool, live.Items[i].Label = c.present(item.Name, inputs[i])
+			}
 		}
 	}
-	live.Items = append(summarizing, live.Items...)
+	if len(summarizing) > 0 {
+		live.Items = append(summarizing, live.Items...)
+	}
 	return live
 }

@@ -1,10 +1,5 @@
 import { applyFocusModality } from "./appearance.ts";
-
-function focusedElement(): Element | null {
-  let active = document.activeElement;
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-  return active;
-}
+import { focusedElement } from "../lib/focus-owner.ts";
 
 const NON_TEXT_INPUT_TYPES = new Set([
   "button",

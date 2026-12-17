@@ -38,7 +38,7 @@ export interface ModelChoice {
 }
 
 function hasSelectableModel(provider: ModelsProvider): boolean {
-  return provider.configured && provider.models.some((model) => model.variant === undefined);
+  return provider.configured && provider.models.length > 0;
 }
 
 /**
@@ -75,7 +75,7 @@ export function runsOwnModel(view: ModelsView | undefined, model: StoreModel | u
 
 /** The model a provider starts with: its first, at its own thinking level. */
 export function firstModel(provider: ModelsProvider): ModelChoice | undefined {
-  const first = provider.models.find((model) => model.variant === undefined);
+  const first = provider.models[0];
 
   if (first === undefined) return undefined;
 

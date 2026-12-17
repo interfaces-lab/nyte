@@ -48,7 +48,7 @@ function EntryContent({ row }: { row: TranscriptRow }) {
     case "work":
       return <WorkLine row={row} />;
     case "agents":
-      return <AgentGroup calls={row.messages} />;
+      return <AgentGroup calls={row.calls} />;
     case "canvas":
       return <ChatCanvas row={row} />;
     case "summary":

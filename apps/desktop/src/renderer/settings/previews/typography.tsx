@@ -10,7 +10,7 @@ const QUESTION = { text: "Where do we read the config file?", files: [] };
 const ANSWER = `In \`loadConfig\`. It joins \`NYTE_HOME\` with \`config.json\` and parses it once at startup:
 
 \`\`\`ts
-export function loadConfig(home: string): Config {
+function loadConfig(home: string): Config {
   return parseConfig(readFileSync(join(home, "config.json"), "utf8"));
 }
 \`\`\``;

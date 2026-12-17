@@ -1,9 +1,9 @@
 import type { FileTree } from "@nyte-ai/ui/trees";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
 import { fuzzyScore } from "@nyte-ai/sdk/view";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
-import { syncTreePaths } from "../workbench/tree-paths.ts";
+import { TreePaths } from "../workbench/tree-paths.ts";
 
 /** Which files the explorer lists: all of them, or only the changed ones. */
 export type Scope = "all" | "changed";
@@ -28,12 +28,12 @@ export function useShownPaths({
   readonly revealRevision: number;
   readonly activePath: string | undefined;
 }) {
-  const shownPaths = useRef<ReadonlySet<string>>(new Set());
+  const [shown] = useState(() => new TreePaths());
   const expandedFilter = useRef({ scope, filter });
 
   const collapseFolders = (): void => {
-    for (const path of [...shownPaths.current].sort((left, right) => right.length - left.length)) {
-      const item = path.endsWith("/") ? model.getItem(path) : null;
+    for (const path of shown.folders()) {
+      const item = model.getItem(path);
 
       if (item !== null && "collapse" in item) item.collapse();
     }
@@ -41,11 +41,7 @@ export function useShownPaths({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- pushes path changes into the imperative Pierre tree
   useLayoutEffect(() => {
-    shownPaths.current = syncTreePaths(
-      model,
-      shownPaths.current,
-      treePaths(files, changes, scope, filter),
-    );
+    shown.sync(model, treePaths(files, changes, scope, filter));
 
     if (files === undefined) return;
 
@@ -54,33 +50,33 @@ export function useShownPaths({
 
     if (scope !== "changed" && filter === "") return;
 
-    for (const path of shownPaths.current) {
-      const item = path.endsWith("/") ? model.getItem(path) : null;
+    for (const path of shown.folders()) {
+      const item = model.getItem(path);
 
       if (item !== null && "expand" in item) item.expand();
     }
-  }, [model, files, changes, scope, filter]);
+  }, [model, shown, files, changes, scope, filter]);
 
   const revealed = useRef(0);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- reveals the requested path once the Pierre tree has it
   useLayoutEffect(() => {
     if (revealPath === undefined || revealed.current === revealRevision) return;
 
-    if (!shownPaths.current.has(revealPath)) return;
+    if (!shown.has(revealPath)) return;
     revealed.current = revealRevision;
     revealTreePath(model, revealPath);
-  }, [model, files, scope, filter, revealPath, revealRevision]);
+  }, [model, shown, files, scope, filter, revealPath, revealRevision]);
 
   const pendingRename = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- names a completed copy only after the refreshed index has added its row
   useLayoutEffect(() => {
     const path = pendingRename.current;
 
-    if (path === undefined || !shownPaths.current.has(path)) return;
+    if (path === undefined || !shown.has(path)) return;
     revealTreePath(model, path);
 
     if (model.startRenaming(path)) pendingRename.current = undefined;
-  }, [model, files, scope, filter]);
+  }, [model, shown, files, scope, filter]);
 
   const followed = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line nyte-code/no-direct-effect -- follows file activation without moving keyboard focus out of the editor
@@ -88,10 +84,10 @@ export function useShownPaths({
     if (files === undefined || followed.current === activePath) return;
     followed.current = activePath;
 
-    if (activePath === undefined || !shownPaths.current.has(activePath)) return;
+    if (activePath === undefined || !shown.has(activePath)) return;
     expandAncestors(model, activePath);
     model.scrollToPath(activePath, { offset: "nearest", focus: false });
-  }, [model, files, activePath, scope, filter]);
+  }, [model, shown, files, activePath, scope, filter]);
 
   return {
     collapseFolders,

@@ -51,7 +51,7 @@ func compile(source string, files map[string]string) (code string, runtime int, 
 					}
 					return fail("cannot resolve %q from %q", args.Path, args.Importer)
 				}
-				external, ok := externalModules[args.Path]
+				external, ok := externalModules()[args.Path]
 				if !ok {
 					return fail("import %q is not allowed; allowed packages are %s", args.Path, allowedPackagesList)
 				}
@@ -68,7 +68,7 @@ func compile(source string, files map[string]string) (code string, runtime int, 
 				return esbuild.OnLoadResult{Contents: &contents, Loader: loader}, nil
 			})
 			build.OnLoad(esbuild.OnLoadOptions{Filter: ".*", Namespace: nsExternal}, func(args esbuild.OnLoadArgs) (esbuild.OnLoadResult, error) {
-				contents := externalModules[args.Path].code
+				contents := externalModules()[args.Path].code
 				return esbuild.OnLoadResult{Contents: &contents, Loader: esbuild.LoaderJS}, nil
 			})
 		},

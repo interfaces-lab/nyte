@@ -18,7 +18,7 @@ export interface ExpansionSource {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-export interface ExpansionMemory {
+interface ExpansionMemory {
   readonly keepOpen: (paths: readonly string[]) => readonly string[];
   readonly attach: (tree: ExpansionSource) => () => void;
   readonly clear: () => void;

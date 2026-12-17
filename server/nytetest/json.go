@@ -21,8 +21,8 @@ import (
 //		Count("turns", 1).
 //		Each("runs", func(run *nytetest.JSON) { run.Equals("status", "completed") })
 //
-// Paths use dots, such as "runs.0.status", with lists counted from 0; "" is
-// the value itself. Inside Scope and Each, paths start at the scoped value. A
+// Paths use dots, such as "runs.0.status", with lists counted from 0, and ""
+// is the value itself. Inside Scope and Each, paths start at the scoped value. A
 // failure names the path that didn't match and what was there.
 type JSON struct {
 	t    testing.TB
@@ -71,7 +71,7 @@ func (j *JSON) Missing(path string) *JSON {
 }
 
 // Equals fails the test unless the value at path is want once both are
-// written as JSON. Keys can come in any order; lists keep theirs.
+// written as JSON. Keys can come in any order, but lists keep theirs.
 func (j *JSON) Equals(path string, want any) *JSON {
 	j.t.Helper()
 
@@ -244,9 +244,9 @@ func at(value any, path string) (any, bool) {
 	}
 
 	for key := range strings.SplitSeq(path, ".") {
-		switch held := value.(type) {
+		switch v := value.(type) {
 		case map[string]any:
-			next, ok := held[key]
+			next, ok := v[key]
 			if !ok {
 				return nil, false
 			}
@@ -254,11 +254,11 @@ func at(value any, path string) (any, bool) {
 			value = next
 		case []any:
 			i, err := strconv.Atoi(key)
-			if err != nil || i < 0 || i >= len(held) {
+			if err != nil || i < 0 || i >= len(v) {
 				return nil, false
 			}
 
-			value = held[i]
+			value = v[i]
 		default:
 			return nil, false
 		}

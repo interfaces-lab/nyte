@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { findPage } from "~/lib/docs";
+import { fixed } from "~/lib/cache";
+import { findPage, pageText } from "~/lib/docs";
 
 export const Route = createFileRoute("/llms.mdx/$")({
   server: {
@@ -15,8 +16,8 @@ export const Route = createFileRoute("/llms.mdx/$")({
             { status: 404 },
           );
         }
-        return new Response(await page.text(), {
-          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+        return new Response(await pageText(page), {
+          headers: { ...fixed, "Content-Type": "text/markdown; charset=utf-8" },
         });
       },
     },

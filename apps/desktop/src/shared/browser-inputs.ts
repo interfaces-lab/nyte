@@ -151,5 +151,3 @@ export type DesignPageMessage = Static<typeof designPageMessageType>;
 export const designPageMessage = Compile(designPageMessageType);
 
 export const browserShown = Compile(strict({ surface: nonEmpty, visible: Type.Boolean() }));
-
-export const browserFocus = Compile(strict({ surface: nonEmpty, focused: Type.Boolean() }));

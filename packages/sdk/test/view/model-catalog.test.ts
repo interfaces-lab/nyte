@@ -31,13 +31,7 @@ const VIEW: ModelsView = {
           context_window: 1000,
           max_tokens: 100,
           thinking: ["low", "high"],
-        },
-        {
-          id: "gpt-5-fast",
-          name: "GPT-5 Fast",
-          context_window: 1000,
-          max_tokens: 100,
-          variant: { base: "gpt-5", modes: ["fast"] },
+          modes: ["fast", "daybreak"],
         },
         { id: "gpt-5-mini", name: "GPT-5 mini", context_window: 1000, max_tokens: 100 },
       ],
@@ -55,7 +49,7 @@ const VIEW: ModelsView = {
 
 const catalog = toModelCatalog(VIEW);
 
-test("a variant folds into its base model, stars and hides become listings, and kind and problems carry through", () => {
+test("a model's modes become its variants, stars and hides become listings, and kind and problems carry through", () => {
   expect(
     catalog.models.map((option) => [option.key, option.kind, option.listing, option.listed]),
   ).toEqual([
@@ -65,7 +59,10 @@ test("a variant folds into its base model, stars and hides become listings, and 
   ]);
   expect(catalog.models[0]?.info.variants).toEqual([
     { modes: ["fast"], ref: { provider: "openai", id: "gpt-5-fast" } },
+    { modes: ["daybreak"], ref: { provider: "openai", id: "gpt-5-daybreak" } },
+    { modes: ["fast", "daybreak"], ref: { provider: "openai", id: "gpt-5-fast-daybreak" } },
   ]);
+  expect(catalog.models[1]?.info.variants).toEqual([]);
   expect(catalog.problems).toEqual([]);
 
   const problems = [{ provider: "claude-code", message: "That ID belongs to an agent." }];
@@ -116,44 +113,6 @@ test("a provider's summary counts its models, the ones shown and the starred", (
   expect(modelSummary([{ listing: "favorite" }, { listing: "hidden" }, { listing: "shown" }])).toBe(
     "2 of 3 models shown \u00B7 1 starred",
   );
-});
-
-test("multiple variants attach to their base models in order and orphan variants stay hidden", () => {
-  const baseProvider = VIEW.providers[0];
-
-  if (baseProvider === undefined) throw new Error("missing openai provider");
-  const grouped = toModelCatalog({
-    ...VIEW,
-    providers: [
-      {
-        ...baseProvider,
-        models: [
-          ...baseProvider.models,
-          {
-            id: "gpt-5-daybreak",
-            name: "GPT-5 Daybreak",
-            context_window: 1000,
-            max_tokens: 100,
-            variant: { base: "gpt-5", modes: ["daybreak"] },
-          },
-          {
-            id: "orphan-fast",
-            name: "Orphan Fast",
-            context_window: 1000,
-            max_tokens: 100,
-            variant: { base: "missing-base", modes: ["fast"] },
-          },
-        ],
-      },
-    ],
-  });
-
-  expect(grouped.models.map((option) => option.id)).toEqual(["gpt-5", "gpt-5-mini"]);
-  expect(grouped.models[0]?.info.variants).toEqual([
-    { modes: ["fast"], ref: { provider: "openai", id: "gpt-5-fast" } },
-    { modes: ["daybreak"], ref: { provider: "openai", id: "gpt-5-daybreak" } },
-  ]);
-  expect(grouped.models[1]?.info.variants).toEqual([]);
 });
 
 test("listing a model sets whether it is hidden or starred", () => {

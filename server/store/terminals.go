@@ -9,6 +9,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
+// Terminal is a terminal as the store keeps it: what it runs and where, its
+// size, and its process.
 type Terminal struct {
 	ID        id.Terminal
 	Chat      *id.Chat
@@ -23,11 +25,14 @@ type Terminal struct {
 	Resume    *Resume
 }
 
+// Resume is the command that takes a terminal's program up again, and the
+// folder it runs in.
 type Resume struct {
 	Argv []string
 	Dir  string
 }
 
+// InsertTerminal adds term, running.
 func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	return tx.write.InsertTerminal(ctx, db.InsertTerminalParams{
 		ID: term.ID, Chat: term.Chat, Folder: term.Folder, Command: term.Command, Title: term.Title,
@@ -35,10 +40,13 @@ func InsertTerminal(ctx context.Context, tx *Tx, term Terminal) error {
 	})
 }
 
+// ExitTerminal records that term's process exited with code.
 func ExitTerminal(ctx context.Context, tx *Tx, term id.Terminal, code int) error {
 	return tx.write.ExitTerminal(ctx, db.ExitTerminalParams{ID: term, Code: sql.NullInt64{Int64: int64(code), Valid: true}})
 }
 
+// SetTerminalResume sets how term takes its program up again, or that it
+// can't when resume is nil.
 func SetTerminalResume(ctx context.Context, tx *Tx, term id.Terminal, resume *Resume) error {
 	set := db.SetTerminalResumeParams{ID: term}
 	if resume != nil {
@@ -52,18 +60,22 @@ func SetTerminalResume(ctx context.Context, tx *Tx, term id.Terminal, resume *Re
 	return tx.write.SetTerminalResume(ctx, set)
 }
 
+// RelaunchTerminal records term's new process.
 func RelaunchTerminal(ctx context.Context, tx *Tx, term id.Terminal, pid int, startedAt int64) error {
 	return tx.write.RelaunchTerminal(ctx, db.RelaunchTerminalParams{ID: term, Pid: int64(pid), StartedAt: startedAt})
 }
 
+// RenameTerminal gives term title.
 func RenameTerminal(ctx context.Context, tx *Tx, term id.Terminal, title string) error {
 	return tx.write.RenameTerminal(ctx, db.RenameTerminalParams{ID: term, Title: title})
 }
 
+// ResizeTerminal records term's size.
 func ResizeTerminal(ctx context.Context, tx *Tx, term id.Terminal, columns, rows uint16) error {
 	return tx.write.ResizeTerminal(ctx, db.ResizeTerminalParams{ID: term, Columns: int64(columns), Rows: int64(rows)})
 }
 
+// DeleteTerminal deletes term.
 func DeleteTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 	return tx.write.DeleteTerminal(ctx, term)
 }
@@ -77,6 +89,8 @@ func RemoveTerminal(ctx context.Context, tx *Tx, term id.Terminal) error {
 	return tx.forget(ctx, Gone{Terminals: []id.Terminal{term}})
 }
 
+// RecoverTerminals marks the terminals a server that stopped left running as
+// lost, and reads every terminal.
 func RecoverTerminals(ctx context.Context, tx *Tx) ([]Terminal, error) {
 	if err := tx.write.LoseTerminals(ctx); err != nil {
 		return nil, err

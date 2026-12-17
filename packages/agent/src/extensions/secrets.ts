@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
-import type { ApiJSONObject, Extension } from "@nyte-ai/sdk/server";
+import type { Extension } from "@nyte-ai/sdk/server";
+import { toolInput } from "../read.ts";
 
-const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SECRET_INPUT = {
   type: "object",
   additionalProperties: false,
@@ -9,25 +9,14 @@ const SECRET_INPUT = {
   properties: {
     name: {
       type: "string",
-      pattern: NAME_RE.source,
+      pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
       description: "Such as GITHUB_TOKEN; it names the file.",
     },
     label: { type: "string", minLength: 1, description: "A title, such as GitHub token." },
     reason: { type: "string", minLength: 1, description: "What you need it for, in one sentence." },
     url: { type: "string", description: "A page where the owner can get it." },
   },
-};
-
-function parseSecretInput(input: ApiJSONObject) {
-  const fail = () => new Error("The input doesn't fit request_secret.");
-  const { name, label, reason, url } = input;
-  if (Object.keys(input).some((k) => !Object.hasOwn(SECRET_INPUT.properties, k))) throw fail();
-  if (typeof name !== "string" || !NAME_RE.test(name)) throw fail();
-  if (typeof label !== "string" || label === "") throw fail();
-  if (typeof reason !== "string" || reason === "") throw fail();
-  if (url !== undefined && typeof url !== "string") throw fail();
-  return { name, label, reason, url };
-}
+} as const;
 
 export const secretsExtension = (): Extension => ({
   manifest: {
@@ -47,7 +36,7 @@ export const secretsExtension = (): Extension => ({
     ],
   },
   async tool({ chat, run, input }, { server, signal }) {
-    const { name, label, reason, url } = parseSecretInput(input);
+    const { name, label, reason, url } = toolInput(input, SECRET_INPUT);
     const err = (output: string) => ({ output, outcome: "error" as const });
     for await (const act of server.watch(
       "activity.notify",

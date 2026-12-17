@@ -6,7 +6,7 @@ export type ResumeReport =
   | { readonly kind: "command"; readonly argv: readonly string[]; readonly cwd: string | null }
   | { readonly kind: "clear" };
 
-export interface ResumeStamp {
+interface ResumeStamp {
   readonly pid: number;
   readonly time: number;
   readonly token: string;
@@ -21,7 +21,7 @@ export interface Relaunch {
   readonly hostUrl: string | null;
 }
 
-export const TOKEN_VARIABLE = "OSC7577_TOKEN";
+const TOKEN_VARIABLE = "OSC7577_TOKEN";
 
 const OSC = "\u001B]7577;";
 

@@ -49,48 +49,52 @@ export function FileOutline({
             {file === undefined ? "Open a file to see its outline" : "No symbols"}
           </p>
         ) : (
-          <OutlineRows
-            symbols={symbols}
-            onOpen={(line) =>
-              fileActions.open(viewKey, { path: file.path, target: { kind: "position", line } })
-            }
-          />
+          <ul aria-label="Outline" {...props(styles.list)}>
+            {symbols.map((symbol, index) => (
+              <OutlineRow
+                key={index}
+                viewKey={viewKey}
+                path={file.path}
+                symbol={symbol}
+                position={index + 1}
+                count={symbols.length}
+              />
+            ))}
+          </ul>
         )}
       </Collapsible.Panel>
     </Collapsible.Root>
   );
 }
 
-function OutlineRows({
-  symbols,
-  onOpen,
+function OutlineRow({
+  viewKey,
+  path,
+  symbol: { name, kind, line, depth },
+  position,
+  count,
 }: {
-  readonly symbols: readonly OutlineSymbol[];
-  readonly onOpen: (line: number) => void;
+  readonly viewKey: WorkbenchViewKey;
+  readonly path: string;
+  readonly symbol: OutlineSymbol;
+  readonly position: number;
+  readonly count: number;
 }): ReactElement {
   return (
-    <ul aria-label="Outline" {...props(styles.list)}>
-      {symbols.map((symbol, index) => (
-        <li
-          key={`${String(symbol.line)}:${symbol.name}`}
-          aria-setsize={symbols.length}
-          aria-posinset={index + 1}
+    <li aria-setsize={count} aria-posinset={position}>
+      <Row interactive xstyle={styles.row(depth)}>
+        <Row.Primary
+          aria-label={`${name}, ${kind}, line ${String(line)}`}
+          onClick={() => fileActions.open(viewKey, { path, target: { kind: "position", line } })}
         >
-          <Row interactive xstyle={styles.row(symbol.depth)}>
-            <Row.Primary
-              aria-label={`${symbol.name}, ${symbol.kind}, line ${String(symbol.line)}`}
-              onClick={() => onOpen(symbol.line)}
-            >
-              <Row.Leading>
-                <SymbolKindGlyph kind={symbol.kind} />
-              </Row.Leading>
-              <Row.Label>{symbol.name}</Row.Label>
-              <Row.Meta>{symbol.line}</Row.Meta>
-            </Row.Primary>
-          </Row>
-        </li>
-      ))}
-    </ul>
+          <Row.Leading>
+            <SymbolKindGlyph kind={kind} />
+          </Row.Leading>
+          <Row.Label>{name}</Row.Label>
+          <Row.Meta>{line}</Row.Meta>
+        </Row.Primary>
+      </Row>
+    </li>
   );
 }
 

@@ -71,16 +71,18 @@ func scan() (Listening, error) {
 	socket := make([]byte, socketInfoSize)
 	var fdBuf []fdInfo
 
-	for i, owned := range pids {
+	for i, p := range pids {
 		if i > 0 && i%16 == 0 {
 			runtime.Gosched()
 		}
-		pid := int32(owned) //nolint:gosec // G115: a pid is 32 bits.
+		pid := int32(p) //nolint:gosec // G115: a pid is 32 bits.
 		var fds []fdInfo
 		var complete bool
 		fds, fdBuf, complete = listFDs(pid, fdBuf)
 		if !complete {
-			found.Complete = found.Complete && !running(pid)
+			// A process that has exited since it was listed leaves nothing out.
+			err := unix.Kill(int(pid), 0)
+			found.Complete = found.Complete && err != nil && !errors.Is(err, syscall.EPERM)
 		}
 		if fds == nil {
 			continue
@@ -110,14 +112,14 @@ func scan() (Listening, error) {
 			}
 
 			if len(found.Ports) == first {
-				argv, _ := procinfo.Argv(owned)
+				argv, _ := procinfo.Argv(p)
 				command = strings.Join(argv, " ")
 			}
 
 			found.Ports = append(found.Ports, Port{
 				Port:    int(binary.BigEndian.Uint16(socket[offsetLocalPort:])),
 				Address: address.String(),
-				PID:     owned,
+				PID:     p,
 				Command: command,
 			})
 		}
@@ -154,10 +156,4 @@ func listFDs(pid int32, buf []fdInfo) (fds, next []fdInfo, complete bool) {
 	}
 
 	return buf[:size/fdInfoSize], buf, false
-}
-
-func running(pid int32) bool {
-	err := unix.Kill(int(pid), 0)
-
-	return err == nil || errors.Is(err, syscall.EPERM)
 }

@@ -1,14 +1,10 @@
-import { preloadHighlighter } from "@nyte-ai/ui/diffs";
-import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
 import { describe, expect, test } from "vitest";
 import {
   codeActionContextFor,
   diagnosticsAtPosition,
-  highlightSnippet,
   mergeDiagnosticRanges,
   selectQuickFixes,
   splitHoverMarkdown,
-  transformDocCodeBlock,
   transformDocLink,
 } from "./hover-doc.tsx";
 import {
@@ -27,7 +23,7 @@ import {
   rankCompletionCandidates,
   toFileUri,
 } from "./lsp.ts";
-import { enclosingSymbolIndex, flattenDocumentSymbols } from "./symbols.ts";
+import { enclosingSymbolIndex } from "./symbols.ts";
 
 describe("lsp URI helpers", () => {
   test("converts workspace paths to file URIs and back", () => {
@@ -293,7 +289,7 @@ describe("parseHoverResult", () => {
 });
 
 describe("parseDocumentSymbols", () => {
-  test("parses hierarchical DocumentSymbol trees and flattens them", () => {
+  test("parses hierarchical DocumentSymbol trees into outline rows", () => {
     const raw = [
       {
         name: "Server",
@@ -323,29 +319,21 @@ describe("parseDocumentSymbols", () => {
         line: 5,
         endLine: 21,
         column: 6,
-        children: [
-          {
-            name: "Start",
-            detail: "() error",
-            kind: "method",
-            line: 9,
-            endLine: 16,
-            column: 16,
-            children: [],
-          },
-        ],
+        depth: 0,
+      },
+      {
+        name: "Start",
+        detail: "() error",
+        kind: "method",
+        line: 9,
+        endLine: 16,
+        column: 16,
+        depth: 1,
       },
     ]);
-
-    const flat = flattenDocumentSymbols(symbols);
-
-    expect(flat.map((symbol) => [symbol.name, symbol.depth])).toEqual([
-      ["Server", 0],
-      ["Start", 1],
-    ]);
-    expect(enclosingSymbolIndex(flat, 10)).toBe(1);
-    expect(enclosingSymbolIndex(flat, 6)).toBe(0);
-    expect(enclosingSymbolIndex(flat, 30)).toBeUndefined();
+    expect(enclosingSymbolIndex(symbols, 10)).toBe(1);
+    expect(enclosingSymbolIndex(symbols, 6)).toBe(0);
+    expect(enclosingSymbolIndex(symbols, 30)).toBeUndefined();
   });
 
   test("parses flat SymbolInformation arrays", () => {
@@ -369,7 +357,7 @@ describe("parseDocumentSymbols", () => {
         line: 12,
         endLine: 19,
         column: 3,
-        children: [],
+        depth: 0,
       },
     ]);
   });
@@ -521,41 +509,7 @@ describe("parseCodeActions, parsePrepareRename, parseWorkspaceEdit, and applyTex
   });
 });
 
-describe("hover highlighting, markdown transforms, and diagnostics", () => {
-  test("highlights Go signatures via preloaded shiki-js with distinct field/type colors and never caches pre-load fallbacks", async () => {
-    const structCode = "type App struct {\n\tname string\n}";
-    const fallbackBeforeLoad = highlightSnippet(structCode, "go");
-    expect(fallbackBeforeLoad).toHaveLength(3);
-    expect(fallbackBeforeLoad?.[1]).toContain("--diffs-token-dark:");
-
-    await preloadHighlighter({
-      preferredHighlighter: PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.preferredHighlighter,
-      themes: [
-        PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.light,
-        PIERRE_EDITOR_HIGHLIGHTER_OPTIONS.theme.dark,
-      ],
-      langs: ["go", "typescript"],
-    });
-
-    const shikiLines = highlightSnippet(structCode, "go");
-    const fieldLine = shikiLines?.[1] ?? "";
-    const tokenColor = (html: string, text: string): string | undefined =>
-      new RegExp(`--diffs-token-dark:([^;"]+)(?:[^"]*)"[^>]*>\\s*${text}\\s*</span>`, "u").exec(
-        html,
-      )?.[1];
-
-    const fieldColor = tokenColor(fieldLine, "name");
-    const typeColor = tokenColor(fieldLine, "string");
-
-    expect(fieldColor).toBeDefined();
-    expect(typeColor).toBeDefined();
-    expect(fieldColor).not.toBe(typeColor);
-
-    const fallbackLangLines = highlightSnippet("const count: number = 42", "", "typescript");
-    expect(fallbackLangLines?.[0]).toContain("--diffs-token-dark:");
-    expect(highlightSnippet("plain text", "", "text")).toBeUndefined();
-  });
-
+describe("hover markdown and diagnostics", () => {
   test("splits Go struct hover signatures from secondary fenced method blocks and links", () => {
     const markdown = [
       "```go",
@@ -585,20 +539,6 @@ describe("hover highlighting, markdown transforms, and diagnostics", () => {
       signature: undefined,
       body: "Plain docs only.",
     });
-  });
-
-  test("strips raw language headers from fenced code blocks and wraps them in a scrollable code frame", () => {
-    const wordsHtml =
-      '<div data-markdown="code-block" data-language="go"><div data-markdown="code-header"><span>go</span><span></span></div><pre dir="ltr"><code data-markdown="code" class="language-go"><span data-markdown="code-lines">func (s *store.Store) Close() error\n</span></code></pre></div>';
-
-    const transformed = transformDocCodeBlock(wordsHtml);
-
-    expect(transformed).not.toContain('data-markdown="code-header"');
-    expect(transformed).not.toContain("<span>go</span>");
-    expect(transformed).toContain('data-nyte-scrollport=""');
-    expect(transformed).toContain('<pre data-nyte-code=""');
-    expect(transformed).toContain("func (s *store.Store) Close() error</span></code></pre>");
-    expect(transformDocCodeBlock("<div>plain</div>")).toBe("<div>plain</div>");
   });
 
   test("styles external markdown links with target=_blank, rel=noopener noreferrer, and arrow icon", () => {

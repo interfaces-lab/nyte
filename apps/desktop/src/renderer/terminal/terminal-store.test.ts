@@ -171,6 +171,11 @@ function fakeHost(answers: Partial<Record<string, (params: unknown) => unknown>>
 
         return { cursor: "c" };
       }) as TerminalHost["connection"]["call"],
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub: one event, the answer the test gives.
+      watch: async function* (method: string, params: unknown) {
+        calls.push({ method, params });
+        yield answers[method]?.(params);
+      } as unknown as TerminalHost["connection"]["watch"],
     },
   };
 
@@ -310,6 +315,40 @@ describe("shell terminals", () => {
     expect(fake.called("terminals.write")[0]?.params).toEqual({ id: terminal, data: "echo\r" });
   });
 
+  test("keys typed while a write is out go together in the next one", async () => {
+    const answers: PromiseWithResolvers<object>[] = [];
+    let called = Promise.withResolvers<void>();
+    const fake = fakeHost({
+      "terminals.write": () => {
+        const answer = Promise.withResolvers<object>();
+
+        answers.push(answer);
+        called.resolve();
+
+        return answer.promise;
+      },
+    });
+    const { id, terminal } = await openShell(fake.host);
+    const first = terminalActions.write(id, encoder.encode("l"));
+
+    await called.promise;
+    called = Promise.withResolvers();
+    const typed = ["s", " ", "-", "a", "\r"].map((key) =>
+      terminalActions.write(id, encoder.encode(key)),
+    );
+
+    answers[0]?.resolve({});
+    await first;
+    await called.promise;
+    answers[1]?.resolve({});
+    await Promise.all(typed);
+
+    expect(fake.called("terminals.write").map((call) => call.params)).toEqual([
+      { id: terminal, data: "l" },
+      { id: terminal, data: "s -a\r" },
+    ]);
+  });
+
   test("a dropped stream resumes right after the last byte applied and asks for the size again", async () => {
     vi.useFakeTimers();
     const fake = fakeHost();
@@ -408,7 +447,7 @@ describe("shell terminals", () => {
   test("a shell is busy only while a program other than the shell has the terminal", async () => {
     let busy = true;
     const fake = fakeHost({
-      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy }] }),
+      "terminals.watch": () => ({ cursor: "c", terminals: [{ id: terminal, busy }] }),
     });
     const { id, terminal } = await openShell(fake.host);
 
@@ -442,11 +481,11 @@ describe("shell terminals", () => {
     expect(getTerminal(id)?.title).toBe("vim notes.md");
   });
 
-  test("a rename is the server's: the tab takes the title terminals.list reports, after a reload too", async () => {
+  test("a rename is the server's: the tab takes the title terminals.watch reports, after a reload too", async () => {
     let title: string | undefined = "dev server";
     const { id, terminal } = ids();
     const fake = fakeHost({
-      "terminals.list": () => ({ cursor: "c", terminals: [{ id: terminal, busy: false, title }] }),
+      "terminals.watch": () => ({ cursor: "c", terminals: [{ id: terminal, busy: false, title }] }),
       "terminals.rename": (params) => {
         const asked =
           typeof params === "object" && params !== null && "title" in params

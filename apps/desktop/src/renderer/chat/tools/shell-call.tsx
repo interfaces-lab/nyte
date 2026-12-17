@@ -6,7 +6,7 @@ import {
   toolFacts,
   toolVerbs,
 } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonSize } from "@nyte-ai/ui/button";
@@ -253,20 +253,18 @@ function FollowScroll({
 }
 
 export function ShellCallView({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: ShellToolClass;
   readonly cwd: string | undefined;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const state = useFullResult(message, open);
-  const { status, running, durationMs, ...facts } = toolFacts(message, {
-    state,
+  const { status, running, durationMs, ...facts } = toolFacts(useFullResult(call, open), {
     verbs: toolVerbs(toolClass),
-    output: "progress-while-running",
+    output: "progress",
   });
 
   const output = terminalText(facts.output).trim();

@@ -1,5 +1,6 @@
 import type { IconName } from "@nyte-ai/ui/icon";
-import { formatTokens, formatUsd, groupDigits } from "./usage-format.ts";
+import { formatTokens } from "@nyte-ai/sdk/view";
+import { formatUsd, groupDigits } from "./usage-format.ts";
 
 /** Days are local `YYYY-MM-DD`; a window without `sinceDay` reaches back to the first spend. */
 export interface UsageWindow {

@@ -13,18 +13,12 @@ function provider(id: string, kind: ModelsKind | undefined, configured = true): 
     models: configured
       ? [
           {
-            id: `${id}-fast`,
-            name: "Fast",
-            context_window: 1000,
-            max_tokens: 100,
-            variant: { base: `${id}-main`, modes: ["fast"] },
-          },
-          {
             id: `${id}-main`,
             name: "Main",
             context_window: 1000,
             max_tokens: 100,
             default_thinking: "high",
+            modes: ["fast"],
           },
         ]
       : [],
@@ -48,13 +42,10 @@ const VIEW: ModelsView = {
 
 const ids = (providers: readonly ModelsProvider[]) => providers.map((entry) => entry.id);
 
-test("readyAgents keeps configured harnesses and ACP agents that have a base model", () => {
-  const variantOnly = {
-    ...provider("variant-only", "harness"),
-    models: provider("variant-only", "harness").models.slice(0, 1),
-  };
+test("readyAgents keeps configured harnesses and ACP agents that have a model", () => {
+  const empty = { ...provider("empty", "harness"), models: [] };
 
-  expect(ids(readyAgents({ ...VIEW, providers: [...VIEW.providers, variantOnly] }))).toEqual([
+  expect(ids(readyAgents({ ...VIEW, providers: [...VIEW.providers, empty] }))).toEqual([
     "antigravity",
     "claude-code",
     "codex-cli",

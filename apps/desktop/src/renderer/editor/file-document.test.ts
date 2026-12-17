@@ -13,7 +13,8 @@ const document: TextFile = {
 };
 
 test("typing while saving keeps the newer text dirty and acknowledges the saved version", async () => {
-  const buffer = createFileDocument(document, "first edit");
+  const buffer = createFileDocument(document);
+  buffer.edit("first edit");
   const pending = Promise.withResolvers<WriteOutcome>();
   const saving = buffer.save({ write: () => pending.promise });
   await Promise.resolve();
@@ -28,7 +29,8 @@ test("typing while saving keeps the newer text dirty and acknowledges the saved 
 });
 
 test("an external refetch does not advance a dirty file's conflict baseline", async () => {
-  const buffer = createFileDocument(document, "my edit");
+  const buffer = createFileDocument(document);
+  buffer.edit("my edit");
   buffer.observeDisk({ ...document, contents: "external edit", version: v2 });
   await buffer.save({
     write: async (input) => {
@@ -44,7 +46,8 @@ test("an external refetch does not advance a dirty file's conflict baseline", as
 });
 
 test("formatter failure still saves the unformatted draft", async () => {
-  const buffer = createFileDocument(document, "draft");
+  const buffer = createFileDocument(document);
+  buffer.edit("draft");
   const written: string[] = [];
   await buffer.save({
     format: async () => {
@@ -66,7 +69,8 @@ test("formatter failure still saves the unformatted draft", async () => {
 });
 
 test("failed writes retain formatted text and the old disk version for retry", async () => {
-  const buffer = createFileDocument(document, "draft");
+  const buffer = createFileDocument(document);
+  buffer.edit("draft");
   await buffer.save({
     format: async () => {
       buffer.edit("formatted");
@@ -98,7 +102,8 @@ test("failed writes retain formatted text and the old disk version for retry", a
 });
 
 test("discard adopts the latest disk text, while a clean refetch follows external changes", () => {
-  const buffer = createFileDocument(document, "draft");
+  const buffer = createFileDocument(document);
+  buffer.edit("draft");
   buffer.discard({ ...document, contents: "latest", version: v2 });
   expect({ ...buffer.getSnapshot(), contents: buffer.text() }).toMatchObject({
     contents: "latest",

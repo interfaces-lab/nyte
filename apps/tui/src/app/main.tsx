@@ -151,7 +151,11 @@ export async function runTui(
       resumeLatest: flags.target.kind === "latest",
       model: flags.model ?? null,
       thinking: flags.thinking ?? null,
-      browser: hasLocalBrowser(process.env) ? "host" : "elsewhere",
+      browser: ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].every(
+        (name) => (process.env[name] ?? "") === "",
+      )
+        ? "host"
+        : "elsewhere",
       host: hostLabel(to),
       ...(notice === undefined ? {} : { notice }),
     });
@@ -207,9 +211,4 @@ export async function runTui(
   await renderer.closed.catch(() => undefined);
 
   return status;
-}
-
-/** Whether a browser this program opens is in front of the person: not over SSH. */
-export function hasLocalBrowser(env: Readonly<Record<string, string | undefined>>): boolean {
-  return ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].every((name) => (env[name] ?? "") === "");
 }

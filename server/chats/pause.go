@@ -21,6 +21,8 @@ type sleep struct {
 	watchers     sync.WaitGroup
 }
 
+// Pause lets go of the runs that are going, for the machine to sleep: each
+// run's claim ends once it has no tool call open. Resume queues them again.
 func (c *Chats) Pause(ctx context.Context) error {
 	c.sleep.mu.Lock()
 	defer c.sleep.mu.Unlock()
@@ -68,9 +70,9 @@ func (c *Chats) Pause(ctx context.Context) error {
 	var errs []error
 
 	for run, chat := range going {
-		done, letErr := c.letGo(ctx, run)
-		if letErr != nil {
-			errs = append(errs, letErr)
+		done, err := c.letGo(ctx, run)
+		if err != nil {
+			errs = append(errs, err)
 		}
 
 		if !done {
@@ -81,6 +83,7 @@ func (c *Chats) Pause(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// Resume queues again the runs Pause let go, once their tools are done.
 func (c *Chats) Resume(ctx context.Context) error {
 	c.sleep.mu.Lock()
 	defer c.sleep.mu.Unlock()
@@ -149,6 +152,7 @@ func (c *Chats) Resume(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// Close stops what Pause left watching for open calls to end.
 func (c *Chats) Close() {
 	c.sleep.mu.Lock()
 	defer c.sleep.mu.Unlock()

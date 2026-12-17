@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) ([]byte, []byte, error) {
+// Edit writes the file at path with what change makes of its text, which is
+// nil when the file isn't there, and returns the text before and after. It
+// doesn't run at the same time as another edit or a write through the API.
+func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) ([]byte, []byte, error) {
 	w.writing.Lock()
 	defer w.writing.Unlock()
 	var before []byte
@@ -37,8 +40,8 @@ func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) 
 	flags := os.O_WRONLY | os.O_TRUNC
 	if before == nil {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
-		if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr != nil { //nolint:gosec // G301: folders as files.write makes them.
-			return nil, nil, mkErr
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // G301: folders as files.write makes them.
+			return nil, nil, err
 		}
 	}
 	file, err := os.OpenFile(path, flags, 0o644) //nolint:gosec // G302: a file as files.write makes it.
@@ -46,12 +49,14 @@ func (w *Workspace) Edit(path string, change func(held []byte) ([]byte, error)) 
 		return nil, nil, err
 	}
 	_, wrote := file.Write(after)
-	if closeErr := errors.Join(wrote, file.Close()); closeErr != nil {
-		return nil, nil, closeErr
+	if err := errors.Join(wrote, file.Close()); err != nil {
+		return nil, nil, err
 	}
 	return before, after, nil
 }
 
+// Keep stores content as a blob in the snapshots of folder's repository and
+// returns its ID, or "" when it can't.
 func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byte) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		inside, ok := r.relative(path)
@@ -66,6 +71,8 @@ func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byt
 	})
 }
 
+// Tree stores a git tree that holds files, each path mapped to the ID of a
+// blob Keep stored, and returns its ID, or "" when it can't.
 func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]string) string {
 	return w.inSnapshot(ctx, folder, func(within context.Context, r *repository) string {
 		temporary, err := os.MkdirTemp(filepath.Dir(r.index), "tree-")
@@ -81,13 +88,13 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 				continue
 			}
 			mode := "100644"
-			if info, statErr := os.Stat(p); statErr == nil && info.Mode()&0o111 != 0 {
+			if info, err := os.Stat(p); err == nil && info.Mode()&0o111 != 0 {
 				mode = "100755"
 			}
 			listed = fmt.Appendf(listed, "%s %s\t%s\x00", mode, id, inside)
 		}
 		if len(listed) > 0 {
-			if _, listErr := ask(within, r.root, env, listed, "update-index", "-z", "--index-info"); listErr != nil {
+			if _, err := ask(within, r.root, env, listed, "update-index", "-z", "--index-info"); err != nil {
 				return ""
 			}
 		}
@@ -102,11 +109,11 @@ func (w *Workspace) Tree(ctx context.Context, folder string, files map[string]st
 func (w *Workspace) inSnapshot(ctx context.Context, folder string, fn func(context.Context, *repository) string) string {
 	within, cancel := context.WithTimeout(ctx, snapshotWithin)
 	defer cancel()
-	repo, letGo, err := w.repository(within, folder)
+	repo, release, err := w.repository(within, folder)
 	if err != nil {
 		return ""
 	}
-	defer letGo()
+	defer release()
 	w.pruning.RLock()
 	defer w.pruning.RUnlock()
 	return fn(within, repo)

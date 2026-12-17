@@ -21,6 +21,7 @@ import (
 
 const attachmentLimit = 20 << 20
 
+// Attachment is a file the owner sent with a message, by its path.
 type Attachment struct {
 	Path string `json:"path"`
 }
@@ -74,6 +75,7 @@ func describeFiles(paths []string) ([]store.File, error) {
 	return files, nil
 }
 
+// Describe describes the file at path as a message's file part does.
 func Describe(path string) (store.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -168,17 +170,12 @@ func (c *Chats) Attached(ctx context.Context, chat id.Chat, path string) (store.
 				}
 			}
 		}
-		entries, err := store.EntriesAfter[Message](ctx, from, chat, 0)
+		file, found, err := store.AttachedFile(ctx, from, chat, path)
 		if err != nil {
 			return err
 		}
-		for _, entry := range slices.Backward(entries) {
-			for _, part := range slices.Backward(entry.Body.Parts) {
-				if part.Type == PartFile && part.Path == path {
-					sent = &store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size}
-					return nil
-				}
-			}
+		if found {
+			sent = &file
 		}
 		return nil
 	}); err != nil {
@@ -210,9 +207,9 @@ func (c *Chats) readAttachment(ctx context.Context, engine api.Engine, p attachm
 	}
 	size := info.Size()
 	if size <= attachmentLimit {
-		file, openErr := os.Open(path) //nolint:gosec // G304: path is a file sent to the run's chat, where it is now.
-		if openErr != nil {
-			return attachmentResult{}, unreadable(path, openErr)
+		file, err := os.Open(path) //nolint:gosec // G304: path is a file sent to the run's chat, where it is now.
+		if err != nil {
+			return attachmentResult{}, unreadable(path, err)
 		}
 		defer file.Close()
 

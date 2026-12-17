@@ -22,7 +22,7 @@ func Argv(pid int) ([]string, error) {
 	return strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), nil
 }
 
-// Own returns the PIDs of all processes owned by the current UID.
+// Own returns the PIDs of every process the current user owns.
 func Own() ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -59,7 +59,7 @@ func Environ(pid int) ([]string, error) {
 	return strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00"), nil
 }
 
-// Started returns the start time of pid.
+// Started returns the time pid started.
 func Started(pid int) (time.Time, error) {
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {

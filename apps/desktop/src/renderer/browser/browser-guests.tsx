@@ -9,7 +9,9 @@ import { BROWSER_PAGE_PRESS_CHANNEL } from "../../shared/browser-contract.ts";
 import type { BrowserBridge, BrowserEvent, BrowserGuest } from "../../shared/browser-contract.ts";
 import { keyOwner } from "../lib/focus-owner.ts";
 import { browserBridge } from "./browser-bridge.ts";
-import { errorMessage, useBrowserSurface } from "./browser-surfaces.ts";
+import { errorMessage } from "../../shared/error-message.ts";
+import { useBrowserSurface } from "./browser-surfaces.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 declare global {
   interface HTMLWebViewElement {
@@ -21,7 +23,7 @@ declare global {
   }
 }
 
-export interface GuestRect {
+interface GuestRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -57,16 +59,10 @@ const attached = new WeakSet<HTMLWebViewElement>();
 
 const focusOnAttach = new Set<string>();
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function notify(): void {
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  return () => listeners.delete(listener);
+  listeners.notify();
 }
 
 function setGuests(next: readonly BrowserGuest[]): void {
@@ -251,7 +247,7 @@ function HostedGuest({
   const surface = guest.surface;
 
   const place = useSyncExternalStore(
-    subscribe,
+    listeners.subscribe,
     () => places.get(surface) ?? UNPLACED,
     () => UNPLACED,
   );
@@ -392,7 +388,7 @@ function guestLook(input: {
 
 export function BrowserGuestHost({ browser }: { readonly browser: BrowserBridge }): ReactElement {
   const hosted = useSyncExternalStore(
-    subscribe,
+    listeners.subscribe,
     () => guests,
     () => guests,
   );

@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -28,8 +29,11 @@ const (
 	ghCreateWithin = 60 * time.Second
 )
 
+// GHState says whether gh can work for the owner.
 type GHState string
 
+// The states of gh: signed in, not installed, installed but signed out, and
+// failing for another reason.
 const (
 	GHReady     GHState = "ready"
 	GHMissing   GHState = "missing"
@@ -37,12 +41,15 @@ const (
 	GHFailed    GHState = "failed"
 )
 
+// JSONSchema returns the JSON Schema the API checks a GHState against.
 func (GHState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{GHReady, GHMissing, GHSignedOut, GHFailed}}
 }
 
+// CheckState says how a pull request's check is doing.
 type CheckState string
 
+// The states of a check.
 const (
 	CheckPending CheckState = "pending"
 	CheckPassed  CheckState = "passed"
@@ -50,33 +57,44 @@ const (
 	CheckSkipped CheckState = "skipped"
 )
 
+// JSONSchema returns the JSON Schema the API checks a CheckState against.
 func (CheckState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{CheckPending, CheckPassed, CheckFailed, CheckSkipped}}
 }
 
+// PullRequestState says whether a pull request is open, closed or merged.
 type PullRequestState string
 
+// The states of a pull request.
 const (
 	PullRequestOpen   PullRequestState = "open"
 	PullRequestClosed PullRequestState = "closed"
 	PullRequestMerged PullRequestState = "merged"
 )
 
+// JSONSchema returns the JSON Schema the API checks a PullRequestState
+// against.
 func (PullRequestState) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PullRequestOpen, PullRequestClosed, PullRequestMerged}}
 }
 
+// OpenedOutcome says whether github.create_pull_request made a pull request
+// or found one open for the branch.
 type OpenedOutcome string
 
+// The outcomes of opening a pull request.
 const (
 	OpenedCreated OpenedOutcome = "created"
 	OpenedExists  OpenedOutcome = "exists"
 )
 
+// JSONSchema returns the JSON Schema the API checks an OpenedOutcome against.
 func (OpenedOutcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OpenedCreated, OpenedExists}}
 }
 
+// GitHubRepository is the GitHub repository a remote of the folder's
+// repository points to.
 type GitHubRepository struct {
 	api.Object
 	Owner  string `json:"owner"`
@@ -85,6 +103,7 @@ type GitHubRepository struct {
 	URL    string `json:"url"`
 }
 
+// Check is one check of a pull request.
 type Check struct {
 	api.Object
 	Name  string     `json:"name"`
@@ -92,6 +111,7 @@ type Check struct {
 	URL   string     `json:"url,omitzero"`
 }
 
+// PullRequest is the pull request of the current branch.
 type PullRequest struct {
 	api.Object
 	Number int              `json:"number"`
@@ -104,6 +124,8 @@ type PullRequest struct {
 	Checks []Check          `json:"checks"`
 }
 
+// GitHub is what github.status reports: whether gh works, who it is signed in
+// as, and the repository and pull request of the folder's branch.
 type GitHub struct {
 	api.Object
 	GH          GHState           `json:"gh"`
@@ -113,6 +135,7 @@ type GitHub struct {
 	PullRequest *PullRequest      `json:"pull_request,omitzero"`
 }
 
+// PullRequestOpened answers github.create_pull_request.
 type PullRequestOpened struct {
 	api.Object
 	Outcome OpenedOutcome `json:"outcome"`
@@ -123,10 +146,10 @@ type PullRequestOpened struct {
 
 type openParams struct {
 	api.Object
-	Folder string `json:"folder"`
-	Title  string `json:"title,omitzero"`
-	Body   string `json:"body,omitzero"`
-	Draft  bool   `json:"draft,omitzero"`
+	Folder abs.Path `json:"folder"`
+	Title  string   `json:"title,omitzero"`
+	Body   string   `json:"body,omitzero"`
+	Draft  bool     `json:"draft,omitzero"`
 }
 
 const (
@@ -192,18 +215,18 @@ func safeURL(raw string, hosts ...string) string {
 
 // account asks gh which github.com account it is signed in as.
 func account(ctx context.Context, dir string) (GitHub, error) {
-	ran, err := gh(ctx, dir, ghReadWithin, nil, "auth", "status", "--hostname", "github.com", "--json", "hosts", "--jq", `[(.hosts["github.com"] // [])[] | {active, state, login}]`)
+	out, err := gh(ctx, dir, ghReadWithin, nil, "auth", "status", "--hostname", "github.com", "--json", "hosts", "--jq", `[(.hosts["github.com"] // [])[] | {active, state, login}]`)
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {
 			return GitHub{}, err
 		}
 		return GitHub{GH: GHFailed, Problem: ghUnreachable}, nil
-	case ran.missing:
+	case out.missing:
 		return GitHub{GH: GHMissing}, nil
-	case ran.code != 0 && oldGH.MatchString(ran.stderr):
+	case out.code != 0 && oldGH.MatchString(out.stderr):
 		return GitHub{GH: GHFailed, Problem: ghUpdate}, nil
-	case ran.code != 0:
+	case out.code != 0:
 		return GitHub{GH: GHFailed, Problem: ghUnreachable}, nil
 	}
 	type signedIn struct {
@@ -212,7 +235,7 @@ func account(ctx context.Context, dir string) (GitHub, error) {
 		Login  string `json:"login"`
 	}
 	var hosts []signedIn
-	if json.Unmarshal(ran.stdout, &hosts) != nil {
+	if json.Unmarshal(out.stdout, &hosts) != nil {
 		return GitHub{GH: GHFailed, Problem: ghUpdate}, nil
 	}
 	at := slices.IndexFunc(hosts, func(h signedIn) bool { return h.Active })
@@ -243,7 +266,7 @@ func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, err
 		var parts []string
 		if scp := scpRemote.FindStringSubmatch(fields[1]); scp != nil {
 			parts = scp[1:]
-		} else if u, parseErr := url.Parse(fields[1]); parseErr == nil && strings.EqualFold(u.Hostname(), "github.com") {
+		} else if u, err := url.Parse(fields[1]); err == nil && strings.EqualFold(u.Hostname(), "github.com") {
 			parts = strings.FieldsFunc(u.Path, func(c rune) bool { return c == '/' })
 		}
 		if len(parts) != 2 {
@@ -312,11 +335,11 @@ func checkState(typename, status, conclusion, state string) CheckState {
 // pullRequest reads the pull request gh finds for head, nil when there is
 // none.
 func pullRequest(ctx context.Context, dir string, into GitHubRepository, head string) (*PullRequest, error) {
-	ran, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
+	out, err := gh(ctx, dir, ghReadWithin, nil, "pr", "view", head, "--repo", into.Owner+"/"+into.Name, "--json", "number,title,url,state,isDraft,headRefName,baseRefName,statusCheckRollup")
 	if err != nil {
 		return nil, err
 	}
-	if ran.code != 0 && noPullRequest.MatchString(ran.stderr) {
+	if out.code != 0 && noPullRequest.MatchString(out.stderr) {
 		return nil, nil
 	}
 	var read struct {
@@ -338,7 +361,7 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 			TargetURL  string `json:"targetUrl"`
 		} `json:"statusCheckRollup"`
 	}
-	if ran.missing || ran.code != 0 || json.Unmarshal(ran.stdout, &read) != nil {
+	if out.missing || out.code != 0 || json.Unmarshal(out.stdout, &read) != nil {
 		return nil, errUnread
 	}
 	pull := &PullRequest{Number: read.Number, Title: read.Title, URL: safeURL(read.URL, "github.com"), State: PullRequestState(strings.ToLower(read.State)), Draft: read.IsDraft, Head: read.Head, Base: read.Base, Checks: []Check{}}
@@ -384,14 +407,14 @@ func (r *repository) gitHub(ctx context.Context) (GitHub, []GitHubRepository, st
 }
 
 func (w *Workspace) gitHubStatus(ctx context.Context, _ api.Owner, p folderParams) (GitHub, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (GitHub, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (GitHub, error) {
 		read, _, _, err := r.gitHub(ctx)
 		return read, err
 	})
 }
 
 func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openParams) (PullRequestOpened, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (PullRequestOpened, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (PullRequestOpened, error) {
 		read, _, head, err := r.gitHub(ctx)
 		refused := func(message string) (PullRequestOpened, error) {
 			return PullRequestOpened{}, &api.Error{Code: api.CodeConflict, Message: message}
@@ -427,24 +450,24 @@ func (w *Workspace) openPullRequest(ctx context.Context, _ api.Owner, p openPara
 		if p.Draft {
 			args = append(args, "--draft")
 		}
-		ran, err := gh(ctx, r.root, ghCreateWithin, []byte(p.Body), args...)
+		out, err := gh(ctx, r.root, ghCreateWithin, []byte(p.Body), args...)
 		if err != nil {
 			return PullRequestOpened{}, err
 		}
-		if ran.code == 0 {
-			for line := range strings.Lines(string(ran.stdout)) {
+		if out.code == 0 {
+			for line := range strings.Lines(string(out.stdout)) {
 				link := safeURL(strings.TrimSpace(line), "github.com")
 				_, last, _ := strings.Cut(link, "/pull/")
-				if number, numErr := strconv.Atoi(last); numErr == nil {
+				if number, err := strconv.Atoi(last); err == nil {
 					return PullRequestOpened{Outcome: OpenedCreated, Number: number, URL: link, Title: title}, nil
 				}
 			}
 		}
-		if strings.Contains(strings.ToLower(ran.stderr), "already exists") {
-			if open, readErr := pullRequest(ctx, r.root, into, head); readErr == nil && open != nil {
+		if strings.Contains(strings.ToLower(out.stderr), "already exists") {
+			if open, err := pullRequest(ctx, r.root, into, head); err == nil && open != nil {
 				return PullRequestOpened{Outcome: OpenedExists, Number: open.Number, URL: open.URL, Title: open.Title}, nil
 			}
 		}
-		return refused(cmp.Or(strings.TrimSpace(ran.stderr), "gh pr create opened no pull request. Run it in a terminal to see why."))
+		return refused(cmp.Or(strings.TrimSpace(out.stderr), "gh pr create opened no pull request. Run it in a terminal to see why."))
 	})
 }

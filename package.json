@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/icons.mjs",
+    "postinstall": "node scripts/icons.mjs && node apps/ios/scripts/sync-completion-icons.mjs",
     "build": "turbo build --filter=server --filter=@nyte-ai/tui --filter=@nyte-ai/desktop",
     "build:server": "turbo build --filter=server",
     "build:tui": "turbo build --filter=@nyte-ai/tui",

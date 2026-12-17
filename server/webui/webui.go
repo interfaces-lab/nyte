@@ -1,3 +1,4 @@
+// Package webui serves the web app the server is built with.
 package webui
 
 import (

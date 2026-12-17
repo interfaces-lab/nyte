@@ -15,7 +15,7 @@ One loop: `dispatch(msg) → reduce(state, msg) → { state, effects }`. `reduce
 - The caller makes the ID of what it creates (`Ports.ids`).
 - A dialog is state. Add a purpose, never a component.
 - A capability the server doesn't have gets no screen. Don't fake it on the client.
-- Colours appear only in the theme (`CliTheme`). A new token goes in both defaults and `monochrome()`, and in `TEXT` in the theme test if it colours text.
+- Colours appear only in the theme (`CliTheme`). A new token goes in both defaults and `monochrome()`.
 
 ## Terminal protocols
 

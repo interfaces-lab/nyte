@@ -2,7 +2,7 @@
 name: integrated-browser
 description: >
   Rules for desktop `<webview>` browser guests (Browser tab, Design board live pages, agent browser
-  actions, layering, focus, attach gate, and tests). Not for driving pages with `browser_*` tools
+  actions, layering, focus, attach gate, and tests). Not for driving pages with the `browser` tool
   (use `workbench-browser`).
 paths:
   - "apps/desktop/src/main/browser/**"
@@ -41,7 +41,7 @@ paths:
 
 - Only Nyte app windows enable `webviewTag`. `hostGuests` (`will-attach-webview`) rejects any `src !== "about:blank"` and any non-guest partition, and replaces preferences with a fixed allow-list (sandbox, contextIsolation, no nodeIntegration, webSecurity, `focusOnNavigation: false`, no nested `webviewTag`, drops element preload/webpreferences/allowpopups). The page preload registers only on the guest session (main frame only).
 - Set `partition` before DOM insert; call `attach({ surface, webContentsId, generation })` on first `dom-ready` (`getWebContentsId()` throws at `did-attach`). Main closes unbound guests after 5 s.
-- Guest sessions are per owner (workspace / Home). Re-apply page `zoom` on attach and `WINDOW_ZOOM_CHANNEL`. Renderer close/crash/nav calls `releaseWindow` (closes tabs/board pages; agent-held pages move or wait `GUEST_WAIT_MS` = 10 s). Idle non-tab pages reclaim past `WARM_POOL_LIMIT`.
+- Every page shares one guest session, `persist:nyte-agent`; visit history is per owner (folder / Home). Re-apply page `zoom` on attach and when the window's zoom changes (`windowZoomed`). Renderer close/crash/nav calls `releaseWindow` (closes tabs/board pages; agent-held pages move or wait `GUEST_WAIT_MS` = 10 s). Idle non-tab pages reclaim past `WARM_POOL_LIMIT`.
 - Permissions are an allow-list in `browser-policy.ts`. Downloads save only on user-only pages (never agent-held). Only panel-held pages emit `browser_open_tab` or open a hardened child window for sized `window.open`. Bad-cert trust is localhost-only, per session, for the current run.
 
 ## Design board pages

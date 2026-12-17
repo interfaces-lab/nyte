@@ -3,7 +3,7 @@ import { gitConfig, githubUrl } from "./shared";
 
 export const releasesUrl = `${githubUrl}/releases`;
 
-export interface MacRelease {
+interface MacRelease {
   version: string;
   notesUrl: string;
   downloadUrl: string;

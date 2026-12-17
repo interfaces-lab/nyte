@@ -13,19 +13,11 @@ import { props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { TaskMark } from "../shared/task-mark.tsx";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
-import {
-  useChatListContext,
-  useSelectedChatId,
-  useDrafts,
-  useFill,
-  useFlatList,
-  useListedChats,
-  useListReveal,
-  useShowDrafts,
-} from "./hooks.ts";
-import type { ListDraft } from "./hooks.ts";
+import { useChatListContext, useFill, useFlatList, useListReveal, useShowDrafts } from "./hooks.ts";
+import type { SidebarDraft } from "./sidebar.tsx";
 import {
   clearSessionFilters,
   COLLAPSED_SESSION_LIMIT,
@@ -45,11 +37,9 @@ import type {
 
 type SessionInfo = ChatsRow;
 
-type ChatDraft = ListDraft;
-
 function withoutDrafted<T>(
   rows: readonly T[],
-  drafts: readonly ChatDraft[],
+  drafts: readonly SidebarDraft[],
   id: (row: T) => string,
 ): readonly T[] {
   if (drafts.length === 0) return rows;
@@ -77,7 +67,7 @@ function groupsWithin(
 }
 
 function EmptyList({ filtered }: { readonly filtered: boolean }): ReactElement {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
 
   return (
     <>
@@ -117,7 +107,7 @@ function Drafts({
   drafts,
   activeDraftId,
 }: {
-  readonly drafts: readonly ChatDraft[];
+  readonly drafts: readonly SidebarDraft[];
   readonly activeDraftId: string | undefined;
 }): ReactElement {
   const { renderDraft } = useChatListContext();
@@ -126,7 +116,7 @@ function Drafts({
 }
 
 export function ListedRows({ rows }: { readonly rows: readonly ListedChat[] }): ReactElement {
-  const showUpdated = useSetting(preferences.sidebarView).show.includes("updated");
+  const showUpdated = usePersisted(preferences.sidebarView).show.includes("updated");
   const { renderChat } = useChatListContext();
 
   return <>{rows.map(({ session }) => renderChat(session, showUpdated))}</>;
@@ -142,23 +132,26 @@ export function ChatsList({
 }: {
   readonly listId: string;
   readonly hold: ShelfHold | undefined;
-}): ReactElement | null {
-  const listed = useListedChats();
-  const view = useSetting(preferences.sidebarView);
+}): ReactElement {
+  const view = usePersisted(preferences.sidebarView);
   const reveal = useListReveal();
-  const { marks, more, loadMore } = useChatListContext();
-  const selectedChatId = useSelectedChatId();
-  const { drafts: openDrafts, activeDraftId } = useDrafts();
+  const {
+    listed,
+    marks,
+    more,
+    loadMore,
+    selectedChatId,
+    drafts: openDrafts,
+    activeDraftId,
+  } = useChatListContext();
   const [openShelves, setOpenShelves] = useState<ReadonlySet<SessionShelf>>(() => new Set());
   const drafts = useShowDrafts() ? openDrafts : [];
-  const shown = listed ?? [];
-  const live = shown.filter(({ session }) => marks(session) !== "done").length;
+  const live = listed.filter(({ session }) => marks(session) !== "done").length;
   const wanted = live + COLLAPSED_SESSION_LIMIT + reveal.revealed("chats");
 
-  useFill(view.grouping === "inbox" || wanted + SESSION_PAGE_SIZE >= shown.length);
+  useFill(view.grouping === "inbox" || wanted + SESSION_PAGE_SIZE >= listed.length);
 
-  if (listed === undefined && drafts.length === 0) return null;
-  const rows = withoutDrafted(listed ?? [], drafts, (row) => row.session.id);
+  const rows = withoutDrafted(listed, drafts, (row) => row.session.id);
 
   const lead = (
     <>
@@ -286,11 +279,16 @@ export function FolderList({
   /** How many chats the server keeps in this folder, when it says. */
   readonly stored?: number;
 }): ReactElement | null {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
   const reveal = useListReveal();
-  const { marks: chats, more: serverMore, loadMore } = useChatListContext();
-  const selectedChatId = useSelectedChatId();
-  const { drafts: openDrafts, activeDraftId } = useDrafts();
+  const {
+    marks: chats,
+    more: serverMore,
+    loadMore,
+    selectedChatId,
+    drafts: openDrafts,
+    activeDraftId,
+  } = useChatListContext();
 
   const drafts = useShowDrafts() && open ? openDrafts : [];
 
@@ -363,8 +361,8 @@ export function FolderList({
 
 export function PinnedSection(): ReactElement | null {
   const flat = useFlatList();
-  const listed = useListedChats();
-  const rows = flat ? [] : (listed ?? []).filter(({ session }) => session.pinned === true);
+  const { listed } = useChatListContext();
+  const rows = flat ? [] : listed.filter(({ session }) => session.pinned === true);
 
   if (rows.length === 0) return null;
 

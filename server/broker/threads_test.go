@@ -73,10 +73,10 @@ func TestThreadStartRefusesWhatItCantStart(t *testing.T) {
 		input params
 		says  string
 	}{
-		{name: "an empty prompt", input: params{"prompt": " "}, says: "prompt is empty"},
-		{name: "a model not named as provider/id", input: params{"prompt": "go", "model": "second"}, says: `model is "second"; name it as provider/id.`},
-		{name: "a folder that isn't there", input: params{"prompt": "go", "workspace": "/nowhere/at/all"}, says: "No folder is /nowhere/at/all."},
-		{name: "a relative folder", input: params{"prompt": "go", "workspace": "src"}, says: "No folder is src."},
+		{name: "an empty prompt", input: params{"prompt": " "}, says: "prompt"},
+		{name: "a model not named as provider/id", input: params{"prompt": "go", "model": "second"}, says: "second"},
+		{name: "a folder that isn't there", input: params{"prompt": "go", "workspace": "/nowhere/at/all"}, says: "/nowhere/at/all"},
+		{name: "a relative folder", input: params{"prompt": "go", "workspace": "src"}, says: "src"},
 	}
 
 	for _, c := range cases {

@@ -1,4 +1,5 @@
-import type { ApiJSON, ApiJSONObject, Extension } from "@nyte-ai/sdk/server";
+import type { ApiJSON, Extension } from "@nyte-ai/sdk/server";
+import { toolInput } from "../../read.ts";
 import type { Fetch } from "./body.ts";
 import { webFetch } from "./fetch.ts";
 import {
@@ -11,34 +12,7 @@ import {
   WEB_FETCH_TOOL,
   WEB_SEARCH_TOOL,
 } from "./schema.ts";
-import type { FetchInput } from "./schema.ts";
 import { webSearch } from "./search.ts";
-
-function parseFetchInput(input: ApiJSONObject): FetchInput {
-  const fail = () => new Error(`The input doesn't fit ${WEB_FETCH_TOOL}.`);
-  const { url, format, timeout } = input;
-  if (Object.keys(input).some((k) => !Object.hasOwn(fetchParameters.properties, k))) throw fail();
-  if (typeof url !== "string" || url === "") throw fail();
-  if (format !== undefined && format !== "markdown" && format !== "text" && format !== "html") {
-    throw fail();
-  }
-  if (timeout !== undefined) {
-    if (typeof timeout !== "number" || !(timeout > 0)) throw fail();
-    if (timeout > fetchParameters.properties.timeout.maximum) throw fail();
-  }
-  return { url, format, timeout };
-}
-
-function parseSearchInput(input: ApiJSONObject): string {
-  const { query } = input;
-  if (Object.keys(input).some((k) => !Object.hasOwn(searchParameters.properties, k))) {
-    throw new Error(`The input doesn't fit ${WEB_SEARCH_TOOL}.`);
-  }
-  if (typeof query !== "string" || query.trim() === "") {
-    throw new Error(`The input doesn't fit ${WEB_SEARCH_TOOL}.`);
-  }
-  return query;
-}
 
 export const webExtension = (
   fetch: Fetch = (input, init) => globalThis.fetch(input, init),
@@ -80,11 +54,13 @@ export const webExtension = (
     },
     async tool({ tool, input }, { signal }) {
       if (tool === WEB_FETCH_TOOL) {
-        return { output: await webFetch(fetch, parseFetchInput(input), signal) };
+        return {
+          output: await webFetch(fetch, toolInput(input, fetchParameters), signal),
+        };
       }
       if (tool === WEB_SEARCH_TOOL) {
         const output = await webSearch({
-          query: parseSearchInput(input),
+          query: toolInput(input, searchParameters).query,
           provider: settings[SEARCH_PROVIDER_SETTING],
           key,
           fetch,

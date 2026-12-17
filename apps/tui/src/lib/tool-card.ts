@@ -1,21 +1,8 @@
 import { pathToFiletype } from "@opentui/core";
-import type { ChatsEditView } from "@nyte-ai/sdk/server";
-import {
-  EXPAND_KEY,
-  GLYPHS,
-  READ_PREVIEW_LINES,
-  RESULT_PREVIEW_LINES,
-  RESULT_TAIL_LINES,
-  RESULT_TAIL_ONLY_LINES,
-  TOOL_INLINE_PREVIEW_LENGTH,
-} from "./constants.ts";
-import {
-  earlierLinesLabel,
-  lowerFirst,
-  omittedLabel,
-  previewLines,
-  resultSummary,
-} from "./format.ts";
+import { toolLineText, toolLineWords, toolStatus } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart, ToolTone } from "@nyte-ai/sdk/view";
+import { GLYPHS } from "./constants.ts";
+import { earlierLinesLabel, omittedLabel, previewLines, resultSummary } from "./format.ts";
 import type { PreviewCut } from "./format.ts";
 import { editDiff } from "./output-diff.ts";
 import type { OutputDiff } from "./output-diff.ts";
@@ -26,7 +13,6 @@ type Role = "running" | "warning" | "ok" | "error" | "user" | "foreground" | "di
 export interface HeadingChunk {
   readonly text: string;
   readonly role: Role;
-  readonly code?: "bash";
 }
 
 export type CardBody =
@@ -44,65 +30,27 @@ export interface ToolCardModel {
   readonly body: CardBody;
 }
 
-export interface ToolCall {
-  readonly name: string;
-  readonly label: string;
-  readonly input: Readonly<Record<string, unknown>> | null;
-  readonly state: "running" | "ok" | "error";
-  readonly output: string;
-  readonly clipped: number | null;
-  readonly edits: readonly ChatsEditView[];
+export interface ToolCardOptions {
+  readonly expanded: boolean;
+  readonly cwd: string;
+  readonly whole?: string;
+  readonly clipped?: number | null;
 }
-
-type Kind = "shell" | "edit" | "read" | "list" | "other";
-
-const VERBS: Readonly<Record<Exclude<Kind, "other">, { running: string; past: string }>> = {
-  shell: { running: "Running", past: "Ran" },
-  edit: { running: "Editing", past: "Edited" },
-  read: { running: "Reading", past: "Read" },
-  list: { running: "Listing", past: "Listed" },
-};
-
-const KINDS: Readonly<Record<string, Kind>> = {
-  shell: "shell",
-  bash: "shell",
-  edit: "edit",
-  write: "edit",
-  read: "read",
-  ls: "list",
-  list: "list",
-};
-
-const NONE: CardBody = { kind: "none" };
 
 const DIFF_PREVIEW_ROWS = 12;
 
-function text(input: ToolCall["input"], key: string): string | undefined {
-  const value = input?.[key];
+const INLINE_PREVIEW_MAX = 96;
+
+function text(args: ToolPart["args"], key: string): string | undefined {
+  const value = args?.[key];
 
   return typeof value === "string" ? value : undefined;
-}
-
-function subject(call: ToolCall, kind: Kind, cwd: string): string | undefined {
-  if (kind === "shell") {
-    return text(call.input, "command") ?? call.label.replace(/^\$ /u, "");
-  }
-
-  const path =
-    text(call.input, "path") ??
-    (call.label.startsWith(`${call.name} `) ? call.label.slice(call.name.length + 1) : undefined);
-
-  return path === undefined ? undefined : tidyPath(path, cwd);
-}
-
-export function tidyPath(path: string, cwd: string): string {
-  return path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
 }
 
 function inlinePreview(output: string): string | undefined {
   const value = output.trim();
 
-  if (value === "" || value.includes("\n") || displayWidth(value) > TOOL_INLINE_PREVIEW_LENGTH) {
+  if (value === "" || value.includes("\n") || displayWidth(value) > INLINE_PREVIEW_MAX) {
     return undefined;
   }
 
@@ -119,30 +67,38 @@ export function toolOutputPreview(output: string, expanded: boolean, cut: Previe
   const omission =
     cut.kind === "tail" ? earlierLinesLabel(preview.omitted) : omittedLabel(preview.omitted);
 
-  return preview.text.replace(omission, `${omission} · ${EXPAND_KEY} expand`);
+  return preview.text.replace(omission, `${omission} · ctrl+o expand`);
 }
 
-function textBody(call: ToolCall, kind: Kind, expanded: boolean, role: "dim" | "error"): CardBody {
+function textBody(
+  cls: ToolClass,
+  output: string,
+  clipped: number | null,
+  expanded: boolean,
+  role: "dim" | "error",
+): CardBody {
   const cut: PreviewCut =
-    kind === "shell"
-      ? { kind: "tail", max: RESULT_TAIL_ONLY_LINES }
-      : kind === "read"
-        ? { kind: "head", max: READ_PREVIEW_LINES }
-        : { kind: "head-tail", head: RESULT_PREVIEW_LINES, tail: RESULT_TAIL_LINES };
-  const preview = toolOutputPreview(call.output, expanded, cut);
+    cls.kind === "shell"
+      ? { kind: "tail", max: 3 }
+      : cls.kind === "read"
+        ? { kind: "head", max: 5 }
+        : { kind: "head-tail", head: 3, tail: 3 };
+  const preview = toolOutputPreview(output, expanded, cut);
   const cutOff =
-    call.clipped === null
+    clipped === null
       ? ""
-      : `\n${GLYPHS.ellipsis} the output goes on, ${String(call.clipped)} bytes in all`;
+      : `\n${GLYPHS.ellipsis} the output goes on, ${String(clipped)} bytes in all`;
 
-  if (preview === "") return NONE;
-  const filetype = kind === "read" ? pathToFiletype(text(call.input, "path") ?? "") : undefined;
+  if (preview === "") return { kind: "none" };
+  const filetype = cls.kind === "read" ? pathToFiletype(cls.path) : undefined;
 
   return { kind: "text", text: `${preview}${cutOff}`, role, filetype };
 }
 
 function diffBody(diff: OutputDiff, expanded: boolean): CardBody {
-  if (expanded) return { kind: "diff", diff, more: null };
+  if (expanded) {
+    return { kind: "diff", diff: { ...diff, sections: [...diff.sections] }, more: null };
+  }
   const sections = [];
   let rows = 0;
 
@@ -157,23 +113,24 @@ function diffBody(diff: OutputDiff, expanded: boolean): CardBody {
   return {
     kind: "diff",
     diff: { ...diff, sections },
-    more: left === 0 ? null : `${omittedLabel(left)} · ${EXPAND_KEY} expand`,
+    more: left === 0 ? null : `${omittedLabel(left)} · ctrl+o expand`,
   };
 }
 
-function editedDiff(call: ToolCall): OutputDiff | null {
-  const path = text(call.input, "path");
-  const after = text(call.input, "new") ?? text(call.input, "content");
+function editedDiff(path: string, args: ToolPart["args"]): OutputDiff | null {
+  const after = text(args, "new") ?? text(args, "new_string") ?? text(args, "content");
 
-  if (path === undefined || after === undefined) return null;
+  if (after === undefined) return null;
 
-  return editDiff(path, text(call.input, "old") ?? "", after);
+  return editDiff(path, text(args, "old") ?? text(args, "old_string") ?? "", after);
 }
 
-function counts(call: ToolCall, diff: OutputDiff | null): string | undefined {
-  if (call.edits.length > 0) {
-    const added = call.edits.reduce((sum, edit) => sum + edit.added, 0);
-    const removed = call.edits.reduce((sum, edit) => sum + edit.removed, 0);
+function editCounts(call: ToolPart, diff: OutputDiff | null): string | undefined {
+  const { edits } = call;
+
+  if (edits.length > 0) {
+    const added = edits.reduce((sum, edit) => sum + edit.added, 0);
+    const removed = edits.reduce((sum, edit) => sum + edit.removed, 0);
 
     return `+${String(added)} -${String(removed)}`;
   }
@@ -181,56 +138,62 @@ function counts(call: ToolCall, diff: OutputDiff | null): string | undefined {
   return diff === null ? undefined : `+${String(diff.added)} -${String(diff.removed)}`;
 }
 
-export function toolCard(call: ToolCall, expanded: boolean, cwd: string): ToolCardModel {
-  const kind = KINDS[call.name] ?? "other";
-  const named = subject(call, kind, cwd);
-  const tense = call.state === "running" ? "running" : "past";
-  const verbs = kind === "other" ? null : VERBS[kind];
-  const title =
-    verbs === null ? call.label : named === undefined ? verbs[tense] : `${verbs[tense]} ${named}`;
+function markFor(
+  tone: ToolTone,
+  hasProgress: boolean,
+): { readonly glyph: string; readonly role: Role } {
+  switch (tone) {
+    case "running":
+      return { glyph: GLYPHS.bullet, role: hasProgress ? "user" : "running" };
+    case "attention":
+      return { glyph: GLYPHS.bullet, role: "warning" };
+    case "success":
+      return { glyph: GLYPHS.check, role: "ok" };
+    case "failure":
+      return { glyph: GLYPHS.cross, role: "error" };
+    case "stopped":
+      return { glyph: GLYPHS.cross, role: "dim" };
+    default: {
+      const _exhaustive: never = tone;
 
-  const mark =
-    call.state === "running"
-      ? { glyph: GLYPHS.bullet, role: "running" as const }
-      : call.state === "ok"
-        ? { glyph: GLYPHS.check, role: "ok" as const }
-        : { glyph: GLYPHS.cross, role: "error" as const };
+      return _exhaustive;
+    }
+  }
+}
 
-  const diff = kind === "edit" && call.state === "ok" ? editedDiff(call) : null;
-  const inline = diff === null ? inlinePreview(call.output) : undefined;
+export function toolCard(call: ToolPart, options: ToolCardOptions): ToolCardModel {
+  const { expanded, cwd, whole } = options;
+  const status = toolStatus(call);
+  const cls = call.class;
+  const running = call.phase === "running";
+  const output = whole ?? call.output;
+  const clipped = running || whole !== undefined ? null : (options.clipped ?? null);
+
+  const title = toolLineText(toolLineWords(cls, status.tense, cwd));
+  const mark = markFor(status.tone, running && output !== "");
+  const diff =
+    cls.kind === "edit" && status.tone === "success" ? editedDiff(cls.path, call.args) : null;
+  const inline = diff === null ? inlinePreview(output) : undefined;
 
   const parts = [
-    kind === "edit" ? counts(call, diff) : (inline ?? resultSummary(call.output)),
-    call.state === "error" ? "failed" : undefined,
-  ].filter((part) => part !== undefined && part !== "");
-
-  const shownTitle = lowerFirst(title);
-  const command = kind === "shell" ? named : undefined;
-  const titled: readonly HeadingChunk[] =
-    command !== undefined && shownTitle.endsWith(command)
-      ? [
-          {
-            text: ` ${shownTitle.slice(0, shownTitle.length - command.length)}`,
-            role: "foreground",
-          },
-          { text: command, role: "foreground", code: "bash" },
-        ]
-      : [{ text: ` ${shownTitle}`, role: "foreground" }];
+    cls.kind === "edit" ? editCounts(call, diff) : (inline ?? resultSummary(output)),
+    status.word,
+  ].filter((part): part is string => part !== undefined && part !== "");
 
   const heading: readonly HeadingChunk[] = [
-    { text: mark.glyph, role: call.state === "running" && call.output !== "" ? "user" : mark.role },
-    ...titled,
+    { text: mark.glyph, role: mark.role },
+    { text: ` ${title}`, role: "foreground" },
     ...(parts.length === 0 ? [] : [{ text: `  ${parts.join(" · ")}`, role: "dim" as const }]),
   ];
 
   if (diff !== null) return { heading, body: diffBody(diff, expanded) };
 
-  if (inline !== undefined || (kind === "edit" && call.state === "ok")) {
-    return { heading, body: NONE };
+  if (inline !== undefined || (cls.kind === "edit" && status.tone === "success")) {
+    return { heading, body: { kind: "none" } };
   }
 
   return {
     heading,
-    body: textBody(call, kind, expanded, call.state === "error" ? "error" : "dim"),
+    body: textBody(cls, output, clipped, expanded, status.tone === "failure" ? "error" : "dim"),
   };
 }

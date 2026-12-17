@@ -430,23 +430,18 @@
     overflow-x: auto;
   }
 
-  .design .doc-code-tabs {
+  .design .doc-code-head {
     background: transparent;
     box-shadow: inset 0 -1px 0 var(--design-line);
   }
 
-  .design .doc-code-tab {
+  .design .doc-code-title {
     min-height: 32px;
     padding-inline: var(--design-s4);
     box-shadow: none;
-    color: var(--color-tertiary-foreground);
-    font-size: var(--nyte-font-size-sm);
-  }
-
-  .design .doc-code-tab[data-active],
-  .design [data-active] > .doc-code-tab {
     background: transparent;
     color: var(--color-foreground);
+    font-size: var(--nyte-font-size-sm);
   }
 
   .design .doc-table-scroll {

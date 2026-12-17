@@ -54,6 +54,7 @@ export interface ToolCall {
   readonly rawInput?: ApiJSONObject;
   readonly rawOutput?: unknown;
   readonly content?: readonly ToolContent[];
+  readonly locations?: readonly string[];
 }
 
 export interface PlanEntry {
@@ -450,6 +451,9 @@ export function parseSessionUpdate(
           rawOutput: update["rawOutput"] ?? undefined,
           content: Array.isArray(update["content"])
             ? list(update["content"]).flatMap(parseToolContent)
+            : undefined,
+          locations: Array.isArray(update["locations"])
+            ? records(update["locations"]).flatMap((location) => nonEmpty(location["path"]) ?? [])
             : undefined,
         },
       };

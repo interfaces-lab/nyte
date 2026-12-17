@@ -32,18 +32,17 @@ export function useMutation<V = void, R = unknown>(options: MutationOptions<V, R
     const run = latest.current;
     setState({ status: "pending", variables });
 
-    void (async () => {
-      try {
-        const result = await options.mutationFn(variables);
+    void new Promise<R>((resolve) => resolve(options.mutationFn(variables)))
+      .then((result) => {
         if (run !== latest.current) return;
         setState({ status: "success", variables });
-        await options.onSuccess?.(result, variables);
-      } catch (cause: unknown) {
+        return options.onSuccess?.(result, variables);
+      })
+      .catch((cause: unknown) => {
         if (run !== latest.current) return;
         setState({ status: "error", variables });
         options.onError?.(cause instanceof Error ? cause : new Error(String(cause)), variables);
-      }
-    })();
+      });
   };
 
   return {

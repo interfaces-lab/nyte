@@ -19,7 +19,6 @@ import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import type { SelectedWorkspace } from "../workbench/workbench-workspace.tsx";
 import { DiscardChanges } from "./discard-changes.tsx";
 import { EditorEmptyState } from "./editor-empty-state.tsx";
-import { EditorPalette } from "./editor-palette.tsx";
 import { EditorSidebar, SidebarToggles, useSidebarTab } from "./editor-sidebar.tsx";
 import { EditorTabs } from "./editor-tabs.tsx";
 import { useEditorText } from "./editor-texts.ts";
@@ -27,6 +26,7 @@ import { useExplorerVisibility } from "./explorer-visibility.ts";
 import { useFileClosing } from "./file-closing.tsx";
 import type { FileEditorHandle } from "./file-editor.tsx";
 import { FileOptionsMenu } from "./file-options-menu.tsx";
+import { FilePalette } from "./file-palette.tsx";
 import { fileActions, useFileTabs } from "./file-store.ts";
 import { FileBreadcrumbs } from "./file-breadcrumbs.tsx";
 import { FileTabPanel } from "./file-tab-panel.tsx";
@@ -36,6 +36,7 @@ import { opensAsMarkdown } from "./markdown-parse.ts";
 import { findSymbols } from "./outline.ts";
 import { useRememberActiveFile } from "./remember-active-file.ts";
 import { worktreeFiles } from "./worktree-files.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   panel: {
@@ -141,9 +142,7 @@ export function EditorPanel({
     void navigator.clipboard
       .writeText(value)
       .then(() => setCopyError(undefined))
-      .catch((cause: unknown) =>
-        setCopyError(cause instanceof Error ? cause.message : String(cause)),
-      );
+      .catch((cause: unknown) => setCopyError(errorMessage(cause)));
   };
 
   const navigation = (
@@ -366,7 +365,7 @@ export function EditorPanel({
           />
         )}
       </div>
-      <EditorPalette
+      <FilePalette
         viewKey={viewKey}
         query={palette}
         files={files}
@@ -374,8 +373,6 @@ export function EditorPanel({
         activeFile={activeFile}
         activeContents={activeContents}
         symbols={symbols}
-        commands={undefined}
-        shortcut={undefined}
         onQueryChange={(query) => {
           setPalette(query);
 

@@ -1,95 +1,69 @@
 import type { CapabilitiesAction, Extension } from "@nyte-ai/sdk/server";
+import { toolInput } from "../read.ts";
 
-const str = { type: "string" };
-const bool = { type: "boolean" };
-const pick = (...values: string[]) => ({ type: "string", enum: values });
-const num = (minimum: number) => ({ type: "number", minimum });
-const page = { ...str, description: "The page's id; the page opened last when left out." };
-const ref = { ...str, description: "A node's ref from the latest snapshot." };
-const obj = (properties: Record<string, unknown>, ...required: string[]) => ({
+const ACTIONS: readonly CapabilitiesAction[] = [
+  "open",
+  "snapshot",
+  "click",
+  "type",
+  "press",
+  "scroll",
+  "wait",
+  "console",
+  "capture",
+  "evaluate",
+];
+
+const str = (description: string) => ({ type: "string", description }) as const;
+const bool = (description: string) => ({ type: "boolean", description }) as const;
+const pick = <const Values extends readonly string[]>(description: string, ...values: Values) =>
+  ({ type: "string", enum: values, description }) as const;
+
+const INPUT = {
   type: "object",
-  properties,
-  required,
   additionalProperties: false,
-});
-const on = (properties: Record<string, unknown>, ...required: string[]) =>
-  obj({ page, ...properties }, ...required);
-
-type Spec = readonly [title: string, description: string, input: ReturnType<typeof obj>];
-
-const SPECS: Record<CapabilitiesAction, Spec> = {
-  open: [
-    "Open page",
-    "Open a URL in a new page of the owner's browser, kept for this chat, and answer with its id and a snapshot of it.",
-    obj({ url: { ...str, minLength: 1, description: "The URL to open." } }, "url"),
-  ],
-  snapshot: [
-    "Read page",
-    "Read a page as text, with a ref on each node to act on; with ref, only that node and what it holds.",
-    on({ ref }),
-  ],
-  click: [
-    "Click",
-    "Click a node of the page by its ref.",
-    on({ ref, button: pick("left", "right", "middle"), double: bool }, "ref"),
-  ],
-  type: [
-    "Type",
-    "Type text into a field of the page by its ref; clear empties it first, submit presses Enter after.",
-    on({ ref, text: str, clear: bool, submit: bool }, "ref", "text"),
-  ],
-  press: [
-    "Press key",
-    "Press a key, such as Enter or Meta+A, on the page or on a node by its ref.",
-    on({ key: str, ref }, "key"),
-  ],
-  scroll: [
-    "Scroll",
-    "Scroll the page, or a node by its ref, up or down by pages, or to the top or bottom.",
-    on({ direction: pick("up", "down", "top", "bottom"), ref, pages: num(0.1) }, "direction"),
-  ],
-  wait: [
-    "Wait",
-    "Wait for the page to load, for text to appear or, with gone, to disappear, or for ms milliseconds.",
-    on({ for: pick("loaded", "text", "delay"), text: str, gone: bool, ms: num(0) }, "for"),
-  ],
-  console: [
-    "Read console",
-    "Read the page's latest console lines; clear empties the console after.",
-    on({ limit: { type: "integer", minimum: 1, maximum: 200 }, clear: bool }),
-  ],
-  capture: [
-    "Capture page",
-    "Capture the page as a PNG, and answer with the path of the file it is saved to.",
-    on({}),
-  ],
-  evaluate: [
-    "Evaluate",
-    "Evaluate a JavaScript expression in the page, or with ref on that node as `node`, and answer with its value.",
-    on({ expression: str, ref }, "expression"),
-  ],
-};
-
-const hasAction = (name: string): name is CapabilitiesAction => Object.hasOwn(SPECS, name);
+  required: ["action"],
+  properties: {
+    action: pick("What to do.", ...ACTIONS),
+    page: str("The page's id; the page opened last when left out."),
+    url: str("open: the URL."),
+    ref: str("A node's ref from the latest snapshot: the node to act on, or for snapshot to read."),
+    button: pick("click: the button.", "left", "right", "middle"),
+    double: bool("click: a double click."),
+    text: str("type: the text. wait: the text to wait for."),
+    clear: bool("type: empty the field first. console: empty the console after."),
+    submit: bool("type: press Enter after."),
+    key: str("press: the key, such as Enter or Meta+A."),
+    direction: pick("scroll: which way.", "up", "down", "top", "bottom"),
+    pages: { type: "number", minimum: 0.1, description: "scroll: how far, in pages." },
+    for: pick("wait: what for.", "loaded", "text", "delay"),
+    gone: bool("wait: wait for the text to disappear."),
+    ms: { type: "number", minimum: 0, description: "wait: how long, in milliseconds." },
+    limit: { type: "integer", minimum: 1, maximum: 200, description: "console: how many lines." },
+    expression: str("evaluate: a JavaScript expression; with ref, the node is `node`."),
+  },
+} as const;
 
 export const browserExtension = (): Extension => ({
   manifest: {
     name: "browser",
     title: "Browser",
     description: "Lets agents open and drive pages in the owner's browser.",
-    tools: Object.entries(SPECS).map(([action, [title, description, input]]) => ({
-      name: `browser_${action}`,
-      kind: "browse",
-      title,
-      ...(input.required.length > 0 && { subject: input.required.at(-1) }),
-      description,
-      input,
-    })),
+    tools: [
+      {
+        name: "browser",
+        title: "Browser",
+        kind: "browse",
+        subject: "action",
+        description:
+          "Drive pages of the owner's browser, kept for this chat. open loads a URL in a new page and answers with its id and a snapshot. snapshot reads a page as text with a ref on each node, which click, type, press, scroll and evaluate act on. wait waits for the page to load, for text, or for ms. console reads the page's latest console lines. capture saves the page as a PNG and answers with its path.",
+        input: INPUT,
+      },
+    ],
   },
-  async tool({ chat, run, tool, input }, { server, signal }) {
-    const action = tool.startsWith("browser_") ? tool.slice(8) : "";
-    if (!hasAction(action)) throw new Error(`The browser has no tool ${tool}.`);
-    const acted = await server.call("browser.act", { chat, run, action, args: input }, { signal });
+  async tool({ chat, run, input }, { server, signal }) {
+    const { action, ...args } = toolInput(input, INPUT);
+    const acted = await server.call("browser.act", { chat, run, action, args }, { signal });
     const lines = [acted.text];
     if (acted.page !== undefined) lines.push(`(page ${acted.page})`);
     if (acted.image !== undefined) lines.push(`Saved to ${acted.image}.`);

@@ -1,6 +1,7 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
-import { ServerError } from "@nyte-ai/sdk/server";
 import type { IdTerminal } from "@nyte-ai/sdk/server";
+import { DATA_PATH, TERMINAL_SUBPROTOCOL, TerminalLane } from "@nyte-ai/sdk/server/terminal";
+import type { LanePosition, LaneSocket, TerminalFrame } from "@nyte-ai/sdk/server/terminal";
 import { Button } from "@nyte-ai/ui/button";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
@@ -12,18 +13,56 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
+import { getShellBridge } from "../lib/shell-bridge.ts";
 import { loadGhostty } from "../terminal/ghostty.ts";
 import { findLink } from "../terminal/terminal-links.ts";
 import { attachPointer } from "../terminal/terminal-pointer.ts";
 import { openTerminalSurface } from "../terminal/terminal-surface.ts";
 import { terminalStyles } from "../terminal/terminal.stylex.ts";
 import type { KeyInput, Terminal } from "../terminal/vt/index.ts";
-import { errorMessage } from "./format.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 const RESIZE_DEBOUNCE_MS = 60;
-const SKIPPED_NOTICE = "\r\n\u001B[2m[output skipped]\u001B[0m\r\n";
+const RETRY_FIRST_MS = 250;
+const RETRY_MOST_MS = 5000;
+
+const TERMINAL_GONE = 4012;
+
+const DEVICE_NAMES: Readonly<Record<string, string>> = {
+  darwin: "Mac",
+  win32: "Windows PC",
+  linux: "Linux PC",
+};
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+
+function dataSocket(): LaneSocket {
+  const socket = new WebSocket(
+    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${DATA_PATH}`,
+    TERMINAL_SUBPROTOCOL,
+  );
+
+  socket.binaryType = "arraybuffer";
+
+  return {
+    send: (data) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data.slice());
+    },
+    close: () => socket.close(),
+    addEventListener: (
+      type: "open" | "close" | "message",
+      listener: (event: { readonly code?: number; readonly data: unknown }) => void,
+    ): void => {
+      if (type === "close") {
+        socket.addEventListener("close", (event) =>
+          listener({ code: event.code, data: undefined }),
+        );
+      } else if (type === "message") {
+        socket.addEventListener("message", (event) => listener({ data: event.data }));
+      } else socket.addEventListener("open", () => listener({ data: undefined }));
+    },
+  };
+}
 
 const MAC_EDITING = new Map([
   ["Meta+ArrowLeft", "\u0001"],
@@ -56,20 +95,6 @@ function createTerminalId(): IdTerminal {
   return `term_${crypto.randomUUID().toLowerCase()}`;
 }
 
-function macPlatform(): boolean {
-  return (
-    document.documentElement.dataset["platform"] === "darwin" || /mac/iu.test(navigator.platform)
-  );
-}
-
-function stopAndRemove(connection: Connection, id: IdTerminal): void {
-  void connection
-    .call("terminals.stop", { id })
-    .catch(() => undefined)
-    .then(() => connection.call("terminals.remove", { id }))
-    .catch(() => undefined);
-}
-
 function attachTerminalInput(host: {
   readonly terminal: Terminal;
   readonly element: HTMLElement;
@@ -80,7 +105,7 @@ function attachTerminalInput(host: {
   readonly focused: (focused: boolean) => void;
 }): () => void {
   const listeners = new AbortController();
-  const mac = macPlatform();
+  const mac = getShellBridge().platform === "darwin";
   const { textarea, terminal } = host;
   let composing = false;
   let committed = "";
@@ -236,7 +261,7 @@ function mountTerminalSession(input: {
   readonly onStatus: (status: TerminalStatus) => void;
 }): SessionController {
   const stop = new AbortController();
-  const mac = macPlatform();
+  const mac = getShellBridge().platform === "darwin";
   let disposed = false;
   let visible = input.initialVisible;
   let phase: "starting" | "running" | "ended" = "starting";
@@ -245,11 +270,24 @@ function mountTerminalSession(input: {
   let pendingInput: string[] = [];
   let writeChain = Promise.resolve();
   let activeHandle: SessionController | undefined;
+  let lane: TerminalLane | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   const cleanupServer = (): void => {
     if (cleanedUp) return;
     cleanedUp = true;
-    stopAndRemove(input.connection, input.terminalId);
+    const id = input.terminalId;
+
+    void input.connection
+      .call("terminals.stop", { id })
+      .catch(() => undefined)
+      .then(() => input.connection.call("terminals.remove", { id }))
+      .catch(() => undefined);
+  };
+
+  const end = (status: TerminalStatus): void => {
+    phase = "ended";
+    input.onStatus(status);
   };
 
   window.addEventListener(
@@ -287,14 +325,6 @@ function mountTerminalSession(input: {
     if (phase === "running") sendBytes(bytes);
   };
 
-  const lookupRecord = async () => {
-    const listed = await input.connection
-      .call("terminals.list", {}, { signal: stop.signal })
-      .catch(() => undefined);
-
-    return listed?.terminals.find((item) => item.id === input.terminalId);
-  };
-
   void (async () => {
     const engine = await loadGhostty();
 
@@ -325,32 +355,26 @@ function mountTerminalSession(input: {
 
     let focused = false;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastSentSize = "";
+    let wanted = "";
     let inputRect = "";
+    let restoring: Promise<void> | undefined;
 
     const syncSize = (): void => {
       const size = surface.fitted();
-      const key = `${String(size.cols)}:${String(size.rows)}`;
 
       if (phase === "starting") return;
 
-      if (key === lastSentSize || phase !== "running") {
+      if (phase !== "running" || lane === undefined) {
         surface.resize(size);
 
         return;
       }
 
-      lastSentSize = key;
-      void input.connection
-        .call(
-          "terminals.resize",
-          { id: input.terminalId, columns: size.cols, rows: size.rows },
-          { signal: stop.signal },
-        )
-        .catch(() => undefined)
-        .then(() => {
-          if (!disposed && lastSentSize === key) surface.resize(size);
-        });
+      const key = `${String(size.cols)}:${String(size.rows)}`;
+
+      if (key === wanted) return;
+      wanted = key;
+      lane.want(size.cols, size.rows, "take");
     };
 
     const surface = await openTerminalSurface(engine, stage, {
@@ -464,7 +488,6 @@ function mountTerminalSession(input: {
     if (visible) activeHandle.show();
 
     const startSize = surface.fitted();
-    lastSentSize = `${String(startSize.cols)}:${String(startSize.rows)}`;
 
     if (disposed) return;
     startState = "starting";
@@ -493,70 +516,128 @@ function mountTerminalSession(input: {
       writeText(queued);
     }
 
-    surface.fit();
-    syncSize();
+    const later = (step: () => void | Promise<void>): void => {
+      const queued = (restoring ?? Promise.resolve()).then(step);
 
-    const initialRecord = await lookupRecord();
+      restoring = queued;
+      void queued.then(
+        () => {
+          if (restoring === queued) restoring = undefined;
+        },
+        (cause: unknown) => {
+          if (!disposed) end({ kind: "failed", message: errorMessage(cause) });
+        },
+      );
+    };
 
-    if (disposed) return;
+    const receive = (frame: TerminalFrame): void => {
+      switch (frame.type) {
+        case "snapshot": {
+          const snapshot = frame.snapshot.slice();
 
-    let lastOffset: number | undefined = initialRecord?.epoch === undefined ? undefined : 0;
-    let lastEpoch: number | undefined = initialRecord?.epoch;
-    let reconnects = 0;
-
-    while (!stop.signal.aborted) {
-      const params =
-        lastOffset !== undefined && lastEpoch !== undefined
-          ? { id: input.terminalId, after: lastOffset, epoch: lastEpoch }
-          : { id: input.terminalId };
-
-      try {
-        for await (const event of input.connection.watch("terminals.attach", params, {
-          signal: stop.signal,
-        })) {
-          if (disposed) return;
-          reconnects = 0;
-          lastOffset = event.offset;
-          if (event.epoch !== undefined) lastEpoch = event.epoch;
-          if (event.reset === true) {
-            terminal.reset();
+          later(async () => {
             terminal.clearSelection();
-            if (event.offset > 0) terminal.write(encoder.encode(SKIPPED_NOTICE));
-            surface.draw(true);
-          }
-          if (event.data.length > 0) {
-            terminal.write(encoder.encode(event.data));
+            await surface.restore(snapshot);
+          });
+          break;
+        }
+        case "data":
+          if (restoring === undefined) {
+            terminal.write(frame.bytes);
             surface.draw(false);
+          } else {
+            const bytes = frame.bytes.slice();
+
+            later(() => {
+              terminal.write(bytes);
+              surface.draw(false);
+            });
           }
-        }
-        if (stop.signal.aborted || disposed) return;
-        const record = await lookupRecord();
-        phase = "ended";
-        input.onStatus({ kind: "exited", code: record?.exit?.code ?? null });
-
-        return;
-      } catch (cause) {
-        if (stop.signal.aborted || disposed) return;
-        if (
-          cause instanceof ServerError &&
-          cause.code === "unknown" &&
-          lastOffset !== undefined &&
-          lastEpoch !== undefined &&
-          reconnects < 3
-        ) {
-          reconnects += 1;
-          continue;
-        }
-        phase = "ended";
-        input.onStatus({ kind: "failed", message: errorMessage(cause) });
-
-        return;
+          break;
+        case "size":
+          later(() =>
+            surface.resize({ cols: frame.columns, rows: frame.rows, cell: surface.cell() }),
+          );
+          break;
+        case "exit":
+          end({ kind: "exited", code: frame.code });
+          break;
+        default:
+          break;
       }
-    }
+    };
+
+    let position: LanePosition | undefined;
+    let wait = RETRY_FIRST_MS;
+
+    const connect = async (): Promise<void> => {
+      const { ticket } = await input.connection.call(
+        "terminals.connect",
+        {},
+        { signal: stop.signal },
+      );
+
+      if (disposed) return;
+      const socket = dataSocket();
+      let closedWith: number | undefined;
+      let first = true;
+
+      socket.addEventListener("close", (event) => {
+        closedWith = event.code;
+      });
+
+      const opened: TerminalLane = new TerminalLane(
+        socket,
+        {
+          ticket,
+          terminal: input.terminalId,
+          client: input.terminalId,
+          name: DEVICE_NAMES[getShellBridge().platform] ?? "Desktop",
+          ...(position === undefined ? {} : { resume: position }),
+        },
+        (frame) => {
+          if (lane !== opened) return;
+
+          if (first) {
+            first = false;
+            wait = RETRY_FIRST_MS;
+            wanted = "";
+            syncSize();
+          }
+          receive(frame);
+        },
+        (ended) => {
+          if (lane !== opened) return;
+          position = opened.position;
+          lane = undefined;
+
+          if (disposed || phase !== "running" || ended === "exited") return;
+
+          if (ended instanceof Error) {
+            end({ kind: "failed", message: ended.message });
+          } else if (closedWith === TERMINAL_GONE) {
+            end({ kind: "failed", message: "This terminal was closed on the server." });
+          } else {
+            reconnect();
+          }
+        },
+      );
+
+      lane = opened;
+    };
+
+    const reconnect = (): void => {
+      if (disposed || phase !== "running") return;
+      clearTimeout(retry);
+      retry = setTimeout(() => void connect().catch(reconnect), wait);
+      wait = Math.min(wait * 2, RETRY_MOST_MS);
+    };
+
+    surface.fit();
+    await connect().catch(reconnect);
   })().catch((cause: unknown) => {
     if (stop.signal.aborted || disposed) return;
-    phase = "ended";
-    input.onStatus({ kind: "failed", message: errorMessage(cause) });
+    end({ kind: "failed", message: errorMessage(cause) });
   });
 
   return {
@@ -573,6 +654,9 @@ function mountTerminalSession(input: {
       if (disposed) return;
       disposed = true;
       stop.abort();
+      clearTimeout(retry);
+      lane?.close();
+      lane = undefined;
       activeHandle?.dispose();
       if (startState === "started") cleanupServer();
     },

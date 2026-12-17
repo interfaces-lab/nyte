@@ -15,6 +15,7 @@ import { useSnapshotFeed } from "@nyte-ai/sdk/react";
 import type { FeedState } from "@nyte-ai/sdk/react";
 import { useMutation } from "../lib/use-mutation.ts";
 import { CopyButton } from "./remote-share.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const FINDER = 7;
 
@@ -87,7 +88,7 @@ export function PairDeviceDialog({
       (cause: unknown) =>
         setStep({
           kind: "failed",
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: errorMessage(cause),
         }),
     );
   };

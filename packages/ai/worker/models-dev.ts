@@ -2,16 +2,8 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { MODEL_THINKING_LEVELS } from "../src/model.ts";
-import type {
-  AnthropicMessagesCompat,
-  Api,
-  Model,
-  ModelCost,
-  ModelCostTier,
-  OpenAIResponsesCompat,
-  ThinkingLevelMap,
-} from "../src/model.ts";
-import type { ProviderRow } from "../src/plugin.ts";
+import type { Api, Model, ModelCost, ModelCostTier, ThinkingLevelMap } from "../src/model.ts";
+import type { ProviderRow } from "../src/provider.ts";
 
 const CacheRatesSchema = Type.Object({
   read: Type.Optional(Type.Number()),
@@ -167,7 +159,7 @@ function systemUpdates(entry: ModelsDevModel, api: ModelsDevApi): boolean {
   return api.capabilities?.system_updates ?? entry.capabilities.system_updates ?? false;
 }
 
-function anthropicCompat(entry: ModelsDevModel, api: ModelsDevApi): AnthropicMessagesCompat {
+function anthropicCompat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"] {
   const tools = api.capabilities?.tools;
   const reasoning = entry.capabilities.reasoning;
 
@@ -181,7 +173,7 @@ function anthropicCompat(entry: ModelsDevModel, api: ModelsDevApi): AnthropicMes
   };
 }
 
-function responsesCompat(entry: ModelsDevModel, api: ModelsDevApi): OpenAIResponsesCompat {
+function responsesCompat(entry: ModelsDevModel, api: ModelsDevApi): Model["compat"] {
   const tools = api.capabilities?.tools;
   const explicit = cacheTtl(entry, "explicit");
 
@@ -263,7 +255,7 @@ function readThinkingLevels(entry: ModelsDevModel): ThinkingLevelMap | undefined
   const effort = reasoning?.effort ?? [];
 
   if (reasoning?.supported !== true || effort.length === 0) return undefined;
-  const map: ThinkingLevelMap = {};
+  const map: { -readonly [Level in keyof ThinkingLevelMap]: ThinkingLevelMap[Level] } = {};
 
   if (effort.includes("none")) map.off = "none";
   else if (reasoning.toggle !== true) map.off = null;
@@ -281,8 +273,8 @@ function field(value: unknown, key: string): unknown {
     : undefined;
 }
 
-function readServiceTiers(entry: ModelsDevModel, now: Date): Partial<Record<string, number>> {
-  const tiers: Partial<Record<string, number>> = {};
+function readServiceTiers(entry: ModelsDevModel, now: Date): Record<string, number> {
+  const tiers: Record<string, number> = {};
   const today = now.toISOString().slice(0, 10);
 
   for (const { when, factor } of entry.cost?.multipliers ?? []) {

@@ -16,7 +16,7 @@ export interface ProvidersOptions {
   readonly log?: (line: string) => void;
 }
 
-export type Published = Params<"engine.publish">;
+type Published = Params<"engine.publish">;
 
 export interface Providers {
   readonly engines: readonly Engine[];

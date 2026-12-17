@@ -145,7 +145,7 @@ export function commitActionDisabledReason(
   return undefined;
 }
 
-export function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
+function commitActionDisabled(action: CommitAction, state: CommitBarState): boolean {
   return (
     (commitActionPlan(action).commit && (state.fileCount === 0 || state.message.trim() === "")) ||
     commitActionDisabledReason(action, state) !== undefined
@@ -181,7 +181,7 @@ const styles = create({
   resultActions: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
 });
 
-export interface RunOptions {
+interface RunOptions {
   readonly branchName?: string;
   readonly setUpstream?: boolean;
   readonly skipBranch?: boolean;

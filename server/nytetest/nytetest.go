@@ -56,7 +56,7 @@ type App struct {
 	home     string
 	sockets  string
 	registry *api.Registry
-	options  []Option
+	routes   map[string]http.Handler
 	server   *app.App
 	clock    *Clock
 
@@ -73,17 +73,13 @@ type App struct {
 	stopped       bool
 }
 
-// Option changes the options the full app starts with, such as where it
-// sends pushes.
-type Option func(*app.Options)
-
 // New starts a server in a temporary home, listening on Unix sockets of its
 // own, and connects an owner and an engine to it. Its log goes to tb.Output.
 // The server stops, and every connection closes, when the test ends.
-func New(tb testing.TB, options ...Option) *App {
+func New(tb testing.TB) *App {
 	tb.Helper()
 
-	return start(tb, nil, options)
+	return start(tb, nil, nil)
 }
 
 // NewRegistry serves a domain's registry over the same sockets. The test owns
@@ -94,7 +90,15 @@ func NewRegistry(tb testing.TB, registry *api.Registry) *App {
 	return start(tb, registry, nil)
 }
 
-func start(tb testing.TB, registry *api.Registry, options []Option) *App {
+// NewRoutes is NewRegistry with HTTP routes on the owner's socket beside the
+// API, as the app serves /api/data.
+func NewRoutes(tb testing.TB, registry *api.Registry, routes map[string]http.Handler) *App {
+	tb.Helper()
+
+	return start(tb, registry, routes)
+}
+
+func start(tb testing.TB, registry *api.Registry, routes map[string]http.Handler) *App {
 	tb.Helper()
 
 	sockets, err := os.MkdirTemp("/tmp", "nt-") //nolint:usetesting // tb.TempDir is too long for a Unix socket path.
@@ -104,7 +108,7 @@ func start(tb testing.TB, registry *api.Registry, options []Option) *App {
 
 	tb.Cleanup(func() { _ = os.RemoveAll(sockets) })
 
-	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, options: options, clock: &Clock{t: tb, armed: make(chan struct{})}}
+	a := &App{t: tb, home: tb.TempDir(), sockets: sockets, registry: registry, routes: routes, clock: &Clock{t: tb, armed: make(chan struct{})}}
 	a.owner = &Client{app: a, socket: filepath.Join(sockets, "o")}
 	a.engine = &Client{app: a, socket: filepath.Join(sockets, "e")}
 	if err := os.Mkdir(a.UserHome(), 0o700); err != nil {
@@ -139,7 +143,7 @@ func (a *App) Server() *app.App { return a.server }
 
 // Restart stops the server as a signal stops it, so the calls still running
 // are canceled as the server stopping, and starts it again on the same home.
-// Owner and Engine connect again; every other connection stays closed.
+// Owner and Engine connect again, and every other connection stays closed.
 func (a *App) Restart() {
 	a.t.Helper()
 	a.Close()
@@ -147,8 +151,8 @@ func (a *App) Restart() {
 }
 
 // Move stops the server, moves its home to a new path, as an owner renames
-// the folder, and starts the server there. Owner and Engine connect again;
-// every other connection stays closed.
+// the folder, and starts the server there. Owner and Engine connect again,
+// and every other connection stays closed.
 func (a *App) Move() {
 	a.t.Helper()
 	a.Close()
@@ -163,11 +167,10 @@ func (a *App) Move() {
 func (a *App) start() {
 	a.t.Helper()
 
-	registry := a.registry
-	var routes map[string]http.Handler
+	registry, routes := a.registry, a.routes
 	closeServer := func() error { return nil }
 	if registry == nil {
-		opts := app.Options{
+		server, err := app.New(a.t.Context(), app.Options{
 			Version:     "test",
 			Build:       "test",
 			Database:    filepath.Join(a.home, "nyte.db"),
@@ -180,11 +183,7 @@ func (a *App) start() {
 			Trees:       filepath.Join(a.home, "trees"),
 			After:       a.clock.after,
 			Stop:        func() {},
-		}
-		for _, option := range a.options {
-			option(&opts)
-		}
-		server, err := app.New(a.t.Context(), opts)
+		})
 		if err != nil {
 			a.t.Fatal(err)
 		}

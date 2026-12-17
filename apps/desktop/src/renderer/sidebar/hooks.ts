@@ -1,24 +1,11 @@
 import type { ChatsRow, IdChat, IdWorkspace, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
 import { createContext, use, useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import { useNowMinute } from "../lib/use-now-minute.ts";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import type { SidebarDraft } from "./sidebar.tsx";
-import {
-  deriveShelf,
-  findWorkspace,
-  folderView,
-  groupByWorkspace,
-  listChats,
-  localSessions,
-} from "@nyte-ai/sdk/view";
-import type {
-  ChatMarks,
-  ListedChat,
-  SessionPlace,
-  ShelfHold,
-  WorkspaceSessions,
-} from "@nyte-ai/sdk/view";
+import { deriveShelf } from "@nyte-ai/sdk/view";
+import type { ChatMarks, ListedChat, ShelfHold, WorkspaceSessions } from "@nyte-ai/sdk/view";
 
 export interface ListReveal {
   readonly revealed: (key: string) => number;
@@ -31,29 +18,30 @@ export type FolderEntry =
   | { readonly kind: "home" }
   | ({ readonly kind: "workspace" } & RailWorkspace);
 
-export type ListDraft = SidebarDraft;
-
-interface OpenDrafts {
-  readonly drafts: readonly ListDraft[];
-  readonly activeDraftId: string | undefined;
-}
-
-/** What the chat lists read: the rows, where they sit, and how a row draws. */
+/**
+ * What the chat lists read: the rows, where they sit, and how a row draws. The sidebar derives the
+ * groups, the listing and the folders once per change, and every list reads them from here.
+ */
 export interface ChatListContext {
   /** Root chats for the list shown: the followed ones, or the archived ones under that filter. */
   readonly roots: readonly ChatsRow[];
-  readonly workspaces: readonly WorkspacesWorkspace[] | undefined;
+  /** The roots by workspace; Home's group has a null path. */
+  readonly groups: readonly WorkspaceSessions[];
+  /** Every root the sidebar view lets through, in its order. */
+  readonly listed: readonly ListedChat[];
+  /** Home, while it is shown and lists a chat, then every workspace. */
+  readonly entries: readonly FolderEntry[];
+  /** The workspace of the folder the window works in; null for Home or none. */
+  readonly openWorkspace: IdWorkspace | null;
   readonly marks: ChatMarks;
   readonly selectedChatId: IdChat | undefined;
-  readonly drafts: readonly ListDraft[];
+  readonly drafts: readonly SidebarDraft[];
   readonly activeDraftId: string | undefined;
-  /** The folder the window works in: the open chat's, or the new chat's. */
-  readonly openFolder: string | undefined;
   /** The server has older chats than `roots`. */
   readonly more: boolean;
   readonly loadMore: () => void;
   readonly renderChat: (chat: ChatsRow, showUpdated: boolean) => ReactElement;
-  readonly renderDraft: (draft: ListDraft, selected: boolean) => ReactElement;
+  readonly renderDraft: (draft: SidebarDraft, selected: boolean) => ReactElement;
   readonly onNewChat: (folder: string | null) => void;
   readonly onMarkRead: (chatIds: readonly IdChat[]) => void;
   readonly onArchiveAll: (chatIds: readonly IdChat[]) => void;
@@ -70,77 +58,20 @@ export interface WorkspaceChange {
 
 export const ChatListContext = createContext<ChatListContext | undefined>(undefined);
 
-function useList(): ChatListContext {
+export function useChatListContext(): ChatListContext {
   const list = use(ChatListContext);
   if (list === undefined) throw new Error("Chat lists render inside the sidebar.");
   return list;
 }
 
-export function useChatListContext(): ChatListContext {
-  return useList();
-}
-
-function useRailWorkspaces(): readonly RailWorkspace[] | undefined {
-  const workspaces = useList().workspaces;
-
-  return workspaces?.map((workspace) => ({ ...workspace, available: workspace.exists }));
-}
-
-export function useWorkspaceGroups(): readonly WorkspaceSessions[] | undefined {
-  const { roots } = useList();
-  const rail = useRailWorkspaces();
-
-  return groupByWorkspace(roots, rail ?? []);
-}
-
-export function useListedGroups(): readonly WorkspaceSessions[] | undefined {
-  return useWorkspaceGroups();
-}
-
-export function useOpenWorkspaceId(): IdWorkspace | null {
-  const { openFolder } = useList();
-  const rail = useRailWorkspaces();
-
-  return findWorkspace(openFolder, rail ?? [])?.id ?? null;
-}
-
-export function useFolderEntries(): readonly FolderEntry[] {
-  const rail = useRailWorkspaces();
-  const groups = useListedGroups();
-  const homeVisible = useSetting(preferences.homeVisible);
-  const view = useSetting(preferences.sidebarView);
-  const { marks } = useList();
-  const now = useNowMinute();
-  const homeSessions = groups === undefined ? undefined : localSessions(groups, null);
-
-  const homeListed =
-    homeVisible &&
-    homeSessions !== undefined &&
-    folderView(homeSessions, view, now, marks).some((group) => group.sessions.length > 0);
-
-  return [
-    ...(homeListed ? [{ kind: "home" } as const] : []),
-    ...(rail ?? []).map((workspace) => ({ kind: "workspace", ...workspace }) as const),
-  ];
-}
-
-export function useListedChats(): readonly ListedChat[] | undefined {
-  const groups = useListedGroups();
-  const view = useSetting(preferences.sidebarView);
-  const { marks } = useList();
-  const now = useNowMinute();
-
-  return groups === undefined ? undefined : listChats({ groups, view, now, chats: marks });
-}
-
 export function useFlatList(): boolean {
-  const grouping = useSetting(preferences.sidebarView).grouping;
+  const grouping = usePersisted(preferences.sidebarView).grouping;
 
   return grouping === "none" || grouping === "inbox";
 }
 
 export function useShowDrafts(): boolean {
-  const view = useSetting(preferences.sidebarView);
+  const view = usePersisted(preferences.sidebarView);
 
   return (
     !view.archived &&
@@ -149,21 +80,12 @@ export function useShowDrafts(): boolean {
   );
 }
 
-export function useSelectedChatId(): IdChat | undefined {
-  return useList().selectedChatId;
-}
-
-export function usePaneChat(): ChatsRow | undefined {
-  const { roots, selectedChatId } = useList();
-
-  if (selectedChatId === undefined) return undefined;
-
-  return roots.find((session) => session.id === selectedChatId);
-}
-
 export function useShelfHold(): ShelfHold | undefined {
-  const { roots, marks, activeDraftId } = useList();
-  const paneChat = usePaneChat();
+  const { roots, marks, selectedChatId, activeDraftId } = useChatListContext();
+  const paneChat =
+    selectedChatId === undefined
+      ? undefined
+      : roots.find((session) => session.id === selectedChatId);
   const [hold, setHold] = useState<ShelfHold | undefined>();
   const [listedWhenBlank, setListedWhenBlank] = useState<ReadonlySet<IdChat>>();
 
@@ -191,7 +113,7 @@ export function useShelfHold(): ShelfHold | undefined {
 }
 
 export function useListReveal(): ListReveal {
-  const revealed = useSetting(preferences.sidebarRevealed);
+  const revealed = usePersisted(preferences.sidebarRevealed);
 
   return {
     revealed: (key) => revealed[key] ?? 0,
@@ -213,7 +135,7 @@ export function useListReveal(): ListReveal {
  * before.
  */
 export function useFill(wants: boolean): void {
-  const { more, loadMore } = useList();
+  const { more, loadMore } = useChatListContext();
   const asking = wants && more;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Asks the server for older rows after the list renders short.
@@ -221,11 +143,3 @@ export function useFill(wants: boolean): void {
     if (asking) loadMore();
   });
 }
-
-export function useDrafts(): OpenDrafts {
-  const { drafts, activeDraftId } = useList();
-
-  return { drafts, activeDraftId };
-}
-
-export type { SessionPlace };

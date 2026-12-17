@@ -1,11 +1,7 @@
 import type {
-  ActivityAction,
-  ActivityRecord,
   ChatsChange,
   ChatsChatHeader,
-  ChatsEntry,
   ChatsLive,
-  ChatsLiveKind,
   ChatsRunView,
   ChatsStep,
   ChatsTurn,
@@ -15,23 +11,12 @@ import type {
   IdRun,
   StoreItem,
 } from "@nyte-ai/sdk/server";
-import { keepSame } from "../lib/same.ts";
-
-export interface LiveItem {
-  readonly id: string;
-  readonly kind: ChatsLiveKind;
-  readonly text: string;
-}
-
-export interface Live {
-  readonly run: IdRun;
-  readonly items: readonly LiveItem[];
-}
+import { runIsActive } from "@nyte-ai/sdk/view";
 
 export interface TurnWork {
   readonly steps: readonly ChatsStep[];
   readonly earlier: string | null;
-  readonly live: Live | null;
+  readonly live: ChatsLive | null;
 }
 
 export interface ChatView {
@@ -45,7 +30,7 @@ export interface ChatView {
   readonly inbox: readonly StoreItem[];
   readonly waiting: number;
   readonly waitingIds: readonly IdEntry[];
-  readonly live: Live | null;
+  readonly live: ChatsLive | null;
   readonly work: ReadonlyMap<IdEntry, TurnWork>;
   readonly generation: number;
 }
@@ -55,8 +40,8 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
 
   if (info === undefined) throw new Error("Each chat snapshot must carry the chat.");
 
-  const sent = keepSame(view?.turns ?? [], event.turns ?? [], (turn) => turn.id);
-  const sentRuns = keepSame(view?.runs.values() ?? [], event.runs ?? [], (run) => run.id);
+  const sent = event.turns ?? [];
+  const sentRuns = event.runs ?? [];
   const start = sent[0]?.id ?? null;
   const base = {
     info,
@@ -65,7 +50,7 @@ export function applyChatEvent(view: ChatView | null, event: ChatsChange): ChatV
     inbox: event.inbox ?? [],
     waiting: event.waiting ?? 0,
     waitingIds: event.waiting_ids ?? [],
-    live: liveFrom(event.live, view?.live ?? null),
+    live: event.live ?? null,
   };
 
   if (view === null || view.start !== start) {
@@ -114,40 +99,12 @@ export function applyTurnsPage(view: ChatView, page: ChatsTurns): ChatView {
   };
 }
 
-export function applyWorkEvent(event: ChatsWorkChange, before: TurnWork | null = null): TurnWork {
+export function applyWorkEvent(event: ChatsWorkChange): TurnWork {
   return {
-    steps: keepSame(before?.steps ?? [], event.steps ?? [], (step) => step.key),
+    steps: event.steps ?? [],
     earlier: event.earlier ?? null,
-    live: liveFrom(event.live, before?.live ?? null),
+    live: event.live ?? null,
   };
-}
-
-function liveFrom(next: ChatsLive | undefined, before: Live | null): Live | null {
-  if (next === undefined) return null;
-
-  const items = keepSame(
-    before?.run === next.run ? before.items : [],
-    next.items.map((item): LiveItem => ({ id: item.id, kind: item.kind, text: item.text })),
-    (item) => item.id,
-  );
-
-  return before !== null &&
-    before.run === next.run &&
-    before.items.length === items.length &&
-    before.items.every((item, index) => item === items[index])
-    ? before
-    : { run: next.run, items };
-}
-
-const GOING: ReadonlySet<string | undefined> = new Set([
-  "queued",
-  "running",
-  "stopping",
-  "unresponsive",
-]);
-
-export function going(run: ChatsRunView | null | undefined): boolean {
-  return GOING.has(run?.status);
 }
 
 export function liveRun(view: ChatView | null): ChatsRunView | null {
@@ -155,7 +112,7 @@ export function liveRun(view: ChatView | null): ChatsRunView | null {
   let found: ChatsRunView | null = null;
 
   for (const run of view.runs.values()) {
-    if (going(run) && (found === null || run.created_at > found.created_at)) found = run;
+    if (runIsActive(run) && (found === null || run.created_at > found.created_at)) found = run;
   }
 
   return found;
@@ -167,21 +124,6 @@ export function headRun(view: ChatView | null): ChatsRunView | null {
   return latest === undefined ? null : (view?.runs.get(latest.run) ?? null);
 }
 
-export function entryText(entry: ChatsEntry): string {
-  return entry.message.parts
-    .filter((part) => part.type === "text")
-    .map((part) => part.text ?? "")
-    .join("\n");
-}
-
 export function userTurns(view: ChatView | null): readonly ChatsTurn[] {
   return (view?.turns ?? []).filter((turn) => turn.from === undefined);
-}
-
-export function choices(
-  question: ActivityRecord | null | undefined,
-): readonly ActivityAction[] | null {
-  const options = question?.actions ?? [];
-
-  return options.length === 0 ? null : options;
 }

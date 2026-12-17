@@ -14,17 +14,10 @@ const (
 	lookAtLogEvery = 5 * time.Minute
 )
 
-func writesLog(path string) bool {
-	held, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	return stderrIs(held)
-}
-
-func stderrIs(held os.FileInfo) bool {
-	written, err := os.Stderr.Stat()
-	return err == nil && os.SameFile(written, held)
+// stderrIs reports whether the process writes its stderr to file.
+func stderrIs(file os.FileInfo) bool {
+	stderr, err := os.Stderr.Stat()
+	return err == nil && os.SameFile(stderr, file)
 }
 
 func keepLog(ctx context.Context, log *slog.Logger, path string, hangups <-chan os.Signal) {
@@ -39,14 +32,14 @@ func keepLog(ctx context.Context, log *slog.Logger, path string, hangups <-chan 
 		case <-look.C:
 		}
 
-		held, err := os.Stat(path)
+		info, err := os.Stat(path)
 		switch {
-		case err == nil && held.Size() > logLimit:
-			if moveErr := os.Rename(path, path+".1"); moveErr != nil {
-				log.Warn("the log can't be moved aside", "path", path, "error", moveErr)
+		case err == nil && info.Size() > logLimit:
+			if err := os.Rename(path, path+".1"); err != nil {
+				log.Warn("the log can't be moved aside", "path", path, "error", err)
 				continue
 			}
-		case err == nil && stderrIs(held):
+		case err == nil && stderrIs(info):
 			continue
 		}
 

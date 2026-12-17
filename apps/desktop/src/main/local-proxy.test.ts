@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -185,18 +185,35 @@ describe("startLocalProxy", () => {
     expect(upstream.lastCredential()).toBeUndefined();
   });
 
-  it("proxies / to the Unix socket upstream by default when rendererDist is omitted", async () => {
+  it("loads pages from the server, and asks again while no server answers", async () => {
     const upstream = await startMockUpstream();
     const proxy = await startLocalProxy({ socketPath: upstream.socketPath });
+    const away = await startLocalProxy({ socketPath: join(upstream.dir, "gone.sock") });
 
-    cleanups.push(() => proxy.close());
+    cleanups.push(
+      () => proxy.close(),
+      () => away.close(),
+    );
 
-    const credential = { "x-nyte-shell-token": proxy.token };
-
-    const root = await fetch(`${proxy.origin}/`, { headers: credential });
+    const root = await fetch(`${proxy.origin}/`, {
+      headers: { "x-nyte-shell-token": proxy.token, "sec-fetch-dest": "document" },
+    });
 
     expect(root.status).toBe(200);
     expect(await root.text()).toBe("ok:/");
+
+    const starting = await fetch(`${away.origin}/`, {
+      headers: { "x-nyte-shell-token": away.token, "sec-fetch-dest": "document" },
+    });
+
+    expect(starting.status).toBe(503);
+    expect(await starting.text()).toContain('http-equiv="refresh"');
+
+    const asset = await fetch(`${away.origin}/assets/app.js`, {
+      headers: { "x-nyte-shell-token": away.token },
+    });
+
+    expect(asset.status).toBe(502);
   });
 
   it("requires exact Origin, Host, and shell credential on WebSocket upgrade", async () => {
@@ -276,46 +293,6 @@ describe("startLocalProxy", () => {
     });
 
     expect(hmr).toBe("vite-hmr");
-  });
-
-  it("marks only /assets/* files immutable when rendererDist is explicitly passed", async () => {
-    const upstream = await startMockUpstream();
-    const distDir = join(upstream.dir, "dist");
-
-    mkdirSync(join(distDir, "assets"), { recursive: true });
-    writeFileSync(join(distDir, "index.html"), "<!doctype html><html><body>disk</body></html>");
-    writeFileSync(join(distDir, "favicon.ico"), "ico-data");
-    writeFileSync(join(distDir, "assets", "app-a1b2c3d4.js"), "console.log('ok');");
-
-    const proxy = await startLocalProxy({ socketPath: upstream.socketPath, rendererDist: distDir });
-
-    cleanups.push(() => proxy.close());
-
-    const credential = { "x-nyte-shell-token": proxy.token };
-
-    const indexRes = await fetch(`${proxy.origin}/`, { headers: credential });
-
-    expect(indexRes.status).toBe(200);
-    expect(indexRes.headers.get("cache-control")).toBe("no-cache");
-    expect(await indexRes.text()).toContain("disk");
-
-    const deepLinkRes = await fetch(`${proxy.origin}/chats/abc`, { headers: credential });
-
-    expect(deepLinkRes.status).toBe(200);
-    expect(deepLinkRes.headers.get("cache-control")).toBe("no-cache");
-    expect(await deepLinkRes.text()).toContain("disk");
-
-    const faviconRes = await fetch(`${proxy.origin}/favicon.ico`, { headers: credential });
-
-    expect(faviconRes.status).toBe(200);
-    expect(faviconRes.headers.get("cache-control")).toBe("no-cache");
-    expect(await faviconRes.text()).toBe("ico-data");
-
-    const assetRes = await fetch(`${proxy.origin}/assets/app-a1b2c3d4.js`, { headers: credential });
-
-    expect(assetRes.status).toBe(200);
-    expect(assetRes.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    expect(await assetRes.text()).toBe("console.log('ok');");
   });
 
   it("listens on the port it kept, so the page's origin and storage outlive a relaunch", async () => {

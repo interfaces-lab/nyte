@@ -1,15 +1,20 @@
 import { expect, test } from "vitest";
-import { connectRpc, RpcError, startAgent } from "../../src/agents/rpc-process.ts";
-import type { AgentProcess } from "../../src/agents/rpc-process.ts";
+import { RpcError, spawnRpcProcess } from "../../src/agents/rpc-process.ts";
+import type { RpcOptions, RpcProcess } from "../../src/agents/rpc-process.ts";
 
-function agent(script: string, name?: string): Promise<AgentProcess> {
-  return startAgent({
-    name,
-    command: process.execPath,
-    args: ["-e", script],
-    cwd: process.cwd(),
-    env: process.env,
-  });
+const IGNORE: RpcOptions = {
+  includeJsonRpcVersion: true,
+  onNotification: () => undefined,
+  onRequest: async (method) => {
+    throw new RpcError(method, -32_601, "no such method");
+  },
+};
+
+function agent(script: string, name?: string, options = IGNORE): Promise<RpcProcess> {
+  return spawnRpcProcess(
+    { name, command: process.execPath, args: ["-e", script], cwd: process.cwd(), env: process.env },
+    options,
+  );
 }
 
 function alive(pid: number): boolean {
@@ -22,21 +27,25 @@ function alive(pid: number): boolean {
   }
 }
 
-test("records are split on line feeds only, and a line that isn't JSON is dropped", async () => {
+test("messages are split on line feeds only, and a line that isn't JSON is dropped", async () => {
+  const notes: unknown[] = [];
   const started = await agent(
-    String.raw`process.stdout.write('{"text":"a\u2028b"}\r\nnot json\n\n{"n":' + '2}\n')`,
+    String.raw`process.stdout.write('{"method":"n","params":"a\u2028b"}\r\nnot json\n\n{"method":"n","params":' + '2}\n')`,
+    undefined,
+    { ...IGNORE, onNotification: (_, params) => notes.push(params) },
   );
-  const records: unknown[] = [];
 
-  for await (const record of started.messages) records.push(record);
-
-  expect(records).toEqual([{ text: "a\u2028b" }, { n: 2 }]);
+  await started.closed;
+  expect(notes).toEqual(["a\u2028b", 2]);
   expect(await started.exited).toMatchObject({ code: 0 });
 });
 
 test("start failure rejects, and a write to a dead process says how it ended", async () => {
   await expect(
-    startAgent({ command: "/nonexistent/agent", args: [], cwd: process.cwd(), env: process.env }),
+    spawnRpcProcess(
+      { command: "/nonexistent/agent", args: [], cwd: process.cwd(), env: process.env },
+      IGNORE,
+    ),
   ).rejects.toThrow();
 
   const started = await agent(
@@ -45,13 +54,13 @@ test("start failure rejects, and a write to a dead process says how it ended", a
   );
 
   await started.exited;
-  await expect(started.write({ hello: 1 })).rejects.toThrow(
+  await expect(started.notify("hello", 1)).rejects.toThrow(
     "Broken exited with code 3 before it was done. It said: this build is broken",
   );
 
   const dying = await agent(`console.error("no licence"); process.exit(4)`, "Dying");
   const written = await Promise.allSettled(
-    Array.from({ length: 50 }, () => dying.write({ filler: "x".repeat(4096) })),
+    Array.from({ length: 50 }, () => dying.notify("filler", "x".repeat(4096))),
   );
 
   for (const each of written) {
@@ -66,20 +75,16 @@ test("start failure rejects, and a write to a dead process says how it ended", a
 });
 
 test("kill ends the process and what it started", async () => {
+  const child = Promise.withResolvers<number>();
   const started = await agent(
     `const { spawn } = require("node:child_process");
      const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-     console.log(JSON.stringify({ child: child.pid }));
+     console.log(JSON.stringify({ method: "child", params: child.pid }));
      setInterval(() => {}, 1000);`,
+    undefined,
+    { ...IGNORE, onNotification: (_, params) => child.resolve(Number(params)) },
   );
-  let grandchild = 0;
-
-  for await (const record of started.messages) {
-    if (typeof record === "object" && record !== null && "child" in record) {
-      grandchild = Number(record.child);
-      break;
-    }
-  }
+  const grandchild = await child.promise;
 
   expect(alive(grandchild)).toBe(true);
   await started.kill();
@@ -102,11 +107,9 @@ const PEER = `
 `;
 
 test("requests, notifications and an agent's own requests cross in both directions", async () => {
-  const started = await agent(PEER, "Peer");
   const notes: [string, unknown][] = [];
   const answered = Promise.withResolvers<unknown>();
-  const rpc = connectRpc(started, {
-    name: "Peer",
+  const rpc = await agent(PEER, "Peer", {
     includeJsonRpcVersion: true,
     onNotification(method, params) {
       notes.push([method, params]);

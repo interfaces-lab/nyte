@@ -1,12 +1,12 @@
 @layer properties, theme, base, priority1, priority2, priority3, priority4, priority5, priority6, components, utilities;
 @import "tailwindcss";
 @import "@nyte-ai/ui/styles/tailwind.css";
-@import "@nyte-ai/ui/fonts/inter.css";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/inter/opsz-italic.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "./layout.css";
-@import "./docs.css";
 @import "./design.css";
 @import "./field-trip.css";
 
@@ -18,7 +18,7 @@
 }
 
 :root {
-  --font-inter: "InterVariable";
+  --font-inter: "Inter Variable";
   --font-geist-sans: "Geist Variable";
   --font-geist-mono: "Geist Mono Variable";
   --font-geist-pixel-square: "Geist Pixel Square";
@@ -115,9 +115,6 @@
   --text-section: clamp(1.75rem, 1.1rem + 1.9vw, 2.75rem);
   --text-section--line-height: 1.05;
   --text-section--letter-spacing: -0.035em;
-  --text-stat: clamp(2rem, 1.4rem + 2.4vw, 3.5rem);
-  --text-stat--line-height: 1.08;
-  --text-stat--letter-spacing: -0.01em;
   --tracking-mark: -0.04em;
 
   --shadow-plate-key: 0 1px 2px rgb(0 0 40 / 0.2), 0 6px 16px -6px rgb(0 0 40 / 0.4);
@@ -233,18 +230,6 @@
   .shiki {
     font-variant-ligatures: none;
     tab-size: 2;
-  }
-
-  .docs-mermaid {
-    margin: 16px 0;
-    overflow-x: auto;
-  }
-
-  .docs-mermaid svg {
-    display: block;
-    margin-inline: auto;
-    height: auto;
-    max-width: 100%;
   }
 
   .landing-plate {

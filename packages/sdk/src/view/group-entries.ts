@@ -1,7 +1,6 @@
-import { showsThinking } from "./tool-words.ts";
-import type { ThinkingMessage, ToolMessage } from "./tool-words.ts";
-import type { StepMessage } from "./turn-parts.ts";
-import { partKey } from "./work-to-messages.ts";
+import type { StepPart } from "./turn-groups.ts";
+import { partKey } from "./step-parts.ts";
+import type { ThinkingPart, ToolPart } from "./step-parts.ts";
 
 const BROWSER_TOOLS = [
   "browser_open",
@@ -18,7 +17,7 @@ const BROWSER_TOOLS = [
 
 /** One thing the agent did in its browser: the call, and which of the browser's tools it is. */
 export interface BrowserStep {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly tool: (typeof BROWSER_TOOLS)[number];
 }
 
@@ -30,14 +29,14 @@ export type StepEntry =
   | {
       readonly kind: "thinking";
       readonly key: string;
-      readonly message: ThinkingMessage;
+      readonly part: ThinkingPart;
       readonly markdown: string;
     }
   | {
       readonly kind: "tool";
       readonly key: string;
-      readonly message: ToolMessage;
-      readonly calls: readonly ToolMessage[];
+      readonly call: ToolPart;
+      readonly calls: readonly ToolPart[];
     }
   | { readonly kind: "browser"; readonly key: string; readonly steps: readonly BrowserStep[] };
 
@@ -46,48 +45,43 @@ export type StepEntry =
  * `mergeThinking`.
  */
 export function stepEntries(
-  messages: readonly StepMessage[],
+  parts: readonly StepPart[],
   mergeThinking: boolean,
 ): readonly StepEntry[] {
   const entries: StepEntry[] = [];
 
-  for (const message of messages) {
+  for (const part of parts) {
     const previous = entries.at(-1);
 
-    if (showsThinking(message)) {
-      if (message.state.markdown.trim() === "") continue;
+    if (part.kind === "thinking") {
+      if (part.markdown.trim() === "") continue;
 
       if (mergeThinking && previous?.kind === "thinking") {
         entries[entries.length - 1] = {
           ...previous,
-          message,
-          markdown: `${previous.markdown}\n\n${message.state.markdown}`,
+          part,
+          markdown: `${previous.markdown}\n\n${part.markdown}`,
         };
         continue;
       }
 
-      entries.push({
-        kind: "thinking",
-        key: partKey(message),
-        message,
-        markdown: message.state.markdown,
-      });
+      entries.push({ kind: "thinking", key: partKey(part), part, markdown: part.markdown });
       continue;
     }
 
-    const tool = BROWSER_TOOLS.find((name) => name === message.state.name);
+    const tool = BROWSER_TOOLS.find((name) => name === part.name);
 
     if (tool !== undefined) {
       if (previous?.kind === "browser") {
         entries[entries.length - 1] = {
           ...previous,
-          steps: [...previous.steps, { message, tool }],
+          steps: [...previous.steps, { call: part, tool }],
         };
-      } else entries.push({ kind: "browser", key: message.id, steps: [{ message, tool }] });
+      } else entries.push({ kind: "browser", key: part.id, steps: [{ call: part, tool }] });
       continue;
     }
 
-    entries.push({ kind: "tool", key: message.id, message, calls: message.calls ?? [] });
+    entries.push({ kind: "tool", key: part.id, call: part, calls: part.calls ?? [] });
   }
 
   return entries;

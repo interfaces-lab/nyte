@@ -7,7 +7,7 @@ import { getShellBridge } from "../lib/shell-bridge.ts";
  * `/api/data` that follow a terminal's output, on the same server and through the same proxy.
  */
 export interface TerminalHost {
-  readonly connection: Pick<Connection, "call">;
+  readonly connection: Pick<Connection, "call" | "watch">;
   readonly open: (path: string, protocol: string) => LaneSocket;
   /** This device's name, which another device's terminal shows while this one owns the size. */
   readonly name: string;
@@ -15,8 +15,7 @@ export interface TerminalHost {
 
 const hosts = new WeakMap<Connection, TerminalHost>();
 
-/** The URL the window's control socket dials, with `path` in place of `/api/control`. */
-export function serverSocketUrl(path: string, search: string, location: Location): string {
+function serverSocketUrl(path: string, search: string, location: Location): string {
   const override = new URLSearchParams(search).get("ws");
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const url = new URL(

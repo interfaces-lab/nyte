@@ -29,7 +29,7 @@ func forwardCommand(e *env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "forward [<HOST>:]<PORT>",
-		Short: "Reach a TCP port on the server's machine through a port on this one",
+		Short: "Reach a TCP port on the server's machine through one here",
 		Long: "nyte forward listens on 127.0.0.1 here, prints the address it listens on, and\n" +
 			"carries each connection to that address to the port on the server's machine,\n" +
 			"until you press Ctrl+C. Without a host the server connects to its own\n" +
@@ -59,7 +59,6 @@ type forwarding struct {
 	port       int
 
 	mu     sync.Mutex
-	open   map[*net.TCPConn]bool
 	warned bool
 }
 
@@ -101,8 +100,8 @@ func (e *env) forward(target string, localPort int) error {
 	defer func() { _ = control.Close() }()
 
 	var listed ports.Listening
-	if err = control.Call(ctx, "ports.list", nil, &listed); err != nil {
-		return lostServer(p, "ports.list", err)
+	if err = control.First(ctx, "ports.watch", nil, &listed); err != nil {
+		return lostServer(p, "ports.watch", err)
 	}
 
 	local := net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort))
@@ -139,7 +138,7 @@ func (e *env) forward(target string, localPort int) error {
 	if host == "" && at < 0 && listed.Complete {
 		_, _ = fmt.Fprintln(e.stderr)
 		e.warn("Nothing on the Nyte server's machine listens on port "+portText+" yet",
-			step{label: "See what does", argv: []string{"nyte", "api", "call", "ports.list"}})
+			step{label: "See what does", argv: []string{"nyte", "api", "call", "ports.watch", "--first"}})
 	}
 
 	_, _ = fmt.Fprintln(e.stderr)
@@ -152,34 +151,23 @@ func (e *env) forward(target string, localPort int) error {
 	}()
 	context.AfterFunc(ctx, func() { _ = listener.Close() })
 
-	carried := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port, open: map[*net.TCPConn]bool{}}
+	f := &forwarding{e: e, control: control, httpClient: connections.Client(p.owner), paths: p, host: host, port: port}
 	var wg sync.WaitGroup
-
 	for {
 		accepted, err := listener.Accept()
 		if err != nil {
 			break
 		}
 		conn := accepted.(*net.TCPConn)
-
-		carried.mu.Lock()
-		carried.open[conn] = true
-		carried.mu.Unlock()
-
 		wg.Go(func() {
-			carried.carry(ctx, stop, conn)
-			carried.mu.Lock()
-			delete(carried.open, conn)
-			carried.mu.Unlock()
+			// Stopping resets the connections still carried.
+			defer context.AfterFunc(ctx, func() {
+				_ = conn.SetLinger(0)
+				_ = conn.Close()
+			})()
+			f.carry(ctx, stop, conn)
 		})
 	}
-
-	carried.mu.Lock()
-	for conn := range carried.open {
-		_ = conn.SetLinger(0)
-		_ = conn.Close()
-	}
-	carried.mu.Unlock()
 	wg.Wait()
 
 	if failed, ok := errors.AsType[*failure](context.Cause(ctx)); ok {
@@ -224,7 +212,7 @@ func (f *forwarding) carry(ctx context.Context, stop context.CancelCauseFunc, co
 		f.warned = true
 		_, _ = fmt.Fprintln(f.e.stderr)
 		f.e.warn("A connection was reset on the Nyte server's side",
-			step{label: "See what listens on the server's machine", argv: []string{"nyte", "api", "call", "ports.list"}},
+			step{label: "See what listens on the server's machine", argv: []string{"nyte", "api", "call", "ports.watch", "--first"}},
 			row{"Server reported", printable(reset.Reason)})
 	}
 }

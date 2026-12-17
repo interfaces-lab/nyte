@@ -64,8 +64,6 @@ sql:
               type: Chat
               pointer: true
             nullable: true
-          - column: inbox.held
-            go_type: bool
           - column: entries.id
             go_type: github.com/interfaces-lab/nyte/server/id.Entry
           - column: entries.chat

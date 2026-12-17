@@ -13,8 +13,7 @@ import { useMutation } from "../lib/use-mutation.ts";
 import type { SettingsGroup as PluginGroup } from "./placement.ts";
 import { OptionSelect, SettingsRow, SettingsSection } from "./rows.tsx";
 
-/** Sends one setting's new value with `settings.set`; `settings.watch` brings it back. */
-export function useApplySetting(connection: Connection) {
+function useApplySetting(connection: Connection) {
   return useMutation({
     mutationFn: (input: { readonly id: string; readonly value: Json }) =>
       connection.call("settings.set", input),

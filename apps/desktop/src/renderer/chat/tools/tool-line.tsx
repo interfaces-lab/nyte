@@ -8,7 +8,6 @@ import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import {
-  customTool,
   delegateSubject,
   fileUrl,
   placeName,
@@ -16,11 +15,11 @@ import {
   toolNoun,
   toolVerbs,
 } from "@nyte-ai/sdk/view";
-import type { CustomTool, ToolClass, ToolMessage, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart, ToolStatus, ToolTense } from "@nyte-ai/sdk/view";
 import { useFileOpener } from "../open-file-context.ts";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
-import { ToolImages, toolImages } from "./tool-images.tsx";
+import { ToolImages } from "./tool-images.tsx";
 import { ToolOutputText, excerptText, outputExcerpt } from "./tool-output.tsx";
 import { useFullResult } from "./use-full-result.ts";
 import { MorphText } from "../../shared/morph-text.tsx";
@@ -149,42 +148,39 @@ export const toolLineStyles = create({
   },
 });
 
-function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: ToolTense): CustomTool {
+interface LineCopy {
+  readonly name?: string;
+  readonly place?: string;
+  readonly detail?: string;
+}
+
+function lineCopy(toolClass: LineToolClass, cwd: string | undefined, tense: ToolTense): LineCopy {
   switch (toolClass.kind) {
     case "read":
     case "list": {
       const place = placeName(toolClass.path, cwd);
 
-      return {
-        verbs: toolVerbs(toolClass),
-        detail: tense === "none" ? `${place} ${toolNoun(toolClass) ?? ""}` : place,
-      };
+      return { detail: tense === "none" ? `${place} ${toolNoun(toolClass) ?? ""}` : place };
     }
 
     case "search": {
       const place = toolClass.path === undefined ? undefined : placeName(toolClass.path, cwd);
 
       return tense === "none"
-        ? { verbs: toolVerbs(toolClass), detail: `${toolClass.query} ${toolNoun(toolClass) ?? ""}` }
-        : { verbs: toolVerbs(toolClass), name: toolClass.query, server: place };
+        ? { detail: `${toolClass.query} ${toolNoun(toolClass) ?? ""}` }
+        : { name: toolClass.query, place };
     }
 
     case "delegate": {
       const subject = delegateSubject(toolClass);
 
-      return {
-        verbs: toolVerbs(toolClass),
-        detail: tense === "none" ? `${subject} ${toolNoun(toolClass) ?? ""}` : subject,
-      };
+      return { detail: tense === "none" ? `${subject} ${toolNoun(toolClass) ?? ""}` : subject };
     }
 
-    case "custom": {
-      const tool = customTool(toolClass.label);
+    case "custom":
+      if (toolClass.verbs === undefined) return { name: toolClass.name };
 
-      if (tense === "none" && tool.name === undefined) return { ...tool, detail: toolClass.label };
-
-      return toolClass.detail === undefined ? tool : { ...tool, detail: toolClass.detail };
-    }
+      return { detail: tense === "none" ? toolClass.name : toolClass.detail };
 
     default: {
       const _exhaustive: never = toolClass;
@@ -213,11 +209,11 @@ export function ToolOutcome({ status }: { readonly status: ToolStatus }): ReactE
 
 /** A tool's line, and under it the images the call returned. */
 export function ToolLineView(input: {
-  message: ToolMessage;
+  call: ToolPart;
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
-  const images = toolImages(input.message);
+  const images = input.call.images;
 
   if (images.length === 0) return <ToolLineRow {...input} />;
 
@@ -230,22 +226,20 @@ export function ToolLineView(input: {
 }
 
 function ToolLineRow({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  message: ToolMessage;
+  call: ToolPart;
   toolClass: LineToolClass;
   cwd: string | undefined;
 }): ReactElement {
   const opener = useFileOpener();
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const state = useFullResult(message, expanded);
-  const facts = toolFacts(message, {
-    state,
+  const facts = toolFacts(useFullResult(call, expanded), {
     verbs: toolVerbs(toolClass),
-    output: "progress-while-running",
+    output: "progress",
   });
   const { status, running, output: raw } = facts;
   const excerpt = outputExcerpt(raw.trimEnd());
@@ -285,7 +279,7 @@ function ToolLineRow({
               {copy.name}
             </span>
           )}
-          {copy.server !== undefined && ` in ${copy.server}`}
+          {copy.place !== undefined && ` in ${copy.place}`}
           {copy.name === undefined && copy.detail}
         </span>
       )}

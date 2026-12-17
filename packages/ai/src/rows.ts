@@ -1,4 +1,4 @@
-import type { ProviderRow } from "./plugin.ts";
+import type { ProviderRow } from "./provider.ts";
 
 /** The providers Nyte calls itself. */
 export const BUILTIN_PROVIDERS: readonly ProviderRow[] = [

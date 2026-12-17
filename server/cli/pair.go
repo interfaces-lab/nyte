@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,8 +89,8 @@ func (e *env) rename(name string) error {
 	var renamed struct {
 		Name string `json:"name"`
 	}
-	if decodeErr := json.Unmarshal(answer, &renamed); decodeErr != nil {
-		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable name", rows: []row{{"Reason", decodeErr.Error()}}}
+	if err := json.Unmarshal(answer, &renamed); err != nil {
+		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable name", rows: []row{{"Reason", err.Error()}}}
 	}
 	e.done("Renamed the Nyte server", row{"Name", printable(renamed.Name)})
 	return nil
@@ -157,8 +158,8 @@ func (e *env) pair() error {
 		QR    []string  `json:"qr"`
 		Until time.Time `json:"until"`
 	}
-	if decodeErr := json.Unmarshal(answer, &opened); decodeErr != nil {
-		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable pairing code", rows: []row{{"Reason", decodeErr.Error()}}}
+	if err := json.Unmarshal(answer, &opened); err != nil {
+		return &failure{reason: "failed", exit: exitFailed, headline: "The Nyte server returned an unreadable pairing code", rows: []row{{"Reason", err.Error()}}}
 	}
 
 	qr := drawQR(opened.QR)
@@ -169,35 +170,37 @@ func (e *env) pair() error {
 		}
 		qr = painted.String()
 	}
-	if _, writeErr := fmt.Fprint(e.stdout, qr); writeErr != nil {
-		_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, probeWithin, nil)
-		return writeErr
+	withdraw := func() { _, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, probeWithin, nil) }
+	if _, err := fmt.Fprint(e.stdout, qr); err != nil {
+		withdraw()
+		return err
 	}
 	e.note("Scan it with Nyte on the device, then compare the codes. Ctrl+C withdraws it.")
 	e.note("On a Mac, paste this link in Nyte instead: " + opened.Link)
 
-	device, deviceName, shouldClose, err := e.confirmOne(ctx, p, opened.Until)
-	if shouldClose {
-		_, _ = call(context.WithoutCancel(ctx), p, "server.pairing.close", nil, probeWithin, nil)
-	}
+	paired, err := e.confirmOne(ctx, p, opened.Until, withdraw)
 	if err != nil {
 		return err
 	}
-	e.done("Paired "+printable(deviceName), row{"Key", device})
+	e.done("Paired "+printable(paired.Name), row{"Key", paired.Device})
 	return nil
 }
 
-func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device, name string, shouldClose bool, err error) {
+// confirmOne asks on the terminal about each device that asks to pair while
+// the pairing code that expires at until is open, and answers with the one
+// confirmed. Unless the code expired or was replaced, it calls withdraw when
+// it fails.
+func (e *env) confirmOne(ctx context.Context, p paths, until time.Time, withdraw func()) (pairingRequest, error) {
 	events := make(chan pairing, 1)
 	watching, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 
 	watched := make(chan error, 1)
 	go func() {
-		_, watchErr := call(watching, p, "server.pairing.watch", nil, answerWithin, func(raw jsontext.Value) error {
+		_, err := call(watching, p, "server.pairing.watch", nil, answerWithin, func(raw jsontext.Value) error {
 			var seen pairing
-			if decodeErr := json.Unmarshal(raw, &seen); decodeErr != nil {
-				return decodeErr
+			if err := json.Unmarshal(raw, &seen); err != nil {
+				return err
 			}
 			// Coalesce snapshots so the watcher never blocks while waiting on stdin.
 			select {
@@ -207,7 +210,7 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device,
 			events <- seen
 			return nil
 		})
-		watched <- watchErr
+		watched <- err
 	}()
 
 	lines := make(chan string)
@@ -226,8 +229,7 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device,
 	)
 
 	nextRequest := func(reqs []pairingRequest) *pairingRequest {
-		for i := range reqs {
-			req := reqs[i]
+		for _, req := range reqs {
 			if asked[req.Device+" "+req.Code] {
 				continue
 			}
@@ -246,61 +248,47 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device,
 		return nil
 	}
 
-	windowClosed := func() error {
-		return &failure{
-			reason:   "conflict",
-			exit:     exitFailed,
-			headline: "The pairing code expired or was replaced before a device was confirmed",
-			next:     []step{{label: "Show a new one", argv: []string{"nyte", "server", "pair"}}},
+	// A prompt left unanswered ends its line before anything else is said.
+	defer func() {
+		if prompted != nil {
+			_, _ = fmt.Fprintln(e.stderr)
 		}
+	}()
+	fail := func(err error) (pairingRequest, error) {
+		withdraw()
+		return pairingRequest{}, err
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
-			if prompted != nil {
-				_, _ = fmt.Fprintln(e.stderr)
+			return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"})
+		case err := <-watched:
+			if err == nil {
+				err = &failure{reason: "unknown_outcome", exit: exitFailed, headline: "The Nyte server ended the pairing stream before a device was confirmed"}
 			}
-			return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
-		case watchErr := <-watched:
-			if prompted != nil {
-				_, _ = fmt.Fprintln(e.stderr)
-			}
-			if watchErr == nil {
-				return "", "", true, &failure{reason: "unknown_outcome", exit: exitFailed, headline: "The Nyte server ended the pairing stream before a device was confirmed"}
-			}
-			return "", "", true, watchErr
+			return fail(err)
 		case seen := <-events:
 			latest = seen
 			if seen.Window == nil || !seen.Window.Until.Equal(until) {
-				if prompted != nil {
-					_, _ = fmt.Fprintln(e.stderr)
+				return pairingRequest{}, &failure{
+					reason:   "conflict",
+					exit:     exitFailed,
+					headline: "The pairing code expired or was replaced before a device was confirmed",
+					next:     []step{{label: "Show a new one", argv: []string{"nyte", "server", "pair"}}},
 				}
-				return "", "", false, windowClosed()
 			}
-			if prompted != nil {
-				stillWaiting := false
-				for _, req := range seen.Window.Requests {
-					if req.Device == prompted.Device && req.Code == prompted.Code {
-						stillWaiting = true
-						break
-					}
-				}
-				if !stillWaiting {
-					_, _ = fmt.Fprintln(e.stderr)
-					e.note("That request is no longer waiting.")
-					prompted = nil
-				}
+			if prompted != nil && !slices.ContainsFunc(seen.Window.Requests, func(req pairingRequest) bool { return req.Device == prompted.Device && req.Code == prompted.Code }) {
+				_, _ = fmt.Fprintln(e.stderr)
+				e.note("That request is no longer waiting.")
+				prompted = nil
 			}
 			if prompted == nil {
 				prompted = nextRequest(seen.Window.Requests)
 			}
 		case line, ok := <-lines:
 			if !ok {
-				if prompted != nil {
-					_, _ = fmt.Fprintln(e.stderr)
-				}
-				return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code: there was no answer"}
+				return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code: there was no answer"})
 			}
 			if prompted == nil {
 				// Ignore stray Enter presses typed while no prompt is active.
@@ -313,23 +301,20 @@ func (e *env) confirmOne(ctx context.Context, p paths, until time.Time) (device,
 			if answer := strings.ToLower(strings.TrimSpace(line)); answer == "y" || answer == "yes" {
 				method = "server.pairing.confirm"
 			}
-			if _, err = call(ctx, p, method, map[string]string{"device": req.Device}, answerWithin, nil); err != nil {
-				if ctx.Err() != nil {
-					return "", "", true, &failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"}
-				}
-				if failed, ok := errors.AsType[*failure](err); ok && failed.reason == string(api.CodeNotFound) {
-					e.note("That request is no longer waiting.")
-					if latest.Window != nil && latest.Window.Until.Equal(until) {
-						prompted = nextRequest(latest.Window.Requests)
-					}
-					continue
-				}
-				return "", "", true, err
+			_, err := call(ctx, p, method, map[string]string{"device": req.Device}, answerWithin, nil)
+			failed, refused := errors.AsType[*failure](err)
+			switch {
+			case err != nil && ctx.Err() != nil:
+				return fail(&failure{reason: "canceled", exit: exitCanceled, headline: "Withdrew the pairing code"})
+			case refused && failed.reason == string(api.CodeNotFound):
+				e.note("That request is no longer waiting.")
+			case err != nil:
+				return fail(err)
+			case method == "server.pairing.confirm":
+				return req, nil
+			default:
+				e.note("Turned it away. The code still works for another device.")
 			}
-			if method == "server.pairing.confirm" {
-				return req.Device, req.Name, false, nil
-			}
-			e.note("Turned it away. The code still works for another device.")
 			if latest.Window != nil && latest.Window.Until.Equal(until) {
 				prompted = nextRequest(latest.Window.Requests)
 			}
@@ -342,9 +327,9 @@ func (e *env) devices() error {
 	if err != nil {
 		return err
 	}
-	sigCtx, stop := stopOnSignal(stopSignals...)
+	interrupted, stop := stopOnSignal(stopSignals...)
 	defer stop()
-	ctx, cancel := context.WithCancel(sigCtx)
+	ctx, cancel := context.WithCancel(interrupted)
 	defer cancel()
 
 	var (
@@ -352,8 +337,8 @@ func (e *env) devices() error {
 		got  bool
 	)
 	_, err = call(ctx, p, "server.pairing.watch", nil, answerWithin, func(raw jsontext.Value) error {
-		if decodeErr := json.Unmarshal(raw, &seen); decodeErr != nil {
-			return decodeErr
+		if err := json.Unmarshal(raw, &seen); err != nil {
+			return err
 		}
 		got = true
 		cancel()

@@ -74,7 +74,7 @@ export function dialer(endpoint: Endpoint): Dial {
   return () => new WebSocket(url);
 }
 
-export function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
+function serverNotRunning(endpoint: Endpoint, cause: string): CliError {
   return endpoint.kind === "local"
     ? new CliError("server_not_running", "The Nyte server isn't running.", {
         details: [{ label: "Home", value: endpoint.home }],

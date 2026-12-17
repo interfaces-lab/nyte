@@ -1,16 +1,16 @@
 import { Keyboard } from "react-native";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Button, Image, Section, Text } from "@expo/ui/swift-ui";
 import { disabled } from "@expo/ui/swift-ui/modifiers";
 import { formatWholeDuration, taskEnded } from "@nyte-ai/sdk/view";
 import type { JobTask } from "@nyte-ai/sdk/view";
 import { describeError } from "../computers/connection.ts";
 import { useConnection } from "../computers/host-context.tsx";
-import { useSecondClock } from "../ui/second-clock.ts";
+import { useClockValue } from "../ui/second-clock.ts";
 import { GlassButton } from "../ui/glass-button.tsx";
 import { toast } from "../ui/toast.tsx";
 import { terminalsHref } from "../terminal/terminal-list.ts";
-import { useActiveChat } from "./active-chat.tsx";
+import { useChatStructure } from "./active-chat.tsx";
 import { spelledStatus } from "./agent-status.ts";
 import { useChatTasks } from "./chat-tasks.tsx";
 
@@ -24,11 +24,12 @@ const MINUTE = 60_000;
  */
 export function TerminalsPill() {
   const connection = useConnection();
-  const active = useActiveChat();
+  const folder = useChatStructure().folder;
+  const focused = useIsFocused();
   const tasks = useChatTasks();
   const jobs = tasks.jobs.filter((job) => !taskEnded(job.state));
   const stoppable = jobs.filter((job) => job.live);
-  const now = useSecondClock(jobs.length > 0);
+  const now = useClockValue(focused && jobs.length > 0, (time) => time - (time % MINUTE));
 
   if (jobs.length === 0) return null;
   const count = `${String(jobs.length)} ${jobs.length === 1 ? "terminal" : "terminals"}`;
@@ -90,7 +91,7 @@ export function TerminalsPill() {
             systemImage="apple.terminal"
             onPress={() => {
               Keyboard.dismiss();
-              router.push(terminalsHref({ kind: "chat", chat: tasks.chat }, active.folder));
+              router.push(terminalsHref({ kind: "chat", chat: tasks.chat }, folder));
             }}
           />
         </>

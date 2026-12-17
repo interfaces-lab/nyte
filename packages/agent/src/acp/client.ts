@@ -2,9 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ModelsModel, StoreThinking } from "@nyte-ai/sdk/server";
 import { exitReason, RpcError, spawnRpcProcess } from "../agents/rpc-process.ts";
 import type { AgentCommand, RpcCallOptions, RpcProcess } from "../agents/rpc-process.ts";
-import { parseThinkingLevel, selectThinkingLevel, THINKING_LEVELS } from "../agents/thinking.ts";
 import type { Listed } from "../providers/provider.ts";
 import { errorMessage, nonEmpty, record, records } from "../read.ts";
+import { parseThinkingLevel, pickThinking, THINKING_LEVELS } from "../thinking.ts";
 import { VERSION } from "../version.ts";
 import {
   detectProtocolGeneration,
@@ -49,7 +49,7 @@ export type PromptBlock =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
-export interface SessionHandler {
+interface SessionHandler {
   update(update: SessionUpdate): void;
   permission(request: PermissionRequest): Promise<string | undefined>;
 }
@@ -118,7 +118,6 @@ export async function connectAcp(options: {
   let generation: AcpProtocolGeneration = 1;
 
   const rpc = await spawnRpcProcess(options.command, {
-    name: processName,
     includeJsonRpcVersion: true,
     onNotification(method, params) {
       if (method !== "session/update") return;
@@ -467,7 +466,7 @@ function createSessionHandle(
 
       if (option === undefined) return;
       const offered = readThinkingLevels(option);
-      const selected = selectThinkingLevel(requested, [...offered.keys()], "nearest");
+      const selected = pickThinking(requested, [...offered.keys()]);
       const value = selected === undefined ? undefined : offered.get(selected);
 
       if (value !== undefined && value !== option.current) {
@@ -587,8 +586,6 @@ async function discoverSessionModels(
     models.push({
       id: choice.value,
       name: choice.name,
-      context_window: 0,
-      max_tokens: 0,
       ...traits,
       ...thinkingInfo,
     });

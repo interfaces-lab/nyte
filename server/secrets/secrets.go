@@ -1,24 +1,28 @@
+// Package secrets keeps the owner's secrets, such as API keys, in files only
+// the owner can read. An agent's command uses a secret by its file's path, so
+// the value never passes through a chat. A secret can expire after a number
+// of days.
 package secrets
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-const nameLimit = 128
-
-// Secrets stores owner-readable secret files isolated from client reads.
+// Secrets is the service that keeps the secrets in a folder.
 type Secrets struct {
 	dir    string
 	mu     sync.Mutex
@@ -26,16 +30,35 @@ type Secrets struct {
 	closed bool
 }
 
-// New returns a Secrets store backed by dir.
+// New returns the service for the secrets kept in dir.
 func New(dir string) *Secrets {
 	return &Secrets{dir: dir}
 }
 
 type putParams struct {
 	api.Object
-	Name  string `json:"name" jsonschema:"letters, digits and underscores, not starting with a digit, such as GITHUB_TOKEN"`
+	Name  Name   `json:"name" jsonschema:"such as GITHUB_TOKEN"`
 	Value string `json:"value"`
-	Days  int    `json:"days,omitzero" jsonschema:"days to keep this secret, 1 to 30, omitted for no expiry"`
+	Days  days   `json:"days,omitzero" jsonschema:"days to keep this secret, omitted for no expiry"`
+}
+
+// Name is a secret's name: letters, digits and underscores, not starting
+// with a digit, at most 128 bytes.
+type Name string
+
+var validName = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+
+// JSONSchema returns the JSON Schema the API checks a Name against.
+func (Name) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Pattern: validName.String()}
+}
+
+// days is how many days a secret is kept, up to 30. Zero is the same as
+// left out: the secret is kept until it is removed.
+type days int
+
+func (days) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "integer", Minimum: new(0.0), Maximum: new(30.0)}
 }
 
 type putResult struct {
@@ -61,7 +84,7 @@ type listResult struct {
 	Secrets []Secret `json:"secrets"`
 }
 
-// Methods returns the RPC methods served by Secrets.
+// Methods returns the API methods the service serves.
 func (s *Secrets) Methods() []api.Method {
 	return []api.Method{
 		api.Define("secrets.put", "Keep a secret the owner gave, such as an API key an agent asked for, in a file only the owner can read, replacing one of the same name, and answer with the file's path. Hand a command the path, never the value: the model doesn't see what the file holds.", s.put),
@@ -71,17 +94,12 @@ func (s *Secrets) Methods() []api.Method {
 }
 
 func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, error) {
-	switch {
-	case !validName(p.Name):
-		return putResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("secrets.put: name is %q; give letters, digits and underscores, not starting with a digit, at most %d bytes", p.Name, nameLimit)}
-	case p.Days < 0 || p.Days > 30:
-		return putResult{}, &api.Error{Code: api.CodeBadRequest, Message: "secrets.put: give 1 to 30 days or omit days to keep the secret"}
-	}
+	name := string(p.Name)
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return putResult{}, err
 	}
 
-	tmp, err := os.CreateTemp(s.dir, "."+p.Name+"-*")
+	tmp, err := os.CreateTemp(s.dir, "."+name+"-*")
 	if err != nil {
 		return putResult{}, err
 	}
@@ -93,9 +111,9 @@ func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, 
 
 	// Publish the lifetime and value in the same rename. Plain names are the
 	// permanent files written by older servers.
-	path := filepath.Join(s.dir, p.Name)
+	path := filepath.Join(s.dir, name)
 	if p.Days != 0 {
-		path += ".days-" + strconv.Itoa(p.Days)
+		path += ".days-" + strconv.Itoa(int(p.Days))
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
@@ -104,7 +122,7 @@ func (s *Secrets) put(_ context.Context, _ api.Engine, p putParams) (putResult, 
 		_ = os.Remove(tmp.Name())
 		return putResult{}, err
 	}
-	if _, err := s.scan(p.Name, path); err != nil {
+	if _, err := s.scan(name, path); err != nil {
 		return putResult{}, err
 	}
 	return putResult{Path: path}, nil
@@ -123,7 +141,8 @@ func (s *Secrets) remove(_ context.Context, _ api.Owner, p nameParams) (api.None
 	return api.None{}, err
 }
 
-// Expire removes expired secrets after startup or sleep and schedules the next expiry.
+// Expire removes the secrets that have expired and sets a timer for the next
+// to expire. The server calls it when it starts and when the machine wakes.
 func (s *Secrets) Expire() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -134,6 +153,7 @@ func (s *Secrets) Expire() error {
 	return err
 }
 
+// Close stops the expiry timer.
 func (s *Secrets) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,7 +177,7 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 	latest := make(map[string]Secret, len(entries))
 	for _, entry := range entries {
 		name, days, timed := strings.Cut(entry.Name(), ".days-")
-		if !entry.Type().IsRegular() || !validName(name) {
+		if !entry.Type().IsRegular() || !validName.MatchString(name) {
 			continue
 		}
 		info, err := entry.Info()
@@ -184,7 +204,7 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 		}
 		latest[name] = secret
 	}
-	kept := make([]Secret, 0, len(latest))
+	secrets := make([]Secret, 0, len(latest))
 	for _, secret := range latest {
 		if (secret.Name == replace && secret.Path != keep) || (!secret.ExpiresAt.IsZero() && !now.Before(secret.ExpiresAt)) {
 			if err := os.Remove(secret.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -195,19 +215,14 @@ func (s *Secrets) scan(replace, keep string) (listResult, error) {
 		if !secret.ExpiresAt.IsZero() && (next.IsZero() || secret.ExpiresAt.Before(next)) {
 			next = secret.ExpiresAt
 		}
-		kept = append(kept, secret)
+		secrets = append(secrets, secret)
 	}
-	slices.SortFunc(kept, func(a, b Secret) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(secrets, func(a, b Secret) int { return strings.Compare(a.Name, b.Name) })
 	if s.timer != nil {
 		s.timer.Stop()
 	}
 	if !next.IsZero() && !s.closed {
 		s.timer = time.AfterFunc(time.Until(next), func() { _ = s.Expire() })
 	}
-	return listResult{Secrets: kept}, nil
-}
-
-func validName(name string) bool {
-	return name != "" && len(name) <= nameLimit && (name[0] < '0' || name[0] > '9') &&
-		strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == ""
+	return listResult{Secrets: secrets}, nil
 }

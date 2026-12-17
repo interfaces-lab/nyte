@@ -29,7 +29,6 @@ import type { DefinitionTarget } from "./lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { activeTab, tabKey, tabTitle } from "./split-layout.ts";
 import type { DiffStyle, Pane, Tab } from "./split-layout.ts";
-import { flattenDocumentSymbols } from "./symbols.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { TabBoundary } from "./tab-boundary.tsx";
 import { pruneMapKey } from "./tab-drag.ts";
@@ -119,6 +118,7 @@ export function EditorPane({
   onCloseFind,
   onToggleFindReplace,
   onDiagnosticsChange,
+  symbols,
   onSymbolsChange,
   onDocumentOpened,
   onDocumentClosed,
@@ -148,6 +148,8 @@ export function EditorPane({
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
   readonly onDiagnosticsChange: (path: string, diagnostics: DocumentDiagnostics) => void;
+  /** The outline of each open file, by path. */
+  readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
   readonly onSymbolsChange: (path: string, symbols: readonly DocumentSymbol[]) => void;
   readonly onDocumentOpened?: (path: string, document: DocumentHandle) => void;
   readonly onDocumentClosed?: (path: string) => void;
@@ -156,9 +158,6 @@ export function EditorPane({
   readonly onToggleTerminal: () => void;
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
-  const [symbolsByPath, setSymbolsByPath] = useState<
-    ReadonlyMap<string, readonly DocumentSymbol[]>
-  >(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
   const diffs = useRef(new Map<string, DiffDocumentHandle>());
   const ids = useId();
@@ -176,10 +175,6 @@ export function EditorPane({
   });
   const shown =
     active !== undefined && active.kind === "file" ? (states.get(active.path) ?? CLEAN) : CLEAN;
-  const flatSymbols =
-    active !== undefined && active.kind === "file"
-      ? flattenDocumentSymbols(symbolsByPath.get(active.path) ?? [])
-      : [];
 
   const save = (overwrite: boolean): void => {
     if (active !== undefined && active.kind === "file") {
@@ -190,7 +185,6 @@ export function EditorPane({
   const pruneFileTab = (path: string): void => {
     opened.current.delete(path);
     setStates((before) => pruneMapKey(before, path));
-    setSymbolsByPath((before) => pruneMapKey(before, path));
     onDocumentClosed?.(path);
   };
 
@@ -403,7 +397,7 @@ export function EditorPane({
           <Breadcrumbs
             path={active.path}
             files={files}
-            symbols={flatSymbols}
+            symbols={symbols.get(active.path)}
             cursorSlot={documentSlotKey(pane.id, active.path)}
             onSelectFile={(path) => onOpenFile(path)}
             onSelectLine={(line) => opened.current.get(active.path)?.scrollToLine(line)}
@@ -496,10 +490,7 @@ export function EditorPane({
                       onCursor={(cursor) =>
                         cursorStore.set(documentSlotKey(pane.id, tab.path), cursor)
                       }
-                      onSymbols={(symbols) => {
-                        setSymbolsByPath((before) => new Map(before).set(tab.path, symbols));
-                        onSymbolsChange(tab.path, symbols);
-                      }}
+                      onSymbols={(found) => onSymbolsChange(tab.path, found)}
                       onOpened={(document) => {
                         opened.current.set(tab.path, document);
                         onDocumentOpened?.(tab.path, document);

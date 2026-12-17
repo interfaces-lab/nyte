@@ -6,7 +6,7 @@ import type { Link } from "./link.ts";
 import { errorMessage } from "./read.ts";
 import { RunFailure } from "./run-failure.ts";
 import { openTurn } from "./turn.ts";
-import type { Turn } from "./turn.ts";
+import type { OpenTurn, Turn } from "./turn.ts";
 
 const INITIAL_RETRY_DELAY_MS = 100;
 const MAX_RETRY_DELAY_MS = 5000;
@@ -139,16 +139,27 @@ async function executeRun(
   claimed: Events<"runs.claim">,
   claimSignal: AbortSignal,
 ): Promise<void> {
-  const opened = openTurn(manager.server, claimed, claimSignal);
-  const { server, log } = manager;
+  const { server, log, engines } = manager;
+  const { model } = claimed;
   const runId = claimed.run.id;
+  let opened: OpenTurn | undefined;
   let error: string | undefined;
   let failure: StoreFailure | undefined;
   let resets_at: string | undefined;
 
   try {
-    const engine = selectEngine(manager.engines, claimed.model);
+    if (model === undefined) {
+      throw new Error(
+        "This chat has no model and the server has no default. Choose a model, then send again.",
+      );
+    }
+    const engine = engines.find((candidate) => candidate.answers(model));
 
+    if (engine === undefined) {
+      throw new Error(`No engine answers the provider ${model.provider}. Choose another model.`);
+    }
+
+    opened = openTurn(server, { ...claimed, model }, claimSignal);
     log(`working ${runId} of ${claimed.chat.id} with ${engine.name}`);
     await engine.run(opened.turn, claimSignal);
   } catch (thrown) {
@@ -161,7 +172,7 @@ async function executeRun(
       }
     }
   } finally {
-    await opened.drainProgress();
+    await opened?.drainProgress();
   }
 
   if (claimSignal.aborted) return;
@@ -176,20 +187,4 @@ async function executeRun(
   } catch (finishError) {
     if (!claimSignal.aborted) log(`couldn't finish ${runId}: ${errorMessage(finishError)}`);
   }
-}
-
-function selectEngine(engines: readonly Engine[], model: StoreModel | undefined): Engine {
-  if (model === undefined) {
-    throw new Error(
-      "This chat has no model and the server has no default. Choose a model, then send again.",
-    );
-  }
-
-  const engine = engines.find((candidate) => candidate.answers(model));
-
-  if (engine === undefined) {
-    throw new Error(`No engine answers the provider ${model.provider}. Choose another model.`);
-  }
-
-  return engine;
 }

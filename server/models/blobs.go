@@ -43,16 +43,16 @@ func (m *Models) readBlob(ctx context.Context, _ api.Engine, p readBlobParams) (
 }
 
 func (m *Models) writeBlob(ctx context.Context, _ api.Engine, p writeBlobParams) (wroteBlob, error) {
-	var wrote wroteBlob
+	var result wroteBlob
 	err := m.store.Write(ctx, func(tx *store.Tx) error {
-		held, found, err := store.GetBlob(ctx, tx, p.Name)
+		blob, found, err := store.GetBlob(ctx, tx, p.Name)
 		if err != nil {
 			return err
 		}
 		if p.Expect != "" {
 			matches := !found
 			if p.Expect != "absent" {
-				matches = found && held.Version == p.Expect
+				matches = found && blob.Version == p.Expect
 			}
 			if !matches {
 				return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("the blob %q is no longer as expected; read it again and write what follows from it", p.Name)}
@@ -61,8 +61,8 @@ func (m *Models) writeBlob(ctx context.Context, _ api.Engine, p writeBlobParams)
 		if p.Value == nil {
 			return store.DeleteBlob(ctx, tx, p.Name)
 		}
-		wrote.Version, err = store.PutBlob(ctx, tx, p.Name, *p.Value)
+		result.Version, err = store.PutBlob(ctx, tx, p.Name, *p.Value)
 		return err
 	})
-	return wrote, err
+	return result, err
 }

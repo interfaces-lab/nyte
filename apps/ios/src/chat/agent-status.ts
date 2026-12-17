@@ -1,5 +1,5 @@
 import { formatWholeDuration, runTaskState, toolStatus, toolTaskState } from "@nyte-ai/sdk/view";
-import type { ChildTask, TaskCounts, TaskState, ToolMessage } from "@nyte-ai/sdk/view";
+import type { ChildTask, TaskCounts, TaskState, ToolPart } from "@nyte-ai/sdk/view";
 import type { ChatsRunView, IdChat } from "@nyte-ai/sdk/server";
 import { runState } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
@@ -52,8 +52,8 @@ export function childAgent(task: ChildTask, frozen: boolean): Agent {
 }
 
 /** The subagent a delegate call started: its chat's row once read, else the call alone. */
-export function callAgent(call: ToolMessage, tasks: readonly ChildTask[], frozen: boolean): Agent {
-  const toolClass = call.state.class;
+export function callAgent(call: ToolPart, tasks: readonly ChildTask[], frozen: boolean): Agent {
+  const toolClass = call.class;
   const child = toolClass.kind === "delegate" ? (toolClass.child ?? undefined) : undefined;
   const task = tasks.find((candidate) => candidate.id === child);
 

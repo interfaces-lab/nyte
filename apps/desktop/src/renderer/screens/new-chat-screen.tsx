@@ -40,7 +40,8 @@ import type { Answerer } from "../composer/harness.ts";
 import { useMentionFiles } from "../feeds/use-folder-files.ts";
 import { useSuggestionCatalog } from "../composer/use-suggestion-catalog.ts";
 import { useCatalogFeed, useGitFeed } from "@nyte-ai/sdk/react";
-import { TrustDialogHost, TrustOffer, trustWithheld } from "./folder-trust.tsx";
+import { TrustDialogHost, TrustOffer } from "./folder-trust.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const styles = create({
   screen: {
@@ -156,26 +157,28 @@ export function NewChatScreen({
 
   const handleSubmit = async (payload: ComposerSubmitPayload): Promise<void> => {
     const chatId = claimChat();
+    const chat = {
+      id: chatId,
+      ...(folder !== undefined ? { folder } : {}),
+      ...(sentModel !== undefined ? { model: sentModel } : {}),
+      ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
+      ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
+    };
+    const entry = {
+      chat: chatId,
+      id: `entry_${crypto.randomUUID()}`,
+      text: payload.text,
+      files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
+    } as const;
     try {
-      await connection.call("chats.create", {
-        id: chatId,
-        ...(folder !== undefined ? { folder } : {}),
-        ...(sentModel !== undefined ? { model: sentModel } : {}),
-        ...(sentThinking !== undefined ? { thinking: sentThinking } : {}),
-        ...(answerer.kind === "chat" ? { tools: [...READING_TOOLS] } : {}),
-      });
-      await connection.call("chats.send", {
-        chat: chatId,
-        id: `entry_${crypto.randomUUID()}`,
-        text: payload.text,
-        files: payload.attachments.map((attachment) => ({ path: attachment.upload.path })),
-      });
+      await connection.call("chats.create", chat);
+      await connection.call("chats.send", entry);
       composerDrafts.forget(owner);
       setIntake(NO_INTAKE);
       setFailure(undefined);
       onCreatedChat(chatId);
     } catch (cause: unknown) {
-      setFailure({ cause: cause instanceof Error ? cause.message : String(cause), payload });
+      setFailure({ cause: errorMessage(cause), payload });
     }
   };
 
@@ -197,7 +200,7 @@ export function NewChatScreen({
                 toast.add({
                   type: "error",
                   title: "Couldn’t switch that agent on or off.",
-                  description: error instanceof Error ? error.message : String(error),
+                  description: errorMessage(error),
                 }),
               )
           }
@@ -240,7 +243,10 @@ export function NewChatScreen({
               ? { status: "ready", data: { ...suggestionCatalog.data, commands: [] } }
               : suggestionCatalog
           }
-          mentionFiles={composerSource(mentions.data, mentions.isError)}
+          mentionFiles={{
+            ...composerSource(mentions.data, mentions.isError),
+            load: mentions.load,
+          }}
           folder={folder}
           inputRef={inputRef}
           scope={
@@ -274,11 +280,9 @@ export function NewChatScreen({
           </div>
         )}
       </div>
-      {folder !== undefined &&
-        catalog.status === "ready" &&
-        trustWithheld(folder, catalog.data, mentions.data) && (
-          <TrustOffer key={folder} connection={connection} folder={folder} />
-        )}
+      {folder !== undefined && catalog.status === "ready" && !catalog.data.trusted && (
+        <TrustOffer key={folder} connection={connection} folder={folder} catalog={catalog.data} />
+      )}
       <TrustDialogHost />
     </div>
   );

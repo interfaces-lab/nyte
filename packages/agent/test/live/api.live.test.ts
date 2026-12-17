@@ -54,9 +54,7 @@ describe.runIf(live)("the API engine against the real catalog and a real provide
       async (context) => {
         if ((process.env[keyed.env] ?? "") === "") context.skip(`${keyed.env} isn't set here.`);
         const provider = providers.find((each) => each.id === keyed.provider);
-        const model = provider?.models.find(
-          (each) => each.variant === undefined && keyed.cheap.test(each.id),
-        );
+        const model = provider?.models.find((each) => keyed.cheap.test(each.id));
 
         expect(provider, keyed.provider).toMatchObject({ configured: true });
         expect(model, `${keyed.provider} lists a cheap model`).toBeDefined();

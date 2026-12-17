@@ -7,6 +7,7 @@ import { ManageProviders } from "../models/picker.tsx";
 import type { Recovery } from "@nyte-ai/sdk/view";
 import { useTranscriptScope } from "./transcript-context.ts";
 import type { TranscriptRecovery } from "./transcript-context.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 export function RecoveryAction({ recovery }: { readonly recovery: Recovery }): ReactElement | null {
   const scope = useTranscriptScope()?.recovery;
@@ -49,7 +50,7 @@ function CompactButton({
       toast.add({
         type: "error",
         title: "Couldn't compact the chat",
-        description: cause instanceof Error ? cause.message : String(cause),
+        description: errorMessage(cause),
       });
     }
 

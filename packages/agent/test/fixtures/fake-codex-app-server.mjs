@@ -134,6 +134,11 @@ async function runTurn(threadId, turnId, text) {
   }
 
   if (text.includes("inspect")) {
+    command(threadId, `exec-read-${n}`, "sed -n 1,2p a.txt", {
+      commandActions: [
+        { type: "read", command: "sed -n 1,2p a.txt", name: "a.txt", path: "a.txt" },
+      ],
+    })("a\n", "completed", 0);
     command(threadId, `exec-inspect-${n}`, "cat a.txt && rg foo src", {
       commandActions: [
         { type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" },

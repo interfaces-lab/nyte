@@ -44,7 +44,6 @@ import { workbench } from "./workbench/store.ts";
 import { OpenCodeButton, openCode } from "./shell/open-code.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./shell/desk-store.ts";
-import { forgetStoredTabs, readStoredTabs } from "./shell/stored-tabs.ts";
 import { findChatPane, listDraftPanes } from "./shell/chat-layout.ts";
 import type { ChatLayoutAction, WindowLayout } from "./shell/chat-layout.ts";
 import type { PaneChatActions } from "./shell/pane-menu.tsx";
@@ -61,7 +60,9 @@ import { useWindowCommands } from "./shell/use-window-commands.ts";
 import { ChatSearch } from "./sidebar/chat-search.tsx";
 import { Sidebar } from "./sidebar/sidebar.tsx";
 import type { OpenChatIntent, SidebarDraft } from "./sidebar/sidebar.tsx";
-import { preferences as sidebarPreferences, useSetting } from "./sidebar/sidebar-view.ts";
+import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
+import { usePersisted } from "./lib/persisted.ts";
+import { errorMessage } from "../shared/error-message.ts";
 
 const styles = create({
   screen: { display: "contents" },
@@ -173,7 +174,6 @@ function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutS
 
   if (main && local !== undefined) keepMainDesk(local, self);
   const desk = windowDesk(main, sessionArea(), nextDeskId);
-  const strip = main ? readStoredTabs() : undefined;
 
   const opening =
     typeof window === "undefined" ? undefined : takeOpeningChat(window.location, window.history);
@@ -197,7 +197,6 @@ function openWindowLayout(connection: Connection, saved: boolean): WindowLayoutS
     connect: (desk) => workbench.connect(desk),
     createId: nextDeskId,
     drafted: (draft) => draftHasContent(composerDrafts.get(`tab:${draft}`)),
-    imported: strip === undefined ? undefined : { strip, forget: () => forgetStoredTabs() },
     onChange: keepPaneDrafts,
   });
 }
@@ -245,7 +244,7 @@ export function App({
   const pinnedChatIds = new Set(chats.filter((row) => row.pinned === true).map((row) => row.id));
   const archivedChats = useArchivedChats(
     connection,
-    useSetting(sidebarPreferences.sidebarView).archived,
+    usePersisted(sidebarPreferences.sidebarView).archived,
     chats.flatMap((row) => (row.parent === undefined ? [row.id] : [])).join(" "),
   );
   const blocked = summarizeBlockedActivities(activityRecords);
@@ -592,7 +591,7 @@ export function App({
                     toast.add({
                       type: "error",
                       title: "Couldn't change the folder.",
-                      description: cause instanceof Error ? cause.message : String(cause),
+                      description: errorMessage(cause),
                     }),
                   )
               }
@@ -609,7 +608,7 @@ export function App({
                   toast.add({
                     type: "error",
                     title: "Couldn't delete the chat.",
-                    description: cause instanceof Error ? cause.message : String(cause),
+                    description: errorMessage(cause),
                   }),
                 );
               }}

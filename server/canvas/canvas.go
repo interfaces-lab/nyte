@@ -1,19 +1,27 @@
+// Package canvas keeps the canvases agents draw: small React programs, such
+// as charts, tables and diagrams, that a chat shows at the tool call that
+// drew them. The server compiles an agent's TSX to an ES module, has a client
+// draw it out of sight to report what fails, keeps it with the chat, and
+// serves it to every client that shows the chat.
 package canvas
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// RenderParams are the params of canvas.render, which an engine calls for an
+// agent.
 type RenderParams struct {
 	api.Object
 
@@ -27,6 +35,8 @@ type RenderParams struct {
 	Canvas string            `json:"canvas,omitzero" jsonschema:"a canvas drawn before in this chat, to replace in place"`
 }
 
+// ClientRenderParams are what the server sends a client serving canvas, to
+// draw a canvas out of sight before keeping it.
 type ClientRenderParams struct {
 	api.Object
 
@@ -40,6 +50,7 @@ type ClientRenderParams struct {
 	Canvas  string  `json:"canvas" jsonschema:"the canvas's ID"`
 }
 
+// ClientRenderResult is what the client found drawing a canvas.
 type ClientRenderResult struct {
 	api.Object
 
@@ -47,6 +58,7 @@ type ClientRenderResult struct {
 	Height int      `json:"height,omitzero" jsonschema:"the height it drew at, in pixels, at the width of the chat"`
 }
 
+// RenderResult answers canvas.render.
 type RenderResult struct {
 	api.Object
 
@@ -54,6 +66,7 @@ type RenderResult struct {
 	Errors []string `json:"errors,omitzero" jsonschema:"what failed to compile or render, which the model should fix"`
 }
 
+// PreviewParams are the params of canvas.preview.
 type PreviewParams struct {
 	api.Object
 
@@ -61,9 +74,20 @@ type PreviewParams struct {
 	Run    id.Run            `json:"run"`
 	Source string            `json:"source" jsonschema:"the entry module, TSX whose default export is a React component"`
 	Files  map[string]string `json:"files,omitzero" jsonschema:"other modules by path, imported as ./path"`
-	Theme  string            `json:"theme,omitzero" jsonschema:"light or dark; the theme the owner's window shows when left out"`
+	Theme  Theme             `json:"theme,omitzero" jsonschema:"the theme the owner's window shows when left out"`
 }
 
+// Theme is the theme a canvas is drawn in: light or dark. Empty, as a model
+// may send it, is the theme the owner's window shows.
+type Theme string
+
+// JSONSchema returns the JSON Schema the API checks a Theme against.
+func (Theme) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: []any{"", "light", "dark"}}
+}
+
+// ClientPreviewParams are what the server sends a client serving canvas, to
+// preview a canvas.
 type ClientPreviewParams struct {
 	api.Object
 
@@ -71,24 +95,30 @@ type ClientPreviewParams struct {
 	Run     id.Run  `json:"run"`
 	Code    string  `json:"code" jsonschema:"precompiled ES module JavaScript ready to load in the canvas shell"`
 	Runtime int     `json:"runtime" jsonschema:"minimum canvas shell runtime version required"`
-	Theme   string  `json:"theme,omitzero" jsonschema:"light or dark; the theme the window shows when left out"`
+	Theme   Theme   `json:"theme,omitzero" jsonschema:"the theme the window shows when left out"`
 }
 
+// PreviewHeights are a canvas's heights at the width of the chat and of a
+// phone.
 type PreviewHeights struct {
 	Chat  int `json:"chat" jsonschema:"its height at the width of the chat, 808 pixels"`
 	Phone int `json:"phone" jsonschema:"its height at the width of a phone, 358 pixels"`
 }
 
+// PreviewError is something that failed as a canvas loaded or rendered.
 type PreviewError struct {
 	Phase   string `json:"phase" jsonschema:"load or render"`
 	Message string `json:"message"`
 }
 
+// PreviewLog is a line a canvas wrote to its console.
 type PreviewLog struct {
 	Level string `json:"level" jsonschema:"log, info, warn, error or debug"`
 	Text  string `json:"text"`
 }
 
+// LayoutFinding is a layout problem the canvas shell found, such as text that
+// overflows its box.
 type LayoutFinding struct {
 	Rule      string  `json:"rule" jsonschema:"the layout rule it breaks, such as overflow, overlap or gap"`
 	Component string  `json:"component" jsonschema:"the component that drew it"`
@@ -100,6 +130,7 @@ type LayoutFinding struct {
 	Widths    []int   `json:"widths" jsonschema:"the widths it shows at, in pixels"`
 }
 
+// Preview is what a client reports from previewing a canvas.
 type Preview struct {
 	Image    string          `json:"image" jsonschema:"the canvas drawn at the width of the chat, a PNG in base64"`
 	Heights  PreviewHeights  `json:"heights"`
@@ -108,12 +139,14 @@ type Preview struct {
 	Findings []LayoutFinding `json:"findings,omitzero" jsonschema:"layout problems the canvas shell found"`
 }
 
+// ClientPreviewResult is a client's answer to a preview.
 type ClientPreviewResult struct {
 	api.Object
 
 	Preview
 }
 
+// PreviewResult answers canvas.preview.
 type PreviewResult struct {
 	api.Object
 
@@ -122,6 +155,7 @@ type PreviewResult struct {
 	Preview     *Preview `json:"preview,omitzero" jsonschema:"what a window drew"`
 }
 
+// View is a canvas as canvas.watch lists it.
 type View struct {
 	Canvas   string `json:"canvas"`
 	Call     string `json:"call" jsonschema:"the tool call that first drew it, where it is shown"`
@@ -137,6 +171,7 @@ type chatParams struct {
 	Chat id.Chat `json:"chat"`
 }
 
+// Canvases is every canvas of a chat, as canvas.watch sends them.
 type Canvases struct {
 	api.Object
 
@@ -150,6 +185,7 @@ type readParams struct {
 	Canvas string  `json:"canvas"`
 }
 
+// Drawn is a canvas with its compiled code, as canvas.read answers.
 type Drawn struct {
 	api.Object
 
@@ -166,6 +202,7 @@ type Service struct {
 	methods []api.Method
 }
 
+// New returns the service. It keeps the canvases in records.
 func New(records *store.Store) *Service {
 	service := api.NewService[api.Owner](
 		"canvas",
@@ -212,18 +249,14 @@ func New(records *store.Store) *Service {
 	return s
 }
 
+// Methods returns the API methods the service serves.
 func (s *Service) Methods() []api.Method { return s.methods }
 
 func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (RenderResult, error) {
-	var chatFound, canvasFound bool
-	if err := s.records.Read(ctx, func(from *store.Snapshot) error {
-		_, ok, err := store.GetChat(ctx, from, p.Chat)
-		if err != nil || !ok {
+	chatFound, canvasFound := false, p.Canvas == ""
+	if err := s.records.Read(ctx, func(from *store.Snapshot) (err error) {
+		if _, chatFound, err = store.GetChat(ctx, from, p.Chat); err != nil || !chatFound || canvasFound {
 			return err
-		}
-		chatFound = true
-		if p.Canvas == "" {
-			return nil
 		}
 		_, canvasFound, err = store.GetCanvas(ctx, from, p.Chat, p.Canvas)
 		return err
@@ -233,8 +266,11 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	if !chatFound {
 		return RenderResult{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("canvas.render: there is no chat %s", p.Chat)}
 	}
-	if p.Canvas != "" && !canvasFound {
-		return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
+	// A canvas to replace that isn't there is the model's to fix, before
+	// anything is compiled or drawn.
+	missing := RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}
+	if !canvasFound {
+		return missing, nil
 	}
 
 	code, runtime, errs := compile(p.Source, p.Files)
@@ -269,24 +305,19 @@ func (s *Service) render(ctx context.Context, _ api.Engine, p RenderParams) (Ren
 	}
 	kept := store.Canvas{Chat: p.Chat, ID: canvas, Call: p.Call, Title: p.Title, Code: code, Runtime: runtime, Height: height}
 	var replaced bool
-	err = s.records.Write(ctx, func(tx *store.Tx) error {
-		var putErr error
-		replaced, putErr = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
-		return putErr
-	})
-	if err != nil {
+	if err := s.records.Write(ctx, func(tx *store.Tx) (err error) {
+		replaced, err = store.PutCanvas(ctx, tx, kept, p.Canvas != "")
+		return err
+	}); err != nil {
 		return RenderResult{}, err
 	}
 	if !replaced {
-		return RenderResult{Errors: []string{fmt.Sprintf("there is no canvas %s in this chat; leave canvas out to draw a new one", p.Canvas)}}, nil
+		return missing, nil
 	}
 	return RenderResult{Canvas: canvas, Errors: drawn.Errors}, nil
 }
 
 func (s *Service) previewCanvas(ctx context.Context, _ api.Engine, p PreviewParams) (PreviewResult, error) {
-	if p.Theme != "" && p.Theme != "light" && p.Theme != "dark" {
-		return PreviewResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("canvas.preview: theme is light or dark, not %q", p.Theme)}
-	}
 	code, runtime, errs := compile(p.Source, p.Files)
 	if len(errs) > 0 {
 		return PreviewResult{Errors: errs}, nil
@@ -309,8 +340,8 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 	changed, forget := s.records.WatchChat(p.Chat)
 	defer forget()
 
-	var last []byte
-	for {
+	var sent []View
+	for first := true; ; first = false {
 		var event Canvases
 		if err := s.records.Read(ctx, func(from *store.Snapshot) error {
 			kept, err := store.ChatCanvases(ctx, from, p.Chat)
@@ -322,15 +353,11 @@ func (s *Service) watch(ctx context.Context, _ api.Owner, p chatParams, emit fun
 		}); err != nil {
 			return api.None{}, err
 		}
-		raw, err := json.Marshal(event)
-		if err != nil {
-			return api.None{}, err
-		}
-		if !bytes.Equal(raw, last) {
-			last = raw
+		if first || !slices.Equal(event.Canvases, sent) {
 			if err := emit(event); err != nil {
 				return api.None{}, err
 			}
+			sent = event.Canvases
 		}
 		select {
 		case <-changed:

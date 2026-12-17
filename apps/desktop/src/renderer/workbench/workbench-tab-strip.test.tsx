@@ -49,16 +49,17 @@ function fakeServer() {
 
         if (method === "terminals.rename") title = params.title === "" ? undefined : params.title;
 
-        if (method === "terminals.list") {
-          return { cursor: "c", terminals: [{ id: TERMINAL, busy: false, title }] };
-        }
-
         if (method === "terminals.connect") {
           return { ticket: "AAAAAAAAAAAAAAAAAAAAAA", expires: "" };
         }
 
         return { cursor: "c" };
       },
+      // oxlint-disable-next-line typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- Minimal stub: the list a terminals.watch begins with.
+      watch: async function* (method: string, params: unknown) {
+        calls.push({ method, params });
+        yield { cursor: "c", terminals: [{ id: TERMINAL, busy: false, title }] };
+      } as unknown as TerminalHost["connection"]["watch"],
     },
   };
 

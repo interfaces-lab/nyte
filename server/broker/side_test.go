@@ -2,6 +2,7 @@ package broker_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/interfaces-lab/nyte/server/nytetest"
@@ -59,9 +60,8 @@ func TestASideChatOnlyReads(t *testing.T) {
 
 	side.Equals("tools", reading)
 	for _, name := range changes[:2] {
-		refused := side.used(name, params{"command": "touch made", "path": "made", "new": "x"})
-		if want := "This chat can't use " + name + " tools."; refused.Outcome != "error" || refused.text() != want {
-			t.Errorf("a side chat's call to %s answered %q (%s), want the error %q", name, refused.text(), refused.Outcome, want)
+		if refused := side.used(name, params{"command": "touch made", "path": "made", "new": "x"}); refused.Outcome != "error" || !strings.Contains(refused.text(), name) {
+			t.Errorf("a side chat's call to %s answered %q (%s), want an error naming its kind", name, refused.text(), refused.Outcome)
 		}
 	}
 

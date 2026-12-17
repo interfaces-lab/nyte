@@ -1,3 +1,7 @@
+// Package tailscale puts the server on the owner's tailnet, so devices paired
+// with it reach it over HTTPS from anywhere. It runs an embedded Tailscale
+// node that serves only the owner's paired devices, and it pairs a new device
+// when the owner confirms the code both screens show.
 package tailscale
 
 import (
@@ -39,40 +43,61 @@ const (
 
 var whoisWithin = 5 * time.Second
 
-// State reports the lifecycle state of the embedded Tailscale node.
+// State says how the server's tailnet node is doing.
 type State string
 
 const (
-	StateDisabled   State = "disabled"
-	StateStarting   State = "starting"
+	// StateDisabled is a node the owner hasn't turned on.
+	StateDisabled State = "disabled"
+	// StateStarting is a node that is starting.
+	StateStarting State = "starting"
+	// StateNeedsLogin is a node that waits for the owner to sign in at
+	// AuthURL.
 	StateNeedsLogin State = "needs_login"
-	StateRunning    State = "running"
-	StateStopped    State = "stopped"
+	// StateRunning is a node on the tailnet.
+	StateRunning State = "running"
+	// StateStopped is a node that failed, with Error saying why.
+	StateStopped State = "stopped"
 )
 
+// JSONSchema returns the JSON Schema the API checks a State against.
 func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StateDisabled, StateStarting, StateNeedsLogin, StateRunning, StateStopped}}
 }
 
-// HTTPS reports whether the tailnet node can serve TLS certificates.
+// HTTPS says whether the node can serve HTTPS with a certificate the tailnet
+// issued.
 type HTTPS string
 
 const (
-	HTTPSPending     HTTPS = "pending"
-	HTTPSAvailable   HTTPS = "available"
+	// HTTPSPending is a node that doesn't know yet.
+	HTTPSPending HTTPS = "pending"
+	// HTTPSAvailable is a node that serves HTTPS.
+	HTTPSAvailable HTTPS = "available"
+	// HTTPSUnavailable is a node that can't, such as one that is off or on a
+	// tailnet without HTTPS certificates.
 	HTTPSUnavailable HTTPS = "unavailable"
 )
 
+// JSONSchema returns the JSON Schema the API checks an HTTPS against.
 func (HTTPS) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{HTTPSPending, HTTPSAvailable, HTTPSUnavailable}}
 }
 
 // Options configures a Tailscale Node.
 type Options struct {
-	Dir        string
+	// Dir is the folder of the node's state and of the paired devices.
+	Dir string
+
+	// ControlURL is the tailnet's coordination server, Tailscale's when
+	// empty.
 	ControlURL string
-	ServerID   string
-	Log        *slog.Logger
+
+	// ServerID is the server's ID, which a pairing link carries.
+	ServerID string
+
+	// Log receives what the node logs.
+	Log *slog.Logger
 
 	// Hostname is what the node asks the tailnet to call it until the owner
 	// chooses: nyte when empty. Two servers that ask for one name get it
@@ -84,7 +109,8 @@ type Options struct {
 	Name func() string
 }
 
-// Node manages the optional owner-only HTTPS listener on the tailnet and device pairing.
+// Node is the server's tailnet node, and the service that pairs devices with
+// it.
 type Node struct {
 	opts    Options
 	pairs   *pairs
@@ -125,7 +151,8 @@ type enableParams struct {
 	Hostname string `json:"hostname,omitzero"`
 }
 
-// New constructs a disabled Tailscale Node rooted at opts.Dir.
+// New returns a node that keeps its state in opts.Dir. It is off until Serve
+// starts it.
 func New(opts Options) *Node {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
@@ -143,26 +170,40 @@ func New(opts Options) *Node {
 	}
 }
 
-// Methods returns the tailscale and pairing RPC methods.
+// Methods returns the API methods the service serves.
 func (t *Node) Methods() []api.Method {
-	return append([]api.Method{
-		api.Define("server.tailscale.status", "Read the server's Tailscale device status once.", t.read, api.Repeatable),
+	return []api.Method{
 		api.Stream("server.tailscale.watch", "Follow the server's Tailscale device status, emitting whenever it changes.", t.watch, api.Repeatable),
 		api.Define("server.tailscale.enable", "Put the server on the owner's tailnet across restarts, asking the tailnet to call it hostname: the one it has when none is given, which starts as the machine's name, then nyte, then what tells this server from another on the machine. The tailnet may number a name another device has. With the server on the tailnet already, a new hostname renames its device in place: the connections open stay open, and server.watch tells them the new address. HTTPS requires MagicDNS and HTTPS certificates.", t.enable, api.Local),
 		api.Define("server.tailscale.disable", "Take the server off the tailnet while keeping its signed-in device identity.", t.disable, api.Local),
 		api.Define("server.tailscale.logout", "Take the server off the tailnet and sign its device out.", t.logout, api.Local),
-	}, t.pairingMethods()...)
+		api.Define("server.pairing.open", "Let new devices ask to pair, and get the link to show them. Show qr, the link as a QR code: a row of 0s and 1s per line, 1 dark, drawn with a margin of four light modules; or copy link to the device. it holds a one-time token, so don't log it or save it. It also holds the server's tailnet address, its ID and its name as server.version reports it, which is what the device saves the server under until it connects and follows server.watch. A device can use the link to ask to pair until, five minutes after the call; confirming one closes it. Every call makes a new link, and the devices waiting on the last one are told it closed. The server has to be on the tailnet with its HTTPS address ready, or the call fails with conflict.", t.openPairing, api.Local),
+		api.Stream("server.pairing.watch", "Follow pairing: the open window, with until and each device waiting on it, by its node key, the name it gave, its Tailscale login and the code it shows; and the devices paired, with when and how many connections each has open now. Each event is whole. Confirm a request only when its code is the one the device in the person's hand shows: anyone who saw the link can ask.", t.watchPairing, api.Local, api.Repeatable),
+		api.Define("server.pairing.confirm", "Pair the device that asked, by its node key. It can reach the server from then on, as the owner. The window closes, and any other device waiting is told so. If no device with that key is waiting, the call fails with not_found; if the list of devices can't be saved, with conflict, and the device keeps waiting.", t.confirmPairing, api.Local),
+		api.Define("server.pairing.reject", "Turn away the device that asked, by its node key. It is told so and can't ask again through this window, which stays open for another device. If no device with that key is waiting, the call fails with not_found.", t.rejectPairing, api.Local),
+		api.Define("server.pairing.close", "Close the window: the link stops working and the devices waiting are told it closed. Paired devices stay paired. Calling it with no window open changes nothing.", t.closePairing, api.Local),
+		api.Define("server.pairing.remove", "Unpair a device, by its node key. Its connections end, and it can't reach the server again unless it pairs again. If no device with that key is paired, the call fails with not_found.", t.removePairing, api.Local),
+		api.Stream("server.pairing.request", "Ask to pair, from a device on the tailnet that isn't paired, with the token from a pairing link and the name the owner should see. The first event says waiting, with the code to show: the owner confirms only when theirs matches. The last says how it ended: paired, then connect again, rejected, or closed when the window closed or another device was paired. A token that isn't the open link's, or a device rejected through it, is denied. Cancel the request to give up.", t.requestPairing),
+	}
 }
 
-// Serve loads persisted pairing/settings state and starts the node if enabled.
+// Serve loads the paired devices and the node's settings, and starts the node
+// when the owner turned it on. The node serves handler to paired devices.
 func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	t.ctx, t.handler = ctx, handler
-	if err := t.pairs.load(); err != nil {
+	var devices []PairedDevice
+	if err := readJSONFile(t.pairs.path, &devices); err != nil {
 		return err
 	}
+	t.pairs.mu.Lock()
+	for _, device := range devices {
+		device.Connected = 0
+		t.pairs.devices[device.Key] = device
+	}
+	t.pairs.mu.Unlock()
 	if err := readJSONFile(filepath.Join(t.opts.Dir, "setting.json"), &t.saved); err != nil {
 		return err
 	}
@@ -175,7 +216,7 @@ func (t *Node) Serve(ctx context.Context, handler http.Handler) error {
 	return nil
 }
 
-// Close stops the Tailscale node and waits for all listener goroutines to exit.
+// Close stops the node and waits for its listeners to stop.
 func (t *Node) Close() error {
 	t.mu.Lock()
 	t.halt()
@@ -184,12 +225,6 @@ func (t *Node) Close() error {
 
 	<-settled
 	return nil
-}
-
-func (t *Node) read(context.Context, api.Owner, api.None) (Status, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.status, nil
 }
 
 func watchLoop[T any](ctx context.Context, emit func(T) error, snapshot func() (T, <-chan struct{})) (api.None, error) {
@@ -315,8 +350,8 @@ func writeJSONFile(path string, v any) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
-		return mkdirErr
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
@@ -481,24 +516,24 @@ func (t *Node) follow(ctx context.Context, node *tsnet.Server) error {
 			if now.Self == nil {
 				continue
 			}
-			called := strings.TrimSuffix(now.Self.DNSName, ".")
-			before := admit.host.Swap(&called)
+			host := strings.TrimSuffix(now.Self.DNSName, ".")
+			before := admit.host.Swap(&host)
 			switch {
 			case !listening:
 				listening = true
 				serving.Go(func() { t.secure(ctx, node, client, server, fail) })
-			case *before != called:
+			case *before != host:
 				// The first device to dial the new name would wait for its
 				// certificate, so ask for it now.
 				serving.Go(func() {
 					within, cancel := context.WithTimeout(ctx, certWithin)
 					defer cancel()
-					if _, _, err := client.CertPair(within, called); err != nil && ctx.Err() == nil {
-						t.opts.Log.Info("no certificate for the server's new tailnet name yet", "name", called, "error", err)
+					if _, _, err := client.CertPair(within, host); err != nil && ctx.Err() == nil {
+						t.opts.Log.Info("no certificate for the server's new tailnet name yet", "name", host, "error", err)
 					}
 				})
 			}
-			status.State, status.DNSName = StateRunning, called
+			status.State, status.DNSName = StateRunning, host
 			status.LoginName = now.User[now.Self.UserID].LoginName
 		}
 
@@ -550,8 +585,8 @@ func (t *Node) secure(ctx context.Context, node *tsnet.Server, client *local.Cli
 				t.show(status)
 			}
 			t.mu.Unlock()
-			if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				fail(fmt.Errorf("the tailnet HTTPS server stopped: %w", serveErr))
+			if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fail(fmt.Errorf("the tailnet HTTPS server stopped: %w", err))
 			}
 			return
 		}
@@ -590,22 +625,14 @@ func (g *gate) lookup(ctx context.Context, remoteAddr string) whoisResult {
 	return whoisResult{who: who, err: err}
 }
 
-// Admit returns the fail-closed tailnet caller attached to r by the gate.
+// Admit returns the caller the tailnet gate found for r, the owner on a
+// paired device, and fails for a request the gate didn't let through.
 func Admit(r *http.Request, _ uint64) (api.Caller, error) {
 	caller, ok := r.Context().Value(callerKey{}).(api.Caller)
 	if !ok {
 		return nil, errors.New("no tailnet device identified")
 	}
 	return caller, nil
-}
-
-func allowedOrigin(origin, host string) bool {
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Scheme == "https" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
-		strings.EqualFold(u.Hostname(), host) && (u.Port() == "" || u.Port() == "443")
 }
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -634,9 +661,13 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "The server isn't called "+host+" on its tailnet.")
 		return
 	}
-	if origin := r.Header.Get("Origin"); !allowedOrigin(origin, *expected) {
-		refuse(w, "The server refuses cross-origin requests from "+origin+".")
-		return
+	if origin := r.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+			!strings.EqualFold(u.Hostname(), *expected) || u.Port() != "" && u.Port() != "443" {
+			refuse(w, "The server refuses cross-origin requests from "+origin+".")
+			return
+		}
 	}
 
 	device := &api.Device{

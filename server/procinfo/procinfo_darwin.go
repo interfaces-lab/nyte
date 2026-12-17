@@ -39,6 +39,7 @@ var libproc = sync.OnceValue(func() error {
 	return nil
 })
 
+// Own returns the PIDs of every process the current user owns.
 func Own() ([]int, error) {
 	if err := libproc(); err != nil {
 		return nil, err
@@ -69,18 +70,21 @@ func Own() ([]int, error) {
 	return own, nil
 }
 
+// Argv returns the command-line arguments of pid.
 func Argv(pid int) ([]string, error) {
 	argv, _, err := procargs(pid)
 
 	return argv, err
 }
 
+// Environ returns the environment entries of pid.
 func Environ(pid int) ([]string, error) {
 	_, env, err := procargs(pid)
 
 	return env, err
 }
 
+// Started returns the time pid started.
 func Started(pid int) (time.Time, error) {
 	if err := libproc(); err != nil {
 		return time.Time{}, err
@@ -127,6 +131,7 @@ func procargs(pid int) (argv, env []string, err error) {
 	return entries[:count], env, nil
 }
 
+// Dir returns the current working directory of pid.
 func Dir(pid int) (string, error) {
 	if err := libproc(); err != nil {
 		return "", err

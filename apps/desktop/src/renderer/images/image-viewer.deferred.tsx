@@ -375,26 +375,24 @@ export function ImageViewerPopup(input: {
     setSaving(true);
     setError(undefined);
 
-    try {
-      const file = await exportMarkup(input.source, doc.edit, doc.marks, photo.tone, fileName);
-
-      if (!input.signal.aborted) {
+    await exportMarkup(input.source, doc.edit, doc.marks, photo.tone, fileName)
+      .then(async (file) => {
+        if (input.signal.aborted) return;
         const target =
           input.markup === undefined
             ? await addToChat({ image: file, signal: input.signal })
             : await input.markup.apply(file, input.signal);
 
         if (!input.signal.aborted) input.onClose(target);
-      }
-    } catch (failure) {
-      if (!input.signal.aborted) {
+      })
+      .catch((failure: unknown) => {
+        if (input.signal.aborted) return;
         setError(
           failure instanceof Error
             ? failure.message
             : "The marked image could not be attached. Try again.",
         );
-      }
-    }
+      });
 
     if (!input.signal.aborted) setSaving(false);
   };

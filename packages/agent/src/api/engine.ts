@@ -3,13 +3,17 @@ import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Api, Mode, Model } from "@nyte-ai/ai/model";
+import type { Provider } from "@nyte-ai/ai/provider";
 import type {
+  ChatsMessage,
   ModelsLimits,
   ModelsModel,
   ModelsProblem,
   ModelsSignIn,
   ResourcesSection,
 } from "@nyte-ai/sdk/server";
+import { renderHistory, summaryInstructions } from "../history.ts";
 import type { Link } from "../link.ts";
 import { AGENT_NAMES } from "../providers/provider.ts";
 import type {
@@ -26,15 +30,14 @@ import type { Turn } from "../turn.ts";
 import { accountStore, activeAccount } from "./accounts.ts";
 import type { Account, Accounts } from "./accounts.ts";
 import {
-  applyModelsJson,
   CATALOG_URL,
+  configureCatalog,
   downloadCatalog,
   expandEnv,
   MODELS_JSON,
   resolveHeaders,
   resolveValue,
 } from "./catalog.ts";
-import type { ApiProvider } from "./catalog.ts";
 import { runLoop } from "./loop.ts";
 import type { Clock, LoopHost } from "./loop.ts";
 import { OAUTH_FLOWS_BY_ID } from "./oauth.ts";
@@ -44,7 +47,6 @@ import type { Probed } from "./probe.ts";
 import {
   buildTranscript,
   extractSteeredUserMessages,
-  formatTranscriptForSummary,
   summaryMessage,
   titleChat,
   toChatsParts,
@@ -52,14 +54,10 @@ import {
 } from "./transcript.ts";
 import { extractText, supportedThinkingLevels } from "./types.ts";
 import type {
-  Api,
   AssistantMessage,
   Auth,
   DeltaHandler,
   Failure,
-  Message,
-  Mode,
-  Model,
   ModelRequest,
   Tool,
   Wire,
@@ -75,65 +73,52 @@ export interface ApiEngineOptions {
   readonly reserved?: ReadonlyMap<string, string>;
   readonly fetch?: typeof fetch;
   readonly catalogUrl?: string;
-  readonly instructions?: (turn: Turn) => string;
   readonly clock?: Clock;
   readonly log?: (line: string) => void;
 }
 
-const MODE_NAMES: Readonly<Record<Mode, string>> = { fast: "Fast", daybreak: "Daybreak" };
+interface Caller {
+  readonly model: Model;
+  call(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onDelta?: DeltaHandler,
+  ): Promise<AssistantMessage>;
+}
+
 const CHARACTERS_PER_TOKEN = 2;
+const SUMMARY_PART_CHARS = 2000;
 const RELOAD_DEBOUNCE_MS = 100;
 const LIMITS_FRESH_MS = 60_000;
 
-const SUMMARY_INSTRUCTIONS = `You are summarizing a conversation between a user and a coding agent, because it has grown too long for the agent to keep reading. The agent will go on from your summary alone, so write everything it needs and nothing else.
-
-Write:
-- What the user asked for, in their words where they matter, and the latest request in full.
-- What has been done: files read, created and changed, with their paths, commands run and what they showed.
-- What was decided, and why.
-- What is still to do, starting with the very next step.
-
-Write plain text. Do not address the user, and do not call any tool.`;
-
-function modeCombinations(modes: readonly Mode[]): Mode[][] {
-  return Array.from({ length: 2 ** modes.length - 1 }, (_, index) =>
-    modes.filter((_, bit) => Math.floor((index + 1) / 2 ** bit) % 2 === 1),
-  );
-}
-
-function variantId(baseId: string, modes: readonly Mode[]): string {
-  return [baseId, ...modes].join("-");
-}
-
 function findModel(
-  provider: ApiProvider,
+  provider: Provider,
   id: string,
 ): { readonly model: Model; readonly modes: readonly Mode[] } | undefined {
   const exact = provider.models.find((model) => model.id === id);
   if (exact !== undefined) return { model: exact, modes: [] };
   for (const model of provider.models) {
-    const modes = modeCombinations(model.modes ?? []).find(
-      (each) => variantId(model.id, each) === id,
-    );
-    if (modes !== undefined) return { model, modes };
+    if (!id.startsWith(`${model.id}-`)) continue;
+    const named = id.slice(model.id.length + 1).split("-");
+    const modes = (model.modes ?? []).filter((mode) => named.includes(mode));
+    if (modes.length > 0 && modes.join("-") === named.join("-")) return { model, modes };
   }
   return undefined;
 }
 
-function toModelsModel(model: Model, modes: readonly Mode[]): ModelsModel {
+function toModelsModel(model: Model): ModelsModel {
   const thinking = supportedThinkingLevels(model);
   const { cost } = model;
   const isFree =
     !cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length;
   return {
-    id: variantId(model.id, modes),
-    name: [model.name, ...modes.map((mode) => MODE_NAMES[mode])].join(" "),
+    id: model.id,
+    name: model.name,
     context_window: model.contextWindow,
     max_tokens: model.maxTokens,
-    images: model.images ? true : undefined,
+    images: model.input.includes("image") ? true : undefined,
     thinking: thinking.length === 0 ? undefined : thinking,
-    modes: modes.length === 0 && model.modes !== undefined ? [...model.modes] : undefined,
-    variant: modes.length === 0 ? undefined : { base: model.id, modes: [...modes] },
+    modes: model.modes === undefined ? undefined : [...model.modes],
     steer: true,
     cost: isFree
       ? undefined
@@ -154,17 +139,7 @@ function toModelsModel(model: Model, modes: readonly Mode[]): ModelsModel {
   };
 }
 
-function toPublishedModels(provider: ApiProvider): ModelsModel[] {
-  const existingIds = new Set(provider.models.map((model) => model.id));
-  return provider.models.flatMap((model) => [
-    toModelsModel(model, []),
-    ...modeCombinations(model.modes ?? [])
-      .filter((modes) => !existingIds.has(variantId(model.id, modes)))
-      .map((modes) => toModelsModel(model, modes)),
-  ]);
-}
-
-function defaultInstructions(turn: Turn): string {
+function systemPrompt(turn: Turn): string {
   const { sections = [], system, append } = turn.instructions ?? {};
   const folder = turn.chat.folder;
   const builtinSections: ResourcesSection[] = [
@@ -208,8 +183,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     { readonly fetchedAtMs: number; readonly limits?: ModelsLimits }
   >();
   const shutdownController = new AbortController();
-  let catalog: readonly ApiProvider[] = [];
-  let providers: readonly ApiProvider[] = [];
+  let catalog: readonly Provider[] = [];
+  let providers: readonly Provider[] = [];
   let listing: Listing = { providers: [], problems: [] };
   let initialLoad: Promise<void> | undefined;
   let fileWatcher: FSWatcher | undefined;
@@ -223,12 +198,12 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     "openai-completions": completionsWire(fetcher),
   };
 
-  const findOAuthFlow = (provider: ApiProvider): OAuthFlow | undefined => {
+  const findOAuthFlow = (provider: Provider): OAuthFlow | undefined => {
     const method = provider.signIn.find((each) => each.method === "oauth");
     return method?.method === "oauth" ? OAUTH_FLOWS_BY_ID.get(method.flow) : undefined;
   };
 
-  const findEnvApiKey = (provider: ApiProvider): string | undefined => {
+  const findEnvApiKey = (provider: Provider): string | undefined => {
     for (const method of provider.signIn) {
       if (method.method !== "api_key") continue;
       for (const name of method.env) {
@@ -267,7 +242,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           method: account.credential.type,
           active: account.id === active?.id ? true : undefined,
         })),
-        models: signedIn ? toPublishedModels(provider) : [],
+        models: signedIn ? provider.models.map(toModelsModel) : [],
         offers: provider.models.length,
       };
     });
@@ -303,7 +278,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         });
       }
     }
-    const configured = applyModelsJson(catalog, fileContent, reserved);
+    const configured = configureCatalog(catalog, fileContent, reserved);
     providers = configured.providers;
     configuredOnce = true;
     await publishAndRefreshLimits([...problems, ...configured.problems], signal);
@@ -341,7 +316,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     }
   };
 
-  const requireProvider = (id: string): ApiProvider => {
+  const requireProvider = (id: string): Provider => {
     const found = providers.find((each) => each.id === id);
     if (found === undefined) throw new Error(`There is no provider ${id}.`);
     return found;
@@ -354,7 +329,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     );
 
   const refreshOAuthAccount = async (
-    provider: ApiProvider,
+    provider: Provider,
     signal: AbortSignal,
     rejectedAccessToken?: string,
   ): Promise<Account | undefined> => {
@@ -404,7 +379,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     const headers = await resolveHeaders(model.headers, env, signal);
     const stored = activeAccount(await store.read(provider.id, signal));
     if (stored?.credential.type === "api_key") {
-      return { via: "api_key", key: stored.credential.key, bearer: provider.bearer, headers };
+      return { via: "api_key", key: stored.credential.key, bearer: provider.authHeader, headers };
     }
     if (stored?.credential.type === "oauth") {
       const account = await refreshOAuthAccount(provider, signal, rejectedAccessToken);
@@ -426,7 +401,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         `Nyte has no key for ${provider.name}. Sign in to it in Settings, then send again.`,
       );
     }
-    return { via: "api_key", key, bearer: provider.bearer, headers };
+    return { via: "api_key", key, bearer: provider.authHeader, headers };
   };
 
   const refreshUsageLimits = async (staleMs = LIMITS_FRESH_MS): Promise<void> => {
@@ -458,57 +433,48 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     if (changed && !closed) await publish(listing.problems, shutdownController.signal);
   };
 
-  const callModel = async (
-    model: Model,
-    request: ModelRequest,
-    signal: AbortSignal,
-    onDelta?: DeltaHandler,
-  ): Promise<AssistantMessage> => {
-    const auth = await resolveAuth(model, signal);
-    const wire = wiresByApi[model.api];
-    const response = await wire(model, request, auth, signal, onDelta);
-    if (response.failure?.class !== "auth" || auth.via !== "oauth") return response;
-    const refreshedAuth = await resolveAuth(model, signal, auth.key);
-    return wire(model, request, refreshedAuth, signal, onDelta);
+  const callerFor = (model: Model): Caller => {
+    let auth: Promise<Auth> | undefined;
+    return {
+      model,
+      async call(request, signal, onDelta) {
+        auth ??= resolveAuth(model, signal);
+        const used = await auth;
+        const wire = wiresByApi[model.api];
+        const response = await wire(model, request, used, signal, onDelta);
+        if (response.failure?.class !== "auth") return response;
+        auth = resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
+        return wire(model, request, await auth, signal, onDelta);
+      },
+    };
   };
 
+  // WARNING: Titles and summaries think as little as the model allows, or reasoning can use up a title's 64 tokens before it writes any.
   const completeText = async (
-    model: Model,
-    request: Omit<ModelRequest, "tools">,
+    caller: Caller,
+    request: Omit<ModelRequest, "tools" | "thinking">,
     signal: AbortSignal,
   ): Promise<{ readonly text: string; readonly failure?: Failure }> => {
-    const response = await callModel(model, { ...request, tools: [] }, signal);
+    const thinking = supportedThinkingLevels(caller.model)[0];
+    const response = await caller.call({ ...request, tools: [], thinking }, signal);
     return { text: extractText(response.content).trim(), failure: response.failure };
   };
 
-  const summarizeTranscript = async (
-    model: Model,
+  const summarize = async (
+    caller: Caller,
     turn: Turn,
-    transcript: readonly Message[],
+    messages: readonly ChatsMessage[],
     stepSignal: AbortSignal,
-    instructions = "",
   ): Promise<string> => {
+    const transcript = renderHistory(messages, {
+      partChars: SUMMARY_PART_CHARS,
+      totalChars: caller.model.contextWindow * CHARACTERS_PER_TOKEN,
+    });
     const { text: summary, failure } = await completeText(
-      model,
+      caller,
       {
-        system:
-          instructions === ""
-            ? SUMMARY_INSTRUCTIONS
-            : `${SUMMARY_INSTRUCTIONS}\n\nThe user asked the summary to: ${instructions}`,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: formatTranscriptForSummary(
-                  transcript,
-                  model.contextWindow * CHARACTERS_PER_TOKEN,
-                ),
-              },
-            ],
-          },
-        ],
+        system: summaryInstructions(turn),
+        messages: [{ role: "user", content: [{ type: "text", text: transcript }] }],
         session: turn.chat.id,
       },
       stepSignal,
@@ -519,18 +485,18 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         `The chat couldn't be summarized: ${failure?.message ?? "the model wrote no summary"}`,
       );
     }
-    await turn.compact(summary);
     return summary;
   };
 
   const buildLoopHost = (
-    model: Model,
+    caller: Caller,
     modes: readonly Mode[],
     turn: Turn,
     system: string,
     tools: readonly Tool[],
   ): LoopHost => {
     const session = turn.chat.id;
+    const messages = turn.history.map((entry) => entry.message);
     let liveItems = new Map<string, string>();
     const showDelta: DeltaHandler = (kind, index, text) => {
       const blockKey = `${kind}:${index}`;
@@ -540,8 +506,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     };
     return {
       respond: (transcript, stepSignal) =>
-        callModel(
-          model,
+        caller.call(
           { system, messages: transcript, tools, thinking: turn.thinking, modes, session },
           stepSignal,
           showDelta,
@@ -554,24 +519,36 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         const parts = toChatsParts(message);
         liveItems = new Map();
         if (parts.length > 0) {
-          await turn.append(parts, {
+          const saved = await turn.append(parts, {
             input: message.usage.input,
             output: message.usage.output,
             cache_read: message.usage.cacheRead,
             cache_write: message.usage.cacheWrite,
             cost: message.usage.cost,
           });
+          messages.push(saved.message);
         }
       },
-      callTool: async (call) => toToolResultMessage(await turn.callTool(call.id), turn),
-      async refuseTool(call, reason) {
-        const result = await turn.result({ call: call.id, text: reason, outcome: "error" });
-        return toToolResultMessage(result.message, turn);
+      async callTool(call) {
+        const result = await turn.callTool(call.id);
+        messages.push(result);
+        return toToolResultMessage(result, turn);
       },
-      takeSteered: async () => extractSteeredUserMessages(await turn.take(), turn),
-      async compact(transcript, stepSignal) {
+      async refuseTool(call, reason) {
+        const { message } = await turn.result({ call: call.id, text: reason, outcome: "error" });
+        messages.push(message);
+        return toToolResultMessage(message, turn);
+      },
+      async takeSteered() {
+        const steered = await turn.take();
+        messages.push(...steered.map((entry) => entry.message));
+        return extractSteeredUserMessages(steered, turn);
+      },
+      async compact(stepSignal) {
         turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-        return [summaryMessage(await summarizeTranscript(model, turn, transcript, stepSignal))];
+        const summary = await summarize(caller, turn, messages, stepSignal);
+        messages.push((await turn.compact(summary)).message);
+        return [summaryMessage(summary)];
       },
     };
   };
@@ -587,7 +564,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   };
 
   const probeProvider = async (
-    provider: ApiProvider,
+    provider: Provider,
     key: string | undefined,
     signal: AbortSignal,
   ): Promise<Probed> => {
@@ -598,7 +575,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         address: firstModel?.baseUrl ?? "",
         api: firstModel?.api ?? provider.api,
         key,
-        bearer: provider.bearer,
+        bearer: provider.authHeader,
         headers,
       },
       fetcher,
@@ -742,7 +719,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         request.signal,
       );
     },
-    offered: (id) => toPublishedModels(requireProvider(id)),
+    offered: (id) => requireProvider(id).models.map(toModelsModel),
     probe,
     addProvider,
     selectAccount: ({ provider: id, account }, signal) =>
@@ -785,8 +762,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       ),
     async run(turn, signal) {
       await initialLoad;
-      if (turn.model === undefined) throw new Error("The run names no model.");
-      const targetProvider = providers.find((each) => each.id === turn.model?.provider);
+      const targetProvider = providers.find((each) => each.id === turn.model.provider);
       const resolved =
         targetProvider === undefined ? undefined : findModel(targetProvider, turn.model.id);
       if (resolved === undefined) {
@@ -795,10 +771,15 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         );
       }
       const { model, modes } = resolved;
+      const caller = callerFor(model);
       const session = turn.chat.id;
       if (turn.untitled === true && turn.compaction === undefined) {
         void titleChat(turn, async (request, titleSignal) => {
-          const { text, failure } = await completeText(model, { ...request, session }, titleSignal);
+          const { text, failure } = await completeText(
+            callerFor(model),
+            { ...request, session },
+            titleSignal,
+          );
           if (failure !== undefined) throw new Error(failure.message);
           return text;
         }).catch((error: unknown) => {
@@ -806,16 +787,11 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         });
       }
       if (turn.compaction !== undefined) {
-        await summarizeTranscript(
-          model,
-          turn,
-          await buildTranscript(turn.history, turn),
-          signal,
-          turn.compaction.instructions,
-        );
+        const messages = turn.history.map((entry) => entry.message);
+        await turn.compact(await summarize(caller, turn, messages, signal));
         return;
       }
-      const system = (options.instructions ?? defaultInstructions)(turn);
+      const system = systemPrompt(turn);
       const tools = (await turn.tools())
         .filter((tool) => tool.exposure !== "code")
         .map((tool): Tool => ({
@@ -826,7 +802,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       try {
         await runLoop(
           await buildTranscript(turn.history, turn),
-          buildLoopHost(model, modes, turn, system, tools),
+          buildLoopHost(caller, modes, turn, system, tools),
           signal,
           { contextWindow: model.contextWindow, clock: options.clock },
         );

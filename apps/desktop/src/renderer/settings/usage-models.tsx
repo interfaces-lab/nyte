@@ -6,13 +6,8 @@ import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import {
-  formatPercent,
-  formatTokens,
-  formatUsd,
-  formatUsdShort,
-  groupDigits,
-} from "./usage-format.ts";
+import { formatTokens } from "@nyte-ai/sdk/view";
+import { formatPercent, formatUsd, formatUsdShort, groupDigits } from "./usage-format.ts";
 import {
   focusRing,
   modelTint,

@@ -34,7 +34,7 @@ export interface ItemEditorCallbacks {
   readonly attach: (editor: ItemEditor) => void;
 }
 
-export function createEditor<EType extends EditorType>(
+function createEditor<EType extends EditorType>(
   editorType: EType,
   options: EditorOptions<EType, undefined, undefined>,
   editStateKey?: string,
@@ -217,8 +217,7 @@ export function caretStore() {
 
 type CaretStore = ReturnType<typeof caretStore>;
 
-/** The caret the status bar shows: the editor's, or the navigation target's until the editor reports one. */
-export function shownCaret(caret: Caret, revision: number, target: FileTab["target"]) {
+function shownCaret(caret: Caret, revision: number, target: FileTab["target"]) {
   const own = caret.revision === revision ? caret : undefined;
 
   return {

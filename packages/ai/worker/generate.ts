@@ -1,10 +1,8 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { configureModels, configureRows } from "../src/catalog/config.ts";
-import type { ModelsConfig } from "../src/catalog/config.ts";
-import { AgentLaunchSchema } from "../src/catalog/schemas.ts";
-import type { CatalogFile } from "../src/catalog/schemas.ts";
-import type { ProviderRow } from "../src/plugin.ts";
+import { applyModelsJson } from "../src/catalog.ts";
+import { AgentLaunchSchema } from "../src/provider.ts";
+import type { CatalogFile, Provider, ProviderRow } from "../src/provider.ts";
 import { BUILTIN_PROVIDERS } from "../src/rows.ts";
 import { CATALOG_FORMATS, readModel, readProvider } from "./models-dev.ts";
 import type { ModelsDevProvider } from "./models-dev.ts";
@@ -27,7 +25,7 @@ export interface CatalogSources {
   /** The ACP registry's `registry.json`. */
   readonly registry: unknown;
   /** Nyte's own `models.json`, already checked with `unpublishable`. */
-  readonly config: ModelsConfig;
+  readonly config: unknown;
   readonly now: Date;
 }
 
@@ -35,15 +33,17 @@ export interface CatalogSources {
  * `catalog.json`: a row for every models.dev provider with chat models over
  * a wire format Nyte speaks, with its models and Nyte's `models.json`
  * applied, and a row for every agent in the ACP registry. `problems` says
- * what was left out and why.
+ * what of models.dev and the registry was left out and why, and `refused`
+ * what of `models.json`.
  */
 export function generateCatalog(sources: CatalogSources): {
   readonly catalog: CatalogFile;
   readonly problems: readonly string[];
+  readonly refused: readonly string[];
 } {
   const problems: string[] = [];
   const builtin = new Map(BUILTIN_PROVIDERS.map((row) => [row.id, row]));
-  const found = new Map<string, { row: ProviderRow; source: ModelsDevProvider }>();
+  const found: Provider[] = [];
 
   for (const [id, entry] of Object.entries(objectOrEmpty(sources.modelsDev))) {
     const source = readProvider(entry);
@@ -54,25 +54,24 @@ export function generateCatalog(sources: CatalogSources): {
     }
 
     const row = builtin.get(id) ?? rowFor(source);
+    const format = CATALOG_FORMATS.find((each) => each.api === row?.api);
 
-    if (row !== undefined) found.set(id, { row, source });
+    if (row?.api === undefined || format === undefined) continue;
+    const models = source.models.flatMap(
+      (model) => readModel(model, row, format, sources.now) ?? [],
+    );
+    const address = row.address ?? models[0]?.baseUrl;
+
+    found.push({ ...row, api: row.api, ...(address === undefined ? {} : { address }), models });
   }
 
-  const providers = configureRows(
-    [...found.values()].map((each) => each.row),
-    sources.config,
-  ).map((row) => {
-    const source = found.get(row.id)?.source;
-    const format = CATALOG_FORMATS.find((each) => each.api === row.api);
-    const read =
-      source === undefined || format === undefined
-        ? []
-        : source.models.flatMap((entry) => readModel(entry, row, format, sources.now) ?? []);
-    const address = row.address ?? read[0]?.baseUrl;
-    const located = address === undefined ? row : { ...row, address };
-
-    return { row: located, models: configureModels(read, located, sources.config) };
-  });
+  const configured = applyModelsJson(found, sources.config);
+  const providers = configured.providers.map(
+    ({ id, name, api, address, signIn, headers, models }) => ({
+      row: { id, name, api, address, signIn, headers },
+      models,
+    }),
+  );
   const ids = new Set(providers.map((each) => each.row.id));
 
   return {
@@ -81,6 +80,7 @@ export function generateCatalog(sources: CatalogSources): {
       providers: [...providers, ...readAgents(sources.registry, ids, problems)],
     },
     problems,
+    refused: configured.problems.map((problem) => problem.message),
   };
 }
 

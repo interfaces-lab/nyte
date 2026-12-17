@@ -1,25 +1,8 @@
 import { Button } from "@nyte-ai/ui/button";
-import { useRef, useState } from "react";
+import { useCopyConfirmation } from "@nyte-ai/ui/use-copy-confirmation";
 
 export function CopyCommand({ command }: { command: string }) {
-  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
-  const attempt = useRef(0);
-  const reset = useRef(0);
-
-  const copy = async () => {
-    attempt.current += 1;
-    const current = attempt.current;
-    window.clearTimeout(reset.current);
-    let next: "copied" | "failed" = "copied";
-    try {
-      await navigator.clipboard.writeText(command);
-    } catch {
-      next = "failed";
-    }
-    if (current !== attempt.current) return;
-    setStatus(next);
-    reset.current = window.setTimeout(() => setStatus("idle"), next === "copied" ? 1300 : 4000);
-  };
+  const { status, copy } = useCopyConfirmation();
 
   return (
     <div className="flex h-10 max-w-full items-center gap-3 rounded-xl bg-muted pr-1 pl-4 font-mono text-fine">
@@ -37,7 +20,7 @@ export function CopyCommand({ command }: { command: string }) {
         iconOnly
         icon={status === "copied" ? "checkmark" : "copy"}
         aria-label="Copy command"
-        onClick={() => void copy()}
+        onClick={() => copy(command)}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -18,17 +19,15 @@ const (
 )
 
 type threadStartInput struct {
-	Prompt    string `json:"prompt"`
-	Title     string `json:"title,omitzero" jsonschema:"Sidebar name."`
-	Workspace string "json:\"workspace,omitzero\" jsonschema:\"Folder path from `thread_list`.\""
-	Model     string `json:"model,omitzero" jsonschema:"provider/id. Only when the user asks for one."`
+	Prompt    nonBlank `json:"prompt"`
+	Title     string   `json:"title,omitzero" jsonschema:"Sidebar name."`
+	Workspace string   "json:\"workspace,omitzero\" jsonschema:\"Folder path from `thread_list`.\""
+	Model     string   `json:"model,omitzero" jsonschema:"provider/id. Only when the user asks for one."`
 }
 
 func (b *Broker) threadStart(ctx context.Context, call *chats.ToolCall, input threadStartInput) (string, chats.Outcome) {
-	if strings.TrimSpace(input.Prompt) == "" {
-		return "prompt is empty; say what the chat should do.", chats.OutcomeError
-	}
-	opening := chats.Opening{Prompt: input.Prompt, Title: strings.TrimSpace(input.Title)}
+	// An empty workspace is a left-out one, as a model sends it.
+	opening := chats.Opening{Prompt: string(input.Prompt), Title: strings.TrimSpace(input.Title)}
 	if input.Workspace != "" {
 		if info, err := os.Stat(input.Workspace); !filepath.IsAbs(input.Workspace) || err != nil || !info.IsDir() {
 			return fmt.Sprintf("No folder is %s. Pass a folder's absolute path, as `thread_list` shows it.", input.Workspace), chats.OutcomeError
@@ -64,19 +63,11 @@ func (b *Broker) threadList(ctx context.Context, call *chats.ToolCall, input thr
 		if !input.Everywhere && row.Folder != call.Folder {
 			continue
 		}
-		title := row.Title
-		if title == "" {
-			title = "untitled"
-		}
-		folder := row.Folder
-		if folder == "" {
-			folder = "no folder"
-		}
 		state := "idle"
 		if row.Status.Live() {
 			state = "working"
 		}
-		lines = append(lines, fmt.Sprintf("- %s %s in %s, %s, active %s", row.ID, `"`+title+`"`, folder, state, row.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z")))
+		lines = append(lines, fmt.Sprintf("- %s %s in %s, %s, active %s", row.ID, `"`+cmp.Or(row.Title, "untitled")+`"`, cmp.Or(row.Folder, "no folder"), state, row.UpdatedAt.UTC().Format("2006-01-02T15:04:05.000Z")))
 		if len(lines) == listShown {
 			break
 		}

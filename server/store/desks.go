@@ -42,11 +42,14 @@ func PutDesk(ctx context.Context, tx *Tx, d Desk) error {
 	return tx.write.PutDesk(ctx, db.PutDeskParams{ID: d.ID, Label: d.Label, Position: int64(d.Position), Revision: d.Revision, Body: d.Body})
 }
 
+// DeleteDesk deletes the desk named desk.
 func DeleteDesk(ctx context.Context, tx *Tx, desk string) error {
 	tx.desks = true
 	return tx.write.DeleteDesk(ctx, desk)
 }
 
+// WatchDesks returns a channel that a write to the desks wakes, and the func
+// that stops it.
 func (s *Store) WatchDesks() (<-chan struct{}, func()) {
 	return s.deskWatchers.add(struct{}{})
 }

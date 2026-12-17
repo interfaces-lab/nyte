@@ -2619,12 +2619,6 @@
             d: "Follow a chat's canvases: each with its ID, the tool call that first drew it, where it is shown, its title, runtime, height and revision",
           },
           {
-            m: "catalog.read",
-            c: ["owner"],
-            s: false,
-            d: "Read what a folder brings to a chat once: the first event catalog.watch would send for the same params, as a plain result",
-          },
-          {
             m: "catalog.watch",
             c: ["owner"],
             s: true,
@@ -2719,25 +2713,6 @@
             d: "Make a desk with the ID and label given, last among the desks, with one tab, of ID tab, holding one pane, of ID pane, that shows a new draft of ID draft",
           },
           {
-            m: "desks.list",
-            c: ["owner"],
-            s: false,
-            d: "Read the desks once: the first event desks.watch would send, as a plain result",
-          },
-          {
-            m: "desks.move",
-            c: ["owner"],
-            s: false,
-            d: "Move a desk to index among the desks, counted from 0 in the order desks.watch sends them",
-          },
-          {
-            m: "desks.remove",
-            c: ["owner"],
-            s: false,
-            d: "Remove a desk with its tabs and benches; the chats and terminals they show stay as they are",
-          },
-          { m: "desks.rename", c: ["owner"], s: false, d: "Give a desk another label" },
-          {
             m: "desks.watch",
             c: ["owner"],
             s: true,
@@ -2804,12 +2779,6 @@
             c: ["owner"],
             s: true,
             d: "Follow one file's content: files.read that stays open",
-          },
-          {
-            m: "files.list",
-            c: ["owner"],
-            s: false,
-            d: "List a folder's files and ignored paths once",
           },
           {
             m: "files.mkdir",
@@ -3046,12 +3015,6 @@
             d: "Add a provider that isn't in the catalog: its name, address, wire format, key when it takes one, which may name an environment variable as $NAME, and the IDs of its models",
           },
           {
-            m: "models.list",
-            c: ["owner"],
-            s: false,
-            d: "Read every provider once: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when it repor…",
-          },
-          {
             m: "models.offered",
             c: ["owner"],
             s: false,
@@ -3097,19 +3060,13 @@
             m: "models.watch",
             c: ["owner"],
             s: true,
-            d: "Follow what models.list answers: connected, which says an engine is there (without one, models.refresh and the accounts calls fail), every provider with its kind, sign-in methods, accounts, limits and…",
+            d: "Follow every provider: its kind, which says the engine that does its turns, whether it is configured, how to sign in to it, its accounts without their secrets, its subscription limits when…",
           },
           {
             m: "ports.forward",
             c: ["owner"],
             s: false,
             d: "Open a stream to a TCP port on the server's machine, or on host when the owner names one, for one connection",
-          },
-          {
-            m: "ports.list",
-            c: ["owner"],
-            s: false,
-            d: "List the TCP ports the owner's processes on the server's machine listen on: the first event ports.watch would send, as a plain result",
           },
           {
             m: "ports.watch",
@@ -3265,12 +3222,6 @@
             d: "Take the server off the tailnet and sign its device out",
           },
           {
-            m: "server.tailscale.status",
-            c: ["owner"],
-            s: false,
-            d: "Read the server's Tailscale device status once",
-          },
-          {
             m: "server.tailscale.watch",
             c: ["owner"],
             s: true,
@@ -3300,7 +3251,6 @@
             s: true,
             d: "Follow the settings declared now, the server's and those of the extensions connected, each with its type, its default, the value it has and its source",
           },
-          { m: "terminals.attach", c: ["owner"], s: true, d: "Follow a terminal's output" },
           {
             m: "terminals.connect",
             c: ["owner"],
@@ -3314,16 +3264,10 @@
             d: "Type into a terminal, one part after another in a single write",
           },
           {
-            m: "terminals.list",
-            c: ["owner"],
-            s: false,
-            d: "List the terminals once, as in the first terminals.watch event",
-          },
-          {
             m: "terminals.read",
             c: ["owner"],
             s: false,
-            d: "Read a terminal's output once: the first event terminals.attach would send for the same params, as a plain result",
+            d: "Read up to 64 KiB of a terminal's output as text",
           },
           {
             m: "terminals.remove",
@@ -3342,12 +3286,6 @@
             c: ["owner"],
             s: false,
             d: "Start a terminal that has exited again in place: the same ID, folder, command, chat and size, as a new process with a new epoch and an empty screen",
-          },
-          {
-            m: "terminals.resize",
-            c: ["owner"],
-            s: false,
-            d: "Set a terminal's size in columns and rows",
           },
           {
             m: "terminals.start",
@@ -4105,7 +4043,7 @@
           k: "PTYs + libghostty",
           d: "no",
           seen: "all",
-          via: "terminals.attach, or terminals.connect for raw bytes on /api/data; terminals.input/resize/stop (owner)",
+          via: "terminals.connect for raw bytes and size on /api/data, or terminals.read; terminals.input/stop (owner)",
           r: true,
         },
         {

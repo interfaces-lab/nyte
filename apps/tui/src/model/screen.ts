@@ -1,22 +1,31 @@
-import type { ActivityRecord, IdChat, StoreItem } from "@nyte-ai/sdk/server";
+import type { ActivityOption, IdChat, StoreItem } from "@nyte-ai/sdk/server";
+import {
+  approvalTitle,
+  basename,
+  chatContext,
+  chatModelChoice,
+  contextPercent,
+  formatTokens,
+  runIsActive,
+  runState,
+  settingValue,
+} from "@nyte-ai/sdk/view";
 import { drawQR } from "../lib/qr.ts";
-import { basename, relativeTo } from "../lib/paths.ts";
 import { readProgramStatus } from "../lib/program-status.ts";
 import type { ProgramStatus } from "../lib/program-status.ts";
-import { tokenCount } from "../lib/format.ts";
 import type { PowerlineState } from "../lib/format.ts";
 import { THEME_CHOICES } from "../lib/theme.ts";
 import type { ThemeChoice } from "../lib/theme.ts";
-import { choices, headRun, liveRun } from "./chat.ts";
-import { dialogFrame, dialogItems, modelInEffect } from "./dialogs.ts";
+import { headRun, liveRun } from "./chat.ts";
+import { dialogFrame, dialogItems } from "./dialogs.ts";
 import type { DialogFrame, Item } from "./dialogs.ts";
 import { draftMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
 import { completionItems } from "./reduce.ts";
 import { mentionable } from "./steps.ts";
 import type { CompletionItem } from "./steps.ts";
-import { chatFolder, openQuestion, waitingOn } from "./state.ts";
-import type { Notice, State, Tone } from "./state.ts";
+import { activeQuestion, chatFolder, waitingOn } from "./state.ts";
+import type { ActiveQuestion, Notice, State, Tone } from "./state.ts";
 import { deriveTranscript } from "./transcript.ts";
 import type { TranscriptModel } from "./transcript.ts";
 
@@ -54,18 +63,27 @@ export type DialogModel =
     })
   | (DialogFrame & { readonly kind: "text"; readonly text: string; readonly diff: boolean });
 
+export interface QuestionModel {
+  readonly title: string;
+  readonly prompt: string;
+  readonly options: readonly ActivityOption[];
+  readonly selected: number;
+  readonly step: number;
+  readonly total: number;
+  readonly ownWords: boolean;
+}
+
 export interface ScreenModel {
   readonly transcript: TranscriptModel;
   readonly expanded: boolean;
   readonly queue: readonly QueueRow[];
   readonly moreWaiting: number;
-  readonly question: { readonly question: ActivityRecord; readonly selected: number } | null;
+  readonly question: QuestionModel | null;
   readonly completion: CompletionModel | null;
   readonly mentions: readonly Span[];
   readonly dialog: DialogModel | null;
   readonly placeholder: string;
   readonly editing: boolean;
-  readonly working: "queued" | "running" | "stopping" | "unresponsive" | null;
   readonly notice: Notice | null;
   readonly powerline: Partial<PowerlineState>;
   readonly connection: { readonly text: string; readonly tone: Tone } | null;
@@ -84,7 +102,7 @@ export interface ScreenModel {
 export function deriveScreen(state: State): ScreenModel {
   const view = state.chat.view;
   const run = liveRun(view);
-  const question = openQuestion(state);
+  const question = activeQuestion(state);
   const transcript = deriveTranscript({
     view,
     asking: waitingOn(state) !== null,
@@ -95,12 +113,8 @@ export function deriveScreen(state: State): ScreenModel {
     editing: state.editing,
   });
 
-  const working =
-    run === null
-      ? null
-      : run.status === "queued" || run.status === "stopping" || run.status === "unresponsive"
-        ? run.status
-        : "running";
+  const themeSetting = state.settings.find((setting) => setting.id === "terminal.theme");
+  const themeValue = themeSetting === undefined ? undefined : settingValue(themeSetting);
 
   return {
     transcript,
@@ -109,14 +123,12 @@ export function deriveScreen(state: State): ScreenModel {
       queueRow(item, view?.info.held === true, chatFolder(state)),
     ),
     moreWaiting: Math.max(0, (view?.waiting ?? 0) - (view?.inbox.length ?? 0)),
-    question:
-      question === null || question.kind === "secret" ? null : { question, selected: state.option },
+    question: question === null ? null : questionModel(question, state.option),
     completion: completion(state),
     mentions: draftMentions(state.draft, mentionable(state)),
     dialog: dialogModel(state),
-    placeholder: placeholder(state, question, working !== null),
+    placeholder: placeholder(state, question, run !== null),
     editing: state.editing !== null,
-    working,
     notice: state.notice,
     powerline: powerline(state),
     connection: connection(state),
@@ -132,12 +144,27 @@ export function deriveScreen(state: State): ScreenModel {
       state.dialog?.kind === "pair",
     choosing:
       state.dialog === null &&
-      (state.completion !== null || (choices(question) !== null && state.draft === "")),
-    theme:
-      THEME_CHOICES.find(
-        (choice) =>
-          choice === state.settings.find((setting) => setting.id === "terminal.theme")?.value,
-      ) ?? "auto",
+      (state.completion !== null ||
+        (question !== null && question.field.options.length > 0 && state.draft === "")),
+    theme: THEME_CHOICES.find((choice) => choice === themeValue) ?? "auto",
+  };
+}
+
+function questionModel(question: ActiveQuestion, selected: number): QuestionModel {
+  const { record, fields, step, field, typed } = question;
+  const title =
+    !typed && (record.kind === "permission" || record.kind === "auth")
+      ? approvalTitle(record)
+      : field.header;
+
+  return {
+    title,
+    prompt: field.question,
+    options: field.options,
+    selected,
+    step,
+    total: fields.length,
+    ownWords: typed || field.options.length === 0,
   };
 }
 
@@ -226,12 +253,14 @@ function dialogModel(state: State): DialogModel | null {
   };
 }
 
-function placeholder(state: State, question: ActivityRecord | null, working: boolean): string {
+function placeholder(state: State, question: ActiveQuestion | null, working: boolean): string {
   if (state.editing !== null) return "Rewrite the message; the chat continues from it";
 
   if (question !== null) {
-    return choices(question) === null
-      ? "Type an answer"
+    if (question.field.options.length === 0) return "Type an answer";
+
+    return question.typed
+      ? "Enter answers with the option picked, or type your own answer"
       : "Enter answers with the option picked; typing steers the run";
   }
 
@@ -243,34 +272,30 @@ function powerline(state: State): Partial<PowerlineState> {
   const folder = chatFolder(state);
   const git = state.git?.folder === folder ? state.git : null;
   const fresh = !state.chat.created;
-  const model = fresh
-    ? modelInEffect(state)
-    : (view?.info.model ?? state.models?.default.model ?? null);
-  const thinking = fresh
-    ? (state.thinking ?? state.models?.default.thinking)
-    : (view?.info.thinking ?? state.models?.default.thinking);
+  const choice = chatModelChoice(
+    state.models?.default,
+    fresh
+      ? { model: state.model ?? undefined, thinking: state.thinking ?? undefined }
+      : { model: view?.info.model, thinking: view?.info.thinking },
+  );
   const branch = git?.repository?.branch;
   const used = fresh ? undefined : view?.info.context;
-  const window =
-    model === null
-      ? undefined
-      : state.models?.providers
-          .find((provider) => provider.id === model.provider)
-          ?.models.find((known) => known.id === model.id)?.context_window;
+  const usage = chatContext(used, choice.model, state.models ?? undefined);
+  const percent = usage === undefined ? undefined : contextPercent(usage);
   const context =
     used === undefined
       ? undefined
-      : window === undefined || window <= 0
-        ? tokenCount(used)
-        : `${tokenCount(used)}/${tokenCount(window)} ${String(Math.round((used / window) * 100))}%`;
+      : usage === undefined || percent === undefined
+        ? formatTokens(used)
+        : `${formatTokens(usage.tokens)}/${formatTokens(usage.window)} ${String(percent)}%`;
 
   return {
-    workspace: basename(folder),
+    workspace: basename(folder) || folder,
     ...(branch === undefined || branch === null
       ? {}
       : { branch, dirty: (git?.files.size ?? 0) > 0 }),
-    ...(model === null ? {} : { model: model.id }),
-    ...(thinking === undefined ? {} : { effort: thinking }),
+    ...(choice.model === undefined ? {} : { model: choice.model.id }),
+    ...(choice.thinking === undefined ? {} : { effort: choice.thinking }),
     ...(context === undefined ? {} : { context }),
     queued: view?.waiting ?? 0,
   };
@@ -316,7 +341,7 @@ function connection(state: State): ScreenModel["connection"] {
   }
 }
 
-function hints(state: State, question: ActivityRecord | null): readonly Hint[] {
+function hints(state: State, question: ActiveQuestion | null): readonly Hint[] {
   if (state.completion !== null) {
     return [
       { keycap: "↑↓", label: "choose" },
@@ -332,14 +357,14 @@ function hints(state: State, question: ActivityRecord | null): readonly Hint[] {
     ];
   }
 
-  if (choices(question) !== null && state.draft === "") {
+  if (question !== null && question.field.options.length > 0 && state.draft === "") {
     return [
       { keycap: "↑↓", label: "choose" },
       { keycap: "enter", label: "answer" },
     ];
   }
 
-  if (question !== null && choices(question) === null) {
+  if (question !== null && (question.field.options.length === 0 || question.typed)) {
     return [{ keycap: "enter", label: "answer" }];
   }
 
@@ -373,26 +398,25 @@ export function programStatus(state: State): ProgramStatus {
   }
 
   const last = headRun(view);
+  const lastState = last === null ? null : runState(last);
 
   return {
     title,
     ...readProgramStatus({
       running: liveRun(view) !== null,
       last:
-        last?.status === undefined || last.partial === true || !ENDED.has(last.status)
+        last === null ||
+        last.status === undefined ||
+        last.partial === true ||
+        runIsActive(last) ||
+        lastState === null ||
+        lastState === "running"
           ? null
           : {
-              end:
-                last.status === "completed" || last.status === "failed" ? last.status : "stopped",
+              end: lastState,
               failure: last.error ?? null,
               seen: last.id !== state.unseen,
             },
     }),
   };
-}
-
-const ENDED = new Set(["completed", "failed", "stopped"]);
-
-export function shownPath(folder: string, path: string): string {
-  return relativeTo(folder, path);
 }

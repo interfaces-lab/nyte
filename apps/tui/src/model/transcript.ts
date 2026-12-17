@@ -1,12 +1,19 @@
-import type { ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
-import { MIN_REPORTED_DURATION_MS } from "../lib/constants.ts";
+import type { ChatsLive, ChatsRetry, ChatsStep, ChatsTurn, IdEntry } from "@nyte-ai/sdk/server";
+import {
+  failureNotice,
+  partKey,
+  runFailure,
+  runSpan,
+  transcriptTurns,
+  waitingLabel,
+} from "@nyte-ai/sdk/view";
+import type { ToolPart, TurnPart, TurnSteps, TurnView } from "@nyte-ai/sdk/view";
 import { codeMentions, shownMentions } from "../lib/mentions.ts";
 import type { Span } from "../lib/mentions.ts";
-import { sameValue } from "../lib/same.ts";
 import { toolCard } from "../lib/tool-card.ts";
-import type { ToolCall, ToolCardModel } from "../lib/tool-card.ts";
+import type { ToolCardModel } from "../lib/tool-card.ts";
 import { liveRun } from "./chat.ts";
-import type { ChatView, LiveItem, TurnWork } from "./chat.ts";
+import type { ChatView, TurnWork } from "./chat.ts";
 
 export type Block =
   | {
@@ -35,8 +42,9 @@ export type Block =
 
 export type TurnStatus =
   | { readonly kind: "working"; readonly activity: string | null; readonly startedAt: number }
+  | { readonly kind: "retrying"; readonly retry: ChatsRetry; readonly startedAt: number }
   | { readonly kind: "thinking"; readonly startedAt: number }
-  | { readonly kind: "waiting" }
+  | { readonly kind: "waiting"; readonly label: string }
   | {
       readonly kind: "settled";
       readonly durationMs: number | null;
@@ -66,25 +74,9 @@ export interface TranscriptInput {
   readonly editing: string | null;
 }
 
-const CALL = "call:";
+const NO_CHATS: ReadonlySet<string> = new Set();
 
-const GOING: ReadonlySet<string | undefined> = new Set([
-  "queued",
-  "running",
-  "stopping",
-  "unresponsive",
-]);
-
-export function callId(step: ChatsStep): string {
-  return step.key.startsWith(CALL) ? step.key.slice(CALL.length) : step.key;
-}
-
-const transcripts = new WeakMap<
-  ChatView,
-  { readonly input: TranscriptInput; readonly model: TranscriptModel }
->();
-
-const turnModels = new WeakMap<ChatsTurn, TurnModel>();
+const MIN_REPORTED_DURATION_MS = 60_000;
 
 const stepBlocks = new WeakMap<
   ChatsStep,
@@ -92,220 +84,163 @@ const stepBlocks = new WeakMap<
     readonly turn: string;
     readonly expanded: boolean;
     readonly cwd: string;
-    readonly output: string | undefined;
+    readonly tool: ToolPart | undefined;
     readonly whole: string | undefined;
     readonly block: Block | null;
   }
 >();
 
-const textBlocks = new WeakMap<
-  object,
-  { readonly key: string; readonly cwd: string; readonly block: Block }
->();
-
-function textBlock(source: object, key: string, cwd: string, build: () => Block): Block {
-  const held = textBlocks.get(source);
-
-  if (held !== undefined && held.key === key && held.cwd === cwd) return held.block;
-  const block = build();
-
-  textBlocks.set(source, { key, cwd, block });
-
-  return block;
-}
-
-function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
-  return a.length === b.length && a.every((item, index) => item === b[index]);
-}
+let lastTranscript: { readonly input: TranscriptInput; readonly model: TranscriptModel } | null =
+  null;
 
 export function deriveTranscript(input: TranscriptInput): TranscriptModel {
-  const held = input.view === null ? undefined : transcripts.get(input.view);
-
   if (
-    held !== undefined &&
-    held.input.asking === input.asking &&
-    held.input.expanded === input.expanded &&
-    held.input.whole === input.whole &&
-    held.input.cwd === input.cwd &&
-    held.input.editing === input.editing &&
-    sameItems(held.input.unsent, input.unsent)
+    lastTranscript !== null &&
+    lastTranscript.input.view === input.view &&
+    lastTranscript.input.asking === input.asking &&
+    lastTranscript.input.expanded === input.expanded &&
+    lastTranscript.input.whole === input.whole &&
+    lastTranscript.input.cwd === input.cwd &&
+    lastTranscript.input.editing === input.editing &&
+    lastTranscript.input.unsent.length === input.unsent.length &&
+    lastTranscript.input.unsent.every((item, index) => item === input.unsent[index])
   ) {
-    return held.model;
+    return lastTranscript.model;
   }
-  const model = buildTranscript(input, held?.model);
 
-  if (input.view !== null) transcripts.set(input.view, { input, model });
-
-  return model;
-}
-
-function keepTurn(
-  source: ChatsTurn | null,
-  next: TurnModel,
-  before: TurnModel | undefined,
-): TurnModel {
-  const kept =
-    before !== undefined &&
-    before.key === next.key &&
-    sameItems(before.blocks, next.blocks) &&
-    sameValue(before.status, next.status)
-      ? before
-      : next;
-
-  if (source !== null) turnModels.set(source, kept);
-
-  return kept;
-}
-
-function buildTranscript(
-  input: TranscriptInput,
-  before: TranscriptModel | undefined,
-): TranscriptModel {
   const { view } = input;
   const turns: TurnModel[] = [];
 
   if (view !== null) {
-    const latest = view.turns.at(-1);
+    const cut =
+      input.editing === null ? -1 : view.turns.findIndex((turn) => turn.id === input.editing);
+    const visible = cut === -1 ? view.turns : view.turns.slice(0, cut);
+    const latest = visible.at(-1);
     const active = liveRun(view);
+    const latestRunId =
+      latest === undefined
+        ? undefined
+        : (active?.id ?? view.runs.get(latest.run)?.id ?? latest.run);
+    const latestWork = latest === undefined ? undefined : view.work.get(latest.id);
+    const workLive = latestWork?.live ?? undefined;
+    const viewLive = view.live ?? undefined;
+    const live =
+      latest === undefined
+        ? undefined
+        : workLive?.run === latestRunId
+          ? workLive
+          : viewLive?.run === latestRunId
+            ? viewLive
+            : undefined;
+    const work = new Map<IdEntry, TurnSteps>();
 
-    for (const [index, turn] of view.turns.entries()) {
-      if (turn.id === input.editing) break;
-      const run = turn === latest && active !== null ? active : view.runs.get(turn.run);
-      const activeRunId = run?.id ?? turn.run;
-      const ends = view.turns[index + 1]?.run !== turn.run;
-      const work = view.work.get(turn.id) ?? null;
-      const live =
-        turn !== latest
-          ? []
-          : work?.live?.run === activeRunId
-            ? work.live.items
-            : view.live?.run === activeRunId
-              ? view.live.items
-              : [];
+    for (const turn of visible) {
+      work.set(turn.id, { status: "ready", data: { steps: view.work.get(turn.id)?.steps ?? [] } });
+    }
 
-      turns.push(
-        keepTurn(
-          turn,
-          {
-            key: turn.id,
-            blocks: turnBlocks(turn, work, live, input),
-            status: ends ? turnStatus(run, turn === latest && input.asking, live) : null,
-          },
-          turnModels.get(turn),
-        ),
-      );
+    const views = transcriptTurns({
+      turns: visible,
+      runs: [...view.runs.values()],
+      work,
+      live,
+    });
+
+    for (const turnView of views) {
+      const turnWork = view.work.get(turnView.turn.id) ?? null;
+
+      turns.push({
+        key: turnView.turn.id,
+        blocks: turnBlocks(turnView, turnWork, input),
+        status: turnView.lastOfRun
+          ? turnStatus(
+              turnView,
+              turnView.latest && input.asking,
+              turnView.latest ? live : undefined,
+            )
+          : null,
+      });
     }
   }
 
   if (input.unsent.length > 0) {
-    turns.push(
-      keepTurn(
-        null,
-        {
-          key: "unsent",
-          blocks: input.unsent.map((message) =>
-            textBlock(message, message.id, input.cwd, () => ({
-              kind: "user",
-              key: message.id,
-              ...shownMentions(message.text, input.cwd),
-              pending: true,
-              cut: false,
-            })),
-          ),
-          status: null,
-        },
-        before?.turns.at(-1),
-      ),
-    );
+    turns.push({
+      key: "unsent",
+      blocks: input.unsent.map((message) => ({
+        kind: "user",
+        key: message.id,
+        ...shownMentions(message.text, input.cwd),
+        pending: true,
+        cut: false,
+      })),
+      status: null,
+    });
   }
 
-  const earlier = view?.earlier !== null && view !== null;
+  const model: TranscriptModel = { turns, earlier: view !== null && view.earlier !== null };
 
-  return before !== undefined && before.earlier === earlier && sameItems(before.turns, turns)
-    ? before
-    : { turns, earlier };
+  lastTranscript = { input, model };
+
+  return model;
 }
 
 function turnBlocks(
-  turn: ChatsTurn,
+  turnView: TurnView,
   work: TurnWork | null,
-  live: readonly LiveItem[],
   input: TranscriptInput,
 ): readonly Block[] {
+  const { turn } = turnView;
   const blocks: Block[] = [];
 
   if (turn.text !== undefined || turn.files !== undefined) {
-    blocks.push(
-      textBlock(turn, turn.id, input.cwd, () => ({
-        kind: "user",
-        key: turn.id,
-        ...shownMentions(turn.text ?? "", input.cwd),
-        pending: false,
-        cut: turn.clipped !== undefined,
-      })),
-    );
+    blocks.push({
+      kind: "user",
+      key: turn.id,
+      ...shownMentions(turn.text ?? "", input.cwd),
+      pending: false,
+      cut: turn.clipped !== undefined,
+    });
   }
 
-  if (work?.earlier !== null && work !== null) {
-    blocks.push(
-      textBlock(work, `${turn.id}:earlier`, "", () => ({
-        kind: "note",
-        key: `${turn.id}:earlier`,
-        text: "earlier steps not shown",
-      })),
-    );
+  if (work !== null && work.earlier !== null) {
+    blocks.push({
+      kind: "note",
+      key: `${turn.id}:earlier`,
+      text: "earlier steps not shown",
+    });
   }
 
-  const liveTools = new Map(
-    live.filter((item) => item.kind === "tool").map((item) => [item.id, item.text]),
-  );
-
-  for (const step of work?.steps ?? []) {
-    if (step.kind === "text" && step.entry === turn.answer?.id) continue;
-    const block = stepBlock(turn, step, liveTools, input);
+  for (const part of turnView.parts) {
+    const block =
+      part.step === undefined
+        ? buildPartBlock(turn, part, input)
+        : cachedStepBlock(turn, part.step, part, input);
 
     if (block !== null) blocks.push(block);
-  }
-
-  for (const item of live) {
-    if (item.text === "" || item.kind === "tool" || item.kind === "retry") continue;
-    const key = `${turn.id}:live:${item.id}`;
-
-    blocks.push(
-      textBlock(item, key, input.cwd, () =>
-        item.kind === "thinking"
-          ? { kind: "thinking", key, text: item.text, live: true }
-          : { kind: "text", key, text: codeMentions(item.text, input.cwd), live: true, cut: false },
-      ),
-    );
   }
 
   const answer = turn.answer;
 
   if (answer !== undefined && answer.text !== "") {
-    blocks.push(
-      textBlock(answer, answer.id, input.cwd, () => ({
-        kind: "text",
-        key: answer.id,
-        text: codeMentions(answer.text, input.cwd),
-        live: false,
-        cut: answer.clipped !== undefined,
-      })),
-    );
+    blocks.push({
+      kind: "text",
+      key: answer.id,
+      text: codeMentions(answer.text, input.cwd),
+      live: false,
+      cut: answer.clipped !== undefined,
+    });
   }
 
   return blocks;
 }
 
-function stepBlock(
+function cachedStepBlock(
   turn: ChatsTurn,
   step: ChatsStep,
-  liveTools: ReadonlyMap<string, string>,
+  part: TurnPart,
   input: TranscriptInput,
 ): Block | null {
-  const output = step.kind === "tool" ? liveTools.get(callId(step)) : undefined;
-  const whole =
-    step.kind === "tool" && step.result !== undefined ? input.whole.get(step.result) : undefined;
+  const tool = part.kind === "tool" ? part : undefined;
+  const whole = step.result === undefined ? undefined : input.whole.get(step.result);
   const held = stepBlocks.get(step);
 
   if (
@@ -313,19 +248,20 @@ function stepBlock(
     held.turn === turn.id &&
     held.expanded === input.expanded &&
     held.cwd === input.cwd &&
-    held.output === output &&
+    held.tool?.phase === tool?.phase &&
+    held.tool?.output === tool?.output &&
     held.whole === whole
   ) {
     return held.block;
   }
 
-  const block = buildStepBlock(turn, step, liveTools, input);
+  const block = buildPartBlock(turn, part, input);
 
   stepBlocks.set(step, {
     turn: turn.id,
     expanded: input.expanded,
     cwd: input.cwd,
-    output,
+    tool,
     whole,
     block,
   });
@@ -333,50 +269,54 @@ function stepBlock(
   return block;
 }
 
-function buildStepBlock(
-  turn: ChatsTurn,
-  step: ChatsStep,
-  liveTools: ReadonlyMap<string, string>,
-  input: TranscriptInput,
-): Block | null {
-  const key = `${turn.id}:${step.key}`;
+function buildPartBlock(turn: ChatsTurn, part: TurnPart, input: TranscriptInput): Block | null {
+  switch (part.kind) {
+    case "thinking": {
+      if (part.markdown === "") return null;
 
-  switch (step.kind) {
-    case "thinking":
-      return step.text === undefined || step.text === ""
-        ? null
-        : { kind: "thinking", key, text: step.text, live: false };
-    case "text":
-      return step.text === undefined || step.text === ""
-        ? null
-        : {
-            kind: "text",
-            key,
-            text: codeMentions(step.text, input.cwd),
-            live: false,
-            cut: step.clipped !== undefined,
-          };
-    case "compaction":
-      return { kind: "note", key, text: "The chat was compacted here." };
-    case "tool": {
-      const id = callId(step);
-      const running = step.result === undefined;
-      const whole = step.result === undefined ? undefined : input.whole.get(step.result);
-      const call: ToolCall = {
-        name: step.name ?? "tool",
-        label: step.label ?? step.name ?? "tool",
-        input: step.input ?? null,
-        state: running ? "running" : step.outcome === "error" ? "error" : "ok",
-        output: running ? (liveTools.get(id) ?? "") : (whole ?? step.text ?? ""),
-        clipped: running || whole !== undefined ? null : (step.clipped ?? null),
-        edits: step.edits ?? [],
+      return {
+        kind: "thinking",
+        key: `${turn.id}:${partKey(part)}`,
+        text: part.markdown,
+        live: part.live,
       };
-
-      return { kind: "tool", key, card: toolCard(call, input.expanded, input.cwd) };
     }
+    case "text": {
+      if (part.markdown === "") return null;
 
+      return {
+        kind: "text",
+        key: `${turn.id}:${partKey(part)}`,
+        text: codeMentions(part.markdown, input.cwd),
+        live: part.live,
+        cut: part.step?.clipped !== undefined,
+      };
+    }
+    case "compaction":
+      return {
+        kind: "note",
+        key: `${turn.id}:${part.id}`,
+        text: "The chat was compacted here.",
+      };
+    case "tool": {
+      const result = part.step?.result;
+      const whole = result === undefined ? undefined : input.whole.get(result);
+
+      return {
+        kind: "tool",
+        key: `${turn.id}:${part.id}`,
+        card: toolCard(part, {
+          expanded: input.expanded,
+          cwd: input.cwd,
+          whole,
+          clipped: part.step?.clipped ?? null,
+        }),
+      };
+    }
+    case "canvas":
+      return null;
     default: {
-      const _exhaustive: never = step.kind;
+      const _exhaustive: never = part;
 
       return _exhaustive;
     }
@@ -384,49 +324,72 @@ function buildStepBlock(
 }
 
 function turnStatus(
-  run: ChatsRunView | undefined,
+  turnView: TurnView,
   asking: boolean,
-  live: readonly LiveItem[],
+  live: ChatsLive | undefined,
 ): TurnStatus | null {
-  if (run === undefined || run.partial === true) return null;
-  const startedAt = Date.parse(run.created_at);
+  const { run, state } = turnView;
 
-  if (GOING.has(run.status)) {
-    if (asking) return { kind: "waiting" };
+  if (run === undefined || run.partial === true) return null;
+  const { startedAt, endedAt } = runSpan(run);
+
+  if (state === "running") {
+    if (asking || run.waiting?.on === "owner") {
+      return {
+        kind: "waiting",
+        label: waitingLabel({ on: "owner" }, NO_CHATS) ?? "Waiting for your answer",
+      };
+    }
 
     if (run.status === "stopping") return { kind: "working", activity: "Stopping", startedAt };
     if (run.status === "unresponsive") {
       return { kind: "working", activity: "Not responding; stop again to force it", startedAt };
     }
-    if (live.some((item) => item.kind === "retry")) {
-      return { kind: "working", activity: "Retrying", startedAt };
+    if (turnView.retry !== undefined) {
+      return { kind: "retrying", retry: { ...turnView.retry }, startedAt };
     }
-    const thinking = live.at(-1)?.kind === "thinking";
+    if (live?.items.some((item) => item.kind === "retry") === true) {
+      return { kind: "working", activity: "Retrying…", startedAt };
+    }
+    const lastLive = turnView.parts.at(-1);
 
-    return thinking
-      ? { kind: "thinking", startedAt }
-      : {
-          kind: "working",
-          activity: run.status === "queued" ? "Waiting for the engine" : null,
-          startedAt,
-        };
+    if (lastLive?.kind === "thinking" && lastLive.live) {
+      return { kind: "thinking", startedAt };
+    }
+
+    return {
+      kind: "working",
+      activity:
+        run.status === "queued" ? "Waiting for the engine" : (turnView.live.waiting ?? null),
+      startedAt,
+    };
   }
 
-  const duration = run.ended_at === undefined ? null : Date.parse(run.ended_at) - startedAt;
+  const duration = turnView.workedMs ?? (endedAt === undefined ? null : endedAt - startedAt);
+  const reportedDuration =
+    duration !== null && duration >= MIN_REPORTED_DURATION_MS ? duration : null;
 
-  if (run.status === "completed" && (duration === null || duration < MIN_REPORTED_DURATION_MS)) {
-    return null;
+  if (state === "completed") {
+    return reportedDuration === null
+      ? null
+      : { kind: "settled", durationMs: reportedDuration, failure: null, stopped: false };
   }
+
+  if (state === "stopped") {
+    return {
+      kind: "settled",
+      durationMs: reportedDuration,
+      failure: failureNotice({ class: "aborted", message: "" }).text,
+      stopped: true,
+    };
+  }
+
+  const failure = runFailure(run);
 
   return {
     kind: "settled",
-    durationMs: duration !== null && duration >= MIN_REPORTED_DURATION_MS ? duration : null,
-    failure:
-      run.status === "failed"
-        ? (run.error ?? "The run failed.")
-        : run.status === "stopped"
-          ? "Run stopped."
-          : null,
-    stopped: run.status === "stopped",
+    durationMs: reportedDuration,
+    failure: failure === undefined ? "The run failed." : failureNotice(failure).text,
+    stopped: false,
   };
 }

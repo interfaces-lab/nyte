@@ -1,4 +1,5 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
+import { comparePaths } from "@nyte-ai/sdk/view";
 import { useEffect, useState } from "react";
 import { mentionFile } from "../feeds/use-folder-files.ts";
 import type { MentionFile } from "../feeds/use-folder-files.ts";
@@ -14,21 +15,53 @@ interface KeyedListing extends FolderListing {
 
 const NOTHING: FolderListing = { data: undefined, error: null };
 
-async function followChanges(
+async function followListing(
   connection: Connection,
   folder: string,
   signal: AbortSignal,
-  changed: () => void,
+  show: (data: readonly MentionFile[]) => void,
 ): Promise<void> {
+  let data: readonly MentionFile[] = [];
+
   for await (const change of connection.watch("files.watch", { folder }, { signal })) {
-    if (change.folders.length > 0) changed();
+    const added = (change.files ?? []).map((path) =>
+      mentionFile(change.root, {
+        path: path.replace(/\/$/u, ""),
+        kind: path.endsWith("/") ? "directory" : "file",
+      }),
+    );
+
+    if (change.from === undefined) {
+      data = added;
+    } else {
+      const left = new Set([...(change.ignored ?? []), ...(change.removed ?? [])]);
+      const kept = left.size === 0 ? data : data.filter((file) => !left.has(file.displayPath));
+      const merged: MentionFile[] = [];
+      let at = 0;
+
+      for (const file of added) {
+        for (
+          let held = kept[at];
+          held !== undefined && comparePaths(held.displayPath, file.displayPath) < 0;
+          held = kept[++at]
+        ) {
+          merged.push(held);
+        }
+        if (kept[at]?.displayPath !== file.displayPath) merged.push(file);
+      }
+
+      if (merged.length === 0 && kept === data) continue;
+      data = merged.concat(kept.slice(at));
+    }
+
+    show(data);
   }
 }
 
 /**
- * A folder's files for the explorer, the old app's `useMentionFiles` kept fresh: `files.list` reads
- * them, and each `files.watch` event after the first, which names folders whose entries changed,
- * reads them again. A change that lands while a read is out reads once more when it is done.
+ * A folder's files for the explorer, the old app's `useMentionFiles` kept fresh by `files.watch`:
+ * its first event lists the folder, and each one after it names the paths that joined and left the
+ * listing, so only those are read into mentions. The files stay in the server's order.
  */
 export function useFolderListing(
   connection: Connection,
@@ -40,47 +73,14 @@ export function useFolderListing(
   useEffect(() => {
     if (folder === undefined) return undefined;
     const stop = new AbortController();
-    let reading = false;
-    let again = false;
 
-    const read = (): void => {
-      if (reading) {
-        again = true;
-
-        return;
-      }
-      reading = true;
-      connection
-        .call("files.list", { folder })
-        .then(
-          (listed) => {
-            if (stop.signal.aborted) return;
-            const data = listed.files.map((path) =>
-              mentionFile(listed.root, {
-                path: path.replace(/\/$/u, ""),
-                kind: path.endsWith("/") ? "directory" : "file",
-              }),
-            );
-            setListing({ folder, data, error: null });
-          },
-          (cause: unknown) => {
-            if (stop.signal.aborted) return;
-            const error = cause instanceof Error ? cause : new Error(String(cause));
-            setListing((current) => ({ folder, data: current.data, error }));
-          },
-        )
-        .finally(() => {
-          reading = false;
-
-          if (!again || stop.signal.aborted) return;
-          again = false;
-          read();
-        });
-    };
-
-    read();
-
-    void followChanges(connection, folder, stop.signal, read).catch(() => undefined);
+    void followListing(connection, folder, stop.signal, (data) =>
+      setListing({ folder, data, error: null }),
+    ).catch((cause: unknown) => {
+      if (stop.signal.aborted) return;
+      const error = cause instanceof Error ? cause : new Error(String(cause));
+      setListing((current) => ({ folder, data: current.data, error }));
+    });
 
     return () => stop.abort();
   }, [connection, folder]);

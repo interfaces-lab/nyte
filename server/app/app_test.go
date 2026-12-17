@@ -127,13 +127,13 @@ func TestTheChatsWritesSayWhetherTheyCanBeResent(t *testing.T) {
 	}
 
 	for _, described := range app.Manifest().Methods {
-		said, ok := want[described.Name]
+		flags, ok := want[described.Name]
 		if !ok {
 			continue
 		}
 
-		if got := [2]bool{described.Repeatable, described.Ordered}; got != said {
-			t.Errorf("%s says repeatable and ordered %v, want %v", described.Name, got, said)
+		if got := [2]bool{described.Repeatable, described.Ordered}; got != flags {
+			t.Errorf("%s says repeatable and ordered %v, want %v", described.Name, got, flags)
 		}
 	}
 }
@@ -157,8 +157,8 @@ func TestServerStartsWithEveryRegistryLoaded(t *testing.T) {
 			return nil, &api.Error{Code: api.CodeNotFound, Message: "unexpected callback " + method}
 		}
 
-		if unmarshalErr := json.Unmarshal(raw, &gotClient); unmarshalErr != nil {
-			return nil, unmarshalErr
+		if err := json.Unmarshal(raw, &gotClient); err != nil {
+			return nil, err
 		}
 
 		return canvas.ClientRenderResult{}, nil

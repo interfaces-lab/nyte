@@ -66,6 +66,8 @@ interface StageProps {
   readonly findReplace: boolean;
   readonly dropTarget: DropTarget | null;
   readonly dragging: DraggingTab | null;
+  /** The outline of each open file, by path. */
+  readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
   /** Whether any pane shows a terminal. */
   readonly terminalOpen: boolean;
   /** The element the terminal with this ID draws in. */
@@ -158,6 +160,7 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
       onDiagnosticsChange={(path, diagnostics) =>
         callbacks.onDiagnosticsChange(id, path, diagnostics)
       }
+      symbols={stage.symbols}
       onSymbolsChange={(path, symbols) => callbacks.onSymbolsChange(id, path, symbols)}
       onDocumentOpened={(path, document) => callbacks.onDocumentOpened(id, path, document)}
       onDocumentClosed={(path) => callbacks.onDocumentClosed(id, path)}

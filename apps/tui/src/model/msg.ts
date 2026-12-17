@@ -1,25 +1,23 @@
 import type {
   ActivityRecord,
   ChatsChange,
-  ChatsEntry,
   ChatsListChange,
-  ChatsTree,
-  ChatsTurns,
   ChatsWorkChange,
   IdChat,
   IdEntry,
-  IdRun,
-  ResourcesSkill,
+  Method,
   ModelsStep,
   ModelsView,
   Result,
   SettingsSetting,
+  Stream,
+  Events,
   TailscalePairing,
   TailscaleStatus,
   WorkspaceChange,
-  WorkspaceChanged,
 } from "@nyte-ai/sdk/server";
 import type { ConnectionState, Unsent } from "@nyte-ai/sdk/connect";
+import type { RepliedCall } from "./effect.ts";
 import type { SearchMatch, Tone } from "./state.ts";
 
 export type EntryPurpose = "edit" | "copy" | "fork";
@@ -40,18 +38,27 @@ export type DialogName =
   | "changes"
   | "help";
 
+type ReplyFactOf<C extends RepliedCall> = C extends {
+  readonly method: infer M extends Method;
+  readonly params: infer P;
+  readonly reply: infer R;
+}
+  ? {
+      readonly kind: "replied";
+      readonly method: M;
+      readonly params: P;
+      readonly reply: R;
+      readonly result: M extends Stream ? Events<M> : Result<M>;
+    }
+  : never;
+
+export type ReplyFact = ReplyFactOf<Exclude<RepliedCall, { readonly method: "work.list" }>>;
+
 export type Fact =
   | { readonly kind: "connection"; readonly state: ConnectionState }
   | { readonly kind: "focus"; readonly focused: boolean }
   | { readonly kind: "chats-event"; readonly event: ChatsListChange }
   | { readonly kind: "chat-event"; readonly chat: IdChat; readonly event: ChatsChange }
-  | {
-      readonly kind: "turns-loaded";
-      readonly chat: IdChat;
-      readonly generation: number;
-      readonly before: IdEntry;
-      readonly page: ChatsTurns;
-    }
   | {
       readonly kind: "work-event";
       readonly chat: IdChat;
@@ -59,16 +66,8 @@ export type Fact =
       readonly turn: IdEntry;
       readonly event: ChatsWorkChange;
     }
-  | {
-      readonly kind: "entry-read";
-      readonly chat: IdChat;
-      readonly entry: ChatsEntry;
-      readonly purpose: EntryPurpose;
-    }
-  | { readonly kind: "tree-read"; readonly chat: IdChat; readonly tree: ChatsTree }
+  | ReplyFact
   | { readonly kind: "chat-missing"; readonly chat: IdChat; readonly message: string }
-  | { readonly kind: "files"; readonly folder: string; readonly paths: readonly string[] }
-  | { readonly kind: "skills"; readonly folder: string; readonly list: readonly ResourcesSkill[] }
   | { readonly kind: "git-event"; readonly folder: string; readonly event: WorkspaceChange }
   | { readonly kind: "remote"; readonly status: TailscaleStatus }
   | {
@@ -100,17 +99,11 @@ export type Fact =
   | { readonly kind: "outbox"; readonly unsent: readonly Unsent[] }
   | { readonly kind: "notice"; readonly tone: Tone; readonly text: string }
   | {
-      readonly kind: "changes-loaded";
-      readonly run: IdRun;
-      readonly files: readonly WorkspaceChanged[];
-    }
-  | {
       readonly kind: "text-loaded";
       readonly title: string;
       readonly text: string;
       readonly diff: boolean;
     }
-  | { readonly kind: "refs-loaded"; readonly folder: string; readonly refs: Result<"git.refs"> }
   | {
       readonly kind: "search-matches";
       readonly query: string;

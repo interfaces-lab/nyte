@@ -56,16 +56,16 @@ func (c *Chats) removeFromInbox(ctx context.Context, _ api.Owner, p removeParams
 			return err
 		}
 		if !removed {
-			if _, from, withdrawn, readErr := store.Withdrawn(ctx, tx, p.Item); readErr != nil || withdrawn && from == p.Chat {
-				return readErr
+			if _, from, withdrawn, err := store.Withdrawn(ctx, tx, p.Item); err != nil || withdrawn && from == p.Chat {
+				return err
 			}
 			return apiErrf(api.CodeNotFound, "message %s isn't waiting in chat %s", p.Item, p.Chat)
 		}
 		if !chat.Held {
 			return nil
 		}
-		if waiting, inboxErr := store.Inbox(ctx, tx, p.Chat); inboxErr != nil || len(waiting) > 0 {
-			return inboxErr
+		if waiting, err := store.Inbox(ctx, tx, p.Chat); err != nil || len(waiting) > 0 {
+			return err
 		}
 		return store.SetHeld(ctx, tx, p.Chat, false)
 	})
@@ -78,8 +78,8 @@ func (c *Chats) deliverInbox(ctx context.Context, _ api.Owner, p chatParams) (ap
 			return err
 		}
 		if chat.Held {
-			if holdErr := store.SetHeld(ctx, tx, p.Chat, false); holdErr != nil {
-				return holdErr
+			if err := store.SetHeld(ctx, tx, p.Chat, false); err != nil {
+				return err
 			}
 			chat.Held = false
 		}
@@ -159,17 +159,17 @@ func enqueue(ctx context.Context, tx *store.Tx, chat store.Chat, message store.I
 	}
 	if len(waiting) == 0 {
 		run := id.NewRun()
-		input, appendErr := appendItem(ctx, tx, chat.ID, chat.Head, run, message)
-		if appendErr != nil {
-			return appendErr
+		input, err := appendItem(ctx, tx, chat.ID, chat.Head, run, message)
+		if err != nil {
+			return err
 		}
 		if headErr := store.MoveHead(ctx, tx, chat.ID, input); headErr != nil {
 			return headErr
 		}
 		return store.AdmitRun(ctx, tx, run, chat.ID, input)
 	}
-	if enqueueErr := store.Enqueue(ctx, tx, chat.ID, message); enqueueErr != nil {
-		return enqueueErr
+	if err := store.Enqueue(ctx, tx, chat.ID, message); err != nil {
+		return err
 	}
 	return dispatchFree(ctx, tx, chat, append(waiting, message))
 }

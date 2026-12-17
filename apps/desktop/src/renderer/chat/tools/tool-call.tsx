@@ -1,7 +1,7 @@
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { PLAN_TOOL, QUESTION_TOOL, SECRET_TOOL, readMcpCall } from "@nyte-ai/sdk/view";
-import type { ToolClass, ToolMessage } from "@nyte-ai/sdk/view";
+import { PLAN_TOOL, QUESTION_TOOL, SECRET_TOOL } from "@nyte-ai/sdk/view";
+import type { ToolClass, ToolPart } from "@nyte-ai/sdk/view";
 import { EditCallView } from "./edit-call.tsx";
 import { McpCallView } from "./mcp-call.tsx";
 import { PlanCallView } from "./plan-call.tsx";
@@ -15,29 +15,33 @@ import { ToolLineView } from "./tool-line.tsx";
 import { FetchCallView, SearchCallView } from "./web-call.tsx";
 
 export function ToolCallView({
-  message,
+  call,
   calls = [],
   cwd,
 }: {
-  message: ToolMessage;
-  calls?: readonly ToolMessage[];
+  call: ToolPart;
+  calls?: readonly ToolPart[];
   cwd: string | undefined;
 }): ReactElement {
-  const toolClass = message.state.class;
+  const toolClass = call.class;
 
   switch (toolClass.kind) {
     case "shell":
-      return <ShellCallView message={message} toolClass={toolClass} cwd={cwd} />;
+      return <ShellCallView call={call} toolClass={toolClass} cwd={cwd} />;
     case "edit":
-      return <EditCallsView message={message} toolClass={toolClass} cwd={cwd} />;
+      return <EditCallsView call={call} toolClass={toolClass} cwd={cwd} />;
     case "delegate":
-      return <SubagentLineView toolClass={toolClass} message={message} />;
+      return <SubagentLineView toolClass={toolClass} call={call} />;
+    case "script":
+      return <ScriptCallView call={call} calls={calls} />;
+    case "mcp":
+      return <McpCallView call={call} server={toolClass.server} title={toolClass.title} />;
     case "custom":
-      return <CustomCallView message={message} toolClass={toolClass} calls={calls} cwd={cwd} />;
+      return <CustomCallView call={call} toolClass={toolClass} cwd={cwd} />;
     case "read":
     case "list":
     case "search":
-      return <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />;
+      return <ToolLineView call={call} toolClass={toolClass} cwd={cwd} />;
     default: {
       const _exhaustive: never = toolClass;
 
@@ -47,33 +51,24 @@ export function ToolCallView({
 }
 
 function EditCallsView({
-  message,
+  call,
   toolClass,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: Extract<ToolClass, { readonly kind: "edit" }>;
   readonly cwd: string | undefined;
 }): ReactElement {
-  const { state } = message;
-
-  if (state.phase !== "settled" || state.edits.length < 2) {
-    return <EditCallView message={message} toolClass={toolClass} cwd={cwd} />;
+  if (call.edits.length < 2) {
+    return <EditCallView call={call} toolClass={toolClass} cwd={cwd} />;
   }
 
   return (
     <div {...props(toolCardStyles.stack)}>
-      {state.edits.map((edit) => (
+      {call.edits.map((edit) => (
         <EditCallView
           key={edit.path}
-          message={{
-            ...message,
-            state: {
-              ...state,
-              edits: [edit],
-              changes: { added: edit.added, removed: edit.removed },
-            },
-          }}
+          call={{ ...call, edits: [edit] }}
           toolClass={{ kind: "edit", path: edit.path }}
           cwd={cwd}
         />
@@ -83,39 +78,26 @@ function EditCallsView({
 }
 
 function CustomCallView({
-  message,
+  call,
   toolClass,
-  calls,
   cwd,
 }: {
-  readonly message: ToolMessage;
+  readonly call: ToolPart;
   readonly toolClass: Extract<ToolClass, { readonly kind: "custom" }>;
-  readonly calls: readonly ToolMessage[];
   readonly cwd: string | undefined;
 }): ReactElement {
-  const name = message.state.name;
-
-  if (toolClass.label === "codemode") return <ScriptCallView message={message} calls={calls} />;
-
-  switch (name) {
+  switch (call.name) {
     case QUESTION_TOOL:
-      return <QuestionCallView message={message} toolClass={toolClass} cwd={cwd} />;
+      return <QuestionCallView call={call} toolClass={toolClass} cwd={cwd} />;
     case "web_search":
-      return <SearchCallView message={message} />;
+      return <SearchCallView call={call} />;
     case "web_fetch":
-      return <FetchCallView message={message} />;
+      return <FetchCallView call={call} />;
     case SECRET_TOOL:
-      return <SecretCallView message={message} />;
+      return <SecretCallView call={call} />;
     case PLAN_TOOL:
-      return <PlanCallView message={message} toolClass={toolClass} cwd={cwd} />;
-    default: {
-      const mcp = readMcpCall(name, toolClass.label);
-
-      return mcp === null ? (
-        <ToolLineView message={message} toolClass={toolClass} cwd={cwd} />
-      ) : (
-        <McpCallView message={message} server={mcp.server} title={mcp.title} />
-      );
-    }
+      return <PlanCallView call={call} toolClass={toolClass} cwd={cwd} />;
+    default:
+      return <ToolLineView call={call} toolClass={toolClass} cwd={cwd} />;
   }
 }

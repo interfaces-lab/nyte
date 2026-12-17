@@ -2,8 +2,6 @@ import type { IdChat } from "@nyte-ai/sdk/server";
 import type { Desk, DeskOp, DeskTab } from "../layout/desk.ts";
 import type { LayoutNode, PaneSize, SplitChild } from "../layout/tree.ts";
 import type { DeskStore } from "./desk-store.ts";
-import { importStrip } from "./stored-tabs.ts";
-import type { StoredStrip } from "./stored-tabs.ts";
 import { EMPTY_PRESENTATION, windowLayout } from "./chat-layout.ts";
 import { reduceChatLayout } from "./chat-layout-ops.ts";
 import type {
@@ -190,8 +188,6 @@ export interface WindowLayoutOptions {
   readonly connect?: (desk: DeskStore) => () => void;
   readonly createId: () => string;
   readonly drafted?: DraftedPane;
-  /** The strip the window kept before desks, brought to the desk once and then let go. */
-  readonly imported?: { readonly strip: StoredStrip; readonly forget: () => void };
   /** A chat to show once the desk is ready, as a window opened for one does. */
   readonly opening?: IdChat;
   readonly onChange?: (shown: WindowLayout) => void;
@@ -326,7 +322,6 @@ export function createWindowLayout(options: WindowLayoutOptions): WindowLayoutSt
   let desk: DeskStore | undefined;
   let stop: (() => void) | undefined;
   let local: LayoutPresentation = EMPTY_PRESENTATION;
-  let imported = options.imported;
   let snapshot = LOADING;
   let derivedFrom: Desk | undefined;
   let derivedLocal = local;
@@ -387,30 +382,14 @@ export function createWindowLayout(options: WindowLayoutOptions): WindowLayoutSt
   };
 
   const onDesk = (): void => {
-    const current = desk?.getSnapshot();
+    const now = desk?.getSnapshot();
 
-    if (desk !== undefined && current?.status === "ready") {
-      const strip = imported;
+    if (now?.status === "ready" && now.pending === 0 && now.desk.tabs.length !== 1) {
+      const key = `${now.desk.id}-${String(now.desk.revision)}`;
 
-      if (strip !== undefined) {
-        imported = undefined;
-        const change = importStrip(strip.strip, current.desk, options.createId);
-
-        local = change.local;
-
-        if (change.ops.length > 0) desk.change(change.ops);
-        strip.forget();
-      }
-
-      const now = desk.getSnapshot();
-
-      if (now.status === "ready" && now.pending === 0 && now.desk.tabs.length !== 1) {
-        const key = `${now.desk.id}-${String(now.desk.revision)}`;
-
-        if (settled !== key) {
-          settled = key;
-          desk.change(oneTab(now.desk));
-        }
+      if (settled !== key) {
+        settled = key;
+        desk?.change(oneTab(now.desk));
       }
     }
 

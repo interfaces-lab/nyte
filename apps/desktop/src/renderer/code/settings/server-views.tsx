@@ -1,4 +1,5 @@
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
+import { first } from "@nyte-ai/sdk/server";
 import type { LanguageStatus, TailscaleStatus } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Switch } from "@nyte-ai/ui/switch";
@@ -9,7 +10,8 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { createContext, use, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { SettingsRow } from "../../settings/rows.tsx";
-import { errorMessage, LANGUAGE_STATE_LABELS } from "../format.ts";
+import { LANGUAGE_STATE_LABELS } from "../format.ts";
+import { errorMessage } from "../../../shared/error-message.ts";
 import type { SettingsEntry } from "./model.ts";
 
 const styles = create({
@@ -20,7 +22,7 @@ const styles = create({
   },
 });
 
-export interface SettingsScope {
+interface SettingsScope {
   readonly connection: Connection;
   readonly folder: string;
   readonly home: string;
@@ -37,7 +39,7 @@ function useScope(): SettingsScope {
   return scope;
 }
 
-export interface ViewProps {
+interface ViewProps {
   readonly entry: SettingsEntry;
 }
 
@@ -124,7 +126,7 @@ export function TailscaleView({ entry }: ViewProps): ReactElement {
     answer.then(setStatus, (cause: unknown) => setMessage(errorMessage(cause)));
   };
 
-  useMountEffect(() => ask(connection.call("server.tailscale.status", {})));
+  useMountEffect(() => ask(first(connection, "server.tailscale.watch", {})));
 
   return (
     <SettingsRow

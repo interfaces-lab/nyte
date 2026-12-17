@@ -33,7 +33,19 @@ export default defineConfig({
       useCSSLayers: true,
       lightningcssOptions: { targets: { chrome: 123 << 16 } },
     }),
-    tanstackStart({ srcDirectory: "src" }),
+    tanstackStart({
+      srcDirectory: "src",
+      router: {
+        codeSplittingOptions: {
+          defaultBehavior: [
+            ["loader", "component"],
+            ["pendingComponent"],
+            ["errorComponent"],
+            ["notFoundComponent"],
+          ],
+        },
+      },
+    }),
     react({ compiler: true }),
     tailwindcss(),
     nitro(),
@@ -72,12 +84,10 @@ export default defineConfig({
       .map((part) => `@nyte-ai/ui > @base-ui/react/${part}`)
       .concat(uiIcons)
       .concat([
-        "@nyte-ai/ui > class-variance-authority",
         "@nyte-ai/ui > motion/react",
         "@nyte-ai/ui > recharts",
         "@nyte-ai/ui > @shadcn/react/message-scroller",
         "@nyte-ai/ui > @shadcn/react/questionnaire",
-        "cn",
       ]),
   },
   resolve: {

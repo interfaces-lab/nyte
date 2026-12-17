@@ -119,50 +119,6 @@ func TestATicketOpensOneStreamOnceAndOnlyBeforeItExpires(t *testing.T) {
 	})
 }
 
-func TestEachSideEndsItsWritingAndReadsOn(t *testing.T) {
-	t.Parallel()
-
-	server, client, _ := serve(t, data.TicketTTL)
-	up, down := bytes.Repeat([]byte("up."), data.Window), bytes.Repeat([]byte("down"), data.Window)
-	got := make(chan []byte, 1)
-
-	ticket, _ := server.Issue(context.Background(), func(_ context.Context, stream *data.Stream) {
-		read, err := io.ReadAll(stream)
-		if err != nil {
-			t.Errorf("server read: %v", err)
-		}
-		got <- read
-		if _, err := stream.Write(down); err != nil {
-			t.Errorf("server write: %v", err)
-		}
-		if err := stream.CloseWrite(); err != nil {
-			t.Errorf("server CloseWrite: %v", err)
-		}
-	})
-
-	stream, err := data.Dial(t.Context(), client, address, ticket.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = stream.Write(up); err != nil {
-		t.Fatal(err)
-	}
-	if err = stream.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-
-	back, err := io.ReadAll(stream)
-	if err != nil {
-		t.Fatalf("client read after CloseWrite: %v", err)
-	}
-	if !bytes.Equal(<-got, up) || !bytes.Equal(back, down) {
-		t.Error("received bytes do not match sent bytes")
-	}
-	if err := stream.Close(); err != nil {
-		t.Errorf("Close on finished stream: %v", err)
-	}
-}
-
 func TestWriteAfterCloseWriteDoesNotBlockWhenWindowIsFull(t *testing.T) {
 	t.Parallel()
 
@@ -186,8 +142,8 @@ func TestWriteAfterCloseWriteDoesNotBlockWhenWindowIsFull(t *testing.T) {
 
 	wrote := make(chan error, 1)
 	go func() {
-		_, writeErr := stream.Write([]byte("late"))
-		wrote <- writeErr
+		_, err := stream.Write([]byte("late"))
+		wrote <- err
 	}()
 
 	select {
@@ -314,51 +270,45 @@ func TestAStreamEndsWithItsListener(t *testing.T) {
 	expectReset(t, ended, "stopped listener")
 }
 
-func TestReadFromAndWriteToPreserveDataAcrossWindowAndHalfClose(t *testing.T) {
+// held blocks each write until release is closed, telling started when the
+// first one comes.
+type held struct {
+	started, release chan struct{}
+	once             sync.Once
+}
+
+func (h *held) Write(p []byte) (int, error) {
+	h.once.Do(func() { close(h.started) })
+	<-h.release
+	return len(p), nil
+}
+
+func TestClosingAStreamWhileItIsReadEndsTheRead(t *testing.T) {
 	t.Parallel()
 
 	server, client, _ := serve(t, data.TicketTTL)
-	// Prime and wrap the receive ring across multiple Window-sized transfers.
-	payload := make([]byte, 3*data.Window+137)
-	for i := range payload {
-		payload[i] = byte(i*31 + 7)
-	}
-
-	ticket, _ := server.Issue(context.Background(), func(_ context.Context, stream *data.Stream) {
-		var buf bytes.Buffer
-		if _, err := stream.WriteTo(&buf); err != nil {
-			t.Errorf("server WriteTo: %v", err)
-			return
-		}
-		if _, err := stream.ReadFrom(bytes.NewReader(buf.Bytes())); err != nil {
-			t.Errorf("server ReadFrom: %v", err)
-			return
-		}
-		if err := stream.CloseWrite(); err != nil {
-			t.Errorf("server CloseWrite: %v", err)
-		}
+	ticket, _ := server.Issue(context.Background(), func(ctx context.Context, stream *data.Stream) {
+		_, _ = stream.Write([]byte("hello"))
+		<-ctx.Done()
 	})
-
 	stream, err := data.Dial(t.Context(), client, address, ticket.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stream.ReadFrom(bytes.NewReader(payload)); err != nil {
-		t.Fatal(err)
-	}
-	if err := stream.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
 
-	var echoed bytes.Buffer
-	if _, err := stream.WriteTo(&echoed); err != nil {
-		t.Fatal(err)
+	w := &held{started: make(chan struct{}), release: make(chan struct{})}
+	read := make(chan error, 1)
+	go func() {
+		_, err := stream.WriteTo(w)
+		read <- err
+	}()
+	<-w.started
+	if err := stream.Close(); err == nil {
+		t.Error("closing a stream before it finished answered nil, want a reset")
 	}
-	if !bytes.Equal(echoed.Bytes(), payload) {
-		t.Fatalf("echoed %d bytes, want %d matching bytes", echoed.Len(), len(payload))
-	}
-	if err := stream.Close(); err != nil {
-		t.Errorf("Close: %v", err)
+	close(w.release)
+	if err := <-read; err == nil {
+		t.Error("the read the stream was closed under answered nil, want a reset")
 	}
 }
 

@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -129,7 +130,7 @@ beforeAll(async () => {
   const { site, closeSite } = await startSite();
   const host = extensionHost([
     browserExtension(),
-    canvasExtension(),
+    canvasExtension(join(mkdtempSync(join(tmpdir(), "nyte-canvas-")), "canvas")),
     secretsExtension(),
     questionExtension(questionTiming),
     observedWeb(),
@@ -240,8 +241,7 @@ test("the worker's extensions offer their tools to every run", async () => {
     .poll(toolNames)
     .toEqual(
       expect.arrayContaining([
-        "browser_open",
-        "browser_capture",
+        "browser",
         "canvas_render",
         "canvas_preview",
         "request_secret",
@@ -252,13 +252,16 @@ test("the worker's extensions offer their tools to every run", async () => {
     );
 });
 
-test("a browser tool runs in the browser of the owner's client", async () => {
-  await expect.poll(toolNames).toContain("browser_open");
+test("the browser tool runs its action in the browser of the owner's client", async () => {
+  await expect.poll(toolNames).toContain("browser");
 
   const owner = dial(active().rig.socket, {
     browser: {
       async "browser.act"(params) {
-        return { text: `opened ${String(params.args["url"])} for ${params.chat}`, page: "p1" };
+        return {
+          text: `${params.action} ${JSON.stringify(params.args)} for ${params.chat}`,
+          page: "p1",
+        };
       },
     },
   });
@@ -266,10 +269,13 @@ test("a browser tool runs in the browser of the owner's client", async () => {
   try {
     await owner.call("server.version", {});
 
-    const { chat, result } = await callTool("browser_open", { url: "https://example.com" });
+    const { chat, result } = await callTool("browser", {
+      action: "open",
+      url: "https://example.com",
+    });
 
     expect(result.outcome ?? "ok").toBe("ok");
-    expect(result.parts[0]?.text).toBe(`opened https://example.com for ${chat}\n(page p1)`);
+    expect(result.parts[0]?.text).toBe(`open {"url":"https://example.com"} for ${chat}\n(page p1)`);
   } finally {
     owner.close();
   }
@@ -505,9 +511,12 @@ test("an MCP server the owner adds is started and its tools run on it", async ()
     args: [join(import.meta.dirname, "fixtures", "fake-mcp-server.mjs")],
   });
 
-  await expect
-    .poll(async () => (await rig.server.call("mcp.list", {})).servers[0], { timeout: 5000 })
-    .toMatchObject({ state: "connected", tools: ["mcp__fake__echo_back"] });
+  for await (const { servers } of rig.server.watch("mcp.watch", {})) {
+    if (servers[0]?.state === "connected") {
+      expect(servers[0].tools).toEqual(["mcp__fake__echo_back"]);
+      break;
+    }
+  }
 
   const { result } = await callTool("mcp__fake__echo_back", { text: "hi" });
 

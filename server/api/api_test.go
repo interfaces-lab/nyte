@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -396,5 +397,113 @@ func TestCallbackAllowsExtraResultFieldsAndRejectsWrongShape(t *testing.T) {
 		return jsontext.Value(`{"text":123}`), nil
 	}), sayParams{Text: "hi"}, nil); err == nil {
 		t.Error("CallOn with wrong result type succeeded, want bad_request error")
+	}
+}
+
+func TestSnapshotsDeduplicatesAndPreservesManifestHash(t *testing.T) {
+	t.Parallel()
+
+	plain := api.NewRegistry(
+		api.Stream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, emit func(said) error) (api.None, error) {
+			return api.None{}, emit(said{Text: "a"})
+		}, api.Repeatable),
+	)
+	snapped := api.NewRegistry(
+		api.Stream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, emit func(said) error) (api.None, error) {
+			for _, v := range []string{"a", "a", "b", "b", "a"} {
+				if err := emit(said{Text: v}); err != nil {
+					return api.None{}, err
+				}
+			}
+			return api.None{}, nil
+		}, api.Repeatable, api.Snapshots),
+	)
+	direct := api.NewRegistry(
+		api.SnapshotStream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, s *api.Snapshotter[said]) (api.None, error) {
+			return api.None{}, s.Send(said{Text: "a"})
+		}, api.Repeatable),
+	)
+
+	if want := plain.Manifest().Hash(); snapped.Manifest().Hash() != want || direct.Manifest().Hash() != want {
+		t.Fatalf("manifest hashes differed: plain=%s snapshots=%s snapshotStream=%s", want, snapped.Manifest().Hash(), direct.Manifest().Hash())
+	}
+	if plain.Snapshots("test.watch") || !snapped.Snapshots("test.watch") || !direct.Snapshots("test.watch") {
+		t.Fatalf("Snapshots() = plain:%v snapped:%v direct:%v, want false true true", plain.Snapshots("test.watch"), snapped.Snapshots("test.watch"), direct.Snapshots("test.watch"))
+	}
+	if !plain.Repeatable("test.watch") || plain.Repeatable("missing") {
+		t.Fatalf("Repeatable() unexpected values")
+	}
+
+	var got []string
+	_, refused := snapped.Call(t.Context(), api.Owner{}, "test.watch", jsontext.Value(`{}`), func(ev jsontext.Value) error {
+		got = append(got, string(ev))
+		return nil
+	})
+	if refused != nil {
+		t.Fatalf("snapped call refused: %v", refused)
+	}
+	want := []string{`{"text":"a"}`, `{"text":"b"}`, `{"text":"a"}`}
+	if !slices.Equal(got, want) {
+		t.Errorf("deduplicated events = %v, want %v", got, want)
+	}
+}
+
+func TestSnapshotterDirectPatchAndFallback(t *testing.T) {
+	t.Parallel()
+
+	reg := api.NewRegistry(
+		api.SnapshotStream("test.watch", "Follow text.", func(_ context.Context, _ api.Owner, _ api.None, s *api.Snapshotter[said]) (api.None, error) {
+			if s.TakesPatch() {
+				t.Error("TakesPatch() was true before baseline")
+			}
+			if err := s.Send(said{Text: "base"}); err != nil {
+				return api.None{}, err
+			}
+			// A duplicate must be skipped.
+			if err := s.Send(said{Text: "base"}); err != nil {
+				return api.None{}, err
+			}
+			var err error
+			if s.TakesPatch() {
+				err = s.SendPatch(jsontext.Value(`[1,{"text":[0,"patched"]}]`))
+			} else {
+				err = s.Send(said{Text: "patched"})
+			}
+			if err != nil {
+				return api.None{}, err
+			}
+			// Returning to the original baseline must not be dropped after SendPatch.
+			return api.None{}, s.Send(said{Text: "base"})
+		}),
+	)
+
+	var events, patches []string
+	ctx := api.WithPatchEmitter(t.Context(), func(p jsontext.Value) error {
+		patches = append(patches, string(p))
+		return nil
+	})
+	if _, refused := reg.Call(ctx, api.Owner{}, "test.watch", jsontext.Value(`{}`), func(ev jsontext.Value) error {
+		events = append(events, string(ev))
+		return nil
+	}); refused != nil {
+		t.Fatalf("call with patch emitter failed: %v", refused)
+	}
+	if !slices.Equal(events, []string{`{"text":"base"}`, `{"text":"base"}`}) {
+		t.Errorf("events = %v, want two baseline events", events)
+	}
+	if !slices.Equal(patches, []string{`[1,{"text":[0,"patched"]}]`}) {
+		t.Errorf("patches = %v, want one direct patch", patches)
+	}
+
+	var fallbackEvents []string
+	if _, refused := reg.Call(t.Context(), api.Owner{}, "test.watch", jsontext.Value(`{}`), func(ev jsontext.Value) error {
+		fallbackEvents = append(fallbackEvents, string(ev))
+		return nil
+	}); refused != nil {
+		t.Fatalf("call without patch emitter failed: %v", refused)
+	}
+	wantFallback := []string{`{"text":"base"}`, `{"text":"patched"}`, `{"text":"base"}`}
+	if !slices.Equal(fallbackEvents, wantFallback) {
+		t.Errorf("fallback events = %v, want %v", fallbackEvents, wantFallback)
 	}
 }

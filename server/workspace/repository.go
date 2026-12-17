@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -34,15 +35,14 @@ type repository struct {
 }
 
 func locate(ctx context.Context, folder string) (*repository, error) {
-	out, err := ask(ctx, folder, nil, nil, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--git-path", "objects")
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	g, err := GitOf(ctx, folder)
+	if err != nil {
+		return nil, err
 	}
-	found := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-	if err != nil || len(found) != 4 {
+	if g.Top == "" {
 		return nil, &api.Error{Code: api.CodeNotFound, Message: folder + " is in no git repository with a work tree"}
 	}
-	return &repository{root: found[0], gitDir: found[1], commonDir: found[2], objects: found[3]}, nil
+	return &repository{root: g.Top, gitDir: g.Dir, commonDir: g.Common, objects: g.Objects}, nil
 }
 
 func (r *repository) follow(dir string) error {
@@ -94,7 +94,11 @@ nextEvent:
 	for _, event := range events {
 		for _, dir := range r.inside {
 			if inner, ok := relPath(dir, event.Path); ok {
-				moved = moved || event.Rescan || !ignoredGitInner(inner)
+				// Git writes these without changing what it reports.
+				top, _, _ := strings.Cut(inner, "/")
+				quiet := strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") ||
+					slices.Contains([]string{"ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs"}, top)
+				moved = moved || event.Rescan || !quiet
 				continue nextEvent
 			}
 		}
@@ -109,36 +113,34 @@ nextEvent:
 	}
 }
 
-func ignoredGitInner(inner string) bool {
-	if strings.HasSuffix(inner, ".lock") || strings.HasPrefix(inner, "refs/prefetch/") {
-		return true
-	}
-	top, _, _ := strings.Cut(inner, "/")
-	switch top {
-	case "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "gc.pid", "fsmonitor--daemon", "hooks", "lfs":
-		return true
-	}
-	return false
-}
-
 func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 	r.reading.Lock()
 	defer r.reading.Unlock()
 	r.mu.Lock()
-	held, cursor, stale := r.status, r.cursor, r.stale || r.status == nil
+	st, cursor, stale := r.status, r.cursor, r.stale || r.status == nil
 	r.stale = false
 	r.mu.Unlock()
 	if !stale {
-		return held, cursor, nil
+		return st, cursor, nil
 	}
-	read, err := r.readAll(ctx)
+	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
+	read := &status{repository: Repository{Root: r.root}}
+	if err == nil {
+		for _, m := range operationMarkers {
+			if _, err := os.Lstat(joinRoot(r.gitDir, m.file)); err == nil {
+				read.repository.Operation = m.op
+				break
+			}
+		}
+		read.files = r.parseStatus(string(out), &read.repository)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {
 		r.stale = true
 		return nil, 0, err
 	}
-	if held == nil || !held.equal(read) {
+	if st == nil || !reflect.DeepEqual(st.repository, read.repository) || !slices.Equal(st.files, read.files) {
 		r.status = read
 		r.cursor++
 	}

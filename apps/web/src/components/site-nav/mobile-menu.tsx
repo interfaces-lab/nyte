@@ -1,17 +1,14 @@
 import { Button } from "@nyte-ai/ui/button";
 import type { ButtonVariant } from "@nyte-ai/ui/button";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { use, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "@tanstack/react-router";
-import { glyphs } from "~/lib/glyphs";
+import { useLocation, useMatch } from "@tanstack/react-router";
 import { HrefLink } from "~/components/site/href-link";
 import { DocNav } from "~/components/site/sidebar";
-import { findPage } from "~/lib/docs";
+import { pageContent } from "~/lib/content";
 import type { NavSection } from "~/lib/docs";
-
-const { IconBarsTwo, IconCrossSmall } = glyphs;
 
 const subscribeToNothing = () => () => undefined;
 
@@ -27,9 +24,6 @@ export function SiteMobileNav({
   site: readonly NavSection[];
   githubHref: string;
 }) {
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const toc = findPage(pathname)?.toc.filter((entry) => entry.depth === 2) ?? [];
-
   return (
     <MobileMenu
       buttonVariant="outline"
@@ -38,12 +32,7 @@ export function SiteMobileNav({
     >
       {(close) => (
         <div className="mx-auto flex w-full max-w-xl flex-col gap-8">
-          <DocNav
-            className="flex flex-col gap-6 text-lg/7"
-            sections={docs}
-            toc={toc}
-            onNavigate={close}
-          />
+          <MobileDocNav sections={docs} onNavigate={close} />
           <nav
             className="flex flex-col gap-6 border-t border-border-subtle pt-6 text-lg/7"
             aria-label="Site"
@@ -83,6 +72,26 @@ export function SiteMobileNav({
   );
 }
 
+function MobileDocNav({
+  sections,
+  onNavigate,
+}: {
+  sections: readonly NavSection[];
+  onNavigate: () => void;
+}) {
+  const page = useMatch({ from: "/_site/docs/$", shouldThrow: false })?.loaderData;
+  const toc = page ? use(pageContent(page).load()).toc : [];
+
+  return (
+    <DocNav
+      className="flex flex-col gap-6 text-lg/7"
+      sections={sections}
+      toc={toc.filter((entry) => entry.depth === 2)}
+      onNavigate={onNavigate}
+    />
+  );
+}
+
 export function MobileMenu({
   buttonVariant = "ghost",
   buttonClassName,
@@ -98,6 +107,7 @@ export function MobileMenu({
 }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [openedOn, setOpenedOn] = useState<string | null>(null);
+  const [used, setUsed] = useState(false);
   const open = openedOn === pathname;
 
   const onClient = useSyncExternalStore(
@@ -122,11 +132,13 @@ export function MobileMenu({
         aria-expanded={open}
         aria-controls="site-menu"
         data-open={open || undefined}
+        icon={open ? "x" : "menu"}
         className={buttonClassName}
-        onClick={() => setOpenedOn(open ? null : pathname)}
-      >
-        {open ? <IconCrossSmall size={16} /> : <IconBarsTwo size={16} />}
-      </Button>
+        onClick={() => {
+          setUsed(true);
+          setOpenedOn(open ? null : pathname);
+        }}
+      />
       {open ? <OpenMenu panel={panel} toggle={toggle} onClose={close} /> : null}
       {onClient
         ? createPortal(
@@ -139,7 +151,7 @@ export function MobileMenu({
               data-open={open || undefined}
               className={`site-menu lg:hidden ${panelClassName ?? ""}`}
             >
-              {children(close)}
+              {used ? children(close) : null}
             </div>,
             document.body,
           )

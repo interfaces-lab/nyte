@@ -3,9 +3,8 @@ package chats
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +15,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// StepKind is what a step of a turn's work is.
 type StepKind string
 
+// The step kinds: text, thinking, a tool call and a compaction.
 const (
 	StepText       StepKind = "text"
 	StepThinking   StepKind = "thinking"
@@ -25,10 +26,12 @@ const (
 	StepCompaction StepKind = "compaction"
 )
 
+// JSONSchema returns the schema of a StepKind.
 func (StepKind) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepText, StepThinking, StepTool, StepCompaction}}
 }
 
+// Step is one piece of a turn's work, named by its key.
 type Step struct {
 	Child     *id.Chat       `json:"child,omitzero"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -66,6 +69,7 @@ type CallView struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
+// EditView is an Edit as a step shows it.
 type EditView struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -82,6 +86,7 @@ type turnsParams struct {
 	Brief  bool     `json:"brief,omitzero" jsonschema:"read each turn's steps as work.list does with brief"`
 }
 
+// Turns is a page of a chat's turns, as turns.list reads it.
 type Turns struct {
 	api.Object
 	Head    *id.Entry `json:"head,omitzero"`
@@ -98,6 +103,7 @@ type workParams struct {
 	Brief  bool     `json:"brief,omitzero" jsonschema:"leave out of each tool call's step its output, the files it wrote, the images it returned and the calls made inside it other than those that delegate"`
 }
 
+// WorkChange is a turn's work, as work.list and work.watch send it.
 type WorkChange struct {
 	api.Object
 	Head    *id.Entry `json:"head,omitzero"`
@@ -107,6 +113,10 @@ type WorkChange struct {
 }
 
 func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, error) {
+	detail := stepFull
+	if p.Brief {
+		detail = stepBrief
+	}
 	var answer Turns
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
 		chat, path, at, err := onPath(ctx, from, p.Chat, p.Before, "turns.list")
@@ -116,15 +126,15 @@ func (c *Chats) turns(ctx context.Context, _ api.Owner, p turnsParams) (Turns, e
 		if !opensTurn(path, at) {
 			return apiErrf(api.CodeBadRequest, "turns.list: %s doesn't start a turn; pass a turn's id", p.Before)
 		}
-		turns, named, earlier, err := page(ctx, from, chat.ID, path, at, id.Entry{})
+		paged, err := page(ctx, from, chat.ID, pathRange{path: path, end: at, detail: detail})
 		if err != nil {
 			return err
 		}
-		if err := c.stepTurns(ctx, from, chat.ID, path, turns, nil, p.Brief); err != nil {
+		if _, err := c.stepTurns(ctx, from, chat.ID, path, paged.turns, paged.held, nil, detail); err != nil {
 			return err
 		}
-		runs, err := runsOn(ctx, from, path, named)
-		answer = Turns{Head: chat.Head, Turns: turns, Runs: runs, Earlier: earlier}
+		runs, err := runsOn(ctx, from, path, paged.named)
+		answer = Turns{Head: chat.Head, Turns: paged.turns, Runs: runs, Earlier: paged.earlier}
 		return err
 	})
 	return answer, err
@@ -148,6 +158,30 @@ func onPath(ctx context.Context, from store.Reader, chat id.Chat, entry id.Entry
 	return found, path, at, nil
 }
 
+func onPathTail(ctx context.Context, from store.Reader, found store.Chat, entry id.Entry, method string) ([]store.Outlined, int, error) {
+	var path []store.Outlined
+	if found.Head != nil {
+		tail, truncated, err := store.OutlineTail(ctx, from, found.ID, *found.Head, pageTurns)
+		if err != nil {
+			return nil, 0, err
+		}
+		if at := slices.IndexFunc(tail, func(on store.Outlined) bool { return on.ID == entry }); at >= 0 {
+			return tail, at, nil
+		}
+		if truncated {
+			path, err = store.Outline(ctx, from, found.ID, *found.Head)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	at := slices.IndexFunc(path, func(on store.Outlined) bool { return on.ID == entry })
+	if at < 0 {
+		return nil, 0, apiErrf(api.CodeConflict, "%s: %s isn't on the chat's path; it was edited or moved since, so read it again", method, entry)
+	}
+	return path, at, nil
+}
+
 func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryResult, error) {
 	node, found, err := store.Lookup[Message](ctx, c.store, p.Entry)
 	if err != nil {
@@ -164,10 +198,11 @@ func (c *Chats) entry(ctx context.Context, _ api.Owner, p entryParams) (entryRes
 	return entryResult{Entry: read}, nil
 }
 
-func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, live *working) []Step {
+func (c *Chats) stepInto(dst *[]Step, node *store.Node[Message], calls *map[string]int, live *working, detail stepDetail) {
+	entry := node.ID
+	message := &node.Body
 	switch message.Role {
 	case RoleAssistant:
-		var steps []Step
 		for i, part := range message.Parts {
 			switch part.Type {
 			case PartText, PartThinking:
@@ -179,39 +214,98 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 					kind = StepThinking
 				}
 				text, whole := clip(part.Text, stepLimit)
-				said := Step{Key: fmt.Sprintf("%s:%d", entry, i), Entry: entry, Kind: kind, Text: text, Clipped: whole}
+				said := Step{
+					CreatedAt: node.At,
+					Sequence:  node.Sequence,
+					Key:       entry.String() + ":" + strconv.Itoa(i),
+					Entry:     entry,
+					Kind:      kind,
+					Text:      text,
+					Clipped:   whole,
+				}
 				if at := slices.IndexFunc(message.Spans, func(span Span) bool { return span.Part == i }); at >= 0 {
 					said.StartedAt, said.EndedAt = message.Spans[at].Start, message.Spans[at].End
 				}
-				steps = append(steps, said)
+				*dst = append(*dst, said)
 			case PartToolCall:
-				view, line := c.present(part.Name, part.Input)
-				called := Step{Key: "call:" + part.ID, Entry: entry, Kind: StepTool, Name: part.Name, Label: line, Tool: view}
-				if len(part.Input) <= stepLimit {
-					called.Input = part.Input
+				name, input := harnessCall(part.Name, part.Input)
+				view, line := c.present(name, input)
+				called := Step{
+					CreatedAt: node.At,
+					Sequence:  node.Sequence,
+					Key:       "call:" + part.ID,
+					Entry:     entry,
+					Kind:      StepTool,
+					Name:      name,
+					Label:     line,
+					Tool:      view,
+				}
+				if len(input) <= stepLimit {
+					called.Input = input
 				}
 				if live != nil {
-					var calls []NestedCall
+					var nested []NestedCall
 					var more int
-					calls, more, called.Child = c.runningInside(live, part.ID)
-					called.Calls, called.MoreCalls = c.callViews(calls, more)
+					nested, more, called.Child = c.runningInside(live, part.ID)
+					called.Calls, called.MoreCalls = c.callViews(nested, more, detail)
 				}
-				calls[part.ID] = called
-				steps = append(steps, called)
+				if *calls == nil {
+					*calls = make(map[string]int, 4)
+				}
+				(*calls)[part.ID] = len(*dst)
+				*dst = append(*dst, called)
 			}
 		}
-		return steps
 	case RoleTool:
-		called, ok := calls[message.Call]
-		if !ok {
-			view, _ := c.present(message.Name, nil)
-			called = Step{Key: "call:" + message.Call, Entry: entry, Kind: StepTool, Name: message.Name, Label: message.Name, Tool: view}
+		var called *Step
+		if *calls != nil {
+			if idx, ok := (*calls)[message.Call]; ok {
+				called = &(*dst)[idx]
+			}
 		}
-		result := entry
-		called.Child = message.Child
-		called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
-		called.Text, called.Clipped = clip(spoken(message), stepLimit)
-		called.Edits, called.More, called.Images = nil, 0, nil
+		if called == nil {
+			name, _ := harnessCall(message.Name, nil)
+			view, _ := c.present(name, nil)
+			if *calls == nil {
+				*calls = make(map[string]int, 4)
+			}
+			(*calls)[message.Call] = len(*dst)
+			*dst = append(*dst, Step{
+				CreatedAt: node.At,
+				Sequence:  node.Sequence,
+				Key:       "call:" + message.Call,
+				Entry:     entry,
+				Kind:      StepTool,
+				Name:      name,
+				Label:     name,
+				Tool:      view,
+			})
+			called = &(*dst)[len(*dst)-1]
+		}
+		c.applyToolResult(called, node, detail)
+	case RoleCompaction:
+		text, whole := clip(spoken(*message), stepLimit)
+		*dst = append(*dst, Step{
+			CreatedAt: node.At,
+			Sequence:  node.Sequence,
+			Key:       entry.String(),
+			Entry:     entry,
+			Kind:      StepCompaction,
+			Text:      text,
+			Clipped:   whole,
+		})
+	}
+}
+
+func (c *Chats) applyToolResult(called *Step, node *store.Node[Message], detail stepDetail) {
+	message := &node.Body
+	result := node.ID
+	called.Child = message.Child
+	called.Result, called.Outcome = &result, cmp.Or(message.Outcome, OutcomeOK)
+	called.EndedAt = node.At
+	called.Edits, called.More, called.Images = nil, 0, nil
+	if detail == stepFull {
+		called.Text, called.Clipped = clip(spoken(*message), stepLimit)
 		for _, part := range message.Parts {
 			if part.Type == PartFile && strings.HasPrefix(part.Mime, "image/") {
 				called.Images = append(called.Images, store.File{Path: part.Path, Name: part.Name, Mime: part.Mime, Size: part.Size})
@@ -225,14 +319,68 @@ func (c *Chats) step(entry id.Entry, message Message, calls map[string]Step, liv
 			}
 			called.Edits = append(called.Edits, EditView(edit))
 		}
-		called.Calls, called.MoreCalls = c.callViews(message.Calls, message.MoreCalls)
-		calls[message.Call] = called
-		return []Step{called}
-	case RoleCompaction:
-		text, whole := clip(spoken(message), stepLimit)
-		return []Step{{Key: entry.String(), Entry: entry, Kind: StepCompaction, Text: text, Clipped: whole}}
+	} else {
+		called.Text, called.Clipped = "", 0
 	}
-	return nil
+	called.Calls, called.MoreCalls = c.callViews(message.Calls, message.MoreCalls, detail)
+}
+
+func (c *Chats) appendSteps(lastSteps []Step, lastEarlier string, lastBytes int, chain []*store.Node[Message], running *working, detail stepDetail) ([]Step, int, stepDelta, bool) {
+	oldLen := len(lastSteps)
+	delta := stepDelta{oldLen: oldLen}
+	steps := lastSteps
+	copied := false
+	used := lastBytes
+	var calls map[string]int
+	for _, node := range chain {
+		switch node.Body.Role {
+		case RoleAssistant, RoleCompaction:
+			before := len(steps)
+			c.stepInto(&steps, node, &calls, running, detail)
+			for j := before; j < len(steps); j++ {
+				used += stepJSONSize(&steps[j])
+			}
+		case RoleTool:
+			key := "call:" + node.Body.Call
+			idx := -1
+			for j, step := range slices.Backward(steps) {
+				if step.Key == key {
+					idx = j
+					break
+				}
+			}
+			switch {
+			case idx >= 0:
+				if idx < oldLen && !copied {
+					cloned := make([]Step, len(steps), max(cap(steps), len(steps)+len(chain)*2))
+					copy(cloned, steps)
+					steps = cloned
+					copied = true
+				}
+				used -= stepJSONSize(&steps[idx])
+				c.applyToolResult(&steps[idx], node, detail)
+				used += stepJSONSize(&steps[idx])
+				if idx < oldLen {
+					delta.modified = addUniqueInt(delta.modified, idx)
+				}
+			case lastEarlier != "":
+				return nil, 0, stepDelta{}, false
+			default:
+				before := len(steps)
+				c.stepInto(&steps, node, &calls, running, detail)
+				for j := before; j < len(steps); j++ {
+					used += stepJSONSize(&steps[j])
+				}
+			}
+		}
+	}
+	if len(steps) > 1 && used > pageBytes-envelope {
+		return nil, 0, stepDelta{}, false
+	}
+	if len(delta.modified) > 1 {
+		slices.Sort(delta.modified)
+	}
+	return steps, used, delta, true
 }
 
 // runningInside is what the call named holds of the calls made inside it,
@@ -248,75 +396,293 @@ func (c *Chats) runningInside(live *working, call string) ([]NestedCall, int, *i
 	return kept.calls, kept.more, nil
 }
 
-func (c *Chats) callViews(calls []NestedCall, more int) ([]CallView, int) {
+func (c *Chats) callViews(calls []NestedCall, more int, detail stepDetail) ([]CallView, int) {
 	if len(calls) == 0 {
+		if detail == stepBrief {
+			return nil, 0
+		}
 		return nil, more
 	}
 	shown := calls[:min(len(calls), stepCalls)]
-	views := make([]CallView, len(shown))
-	for i, call := range shown {
+	var views []CallView
+	if detail == stepFull {
+		views = make([]CallView, 0, len(shown))
+	}
+	for _, call := range shown {
+		if detail == stepBrief {
+			tool, ok := c.tools.Present(call.Name)
+			if !ok || tool.Kind != ToolDelegate {
+				continue
+			}
+		}
 		view, line := c.present(call.Name, call.Input)
-		views[i] = CallView{ID: call.ID, Name: call.Name, Label: line, Tool: view, Outcome: call.Outcome, Child: call.Child, CreatedAt: call.At}
+		cv := CallView{ID: call.ID, Name: call.Name, Label: line, Tool: view, Outcome: call.Outcome, Child: call.Child, CreatedAt: call.At}
 		if len(call.Input) <= callBytes {
-			views[i].Input = call.Input
+			cv.Input = call.Input
 		}
 		if call.Outcome != OutcomeOK {
 			from, _ := tail([]byte(call.Text), callBytes)
-			views[i].Text = call.Text[from:]
+			cv.Text = call.Text[from:]
 		}
+		views = append(views, cv)
+	}
+	if detail == stepBrief {
+		return views, 0
 	}
 	return views, more + len(calls) - len(shown)
 }
 
-func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange, error) {
-	return c.workSnapshot(ctx, p)
+type workDelta struct {
+	incremental bool
+	// stepsChanged is set when steps took the entries that followed, as
+	// steps says.
+	stepsChanged bool
+	steps        stepDelta
 }
 
-func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, emit func(WorkChange) error) (api.None, error) {
+type builtWork struct {
+	change     WorkChange
+	sequence   store.Sequence
+	going      *store.Run
+	work       *working
+	nestedGen  uint64
+	isLatest   bool
+	turn       []store.Outlined
+	turnNodes  map[id.Entry]*store.Node[Message]
+	stepsBytes int
+	delta      workDelta
+}
+
+func (c *Chats) work(ctx context.Context, _ api.Owner, p workParams) (WorkChange, error) {
+	var out builtWork
+	err := c.workSnapshot(ctx, p, nil, &out)
+	return out.change, err
+}
+
+func (c *Chats) watchWork(ctx context.Context, _ api.Owner, p workParams, snap *api.Snapshotter[WorkChange]) (api.None, error) {
 	changed, forget := c.store.WatchChat(p.Chat)
 	defer forget()
 
-	return follow(ctx, changed, func(ctx context.Context) (WorkChange, error) { return c.workSnapshot(ctx, p) }, emit)
+	detail := liveFull
+	if p.Brief {
+		detail = liveInputs
+	}
+	var states [2]builtWork
+	var last *builtWork
+	var live liveWire
+	for slot := 0; ; slot ^= 1 {
+		next := &states[slot]
+		if err := c.workSnapshot(ctx, p, last, next); err != nil {
+			return api.None{}, err
+		}
+		if next.delta.incremental && snap.TakesPatch() {
+			patch := newObjPatch()
+			if *last.change.Head != *next.change.Head {
+				patch.replace("head", patch.marshal(next.change.Head))
+			}
+			if next.delta.stepsChanged {
+				mark, count := len(patch.buf), patch.count
+				patch.key("steps")
+				if !patch.steps(last.change.Steps, next.change.Steps, next.delta.steps) {
+					patch.buf, patch.count = patch.buf[:mark], count
+				}
+			}
+			if err := c.patchLive(&patch, &live, next.going, next.change.Head, detail); err != nil {
+				return api.None{}, err
+			}
+			raw, err := patch.finish(nil)
+			if err != nil {
+				return api.None{}, err
+			}
+			if raw != nil {
+				if err := snap.SendPatch(raw); err != nil {
+					return api.None{}, err
+				}
+			}
+		} else {
+			if next.delta.incremental && next.going != nil {
+				next.change.Live = c.snapshotLive(*next.going, next.change.Head, detail)
+			}
+			if err := snap.Send(next.change); err != nil {
+				return api.None{}, err
+			}
+			live.reset(next.change.Live, nil)
+		}
+
+		last = next
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return api.None{}, ctx.Err()
+		}
+	}
 }
 
-func (c *Chats) workSnapshot(ctx context.Context, key workParams) (WorkChange, error) {
-	var change WorkChange
-	var going *store.Run
+func (c *Chats) workSnapshot(ctx context.Context, key workParams, last, dst *builtWork) error {
+	detail := stepFull
+	lDetail := liveFull
+	if key.Brief {
+		detail = stepBrief
+		lDetail = liveInputs
+	}
+
+	if last != nil {
+		var work *working
+		if last.going != nil {
+			work = c.workOf(last.going.ID)
+		}
+		moved := last.isLatest && nestedMoved(last.work, last.nestedGen, work)
+		seq, _ := c.store.ChatSequence(key.Chat)
+		if seq == last.sequence && !moved {
+			*dst = *last
+			dst.work = work
+			dst.change.Live = nil
+			dst.delta = workDelta{incremental: true}
+			return nil
+		}
+		// Entries the going run appended are in memory while nothing else
+		// moved the chat.
+		if seq > last.sequence && work != nil && work == last.work && !moved && key.Before == "" {
+			var buf [committedCap]*store.Node[Message]
+			if chain, _, hit := c.committedSince(work, last.sequence, seq, buf[:0]); hit {
+				if head, ok := continues(*last.change.Head, chain); ok && within(last.turn[len(last.turn)-1], chain) == len(chain) {
+					*dst = *last
+					dst.sequence = seq
+					dst.change.Head = &head
+					dst.change.Live = nil
+					dst.delta = workDelta{incremental: true}
+					if c.followWork(dst, chain, false, detail) {
+						return nil
+					}
+				}
+			}
+		}
+	}
+
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
-		chat, path, at, err := onPath(ctx, from, key.Chat, key.Turn, "work.list")
+		chat, err := requireChat(ctx, from, key.Chat)
+		if err != nil {
+			return err
+		}
+		if last != nil && last.change.Head != nil && chat.Head != nil {
+			added, err := readEntriesAfter(ctx, from, chat.ID, last.sequence, detail)
+			if err != nil {
+				return err
+			}
+			if chain, ok := chainAfter(*last.change.Head, *chat.Head, added); ok {
+				*dst = *last
+				dst.sequence = chat.Version()
+				dst.change.Head = chat.Head
+				dst.change.Live = nil
+				dst.delta = workDelta{incremental: true}
+				dst.going, dst.work, dst.nestedGen = nil, nil, 0
+				if !last.isLatest {
+					return nil
+				}
+				in := within(last.turn[len(last.turn)-1], chain)
+				dst.isLatest = in == len(chain)
+				chain = chain[:in]
+				if dst.isLatest {
+					run, live, err := store.LiveRun(ctx, from, chat.ID)
+					if err != nil {
+						return err
+					}
+					if live {
+						dst.going, dst.work = &run, c.workOf(run.ID)
+						if dst.work != nil {
+							dst.nestedGen = dst.work.nestedGen.Load()
+						}
+					}
+				}
+				moved := nestedMoved(last.work, last.nestedGen, dst.work) || key.Before != ""
+				if c.followWork(dst, chain, moved, detail) {
+					return nil
+				}
+				cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
+				if dst.change.Steps, dst.change.Earlier, dst.stepsBytes, err = c.turnSteps(cache, dst.turn, dst.work, key.Before, detail); err != nil {
+					return err
+				}
+				dst.turnNodes = cache.held
+				dst.delta = workDelta{}
+				return nil
+			}
+		}
+
+		path, at, err := onPathTail(ctx, from, chat, key.Turn, "work.list")
 		if err != nil {
 			return err
 		}
 		end := turnEnd(path, at)
-
-		run, live, err := store.LiveRun(ctx, from, chat.ID)
+		*dst = builtWork{
+			sequence:  chat.Version(),
+			isLatest:  end == len(path),
+			turn:      path[at:end],
+			turnNodes: make(map[id.Entry]*store.Node[Message]),
+		}
+		if dst.isLatest {
+			run, live, err := store.LiveRun(ctx, from, chat.ID)
+			if err != nil {
+				return err
+			}
+			if live {
+				dst.going, dst.work = &run, c.workOf(run.ID)
+				if dst.work != nil {
+					dst.nestedGen = dst.work.nestedGen.Load()
+				}
+			}
+		}
+		cache := &bodyCache{held: dst.turnNodes, load: storeBodies(ctx, from, chat.ID, detail)}
+		steps, earlier, used, err := c.turnSteps(cache, dst.turn, dst.work, key.Before, detail)
 		if err != nil {
 			return err
 		}
-		var running *working
-		if live && end == len(path) {
-			going = &run
-			running = c.workOf(run.ID)
-		}
-
-		steps, earlier, err := c.turnSteps(storeBodies(ctx, from, chat.ID), path[at:end], running, key.Before, key.Brief)
-		if err != nil {
-			return err
-		}
-		change = WorkChange{Head: chat.Head, Steps: steps, Earlier: earlier}
+		dst.turnNodes = cache.held
+		dst.stepsBytes = used
+		dst.change = WorkChange{Head: chat.Head, Steps: steps, Earlier: earlier}
 		return nil
 	})
 	if err != nil {
-		return WorkChange{}, err
+		return err
 	}
-	if going != nil {
-		detail := liveFull
-		if key.Brief {
-			detail = liveInputs
+	if dst.going != nil && !dst.delta.incremental {
+		dst.change.Live = c.snapshotLive(*dst.going, dst.change.Head, lDetail)
+	}
+	return nil
+}
+
+// followWork moves dst, a copy of the state it was built from, past chain,
+// entries that followed its head on its turn, and reports whether its steps
+// took them: not when they have to be read again, as when they moved inside,
+// which nested says.
+func (c *Chats) followWork(dst *builtWork, chain []*store.Node[Message], nested bool, detail stepDetail) bool {
+	for _, node := range chain {
+		dst.turn = append(dst.turn, store.Outlined{ID: node.ID, Parent: node.Parent, Run: node.Run, Number: node.Number, Role: string(node.Body.Role)})
+		dst.turnNodes[node.ID] = node
+	}
+	if len(chain) == 0 && !nested {
+		return true
+	}
+	if !nested {
+		if steps, used, delta, ok := c.appendSteps(dst.change.Steps, dst.change.Earlier, dst.stepsBytes, chain, dst.work, detail); ok {
+			dst.change.Steps, dst.stepsBytes = steps, used
+			dst.delta.stepsChanged, dst.delta.steps = true, delta
+			return true
 		}
-		change.Live = c.snapshotLive(*going, change.Head, detail)
 	}
-	return change, nil
+	return false
+}
+
+// within is how many of chain's entries go on the turn whose last entry is
+// last, before one opens the next turn.
+func within(last store.Outlined, chain []*store.Node[Message]) int {
+	run := last.Run
+	for i, node := range chain {
+		if node.Body.Role == RoleUser || node.Body.Role == RoleCompaction && node.Run != run {
+			return i
+		}
+		run = node.Run
+	}
+	return len(chain)
 }
 
 func turnEnd(path []store.Outlined, at int) int {
@@ -329,101 +695,129 @@ func turnEnd(path []store.Outlined, at int) int {
 
 type bodies func(ids []id.Entry) ([]store.Node[Message], error)
 
-func storeBodies(ctx context.Context, from *store.Snapshot, chat id.Chat) bodies {
+func storeBodies(ctx context.Context, from store.Reader, chat id.Chat, detail stepDetail) bodies {
 	return func(ids []id.Entry) ([]store.Node[Message], error) {
-		return store.EntriesByID[Message](ctx, from, chat, ids)
+		return readEntries(ctx, from, chat, ids, detail)
 	}
 }
 
-func (c *Chats) turnSteps(read bodies, turn []store.Outlined, running *working, before string, brief bool) ([]Step, string, error) {
-	var grouped [][]store.Outlined
+type bodyCache struct {
+	held map[id.Entry]*store.Node[Message]
+	load bodies
+}
+
+func (b *bodyCache) ensure(ids []id.Entry) error {
+	var missing []id.Entry
+	for _, want := range ids {
+		if _, ok := b.held[want]; !ok {
+			missing = append(missing, want)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	more, err := b.load(missing)
+	if err != nil {
+		return err
+	}
+	if b.held == nil {
+		b.held = make(map[id.Entry]*store.Node[Message], len(more))
+	}
+	for i := range more {
+		b.held[more[i].ID] = &more[i]
+	}
+	return nil
+}
+
+type stepScratch struct {
+	grouped [][]store.Outlined
+	wanted  []id.Entry
+	merged  []Step
+}
+
+func (c *Chats) turnSteps(cache *bodyCache, turn []store.Outlined, running *working, before string, detail stepDetail) ([]Step, string, int, error) {
+	var scratch stepScratch
+	return c.turnStepsInto(cache, turn, running, before, detail, &scratch)
+}
+
+func (c *Chats) turnStepsInto(cache *bodyCache, turn []store.Outlined, running *working, before string, detail stepDetail, s *stepScratch) ([]Step, string, int, error) {
+	grouped := s.grouped[:0]
 	for i, entry := range turn {
 		if i == 0 && Role(entry.Role) == RoleUser {
 			continue
 		}
 		if Role(entry.Role) != RoleTool || len(grouped) == 0 {
-			grouped = append(grouped, nil)
+			if len(grouped) < cap(grouped) {
+				grouped = grouped[:len(grouped)+1]
+				grouped[len(grouped)-1] = grouped[len(grouped)-1][:0]
+			} else {
+				grouped = append(grouped, nil)
+			}
 		}
 		grouped[len(grouped)-1] = append(grouped[len(grouped)-1], entry)
 	}
+	s.grouped = grouped
 
 	found, used, start := before == "", 0, len(grouped)
 	var steps []Step
 	var earlier string
-	var size countWriter
+	wanted := s.wanted[:0]
+	merged := s.merged[:0]
 	for start > 0 && earlier == "" {
 		batch := grouped[max(0, start-8):start]
 		start -= len(batch)
 
-		var wanted []id.Entry
+		wanted = wanted[:0]
 		for _, group := range batch {
 			for _, entry := range group {
 				wanted = append(wanted, entry.ID)
 			}
 		}
-		nodes, readErr := read(wanted)
-		if readErr != nil {
-			return nil, "", readErr
-		}
-		bodies := make(map[id.Entry]store.Node[Message], len(nodes))
-		for _, node := range nodes {
-			bodies[node.ID] = node
+		if err := cache.ensure(wanted); err != nil {
+			return nil, "", 0, err
 		}
 
-		var merged []Step
-		byKey := map[string]int{}
-		calls := map[string]Step{}
+		if cap(merged) < len(wanted)*2 {
+			merged = make([]Step, 0, len(wanted)*2)
+		} else {
+			clear(merged)
+			merged = merged[:0]
+		}
+		var calls map[string]int
 		for _, group := range batch {
 			for _, entry := range group {
-				for _, s := range c.step(entry.ID, bodies[entry.ID].Body, calls, running) {
-					s.CreatedAt, s.Sequence = bodies[s.Entry].At, bodies[s.Entry].Sequence
-					if s.Result != nil {
-						s.EndedAt = bodies[*s.Result].At
-					}
-					if idx, ok := byKey[s.Key]; ok {
-						merged[idx] = s
-						continue
-					}
-					byKey[s.Key] = len(merged)
-					merged = append(merged, s)
+				if node, ok := cache.held[entry.ID]; ok {
+					c.stepInto(&merged, node, &calls, running, detail)
 				}
 			}
 		}
-		for _, next := range slices.Backward(merged) {
+		if steps == nil && len(merged) > 0 {
+			steps = make([]Step, 0, len(merged))
+		}
+		for i := len(merged) - 1; i >= 0; i-- {
+			next := &merged[i]
 			if !found {
 				found = next.Key == before
 				continue
 			}
-			if brief && next.Kind == StepTool {
-				// A transcript draws a call by what it was and how it
-				// ended, and the calls inside it that delegate as
-				// subagents.
-				var delegating []CallView
-				for _, call := range next.Calls {
-					if call.Tool != nil && call.Tool.Kind == ToolDelegate {
-						delegating = append(delegating, call)
-					}
-				}
-				next.Text, next.Clipped, next.Edits, next.More, next.Images, next.Calls, next.MoreCalls = "", 0, nil, 0, nil, delegating, 0
-			}
-			size = 0
-			if marshalErr := json.MarshalWrite(&size, next); marshalErr != nil {
-				return nil, "", marshalErr
-			}
-			if len(steps) > 0 && used+int(size) > pageBytes-envelope {
+			size := stepJSONSize(next)
+			if len(steps) > 0 && used+size > pageBytes-envelope {
 				earlier = steps[len(steps)-1].Key
 				break
 			}
-			used += int(size)
-			steps = append(steps, next)
+			used += size
+			steps = append(steps, *next)
 		}
 	}
+	clear(merged)
+	s.wanted = wanted[:0]
+	s.merged = merged[:0]
 	if !found {
-		return nil, "", apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", before)
+		return nil, "", 0, apiErrf(api.CodeBadRequest, "work.list: the turn has no step %q; pass a page's earlier as before", before)
 	}
 	slices.Reverse(steps)
 	if steps == nil {
 		steps = []Step{}
 	}
-	return steps, earlier, nil
+	return steps, earlier, used, nil
 }

@@ -10,12 +10,14 @@ import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
 import { useRef } from "react";
 import type { ReactElement } from "react";
-import { preferences, useSetting } from "../theme/appearance-store.ts";
+import { preferences } from "../theme/appearance-store.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { BUILT_IN_THEMES } from "../theme/built-in-themes.ts";
 import { findTheme, parseThemeFile, themeSwatch } from "../theme/vscode-theme.ts";
 import type { ColorScheme, ThemeChoice, VscodeTheme } from "../theme/vscode-theme.ts";
 import { settings } from "../theme/schema.stylex.ts";
 import { SettingsRow, SettingsSection } from "./rows.tsx";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const SLOTS = [
   { scheme: "light", title: "Light mode" },
@@ -45,7 +47,7 @@ export function ThemesSettings(): ReactElement {
 }
 
 export function ThemeImport(): ReactElement {
-  const imported = useSetting(preferences.importedThemes);
+  const imported = usePersisted(preferences.importedThemes);
   const picker = useRef<HTMLInputElement>(null);
 
   return (
@@ -86,8 +88,8 @@ export function ThemeImport(): ReactElement {
 }
 
 export function ThemePicker({ scheme }: { readonly scheme: ColorScheme }): ReactElement {
-  const choices = useSetting(preferences.themes);
-  const imported = useSetting(preferences.importedThemes);
+  const choices = usePersisted(preferences.themes);
+  const imported = usePersisted(preferences.importedThemes);
   const selected = findTheme(scheme, choices, imported);
 
   const option = (source: "built-in" | "imported", theme: VscodeTheme): ThemeOption => ({
@@ -223,7 +225,7 @@ async function importTheme(file: File): Promise<void> {
     toast.add({
       type: "error",
       title: `Couldn't use ${file.name}`,
-      description: cause instanceof Error ? cause.message : String(cause),
+      description: errorMessage(cause),
     });
   }
 }

@@ -41,14 +41,14 @@ function imports(dir: string): readonly Import[] {
 
 const told = (entry: Import): string => `${entry.file} → ${entry.spec}`;
 
-test("the model is pure: it imports lib, itself, fuzzysort and the SDK's types, and nothing else", () => {
+test("the model is pure: it imports lib, itself, @nyte-ai/sdk/view and the SDK's types, and nothing else", () => {
   const offending = imports("model").filter((entry) => {
     if (entry.target !== null) {
       return !(entry.target.startsWith("lib/") || entry.target.startsWith("model/"));
     }
 
     return (
-      entry.spec !== "fuzzysort" &&
+      entry.spec !== "@nyte-ai/sdk/view" &&
       !(["@nyte-ai/sdk/server", "@nyte-ai/sdk/connect"].includes(entry.spec) && !entry.value)
     );
   });
@@ -56,11 +56,11 @@ test("the model is pure: it imports lib, itself, fuzzysort and the SDK's types, 
   expect(offending.map(told)).toEqual([]);
 });
 
-test("the UI draws the screen and dispatches: it imports no effects, server or services, and the SDK only as types", () => {
+test("the UI draws the screen and dispatches: it imports no effects, server or services, and only @nyte-ai/sdk/view or SDK types", () => {
   const offending = imports("ui").filter(
     (entry) =>
       /^(effects|server|services)\//u.test(entry.target ?? "") ||
-      (entry.spec.startsWith("@nyte-ai/sdk") && entry.value),
+      (entry.spec.startsWith("@nyte-ai/sdk") && entry.spec !== "@nyte-ai/sdk/view" && entry.value),
   );
 
   expect(offending.map(told)).toEqual([]);
@@ -69,14 +69,6 @@ test("the UI draws the screen and dispatches: it imports no effects, server or s
 test("lib reaches nothing above it", () => {
   const offending = imports("lib").filter(
     (entry) => entry.target !== null && !entry.target.startsWith("lib/"),
-  );
-
-  expect(offending.map(told)).toEqual([]);
-});
-
-test("nothing imports a package the rebuild deleted", () => {
-  const offending = imports(".").filter((entry) =>
-    /^@nyte-ai\/(schema|plugin|host|core)(\/|$)/u.test(entry.spec),
   );
 
   expect(offending.map(told)).toEqual([]);

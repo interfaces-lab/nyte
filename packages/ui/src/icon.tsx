@@ -1,6 +1,5 @@
-import { create, props, when } from "@stylexjs/stylex";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { createContext, use } from "react";
+import { create, keyframes, props, when } from "@stylexjs/stylex";
+import { createContext, use, useState } from "react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 
 import { FILLED_GLYPHS, GLYPHS } from "./glyphs/selected.generated.ts";
@@ -8,11 +7,23 @@ import type { FilledIconName, IconName } from "./icon-names.ts";
 import { mergeStyleProps } from "./style.ts";
 import { controlRoot } from "./styles/control.stylex.ts";
 import { glyph, media } from "./styles/schema.stylex.ts";
-import { motion as motionTokens } from "./styles/vars.stylex.ts";
+import { motion } from "./styles/vars.stylex.ts";
 import type { Restyle } from "./styles/contracts.ts";
 
 export type { FilledIconName, IconName } from "./icon-names.ts";
 export { ICON_NAMES } from "./icon-names.ts";
+
+const hidden = { opacity: 0, scale: 0.25, filter: "blur(4px)" };
+
+const shown = { opacity: 1, scale: 1, filter: "blur(0px)" };
+
+const swapIn = keyframes({ from: hidden, to: shown });
+
+const swapOut = keyframes({ from: shown, to: hidden });
+
+const fadeIn = keyframes({ from: { opacity: 0 } });
+
+const fadeOut = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 
 const styles = create({
   frame: {
@@ -32,10 +43,10 @@ const styles = create({
     },
     transitionProperty: "opacity, scale",
     transitionDuration: {
-      default: motionTokens.durationFast,
+      default: motion.durationFast,
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
-    transitionTimingFunction: motionTokens.easeOut,
+    transitionTimingFunction: motion.easeOut,
   },
   splitRight: {
     transformOrigin: "left center",
@@ -59,12 +70,31 @@ const styles = create({
       [when.ancestor(":focus-visible", controlRoot)]: "1",
     },
   },
+  pane: {
+    transformBox: "fill-box",
+    transitionProperty: "scale",
+    transitionDuration: { default: "280ms", "@media (prefers-reduced-motion: reduce)": "0s" },
+    transitionTimingFunction: motion.easeOutQuint,
+  },
+  paneLeft: { transformOrigin: "left center" },
+  paneRight: { transformOrigin: "right center" },
+  paneBottom: { transformOrigin: "center bottom" },
+  paneNarrow: { scale: "calc(1 / 3) 1" },
+  paneShort: { scale: "1 calc(1 / 3)" },
   swapLayer: { display: "inline-grid", gridArea: "1 / 1" },
+  swapIn: {
+    animationName: { default: swapIn, "@media (prefers-reduced-motion: reduce)": fadeIn },
+    animationDuration: { default: "300ms", "@media (prefers-reduced-motion: reduce)": "150ms" },
+    animationTimingFunction: motion.easeOutQuint,
+  },
+  swapOut: {
+    opacity: 0,
+    animationName: { default: swapOut, "@media (prefers-reduced-motion: reduce)": fadeOut },
+    animationDuration: { default: "300ms", "@media (prefers-reduced-motion: reduce)": "150ms" },
+    animationTimingFunction: motion.easeOutQuint,
+    animationFillMode: "forwards",
+  },
 });
-
-const SWAP_HIDDEN = { opacity: 0, scale: 0.25, filter: "blur(4px)" };
-
-const SWAP_SHOWN = { opacity: 1, scale: 1, filter: "blur(0px)" };
 
 const glyphSizes = create({
   "2xs": { width: glyph["2xs"], height: glyph["2xs"] },
@@ -139,41 +169,61 @@ export function Icon(iconProps: IconProps): ReactElement {
   );
 }
 
+function glyphKey(iconProps: IconProps): string {
+  return `${iconProps.variant ?? "outlined"}:${iconProps.name}`;
+}
+
+/**
+ * An icon that crossfades to its next glyph when its name changes, as a copy
+ * button turning into a checkmark. The first glyph shows without animating.
+ */
 export function IconSwap(iconProps: IconProps): ReactElement {
-  const reducedMotion = useReducedMotion();
+  const [swap, setSwap] = useState<{ shown: IconProps; leaving?: IconProps }>({
+    shown: iconProps,
+  });
+
+  if (glyphKey(swap.shown) !== glyphKey(iconProps)) {
+    setSwap({ shown: iconProps, leaving: swap.shown });
+  }
 
   return (
     <span {...props(styles.swap)}>
-      <AnimatePresence initial={false}>
-        <motion.span
-          key={`${iconProps.variant ?? "outlined"}:${iconProps.name}`}
-          className={props(styles.swapLayer).className}
-          initial={reducedMotion ? { opacity: 0 } : SWAP_HIDDEN}
-          animate={SWAP_SHOWN}
-          exit={reducedMotion ? { opacity: 0 } : SWAP_HIDDEN}
-          transition={
-            reducedMotion ? { duration: 0.15 } : { type: "spring", duration: 0.3, bounce: 0 }
-          }
+      {swap.leaving && (
+        <span
+          key={glyphKey(swap.leaving)}
+          aria-hidden="true"
+          onAnimationEnd={() => setSwap(({ shown }) => ({ shown }))}
+          {...props(styles.swapLayer, styles.swapOut)}
         >
-          <Icon {...iconProps} />
-        </motion.span>
-      </AnimatePresence>
+          <Icon {...swap.leaving} />
+        </span>
+      )}
+      <span key={glyphKey(iconProps)} {...props(styles.swapLayer, swap.leaving && styles.swapIn)}>
+        <Icon {...iconProps} />
+      </span>
     </span>
   );
 }
 
 export type PanelSide = "left" | "right" | "bottom";
 
-function paneRect(side: PanelSide, depth: number) {
-  switch (side) {
-    case "left":
-      return { x: 5.5, y: 7.5, width: depth, height: 9 };
-    case "right":
-      return { x: 18.5 - depth, y: 7.5, width: depth, height: 9 };
-    case "bottom":
-      return { x: 5.5, y: 16.5 - depth, width: 13, height: depth };
-  }
-}
+const PANES = {
+  left: {
+    rect: { x: 5.5, y: 7.5, width: 4.5, height: 9 },
+    origin: styles.paneLeft,
+    hidden: styles.paneNarrow,
+  },
+  right: {
+    rect: { x: 14, y: 7.5, width: 4.5, height: 9 },
+    origin: styles.paneRight,
+    hidden: styles.paneNarrow,
+  },
+  bottom: {
+    rect: { x: 5.5, y: 12, width: 13, height: 4.5 },
+    origin: styles.paneBottom,
+    hidden: styles.paneShort,
+  },
+} as const;
 
 const PANEL_FRAME = { x: 2.75, y: 4.75, width: 18.5, height: 14.5, rx: 2 } as const;
 
@@ -186,8 +236,7 @@ export function PanelToggleIcon({
   readonly visible: boolean;
   readonly size?: GlyphSize;
 }): ReactElement {
-  const reducedMotion = useReducedMotion();
-  const pane = paneRect(side, visible ? 4.5 : 1.5);
+  const pane = PANES[side];
 
   return (
     <IconFrame size={size}>
@@ -200,14 +249,11 @@ export function PanelToggleIcon({
         xmlns="http://www.w3.org/2000/svg"
       >
         <rect {...PANEL_FRAME} stroke="currentColor" strokeWidth={1.5} />
-        <motion.rect
-          initial={false}
-          animate={pane}
-          transition={
-            reducedMotion ? { duration: 0 } : { type: "spring", duration: 0.28, bounce: 0 }
-          }
+        <rect
+          {...pane.rect}
           rx={0.75}
           fill="currentColor"
+          {...props(styles.pane, pane.origin, !visible && pane.hidden)}
         />
       </svg>
     </IconFrame>

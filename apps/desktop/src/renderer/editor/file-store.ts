@@ -6,7 +6,7 @@ import { workspaceFile } from "../workbench/paths.ts";
 import { workbench } from "../workbench/store.ts";
 import type { WorkbenchStore } from "../workbench/store.ts";
 import type { WorkbenchViewAction } from "../workbench/view-reducer.ts";
-import type { FileBuffer, FileDocumentSnapshot } from "./file-document.ts";
+import type { FileBuffer } from "./file-document.ts";
 
 export type FileTarget =
   | { readonly kind: "position"; readonly line: number; readonly column?: number }
@@ -29,16 +29,12 @@ interface FileLocation {
 
 type OpenRequest = FileLocation & { readonly preview?: boolean };
 
-export type DocumentHolder = `tab:${WorkbenchTabId}`;
+type DocumentHolder = `tab:${WorkbenchTabId}`;
 
 interface HeldDocument {
   readonly buffer: FileBuffer;
   readonly holders: Set<DocumentHolder>;
 }
-
-type FileDraft = Pick<FileDocumentSnapshot, "savedContents" | "version"> & {
-  readonly contents: string;
-};
 
 interface FileNavigation {
   readonly target?: FileTarget;
@@ -48,7 +44,7 @@ interface FileNavigation {
 interface FileState {
   readonly showSource: boolean;
   readonly saving: boolean;
-  readonly draft: FileDraft | undefined;
+  readonly dirty: boolean;
 }
 
 export interface FileTab extends FileNavigation, FileState {
@@ -59,7 +55,6 @@ export interface FileTab extends FileNavigation, FileState {
   readonly id: WorkbenchTabId;
   readonly path: string;
   readonly preview: boolean;
-  readonly dirty: boolean;
 }
 
 interface FileViewRuntime {
@@ -91,7 +86,7 @@ const EMPTY_VIEW: FileViewRuntime = {
   revealRevision: 0,
 };
 
-const CLEAN: FileState = { showSource: false, saving: false, draft: undefined };
+const CLEAN: FileState = { showSource: false, saving: false, dirty: false };
 
 const HISTORY_LIMIT = 150;
 
@@ -223,7 +218,6 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
           displayPath: inside?.relative ?? tab.path,
           external: inside === undefined,
           preview: tab.preview,
-          dirty: state.draft !== undefined,
         },
       ];
     });
@@ -278,19 +272,16 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
     if (
       next.showSource === current.showSource &&
       next.saving === current.saving &&
-      next.draft?.contents === current.draft?.contents &&
-      next.draft?.version === current.draft?.version &&
-      next.draft?.savedContents === current.draft?.savedContents
+      next.dirty === current.dirty
     ) {
       return;
     }
 
     files.set(fileKey(key, path), next);
 
-    const pinned =
-      next.draft === undefined
-        ? undefined
-        : fileTabs(key).find((tab) => tab.path === path && tab.preview);
+    const pinned = next.dirty
+      ? fileTabs(key).find((tab) => tab.path === path && tab.preview)
+      : undefined;
 
     commit(
       key,
@@ -520,8 +511,8 @@ export function createFileTabStore(store: WorkbenchStore = workbench) {
       setFileState(key, path, { saving });
       advanceCloseQueue(key);
     },
-    setDraft(key: WorkbenchViewKey, path: string, draft: FileDraft | undefined): void {
-      setFileState(key, path, { draft });
+    setDirty(key: WorkbenchViewKey, path: string, dirty: boolean): void {
+      setFileState(key, path, { dirty });
       advanceCloseQueue(key);
     },
     pin(key: WorkbenchViewKey, id: WorkbenchTabId): void {

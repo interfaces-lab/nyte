@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  comparePaths,
   completionTrigger,
   createMentionRanking,
   fileReferenceText,
@@ -60,7 +61,7 @@ test("ranks slash choices by how the name matches, then by weight, then by order
   ]);
 });
 
-test("reads files.list paths as mentions relative to the folder", () => {
+test("reads files.watch paths as mentions relative to the folder", () => {
   expect(mentionPath("/work/", { path: "src/app.ts", kind: "file" })).toEqual({
     kind: "file",
     path: "/work/src/app.ts",
@@ -70,6 +71,12 @@ test("reads files.list paths as mentions relative to the folder", () => {
   expect(mentionPaths("/work", ["src/"])).toEqual([
     { kind: "folder", path: "/work/src/", displayPath: "src/", label: "src/" },
   ]);
+});
+
+test("orders paths by their UTF-8 bytes, as the server lists them", () => {
+  const paths = ["🔥a.txt", "！a.txt", "a/b.txt", "a.txt", "🔥"];
+
+  expect(paths.toSorted(comparePaths)).toEqual(["a.txt", "a/b.txt", "！a.txt", "🔥", "🔥a.txt"]);
 });
 
 test("ranks a name match over a path match and marks recent files on an empty query", () => {

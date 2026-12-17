@@ -303,13 +303,21 @@ func TestTheOwnersDevicesReachTheServerThroughTheTailnet(t *testing.T) { //nolin
 
 	session := connect(t, phone, status)
 
-	raw, apiErr := session.call("server.tailscale.status", `{}`)
+	session.send("server.tailscale.watch", `{}`)
 	var gotStatus tailscale.Status
-	if apiErr != nil || json.Unmarshal(raw, &gotStatus) != nil || gotStatus.Address != status.Address {
-		t.Errorf("server.tailscale.status answered %s (%v), want %s", raw, apiErr, status.Address)
+	if session.event(&gotStatus); gotStatus.Address != status.Address {
+		t.Errorf("server.tailscale.watch through the tailnet began with %+v, want %s", gotStatus, status.Address)
+	}
+	if err := session.conn.Write(t.Context(), websocket.MessageText, fmt.Appendf(nil, `{"type":"cancel","id":"%d"}`, session.ids)); err != nil {
+		t.Fatal(err)
+	}
+	for got, err := session.read(); got.Type != "response"; got, err = session.read() {
+		if err != nil {
+			t.Fatalf("server.tailscale.watch through the tailnet never ended once canceled: %v", err)
+		}
 	}
 
-	raw, apiErr = session.call("test.who", `{}`)
+	raw, apiErr := session.call("test.who", `{}`)
 	var called caller
 	if apiErr != nil || json.Unmarshal(raw, &called) != nil || called.Name != "phone" || called.Login != status.LoginName {
 		t.Errorf("test.who answered %s (%v), want phone signed in as %s", raw, apiErr, status.LoginName)
@@ -410,8 +418,8 @@ func TestADeviceOnTheTailnetCantTakeTheServerOffIt(t *testing.T) { //nolint:para
 			t.Errorf("%s through tailnet answered %v, want denied", call.method, refused)
 		}
 	}
-	if _, refused := session.call("server.tailscale.status", `{}`); refused != nil {
-		t.Errorf("server.tailscale.status after refusals answered %v", refused)
+	if _, refused := session.call("test.who", `{}`); refused != nil {
+		t.Errorf("test.who after refusals answered %v", refused)
 	}
 
 	closed := make(chan struct{})
@@ -564,13 +572,13 @@ func TestRenamingTheServersDeviceKeepsTheDevicesConnected(t *testing.T) { //noli
 	if renamed.State != tailscale.StateRunning || renamed.Hostname != "studio-nyte" {
 		t.Fatalf("renaming the device answered %+v, want it still running, asking for studio-nyte", renamed)
 	}
-	if _, apiErr := session.call("test.who", `{}`); apiErr != nil {
-		t.Errorf("the connection open before the rename answered %v, want it kept", apiErr)
+	if _, err := session.call("test.who", `{}`); err != nil {
+		t.Errorf("the connection open before the rename answered %v, want it kept", err)
 	}
 
-	kept := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
-	if kept.Hostname != "studio-nyte" {
-		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", kept.Hostname)
+	off := local.Call("server.tailscale.disable", nytetest.Params{}).Decode[tailscale.Status]("")
+	if off.Hostname != "studio-nyte" {
+		t.Errorf("off the tailnet the server asks for %q, want the name it was given kept", off.Hostname)
 	}
 }
 

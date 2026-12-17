@@ -83,7 +83,7 @@ export function menuItemRepeats(item: { readonly id: string }): boolean {
   return item.id === "zoom-in" || item.id === "zoom-out";
 }
 
-export interface MenuRoleTarget {
+interface MenuRoleTarget {
   readonly app: Pick<App, "quit" | "hide">;
   readonly window: Pick<BaseWindow, "minimize" | "close" | "isFullScreen" | "setFullScreen">;
   readonly contents: Pick<

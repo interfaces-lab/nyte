@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { ChatsEntry, ChatsRunView, ChatsStep, ChatsTurn } from "@nyte-ai/sdk/server";
-import { showsTool, stepEntries, stepMessages } from "@nyte-ai/sdk/view";
+import { stepEntries, turnParts } from "@nyte-ai/sdk/view";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,21 +29,21 @@ function mount(
   extra: Partial<ChatsStep>,
   readEntry: (entry: string) => Promise<ChatsEntry> = () => new Promise(() => {}),
 ): HTMLElement {
-  const [message] = stepMessages({
+  const [message] = turnParts({
     steps: [step(extra)],
     live: [],
     answer: undefined,
     run: "completed",
   });
 
-  if (message === undefined || !showsTool(message)) throw new Error("The step isn't a tool.");
+  if (message?.kind !== "tool") throw new Error("The step isn't a tool.");
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.body.appendChild(document.createElement("div"));
 
   act(() =>
     createRoot(host).render(
       <TranscriptScopeContext value={{ chatId: "chat_1", readEntry }}>
-        <ToolCallView message={message} cwd="/repo" />
+        <ToolCallView call={message} cwd="/repo" />
       </TranscriptScopeContext>,
     ),
   );
@@ -235,14 +235,21 @@ test("a question still waiting is one line that needs input, and a dismissed one
   );
 });
 
-function browsed(calls: readonly (readonly [action: string, input: ChatsStep["input"]])[]) {
-  const messages = stepMessages({
+type Called = (action: string, input: ChatsStep["input"]) => Pick<ChatsStep, "name" | "input">;
+
+const ONE_TOOL: Called = (action, input) => ({ name: "browser", input: { action, ...input } });
+const TOOL_PER_ACTION: Called = (action, input) => ({ name: `browser_${action}`, input });
+
+function browsed(
+  calls: readonly (readonly [action: string, input: ChatsStep["input"]])[],
+  called: Called,
+) {
+  const messages = turnParts({
     steps: calls.map(([action, input], index) =>
       step({
         key: `call:b${String(index)}`,
-        name: `browser_${action}`,
+        ...called(action, input),
         tool: { kind: "browse", extension: "browser" },
-        input,
         result: "entry_2",
         outcome: "ok",
       }),
@@ -250,7 +257,7 @@ function browsed(calls: readonly (readonly [action: string, input: ChatsStep["in
     live: [],
     answer: undefined,
     run: "completed",
-  }).filter(showsTool);
+  }).filter((part) => part.kind === "tool");
   const [entry, ...rest] = stepEntries(messages, true);
 
   if (entry === undefined || rest.length > 0) throw new Error("The calls aren't one entry.");
@@ -266,22 +273,33 @@ function browsed(calls: readonly (readonly [action: string, input: ChatsStep["in
   return host;
 }
 
-test("browser calls in a row are one card: the page, how many steps, and each step with what it acted on", () => {
-  const card = browsed([
-    ["open", { url: "http://localhost:5173/chat" }],
-    ["click", { ref: "e14" }],
-    ["type", { ref: "e22", text: "hello", submit: true }],
-    ["capture", {}],
-  ]).querySelector('[role="group"][aria-label="Browser"]');
+test.each([
+  ["the browser tool", ONE_TOOL],
+  ["the browser_ tools of older chats", TOOL_PER_ACTION],
+])(
+  "calls of %s in a row are one card: the page, how many steps, and each step with what it acted on",
+  (_, called) => {
+    const card = browsed(
+      [
+        ["open", { url: "http://localhost:5173/chat" }],
+        ["click", { ref: "e14" }],
+        ["type", { ref: "e22", text: "hello", submit: true }],
+        ["capture", {}],
+      ],
+      called,
+    ).querySelector('[role="group"][aria-label="Browser"]');
 
-  expect(words(card?.querySelector("button") ?? null)).toBe("Browsed localhost:5173/chat 4 steps");
-  expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
-    "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
-  );
-});
+    expect(words(card?.querySelector("button") ?? null)).toBe(
+      "Browsed localhost:5173/chat 4 steps",
+    );
+    expect(words(card?.querySelector("[data-tool-body]") ?? null)).toBe(
+      "Opened localhost:5173/chat Clicked e14 Typed and submitted “hello” e22 Took screenshot",
+    );
+  },
+);
 
 test("one browser call alone is a line, not a card", () => {
-  const row = browsed([["scroll", { direction: "down" }]]);
+  const row = browsed([["scroll", { direction: "down" }]], ONE_TOOL);
 
   expect(row.querySelector('[role="group"]')).toBeNull();
   expect(words(row)).toBe("Scrolled down");
@@ -305,4 +323,97 @@ test("tool lines read by what the tool did: a list of the chat's folder, a start
       }),
     ),
   ).toBe("Deploy preview");
+});
+
+function line(host: HTMLElement): string {
+  return words(host.querySelector("button"));
+}
+
+const PLAN: Partial<ChatsStep> = {
+  name: "update_plan",
+  outcome: "ok",
+  result: "entry_2",
+  input: {
+    explanation: "Start with the parser.",
+    plan: [
+      { step: "Read the parser", status: "completed" },
+      { step: "Write a failing test", status: "completed" },
+      { step: "Fix the parser", status: "inProgress" },
+      { step: "Run the suite", status: "pending" },
+    ],
+  },
+};
+
+test("a plan is one line saying how far it is, which opens to its steps", () => {
+  const host = mount(PLAN);
+  const trigger = host.querySelector("button");
+
+  expect(line(host)).toBe("Updated plan 2 of 4 done");
+  expect(host.querySelector("[data-tool-body]")?.hasAttribute("hidden")).toBe(true);
+
+  act(() => trigger?.click());
+
+  expect(host.querySelector("[data-tool-body]")?.hasAttribute("hidden")).toBe(false);
+
+  const steps = [...host.querySelectorAll("li")];
+
+  expect(steps.map((item) => words(item))).toEqual([
+    "Read the parser",
+    "Write a failing test",
+    "Fix the parser",
+    "Run the suite",
+  ]);
+  expect(
+    steps.map((item) => item.querySelector('[role="img"]')?.getAttribute("aria-label")),
+  ).toEqual(["Done", "Done", "In progress", "Pending"]);
+  expect(steps[0]?.className).not.toBe(steps[2]?.className);
+  expect(steps[2]?.className).not.toBe(steps[3]?.className);
+});
+
+test("a plan too long for its step reads its steps from its entry", async () => {
+  const entry: ChatsEntry = {
+    id: "entry_1",
+    number: 1,
+    run: "run_1",
+    created_at: "2026-12-11T16:58:01.000Z",
+    message: {
+      role: "assistant",
+      parts: [
+        {
+          type: "tool_call",
+          id: "c1",
+          name: "update_plan",
+          input: { plan: [{ step: "Only step", status: "completed" }] },
+        },
+      ],
+    },
+  };
+  const host = mount({ name: "update_plan", outcome: "ok" }, () => Promise.resolve(entry));
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(line(host)).toBe("Updated plan 1 of 1 done");
+});
+
+test("a plan that stopped reads without a verb", () => {
+  expect(line(mount({ ...PLAN, outcome: "stopped" }))).toBe("Plan 2 of 4 done · Stopped");
+});
+
+test("an edit that changed several files is one edit line per file", () => {
+  const host = mount({
+    name: "edit",
+    tool: { kind: "edit", title: "Edit" },
+    input: { path: "/repo/src/a.ts" },
+    outcome: "ok",
+    edits: [
+      { path: "/repo/src/a.ts", status: "modified", added: 2, removed: 1 },
+      { path: "/repo/src/b.ts", status: "added", added: 5, removed: 0 },
+    ],
+  });
+
+  expect(words(host)).toMatch(/^Edited a\.ts .*Created b\.ts/u);
+  expect(host.querySelector('[aria-label="2 added, 1 removed"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="5 added, 0 removed"]')).not.toBeNull();
 });

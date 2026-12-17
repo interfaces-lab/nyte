@@ -8,30 +8,36 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
-	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
 const diffWork = 1 << 24
 
+// Write is a file a tool wrote: its text before and after, nil when it didn't
+// exist.
 type Write struct {
 	Path    string  `json:"path"`
 	OldText *string `json:"old_text,omitzero"`
 	NewText *string `json:"new_text,omitzero"`
 }
 
+// EditStatus says what an edit did to its file.
 type EditStatus string
 
+// The statuses of an edit: the file is new, changed or gone.
 const (
 	EditAdded    EditStatus = "added"
 	EditModified EditStatus = "modified"
 	EditDeleted  EditStatus = "deleted"
 )
 
+// JSONSchema returns the schema of an EditStatus.
 func (EditStatus) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{EditAdded, EditModified, EditDeleted}}
 }
 
+// Edit is a file a tool call changed: how, the lines it added and removed,
+// and the blobs the file held before and after.
 type Edit struct {
 	Path    string     `json:"path"`
 	Status  EditStatus `json:"status"`
@@ -42,18 +48,6 @@ type Edit struct {
 }
 
 type trees struct{ before, after string }
-
-func checkWrites(writes []Write) error {
-	for i, w := range writes {
-		if !filepath.IsAbs(w.Path) {
-			return apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: path is %q; give an absolute path", i, w.Path)
-		}
-		if w.OldText == nil && w.NewText == nil {
-			return apiErrf(api.CodeBadRequest, "runs.result: edits[%d]: give old_text, new_text or both; a write with neither changed no file", i)
-		}
-	}
-	return nil
-}
 
 func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edit {
 	edits := make([]Edit, 0, len(writes))

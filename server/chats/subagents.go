@@ -16,6 +16,8 @@ type wait struct {
 	chat id.Chat
 }
 
+// Awaited is how a wait for a subagent ended: its report and how it ended, or
+// Working when the subagent works on.
 type Awaited struct {
 	Report  string
 	Outcome Outcome
@@ -33,6 +35,8 @@ func subagentOf(ctx context.Context, from store.Reader, call *ToolCall, child id
 	return chat, nil
 }
 
+// SendTo sends text to child, a subagent of call's chat, which reports to
+// call's run.
 func (c *Chats) SendTo(ctx context.Context, call *ToolCall, child id.Chat, text string) error {
 	err := c.store.Write(ctx, func(tx *store.Tx) error {
 		chat, err := subagentOf(ctx, tx, call, child)
@@ -68,8 +72,8 @@ func (c *Chats) background(ctx context.Context, call *ToolCall, child id.Chat) e
 			return err
 		}
 		chat.Parent.Background, chat.Parent.Reported = true, false
-		if setErr := store.SetParent(ctx, tx, child, *chat.Parent); setErr != nil {
-			return setErr
+		if err := store.SetParent(ctx, tx, child, *chat.Parent); err != nil {
+			return err
 		}
 		done, _, err := store.LatestRun(ctx, tx, child)
 		if err != nil || done.Status.Live() {
@@ -164,6 +168,8 @@ func (c *Chats) AwaitSubagent(ctx context.Context, call *ToolCall, child id.Chat
 	}
 }
 
+// SubagentPath reads the messages on child's path, child a subagent of call's
+// chat.
 func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat) ([]Message, error) {
 	var said []Message
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {
@@ -187,6 +193,8 @@ func (c *Chats) SubagentPath(ctx context.Context, call *ToolCall, child id.Chat)
 	return said, err
 }
 
+// StopSubagent stops child's going run, child a subagent of call's chat, and
+// reports whether one was going.
 func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat) (bool, error) {
 	var live store.Run
 	var going bool
@@ -197,8 +205,8 @@ func (c *Chats) StopSubagent(ctx context.Context, call *ToolCall, child id.Chat)
 		}
 		p := *chat.Parent
 		p.Background = false
-		if setErr := store.SetParent(ctx, tx, child, p); setErr != nil {
-			return setErr
+		if err := store.SetParent(ctx, tx, child, p); err != nil {
+			return err
 		}
 		live, going, err = store.LiveRun(ctx, tx, child)
 		return err

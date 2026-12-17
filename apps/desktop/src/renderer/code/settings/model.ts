@@ -4,7 +4,7 @@ import type { CodeFont } from "../../theme/fonts.ts";
 import type { ColorScheme } from "../../theme/vscode-theme.ts";
 import type { DeviceSetting } from "./device.ts";
 
-export type Requirement = "developer";
+type Requirement = "developer";
 
 interface Option<T extends string> {
   readonly value: T;
@@ -67,7 +67,7 @@ export interface SettingsSection {
   readonly entries: readonly SettingsEntry[];
 }
 
-export interface SettingsCategory {
+interface SettingsCategory {
   readonly id: string;
   readonly title: string;
   readonly icon: IconName;

@@ -5,7 +5,7 @@ import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { ASKED, chatDisplayTitle, planAttention, readAlertSettings } from "@nyte-ai/sdk/view";
 import { listenerSet } from "../lib/listener-set.ts";
-import { getShellBridge } from "../lib/shell-bridge.ts";
+import { getShellBridge, notifyInPage } from "../lib/shell-bridge.ts";
 import type { AttentionDelivery, AttentionSeen } from "@nyte-ai/sdk/view";
 
 const URGENT_KINDS: ReadonlySet<ActivityRecord["kind"]> = new Set([
@@ -35,9 +35,10 @@ export interface Attention {
 
 /**
  * Tells the person when a chat needs them, fails or is done, as the `notifications.*` settings
- * choose: a system notification while no Nyte window is focused, whose click opens the chat, and a
- * toast for a failure or an end in a chat this window doesn't show, which a failure leaves in Needs
- * You. Nothing is told until every feed has been read once, so what was already so at launch says
+ * choose: a toast for a failure or an end in a chat this window doesn't show, which a failure
+ * leaves in Needs You. In the desktop app, main shows the system notifications once for every
+ * window; a page in a browser shows its own while it isn't focused, and a click opens the chat.
+ * Nothing is told until every feed has been read once, so what was already so at launch says
  * nothing. The chats waiting on the person come back as Needs You rows.
  */
 export function useAttention(input: AttentionInput): Attention {
@@ -52,15 +53,13 @@ export function useAttention(input: AttentionInput): Attention {
 
   const deliver = useEffectEvent((deliveries: readonly AttentionDelivery[]) => {
     const { looking, onOpenChat } = input;
+    const inPage = getShellBridge().platform === "web";
     for (const delivery of deliveries) {
-      void getShellBridge()
-        .notify({
-          title: delivery.title,
-          body: delivery.body,
-          chatId: delivery.chat,
-          silent: !delivery.sound,
-        })
-        .catch(() => undefined);
+      if (inPage) {
+        notifyInPage({ title: delivery.title, body: delivery.body, silent: !delivery.sound }, () =>
+          onOpenChat(delivery.chat),
+        );
+      }
 
       if (delivery.state === "waiting" || delivery.chat === looking) continue;
       const id = `attention:${delivery.chat}`;

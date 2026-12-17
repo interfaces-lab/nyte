@@ -2,6 +2,7 @@ import type { IdChat } from "@nyte-ai/sdk/server";
 import { useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { Point } from "../layout/drop.ts";
+import { listenerSet } from "../lib/listener-set.ts";
 
 /** A chat being dragged from the sidebar: what it is and where the pointer is. */
 export interface ChatDrag {
@@ -33,13 +34,13 @@ let target: ChatDropTarget | undefined;
 
 let swallowClick = false;
 
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function publish(next: ChatDrag | undefined): void {
   current = next;
   target?.hover(next);
 
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 function finish(drop: boolean): void {
@@ -131,11 +132,7 @@ export function acceptChatDrops(next: ChatDropTarget): () => void {
 
 export function useChatDrag(): ChatDrag | undefined {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
+    listeners.subscribe,
     () => current,
     () => undefined,
   );

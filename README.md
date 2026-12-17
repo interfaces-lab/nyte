@@ -124,7 +124,7 @@ pnpm dev:desktop
 | --- | --- |
 | `server` | The Go server and the `nyte` command |
 | `packages/agent` | Nyte's agent, and the Claude Code, Codex and ACP harnesses |
-| `packages/ai` | Model providers and the model catalog |
+| `packages/ai` | The model catalog and the worker that builds it |
 | `packages/sdk` | The TypeScript client for the server's API |
 | `packages/canvas` | The kit agents write canvases with, and the runtime that draws them |
 | `packages/ui` | The UI components the apps share |

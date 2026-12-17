@@ -99,7 +99,7 @@ func TestNullPutsASettingBackAndLeavesASecretWithNoValue(t *testing.T) {
 		t.Fatalf("after setting it to null, app.count shows as %+v, want its default, 2", count)
 	}
 	values, _, err := svc.Values(t.Context(), settings.Server)
-	if _, kept := values["app.key"]; err != nil || kept || string(values["app.count"]) != "2" {
+	if _, ok := values["app.key"]; err != nil || ok || string(values["app.count"]) != "2" {
 		t.Fatalf("Values = %v, %v; want no key and the count's default", values, err)
 	}
 

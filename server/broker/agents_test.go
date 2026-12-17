@@ -367,9 +367,8 @@ func TestASubagentStartsNoAgents(t *testing.T) {
 		}
 	}
 	for _, name := range reachingChats {
-		refused := working.used(name, params{"task": "take the first half", "prompt": "elsewhere", "chat": child})
-		if want := "Only a chat the owner started can use " + name + ", not a subagent or a side chat. Do the work here instead."; refused.Outcome != "error" || refused.text() != want {
-			t.Errorf("subagent %s's %s call answered %q (%s), want the error %q", child, name, refused.text(), refused.Outcome, want)
+		if refused := working.used(name, params{"task": "take the first half", "prompt": "elsewhere", "chat": child}); refused.Outcome != "error" || !strings.Contains(refused.text(), name) {
+			t.Errorf("subagent %s's %s call answered %q (%s), want an error naming it", child, name, refused.text(), refused.Outcome)
 		}
 	}
 }

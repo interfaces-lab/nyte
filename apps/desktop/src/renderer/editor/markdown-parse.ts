@@ -20,7 +20,7 @@ export interface MarkdownLayout {
   readonly eol: "\n" | "\r\n";
 }
 
-export interface ParsedMarkdown {
+interface ParsedMarkdown {
   readonly content: JSONContent;
   readonly layout: MarkdownLayout;
 }

@@ -9,7 +9,6 @@ import {
   formatWholeDuration,
   toolLineText,
   toolLineWords,
-  toolOutput,
   toolStatus,
   toolVerbs,
   withWholeResult,
@@ -17,11 +16,10 @@ import {
 import type {
   ChildTask,
   GitComparison,
-  Message,
   ToolLineWords,
-  ToolMessage,
-  ToolPartState,
+  ToolPart,
   ToolTone,
+  TurnPart,
 } from "@nyte-ai/sdk/view";
 import { changesHref } from "../changes/changes-scope.ts";
 import { DiffStat } from "../changes/diff-stat.tsx";
@@ -53,16 +51,13 @@ export interface RunSheetScope {
  * One step in the run sheet: a thought in muted text, what the agent wrote between its tools, a
  * compaction, or a tool line with its output folded.
  */
-export function RunSheetRow({ message, scope }: { message: Message; scope: RunSheetScope }) {
-  switch (message.partKind) {
+export function RunSheetRow({ part, scope }: { part: TurnPart; scope: RunSheetScope }) {
+  switch (part.kind) {
     case "tool":
-      return <ToolLine message={message} scope={scope} />;
+      return <ToolLine call={part} scope={scope} />;
     case "thinking": {
-      const streaming = message.status.kind === "live";
-      const took =
-        message.status.kind === "settled" && message.status.endedAt !== undefined
-          ? message.status.endedAt - message.at
-          : undefined;
+      const streaming = part.live;
+      const took = part.endedAt === undefined ? undefined : part.endedAt - part.at;
 
       return (
         <html.div style={styles.thought}>
@@ -72,9 +67,9 @@ export function RunSheetRow({ message, scope }: { message: Message; scope: RunSh
               <html.span style={styles.emphasis}>{` ${formatWholeDuration(took)}`}</html.span>
             )}
           </html.span>
-          {message.state.markdown === "" ? null : (
+          {part.markdown === "" ? null : (
             <Markdown
-              text={message.state.markdown}
+              text={part.markdown}
               streaming={streaming && !scope.frozen}
               ink="secondaryLabel"
             />
@@ -83,12 +78,9 @@ export function RunSheetRow({ message, scope }: { message: Message; scope: RunSh
       );
     }
     case "text":
-      return message.state.markdown === "" ? null : (
+      return part.markdown === "" ? null : (
         <html.div style={styles.thought}>
-          <Markdown
-            text={message.state.markdown}
-            streaming={message.status.kind === "live" && !scope.frozen}
-          />
+          <Markdown text={part.markdown} streaming={part.live && !scope.frozen} />
         </html.div>
       );
     case "compaction":
@@ -104,12 +96,16 @@ export function RunSheetRow({ message, scope }: { message: Message; scope: RunSh
   }
 }
 
-function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetScope }) {
-  const status = toolStatus(message);
-  const toolClass = message.state.class;
+function ToolLine({ call, scope }: { call: ToolPart; scope: RunSheetScope }) {
+  const status = toolStatus(call);
+  const toolClass = call.class;
   const showsOutput =
-    toolClass.kind === "shell" || toolClass.kind === "custom" || status.tone === "failure";
-  const tool = useWholeResult(scope.chat, message, showsOutput);
+    toolClass.kind === "shell" ||
+    toolClass.kind === "script" ||
+    toolClass.kind === "mcp" ||
+    toolClass.kind === "custom" ||
+    status.tone === "failure";
+  const tool = useWholeResult(scope.chat, call, showsOutput);
   const glyph = toneGlyph(status.tone, scope.frozen);
   const icon =
     glyph === undefined ? (
@@ -119,7 +115,7 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
     );
 
   if (toolClass.kind === "delegate" && toolClass.child !== null) {
-    const agent = callAgent(message, scope.agents, scope.frozen);
+    const agent = callAgent(call, scope.agents, scope.frozen);
 
     if (toolClass.role === "task" || toolClass.role === "create") return <AgentRow agent={agent} />;
     const name = agent.title === SUBAGENT_TITLE ? (toolClass.title ?? SUBAGENT_TITLE) : agent.title;
@@ -140,7 +136,7 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
   const detail = status.word ?? (toolClass.kind === "shell" ? toolClass.description : undefined);
   const line = <ToolWords words={words} detail={detail} />;
 
-  if (tool.phase === "settled" && tool.changes !== null && toolClass.kind === "edit") {
+  if (tool.edits.length > 0 && toolClass.kind === "edit") {
     const [edit] = tool.edits;
 
     return (
@@ -155,13 +151,13 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
       >
         {icon}
         {line}
-        <DiffStat added={tool.changes.added} removed={tool.changes.removed} />
+        <DiffStat
+          added={tool.edits.reduce((sum, change) => sum + change.added, 0)}
+          removed={tool.edits.reduce((sum, change) => sum + change.removed, 0)}
+        />
       </OpeningLine>
     );
   }
-
-  const progress = tool.phase === "running" ? tool.progress?.text : undefined;
-  const output = progress === undefined || progress === "" ? toolOutput(tool) : progress;
 
   return (
     <html.div style={styles.tool}>
@@ -169,11 +165,11 @@ function ToolLine({ message, scope }: { message: ToolMessage; scope: RunSheetSco
         {icon}
         {line}
       </html.div>
-      {showsOutput && output !== "" ? (
+      {showsOutput && tool.output !== "" ? (
         <ToolOutput
           command={toolClass.kind === "shell" ? toolClass.command : undefined}
-          text={output}
-          tail={progress !== undefined}
+          text={tool.output}
+          tail={tool.phase === "running"}
         />
       ) : null}
     </html.div>
@@ -198,11 +194,11 @@ function ToolWords({ words, detail }: { words: ToolLineWords; detail: string | u
   );
 }
 
-function useWholeResult(chat: IdChat, message: ToolMessage, shown: boolean): ToolPartState {
+function useWholeResult(chat: IdChat, call: ToolPart, shown: boolean): ToolPart {
   const connection = useConnection();
   const host = useHost().host.id;
-  const result = message.result;
-  const reads = shown && message.elided === true && result !== undefined;
+  const result = call.step?.result;
+  const reads = shown && (call.step?.clipped ?? 0) > 0 && result !== undefined;
   const query = useQuery({
     queryKey: ["entries.read", host, chat, result],
     queryFn: async () =>
@@ -211,9 +207,7 @@ function useWholeResult(chat: IdChat, message: ToolMessage, shown: boolean): Too
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-  return reads && query.data !== undefined
-    ? withWholeResult(message.state, query.data)
-    : message.state;
+  return reads && query.data !== undefined ? withWholeResult(call, query.data) : call;
 }
 
 function OpeningLine({

@@ -19,6 +19,7 @@ import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { focusSideChat, showSideChatTab } from "./side-chat-focus.ts";
 import { nextSideChat, resolveSideChat, sideChats } from "./side-chat-state.ts";
 import type { SideChatEvent, SideChatShown } from "./side-chat-state.ts";
+import { errorMessage } from "../../shared/error-message.ts";
 
 const CONVERSATION_BUDGET = 24_000;
 
@@ -301,8 +302,4 @@ function turnLines(turn: ChatsTurn): readonly string[] {
 
 function newQuestion(question: string, error: string | null): SideChatShown {
   return { kind: "new", id: crypto.randomUUID(), error, question };
-}
-
-function errorMessage(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }

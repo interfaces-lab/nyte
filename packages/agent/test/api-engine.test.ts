@@ -1,10 +1,11 @@
 import { randomUUIDv7 } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { first } from "@nyte-ai/sdk/server";
 import type { ModelsProvider, ModelsStep, ModelsView } from "@nyte-ai/sdk/server";
 import { apiEngine } from "../src/api/engine.ts";
 import type { Clock } from "../src/api/loop.ts";
@@ -56,6 +57,7 @@ function answer(asked: Asked): Reply {
     return { status: 401, error: "token revoked" };
   }
   if (asked.said === "revoked for good") return { status: 401, error: "token revoked" };
+  if (asked.headers.authorization === "Bearer stale") return { status: 401, error: "expired" };
   return {
     thinking: "Considering.",
     text: `${asked.model} over ${asked.api} heard: ${asked.said}`,
@@ -214,7 +216,7 @@ afterAll(async () => {
 
 const turns = (fake: FakeProvider): Asked[] =>
   fake.asked.filter((asked) => !asked.system.startsWith("You name conversations"));
-const view = (): Promise<ModelsView> => rig.server.call("models.list", {});
+const view = (): Promise<ModelsView> => first(rig.server, "models.watch", {});
 const provider = async (id: string): Promise<ModelsProvider | undefined> =>
   (await view()).providers.find((each) => each.id === id);
 const chatOn = (
@@ -277,7 +279,7 @@ test("every provider is an api provider with one ID, and one that can't be signe
     ]),
   ).toEqual([
     ["acme-messages", "api", true, ["m-1", "m-2"]],
-    ["acme-responses", "api", true, ["r-1", "r-1-fast"]],
+    ["acme-responses", "api", true, ["r-1"]],
     ["acme-completions", "api", true, ["c-1"]],
     ["unsigned", "api", false, []],
     ["claude", "api", false, []],
@@ -288,16 +290,18 @@ test("every provider is an api provider with one ID, and one that can't be signe
     { method: "oauth", name: "Claude Pro or Max", subscription: true },
     { method: "api_key", name: "API key" },
   ]);
-  expect(providers.find((each) => each.id === "acme-responses")?.models[1]).toMatchObject({
-    name: "R-1 Fast",
-    variant: { base: "r-1", modes: ["fast"] },
+  expect(providers.find((each) => each.id === "acme-responses")?.models[0]).toMatchObject({
+    modes: ["fast"],
   });
 });
 
 test("every model listed does a turn, honoring thinking level, fast mode, and auth headers", async () => {
-  const listed = (await view()).providers.flatMap((each) =>
-    each.models.map((offered) => [each.id, offered.id] as const),
-  );
+  const listed = [
+    ...(await view()).providers.flatMap((each) =>
+      each.models.map((offered) => [each.id, offered.id] as const),
+    ),
+    ["acme-responses", "r-1-fast"] as const,
+  ];
   expect(listed.length).toBeGreaterThan(5);
   for (const [providerId, modelId] of listed) {
     const { run, landed } = await say(
@@ -399,7 +403,7 @@ test("attachments send images as images, other files by name, and missing images
   expect((await rig.ask(chat, events, "and now?")).run).toMatchObject({ status: "completed" });
   expect(JSON.stringify(turns(acme).at(-1)?.body)).toMatch(
     new RegExp(
-      `Attached file ${shot} \\(image/png, ${PNG.length} bytes\\) can no longer be read: `,
+      `Attached file: ${shot} \\(image/png, ${PNG.length} bytes\\), which can no longer be read: `,
       "u",
     ),
   );
@@ -535,7 +539,8 @@ test("Claude OAuth gets tokens, refreshes on expiry or 401, reports limits, and 
   expect(JSON.stringify(await view())).not.toMatch(/access-\d|refresh-\d/u);
 });
 
-test("models.json hot-reloads replacements, custom providers, and refusals without leaking secrets", async () => {
+test("models.json hot-reloads replacements, custom providers, command keys, and refusals without leaking secrets", async () => {
+  const rotated = join(home, "rotated");
   const { chat: droppedChat, events: droppedEvents } = await rig.newChat({ title: "A named chat" });
   await rig.server.call("chats.update", {
     chat: droppedChat,
@@ -560,6 +565,12 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
           apiKey: "local",
           models: [{ id: "qwen" }],
         },
+        rotating: {
+          baseUrl: `${proxy.url}/v1`,
+          api: "openai-completions",
+          apiKey: `!test -e ${rotated} && echo fresh || { touch ${rotated}; echo stale; }`,
+          models: [{ id: "r-1" }],
+        },
       },
     },
     (each) =>
@@ -573,6 +584,7 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     "unsigned",
     "claude",
     "local",
+    "rotating",
   ]);
   expect((shown.problems ?? []).map((p) => p.provider)).toEqual(["half", "codex-cli"]);
   expect(shown.problems?.[0]?.message).toContain('List its models under "models"');
@@ -591,6 +603,7 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     ["acme-messages", "m-1"],
     ["acme-messages", "m-3"],
     ["local", "qwen"],
+    ["rotating", "r-1"],
   ] as const) {
     expect((await say(providerId, modelId, "hello")).run, modelId).toMatchObject({
       status: "completed",
@@ -608,7 +621,14 @@ test("models.json hot-reloads replacements, custom providers, and refusals witho
     ["/v1/messages", "m-1", FILE_SECRET, "nyte"],
     ["/v1/messages", "m-3", FILE_SECRET, "nyte"],
     ["/v1/chat/completions", "qwen", "Bearer local", undefined],
+    ["/v1/chat/completions", "r-1", "Bearer stale", undefined],
+    ["/v1/chat/completions", "r-1", "Bearer fresh", undefined],
   ]);
+  const broken = await configure(`{ "providers": { "x": { "apiKey": "${FILE_SECRET}" `, (each) =>
+    (each.problems ?? []).some((problem) => problem.message.includes("isn't valid JSON")),
+  );
+  expect(broken.problems?.[0]?.message).toMatch(/isn't valid JSON \(line 1 column \d+\)/u);
+  expect(JSON.stringify(broken)).not.toContain(FILE_SECRET);
   const cleared = await configure(
     "",
     (each) =>
@@ -624,40 +644,12 @@ test("the catalog is asked for again with the copy's ETag, and an unchanged one 
   expect((await view()).providers.map((each) => each.id)).toContain("acme-completions");
 });
 
-test("a key is scanned before it is saved, and a custom provider goes to models.json without its pasted key", async () => {
+test("a refused key leaves the provider signed out", async () => {
   expect(await provider("unsigned")).toMatchObject({ configured: false, models: [], offers: 1 });
-  expect(await rig.server.call("models.offered", { provider: "unsigned" })).toEqual({
-    models: [expect.objectContaining({ id: "u-1" })],
-  });
-  expect(await rig.server.call("models.probe", { provider: "unsigned", key: "sk-new" })).toEqual({
-    models: ["u-1", "u-2"],
-  });
-  await expect(
-    rig.server.call("models.probe", { provider: "unsigned", key: "sk-wrong" }),
-  ).rejects.toThrow("Unsigned refused that key.");
   const refused = await signIn({ provider: "unsigned", method: "api_key" }, () => "sk-wrong");
   expect(refused.at(-1)).toMatchObject({
     type: "failed",
     message: expect.stringContaining("refused"),
   });
   expect(await provider("unsigned")).toMatchObject({ configured: false });
-
-  const custom = {
-    name: "My Proxy",
-    address: `${acme.url}/v1`,
-    api: "openai-completions" as const,
-    key: "sk-literal",
-    models: ["c-1"],
-  };
-  expect(await rig.server.call("models.add_provider", custom)).toEqual({
-    provider: "my-proxy",
-    file: join(home, "models.json"),
-  });
-  expect(readFileSync(join(home, "models.json"), "utf8")).not.toContain("sk-literal");
-  expect(await provider("my-proxy")).toMatchObject({ configured: true, models: [{ id: "c-1" }] });
-  expect((await say("my-proxy", "c-1", "hello")).run).toMatchObject({ status: "completed" });
-  expect(acme.asked.at(-1)?.headers.authorization).toBe("Bearer sk-literal");
-  await expect(
-    rig.server.call("models.add_provider", { ...custom, name: "my proxy" }),
-  ).rejects.toThrow("already there");
 });

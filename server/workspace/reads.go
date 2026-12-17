@@ -17,6 +17,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
@@ -32,14 +33,14 @@ const (
 type (
 	compareParams struct {
 		api.Object
-		Folder           string `json:"folder"`
-		Old              string `json:"old"`
-		New              string `json:"new"`
-		IgnoreWhitespace bool   `json:"ignore_whitespace,omitzero"`
+		Folder           abs.Path `json:"folder"`
+		Old              string   `json:"old"`
+		New              string   `json:"new"`
+		IgnoreWhitespace bool     `json:"ignore_whitespace,omitzero"`
 	}
 	patchesParams struct {
 		api.Object
-		Folder           string   `json:"folder"`
+		Folder           abs.Path `json:"folder"`
 		Old              string   `json:"old"`
 		New              string   `json:"new"`
 		Paths            []string `json:"paths"`
@@ -47,31 +48,31 @@ type (
 	}
 	fileParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Old    string `json:"old"`
-		New    string `json:"new"`
-		Path   string `json:"path"`
+		Folder abs.Path `json:"folder"`
+		Old    string   `json:"old"`
+		New    string   `json:"new"`
+		Path   string   `json:"path"`
 	}
 	folderParams struct {
 		api.Object
-		Folder string `json:"folder"`
+		Folder abs.Path `json:"folder"`
 	}
 	blobParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		ID     string `json:"id"`
+		Folder abs.Path `json:"folder"`
+		ID     string   `json:"id"`
 	}
 	logParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Rev    string `json:"rev,omitzero"`
-		Skip   uint   `json:"skip,omitzero"`
-		Limit  uint   `json:"limit,omitzero"`
+		Folder abs.Path `json:"folder"`
+		Rev    string   `json:"rev,omitzero"`
+		Skip   uint     `json:"skip,omitzero"`
+		Limit  uint     `json:"limit,omitzero"`
 	}
 	pathParams struct {
 		api.Object
-		Folder string `json:"folder"`
-		Path   string `json:"path"`
+		Folder abs.Path `json:"folder"`
+		Path   string   `json:"path"`
 	}
 	changesResult struct {
 		api.Object
@@ -113,6 +114,8 @@ type (
 	}
 )
 
+// Changed is a file that differs between two versions of a repository, as
+// git.changes and git.patches list them.
 type Changed struct {
 	Path      string `json:"path"`
 	From      string `json:"from,omitzero"`
@@ -126,18 +129,21 @@ type Changed struct {
 	Limit     int    `json:"limit,omitzero"`
 }
 
+// Side is the text of a file on one side of a comparison.
 type Side struct {
 	Text      string `json:"text,omitzero"`
 	Binary    bool   `json:"binary,omitzero"`
 	Truncated bool   `json:"truncated,omitzero"`
 }
 
+// Branch is a local branch, as git.refs lists it.
 type Branch struct {
 	Name     string `json:"name"`
 	Commit   string `json:"commit"`
 	Upstream string `json:"upstream,omitzero"`
 }
 
+// Commit is a commit, as git.log and git.blame list them.
 type Commit struct {
 	ID      string   `json:"id"`
 	Parents []string `json:"parents"`
@@ -147,6 +153,7 @@ type Commit struct {
 	Subject string   `json:"subject"`
 }
 
+// Range is a run of lines git.blame gives to one commit.
 type Range struct {
 	Start  int    `json:"start"`
 	Count  int    `json:"count"`
@@ -185,9 +192,9 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 			}
 		}
 		if len(tracked) > 0 {
-			args, argErr := r.diffArgs(ctx, c)
-			if argErr != nil {
-				return patchesResult{}, argErr
+			args, err := r.diffArgs(ctx, c)
+			if err != nil {
+				return patchesResult{}, err
 			}
 			out, diffErr := r.git(ctx, slices.Concat(patchFlags, args, paths)...)
 			if diffErr != nil {
@@ -226,12 +233,12 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 			slots <- struct{}{}
 			group.Go(func() {
 				defer func() { <-slots }()
-				out, diffErr := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
-				if exit, ok := errors.AsType[*gitError](diffErr); ok && exit.code == 1 {
-					diffErr = nil
+				out, err := r.git(ctx, slices.Concat(flags, []string{"--no-index", "--", "/dev/null", file.Path})...)
+				if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
+					err = nil
 				}
 				wanted[i].setPatch(string(out))
-				failed[i] = diffErr
+				failed[i] = err
 			})
 		}
 		group.Wait()
@@ -270,7 +277,7 @@ func withCompared[T any](ctx context.Context, w *Workspace, p compareParams, fn 
 	case c.old == "worktree" || (c.new != "worktree" && c.old == "index"):
 		return zero, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s can't be compared with %s: worktree is only ever new, and index is new against a revision or old against worktree", p.Old, p.New)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (T, error) { return fn(r, c) })
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (T, error) { return fn(r, c) })
 }
 
 func (r *repository) base(ctx context.Context, rev string) (string, error) {
@@ -313,10 +320,10 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	if r.comparedAt != generation {
 		r.compared, r.comparedAt = map[comparison][]Changed{}, generation
 	}
-	kept, ok := r.compared[c]
+	cached, ok := r.compared[c]
 	r.mu.Unlock()
 	if ok {
-		return kept, nil
+		return cached, nil
 	}
 	args, err := r.diffArgs(ctx, c)
 	if err != nil {
@@ -326,9 +333,9 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	if err != nil {
 		return nil, unresolved(err)
 	}
-	held := &status{}
+	st := &status{}
 	if c.new == "worktree" {
-		if held, _, err = r.current(ctx); err != nil {
+		if st, _, err = r.current(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -367,12 +374,12 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 					file.From = tokens[i]
 				}
 			}
-			known, has := held.file(file.Path)
+			known, has := st.file(file.Path)
 			s, counted := counts[file.Path]
 			if file.Status == "unmerged" || has && known.Conflict != "" || file.Status == "modified" && !counted {
 				continue
 			}
-			file.ID = changeID(c, record, held, file.Path)
+			file.ID = changeID(c, record, st, file.Path)
 			if s[0] < 0 {
 				file.Binary = true
 			} else {
@@ -381,15 +388,15 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 			listed = append(listed, file)
 		}
 	}
-	for _, file := range held.files {
+	for _, file := range st.files {
 		switch {
 		case file.Conflict != "":
-			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, held, file.Path)})
+			listed = append(listed, Changed{Path: file.Path, Status: "conflicted", ID: changeID(c, "conflicted\x00"+file.Path, st, file.Path)})
 		case file.Worktree == "untracked" && !strings.HasSuffix(file.Path, "/"):
-			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, held, file.Path)}
+			d := Changed{Path: file.Path, Status: "added", Untracked: true, ID: changeID(c, "untracked\x00"+file.Path, st, file.Path)}
 			if file.stamp.size > patchLimit {
 				d.Limit = patchLimit
-			} else if data, readErr := readWorktree(r.root, file.Path); readErr == nil {
+			} else if data, err := readWorktree(r.root, file.Path); err == nil {
 				if binary(data) {
 					d.Binary = true
 				} else if d.Added = bytes.Count(data, []byte("\n")); len(data) > 0 && data[len(data)-1] != '\n' {
@@ -408,10 +415,10 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	return listed, nil
 }
 
-func changeID(c comparison, record string, held *status, path string) string {
+func changeID(c comparison, record string, st *status, path string) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%s\x00%t", record, c.ignoreWhitespace)
-	if file, ok := held.file(path); ok {
+	if file, ok := st.file(path); ok {
 		fmt.Fprintf(sum, "\x00%v", file.stamp)
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:8])
@@ -457,7 +464,7 @@ func (w *Workspace) blob(ctx context.Context, _ api.Owner, p blobParams) (blobRe
 	if len(p.ID) != 40 && len(p.ID) != 64 || strings.Trim(p.ID, "0123456789abcdef") != "" {
 		return blobResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q isn't a blob's id; give its 40 or 64 hex digits", p.ID)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (blobResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (blobResult, error) {
 		data, err := askAtMost(ctx, r.root, r.env, nil, patchLimit+1, "cat-file", "blob", p.ID)
 		if err != nil {
 			return blobResult{}, unresolved(err)
@@ -477,8 +484,8 @@ func readWorktree(dir, path string) ([]byte, error) {
 	case err != nil:
 		return nil, fs.ErrNotExist
 	case info.Mode()&fs.ModeSymlink != 0:
-		target, linkErr := root.Readlink(path)
-		return []byte(target), linkErr
+		target, err := root.Readlink(path)
+		return []byte(target), err
 	case !info.Mode().IsRegular():
 		return nil, fs.ErrNotExist
 	}
@@ -493,8 +500,8 @@ func readWorktree(dir, path string) ([]byte, error) {
 func binary(data []byte) bool { return bytes.IndexByte(data[:min(len(data), binaryWithin)], 0) >= 0 }
 
 func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refsResult, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (refsResult, error) {
-		held, _, err := r.current(ctx)
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (refsResult, error) {
+		st, _, err := r.current(ctx)
 		if err != nil {
 			return refsResult{}, err
 		}
@@ -502,7 +509,7 @@ func (w *Workspace) refs(ctx context.Context, _ api.Owner, p folderParams) (refs
 		if err != nil {
 			return refsResult{}, err
 		}
-		result := refsResult{Head: held.repository.Head, Branch: held.repository.Branch}
+		result := refsResult{Head: st.repository.Head, Branch: st.repository.Branch}
 		for line := range strings.Lines(string(out)) {
 			f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\x00", 3)
 			result.Branches = append(result.Branches, Branch{Name: f[0], Commit: f[1], Upstream: f[2]})
@@ -521,7 +528,7 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 	if strings.HasPrefix(p.Rev, "-") {
 		return logResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q names no revision", p.Rev)}
 	}
-	return withRepo(ctx, w, p.Folder, func(r *repository) (logResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (logResult, error) {
 		limit := int(cmp.Or(p.Limit, logDefault))
 		out, err := r.git(ctx, "log", "-z", commitFormat, "--skip="+strconv.Itoa(int(p.Skip)), "--max-count="+strconv.Itoa(limit+1), cmp.Or(p.Rev, "HEAD"), "--")
 		if _, ok := errors.AsType[*gitError](err); ok && p.Rev == "" {
@@ -536,27 +543,27 @@ func (w *Workspace) log(ctx context.Context, _ api.Owner, p logParams) (logResul
 }
 
 func (w *Workspace) blame(ctx context.Context, _ api.Owner, p pathParams) (blameResult, error) {
-	return withRepo(ctx, w, p.Folder, func(r *repository) (blameResult, error) {
+	return withRepo(ctx, w, string(p.Folder), func(r *repository) (blameResult, error) {
 		notFound := &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("%s has no file %q to blame", r.root, p.Path)}
 		root, err := os.OpenRoot(r.root)
 		if err != nil {
 			return blameResult{}, err
 		}
 		defer root.Close()
-		switch info, statErr := root.Lstat(p.Path); {
-		case errors.Is(statErr, fs.ErrNotExist) || (statErr == nil && info.IsDir()):
+		switch info, err := root.Lstat(p.Path); {
+		case errors.Is(err, fs.ErrNotExist) || (err == nil && info.IsDir()):
 			return blameResult{}, notFound
-		case statErr != nil:
+		case err != nil:
 			return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is not inside %s", p.Path, r.root)}
 		case info.Size() > blameLimit:
 			return blameResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%q is %d bytes, over the %d-byte blame limit", p.Path, info.Size(), blameLimit)}
 		}
 		bounded := func(input []byte, args ...string) ([]byte, error) {
-			out, askErr := askAtMost(ctx, r.root, r.env, input, blameLimit+1, args...)
-			if askErr == nil && len(out) > blameLimit {
+			out, err := askAtMost(ctx, r.root, r.env, input, blameLimit+1, args...)
+			if err == nil && len(out) > blameLimit {
 				return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("blame output for %q exceeds the %d-byte limit", p.Path, blameLimit)}
 			}
-			return out, askErr
+			return out, err
 		}
 		out, err := bounded(nil, "blame", "--porcelain", "--", p.Path)
 		if _, ok := errors.AsType[*gitError](err); ok {

@@ -1,0 +1,71 @@
+package workspace
+
+import (
+	"context"
+	"slices"
+
+	"github.com/interfaces-lab/nyte/server/api"
+)
+
+// FilesChange is an event of files.watch: the folder's whole listing first,
+// then what joined and left it since the event before.
+type FilesChange struct {
+	api.Object
+	Cursor    Cursor   `json:"cursor"`
+	From      Cursor   `json:"from,omitzero" jsonschema:"the cursor of the event before, whose listing this event changes; absent when the event lists the whole folder"`
+	Root      string   `json:"root"`
+	Files     []string `json:"files,omitzero" jsonschema:"the paths listed now that weren't, or every path listed when from is absent"`
+	Ignored   []string `json:"ignored,omitzero" jsonschema:"the paths ignored now that weren't, or every path ignored when from is absent"`
+	Removed   []string `json:"removed,omitzero" jsonschema:"the paths neither listed nor ignored any more"`
+	Truncated bool     `json:"truncated,omitzero"`
+}
+
+func (w *Workspace) watchFiles(ctx context.Context, _ api.Owner, p folderParams, emit func(FilesChange) error) (api.None, error) {
+	t, release, err := w.tree(string(p.Folder))
+	if err != nil {
+		return api.None{}, err
+	}
+	defer release()
+	t.stream.Flush()
+	sent, from := &listing{}, Cursor(0)
+	for {
+		now, cursor, wake, err := w.latest(ctx, t)
+		if err != nil {
+			return api.None{}, err
+		}
+		if now != sent {
+			leftFiles, files := difference(sent.files, now.files)
+			leftIgnored, ignored := difference(sent.ignored, now.ignored)
+			gone, _ := difference(leftFiles, ignored)
+			goneIgnored, _ := difference(leftIgnored, files)
+			event := FilesChange{Cursor: cursor, From: from, Root: t.root, Files: files, Ignored: ignored, Removed: slices.Concat(gone, goneIgnored), Truncated: now.truncated}
+			slices.Sort(event.Removed)
+			if from == 0 || len(files)+len(ignored)+len(event.Removed) > 0 {
+				if err := emit(event); err != nil {
+					return api.None{}, err
+				}
+				from = cursor
+			}
+		}
+		sent = now
+		if err := waitSettled(ctx, wake); err != nil {
+			return api.None{}, err
+		}
+	}
+}
+
+// difference returns what only a holds and what only b holds, of two sorted
+// lists.
+func difference(a, b []string) (onlyA, onlyB []string) {
+	for len(a)+len(b) > 0 {
+		switch {
+		case len(b) == 0 || len(a) > 0 && a[0] < b[0]:
+			onlyA, a = append(onlyA, a[0]), a[1:]
+		case len(a) == 0 || b[0] < a[0]:
+			onlyB, b = append(onlyB, b[0]), b[1:]
+		default:
+			a, b = a[1:], b[1:]
+		}
+	}
+	return onlyA, onlyB
+}

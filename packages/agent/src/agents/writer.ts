@@ -11,7 +11,7 @@ import type { Turn } from "../turn.ts";
 import { TOOLS_SERVER_NAME } from "./tools.ts";
 import type { AgentTools } from "./tools.ts";
 
-export interface AgentTool {
+interface AgentTool {
   readonly id: string;
   readonly name: string;
   readonly input?: ApiJSONObject;
@@ -49,14 +49,20 @@ interface BufferedPart {
 interface InFlightTool {
   name: string;
   input: ApiJSONObject | undefined;
+  served: boolean;
   lastEmittedSignature: string;
 }
 
+const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u");
 const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
-const NYTE_TOOL_PREFIX = `mcp__${TOOLS_SERVER_NAME}__`;
+/**
+ * Reads the bare name of a Nyte tool from the name an agent gave its call, such as
+ * `mcp__nyte__delegate`, `nyte.delegate` or `nyte/delegate`. With offered, only those names count.
+ */
+export function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
+  const tool = NYTE_TOOL.exec(name)?.[1];
 
-export function nyteToolName(name: string): string | undefined {
-  return name.startsWith(NYTE_TOOL_PREFIX) ? name.slice(NYTE_TOOL_PREFIX.length) : undefined;
+  return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
 }
 
 export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): AgentWriter {
@@ -130,13 +136,12 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     const existingTool = inFlightTools.get(id);
 
     inFlightTools.delete(id);
-    const toolName = existingTool?.name ?? "tool";
-    const nyteEdits = tools?.names.has(toolName) === true ? tools.takeEdits() : [];
+    const nyteEdits = existingTool?.served === true ? (tools?.takeEdits() ?? []) : [];
     const edits = [...(result.edits ?? []), ...nyteEdits];
     const call: ChatsPart = {
       type: "tool_call",
       id,
-      name: toolName,
+      name: existingTool?.name ?? "tool",
       input: existingTool?.input ?? {},
     };
     const parts = [...drainBufferedParts(), call];
@@ -161,11 +166,11 @@ export function agentWriter(turn: Turn, options: AgentWriterOptions = {}): Agent
     tool(call) {
       if (textOnly) return;
       const existingTool = inFlightTools.get(call.id);
+      const served = nyteToolName(call.name, tools?.names);
       const nextTool: InFlightTool = {
-        name:
-          nyteToolName(call.name) ??
-          (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
+        name: served ?? (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
         input: call.input ?? existingTool?.input,
+        served: served !== undefined || existingTool?.served === true,
         lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
       };
       const nextSignature = JSON.stringify([nextTool.name, nextTool.input]);

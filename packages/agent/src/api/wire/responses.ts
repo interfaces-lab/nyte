@@ -1,3 +1,4 @@
+import type { Model } from "@nyte-ai/ai/model";
 import { list, num, parseJson, record, str } from "../../read.ts";
 import type { Json } from "../../read.ts";
 import { OPENAI_ORIGINATOR, resolveThinkingEffort } from "../types.ts";
@@ -6,7 +7,6 @@ import type {
   Failure,
   ImagePart,
   Message,
-  Model,
   ModelRequest,
   TextPart,
   ThinkingPart,
@@ -143,7 +143,7 @@ function buildRequestBody(model: Model, request: ModelRequest, auth: Auth): Wire
   const instructionRole =
     model.reasoning && model.compat?.["supportsDeveloperRole"] !== false ? "developer" : "system";
   return {
-    ...model.params,
+    ...model.samplingParams,
     model: model.id,
     stream: true,
     store: false,

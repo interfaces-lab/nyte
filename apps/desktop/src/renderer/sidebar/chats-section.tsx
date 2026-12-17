@@ -7,19 +7,11 @@ import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useNowMinute } from "../lib/use-now-minute.ts";
-import { preferences, useSetting } from "./sidebar-view.ts";
+import { preferences } from "./sidebar-view.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "./sidebar.stylex.ts";
 import { WorkspaceControls } from "./filter.tsx";
-import {
-  useChatListContext,
-  useSelectedChatId,
-  useFlatList,
-  useFolderEntries,
-  useListedGroups,
-  useOpenWorkspaceId,
-  useShelfHold,
-  useWorkspaceGroups,
-} from "./hooks.ts";
+import { useChatListContext, useFlatList, useShelfHold } from "./hooks.ts";
 import { ChatsList, FolderList, ListedRows, WorkspaceRow } from "./lists.tsx";
 import { folderView, localSessions, sessionsForNavigation } from "@nyte-ai/sdk/view";
 import type { SessionPlace } from "@nyte-ai/sdk/view";
@@ -32,10 +24,9 @@ export function ChatsSection({
   const collectionId = useId();
   const listId = useId();
   const flat = useFlatList();
-  const view = useSetting(preferences.sidebarView);
-  const homeVisible = useSetting(preferences.homeVisible);
-  const groups = useWorkspaceGroups();
-  const entries = useFolderEntries();
+  const view = usePersisted(preferences.sidebarView);
+  const homeVisible = usePersisted(preferences.homeVisible);
+  const { entries } = useChatListContext();
   const hold = useShelfHold();
   const openFolder = onOpenFolder;
   const [expanded, setExpanded] = useState(true);
@@ -62,7 +53,6 @@ export function ChatsSection({
             value={view}
             homeVisible={homeVisible}
             onHomeVisibleChange={preferences.homeVisible.set}
-            filterDisabled={groups === undefined}
             onChange={preferences.sidebarView.set}
             onOpenFolder={openFolder}
             onCollapseAll={() =>
@@ -88,13 +78,10 @@ export function ChatsSection({
 }
 
 function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement {
-  const entries = useFolderEntries();
-  const groups = useListedGroups();
-  const openWorkspace = useOpenWorkspaceId();
-  const selectedChatId = useSelectedChatId();
-  const folded = useSetting(preferences.sidebarFolded);
-  const view = useSetting(preferences.sidebarView);
   const list = useChatListContext();
+  const { entries, groups, openWorkspace, selectedChatId } = list;
+  const folded = usePersisted(preferences.sidebarFolded);
+  const view = usePersisted(preferences.sidebarView);
   const chats = list.marks;
   const now = useNowMinute();
   const forgetWorkspace = useForgetWorkspace(list.onRemoveWorkspace);
@@ -125,7 +112,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             ? { workspace: null, path: null }
             : { workspace: entry.id, path: entry.path };
 
-        const sessions = groups === undefined ? undefined : localSessions(groups, place.workspace);
+        const sessions = localSessions(groups, place.workspace);
         const name = entry.kind === "home" ? "Home" : entry.name;
         const expanded = !folded.includes(place.workspace);
 

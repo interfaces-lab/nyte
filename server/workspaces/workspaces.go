@@ -1,3 +1,7 @@
+// Package workspaces keeps the folders the owner works in, in the order they
+// chose. Beside each folder it reports what clients show: whether the folder
+// is there, whether it is in a git repository, whether the owner trusts it,
+// and how many chats work in it.
 package workspaces
 
 import (
@@ -14,10 +18,12 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/abs"
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/poll"
 	"github.com/interfaces-lab/nyte/server/store"
+	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
 const (
@@ -41,6 +47,7 @@ type fileStamp struct {
 	mod  int64
 }
 
+// Workspaces is the service that keeps the workspaces.
 type Workspaces struct {
 	store    *store.Store
 	home     string
@@ -50,6 +57,8 @@ type Workspaces struct {
 	gitCache map[string]gitProbe
 }
 
+// New returns the service for the workspaces kept in s. home is the owner's
+// home folder.
 func New(s *store.Store, home string) *Workspaces {
 	w := &Workspaces{store: s, home: home, gitCache: map[string]gitProbe{}}
 	w.watching = poll.New(
@@ -71,6 +80,7 @@ type workspaceRecord struct {
 	Pinned bool         `json:"pinned,omitzero"`
 }
 
+// Workspace is a folder the owner added, as workspaces.watch reports it.
 type Workspace struct {
 	ID      id.Workspace `json:"id"`
 	Path    string       `json:"path"`
@@ -83,6 +93,7 @@ type Workspace struct {
 	Chats   int          `json:"chats"`
 }
 
+// WorkspaceList is every workspace in the order clients show them.
 type WorkspaceList struct {
 	api.Object
 
@@ -99,7 +110,7 @@ type addParams struct {
 	api.Object
 
 	ID   id.Workspace `json:"id"`
-	Path string       `json:"path"`
+	Path abs.Path     `json:"path"`
 	Name string       `json:"name,omitzero"`
 }
 
@@ -134,9 +145,9 @@ type removeParams struct {
 	Workspace id.Workspace `json:"workspace"`
 }
 
+// Methods returns the API methods the service serves.
 func (w *Workspaces) Methods() []api.Method {
 	return []api.Method{
-		api.Define("workspaces.list", "Read the workspaces once: the first event workspaces.watch would send, as a plain result.", w.listWorkspaces, api.Repeatable),
 		api.Stream("workspaces.watch", "Follow the workspaces, the folders the owner added, in the order to show them: the pinned ones first, then the others, each in the owner's order. Each has its ID and path; name, the folder's own name unless the owner gave another; exists, whether the folder is there; git, whether it is in a git repository, with main, the path of that repository's main checkout, unless the repository is bare; trusted, whether the owner trusts it, as workspace.trust decided for it or the nearest folder above it; and chats, how many chats no agent started work in it. A chat works in the workspace whose path is its folder or the nearest folder above it. A chat whose folder is in no workspace but in a linked worktree of a workspace's repository, as git worktree list names them, works where the same folder in the main checkout would. The first event is the whole list; the call then stays open and sends the whole list again whenever any of it has changed: replace what you hold. A change on disk, in git or in trust shows within two seconds. Cancel the request to stop.", w.watchWorkspaces, api.Repeatable),
 		api.Define("workspaces.add", "Add a folder to the workspaces under the ID given, by its absolute path. It goes last among the workspaces not pinned. name is what to call it; without one, it is called by the folder's own name. A path that names no folder is refused, and so is one a workspace already has, naming that workspace's ID. Answers with the workspace as workspaces.watch has it. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used for the same path answers with that workspace and changes nothing; for another path it is refused as a conflict.", w.addWorkspace, api.Repeatable),
 		api.Define("workspaces.update", "Change a workspace: give it another name, pin it or unpin it, or move it, whichever are given. A workspace pinned goes last among the pinned, and one unpinned first among the others, unless position is given: its place in the list as workspaces.watch sends it, counted from 0, kept among the pinned for a pinned workspace and among the others for the rest.", w.updateWorkspace, api.Repeatable),
@@ -152,10 +163,6 @@ func (w *Workspaces) write(ctx context.Context, change func(*store.Tx) error) er
 	w.watching.Kick()
 
 	return nil
-}
-
-func (w *Workspaces) listWorkspaces(ctx context.Context, _ api.Owner, _ api.None) (WorkspaceList, error) {
-	return w.workspaces(ctx)
 }
 
 func (w *Workspaces) watchWorkspaces(ctx context.Context, _ api.Owner, _ api.None, emit func(WorkspaceList) error) (api.None, error) {
@@ -203,16 +210,16 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 		}
 		realPath := r.Path
 
-		if info, statErr := os.Stat(r.Path); statErr == nil && info.IsDir() {
+		if info, err := os.Stat(r.Path); err == nil && info.IsDir() {
 			row.Exists = true
 
-			if resolved, resolveErr := filepath.EvalSymlinks(r.Path); resolveErr == nil {
+			if resolved, err := filepath.EvalSymlinks(r.Path); err == nil {
 				realPath = resolved
 			}
 
-			isGit, main, worktrees, gitErr := w.probeGit(ctx, realPath)
-			if gitErr != nil {
-				return WorkspaceList{}, gitErr
+			isGit, main, worktrees, err := w.probeGit(ctx, realPath)
+			if err != nil {
+				return WorkspaceList{}, err
 			}
 
 			row.Git, row.Main = isGit, main
@@ -240,9 +247,24 @@ func (w *Workspaces) workspaces(ctx context.Context) (WorkspaceList, error) {
 }
 
 func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, string, []string, error) {
-	stamps := gitStamps(realPath)
-	if stamps == nil {
-		return false, "", nil, nil
+	g, err := workspace.GitOf(ctx, realPath)
+	if err != nil || g.Dir == "" {
+		return false, "", nil, err
+	}
+
+	// Stamp what git reads to list the worktrees: the git directory, the
+	// config, the worktrees folder and each linked worktree's gitdir file.
+	paths := []string{g.Dir, filepath.Join(g.Common, "config"), filepath.Join(g.Common, "worktrees")}
+	if linked, err := os.ReadDir(paths[2]); err == nil {
+		for _, e := range linked {
+			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
+		}
+	}
+	stamps := make([]fileStamp, len(paths))
+	for i, path := range paths {
+		if info, err := os.Stat(path); err == nil {
+			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
+		}
 	}
 
 	w.gitMu.Lock()
@@ -267,62 +289,6 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	w.gitMu.Unlock()
 
 	return isGit, main, linked, nil
-}
-
-// gitStamps stamps what git reads to list a folder's worktrees: the nearest
-// .git or bare repository above it, its config, its worktrees folder and each
-// linked worktree's gitdir file. It is nil when no repository is above.
-func gitStamps(dir string) []fileStamp {
-	entry := ""
-	for at := dir; entry == ""; {
-		if _, err := os.Stat(filepath.Join(at, ".git")); err == nil {
-			entry = filepath.Join(at, ".git")
-		} else if obj, objErr := os.Stat(filepath.Join(at, "objects")); objErr == nil && obj.IsDir() {
-			if _, headErr := os.Stat(filepath.Join(at, "HEAD")); headErr == nil {
-				entry = at
-			}
-		}
-
-		parent := filepath.Dir(at)
-		if entry == "" && parent == at {
-			return nil
-		}
-
-		at = parent
-	}
-
-	common := entry
-	if raw, err := os.ReadFile(entry); err == nil { //nolint:gosec // G304: entry is a .git pointer file in an owner workspace.
-		if target, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:"); ok {
-			if common = strings.TrimSpace(target); !filepath.IsAbs(common) {
-				common = filepath.Join(filepath.Dir(entry), common)
-			}
-		}
-	}
-
-	if raw, err := os.ReadFile(filepath.Join(common, "commondir")); err == nil { //nolint:gosec // G304: common comes from a workspace's .git metadata.
-		if dir := strings.TrimSpace(string(raw)); filepath.IsAbs(dir) {
-			common = dir
-		} else if dir != "" {
-			common = filepath.Join(common, dir)
-		}
-	}
-
-	paths := []string{entry, filepath.Join(common, "config"), filepath.Join(common, "worktrees")}
-	if linked, err := os.ReadDir(paths[2]); err == nil {
-		for _, e := range linked {
-			paths = append(paths, filepath.Join(paths[2], e.Name(), "gitdir"))
-		}
-	}
-
-	stamps := make([]fileStamp, len(paths))
-	for i, path := range paths {
-		if info, err := os.Stat(path); err == nil { //nolint:gosec // G703: path is git metadata under an owner workspace.
-			stamps[i] = fileStamp{size: info.Size(), mode: info.Mode(), mod: info.ModTime().UnixNano()}
-		}
-	}
-
-	return stamps
 }
 
 func runGitWorktrees(ctx context.Context, dir string) (bool, string, []string, error) {
@@ -377,15 +343,11 @@ func nearest(folder string, folders []string) int {
 }
 
 func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addParams) (workspaceResult, error) {
-	if !filepath.IsAbs(params.Path) {
-		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: path is %q; give an absolute path", params.Path)}
-	}
-
 	if params.Name != "" && strings.TrimSpace(params.Name) == "" {
 		return workspaceResult{}, &api.Error{Code: api.CodeBadRequest, Message: "workspaces.add: give a name"}
 	}
 
-	path := filepath.Clean(params.Path)
+	path := string(params.Path)
 
 	err := w.write(ctx, func(tx *store.Tx) error {
 		records, err := store.Setting[[]workspaceRecord](ctx, tx, workspacesSetting)
@@ -409,7 +371,7 @@ func (w *Workspaces) addWorkspace(ctx context.Context, _ api.Owner, params addPa
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("there are %d workspaces already, the most the server keeps; remove one first", len(records))}
 		}
 
-		if info, statErr := os.Stat(path); statErr != nil || !info.IsDir() {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
 			return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("workspaces.add: %s is no folder", path)}
 		}
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { connect } from "@nyte-ai/sdk/server";
-import type { ChatsEntry, Events, Server } from "@nyte-ai/sdk/server";
+import type { ChatsEntry, Events, Server, StoreModel } from "@nyte-ai/sdk/server";
 import { openTurn } from "../src/turn.ts";
 
 const input: ChatsEntry = {
@@ -11,10 +11,11 @@ const input: ChatsEntry = {
   message: { role: "user", parts: [{ type: "text", text: "hi" }] },
 };
 
-const claimed: Events<"runs.claim"> = {
+const claimed: Events<"runs.claim"> & { readonly model: StoreModel } = {
   run: { id: "run_1", chat: "chat_1", input: input.id, status: "running", created_at: "" },
   chat: { id: "chat_1", title: "", head: input.id, held: false, created_at: "", updated_at: "" },
   history: [input],
+  model: { provider: "scripted", id: "scripted" },
 };
 
 interface Sent {

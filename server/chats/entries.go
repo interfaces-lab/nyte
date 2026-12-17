@@ -15,8 +15,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
+// Role is who wrote an entry.
 type Role string
 
+// The roles: the owner's message, the assistant's message, a tool's result,
+// and a compaction's summary.
 const (
 	RoleUser       Role = "user"
 	RoleAssistant  Role = "assistant"
@@ -24,12 +27,15 @@ const (
 	RoleCompaction Role = "compaction"
 )
 
+// JSONSchema returns the schema of a Role.
 func (Role) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{RoleUser, RoleAssistant, RoleTool, RoleCompaction}}
 }
 
+// PartType is what a part of a message holds.
 type PartType string
 
+// The part types: text, thinking, a tool call and a file.
 const (
 	PartText     PartType = "text"
 	PartThinking PartType = "thinking"
@@ -37,12 +43,16 @@ const (
 	PartFile     PartType = "file"
 )
 
+// JSONSchema returns the schema of a PartType.
 func (PartType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{PartText, PartThinking, PartToolCall, PartFile}}
 }
 
+// Outcome is how a tool call ended.
 type Outcome string
 
+// The outcomes: the tool did what it was asked, it failed, no result was
+// saved before its run ended, or a stop ended it.
 const (
 	OutcomeOK      Outcome = "ok"
 	OutcomeError   Outcome = "error"
@@ -50,10 +60,12 @@ const (
 	OutcomeStopped Outcome = "stopped"
 )
 
+// JSONSchema returns the schema of an Outcome.
 func (Outcome) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{OutcomeOK, OutcomeError, OutcomeUnknown, OutcomeStopped}}
 }
 
+// Part is a part of a message: text, thinking, a tool call or a file.
 type Part struct {
 	Type      PartType       `json:"type"`
 	Text      string         `json:"text,omitzero" jsonschema:"a text or thinking part's text; on an image a tool returned, how it was scaled to send to the model"`
@@ -66,6 +78,8 @@ type Part struct {
 	Size      int64          `json:"size,omitzero"`
 }
 
+// Message is what an entry holds: a message, a tool's result or a
+// compaction's summary.
 type Message struct {
 	Child     *id.Chat     `json:"child,omitzero"`
 	Role      Role         `json:"role"`
@@ -91,10 +105,13 @@ type Span struct {
 	End   time.Time `json:"end"`
 }
 
+// Usage is what a response took, in tokens and cost.
 type Usage = store.Usage
 
+// Answers is the question an answer of the owner's answers.
 type Answers = store.Answers
 
+// Entry is a message, a tool's result or a compaction on a chat's tree.
 type Entry struct {
 	ID        id.Entry  `json:"id"`
 	Number    int       `json:"number"`
@@ -154,8 +171,8 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 		if err != nil {
 			return err
 		}
-		if dup, dupErr := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); dupErr != nil || dup {
-			return dupErr
+		if dup, err := resent(ctx, tx, p.Chat, p.ID, p.Text, paths); err != nil || dup {
+			return err
 		}
 		files, err := describeFiles(paths)
 		if err != nil {
@@ -166,8 +183,8 @@ func (c *Chats) send(ctx context.Context, _ api.Owner, p sendParams) (api.None, 
 			if title == "" {
 				title = files[0].Name
 			}
-			if renameErr := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); renameErr != nil {
-				return renameErr
+			if err := store.RenameChat(ctx, tx, p.Chat, titleFrom(title)); err != nil {
+				return err
 			}
 		}
 		return enqueue(ctx, tx, chat, store.Item{ID: p.ID, Delivery: cmp.Or(p.Delivery, store.DeliverySteer), Text: p.Text, Files: files})
@@ -217,8 +234,8 @@ func (c *Chats) edit(ctx context.Context, _ api.Owner, p editParams) (api.None, 
 		if err != nil {
 			return err
 		}
-		if idleErr := requireIdle(ctx, tx, p.Chat, "edit a message"); idleErr != nil {
-			return idleErr
+		if err := requireIdle(ctx, tx, p.Chat, "edit a message"); err != nil {
+			return err
 		}
 		files, err := describeFiles(paths)
 		if err != nil {
@@ -245,8 +262,8 @@ func (c *Chats) move(ctx context.Context, _ api.Owner, p entryParams) (api.None,
 		if err != nil {
 			return err
 		}
-		if idleErr := requireIdle(ctx, tx, p.Chat, "move to another entry"); idleErr != nil {
-			return idleErr
+		if err := requireIdle(ctx, tx, p.Chat, "move to another entry"); err != nil {
+			return err
 		}
 		path, err := store.Path[Message](ctx, tx, p.Chat, target.ID)
 		if err != nil {

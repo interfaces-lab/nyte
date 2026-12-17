@@ -1,3 +1,6 @@
+// Package tree ends the processes a command started, even those that left
+// its process group, by the session they run in or the tag in their
+// environment.
 package tree
 
 import (
@@ -21,13 +24,16 @@ const (
 	passing   = time.Second
 )
 
-// Tree identifies a process tree by session ID and/or inherited NYTE_TREE tag.
+// Tree names a tree of processes: those in the session Session, when it isn't
+// zero, and those whose environment gives Var as Tag or a tag under it, such
+// as Tag/child.
 type Tree struct {
 	Session int
 	Tag     string
 }
 
-// Env formats the environment entry that marks descendants as part of t.
+// Env returns the environment entry that makes a process, and what it starts,
+// part of t.
 func (t Tree) Env() string {
 	return Var + "=" + t.Tag
 }

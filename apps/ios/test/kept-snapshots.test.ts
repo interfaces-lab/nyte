@@ -8,29 +8,39 @@ import type {
   IdChat,
 } from "@nyte-ai/sdk/server";
 import { transcriptTurns } from "@nyte-ai/sdk/view";
-import { readKeptTranscript, writeKeptTranscript } from "../src/chat/kept-transcript.ts";
+import {
+  readKeptTranscript,
+  sameSettledSnapshot,
+  writeKeptTranscript,
+} from "../src/chat/kept-transcript.ts";
 import { createTranscriptItems } from "../src/chat/transcript-items.ts";
 import { WARM_CHATS, createTranscriptWarmer } from "../src/chat/warm-transcripts.ts";
 import type { ReadSnapshot } from "../src/chat/warm-transcripts.ts";
 import { readKeptChats, writeKeptChats } from "../src/inbox/kept-chats.ts";
-import { debounced, keptGroup } from "../src/store/kept.ts";
+import { debounced, keptGroup, utf8Bytes } from "../src/store/kept.ts";
 import type { KeptStorage } from "../src/store/kept.ts";
 
 const AT = "2026-12-11T16:58:01.000Z";
 
 interface FakeStorage extends KeptStorage {
   readonly entries: Map<string, string>;
+  readonly reads: string[];
   readonly writes: string[];
 }
 
 function storage(): FakeStorage {
   const entries = new Map<string, string>();
+  const reads: string[] = [];
   const writes: string[] = [];
 
   return {
     entries,
+    reads,
     writes,
-    getString: (key) => entries.get(key),
+    getString(key) {
+      reads.push(key);
+      return entries.get(key);
+    },
     set(key, value) {
       writes.push(key);
       entries.set(key, value);
@@ -138,11 +148,28 @@ describe("a kept group", () => {
     const kept = group();
     const store = storage();
     kept.write(store, "a", "a");
-    const before = store.writes.filter((key) => key === "kept:test:a").length;
+    const writesBefore = store.writes.filter((key) => key === "kept:test:a").length;
+    const readsBefore = store.reads.filter((key) => key === "kept:test:a").length;
 
     kept.write(store, "a", "a");
 
-    expect(store.writes.filter((key) => key === "kept:test:a").length).toBe(before);
+    expect(store.writes.filter((key) => key === "kept:test:a").length).toBe(writesBefore);
+    expect(store.reads.filter((key) => key === "kept:test:a").length).toBe(readsBefore);
+  });
+
+  it("measures UTF-8 byte lengths identically to TextEncoder without allocating", () => {
+    const encoder = new TextEncoder();
+    const samples = [
+      "",
+      "plain ascii 123",
+      "café résumé naïve",
+      "ellipsis… € 日本語",
+      "rocket 🚀 family 👨‍👩‍👧‍👦",
+      "lone high \uD800 and low \uDFFF and trailing \uD83D",
+    ];
+    for (const sample of samples) {
+      expect(utf8Bytes(sample)).toBe(encoder.encode(sample).byteLength);
+    }
   });
 });
 
@@ -236,6 +263,21 @@ describe("a kept transcript", () => {
     expect(kept?.turns).toEqual(long.slice(40 - count));
     expect(kept?.earlier).toBeUndefined();
     expect(JSON.stringify(kept).length).toBeLessThan(20_000);
+  });
+
+  it("treats snapshots differing only in live as identical settled state", () => {
+    const base = change(turns, runs);
+    const streaming = {
+      ...base,
+      live: { run: "run_2", items: [{ id: "live_1", kind: "text" as const, text: "More text" }] },
+    };
+    const updatedTurns = { ...base, turns: [...base.turns] };
+
+    expect(sameSettledSnapshot(base, streaming)).toBe(true);
+    expect(sameSettledSnapshot(base, updatedTurns)).toBe(false);
+    expect(sameSettledSnapshot(base, { ...base, read_through: "4" })).toBe(false);
+    expect(sameSettledSnapshot(base, { ...base, sequence: "9" })).toBe(false);
+    expect(sameSettledSnapshot(base, { ...base, earlier: "entry_0" })).toBe(false);
   });
 });
 

@@ -79,7 +79,6 @@ const bridge: Partial<ShellBridge> = {
 
     return Promise.resolve();
   },
-  writeClipboardText: () => Promise.resolve(),
 };
 
 beforeEach(() => {
@@ -110,7 +109,17 @@ function fakeConnection(feeds: {
   const sent: Sent[] = [];
   const watched: string[] = [];
   const stub = {
-    async *watch(method: string, _params: unknown, options: { readonly signal: AbortSignal }) {
+    state: { get: () => ({ kind: "open" }), subscribe: () => () => undefined },
+    async *watch(
+      method: string,
+      params: { readonly folder?: string },
+      options: { readonly signal: AbortSignal },
+    ) {
+      if (method === "files.watch") {
+        yield { cursor: "0", root: params.folder };
+
+        return;
+      }
       watched.push(method);
       const snapshot =
         method === "mcp.watch"
@@ -125,9 +134,6 @@ function fakeConnection(feeds: {
       await new Promise((resolve) => options.signal.addEventListener("abort", resolve));
     },
     call: (method: string, params: { readonly folder?: string }) => {
-      if (method === "files.list") {
-        return Promise.resolve({ root: params.folder, files: [], ignored: [] });
-      }
       sent.push({ method, params });
       const failure = feeds.fail?.(method);
 

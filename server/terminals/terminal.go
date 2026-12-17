@@ -2,7 +2,6 @@ package terminals
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -31,8 +30,10 @@ const (
 )
 
 type terminal struct {
-	// Terminal holds listed metadata guarded by Terminals.mu (ID, Folder,
-	// Command, Epoch, PID, StartedAt are immutable after launch/Recover).
+	// Terminal is what terminals.watch says of it, guarded by Terminals.mu.
+	// ID, Folder, Command, Epoch, PID and StartedAt never change after
+	// launch or Recover. Columns, Rows and Exit change only while both
+	// Terminals.mu and mu are held, so the hot path reads them under mu.
 	Terminal
 
 	cmd    *exec.Cmd
@@ -53,8 +54,8 @@ type terminal struct {
 	resumeDir string
 
 	// mu guards all per-terminal hot-path state: output ring, emulator,
-	// attached lanes, cached encoders, and exit/size mirrors. Never acquire
-	// Terminals.mu while holding mu.
+	// attached lanes and cached encoders. Never acquire Terminals.mu while
+	// holding mu.
 	mu sync.Mutex
 
 	ring       ringBuf
@@ -78,13 +79,7 @@ type terminal struct {
 	claims []string
 	base   size
 
-	// Mirror of current size and exit state under mu so hot paths never touch Terminals.mu.
-	cols        uint16
-	rows        uint16
-	exitedFlag  bool
-	hasExitCode bool
-	exitCode    int32
-	exitedAt    time.Time
+	exitedAt time.Time
 
 	// resized is the output offset where the last change of size fell.
 	resized int64
@@ -92,10 +87,6 @@ type terminal struct {
 	lastOutput time.Time
 	compressed bool
 	lastPgrp   int
-}
-
-type viewer struct {
-	at int64
 }
 
 type outputParams struct {
@@ -106,17 +97,17 @@ type outputParams struct {
 	Epoch *int64      `json:"epoch,omitzero"`
 }
 
+// Output is a stretch of a terminal's output, as terminals.read answers it.
 type Output struct {
 	api.Object
 
-	Offset   int64  `json:"offset"`
-	Epoch    int64  `json:"epoch,omitzero"`
-	Data     string `json:"data"`
-	Reset    bool   `json:"reset,omitzero"`
-	Snapshot string `json:"snapshot,omitzero"`
+	Offset int64  `json:"offset"`
+	Epoch  int64  `json:"epoch,omitzero"`
+	Data   string `json:"data"`
+	Reset  bool   `json:"reset,omitzero"`
 }
 
-var errMidSequence = &api.Error{Code: api.CodeConflict, Message: "the terminal is in the middle of an escape sequence too long to send with its screen; read again once it ends"}
+var errMidSequence = errors.New("the terminal is in the middle of an escape sequence too long to send with its screen")
 
 func (term *terminal) armSettle() {
 	if term.settleArmed.Load() {
@@ -243,26 +234,17 @@ func (t *Terminals) follow(term *terminal) {
 		select {
 		case <-ticker.C:
 			t.readBusy(term, false)
-			term.compressIfIdle()
+			// A screen that has printed nothing for a while is compressed,
+			// until it has nothing left to compress.
+			term.mu.Lock()
+			if term.screen != nil && !term.compressed && !term.lastOutput.IsZero() && time.Since(term.lastOutput) >= idleCompressAfter {
+				res, err := term.screen.Compress(libghostty.TerminalCompressionIncremental)
+				term.compressed = err != nil || res == libghostty.TerminalCompressionComplete || res == libghostty.TerminalCompressionUnsupported
+			}
+			term.mu.Unlock()
 		case <-term.exited:
 			return
 		}
-	}
-}
-
-func (term *terminal) compressIfIdle() {
-	term.mu.Lock()
-	defer term.mu.Unlock()
-
-	if term.screen == nil || term.compressed || term.lastOutput.IsZero() {
-		return
-	}
-	if time.Since(term.lastOutput) < idleCompressAfter {
-		return
-	}
-	res, err := term.screen.Compress(libghostty.TerminalCompressionIncremental)
-	if err != nil || res == libghostty.TerminalCompressionComplete || res == libghostty.TerminalCompressionUnsupported {
-		term.compressed = true
 	}
 }
 
@@ -282,16 +264,10 @@ func (t *Terminals) wait(term *terminal) {
 		t.log.Error("couldn't record a terminal's exit; after a restart it reads as lost", "terminal", term.ID, "code", code, "error", err)
 	}
 
-	now := time.Now()
-	term.mu.Lock()
-	term.exitedFlag = true
-	term.hasExitCode = true
-	term.exitCode = int32(code) //nolint:gosec // Exit codes fit in 32 bits.
-	term.exitedAt = now
-	term.mu.Unlock()
-
 	t.mu.Lock()
-	term.Exit = &Exit{Code: &code}
+	term.mu.Lock()
+	term.Exit, term.exitedAt = &Exit{Code: &code}, time.Now()
+	term.mu.Unlock()
 	term.Busy, term.Resume, term.resumeDir = false, nil, ""
 	term.changed = t.advance()
 	t.mu.Unlock()
@@ -399,82 +375,32 @@ func (term *terminal) control(f func(fd int) error) error {
 	return failed
 }
 
-func (t *Terminals) attach(ctx context.Context, _ api.Owner, p outputParams, emit func(Output) error) (api.None, error) {
-	term, err := t.find(p.ID)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	watching, err := viewing(term, p)
-	if err != nil {
-		return api.None{}, err
-	}
-
-	var scratch []byte
-
-	for {
-		term.mu.Lock()
-		output, err := term.next(watching, &scratch)
-		ended := term.done && watching.at == term.end
-		var wrote <-chan struct{}
-		if err != nil || (output.Data == "" && !output.Reset) {
-			wrote = term.waitChan()
-		}
-		term.mu.Unlock()
-
-		if err != nil && !errors.Is(err, errMidSequence) {
-			return api.None{}, err
-		}
-
-		if err == nil && (output.Data != "" || output.Reset) {
-			if err := emit(output); err != nil {
-				return api.None{}, err
-			}
-
-			continue
-		}
-
-		if ended {
-			return api.None{}, nil
-		}
-
-		select {
-		case <-wrote:
-		case <-ctx.Done():
-			return api.None{}, ctx.Err()
-		}
-	}
-}
-
 func (t *Terminals) read(_ context.Context, _ api.Owner, p outputParams) (Output, error) {
 	term, err := t.find(p.ID)
 	if err != nil {
 		return Output{}, err
 	}
-
-	watching, err := viewing(term, p)
-	if err != nil {
-		return Output{}, err
+	if p.After != nil && p.Epoch == nil {
+		return Output{}, &api.Error{Code: api.CodeBadRequest, Message: "after needs the epoch of the output it was read from"}
 	}
 
-	var scratch []byte
 	term.mu.Lock()
 	defer term.mu.Unlock()
 
-	return term.next(watching, &scratch)
-}
-
-func viewing(term *terminal, p outputParams) (*viewer, error) {
-	switch {
-	case p.After == nil:
-		return &viewer{at: -1}, nil
-	case p.Epoch == nil:
-		return nil, &api.Error{Code: api.CodeBadRequest, Message: "after needs the epoch of the output it was read from"}
-	case *p.Epoch != term.Epoch:
-		return &viewer{at: -1}, nil
+	kept := term.ring.len()
+	first := term.end - int64(kept)
+	at, reset := first, true
+	if p.After != nil && *p.Epoch == term.Epoch && *p.After >= first && *p.After <= term.end {
+		at, reset = *p.After, false
 	}
 
-	return &viewer{at: *p.After}, nil
+	from := int(at - first)
+	chunk := term.ring.appendRange(nil, from, min(kept, from+eventLimit))
+	if !term.done || at+int64(len(chunk)) < term.end {
+		chunk = chunk[:len(chunk)-partial(chunk)]
+	}
+
+	return Output{Offset: at + int64(len(chunk)), Epoch: term.Epoch, Data: strings.ToValidUTF8(string(chunk), "\uFFFD"), Reset: reset}, nil
 }
 
 func partial(output []byte) int {
@@ -489,47 +415,6 @@ func partial(output []byte) int {
 	}
 
 	return 0
-}
-
-func (term *terminal) next(watching *viewer, scratch *[]byte) (Output, error) {
-	keptLen := term.ring.len()
-	first := term.end - int64(keptLen)
-
-	output := Output{Epoch: term.Epoch}
-
-	if watching.at < first || watching.at > term.end {
-		if term.screen != nil {
-			snapshot, err := term.snapshotInto((*scratch)[:0])
-
-			switch {
-			case err == nil:
-				*scratch = snapshot
-				output.Snapshot = base64.StdEncoding.EncodeToString(snapshot)
-			case !term.done:
-				return Output{}, errMidSequence
-			}
-		}
-
-		at := term.end - int64(term.heldLen)
-		output.Reset, output.Offset, watching.at = true, at, at
-
-		return output, nil
-	}
-
-	from := int(watching.at - first)
-	to := min(keptLen, from+eventLimit)
-	chunk := term.ring.appendRange((*scratch)[:0], from, to)
-	*scratch = chunk
-
-	if !term.done || watching.at+int64(len(chunk)) < term.end {
-		chunk = chunk[:len(chunk)-partial(chunk)]
-	}
-
-	watching.at += int64(len(chunk))
-	output.Offset = watching.at
-	output.Data = strings.ToValidUTF8(string(chunk), "\uFFFD")
-
-	return output, nil
 }
 
 // snapshotInto appends the libghostty snapshot to dst, growing dst once when needed.

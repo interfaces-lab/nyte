@@ -1,18 +1,15 @@
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@nyte-ai/ui/menu";
-import { glyphs } from "~/lib/glyphs";
+import { Icon } from "@nyte-ai/ui/icon";
 import { switchTheme, useTheme } from "~/lib/theme";
 
-const { IconImac, IconMoon, IconSun } = glyphs;
-
 const THEMES = [
-  { value: "light", label: "Light", Icon: IconSun },
-  { value: "dark", label: "Dark", Icon: IconMoon },
-  { value: "system", label: "System", Icon: IconImac },
+  { value: "light", label: "Light", icon: "sun" },
+  { value: "dark", label: "Dark", icon: "moon" },
+  { value: "system", label: "System", icon: "imac" },
 ] as const;
 
 export function ThemeToggle() {
   const { theme: value, resolvedTheme } = useTheme();
-  const Current = resolvedTheme === "dark" ? IconMoon : IconSun;
 
   const choose = (next: unknown) => {
     const choice = THEMES.find((item) => item.value === next);
@@ -25,12 +22,12 @@ export function ThemeToggle() {
         aria-label="Theme"
         className="inline-flex size-(--site-nav-control) cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground hero:text-white/72 hero:hover:bg-white/12 hero:hover:text-white"
       >
-        <Current size={16} />
+        <Icon name={resolvedTheme === "dark" ? "moon" : "sun"} />
       </MenuTrigger>
       <MenuContent align="end">
         <MenuRadioGroup value={value} onValueChange={choose}>
-          {THEMES.map(({ value: item, label, Icon }) => (
-            <MenuRadioItem key={item} value={item} leading={<Icon size={14} />}>
+          {THEMES.map(({ value: item, label, icon }) => (
+            <MenuRadioItem key={item} value={item} leading={<Icon name={icon} size="sm" />}>
               {label}
             </MenuRadioItem>
           ))}

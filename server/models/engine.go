@@ -12,32 +12,46 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// StepType identifies the kind of step emitted during a sign-in flow.
+// StepType says what a step of a sign-in asks of the owner.
 type StepType string
 
 const (
-	StepOpen    StepType = "open"
-	StepPaste   StepType = "paste"
-	StepChoose  StepType = "choose"
+	// StepOpen asks the owner to open URL in a browser, and to enter Code
+	// there when there is one.
+	StepOpen StepType = "open"
+	// StepPaste asks the owner to send something back with accounts.answer.
+	StepPaste StepType = "paste"
+	// StepChoose asks the owner to pick one of Options with accounts.answer.
+	StepChoose StepType = "choose"
+	// StepWaiting has nothing for the owner to do yet.
 	StepWaiting StepType = "waiting"
-	StepDone    StepType = "done"
-	StepFailed  StepType = "failed"
+	// StepDone ends a sign-in that succeeded.
+	StepDone StepType = "done"
+	// StepFailed ends a sign-in that failed, with Message saying why.
+	StepFailed StepType = "failed"
 )
 
+// JSONSchema returns the JSON Schema the API checks a StepType against.
 func (StepType) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{StepOpen, StepPaste, StepChoose, StepWaiting, StepDone, StepFailed}}
 }
 
-// Step is one event emitted on an accounts.login stream.
+// Step is one step of a sign-in, as accounts.login sends it.
 type Step struct {
 	api.Object
-	Type        StepType       `json:"type"`
-	Message     string         `json:"message,omitzero"`
-	URL         string         `json:"url,omitzero"`
-	Code        string         `json:"code,omitzero"`
-	Placeholder string         `json:"placeholder,omitzero"`
-	Secret      bool           `json:"secret,omitzero"`
-	Options     []store.Option `json:"options,omitzero"`
+	Type        StepType `json:"type"`
+	Message     string   `json:"message,omitzero"`
+	URL         string   `json:"url,omitzero"`
+	Code        string   `json:"code,omitzero"`
+	Placeholder string   `json:"placeholder,omitzero"`
+	Secret      bool     `json:"secret,omitzero"`
+	Options     []Option `json:"options,omitzero"`
+}
+
+// Option is one of the choices a step of type choose offers.
+type Option struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 type publishParams struct {
@@ -55,33 +69,17 @@ type engine struct {
 	remove  api.Callback[accountParams, api.None, api.None]
 	login   api.Callback[loginParams, Step, api.None]
 	answer  api.Callback[answerParams, api.None, api.None]
-	offered api.Callback[offeredParams, api.None, offeredResult]
-	probe   api.Callback[probeParams, api.None, probeResult]
-	add     api.Callback[addProviderParams, api.None, addProviderResult]
 }
 
-func newEngine() engine {
-	service := api.NewService[api.Engine]("models", "What the engine does when the owner asks about models and accounts. The owner's call of the same name brings each one to the latest engine connection that serves models; with none, models.watch says connected is false and those calls fail. Publish what a call changed with engine.publish before answering it.")
-	return engine{
-		service: service,
-		refresh: api.DefineCallback[api.None, api.None](service, "models.refresh", "Download the model catalog again."),
-		choose:  api.DefineCallback[accountParams, api.None](service, "accounts.select", "Make one of a provider's accounts the one new runs use."),
-		rename:  api.DefineCallback[renameParams, api.None](service, "accounts.rename", "Give one of a provider's accounts another label."),
-		remove:  api.DefineCallback[accountParams, api.None](service, "accounts.remove", "Sign out of one of a provider's accounts, deleting what it signed in with."),
-		login:   api.StreamCallback[loginParams, Step, api.None](service, "accounts.login", "Sign in to a provider with one of the methods its sign_in lists, under the ID the owner made. Send each step as an event: open, a URL to open, with a code to enter there when there is one; paste, something the owner sends back with accounts.answer, secret when it says so; choose, options to pick one of; waiting, nothing to do yet. Answer once signed in, or fail with why not. browser is host when the owner's browser is on the server's machine, and elsewhere otherwise. The server cancels the call when the owner cancels the sign-in, or when nobody has followed it for ten minutes."),
-		answer:  api.DefineCallback[answerParams, api.None](service, "accounts.answer", "Take the owner's answer to the latest paste or choose step of the sign-in with this ID: the text, or the ID of the option chosen. Refuse it when that sign-in isn't waiting for an answer."),
-		offered: api.DefineCallback[offeredParams, offeredResult](service, "models.offered", "Answer with every model a provider lists once it is signed in, as engine.publish would list them, whether it is signed in or not. Refuse a provider there isn't."),
-		probe:   api.DefineCallback[probeParams, probeResult](service, "models.probe", "Scan a provider's own list of models: by its ID, at the address its models are called at and with the key given or, without one, the one it is signed in with; or, for a provider that isn't in the catalog, at the address given, in the wire format given, with the key when one is given, which may name an environment variable as $NAME. Answer with the IDs it lists. Fail saying why when it refuses the key or can't be read."),
-		add:     api.DefineCallback[addProviderParams, addProviderResult](service, "models.add_provider", "Add a provider that isn't in the catalog to the owner's models.json, under an ID made from its name, and publish it before answering. Answer with that ID and the file's path. Refuse a name whose ID another provider or agent has."),
-	}
-}
-
-func engineFailed(err error) error {
+// EngineError is the error the owner gets for a call the engine failed:
+// a conflict that says no engine is connected, that it went away, or what
+// it refused the call with.
+func EngineError(err error) error {
 	switch refused, ok := errors.AsType[*api.Error](err); {
 	case err == nil:
 		return nil
 	case errors.Is(err, api.ErrNotServed):
-		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server, and models.watch says when it is there"}
+		return &api.Error{Code: api.CodeConflict, Message: "no engine is connected to do this; it is started with the server"}
 	case errors.Is(err, api.ErrAnswererGone):
 		return &api.Error{Code: api.CodeConflict, Message: "The engine went away before it answered."}
 	case ok:
@@ -102,9 +100,9 @@ func (m *Models) publish(ctx context.Context, _ api.Engine, p publishParams) (ap
 
 	m.mu.Lock()
 	providers := slices.Clone(p.Providers)
-	for _, kept := range m.remembered {
-		if slices.Contains(p.Pending, kept.Kind) && !seen[kept.ID] {
-			providers = append(providers, kept)
+	for _, provider := range m.remembered {
+		if slices.Contains(p.Pending, provider.Kind) && !seen[provider.ID] {
+			providers = append(providers, provider)
 		}
 	}
 	complete := len(p.Pending) == 0

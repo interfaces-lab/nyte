@@ -48,17 +48,17 @@ export interface ExplorerCreateSignal {
   readonly seq: number;
 }
 
-export interface ExplorerProps {
+interface ExplorerProps {
   readonly feed: WorkspaceFeed;
   readonly folder: string;
-  readonly connection?: Connection;
-  readonly createSignal?: ExplorerCreateSignal;
+  readonly connection: Connection;
+  readonly createSignal: ExplorerCreateSignal | undefined;
   readonly onOpen: (
     path: string,
     options: { readonly inSplit: boolean; readonly preview: boolean },
   ) => void;
-  readonly onRenamed?: (from: string, to: string) => void;
-  readonly onDeleted?: (path: string) => void;
+  readonly onRenamed: (from: string, to: string) => void;
+  readonly onDeleted: (path: string) => void;
 }
 
 type ExplorerMenuTarget =
@@ -208,18 +208,15 @@ export function Explorer({
     search: false,
     dragAndDrop: {
       canDrag: () => {
-        if (connection === undefined) return false;
         drag.hold();
 
         return true;
       },
       onDropComplete: (event) => {
-        if (connection === undefined) return;
-
         void saveDrop(model, event, (move) =>
           connection.call("files.move", { folder, from: move.from, to: move.to }),
         ).then((moves) => {
-          for (const move of moves) onRenamed?.(move.from, move.to);
+          for (const move of moves) onRenamed(move.from, move.to);
         });
       },
       onDropError: (message) => toast.add({ type: "error", title: message }),
@@ -257,7 +254,6 @@ export function Explorer({
   const skipMenuFocusReturn = useRef(false);
 
   const signalActive =
-    connection !== undefined &&
     createSignal !== undefined &&
     createSignal.seq > 0 &&
     createSignal.seq !== promptState.signalSeq;
@@ -281,7 +277,6 @@ export function Explorer({
   };
 
   const startCreate = (kind: "file" | "folder", directory: string): void => {
-    if (connection === undefined) return;
     const id = nextPromptId.current;
 
     nextPromptId.current += 1;
@@ -293,7 +288,6 @@ export function Explorer({
   };
 
   const startRename = (sourcePath: string, entryKind: "file" | "folder"): void => {
-    if (connection === undefined) return;
     const id = nextPromptId.current;
 
     nextPromptId.current += 1;
@@ -319,7 +313,7 @@ export function Explorer({
 
         return;
       case "renamed":
-        onRenamed?.(outcome.from, outcome.to);
+        onRenamed(outcome.from, outcome.to);
 
         return;
       default: {
@@ -354,7 +348,7 @@ export function Explorer({
       return;
     }
 
-    if (event.key === "F2" && connection !== undefined) {
+    if (event.key === "F2") {
       const entry = focusedTreeEntry(model);
 
       if (entry !== null) {
@@ -381,11 +375,10 @@ export function Explorer({
   const menuDirectory = targetDirectory(menuTarget);
   const menuRelativePath = menuTarget.kind === "root" ? "" : stripTrailingSlash(menuTarget.path);
   const menuFullPath = joinAbsolutePath(folder, menuRelativePath);
-  const mutationsReady = connection !== undefined;
 
   return (
     <div {...props(styles.root)}>
-      {activePrompt !== null && connection !== undefined && (
+      {activePrompt !== null && (
         <ExplorerActionBar
           key={activePrompt.id}
           prompt={activePrompt}
@@ -457,7 +450,6 @@ export function Explorer({
           )}
           <ContextMenuItem
             icon="file-add"
-            disabled={!mutationsReady}
             onClick={() => {
               skipMenuFocusReturn.current = true;
               startCreate("file", menuDirectory);
@@ -467,7 +459,6 @@ export function Explorer({
           </ContextMenuItem>
           <ContextMenuItem
             icon="folder-add"
-            disabled={!mutationsReady}
             onClick={() => {
               skipMenuFocusReturn.current = true;
               startCreate("folder", menuDirectory);
@@ -481,7 +472,6 @@ export function Explorer({
               <ContextMenuItem
                 icon="pencil"
                 meta="F2"
-                disabled={!mutationsReady}
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
                   startRename(menuTarget.path, menuTarget.kind);
@@ -500,7 +490,6 @@ export function Explorer({
               <ContextMenuItem
                 icon="trash"
                 variant="danger"
-                disabled={!mutationsReady}
                 onClick={() => {
                   skipMenuFocusReturn.current = true;
                   deleteDialog.openWithPayload({
@@ -531,7 +520,7 @@ export function Explorer({
         handle={deleteDialog}
         connection={connection}
         folder={folder}
-        onDeleted={(path) => onDeleted?.(path)}
+        onDeleted={onDeleted}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import type {
   CanvasView,
   ChatsLive,
+  ChatsLiveItem,
   ChatsRetry,
   ChatsRunView,
   ChatsStep,
@@ -13,10 +14,10 @@ import type {
 import { parseTimestampMs } from "./format.ts";
 import { partKeys } from "./part-keys.ts";
 import type { Reply } from "./transcript-unread.ts";
-import { displayTranscriptParts } from "./turn-parts.ts";
-import type { TranscriptDisplayPart } from "./turn-parts.ts";
-import { partKey, runState, stepMessages } from "./work-to-messages.ts";
-import type { Message, RunState } from "./work-to-messages.ts";
+import { turnGroups } from "./turn-groups.ts";
+import type { TurnGroup } from "./turn-groups.ts";
+import { partKey, runState, turnParts } from "./step-parts.ts";
+import type { RunState, TurnPart } from "./step-parts.ts";
 
 /** A turn's steps as a work feed holds them: read, still loading, or failed to read. */
 export type TurnSteps =
@@ -31,7 +32,7 @@ export interface LiveRowFacts {
   readonly state: LiveRowState;
   /** The run thinks between steps: nothing it writes or calls is in flight. */
   readonly planning: boolean;
-  /** The newest message's id, so the planning clock starts again when one lands. */
+  /** The newest part's id, so the planning clock starts again when one lands. */
   readonly newest: string | undefined;
   readonly thought: string | undefined;
   /** What the run says it waits on, while it waits. */
@@ -73,13 +74,13 @@ export interface TurnView {
   readonly working: boolean;
   /** Whether its steps were read, or failed to read; until then `parts` is empty. */
   readonly loaded: boolean;
-  readonly messages: readonly Message[];
-  readonly parts: readonly TranscriptDisplayPart[];
+  readonly parts: readonly TurnPart[];
+  readonly groups: readonly TurnGroup[];
   /**
-   * The turn's answer as the response part that follows `parts`, under the key its text streamed
-   * with, so the row that showed the reply being written is the row that holds the answer.
+   * The turn's answer as the response group that follows `groups`, under the key its text
+   * streamed with, so the row that showed the reply being written is the row that holds the answer.
    */
-  readonly reply: ResponsePart | undefined;
+  readonly reply: ResponseGroup | undefined;
   /**
    * How long the turn worked before its reply began, from the message that opened its run. Only
    * the reply that ends a run that did work has it.
@@ -126,39 +127,305 @@ export function waitingLabel(
   }
 }
 
-type ResponsePart = Extract<TranscriptDisplayPart, { readonly kind: "response" }>;
+type ResponseGroup = Extract<TurnGroup, { readonly kind: "response" }>;
 
-/** A display part's key, stable while the part grows and when its streamed text is saved. */
-export function transcriptPartKey(part: TranscriptDisplayPart): string {
-  if (part.kind === "part") return part.message.id;
-  const [first] = part.messages;
+/** A group's key, stable while the group grows and when its streamed text is saved. */
+export function turnGroupKey(group: TurnGroup): string {
+  if (group.kind === "part") return group.part.id;
+  const [first] = group.parts;
 
-  return `${part.kind}:${first === undefined ? "" : partKey(first)}`;
+  return `${group.kind}:${first === undefined ? "" : partKey(first)}`;
 }
 
-function inFlight(message: Message): boolean {
-  return message.partKind === "tool"
-    ? message.state.phase === "running" && message.status.kind === "live"
-    : message.status.kind === "live";
+function runningTasks(parts: readonly TurnPart[]): ReadonlySet<string> {
+  const tasks = new Set<string>();
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (
+      part !== undefined &&
+      part.kind === "tool" &&
+      part.phase === "running" &&
+      part.class.kind === "delegate" &&
+      part.class.role === "task" &&
+      part.class.child !== null
+    ) {
+      tasks.add(part.class.child);
+    }
+  }
+  return tasks;
 }
 
-function runningTasks(messages: readonly Message[]): ReadonlySet<string> {
-  return new Set(
-    messages.flatMap((message) =>
-      message.partKind === "tool" &&
-      message.state.phase === "running" &&
-      message.state.class.kind === "delegate" &&
-      message.state.class.role === "task" &&
-      message.state.class.child !== null
-        ? [message.state.class.child]
-        : [],
-    ),
-  );
+const EMPTY_STEPS: readonly ChatsStep[] = [];
+const EMPTY_LIVE: readonly ChatsLiveItem[] = [];
+const EMPTY_PARTS: readonly TurnPart[] = [];
+const EMPTY_TASKS: ReadonlySet<string> = new Set();
+
+const runsIndexCache = new WeakMap<readonly ChatsRunView[], ReadonlyMap<IdEntry, ChatsRunView>>();
+const writtenSequenceCache = new WeakMap<readonly ChatsStep[], ReadonlyMap<string, number>>();
+
+function indexRuns(runs: readonly ChatsRunView[]): ReadonlyMap<IdEntry, ChatsRunView> {
+  const cached = runsIndexCache.get(runs);
+  if (cached !== undefined) return cached;
+  const map = new Map<IdEntry, ChatsRunView>();
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    if (run !== undefined) map.set(run.id, run);
+  }
+  runsIndexCache.set(runs, map);
+  return map;
+}
+
+function indexWritten(steps: readonly ChatsStep[]): ReadonlyMap<string, number> {
+  const cached = writtenSequenceCache.get(steps);
+  if (cached !== undefined) return cached;
+  const map = new Map<string, number>();
+  for (const step of steps) {
+    if (step.kind === "text") map.set(step.key, Number(step.sequence));
+  }
+  writtenSequenceCache.set(steps, map);
+  return map;
+}
+
+interface TurnRecord {
+  readonly turn: ChatsTurn;
+  readonly run: ChatsRunView | undefined;
+  readonly feedStatus: TurnSteps["status"] | undefined;
+  readonly steps: readonly ChatsStep[] | undefined;
+  readonly latest: boolean;
+  readonly joins: boolean;
+  readonly lastOfRun: boolean;
+  readonly inOpenedAt: number;
+  readonly inOpenedWorked: boolean;
+  readonly live: ChatsLive | undefined;
+  readonly outOpenedAt: number;
+  readonly outOpenedWorked: boolean;
+  readonly view: TurnView;
+}
+
+interface Transcript {
+  readonly turns: readonly ChatsTurn[];
+  readonly runs: readonly ChatsRunView[];
+  readonly work: ReadonlyMap<IdEntry, TurnSteps>;
+  readonly workSize: number;
+  readonly live: ChatsLive | undefined;
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly canvasesSize: number;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+  readonly wholeSize: number;
+  readonly records: readonly TurnRecord[];
+  readonly views: readonly TurnView[];
+}
+
+const transcripts = new WeakMap<ChatsTurn, Transcript>();
+
+interface BuildTurnParams {
+  readonly turn: ChatsTurn;
+  readonly run: ChatsRunView | undefined;
+  readonly state: RunState;
+  readonly working: boolean;
+  readonly feed: TurnSteps | undefined;
+  readonly feedStatus: TurnSteps["status"] | undefined;
+  readonly steps: readonly ChatsStep[] | undefined;
+  readonly latest: boolean;
+  readonly joins: boolean;
+  readonly lastOfRun: boolean;
+  readonly inOpenedAt: number;
+  readonly inOpenedWorked: boolean;
+  readonly live: ChatsLive | undefined;
+  readonly liveItems: readonly ChatsLiveItem[];
+  readonly canvases: ReadonlyMap<string, CanvasView> | undefined;
+  readonly whole: ReadonlyMap<string, string> | undefined;
+}
+
+function buildTurnView({
+  turn,
+  run,
+  state,
+  working,
+  feed,
+  feedStatus,
+  steps,
+  latest,
+  joins,
+  lastOfRun,
+  inOpenedAt,
+  inOpenedWorked,
+  live,
+  liveItems,
+  canvases,
+  whole,
+}: BuildTurnParams): TurnRecord {
+  const readySteps = steps ?? EMPTY_STEPS;
+  const answer = turn.answer;
+  let said: ChatsStep | undefined;
+  if (answer !== undefined) {
+    for (let i = 0; i < readySteps.length; i++) {
+      const step = readySteps[i];
+      if (step !== undefined && step.kind === "text" && step.entry === answer.id) {
+        said = step;
+        break;
+      }
+    }
+  }
+  const parts =
+    feed?.status === "ready"
+      ? turnParts({
+          steps: readySteps,
+          live: !working
+            ? EMPTY_LIVE
+            : answer !== undefined && said === undefined
+              ? liveItems.filter((item) => item.kind !== "text")
+              : liveItems,
+          answer: answer?.id,
+          run: state,
+          canvases,
+          turn: turn.id,
+          whole,
+        })
+      : EMPTY_PARTS;
+  const groups = turnGroups(parts);
+  let reply: ResponseGroup | undefined;
+  if (answer !== undefined) {
+    const keys = feed?.status === "ready" ? partKeys(turn.id, readySteps) : undefined;
+    reply = {
+      kind: "response",
+      parts: [
+        {
+          id: answer.id,
+          key:
+            keys === undefined
+              ? undefined
+              : said === undefined
+                ? keys.live("text", 0)
+                : keys.saved.get(said.key),
+          at: parseTimestampMs(answer.created_at),
+          live: false,
+          kind: "text",
+          markdown: whole?.get(answer.id) ?? answer.text,
+        },
+      ],
+    };
+  }
+
+  const hasWork = parts.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
+  const outOpenedAt: number = inOpenedAt;
+  const outOpenedWorked: boolean = inOpenedWorked || hasWork;
+
+  let workedMs: number | undefined;
+  if (answer !== undefined && lastOfRun && state !== "running" && outOpenedWorked) {
+    let maxAt = parseTimestampMs(said?.started_at ?? answer.created_at);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part === undefined) continue;
+      const endAt = part.endedAt ?? part.at;
+      if (endAt > maxAt) maxAt = endAt;
+    }
+    const diff = maxAt - outOpenedAt;
+    if (diff > 0) workedMs = diff;
+  }
+
+  const retry = working ? run?.retry : undefined;
+  let busy = false;
+  if (working) {
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i];
+      if (
+        part !== undefined &&
+        (part.kind === "tool" ? part.phase === "running" : part.kind !== "canvas" && part.live)
+      ) {
+        busy = true;
+        break;
+      }
+    }
+  }
+
+  const replies: Reply[] = [];
+  let written: ReadonlyMap<string, number> | undefined;
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (group === undefined || group.kind !== "response") continue;
+    const row = turnGroupKey(group);
+    for (let j = 0; j < group.parts.length; j++) {
+      const text = group.parts[j];
+      if (text === undefined) continue;
+      if (text.live) {
+        replies.push({ id: text.id, at: Number.NaN, row });
+      } else {
+        written ??= indexWritten(readySteps);
+        replies.push({ id: text.id, at: written.get(text.id) ?? Number.NaN, row });
+      }
+    }
+  }
+  if (answer !== undefined) {
+    replies.push({
+      id: answer.id,
+      at: Number(answer.sequence),
+      row: `answer:${answer.id}`,
+    });
+  }
+
+  const view: TurnView = {
+    turn,
+    source: messageSource(turn),
+    joins,
+    latest,
+    run,
+    state,
+    working,
+    loaded: feedStatus === "ready" || feedStatus === "error",
+    parts,
+    groups,
+    reply,
+    workedMs,
+    replies,
+    retry,
+    lastOfRun,
+    live: {
+      state: !working
+        ? "idle"
+        : groups.at(-1)?.kind === "step" && (retry === undefined || busy)
+          ? "grouped"
+          : "planning",
+      planning: working && retry === undefined && !busy,
+      newest: parts.at(-1)?.id,
+      thought: undefined,
+      waiting:
+        working && run?.waiting !== undefined
+          ? waitingLabel(
+              run.waiting,
+              run.waiting.on === "subagent" ? runningTasks(parts) : EMPTY_TASKS,
+            )
+          : undefined,
+    },
+  };
+
+  return {
+    turn,
+    run,
+    feedStatus,
+    steps,
+    latest,
+    joins,
+    lastOfRun,
+    inOpenedAt,
+    inOpenedWorked,
+    live: working ? live : undefined,
+    outOpenedAt,
+    outOpenedWorked,
+    view,
+  };
 }
 
 /**
- * Each turn's messages, display parts, replies and live row. Only the latest turn takes the live
+ * Each turn's parts, groups, replies and live row. Only the latest turn takes the live
  * items, and only while its run goes.
+ *
+ * It keeps the views it derived last, by the first turn, and derives them again only from the
+ * first turn whose inputs changed. Past that turn it keeps the view of every turn whose inputs
+ * are the same, so while a run streams it derives the latest turn alone, and a page of earlier
+ * turns loaded in front derives only that page. A turn's inputs are its turn, run and steps, the
+ * canvases and whole texts, whether it is the latest, whether the turns beside it share its run,
+ * and, for the latest turn while it works, the live items.
  */
 export function transcriptTurns({
   turns,
@@ -168,129 +435,148 @@ export function transcriptTurns({
   canvases,
   whole,
 }: TranscriptInput): readonly TurnView[] {
-  const runsById = new Map(runs.map((run) => [run.id, run]));
-  const liveItems = live?.items ?? [];
-  let opened = { at: 0, worked: false };
+  const canvasesSize = canvases?.size ?? 0;
+  const wholeSize = whole?.size ?? 0;
+  const count = turns.length;
+  const liveItems = live?.items ?? EMPTY_LIVE;
 
-  return turns.map((turn, index): TurnView => {
-    const latest = index === turns.length - 1;
+  let offset = 0;
+  let found: Transcript | undefined;
+  for (const turn of turns) {
+    found = transcripts.get(turn);
+    if (found !== undefined) break;
+    offset += 1;
+  }
+  const last =
+    found !== undefined &&
+    found.canvases === canvases &&
+    found.canvasesSize === canvasesSize &&
+    found.whole === whole &&
+    found.wholeSize === wholeSize
+      ? found
+      : undefined;
+  const sameRuns =
+    last !== undefined &&
+    (last.runs === runs ||
+      (last.runs.length === runs.length && runs.every((run, i) => run === last.runs[i])));
+  const shownRuns = sameRuns ? last.runs : runs;
+  const sameWork = last !== undefined && last.work === work && last.workSize === work.size;
+
+  let start = 0;
+  if (sameRuns && offset === 0) {
+    const limit = Math.min(count, last.turns.length);
+    let same = sameWork && turns === last.turns ? limit : 0;
+    while (same < limit) {
+      const turn = turns[same];
+      if (turn === undefined || turn !== last.turns[same]) break;
+      if (!sameWork) {
+        const feed = work.get(turn.id);
+        const record = last.records[same];
+        const steps = feed?.status === "ready" ? feed.data.steps : undefined;
+        if (feed?.status !== record?.feedStatus || steps !== record?.steps) break;
+      }
+      same += 1;
+    }
+    start = same === count && count === last.turns.length ? count : Math.max(0, same - 1);
+    if (start === count && live !== last.live) start = count - 1;
+
+    if (start === count) {
+      const first = turns[0];
+      if (first !== undefined && (!sameWork || turns !== last.turns)) {
+        transcripts.set(first, { ...last, turns, work, workSize: work.size });
+      }
+      return last.views;
+    }
+  }
+
+  const records = last === undefined || start === 0 ? [] : last.records.slice(0, start);
+  const views = last === undefined || start === 0 ? [] : last.views.slice(0, start);
+  const runsById = indexRuns(shownRuns);
+  const before = records[start - 1];
+  let openedAt = before?.outOpenedAt ?? 0;
+  let openedWorked = before?.outOpenedWorked ?? false;
+  let rebuilt = false;
+
+  for (let index = start; index < count; index++) {
+    const turn = turns[index];
+    if (turn === undefined) continue;
+    const latest = index === count - 1;
     const run = runsById.get(turn.run);
     const state = runState(run);
     const working = latest && state === "running";
     const feed = work.get(turn.id);
-    const steps = feed?.status === "ready" ? feed.data.steps : [];
-    const answer = turn.answer;
-    const said = steps.find((step) => step.kind === "text" && step.entry === answer?.id);
-    const messages =
-      feed?.status === "ready"
-        ? stepMessages({
-            steps,
-            live: !working
-              ? []
-              : answer !== undefined && said === undefined
-                ? liveItems.filter((item) => item.kind !== "text")
-                : liveItems,
-            answer: answer?.id,
-            run: state,
-            canvases,
-            turn: turn.id,
-            whole,
-          })
-        : [];
-    const parts = displayTranscriptParts(messages);
-    const keys = partKeys(turn.id, steps);
-    const reply: ResponsePart | undefined =
-      answer === undefined
-        ? undefined
-        : {
-            kind: "response",
-            messages: [
-              {
-                kind: "part",
-                id: answer.id,
-                key:
-                  feed?.status !== "ready"
-                    ? undefined
-                    : said === undefined
-                      ? keys.live("text", 0)
-                      : keys.saved.get(said.key),
-                at: parseTimestampMs(answer.created_at),
-                status: { kind: "settled", endedAt: undefined },
-                partKind: "text",
-                state: { markdown: whole?.get(answer.id) ?? answer.text },
-              },
-            ],
-          };
+    const feedStatus = feed?.status;
+    const steps = feed?.status === "ready" ? feed.data.steps : undefined;
+    const joins = index > 0 && turns[index - 1]?.run === turn.run;
+    const lastOfRun = index === count - 1 || turns[index + 1]?.run !== turn.run;
 
-    const joins = turns[index - 1]?.run === turn.run;
-    const hasWork = messages.length > 0 || (turn.work.calls ?? 0) > 0 || (turn.work.steps ?? 0) > 1;
-    opened = joins
-      ? { at: opened.at, worked: opened.worked || hasWork }
-      : { at: parseTimestampMs(turn.created_at), worked: hasWork };
-    const lastOfRun = turns[index + 1]?.run !== turn.run;
-    const replyAt =
-      answer === undefined ? 0 : parseTimestampMs(said?.started_at ?? answer.created_at);
-    const workedMs =
-      answer !== undefined && lastOfRun && state !== "running" && opened.worked
-        ? Math.max(
-            replyAt,
-            ...messages.map((message) =>
-              message.status.kind === "settled"
-                ? (message.status.endedAt ?? message.at)
-                : message.at,
-            ),
-          ) - opened.at
-        : undefined;
-    const retry = working ? run?.retry : undefined;
-    const busy = messages.some(inFlight);
-
-    const written = new Map(steps.map((step) => [step.key, Number(step.sequence)]));
-    const replies: Reply[] = parts.flatMap((part) =>
-      part.kind === "response"
-        ? part.messages.map((message) => ({
-            id: message.id,
-            at: written.get(message.id) ?? Number.NaN,
-            row: transcriptPartKey(part),
-          }))
-        : [],
-    );
-    if (turn.answer !== undefined) {
-      replies.push({
-        id: turn.answer.id,
-        at: Number(turn.answer.sequence),
-        row: `answer:${turn.answer.id}`,
-      });
+    const prior = last?.records[index - offset];
+    if (
+      prior !== undefined &&
+      prior.turn === turn &&
+      prior.run === run &&
+      prior.feedStatus === feedStatus &&
+      prior.steps === steps &&
+      prior.latest === latest &&
+      prior.joins === joins &&
+      prior.lastOfRun === lastOfRun &&
+      (!joins || (prior.inOpenedAt === openedAt && prior.inOpenedWorked === openedWorked)) &&
+      (!working || prior.live === live)
+    ) {
+      openedAt = prior.outOpenedAt;
+      openedWorked = prior.outOpenedWorked;
+      records.push(prior);
+      views.push(prior.view);
+      continue;
     }
 
-    return {
+    const record = buildTurnView({
       turn,
-      source: messageSource(turn),
-      joins,
-      latest,
       run,
       state,
       working,
-      loaded: feed?.status === "ready" || feed?.status === "error",
-      messages,
-      parts,
-      reply,
-      workedMs: workedMs !== undefined && workedMs > 0 ? workedMs : undefined,
-      replies,
-      retry,
+      feed,
+      feedStatus,
+      steps,
+      latest,
+      joins,
       lastOfRun,
-      live: {
-        state: !working
-          ? "idle"
-          : parts.at(-1)?.kind === "step" && (retry === undefined || busy)
-            ? "grouped"
-            : "planning",
-        planning: working && retry === undefined && !busy,
-        newest: messages.at(-1)?.id,
-        thought: undefined,
-        waiting: working ? waitingLabel(run?.waiting, runningTasks(messages)) : undefined,
-      },
-    };
-  });
+      inOpenedAt: joins ? openedAt : parseTimestampMs(turn.created_at),
+      inOpenedWorked: joins && openedWorked,
+      live,
+      liveItems,
+      canvases,
+      whole,
+    });
+    openedAt = record.outOpenedAt;
+    openedWorked = record.outOpenedWorked;
+    records.push(record);
+    views.push(record.view);
+    rebuilt = true;
+  }
+
+  const shown = !rebuilt && offset === 0 && last?.views.length === count ? last.views : views;
+
+  const first = turns[0];
+  if (first !== undefined) {
+    const moved = found?.turns[0];
+    if (moved !== undefined && moved !== first) transcripts.delete(moved);
+    transcripts.set(first, {
+      turns,
+      runs: shownRuns,
+      work,
+      workSize: work.size,
+      live,
+      canvases,
+      canvasesSize,
+      whole,
+      wholeSize,
+      records,
+      views: shown,
+    });
+  }
+
+  return shown;
 }
 
 /**

@@ -1,11 +1,9 @@
-import { glyphs } from "~/lib/glyphs";
+import { Icon } from "@nyte-ai/ui/icon";
 import { HrefLink } from "~/components/site/href-link";
 import { releasesUrl } from "~/lib/releases";
 import { useMacRelease } from "~/lib/site-data";
 import { NavSentinel } from "../plate/nav-sentinel";
 import { AppWindow } from "./app-window";
-
-const { IconArrowDown } = glyphs;
 
 export const pillClass =
   "inline-flex h-10 items-center gap-2 rounded-full px-5 text-body font-medium outline-none transition duration-150 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-offset-2";
@@ -35,7 +33,7 @@ export function NextHero() {
             href={release?.downloadUrl ?? `${releasesUrl}/latest`}
             className={`${pillClass} bg-white pl-4 text-(--plate-ink) shadow-plate-key hover:bg-white/90 focus-visible:ring-white focus-visible:ring-offset-(--hero-blue)`}
           >
-            <IconArrowDown size={16} />
+            <Icon name="arrow-down" />
             Download for Mac
           </a>
           <HrefLink
