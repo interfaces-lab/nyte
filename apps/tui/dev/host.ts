@@ -10,6 +10,8 @@ export interface Live {
   readonly ports: Ports;
   /** What the renderer's root held before the app, which a remount leaves alone. */
   readonly before: ReadonlySet<BaseRenderable>;
+  /** Whether the app paints in colour, which a remount keeps. */
+  readonly color: boolean;
   /** The code `app` was mounted with. */
   mount: Mount;
   app: MountedApp;
@@ -66,7 +68,7 @@ export const hotMount: Mount = (renderer, ports, start) => {
   const before = new Set(renderer.root.getChildren());
   const app = mount(renderer, ports, start);
 
-  hot.live = { renderer, ports, before, mount, app };
+  hot.live = { renderer, ports, before, color: start.color, mount, app };
   follow(app);
 
   return {
@@ -104,6 +106,7 @@ export function remount(next: Mount): void {
     model: state.model,
     thinking: state.thinking,
     browser: state.browser,
+    color: live.color,
   };
 
   live.app.close();

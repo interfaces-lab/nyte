@@ -3,6 +3,7 @@ import { CliError, exitCode } from "./cli/errors.ts";
 import { resolveMode } from "./cli/mode.ts";
 import { formatError, formatErrorJson } from "./cli/report.ts";
 import { HELP, parseFlags } from "./flags.ts";
+import { takeResumeToken } from "./lib/program-resume.ts";
 import { resolveEndpoint } from "./server/endpoint.ts";
 import { VERSION } from "./version.ts";
 
@@ -24,6 +25,8 @@ async function main(args: readonly string[]): Promise<number> {
   const endpoint = resolveEndpoint(flags, process.env);
 
   if (flags.print) {
+    // WARNING: print mode reports no resume, but a server it starts must not inherit the token either.
+    takeResumeToken(process.env);
     const interrupted = new AbortController();
     process.once("SIGINT", () => interrupted.abort());
 

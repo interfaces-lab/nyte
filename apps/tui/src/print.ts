@@ -19,7 +19,7 @@ import type { NextStep } from "./cli/errors.ts";
 import type { Mode } from "./cli/mode.ts";
 import { nextJson, paint, printable } from "./cli/report.ts";
 import type { Flags } from "./flags.ts";
-import { encode } from "./lib/program-status.ts";
+import { createProgramReports } from "./lib/program-reports.ts";
 import type { ProgramState } from "./lib/program-status.ts";
 import { applyChatEvent, choices, entryText } from "./model/chat.ts";
 import type { ChatView } from "./model/chat.ts";
@@ -347,12 +347,20 @@ function out(document: object | string): void {
   process.stdout.write(typeof document === "string" ? document : `${JSON.stringify(document)}\n`);
 }
 
-function report(status: ProgramState): void {
-  if (process.stderr.isTTY) process.stderr.write(encode({ ...status, title: null }));
-}
-
 export async function printRun(options: PrintOptions): Promise<number> {
   const { flags, mode } = options;
+  const reports = mode.tty.stderr
+    ? createProgramReports({
+        write: (bytes) => {
+          process.stderr.write(bytes);
+        },
+        token: null,
+        pid: process.pid,
+        windows: process.platform === "win32",
+        now: () => Date.now(),
+      })
+    : null;
+  const report = (status: ProgramState): void => reports?.status({ ...status, title: null });
   const prompt = await readPrompt(flags, mode);
   const { server, version } = await openReachableServer(
     options.endpoint,

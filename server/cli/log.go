@@ -23,7 +23,7 @@ func writesLog(path string) bool {
 }
 
 func stderrIs(held os.FileInfo) bool {
-	written, err := os.Stderr.Stat()
+	written, err := os.Stderr.Stat() //nolint:forbidigo // server run's log is the process's own stderr.
 	return err == nil && os.SameFile(written, held)
 }
 
@@ -52,7 +52,7 @@ func keepLog(ctx context.Context, log *slog.Logger, path string, hangups <-chan 
 
 		file, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err == nil {
-			err = errors.Join(dup2(int(file.Fd()), int(os.Stdout.Fd())), dup2(int(file.Fd()), int(os.Stderr.Fd())), file.Close())
+			err = errors.Join(dup2(int(file.Fd()), int(os.Stdout.Fd())), dup2(int(file.Fd()), int(os.Stderr.Fd())), file.Close()) //nolint:forbidigo // server run points its own stdout and stderr at the new log.
 		}
 		if err != nil {
 			log.Warn("the log can't be made again", "path", path, "error", err)

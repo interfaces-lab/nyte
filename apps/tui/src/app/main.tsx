@@ -3,6 +3,7 @@ import type { SavedHost } from "@nyte-ai/sdk/connect";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import process from "node:process";
 import { CliRenderEvents, NativeSession } from "@opentui/core";
+import { resolveMode } from "../cli/mode.ts";
 import { createHandle, uuidIds } from "../effects/ports.ts";
 import type { Ports } from "../effects/ports.ts";
 import { terminalPort } from "../effects/terminal-port.ts";
@@ -59,6 +60,7 @@ export async function runTui(
   const resumeToken = takeResumeToken(process.env);
 
   if (endpoint.kind === "local") await reachServer(endpoint, process.env);
+  const { color } = resolveMode(process, false).stdout;
 
   const signalled = Promise.withResolvers<Ending>();
 
@@ -152,6 +154,7 @@ export async function runTui(
       model: flags.model ?? null,
       thinking: flags.thinking ?? null,
       browser: hasLocalBrowser(process.env) ? "host" : "elsewhere",
+      color,
       host: hostLabel(to),
       ...(notice === undefined ? {} : { notice }),
     });

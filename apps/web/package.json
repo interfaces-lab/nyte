@@ -10,6 +10,7 @@
     "sync:algolia": "node scripts/sync-algolia.mjs",
     "dev": "node ../../scripts/icons.mjs && vite dev",
     "start": "node .output/server/index.mjs",
+    "test": "node --test scripts/*.test.mjs",
     "typecheck": "node ../../scripts/icons.mjs && tsc --noEmit"
   },
   "dependencies": {

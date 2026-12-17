@@ -86,7 +86,7 @@ func newRoot(e *env) *cobra.Command {
 	root := &cobra.Command{
 		Use:                "nyte",
 		Short:              "Chat with agents on this machine's Nyte server",
-		Long:               "With no command, nyte opens the chat in the terminal app, nyte-tui, and passes its options along.",
+		Long:               "With no command, nyte opens the chat in the terminal app, nyte-tui, and\npasses its options along.",
 		Args:               cobra.ArbitraryArgs,
 		DisableFlagParsing: true,
 		SilenceErrors:      true,
@@ -111,6 +111,9 @@ func newRoot(e *env) *cobra.Command {
 	root.SetHelpCommand(&cobra.Command{
 		Use:   "help [<command>...]",
 		Short: "Help about any command",
+		Args:  cobra.ArbitraryArgs,
+		// Cobra adds help after sayOptions runs.
+		DisableFlagsInUseLine: true,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return root.Help()
@@ -141,7 +144,16 @@ func newRoot(e *env) *cobra.Command {
 			},
 		},
 	)
+	sayOptions(root)
 	return root
+}
+
+// sayOptions has help print [options] where cobra prints [flags].
+func sayOptions(cmd *cobra.Command) {
+	cmd.DisableFlagsInUseLine = true
+	for _, child := range cmd.Commands() {
+		sayOptions(child)
+	}
 }
 
 func selfExecutable() (string, error) {
@@ -331,7 +343,7 @@ func formatRow(r row) string {
 	return fmt.Sprintf("  %-16s%s\n", r.label, r.value)
 }
 
-const helpTemplate = `Usage: {{if .HasAvailableSubCommands}}{{.CommandPath}} [<command>]{{else}}{{.UseLine}}{{end}}
+const helpTemplate = `Usage: {{if .HasAvailableSubCommands}}{{.CommandPath}} [<command>]{{else}}{{.UseLine}}{{if .HasAvailableFlags}} [options]{{end}}{{end}}
 
 {{.Short}}{{if .Long}}
 
@@ -341,10 +353,10 @@ Commands:{{range .Commands}}{{if .IsAvailableCommand}}
   {{rpad .Name .NamePadding}}  {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
 
 Options:
-{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
+{{.LocalFlags.FlagUsagesWrapped 80 | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
 
 Global Options:
-{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasExample}}
+{{.InheritedFlags.FlagUsagesWrapped 80 | trimTrailingWhitespaces}}{{end}}{{if .HasExample}}
 
 Examples:
 {{.Example}}{{end}}{{if .HasParent}}

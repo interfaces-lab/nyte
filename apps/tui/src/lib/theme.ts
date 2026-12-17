@@ -208,13 +208,10 @@ function byColorFgBg(raw: string | undefined): ThemeMode | undefined {
   return background <= 15 ? "light" : undefined;
 }
 
-function palette(env: NodeJS.ProcessEnv): "color" | "plain" {
-  return env["NO_COLOR"] ? "plain" : "color";
-}
-
 export function themeFor(
   choice: ThemeChoice,
   reported: ThemeMode | null,
+  color: boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): CliTheme {
   const mode =
@@ -225,7 +222,7 @@ export function themeFor(
         byColorFgBg(env["COLORFGBG"]) ??
         "dark")
       : choice;
-  const forms = THEMES[mode][palette(env)];
+  const forms = THEMES[mode][color ? "color" : "plain"];
 
   return mode === reported ? forms.seeThrough : forms.solid;
 }

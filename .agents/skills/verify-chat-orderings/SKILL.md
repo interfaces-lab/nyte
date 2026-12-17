@@ -9,12 +9,12 @@ paths:
 
 # Verify chat orderings
 
-Run the check from the repository root and read its exit code.
+Run the check from the repository root. It exits 0 when every run gets the result it expects, 1 when one doesn't, and 2 when TLC didn't finish.
 
 ```sh
 node .agents/skills/verify-chat-orderings/check.mjs
 ```
 
-A required failure is a model self-test. It proves the model can see the defect it guards against.
+Some runs must find a counterexample: each turns off one design choice to prove the model can see the defect it guards against.
 
-The models never read TypeScript. A passing check says the design holds, not that the code matches it. When you change the code, compare it against the actions in `DraftRows.tla` and `PresentBatch.tla`.
+The models never read TypeScript. A passing check says the design holds, not that the code matches it. When you change the code, compare it against the actions in `DraftRows.tla` and `PresentBatch.tla`, and add a constant and a self-test run to `check.mjs` for any new design choice.

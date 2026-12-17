@@ -6,8 +6,7 @@ import { create } from "@stylexjs/stylex";
 import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Input } from "@nyte-ai/ui/input";
-import { liteClient } from "algoliasearch/lite";
-import { algoliaClient } from "fumadocs-core/search/client/algolia";
+import type { algoliaClient } from "fumadocs-core/search/client/algolia";
 import { splitHref } from "~/lib/href";
 
 const styles = create({
@@ -54,16 +53,30 @@ function parseResults(value: unknown): Result[] {
 
 const { VITE_ALGOLIA_APP_ID: appId, VITE_ALGOLIA_SEARCH_KEY: searchKey } = import.meta.env;
 
-const algolia =
-  appId && searchKey
-    ? algoliaClient({
-        indexName: import.meta.env.VITE_ALGOLIA_INDEX ?? "docs",
-        client: liteClient(appId, searchKey),
-      })
-    : null;
+const algoliaEnabled = Boolean(appId && searchKey);
+
+type AlgoliaSearch = ReturnType<typeof algoliaClient>;
+
+let algoliaPromise: Promise<AlgoliaSearch> | undefined;
+
+function getAlgolia(id: string, key: string): Promise<AlgoliaSearch> {
+  algoliaPromise ??= Promise.all([
+    import("algoliasearch/lite"),
+    import("fumadocs-core/search/client/algolia"),
+  ]).then(([{ liteClient }, { algoliaClient: createAlgoliaClient }]) =>
+    createAlgoliaClient({
+      indexName: import.meta.env.VITE_ALGOLIA_INDEX ?? "docs",
+      client: liteClient(id, key),
+    }),
+  );
+
+  return algoliaPromise;
+}
 
 async function searchSite(query: string, signal: AbortSignal): Promise<Result[]> {
-  if (algolia) return parseResults(await algolia.search(query));
+  if (appId && searchKey) {
+    return parseResults(await (await getAlgolia(appId, searchKey)).search(query));
+  }
 
   const response = await fetch(`/api/search?query=${encodeURIComponent(query)}`, { signal });
   if (!response.ok) throw new Error(`Search request failed (HTTP ${response.status}).`);
@@ -270,7 +283,7 @@ function SearchContent({ onClose }: { readonly onClose: () => void }) {
           </Button>
         ) : null}
       </div>
-      {algolia ? (
+      {algoliaEnabled ? (
         <a
           href="https://www.algolia.com/?utm_medium=referral&utm_source=nyte-docs"
           target="_blank"

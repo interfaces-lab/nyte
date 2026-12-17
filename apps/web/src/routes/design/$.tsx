@@ -1,4 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { preloadExamplesForSlug } from "~/components/components/example";
 import { DesignNotFound } from "~/components/design-site/not-found";
 import { DesignPageView } from "~/components/design-site/page";
 import { getDesignPage } from "~/lib/docs";
@@ -9,6 +10,12 @@ import { designName, designUrl } from "~/lib/shared";
 export const Route = createFileRoute("/design/$")({
   beforeLoad: ({ params }) => {
     if (!getDesignPage(params._splat)) throw notFound();
+  },
+  loader: async ({ params }) => {
+    const page = getDesignPage(params._splat);
+    if (!page) return;
+    const slug = page.slugs.at(-1);
+    await Promise.all([page.load(), slug ? preloadExamplesForSlug(slug) : undefined]);
   },
   head: ({ params }) => {
     const page = getDesignPage(params._splat);

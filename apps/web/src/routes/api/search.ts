@@ -1,9 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createSearchAPI } from "fumadocs-core/search/server";
+import type { createSearchAPI } from "fumadocs-core/search/server";
 import { searchIndexes } from "~/lib/docs";
 
-const search = createSearchAPI("advanced", { indexes: searchIndexes });
+type SearchApi = ReturnType<typeof createSearchAPI>;
+
+let searchPromise: Promise<SearchApi> | undefined;
+
+function getSearch(): Promise<SearchApi> {
+  searchPromise ??= import("fumadocs-core/search/server").then(({ createSearchAPI: create }) =>
+    create("advanced", { indexes: searchIndexes }),
+  );
+
+  return searchPromise;
+}
 
 export const Route = createFileRoute("/api/search")({
-  server: { handlers: { GET: ({ request }) => search.GET(request) } },
+  server: {
+    handlers: {
+      GET: async ({ request }) => (await getSearch()).GET(request),
+    },
+  },
 });

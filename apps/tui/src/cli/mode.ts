@@ -2,7 +2,7 @@ export interface Mode {
   readonly interactive: boolean;
   readonly ci: boolean;
   readonly browser: boolean;
-  readonly tty: { readonly stdin: boolean; readonly stdout: boolean };
+  readonly tty: { readonly stdin: boolean; readonly stdout: boolean; readonly stderr: boolean };
   readonly stdout: Presentation;
   readonly stderr: Presentation;
 }
@@ -34,7 +34,11 @@ export function resolveMode(terminal: Terminal, json: boolean): Mode {
       ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].every(
         (name) => (terminal.env[name] ?? "") === "",
       ),
-    tty: { stdin: terminal.stdin.isTTY === true, stdout: terminal.stdout.isTTY === true },
+    tty: {
+      stdin: terminal.stdin.isTTY === true,
+      stdout: terminal.stdout.isTTY === true,
+      stderr: terminal.stderr.isTTY === true,
+    },
     stdout: resolvePresentation(terminal.env, terminal.stdout),
     stderr: resolvePresentation(terminal.env, terminal.stderr),
   };

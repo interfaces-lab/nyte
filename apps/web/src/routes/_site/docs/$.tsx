@@ -7,6 +7,10 @@ export const Route = createFileRoute("/_site/docs/$")({
   beforeLoad: ({ params }) => {
     if (!getDoc(params._splat)) throw notFound();
   },
+  loader: async ({ params }) => {
+    const page = getDoc(params._splat);
+    if (page) await page.load();
+  },
   head: ({ params }) => docPageHead(getDoc(params._splat)),
   component: DocsPage,
 });

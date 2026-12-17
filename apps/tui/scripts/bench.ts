@@ -189,7 +189,7 @@ time("keystroke: reduce + deriveScreen", 20, (i) => {
 });
 
 const setup = await createTestRenderer({ width: 120, height: 40 });
-const theme = themeFor("auto", "dark");
+const theme = themeFor("auto", "dark", true);
 const syntax = {
   normal: SyntaxStyle.fromStyles({ default: { fg: theme.foreground } }, setup.renderer.nativeScene),
   subtle: SyntaxStyle.fromStyles({ default: { fg: theme.dim } }, setup.renderer.nativeScene),

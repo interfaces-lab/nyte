@@ -17,6 +17,7 @@ linters:
     - errname
     - errorlint
     - fatcontext
+    - forbidigo
     - gocheckcompilerdirectives
     - gocritic
     - goprintffuncname
@@ -427,6 +428,19 @@ linters:
                 pkg: github.com/interfaces-lab/nyte/server/cli$,
                 desc: "nothing imports cli but cmd/nyte",
               }
+    forbidigo:
+      # Scoped to the CLI's own files by the exclusion rules below.
+      forbid:
+        - pattern: ^os\.(Stdout|Stderr)$
+          msg: "the CLI writes through env: the result to e.stdout or e.printJSON, the rest with e.done, e.note, e.warn or a *failure"
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: "this writes to the process's stdout; write the result to e.stdout or with e.printJSON"
+        - pattern: ^os\.Exit$
+          msg: "return a *failure; Main turns it into the exit code"
+        - pattern: ^cobra\.(NoArgs|ExactArgs|MinimumNArgs|MaximumNArgs|RangeArgs|ExactValidArgs|OnlyValidArgs)$
+          msg: "cobra's validators fail with a plain error; use noArgs, or an Args func that returns usageFor(cmd, ...)"
+        - pattern: ^cobra\.EnablePrefixMatching$
+          msg: "prefix matching runs another command on a typo; leave it off"
     govet:
       enable: [shadow]
     gocritic:
@@ -442,7 +456,9 @@ linters:
       - std-error-handling
     rules:
       - path: _test\.go$
-        linters: [gosec]
+        linters: [gosec, forbidigo]
+      - path-except: (^|/)cli/[^/]+\.go$
+        linters: [forbidigo]
       - path: cli/
         linters: [gosec]
         text: G204|G703

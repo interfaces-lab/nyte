@@ -9,12 +9,12 @@ import { designRoute, docsRoute } from "./shared";
 
 const docsContent = defineDocs({
   dir: "content/docs",
-  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
+  docs: { async: true, postprocess: { includeProcessedMarkdown: true } },
 });
 
 const designContent = defineDocs({
   dir: "content/design",
-  docs: { async: false, postprocess: { includeProcessedMarkdown: true } },
+  docs: { async: true, postprocess: { includeProcessedMarkdown: true } },
 });
 
 const docsSource = loader({ baseUrl: docsRoute, source: docsContent.toFumadocsSource() });
@@ -50,7 +50,8 @@ export interface DocPage {
   title: string;
   description: string | undefined;
   Body: MDXContent;
-  toc: TocEntry[];
+  readonly toc: TocEntry[];
+  load: () => Promise<void>;
   section: string | undefined;
   overview: boolean;
   previous: NavItem | undefined;
@@ -63,7 +64,7 @@ export interface DocPage {
 interface Site {
   pages: DocPage[];
   sections: NavSection[];
-  searchIndexes: AdvancedIndex[];
+  searchIndexes: () => Promise<AdvancedIndex[]>;
   byPath: Map<string, DocPage>;
 }
 
@@ -120,22 +121,38 @@ function build(source: Source): Site {
     );
   }
 
-  const pages = placed.map(({ page, section, item }, index): DocPage => ({
-    slugs: page.slugs,
-    url: page.url,
-    title: page.data.title,
-    description: page.data.description,
-    Body: page.data.body,
-    toc: page.data.toc,
-    section: section.label,
-    overview: item.overview,
-    previous: placed[index - 1]?.item,
-    next: placed[index + 1]?.item,
-    imageUrl: `/og${page.url}/image.png`,
-    markdownUrl: `/llms.mdx${page.url}/content.md`,
-    text: async () =>
-      `# ${page.data.title} (${page.url})\n\n${await page.data.getText("processed")}`,
-  }));
+  const pages = placed.map(({ page, section, item }, index): DocPage => {
+    let loadedToc: TocEntry[] = [];
+    let pending: Promise<void> | undefined;
+
+    const load = (): Promise<void> => {
+      pending ??= page.data.load().then((loaded) => {
+        loadedToc = loaded.toc;
+      });
+
+      return pending;
+    };
+
+    return {
+      slugs: page.slugs,
+      url: page.url,
+      title: page.data.title,
+      description: page.data.description,
+      Body: page.data.body,
+      get toc() {
+        return loadedToc;
+      },
+      load,
+      section: section.label,
+      overview: item.overview,
+      previous: placed[index - 1]?.item,
+      next: placed[index + 1]?.item,
+      imageUrl: `/og${page.url}/image.png`,
+      markdownUrl: `/llms.mdx${page.url}/content.md`,
+      text: async () =>
+        `# ${page.data.title} (${page.url})\n\n${await page.data.getText("processed")}`,
+    };
+  });
 
   return {
     pages,
@@ -148,13 +165,16 @@ function build(source: Source): Site {
 
       return first ? [{ label: section.label, items: [first, ...rest] }] : [];
     }),
-    searchIndexes: placed.map(({ page }): AdvancedIndex => ({
-      id: page.url,
-      url: page.url,
-      title: page.data.title,
-      description: page.data.description,
-      structuredData: page.data.structuredData,
-    })),
+    searchIndexes: () =>
+      Promise.all(
+        placed.map(async ({ page }): Promise<AdvancedIndex> => ({
+          id: page.url,
+          url: page.url,
+          title: page.data.title,
+          description: page.data.description,
+          structuredData: await page.data.structuredData(),
+        })),
+      ),
     byPath: new Map(pages.map((page) => [page.slugs.join("/"), page])),
   };
 }
@@ -199,8 +219,13 @@ export function everyPage(): readonly DocPage[] {
   return [...docs.pages, ...design.pages];
 }
 
-export function searchIndexes(): AdvancedIndex[] {
-  return [...docs.searchIndexes, ...design.searchIndexes];
+export async function searchIndexes(): Promise<AdvancedIndex[]> {
+  const [docsIndexes, designIndexes] = await Promise.all([
+    docs.searchIndexes(),
+    design.searchIndexes(),
+  ]);
+
+  return [...docsIndexes, ...designIndexes];
 }
 
 export function llmsIndex(): string {

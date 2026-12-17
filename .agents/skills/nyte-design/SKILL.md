@@ -15,7 +15,7 @@ paths:
 
 # Nyte design
 
-Lint checks values: the space scale, colour roles, weights, hover guards, faded ink, restyles, labels. This skill covers what lint can't see: whether the screen is arranged so the user's job is obvious. When a rule here can be checked, it becomes a `nyte-design/*` rule and leaves this file.
+Lint checks values: the space and size scales, colour roles, weights, hover guards, faded and disabled ink, container insets, all-caps, custom blur, restyled `@nyte-ai/ui` parts, clickable non-controls, and copy (Title Case labels, specific confirm labels, captions on disabled controls, em dashes and exclamation marks). Types make an icon-only `Button` or `Toggle` take an `aria-label`. This skill covers what lint can't see: whether the screen is arranged so the user's job is obvious. When a rule here can be checked, it becomes a `nyte-design/*` or `nyte-copy/*` rule and leaves this file.
 
 Pair it with `nyte-styles` for how to write the styles. The aim is judgment, not decoration: one obvious lead per view, quiet everything else, and nothing drawn that the content doesn't need.
 
@@ -42,8 +42,8 @@ Nyte has one visual language. Surfaces change density and chrome, never the lang
 | Workbench panes: editor, browser, diff, terminal | Worked in for minutes | The content itself; chrome stays out of the way | `shell.*`, `diffView.*`, minimal bars |
 | Popups: menu, select, tooltip, preview card, command | Opened for one choice, then gone | The options, in the order they're used | `menu.*`, `command.*`, `floatingSurfaceStyles`, `popupMaterial` |
 | Dialogs | Interrupts for one decision | The question and the specific confirm label | `Dialog` / `AlertDialog` parts, one primary action |
-| Settings | Visited to change one thing, then left | The setting's name and its control | `settings.*`: 680 column, section title, card of rows |
-| Data views: usage, limits, dashboards | Checked to answer "how much, and where did it go" | The answer and the breakdown that proves it | `BarChart`, `Meter`, `Table`; `settings/usage-*` for figures, `Empty` and `Bone`, but `Table` for tabular data, not its `role="table"` divs. Outside Settings, one centred column no wider than `conversation.measure` (840px) |
+| Settings | Visited to change one thing, then left | The setting's name and its control | `settings.*`: one `settings.contentWidth` column, section title, card of rows |
+| Data views: usage, limits, dashboards | Checked to answer "how much, and where did it go" | The answer and the breakdown that proves it | `BarChart`, `Meter`, `Table`; `settings/usage-*` for figures, `Empty` and `Bone`, but `Table` for tabular data, not the `role="table"` divs in `usage-tables.tsx`. Outside Settings, one centred column no wider than `conversation.measure` |
 | Docs (`apps/web`) | Read alone to learn or look something up | The thing being documented, with a live `<Preview>` | See `apps/web/AGENTS.md` |
 | Lab prototypes | One question, tested in a card | The behaviour under test | See `packages/lab/AGENTS.md` |
 
@@ -104,15 +104,15 @@ Test it by listing the vertical distances from top to bottom. If you can't name 
 - A component's own frame counts like a border you drew. `Table`'s ring and filled header (`variant="framed"`, the default) suit a table among other content, such as prose in a message. A table that is the body of its own section, or sits inside a card, takes `variant="plain"`, so a page of tables doesn't read as a stack of boxes.
 - Design in the neutral stairs. Colour carries meaning: `contentAccent` and `strokeAccent` for the active or primary thing, `intent.*` for status, `surfaceTheme` hues for series and identity in data. Pair every status colour with a word or glyph. A good number is not green because it is good.
 - Busy is too much content: remove, merge or reorder. Loud is too much intensity: drop competing colour, weight, borders and fills. Diagnose which before changing anything. Keep one deliberate lead; restraint is not flattening everything to grey.
-- Icons come from `Icon` (Central Icons) and take their label's stair. Use them where an established icon speeds recognition: toolbars, rows, file types. Not as heading decoration, not in tinted tiles, not mixed with other sets. Icon-only buttons need `aria-label`.
-- Gradients are for fade masks and the token layer (`layerHover`). Never decorative washes, glows, gradient text or texture. Blur and translucency come only from the materials.
+- Icons come from `Icon` (Central Icons) and take their label's stair. Use them where an established icon speeds recognition: toolbars, rows, file types. Not as heading decoration, not in tinted tiles, not mixed with other sets.
+- Gradients are for fade masks and the token layer (`layerHover`). Never decorative washes, glows, gradient text or texture.
 
 ## Numbers and charts
 
 - Put the unit, period and scope next to the figure they qualify, at readable size, not in a footnote.
 - A page-level control, such as a range, reaches every section below it. Place a section it doesn't change after the ones it does, and give that section its own period in place of the control's ("at HEAD on Dec 13, whatever the range").
 - Use `BarChart`, `Meter` and `Table` from `@nyte-ai/ui` before drawing your own, and `ShareBar` inside `apps/desktop`. A custom chart follows the same rules: one shared scale for peer bars, a zero baseline for lengths, bars that line up on the same tracks whatever their labels.
-- `ShareBar`, `Empty` and `Bone` live only in `apps/desktop/src/renderer/settings/usage-parts.tsx`. Outside the app, copy the one you need whole rather than designing another. A range or grain control is `Tabs` with `variant="segmented"`.
+- `ShareBar`, `Bone` and the data view's `Empty` live in `apps/desktop/src/renderer/settings/usage-parts.tsx`. Outside the app, copy the one you need whole rather than designing another. A range or grain control is `Tabs` with `variant="segmented"`.
 - Label series directly when there's room; a legend is the fallback. `BarChart` names two or more series above the first bar each appears in. A tooltip may add detail but never holds the only copy of a value the user needs.
 - Draw a comparison quietly. Leave `tint` off a `BarChart` series that gives context, such as the period a range is compared against: it draws in a neutral fill, so the eye lands on the range even when the earlier bars are taller.
 - Show a file path in a `Table` cell with `TablePath`, so a narrow column wraps it after a slash, not inside a name.
@@ -122,12 +122,12 @@ Test it by listing the vertical distances from top to bottom. If you can't name 
 
 ## Words
 
-Lint enforces Title Case on button and menu labels and specific confirm labels. Beyond that:
+Lint enforces Title Case on button and menu labels, specific confirm labels, and no em dashes or exclamation marks in JSX copy. Beyond that:
 
 - Title Case, as in macOS, for what the user clicks or goes to: buttons, menu items, tabs and segmented options, page and sidebar names, and settings sections and rows that name a thing ("Paired Devices", "Preferred Hostname").
 - Sentence case for everything that reads as a phrase: a settings row that says what its switch does ("Show notifications"), descriptions, dialog questions, empty states, toasts, and every heading and label in a data view, including section titles, column headers and series names ("Where it went", "Cost per chat"). A control keeps Title Case even there: the usage view's tab "Chat Cost" opens the section "Chat cost" (`MODEL_DETAILS` in `settings/usage-tables.tsx`).
 - Name actions with a verb and its object: "Remove Device", not "OK". Name the thing, not the feeling.
-- No hype ("seamless", "powerful", "blazing"), no exclamation marks, no rhetorical questions, no em dashes in prose. `"—"` as an empty value is fine.
+- No hype ("seamless", "powerful", "blazing") and no rhetorical questions. Copy built outside JSX, such as a toast, follows the same punctuation rules. A window title keeps the macOS `Name — App` separator.
 - No caption that repeats its label, no hint for a worry the user doesn't have, no narration of the UI ("Below you'll find..."). The `clean-copy` skill has the full cut list.
 
 ## Motion
@@ -138,14 +138,14 @@ Default to still. Animate only to explain a state change, keep continuity, or co
 
 Each is a default that generated UI reaches for. When you find one, rewrite the element so it isn't needed; don't shrink, mute or restyle it.
 
-- All-caps or letter-spaced eyebrow labels above headings.
+- Letter-spaced eyebrow labels above headings.
 - A heading over a row of equal boxes, repeated section after section.
 - A grid of metric cards when one composed comparison answers the question.
 - Cards nested in cards, or a card around every chart, table or setting.
 - A border or a fill used to repair hierarchy.
 - Badges and pills for ordinary metadata. A pill is a control or a status, never a decoration.
 - Icons in tinted tiles, oversized icons, or icons on every heading.
-- Decorative gradients, glows, blobs, grid backgrounds, or a second glass effect.
+- Decorative gradients, glows, blobs or grid backgrounds.
 - Colour that means nothing: green for big numbers, a hue per card.
 - Tiny tertiary prose to fit density; mixed sizes among peers; misaligned baselines.
 - A narrow table floating in a wide section, or a wide one crushed into broken words.
