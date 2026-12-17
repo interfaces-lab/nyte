@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomUUIDv7 } from "node:crypto";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { performance } from "node:perf_hooks";
@@ -19,7 +19,6 @@ import type {
 import { transcriptTurns } from "../../packages/sdk/src/view/index.ts";
 /* oxlint-enable nyte-code/no-cross-package-relative-imports */
 
-const requireFromSdk = createRequire(new URL("../../packages/sdk/package.json", import.meta.url));
 const DEFLATE_TAG = 0x0a;
 const TAG_EVENT = 3;
 const TAG_PATCH = 9;
@@ -41,27 +40,10 @@ interface WsSocket {
   on(event: "error", listener: () => void): void;
 }
 
-type WsConstructor = new (
+const WebSocket: new (
   url: string,
-  options: {
-    readonly perMessageDeflate: boolean;
-    readonly createConnection: () => net.Socket;
-  },
-) => WsSocket;
-
-function hasWebSocketStatic(value: unknown): value is WsConstructor {
-  return typeof value === "function" && "CONNECTING" in value && "OPEN" in value;
-}
-
-function loadWebSocketCtor(): WsConstructor {
-  const loaded: unknown = requireFromSdk("ws");
-  if (!hasWebSocketStatic(loaded)) {
-    throw new Error("Failed to load ws WebSocket constructor from packages/sdk");
-  }
-  return loaded;
-}
-
-const WebSocketCtor = loadWebSocketCtor();
+  options: { readonly perMessageDeflate: boolean; readonly createConnection: () => net.Socket },
+) => WsSocket = createRequire(new URL("../../packages/sdk/package.json", import.meta.url))("ws");
 
 const STREAM_TOKENS = [
   "checking ",
@@ -102,23 +84,8 @@ export function tokenDelta(marker: number): string {
   return `«#${marker}» ${a}${b}`;
 }
 
-function uuidv7(): string {
-  const bytes = randomBytes(16);
-  const ms = BigInt(Date.now());
-  bytes[0] = Number((ms >> 40n) & 0xffn);
-  bytes[1] = Number((ms >> 32n) & 0xffn);
-  bytes[2] = Number((ms >> 24n) & 0xffn);
-  bytes[3] = Number((ms >> 16n) & 0xffn);
-  bytes[4] = Number((ms >> 8n) & 0xffn);
-  bytes[5] = Number(ms & 0xffn);
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 export function newEntryId(): IdEntry {
-  return `entry_${uuidv7()}`;
+  return `entry_${randomUUIDv7()}`;
 }
 
 export function sleep(ms: number): Promise<void> {
@@ -147,61 +114,24 @@ export function mean(values: readonly number[]): number {
   return total / values.length;
 }
 
-export function highestMarkerInText(text: string): number {
-  let maxId = 0;
-  DELTA_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = DELTA_RE.exec(text)) !== null) {
-    const n = Number(match[1]);
-    if (n > maxId) maxId = n;
+/** The highest «#n» marker in `texts`, or 0. */
+export function highestMarker(texts: Iterable<string | undefined>): number {
+  let highest = 0;
+  for (const text of texts) {
+    if (text === undefined) continue;
+    for (const match of text.matchAll(DELTA_RE)) highest = Math.max(highest, Number(match[1]));
   }
-  return maxId;
+  return highest;
 }
 
-export function highestMarkerInItems(items: readonly TranscriptItem[]): number {
-  let maxId = 0;
-  for (let i = items.length - 1; i >= 0; i--) {
-    const row = items[i]?.row;
-    if (row === undefined) continue;
-    if (row.kind === "answer") {
-      const m = highestMarkerInText(row.text);
-      if (m > maxId) maxId = m;
-    } else if (row.kind === "work") {
-      if (row.words.detail !== undefined) {
-        const m = highestMarkerInText(row.words.detail);
-        if (m > maxId) maxId = m;
-      }
-      if (row.words.lead !== undefined) {
-        const m = highestMarkerInText(row.words.lead);
-        if (m > maxId) maxId = m;
-      }
-    }
-  }
-  return maxId;
-}
-
+/** The highest marker in a turns.watch snapshot: in its live items and its latest turn. */
 export function highestMarkerInSnapshot(snap: ChatsChange): number {
-  let maxId = 0;
-  if (snap.live !== undefined) {
-    for (const item of snap.live.items) {
-      const m = highestMarkerInText(item.text);
-      if (m > maxId) maxId = m;
-    }
-  }
   const latest = snap.turns.at(-1);
-  if (latest !== undefined) {
-    if (latest.answer !== undefined) {
-      const m = highestMarkerInText(latest.answer.text);
-      if (m > maxId) maxId = m;
-    }
-    for (const step of latest.steps) {
-      if (step.text !== undefined) {
-        const m = highestMarkerInText(step.text);
-        if (m > maxId) maxId = m;
-      }
-    }
-  }
-  return maxId;
+  return highestMarker([
+    ...(snap.live?.items.map((item) => item.text) ?? []),
+    latest?.answer?.text,
+    ...(latest?.steps.map((step) => step.text) ?? []),
+  ]);
 }
 
 export interface DerivationTracker {
@@ -290,12 +220,6 @@ interface SyncZlibHandle {
   ): void;
 }
 
-interface SyncInflateInternals {
-  readonly handle: SyncZlibHandle;
-  readonly writeState: Uint32Array;
-  readonly outBuffer: Uint8Array;
-}
-
 function hasWriteSync(value: unknown): value is SyncZlibHandle {
   return (
     typeof value === "object" &&
@@ -305,409 +229,198 @@ function hasWriteSync(value: unknown): value is SyncZlibHandle {
   );
 }
 
-function readSyncInflateInternals(stream: unknown): SyncInflateInternals | undefined {
-  if (typeof stream !== "object" || stream === null) return undefined;
-  const handle = "_handle" in stream ? stream._handle : undefined;
-  const writeState = "_writeState" in stream ? stream._writeState : undefined;
-  const outBuffer = "_outBuffer" in stream ? stream._outBuffer : undefined;
-  if (
-    !hasWriteSync(handle) ||
-    !(writeState instanceof Uint32Array) ||
-    !(outBuffer instanceof Uint8Array)
-  ) {
-    return undefined;
-  }
-  return { handle, writeState, outBuffer };
-}
-
-interface InflatedFrame {
-  readonly payload: Uint8Array;
-  readonly inflateMs: number;
-}
-
-class RawFrameInflater {
-  private readonly stream = createInflateRaw();
-  private readonly sync: SyncInflateInternals | undefined;
-  private chain: Promise<void> = Promise.resolve();
-  private failed = false;
-
-  constructor() {
-    this.stream.on("error", () => {
-      this.failed = true;
-    });
-    this.sync = readSyncInflateInternals(this.stream);
+function createInflater(): (frame: Uint8Array) => { payload: Uint8Array; inflateMs: number } {
+  const stream = createInflateRaw();
+  stream.on("error", () => undefined);
+  const handle: unknown = "_handle" in stream ? stream._handle : undefined;
+  const state: unknown = "_writeState" in stream ? stream._writeState : undefined;
+  const out: unknown = "_outBuffer" in stream ? stream._outBuffer : undefined;
+  if (!hasWriteSync(handle) || !(state instanceof Uint32Array) || !(out instanceof Uint8Array)) {
+    throw new Error("this Node's zlib stream has no synchronous handle");
   }
 
-  get canSync(): boolean {
-    return this.sync !== undefined;
-  }
-
-  inflateSync(frame: Uint8Array): InflatedFrame {
-    if (this.failed || this.stream.destroyed) {
-      throw new Error("inflater stream poisoned");
-    }
-    if (frame.byteLength === 0 || frame[0] !== DEFLATE_TAG) {
-      return { payload: frame, inflateMs: 0 };
-    }
-    const sync = this.sync;
-    if (sync === undefined) {
-      throw new Error("synchronous zlib handle unavailable");
-    }
+  return (frame) => {
+    if (frame.byteLength === 0 || frame[0] !== DEFLATE_TAG) return { payload: frame, inflateMs: 0 };
     const t0 = performance.now();
     const input = frame.subarray(1);
     let inOff = 0;
     let availIn = input.byteLength;
     const chunks: Buffer[] = [];
     for (;;) {
-      sync.handle.writeSync(
-        zlibConstants.Z_SYNC_FLUSH,
-        input,
-        inOff,
-        availIn,
-        sync.outBuffer,
-        0,
-        sync.outBuffer.byteLength,
-      );
-      if (this.stream.errored !== null) {
-        this.failed = true;
-        throw this.stream.errored;
-      }
-      const availOutAfter = sync.writeState[0] ?? 0;
-      const availInAfter = sync.writeState[1] ?? 0;
-      const produced = sync.outBuffer.byteLength - availOutAfter;
-      if (produced > 0) chunks.push(Buffer.from(sync.outBuffer.subarray(0, produced)));
+      handle.writeSync(zlibConstants.Z_SYNC_FLUSH, input, inOff, availIn, out, 0, out.byteLength);
+      if (stream.errored !== null) throw stream.errored;
+      const availOutAfter = state[0] ?? 0;
+      const availInAfter = state[1] ?? 0;
+      const produced = out.byteLength - availOutAfter;
+      if (produced > 0) chunks.push(Buffer.from(out.subarray(0, produced)));
       const consumed = availIn - availInAfter;
       inOff += consumed;
       availIn = availInAfter;
       if (availIn === 0 && availOutAfter > 0) break;
       if (consumed === 0 && produced === 0) break;
     }
-    const out = chunks.length === 1 ? (chunks[0] ?? Buffer.alloc(0)) : Buffer.concat(chunks);
-    const inflateMs = performance.now() - t0;
-    return { payload: new Uint8Array(out.buffer, out.byteOffset, out.byteLength), inflateMs };
-  }
-
-  inflateAsync(frame: Uint8Array): Promise<InflatedFrame> {
-    const task = this.chain.then(
-      () =>
-        new Promise<InflatedFrame>((resolveFrame, rejectFrame) => {
-          if (this.failed || this.stream.destroyed) {
-            rejectFrame(new Error("inflater stream poisoned"));
-            return;
-          }
-          if (frame.byteLength === 0 || frame[0] !== DEFLATE_TAG) {
-            resolveFrame({ payload: frame, inflateMs: 0 });
-            return;
-          }
-          const t0 = performance.now();
-          const chunks: Buffer[] = [];
-          const onData = (chunk: Buffer) => {
-            chunks.push(chunk);
-          };
-          const onError = (err: Error) => {
-            cleanup();
-            this.failed = true;
-            rejectFrame(err);
-          };
-          const cleanup = () => {
-            this.stream.off("data", onData);
-            this.stream.off("error", onError);
-          };
-          this.stream.on("data", onData);
-          this.stream.on("error", onError);
-          this.stream.write(frame.subarray(1));
-          this.stream.flush(zlibConstants.Z_SYNC_FLUSH, () => {
-            cleanup();
-            const out =
-              chunks.length === 1 ? (chunks[0] ?? Buffer.alloc(0)) : Buffer.concat(chunks);
-            const inflateMs = performance.now() - t0;
-            resolveFrame({
-              payload: new Uint8Array(out.buffer, out.byteOffset, out.byteLength),
-              inflateMs,
-            });
-          });
-        }),
-    );
-    this.chain = task.then(
-      () => undefined,
-      () => undefined,
-    );
-    return task;
-  }
-
-  close(): void {
-    this.stream.destroy();
-  }
+    const payload = chunks.length === 1 ? (chunks[0] ?? Buffer.alloc(0)) : Buffer.concat(chunks);
+    return { payload, inflateMs: performance.now() - t0 };
+  };
 }
 
 export interface PhoneWireStats {
   rawSocketBytes: number;
   compressedFrameBytes: number;
   eventCompressedBytes: number;
-  inflatedBytes: number;
   frames: number;
-  connects: number;
   closes: number;
-  readonly inflateMs: number[];
-  readonly patchDecodeMs: number[];
-  resetSamples(): void;
+  inflateMs: number[];
+  patchDecodeMs: number[];
 }
 
-export interface PhoneController {
+export interface Phone {
+  /** Dials the owner's socket as the phone does, with `deflate=1`. */
+  readonly dial: ReturnType<typeof webSocketDial>;
+  readonly stats: PhoneWireStats;
+  /** Reads one frame per 1/hz seconds and leaves the rest in the kernel, or reads freely with null. */
   setSlowReaderHz(hz: number | null): void;
+  /** Destroys the socket, as a network that drops does. */
   hardDrop(): void;
+  /** Stops reading and writing without closing, as a suspended app's socket goes half-open. */
   blackhole(): void;
 }
 
-export function createPhoneDial(socketPath: string): {
-  readonly dial: ReturnType<typeof webSocketDial>;
-  readonly stats: PhoneWireStats;
-  readonly controls: PhoneController;
-} {
+type Listener = (event: {
+  readonly data: unknown;
+  readonly code?: number;
+  readonly reason?: string;
+}) => void;
+
+export function createPhone(socketPath: string): Phone {
   const stats: PhoneWireStats = {
     rawSocketBytes: 0,
     compressedFrameBytes: 0,
     eventCompressedBytes: 0,
-    inflatedBytes: 0,
     frames: 0,
-    connects: 0,
     closes: 0,
     inflateMs: [],
     patchDecodeMs: [],
-    resetSamples() {
-      this.inflateMs.length = 0;
-      this.patchDecodeMs.length = 0;
-    },
   };
-
   let slowReaderHz: number | null = null;
-  let activeSocket: {
-    hardDrop(): void;
-    blackhole(): void;
-  } | null = null;
-
-  const controls: PhoneController = {
-    setSlowReaderHz(hz) {
-      slowReaderHz = hz;
-    },
-    hardDrop() {
-      activeSocket?.hardDrop();
-    },
-    blackhole() {
-      activeSocket?.blackhole();
-    },
-  };
+  let active: { hardDrop(): void; blackhole(): void } | undefined;
 
   const createSocket = (url: string): WebSocketLike => {
     const parsed = new URL(url);
     parsed.searchParams.set("deflate", "1");
-    const wsUrl = `ws+unix://${socketPath}:${parsed.pathname}${parsed.search}`;
-
-    let socketBlackholed = false;
-    let rawSock: net.Socket | null = null;
-    const ws = new WebSocketCtor(wsUrl, {
+    let blackholed = false;
+    let raw: net.Socket | undefined;
+    const ws = new WebSocket(`ws+unix://${socketPath}:${parsed.pathname}${parsed.search}`, {
       perMessageDeflate: false,
       createConnection: () => {
-        const sock = net.createConnection(socketPath);
-        rawSock = sock;
-        sock.on("data", (chunk: Buffer) => {
-          if (!socketBlackholed) stats.rawSocketBytes += chunk.byteLength;
+        raw = net.createConnection(socketPath);
+        raw.on("data", (chunk: Buffer) => {
+          if (!blackholed) stats.rawSocketBytes += chunk.byteLength;
         });
-        return sock;
+        return raw;
       },
     });
     ws.binaryType = "arraybuffer";
-    stats.connects++;
 
-    activeSocket = {
+    active = {
       hardDrop() {
-        if (rawSock !== null) {
-          rawSock.destroy();
-        } else {
-          ws.terminate();
-        }
+        if (raw === undefined) ws.terminate();
+        else raw.destroy();
       },
       blackhole() {
-        socketBlackholed = true;
-        if (rawSock !== null) {
-          const sock = rawSock;
-          sock.pause();
-          sock.removeAllListeners("data");
-          Object.defineProperty(sock, "write", {
-            value: () => true,
-            configurable: true,
-            writable: true,
-          });
-        }
+        blackholed = true;
+        if (raw === undefined) return;
+        raw.pause();
+        raw.removeAllListeners("data");
+        Object.defineProperty(raw, "write", {
+          value: () => true,
+          configurable: true,
+          writable: true,
+        });
       },
     };
 
-    const inflater = new RawFrameInflater();
-    const openListeners = new Set<() => void>();
-    const closeListeners = new Set<
-      (event: { readonly code?: number; readonly reason?: string }) => void
-    >();
-    const messageListeners = new Set<(event: { readonly data: unknown }) => void>();
-
-    const emitMessage = (data: unknown) => {
-      for (const fn of messageListeners) {
+    const inflate = createInflater();
+    const listeners = {
+      open: new Set<Listener>(),
+      close: new Set<Listener>(),
+      message: new Set<Listener>(),
+    };
+    const emit = (data: unknown) => {
+      for (const fn of listeners.message) {
         const t0 = performance.now();
         fn({ data });
         stats.patchDecodeMs.push(performance.now() - t0);
       }
     };
 
-    const pending: { readonly data: WsRawData; readonly isBinary: boolean }[] = [];
-    let pacingTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastDeliveredAt = 0;
-
-    const recordInflated = (wireBytes: number, payload: Uint8Array, inflateMs: number) => {
-      stats.inflatedBytes += payload.byteLength;
-      stats.inflateMs.push(inflateMs);
-      if (payload.byteLength > 0 && (payload[0] === TAG_EVENT || payload[0] === TAG_PATCH)) {
-        stats.eventCompressedBytes += wireBytes;
-      }
-      emitMessage(payload);
-    };
-
-    const deliverOne = (raw: WsRawData, isBinary: boolean) => {
-      if (socketBlackholed) return;
-      if (!isBinary) {
-        const text = Buffer.isBuffer(raw)
-          ? raw.toString("utf8")
-          : Array.isArray(raw)
-            ? Buffer.concat(raw).toString("utf8")
-            : Buffer.from(raw).toString("utf8");
-        stats.compressedFrameBytes += Buffer.byteLength(text);
-        stats.frames++;
-        emitMessage(text);
-        return;
-      }
-      const bytes = Buffer.isBuffer(raw)
-        ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-        : Array.isArray(raw)
-          ? new Uint8Array(Buffer.concat(raw))
-          : new Uint8Array(raw);
+    const deliver = (data: WsRawData, isBinary: boolean) => {
+      if (blackholed) return;
+      const bytes = Buffer.isBuffer(data)
+        ? data
+        : Array.isArray(data)
+          ? Buffer.concat(data)
+          : Buffer.from(data);
       stats.compressedFrameBytes += bytes.byteLength;
       stats.frames++;
-      if (inflater.canSync) {
-        try {
-          const { payload, inflateMs } = inflater.inflateSync(bytes);
-          if (!socketBlackholed) recordInflated(bytes.byteLength, payload, inflateMs);
-        } catch {
-          ws.close(1002, "inflate error");
-        }
+      if (!isBinary) {
+        emit(bytes.toString("utf8"));
         return;
       }
-      void inflater
-        .inflateAsync(bytes)
-        .then(({ payload, inflateMs }) => {
-          if (socketBlackholed) return;
-          recordInflated(bytes.byteLength, payload, inflateMs);
-        })
-        .catch(() => {
-          ws.close(1002, "inflate error");
-        });
+      try {
+        const { payload, inflateMs } = inflate(bytes);
+        stats.inflateMs.push(inflateMs);
+        if (payload[0] === TAG_EVENT || payload[0] === TAG_PATCH) {
+          stats.eventCompressedBytes += bytes.byteLength;
+        }
+        emit(new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength));
+      } catch {
+        ws.close(1002, "inflate error");
+      }
     };
 
+    const queue: { readonly data: WsRawData; readonly isBinary: boolean }[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastReadAt = 0;
     const pump = () => {
-      pacingTimer = null;
-      if (socketBlackholed) return;
-      const next = pending.shift();
+      timer = undefined;
+      if (blackholed) return;
+      const next = queue.shift();
       if (next === undefined) {
         ws.resume();
         return;
       }
-      lastDeliveredAt = performance.now();
-      deliverOne(next.data, next.isBinary);
-      if (slowReaderHz !== null && slowReaderHz > 0) {
-        const interval = 1000 / slowReaderHz;
-        if (pending.length > 0) {
-          pacingTimer = setTimeout(pump, interval);
-        } else {
-          pacingTimer = setTimeout(() => {
-            pacingTimer = null;
-            if (!socketBlackholed) ws.resume();
-          }, interval);
-        }
-      } else {
-        for (let item = pending.shift(); item !== undefined; item = pending.shift()) {
-          deliverOne(item.data, item.isBinary);
-        }
-        ws.resume();
-      }
+      lastReadAt = performance.now();
+      deliver(next.data, next.isBinary);
+      timer = setTimeout(pump, slowReaderHz === null ? 0 : 1000 / slowReaderHz);
     };
 
     ws.on("open", () => {
-      if (socketBlackholed) return;
-      for (const fn of openListeners) fn();
+      if (blackholed) return;
+      for (const fn of listeners.open) fn({ data: undefined });
     });
     ws.on("message", (data, isBinary) => {
-      if (socketBlackholed) return;
-      if (slowReaderHz !== null && slowReaderHz > 0) {
-        const interval = 1000 / slowReaderHz;
-        const now = performance.now();
-        if (pending.length === 0 && pacingTimer === null && now - lastDeliveredAt >= interval) {
-          lastDeliveredAt = now;
-          deliverOne(data, isBinary);
-          ws.pause();
-          pacingTimer = setTimeout(() => {
-            pacingTimer = null;
-            if (pending.length > 0) pump();
-            else if (!socketBlackholed) ws.resume();
-          }, interval);
-          return;
-        }
-        ws.pause();
-        pending.push({ data, isBinary });
-        if (pacingTimer === null) {
-          const wait = Math.max(0, interval - (now - lastDeliveredAt));
-          pacingTimer = setTimeout(pump, wait);
-        }
+      if (blackholed) return;
+      if (slowReaderHz === null) {
+        deliver(data, isBinary);
         return;
       }
-      deliverOne(data, isBinary);
+      ws.pause();
+      queue.push({ data, isBinary });
+      if (timer !== undefined) return;
+      const wait = 1000 / slowReaderHz - (performance.now() - lastReadAt);
+      if (wait > 0) timer = setTimeout(pump, wait);
+      else pump();
     });
     ws.on("close", (code, reason) => {
-      if (pacingTimer !== null) {
-        clearTimeout(pacingTimer);
-        pacingTimer = null;
-      }
-      inflater.close();
+      clearTimeout(timer);
       stats.closes++;
-      if (socketBlackholed) return;
-      const reasonText = reason.toString("utf8");
-      for (const fn of closeListeners) fn({ code, reason: reasonText });
+      if (blackholed) return;
+      for (const fn of listeners.close) {
+        fn({ data: undefined, code, reason: reason.toString("utf8") });
+      }
     });
     ws.on("error", () => undefined);
-
-    function addEventListener(type: "open", listener: () => void): void;
-    function addEventListener(
-      type: "close",
-      listener: (event: { readonly code?: number; readonly reason?: string }) => void,
-    ): void;
-    function addEventListener(
-      type: "message",
-      listener: (event: { readonly data: unknown }) => void,
-    ): void;
-    function addEventListener(
-      type: "open" | "close" | "message",
-      listener: (event: {
-        readonly data: unknown;
-        readonly code?: number;
-        readonly reason?: string;
-      }) => void,
-    ): void {
-      if (type === "open") {
-        openListeners.add(() => listener({ data: undefined }));
-      } else if (type === "close") {
-        closeListeners.add((event) =>
-          listener({ data: undefined, code: event.code, reason: event.reason }),
-        );
-      } else {
-        messageListeners.add((event) => listener(event));
-      }
-    }
 
     return {
       get readyState() {
@@ -715,32 +428,26 @@ export function createPhoneDial(socketPath: string): {
       },
       binaryType: "arraybuffer",
       send(data) {
-        if (socketBlackholed) return;
-        ws.send(data);
+        if (!blackholed) ws.send(data);
       },
       close() {
-        if (pacingTimer !== null) {
-          clearTimeout(pacingTimer);
-          pacingTimer = null;
-        }
-        inflater.close();
-        if (socketBlackholed && rawSock !== null) {
-          rawSock.destroy();
-          return;
-        }
-        try {
-          ws.close();
-        } catch {
-          ws.terminate();
-        }
+        clearTimeout(timer);
+        if (blackholed && raw !== undefined) raw.destroy();
+        else ws.close();
       },
-      addEventListener,
+      addEventListener(type: "open" | "close" | "message", listener: Listener) {
+        listeners[type].add(listener);
+      },
     };
   };
 
   return {
     dial: webSocketDial("ws://nyte/api/control", { create: createSocket }),
     stats,
-    controls,
+    setSlowReaderHz(hz) {
+      slowReaderHz = hz;
+    },
+    hardDrop: () => active?.hardDrop(),
+    blackhole: () => active?.blackhole(),
   };
 }
