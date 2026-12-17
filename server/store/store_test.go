@@ -241,20 +241,34 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
+	type part struct {
+		Type string `json:"type"`
+		Path string `json:"path,omitzero"`
+		Name string `json:"name,omitzero"`
+		Mime string `json:"mime,omitzero"`
+		Size int64  `json:"size,omitzero"`
+	}
 	type body struct {
 		Role  string `json:"role"`
-		Parts []struct {
-			Type string `json:"type"`
-			Path string `json:"path,omitzero"`
-			Name string `json:"name,omitzero"`
-			Mime string `json:"mime,omitzero"`
-			Size int64  `json:"size,omitzero"`
-		} `json:"parts,omitzero"`
+		Parts []part `json:"parts,omitzero"`
 	}
 
 	chat := id.NewChat()
 	if _, ok := s.ChatSequence(chat); ok {
 		t.Fatal("missing chat reported sequence")
+	}
+
+	// asked writes a message of the owner's under parent, with the run it
+	// started done.
+	asked := func(tx *store.Tx, parent *id.Entry) (id.Entry, id.Run, error) {
+		u, r := id.NewEntry(), id.NewRun()
+		if _, err := store.Append(ctx, tx, chat, u, parent, r, body{Role: "user"}); err != nil {
+			return u, r, err
+		}
+		if err := store.AdmitRun(ctx, tx, r, chat, u); err != nil {
+			return u, r, err
+		}
+		return u, r, store.SetRunStatus(ctx, tx, store.Run{ID: r, Chat: chat}, store.RunCompleted, "", "")
 	}
 
 	var userEntries []id.Entry
@@ -268,19 +282,12 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 		}
 		var parent *id.Entry
 		for i := range 6 {
-			u := id.NewEntry()
-			r := id.NewRun()
+			u, r, err := asked(tx, parent)
+			if err != nil {
+				return err
+			}
 			runs = append(runs, r)
 			userEntries = append(userEntries, u)
-			if _, err := store.Append(ctx, tx, chat, u, parent, r, body{Role: "user"}); err != nil {
-				return err
-			}
-			if err := store.AdmitRun(ctx, tx, r, chat, u); err != nil {
-				return err
-			}
-			if err := store.SetRunStatus(ctx, tx, store.Run{ID: r, Chat: chat}, store.RunCompleted, "", ""); err != nil {
-				return err
-			}
 			p := u
 			// On turn 2, include a mid-run compaction (same run).
 			if i == 2 {
@@ -316,27 +323,11 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			parent = &p
 		}
 		// Add an edited sibling of root userEntries[0] and of userEntries[4].
-		editRoot := id.NewEntry()
-		editRootRun := id.NewRun()
-		if _, err := store.Append(ctx, tx, chat, editRoot, nil, editRootRun, body{Role: "user"}); err != nil {
+		if _, _, err := asked(tx, nil); err != nil {
 			return err
 		}
-		if err := store.AdmitRun(ctx, tx, editRootRun, chat, editRoot); err != nil {
-			return err
-		}
-		if err := store.SetRunStatus(ctx, tx, store.Run{ID: editRootRun, Chat: chat}, store.RunCompleted, "", ""); err != nil {
-			return err
-		}
-		edit4 := id.NewEntry()
-		edit4Run := id.NewRun()
 		// Parent of userEntries[4] is standaloneCompaction.
-		if _, err := store.Append(ctx, tx, chat, edit4, &standaloneCompaction, edit4Run, body{Role: "user"}); err != nil {
-			return err
-		}
-		if err := store.AdmitRun(ctx, tx, edit4Run, chat, edit4); err != nil {
-			return err
-		}
-		if err := store.SetRunStatus(ctx, tx, store.Run{ID: edit4Run, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+		if _, _, err := asked(tx, &standaloneCompaction); err != nil {
 			return err
 		}
 		return store.MoveHead(ctx, tx, chat, head)
@@ -421,15 +412,7 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 	if err = s.Write(ctx, func(tx *store.Tx) error {
 		u := id.NewEntry()
 		r := runs[len(runs)-1]
-		var msg body
-		msg.Role = "user"
-		msg.Parts = append(msg.Parts, struct {
-			Type string `json:"type"`
-			Path string `json:"path,omitzero"`
-			Name string `json:"name,omitzero"`
-			Mime string `json:"mime,omitzero"`
-			Size int64  `json:"size,omitzero"`
-		}{Type: "file", Path: "/tmp/a.png", Name: "a.png", Mime: "image/png", Size: 123})
+		msg := body{Role: "user", Parts: []part{{Type: "file", Path: "/tmp/a.png", Name: "a.png", Mime: "image/png", Size: 123}}}
 		_, err := store.Append(ctx, tx, chat, u, &head, r, msg)
 		return err
 	}); err != nil {
@@ -500,15 +483,8 @@ func TestOutlineTailAndUserSiblingsAndChatSequence(t *testing.T) {
 			}
 			offParent = off
 		}
-		branchRun := id.NewRun()
-		branchTip = id.NewEntry()
-		if _, err := store.Append(ctx, tx, chat, branchTip, &head, branchRun, body{Role: "user"}); err != nil {
-			return err
-		}
-		if err := store.AdmitRun(ctx, tx, branchRun, chat, branchTip); err != nil {
-			return err
-		}
-		if err := store.SetRunStatus(ctx, tx, store.Run{ID: branchRun, Chat: chat}, store.RunCompleted, "", ""); err != nil {
+		var err error
+		if branchTip, _, err = asked(tx, &head); err != nil {
 			return err
 		}
 		return store.MoveHead(ctx, tx, chat, branchTip)
