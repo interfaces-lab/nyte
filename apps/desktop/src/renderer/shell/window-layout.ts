@@ -36,7 +36,9 @@ type StorageArea = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /**
  * Whether this native window shows the shared desk: the first window to open does, and keeps it
  * across reloads while it renews a lease every few seconds; a window opened beside a live holder
- * gets a desk of its own. A window that stops renewing, closed or crashed, frees it.
+ * gets a desk of its own, and keeps that one across reloads too, even when the holder reloads at
+ * the same moment and its lease is briefly free. A window that stops renewing, closed or crashed,
+ * frees it for the next window that opens.
  */
 export function claimMainDesk(input: {
   readonly local: StorageArea | undefined;
@@ -48,7 +50,11 @@ export function claimMainDesk(input: {
 
   if (local === undefined) return true;
 
-  if (session?.getItem(HELD_KEY) !== "1") {
+  const held = session?.getItem(HELD_KEY) === "1";
+
+  if (!held && (session?.getItem(WINDOW_DESK_KEY) ?? "") !== "") return false;
+
+  if (!held) {
     const lease = readLease(local.getItem(MAIN_LEASE_KEY));
 
     if (lease !== undefined && lease.window !== input.window && input.now - lease.at < LEASE_MS) {

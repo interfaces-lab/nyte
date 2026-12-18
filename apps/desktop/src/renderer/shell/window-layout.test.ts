@@ -267,6 +267,22 @@ test("the first window takes the shared desk, a second one beside it doesn't, an
   expect(claimMainDesk({ local, session: first, window: "a2", now: 3000 })).toBe(true);
 });
 
+test("windows reloading together each come back to their own desk, though the holder's lease is free between", () => {
+  const local = memory();
+  const holder = memory();
+  const beside = memory();
+
+  expect(claimMainDesk({ local, session: holder, window: "a", now: 1000 })).toBe(true);
+  expect(claimMainDesk({ local, session: beside, window: "b", now: 2000 })).toBe(false);
+  const own = windowDesk(false, beside, () => "beside");
+
+  local.removeItem("nyte.desktop.main-desk");
+
+  expect(claimMainDesk({ local, session: beside, window: "b2", now: 3000 })).toBe(false);
+  expect(windowDesk(false, beside, () => "other")).toEqual(own);
+  expect(claimMainDesk({ local, session: holder, window: "a2", now: 3100 })).toBe(true);
+});
+
 test("a holder that stopped renewing frees the shared desk for the next window", () => {
   const local = memory();
 
