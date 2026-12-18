@@ -1,5 +1,5 @@
 diff --git a/dist/components/File.js b/dist/components/File.js
-index e715452..530d2cd 100644
+index e715452aa752ce40908c753f23b07b27cab4dfac..530d2cdb8ba76c66f11bd513894a629762b10072 100644
 --- a/dist/components/File.js
 +++ b/dist/components/File.js
 @@ -842,6 +842,7 @@ var File = class {
@@ -11,7 +11,7 @@ index e715452..530d2cd 100644
  		if (this.fileRenderer.getLineCount(file) > tokenizeMaxLength) return;
  		await workerManager.primeFileHighlightCache(file).catch((error) => {
 diff --git a/dist/editor/command.d.ts b/dist/editor/command.d.ts
-index 7f0b4b3..ac8d6b0 100644
+index 7f0b4b365348ab6c80ae75617fec0d30cef3d1fb..ac8d6b0da812d3d9022a7015669f3d44087919ac 100644
 --- a/dist/editor/command.d.ts
 +++ b/dist/editor/command.d.ts
 @@ -1,5 +1,5 @@
@@ -22,7 +22,7 @@ index 7f0b4b3..ac8d6b0 100644
  type KeyboardModifier = 'cmdOrCtrl' | 'shift' | 'alt' | 'ctrl' | 'cmd';
  type EditorShortcut = KeyboardKey | `${KeyboardModifier}+${KeyboardKey}` | `${KeyboardModifier}+${KeyboardModifier}+${KeyboardKey}`;
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index a23eed9..355638a 100644
+index a23eed91f24b119e362e7aef01a0ac80c91a547c..355638a192035dc3f6eca5a3fd59319b966f2a45 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -4,7 +4,7 @@ import { DiffsHighlighter } from "../highlighter/DiffsHighlighter.js";
@@ -86,7 +86,7 @@ index a23eed9..355638a 100644
    focus(options?: EditorFocusOptions): void;
    blur(): void;
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index 04d0d38..6d0f963 100644
+index 04d0d385ca25c2b498b2c5e5af99d1ee349e3ea1..8d37a861f3c4049cc6814d9e1589b4a6a4aa1392 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -1,6 +1,6 @@
@@ -341,52 +341,75 @@ index 04d0d38..6d0f963 100644
  				this.#replaceSelectEventListeners(selectEventDisposes);
  				if (e.shiftKey) {
  					const primarySelection = this.#selections?.at(-1);
-@@ -1250,8 +1378,42 @@ var Editor = class {
+@@ -1250,8 +1378,65 @@ var Editor = class {
  						getSoftLineOffsets: this.#isWrap ? (line) => this.#wrapLineTextOrWholeLine(line) : void 0,
  						resolveRenderableLine: this.#resolveRenderableLine
  					};
 -					if (e.shiftKey) this.#updateSelections(mapSelectionShift(textDocument, this.#selections, mvShortcut, cursorMoveOptions));
 -					else this.#updateSelections(mapCursorMove(textDocument, this.#selections, mvShortcut, cursorMoveOptions));
 +					const vertical = mvShortcut === "up" || mvShortcut === "down";
++					const rowsOf = (line) => {
++						const offsets = this.#isWrap ? this.#wrapLineTextOrWholeLine(line) : void 0;
++						return offsets !== void 0 && offsets.length > 1 ? offsets : [0, textDocument.getLineLength(line)];
++					};
++					const rowOf = (rows, character) => {
++						for (let i = 0; i < rows.length - 2; i++) if (character <= rows[i + 1]) return i;
++						return rows.length - 2;
++					};
++					const moveFrom = (selection) => e.shiftKey ? getCaretPosition(selection) : mvShortcut === "up" ? selection.start : selection.end;
 +					const kept = this.#verticalGoal;
-+					const same = kept !== void 0 && kept.carets.length === this.#selections.length && this.#selections.every((selection, index) => comparePosition(getCaretPosition(selection), kept.carets[index]) === 0);
-+					const goals = vertical && same ? kept.goals : this.#selections.map((selection) => getCaretPosition(selection).character);
++					const same = vertical && kept !== void 0 && kept.carets.length === this.#selections.length && this.#selections.every((selection, index) => comparePosition(moveFrom(selection), kept.carets[index]) === 0);
++					const goals = vertical ? same ? [...kept.goals] : this.#selections.map((selection) => {
++						const from = moveFrom(selection);
++						const rows = rowsOf(from.line);
++						return from.character - rows[rowOf(rows, from.character)];
++					}) : void 0;
 +					const moved = e.shiftKey ? mapSelectionShift(textDocument, this.#selections, mvShortcut, cursorMoveOptions) : mapCursorMove(textDocument, this.#selections, mvShortcut, cursorMoveOptions);
-+					const unwrapped = (line) => !this.#isWrap || this.#wrapLineTextOrWholeLine(line).length <= 2;
-+					const placed = (vertical || mvShortcut === "end") && moved.length === goals.length ? moved.map((selection, index) => {
++					const direction = mvShortcut === "up" ? -1 : 1;
++					const placed = vertical || mvShortcut === "end" ? moved.map((selection, index) => {
 +						const caret = getCaretPosition(selection);
-+						const from = getCaretPosition(this.#selections[index] ?? selection);
-+						if (!unwrapped(caret.line) || !unwrapped(from.line)) return selection;
++						const original = this.#selections[index];
++						const from = vertical ? moveFrom(original) : getCaretPosition(original);
 +						const lineText = textDocument.getLineText(caret.line);
-+						const trimmedEnd = lineText.trimEnd().length;
-+						if (vertical && caret.line === from.line) return selection;
-+						const goal = vertical ? goals[index] ?? caret.character : from.line === caret.line && from.character < trimmedEnd && trimmedEnd < lineText.length ? trimmedEnd : caret.character;
-+						const character = Math.min(goal, lineText.length);
++						let character = caret.character;
++						if (vertical) {
++							const targetRows = rowsOf(caret.line);
++							let targetRow = direction < 0 ? targetRows.length - 2 : 0;
++							if (caret.line === from.line) {
++								const nextRow = rowOf(targetRows, from.character) + direction;
++								targetRow = nextRow >= 0 && nextRow < targetRows.length - 1 ? nextRow : -1;
++							}
++							if (targetRow >= 0) character = snapCharacterToGraphemeBoundary(lineText, Math.min(targetRows[targetRow] + goals[index], targetRows[targetRow + 1]));
++							else {
++								character = Math.min(character, lineText.length);
++								if (character !== from.character) goals[index] = character - targetRows[rowOf(targetRows, character)];
++							}
++						} else {
++							if (rowsOf(caret.line).length > 2) return selection;
++							const trimmedEnd = lineText.trimEnd().length;
++							if (from.line === caret.line && from.character < trimmedEnd && trimmedEnd < lineText.length) character = trimmedEnd;
++						}
 +						if (character === caret.character) return selection;
 +						const position = {
 +							line: caret.line,
 +							character
 +						};
-+						if (isCollapsedSelection(selection)) return {
++						const collapsed = {
 +							start: position,
 +							end: position,
 +							direction: 0
 +						};
-+						return createSelectionFrom(getSelectionAnchor(selection), {
-+							start: position,
-+							end: position,
-+							direction: 0
-+						});
++						return e.shiftKey ? createSelectionFrom(original, collapsed) : collapsed;
 +					}) : moved;
 +					this.#updateSelections(placed);
 +					this.#verticalGoal = vertical ? {
 +						goals,
-+						carets: placed.map((selection) => getCaretPosition(selection))
++						carets: placed.map(getCaretPosition)
 +					} : void 0;
  					this.#scrollToPrimaryCaret();
  					e.preventDefault();
  					return;
-@@ -1281,20 +1443,23 @@ var Editor = class {
+@@ -1281,20 +1466,23 @@ var Editor = class {
  				if (!targetIsContentElement(e)) return;
  				e.preventDefault();
  				if (this.#isDeletedTextSelectionActive()) e.clipboardData?.setData("text", this.#deletedTextForClipboard());
@@ -412,7 +435,7 @@ index 04d0d38..6d0f963 100644
  				const clipboardData = e.clipboardData;
  				const textDocument = this.#editSession?.document;
  				if (clipboardData === null || textDocument === void 0) return;
-@@ -1307,6 +1472,10 @@ var Editor = class {
+@@ -1307,6 +1495,10 @@ var Editor = class {
  						if (Array.isArray(selectionTexts) && selectionTexts.length === selectionCount) text = selectionTexts;
  					} catch {}
  				}
@@ -423,7 +446,7 @@ index 04d0d38..6d0f963 100644
  				this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  			}),
  			addEventListener(contentEl, "beforeinput", (e) => {
-@@ -1438,6 +1607,13 @@ var Editor = class {
+@@ -1438,6 +1630,13 @@ var Editor = class {
  				} catch {}
  			}
  			const textDocument = this.#editSession?.document;
@@ -437,7 +460,7 @@ index 04d0d38..6d0f963 100644
  			if (textDocument != null) this.#replaceSelectionText(Array.isArray(text) ? text.map((t) => textDocument.normalizeEol(t)) : textDocument.normalizeEol(text), void 0, true, "document");
  		}
  	};
-@@ -1453,9 +1629,20 @@ var Editor = class {
+@@ -1453,9 +1652,20 @@ var Editor = class {
  	get #activeContentOffset() {
  		if (this.#isDiff && this.#diffSyle === "split" && this.#isWrap) return this.#contentOffset;
  	}
@@ -458,7 +481,7 @@ index 04d0d38..6d0f963 100644
  		switch (command) {
  			case "openSearchPanel":
  				this.#openSearchPanel("find");
-@@ -1549,7 +1736,7 @@ var Editor = class {
+@@ -1549,7 +1759,7 @@ var Editor = class {
  						const outdent = command === "outdent" || command === "indentLess";
  						const lineBased = command === "indentLess" || command === "indentMore";
  						if (startLine !== selection.end.line || outdent || lineBased) {
@@ -467,7 +490,7 @@ index 04d0d38..6d0f963 100644
  							for (const edit of ret[0]) {
  								const line = edit.range.start.line;
  								if (!editedLines.has(line)) {
-@@ -1562,7 +1749,7 @@ var Editor = class {
+@@ -1562,7 +1772,7 @@ var Editor = class {
  							const text = textDocument.charAt({
  								line: startLine,
  								character: 0
@@ -476,7 +499,7 @@ index 04d0d38..6d0f963 100644
  							edits.push({
  								range: selection,
  								newText: text
-@@ -1636,6 +1823,14 @@ var Editor = class {
+@@ -1636,6 +1846,14 @@ var Editor = class {
  			case "redo": this.#applyHistoryChange(command);
  		}
  	}
@@ -491,7 +514,7 @@ index 04d0d38..6d0f963 100644
  	#applyHistoryChange(command) {
  		const textDocument = this.#editSession?.document;
  		if (textDocument == null) return;
-@@ -1921,23 +2116,78 @@ var Editor = class {
+@@ -1921,23 +2139,78 @@ var Editor = class {
  		if (typeof process !== "undefined" && process.env.NODE_ENV === "development" && this.#options.__debug === true) console.log(`[diffs/editor] re-render in: ${round(performance.now() - t2)}ms,`, `tokenize in: ${round(t2 - t)}ms (${dirtyLines?.size ?? 0} dirty lines)`);
  	}
  	#handleInput(inputType, data) {
@@ -572,7 +595,7 @@ index 04d0d38..6d0f963 100644
  			case "deleteContentForward":
  				this.#deleteSelectionText(true);
  				break;
-@@ -1972,7 +2222,8 @@ var Editor = class {
+@@ -1972,7 +2245,8 @@ var Editor = class {
  				}
  				request.restore = void 0;
  				this.#contentElement?.focus({ preventScroll });
@@ -582,7 +605,7 @@ index 04d0d38..6d0f963 100644
  			};
  			const request = {
  				frame,
-@@ -2067,6 +2318,12 @@ var Editor = class {
+@@ -2067,6 +2341,12 @@ var Editor = class {
  		if (preventScroll) this.#focus(selection, true);
  		else this.#scrollToPrimaryCaret();
  	}
@@ -595,7 +618,7 @@ index 04d0d38..6d0f963 100644
  	#syncNativeSelection(selection) {
  		const exact = this.#setWindowSelection(selection);
  		this.#suppressNativeSelectionSync = !exact;
-@@ -2352,6 +2609,41 @@ var Editor = class {
+@@ -2352,6 +2632,41 @@ var Editor = class {
  			if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) this.#updateSelections(this.#selections ?? []);
  		});
  	}
@@ -637,7 +660,7 @@ index 04d0d38..6d0f963 100644
  	#updateAltColumnSelections() {
  		const drag = this.#altColumnDrag;
  		const selectionStart = this.#selectionStart;
-@@ -2848,7 +3140,10 @@ var Editor = class {
+@@ -2848,7 +3163,10 @@ var Editor = class {
  			this.#overlayElements?.clear();
  			this.#selectionAction?.cleanup();
  			this.#selectionAction = void 0;
@@ -649,7 +672,7 @@ index 04d0d38..6d0f963 100644
  			return;
  		}
  		const fragment = document.createDocumentFragment();
-@@ -2879,7 +3174,23 @@ var Editor = class {
+@@ -2879,7 +3197,23 @@ var Editor = class {
  		this.#overlayElements?.clear();
  		this.#overlayElements = renderCtx.elements;
  		this.#updateSelectionActionPopover();
@@ -674,7 +697,7 @@ index 04d0d38..6d0f963 100644
  	}
  	#renderCarets() {
  		const carets = this.#carets;
-@@ -3477,9 +3788,10 @@ var Editor = class {
+@@ -3477,9 +3811,10 @@ var Editor = class {
  		return getSelectionClipboardTexts(textDocument, selections);
  	}
  	/** Writes both the portable text and the selection pairing metadata. */
@@ -686,7 +709,7 @@ index 04d0d38..6d0f963 100644
  		if (selectionTexts.length > 1) clipboardData.setData(MULTI_SELECTION_CLIPBOARD_TYPE, JSON.stringify(selectionTexts));
  	}
  	#cutSelectionText() {
-@@ -3512,7 +3824,7 @@ var Editor = class {
+@@ -3512,7 +3847,7 @@ var Editor = class {
  		textDocument.setLastUndoSelectionsAfter(nextSelections);
  		this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
@@ -695,7 +718,7 @@ index 04d0d38..6d0f963 100644
  		if (selections === void 0) return;
  		const textDocument = this.#editSession?.document;
  		const primarySelection = selections.at(-1);
-@@ -3521,7 +3833,7 @@ var Editor = class {
+@@ -3521,7 +3856,7 @@ var Editor = class {
  			start: textDocument.offsetAt(primarySelection.start),
  			end: textDocument.offsetAt(primarySelection.end),
  			text: Array.isArray(text) ? text.join("\n") : text
@@ -705,7 +728,7 @@ index 04d0d38..6d0f963 100644
  	}
  	#deleteSelectionText(forward = false) {
 diff --git a/dist/editor/selection.js b/dist/editor/selection.js
-index 0fd8a1a..365d125 100644
+index 0fd8a1ad7fe7d702b57acbeced7ed18569e187fd..365d125097b0ced9c20ff5a13afc83d6565164f8 100644
 --- a/dist/editor/selection.js
 +++ b/dist/editor/selection.js
 @@ -40,7 +40,7 @@ function convertSelection(range, direction = 0) {
@@ -1183,7 +1206,7 @@ index 0fd8a1a..365d125 100644
  //# sourceMappingURL=selection.js.map
 \ No newline at end of file
 diff --git a/dist/highlighter/shiki-editor.js b/dist/highlighter/shiki-editor.js
-index 8168f70..a832db8 100644
+index 8168f7078eb34ce3ac7da78137d669a95d60c339..a832db8e01f13eacd2810cb9cc87bef3a8735058 100644
 --- a/dist/highlighter/shiki-editor.js
 +++ b/dist/highlighter/shiki-editor.js
 @@ -4,6 +4,8 @@ import { EncodedTokenMetadata, INITIAL } from "shiki/textmate";
@@ -1268,7 +1291,7 @@ index 8168f70..a832db8 100644
  		if (!this.#listening) {
  			globalThis.addEventListener("message", this.#onMessage);
 diff --git a/dist/model/FileModel.d.ts b/dist/model/FileModel.d.ts
-index 8b721ef..832b410 100644
+index 8b721efb490c0e9194ac5235afc61427594b51a1..832b410253ebbc065f6f7404619739af125e2f39 100644
 --- a/dist/model/FileModel.d.ts
 +++ b/dist/model/FileModel.d.ts
 @@ -29,6 +29,8 @@ declare class FileModel {
@@ -1281,7 +1304,7 @@ index 8b721ef..832b410 100644
    get lines(): readonly string[];
    /** The text of a line, with its line break. */
 diff --git a/dist/model/FileModel.js b/dist/model/FileModel.js
-index 8e20d23..32c6f84 100644
+index 8e20d232cecd3ce616d6944bc9719adc0f1bca96..32c6f849f5599167b44a1a9053dc61c36357bf8c 100644
 --- a/dist/model/FileModel.js
 +++ b/dist/model/FileModel.js
 @@ -1,5 +1,6 @@
@@ -1332,7 +1355,7 @@ index 8e20d23..32c6f84 100644
  			changedLines,
  			removedLineIds,
 diff --git a/dist/renderers/FileRenderer.d.ts b/dist/renderers/FileRenderer.d.ts
-index 5202b9d..600fcf3 100644
+index 5202b9d989e30dbdbc032f13cea20f94b8ae0791..600fcf3cffe4c5183a81999c047e190b8baf16c8 100644
 --- a/dist/renderers/FileRenderer.d.ts
 +++ b/dist/renderers/FileRenderer.d.ts
 @@ -124,6 +124,8 @@ declare class FileRenderer<LAnnotation = undefined> {
@@ -1345,7 +1368,7 @@ index 5202b9d..600fcf3 100644
    getLineCount(file: FileContents): number;
    private modelFor;
 diff --git a/dist/renderers/FileRenderer.js b/dist/renderers/FileRenderer.js
-index ead760f..8c135b5 100644
+index ead760f2fbf2c94a7d972b918f689c9cef1156d9..8c135b57e90d6656fed13a2dc585ed8c97359219 100644
 --- a/dist/renderers/FileRenderer.js
 +++ b/dist/renderers/FileRenderer.js
 @@ -293,7 +293,7 @@ var FileRenderer = class {
@@ -1389,7 +1412,7 @@ index ead760f..8c135b5 100644
  		const canRenderFile = this.canRenderFile(file, options, forcePlainText);
  		const newRenderRange = !areRenderRangesEqual(this.renderCache.renderRange, renderRange);
 diff --git a/dist/utils/areFileTargetsEqual.js b/dist/utils/areFileTargetsEqual.js
-index c0369b2..e87a10c 100644
+index c0369b2520bff163761dfc58182ebd81f459df75..e87a10ca101e3dad832db23bce2cf423a9aefe4a 100644
 --- a/dist/utils/areFileTargetsEqual.js
 +++ b/dist/utils/areFileTargetsEqual.js
 @@ -1,5 +1,6 @@
