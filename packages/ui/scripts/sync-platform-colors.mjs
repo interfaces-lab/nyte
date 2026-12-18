@@ -6,6 +6,8 @@ const outputPath = join(import.meta.dirname, "..", "src", "platform-colors.ts");
 
 const rampsPath = join(import.meta.dirname, "..", "src", "platform-ramps.ts");
 
+const nativePath = join(import.meta.dirname, "..", "src", "tokens.native.ts");
+
 const check = process.argv.includes("--check");
 
 const tokenDirectory = join(import.meta.dirname, "..", "src", "styles");
@@ -20,14 +22,18 @@ const roles = roleGroups.get("roles").values;
 
 const tinted = roleGroups.get("tinted").values;
 
-const transparency = (await readGroups(join(tokenDirectory, "tokens.stylex.ts"))).get(
-  "transparency",
-).values;
+const tokenGroups = await readGroups(join(tokenDirectory, "tokens.stylex.ts"));
+
+const sizing = ["transparency", "typography", "spacing", "components"].map(
+  (name) => tokenGroups.get(name).values,
+);
+
+const schema = await readGroups(join(tokenDirectory, "schema.stylex.ts"));
 
 const defaults = (group) =>
   Object.entries(group).map(([name, value]) => [name, value.default ?? value]);
 
-const neutralDeclarations = Object.fromEntries([theme, roles, transparency].flatMap(defaults));
+const neutralDeclarations = Object.fromEntries([theme, roles, ...sizing].flatMap(defaults));
 
 let declared = neutralDeclarations;
 
@@ -160,26 +166,39 @@ const fromOklch = ({ l, c, h, alpha }) => {
   };
 };
 
-const evaluate = (expression, trail) => {
-  const tokens = expression
-    .replaceAll(/var\((--[a-z0-9-]+)\)/g, (_, name) => {
-      if (declared[name] === undefined) throw new Error(`${trail.at(-1)}: ${name} is undeclared`);
+const expand = (expression, trail) =>
+  expression.replaceAll(/var\((--[a-z0-9-]+)\)/g, (_, name) => {
+    if (declared[name] === undefined) throw new Error(`${trail.at(-1)}: ${name} is undeclared`);
 
-      return declared[name];
-    })
-    .replaceAll("%", "")
-    .match(/[\d.]+|[-+*/()]/g);
+    return `(${expand(declared[name], trail)})`;
+  });
+
+const evaluate = (expression, trail) => {
+  const tokens = expand(expression, trail)
+    .replaceAll(/%|px/g, "")
+    .match(/[a-z]+\(|[\d.]+|[-+*/(),]|up/g);
 
   let at = 0;
 
   const primary = () => {
     const token = tokens[at++];
 
-    if (token === "(") {
+    if (token === "(" || token === "calc(") {
       const inner = sum();
       at += 1;
 
       return inner;
+    }
+
+    if (token === "max(" || token === "min(" || token === "round(") {
+      if (token === "round(") at += 2;
+      const values = [sum()];
+
+      while (tokens[at++] === ",") values.push(sum());
+
+      return token === "round("
+        ? Math.ceil(values[0] / values[1]) * values[1]
+        : Math[token.slice(0, 3)](...values);
     }
 
     return Number.parseFloat(token);
@@ -437,9 +456,54 @@ const rampsOutput = `export const platformRamps = {\n${hues
   })
   .join("\n")}\n} as const;\n`;
 
+declared = neutralDeclarations;
+
+const property = (key) => (/^[a-z]\w*$/i.test(key) ? key : `"${key}"`);
+
+const lengths = (group) =>
+  Object.entries(schema.get(group).values)
+    .map(([key, value]) => `  ${property(key)}: ${evaluate(value, [key])},`)
+    .join("\n");
+
+const textSteps = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl", "code"];
+
+const textScale = textSteps
+  .map((step) => {
+    const fontSize = evaluate(`var(--nyte-font-size-${step})`, [step]);
+    const lineHeight = evaluate(`var(--nyte-line-height-${step})`, [step]);
+    const tracking = ["lg", "xl", "2xl", "3xl"].includes(step) ? "lg" : "base";
+    const em = Number.parseFloat(declared[`--nyte-letter-spacing-${tracking}`]);
+    const letterSpacing = Math.round(em * fontSize * 1000) / 1000 || 0;
+
+    return `  ${property(step)}: { fontSize: ${fontSize}, lineHeight: ${lineHeight}, letterSpacing: ${letterSpacing} },`;
+  })
+  .join("\n");
+
+const nativeOutput = `import { platformColors } from "./platform-colors.ts";
+
+/** NDS colour roles as hex, by colour scheme, for React Native. */
+export const colors = platformColors;
+
+/** NDS spacing in points, on the same 4-point steps as \`space\` on the web. */
+export const space = {
+${lengths("space")}
+} as const;
+
+/** NDS corner radii in points, named as \`radius\` on the web. */
+export const radius = {
+${lengths("radius")}
+} as const;
+
+/** NDS type sizes in points: each step's font size, line height and letter spacing. */
+export const text = {
+${textScale}
+} as const;
+`;
+
 const outputs = [
   [outputPath, `${neutralOutput}\n${scopesOutput}`],
   [rampsPath, rampsOutput],
+  [nativePath, nativeOutput],
 ];
 
 for (const [path, generated] of outputs) {

@@ -18,7 +18,10 @@ const nestedEntries = Object.values(manifest.exports)
 
 const entryPoints = [
   ...(await Array.fromAsync(
-    glob(["src/*.ts", "src/*.tsx"], { cwd: packageRoot, exclude: ["src/*.doc.ts"] }),
+    glob(["src/*.ts", "src/*.tsx"], {
+      cwd: packageRoot,
+      exclude: ["src/*.doc.ts", "src/*.native.ts", "src/*.native.tsx"],
+    }),
   )),
   ...nestedEntries,
 ];
