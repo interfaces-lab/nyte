@@ -3,20 +3,19 @@ import type { Events } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import type { PostRenderPhase } from "@nyte-ai/ui/diffs";
 import { Editor } from "@nyte-ai/ui/diffs/edit";
-import type {
-  EditorChange,
-  EditorOptions,
-  EditorSelection,
-  EditorType,
-  Marker,
-} from "@nyte-ai/ui/diffs/edit";
+import type { EditorChange, EditorOptions, EditorType, Marker } from "@nyte-ai/ui/diffs/edit";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
-import type { CodeViewHandle, CodeViewItem, CodeViewReactOptions } from "@nyte-ai/ui/diffs/react";
+import type {
+  CodeViewAnnotationArgs,
+  CodeViewHandle,
+  CodeViewItem,
+  CodeViewReactOptions,
+} from "@nyte-ai/ui/diffs/react";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState } from "react";
+import { use, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { applyDiffScopes } from "../shared/diff-view.tsx";
 import { diffStyles } from "../shared/diff.stylex.ts";
@@ -28,7 +27,7 @@ import {
   paintEditorTheme,
 } from "../editor/editor-view-options.ts";
 import type { ThemedFile } from "../editor/editor-view-options.ts";
-import { indentUnit, TAB_COLUMNS, visualColumn } from "../editor/indentation.ts";
+import { indentUnit } from "../editor/indentation.ts";
 import { lineText } from "../editor/line-text.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { replaceContents } from "../editor/outside-edits.ts";
@@ -43,49 +42,27 @@ import type { SemanticSource } from "./semantic-paint.ts";
 import type { DocumentSymbol } from "./symbols.ts";
 import { useEditorHighlighterOptions } from "./syntax-themes.ts";
 import { IntellisensePopups } from "./popups.tsx";
+import { ReviewFeedContext } from "./review-feed.ts";
+import type { DocumentReview, ReviewSession } from "./review-session.ts";
+import {
+  FileReviewBar,
+  fromReviewUi,
+  ReviewAnnotation,
+  reviewPointerHandlers,
+  useReviewSession,
+} from "./review-view.tsx";
 import { useDeviceSetting } from "./settings/device.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import type { CursorLocation } from "./status-bar.tsx";
+import {
+  adoptSheet,
+  cursorFromSelections,
+  focusEditorWithoutScroll,
+  markerPopoverSuppressionSheet,
+} from "./document-dom.ts";
+import { readPrimed } from "./document-prime.ts";
 
-const PRIME_WAIT_MS = 30;
-
-const primed = new Map<string, string>();
-
-/**
- * Reads a file's text ahead of the tab that will show it, so the tab mounts with its text instead of asking for it
- * once mounted, a frame later. Settles when the text is here, or after a moment without it; never rejects.
- */
-export async function primeDocument(
-  connection: Connection,
-  folder: string,
-  path: string,
-): Promise<void> {
-  const stop = new AbortController();
-  const reading = connection.call("documents.read", { folder, path }, { signal: stop.signal }).then(
-    (revision) => {
-      if (!stop.signal.aborted) primed.set(`${folder}\0${path}`, revision.text);
-    },
-    () => undefined,
-  );
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  await Promise.race([
-    reading,
-    new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        stop.abort();
-        resolve();
-      }, PRIME_WAIT_MS);
-    }),
-  ]);
-  clearTimeout(timer);
-}
-
-/** Forgets a primed text once its tab has mounted, or turned out to be open already. */
-export function dropPrimed(folder: string, path: string): void {
-  primed.delete(`${folder}\0${path}`);
-}
+export { dropPrimed, primeDocument } from "./document-prime.ts";
 
 const SYMBOL_RELOAD_DEBOUNCE_MS = 500;
 
@@ -116,6 +93,8 @@ export interface DocumentHandle {
   triggerCompletion(): void;
   focus(): void;
   scrollToLine(line: number, column?: number): void;
+  /** The review of agents' edits waiting in this file, once its editor shows it. */
+  review(): DocumentReview | undefined;
 }
 
 type DocumentLoad =
@@ -142,62 +121,6 @@ function latestValue<Value>(initial: Value) {
   };
 }
 
-let suppressMarkerPopoverSheet: CSSStyleSheet | undefined;
-
-function markerPopoverSuppressionSheet(): CSSStyleSheet {
-  if (suppressMarkerPopoverSheet === undefined) {
-    suppressMarkerPopoverSheet = new CSSStyleSheet();
-    suppressMarkerPopoverSheet.replaceSync("[data-marker-popover] { display: none !important; }");
-  }
-
-  return suppressMarkerPopoverSheet;
-}
-
-function adoptSheet(host: HTMLElement, sheet: CSSStyleSheet): void {
-  const root = host.shadowRoot;
-
-  if (root === null || root.adoptedStyleSheets.includes(sheet)) return;
-  root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-}
-
-function cursorFromSelections(
-  selections: readonly EditorSelection[] | undefined,
-  editor: Pick<Editor, "getEditState"> | undefined,
-): CursorLocation | null {
-  const primary = selections?.at(-1);
-
-  if (primary === undefined) return null;
-  const head = primary.direction === -1 ? primary.start : primary.end;
-  const text = lineText(editor, head.line);
-  const column =
-    text === undefined ? head.character + 1 : visualColumn(text, head.character, TAB_COLUMNS) + 1;
-
-  return { line: head.line + 1, column };
-}
-
-function focusEditorWithoutScroll(
-  editor: Editor | undefined,
-  viewer: CodeViewHandle<undefined, undefined> | null,
-  defaultLine?: number,
-): boolean {
-  viewer?.getInstance()?.getContainerElement()?.focus({ preventScroll: true });
-
-  if (editor === undefined || editor.getFile() === undefined) return false;
-
-  if ((editor.getViewState().selections ?? []).length === 0) {
-    const doc = editor.getEditState()?.document;
-    const requested = Math.max(1, defaultLine ?? 1) - 1;
-    const line =
-      doc === undefined ? requested : Math.min(Math.max(0, doc.lineCount - 1), requested);
-    const start = { line, character: 0 };
-
-    editor.setViewState({ selections: [{ start, end: start, direction: 0 }] });
-  }
-  editor.focus({ preventScroll: true });
-
-  return true;
-}
-
 function createDocument(input: {
   readonly connection: Connection;
   readonly folder: string;
@@ -211,6 +134,8 @@ function createDocument(input: {
   readonly onState: (state: DocumentState) => void;
   readonly onMarkers: (markers: Marker[]) => void;
   readonly onSymbolsStale: () => void;
+  readonly onClean?: (text: string) => void;
+  readonly review?: () => DocumentReview | undefined;
 }): { readonly opened: DocumentHandle; readonly start: (seed: string | undefined) => () => void } {
   const origin = crypto.randomUUID();
   let stop = new AbortController();
@@ -382,9 +307,17 @@ function createDocument(input: {
       if (attached !== undefined) attached.focus({ preventScroll: true });
       else input.onFocusRequest();
     },
+    review: () => input.review?.(),
   };
 
-  const follow = (event: Events<"documents.open">): void => {
+  const settle = (event: Events<"documents.open">): void => {
+    if (event.dirty === true || sending !== undefined || stale || stop.signal.aborted) return;
+    const current = input.editor();
+
+    input.onClean?.(current?.getFile() === undefined ? latestText : current.getText());
+  };
+
+  const apply = (event: Events<"documents.open">): void => {
     publish({
       dirty: event.dirty === true,
       deleted: event.disk === "absent",
@@ -438,6 +371,11 @@ function createDocument(input: {
     }
 
     input.onSymbolsStale();
+  };
+
+  const follow = (event: Events<"documents.open">): void => {
+    apply(event);
+    settle(event);
   };
 
   return {
@@ -511,6 +449,8 @@ export function DocumentView({
   onNavigate,
   onCursor,
   onSymbols,
+  onReview,
+  onRemoved,
 }: {
   readonly connection: Connection;
   readonly folder: string;
@@ -523,6 +463,10 @@ export function DocumentView({
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onCursor?: (cursor: CursorLocation | null) => void;
   readonly onSymbols?: (symbols: readonly DocumentSymbol[]) => void;
+  /** How many agents' edits wait for review in the file, or undefined while it has no entry. */
+  readonly onReview?: (count: number | undefined) => void;
+  /** Undo removed the file, which an agent made. */
+  readonly onRemoved?: () => void;
 }): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
 
@@ -540,6 +484,8 @@ export function DocumentView({
       onNavigate={onNavigate}
       onCursor={onCursor}
       onSymbols={onSymbols}
+      onReview={onReview}
+      onRemoved={onRemoved}
       onRetry={() => setAttempt((count) => count + 1)}
     />
   );
@@ -557,6 +503,8 @@ function DocumentSession({
   onNavigate,
   onCursor,
   onSymbols,
+  onReview,
+  onRemoved,
   onRetry,
 }: {
   readonly connection: Connection;
@@ -570,6 +518,8 @@ function DocumentSession({
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
   readonly onCursor?: (cursor: CursorLocation | null) => void;
   readonly onSymbols?: (symbols: readonly DocumentSymbol[]) => void;
+  readonly onReview?: (count: number | undefined) => void;
+  readonly onRemoved?: () => void;
   readonly onRetry: () => void;
 }): ReactElement | null {
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
@@ -577,7 +527,7 @@ function DocumentSession({
   const markersRef = useRef<Marker[]>([]);
   const pendingFocusRef = useRef(active);
   const symbolTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [seed] = useState(() => primed.get(`${folder}\0${path}`));
+  const [seed] = useState(() => readPrimed(folder, path));
   const [load, setLoad] = useState<DocumentLoad>(
     seed === undefined ? { kind: "loading" } : { kind: "ready", text: seed },
   );
@@ -601,8 +551,20 @@ function DocumentSession({
       onNavigate,
       onCursor,
       onSymbols,
+      onReview,
+      onRemoved,
     }),
   );
+  const review = useReviewSession({
+    connection,
+    folder,
+    path,
+    feed: use(ReviewFeedContext),
+    editor: getEditor,
+    viewer: () => viewer.current,
+    onCount: (count) => latestCallbacks.get().onReview?.(count),
+    onRemoved: () => latestCallbacks.get().onRemoved?.(),
+  });
 
   const flushed = useRef<() => Promise<void>>(() => Promise.resolve());
 
@@ -622,7 +584,16 @@ function DocumentSession({
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- keeps callbacks and intellisense actions current for stable mount subscriptions and Pierre options
   useLayoutEffect(() => {
-    latestCallbacks.set({ line, onState, onOpened, onNavigate, onCursor, onSymbols });
+    latestCallbacks.set({
+      line,
+      onState,
+      onOpened,
+      onNavigate,
+      onCursor,
+      onSymbols,
+      onReview,
+      onRemoved,
+    });
     latestIntellisense.set(intellisense);
   });
 
@@ -661,6 +632,7 @@ function DocumentSession({
       );
     },
     onReady: (text, handle) => {
+      review.opened(text);
       setLoad({ kind: "ready", text });
       announce(handle);
     },
@@ -673,13 +645,21 @@ function DocumentSession({
       markersRef.current = nextMarkers;
     },
     onSymbolsStale: loadSymbolsNow,
+    onClean: (text) => review.clean(text),
+    review: () => review.handle,
   });
 
   useMountEffect(() => {
+    review.bind({ save: () => opened.save(false), scrollToLine: (to) => opened.scrollToLine(to) });
+    if (seed !== undefined) review.opened(seed);
     flushed.current = () => opened.flush();
     if (seed !== undefined) announce(opened);
+    const stopReview = review.start();
 
-    return () => clearTimeout(symbolTimer.current);
+    return () => {
+      clearTimeout(symbolTimer.current);
+      stopReview();
+    };
   });
 
   if (load.kind === "loading") {
@@ -715,6 +695,7 @@ function DocumentSession({
       lineNumbers={lineNumbers}
       wordWrap={wordWrap}
       semanticTokens={(signal) => connection.call("language.tokens", { folder, path }, { signal })}
+      review={review}
       onCursor={onCursor}
       onEdited={scheduleSymbolsReload}
     />
@@ -737,6 +718,7 @@ function DocumentCodeView({
   lineNumbers,
   wordWrap,
   semanticTokens,
+  review,
   onCursor,
   onEdited,
 }: {
@@ -755,6 +737,7 @@ function DocumentCodeView({
   readonly lineNumbers: boolean;
   readonly wordWrap: boolean;
   readonly semanticTokens: SemanticSource["fetch"];
+  readonly review: ReviewSession;
   readonly onCursor: ((cursor: CursorLocation | null) => void) | undefined;
   readonly onEdited: () => void;
 }): ReactElement {
@@ -832,10 +815,12 @@ function DocumentCodeView({
 
       current.intellisense.onSelectionChange();
       current.onCursor?.(cursorFromSelections(selections, opened.editor()));
+      review.caretMoved(selections);
     },
     onAttach: (editor) => {
       if (markersRef.current.length > 0) editor.setMarkers(markersRef.current);
       if (editor.type === "file") {
+        review.attached();
         if (pendingFocusRef.current) {
           pendingFocusRef.current = false;
           focusEditorWithoutScroll(editor, viewer.current, latestView.get().line);
@@ -857,6 +842,7 @@ function DocumentCodeView({
       adoptSheet(node, editorWidgetSheet());
       paintEditorTheme(node, file);
       adoptSheet(node, markerPopoverSuppressionSheet());
+      review.attach(node);
       const targetLine = pendingLine.current;
 
       if (targetLine !== undefined && viewer.current !== null) {
@@ -877,6 +863,13 @@ function DocumentCodeView({
     onTokenClick: (...event) => latestView.get().intellisense.tokenHandlers.onTokenClick(...event),
   }));
 
+  const [renderAnnotation] = useState(
+    () =>
+      (...[annotation]: CodeViewAnnotationArgs<undefined>): ReactElement => (
+        <ReviewAnnotation session={review} line={annotation.lineNumber} />
+      ),
+  );
+
   const viewOptions: CodeViewReactOptions<undefined, undefined> = {
     ...editorViewOptions({
       theme: mode,
@@ -893,7 +886,9 @@ function DocumentCodeView({
   return (
     <div
       ref={container}
+      {...reviewPointerHandlers(review)}
       onKeyDownCapture={(event) => {
+        if (fromReviewUi(event)) return;
         intellisense.onKeyDown(event);
 
         if (!event.isPropagationStopped() && runCommand(event.nativeEvent, opened.editor())) {
@@ -911,8 +906,10 @@ function DocumentCodeView({
         editorOptions={editorOptions}
         options={viewOptions}
         onScroll={() => intellisense.onScroll()}
+        renderAnnotation={renderAnnotation}
         onItemEditChange={(event) => {
           opened.edited(event.changes);
+          review.edited();
           semantic.edited(event.changes);
           intellisense.onEditChange(event.changes);
           const editor = opened.editor();
@@ -929,6 +926,7 @@ function DocumentCodeView({
         }}
       />
       <IntellisensePopups {...intellisense.popupProps} />
+      <FileReviewBar session={review} path={path} />
     </div>
   );
 }

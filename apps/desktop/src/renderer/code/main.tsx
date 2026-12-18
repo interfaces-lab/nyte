@@ -35,6 +35,7 @@ function Root({
     readonly folder: string;
     readonly tab: CodeTab | undefined;
     readonly sidebarOpen: boolean | undefined;
+    readonly chat: string | undefined;
   };
   readonly home: string;
   readonly settings: DeviceSettings;
@@ -53,6 +54,7 @@ function Root({
             setFolder(picked);
           },
           onCommand: bridge.onCommand,
+          onShowChat: bridge.onShowChat,
           openNyte: bridge.openNyte,
           windows: bridge.windows,
         };
@@ -70,6 +72,9 @@ function Root({
         {...(folder === first.folder && first.sidebarOpen !== undefined
           ? { initialSidebarOpen: first.sidebarOpen }
           : {})}
+        {...(folder === first.folder && first.chat !== undefined
+          ? { initialChat: first.chat }
+          : {})}
       />
     </TooltipProvider>
   );
@@ -80,6 +85,7 @@ const query = new URLSearchParams(location.search);
 const folder = query.get("folder") ?? "";
 const sidebar = query.get("sidebar");
 const tab = query.get("tab");
+const chat = query.get("chat") ?? undefined;
 
 if (container !== null) {
   if (import.meta.env.DEV) void import("react-grab");
@@ -104,6 +110,7 @@ if (container !== null) {
             folder,
             tab: tab === null ? undefined : JSON.parse(tab),
             sidebarOpen: sidebar === null ? undefined : sidebar !== "0",
+            chat,
           }}
           home={query.get("home") ?? ""}
           settings={settings}

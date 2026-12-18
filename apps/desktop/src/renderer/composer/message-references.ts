@@ -163,7 +163,7 @@ function excerptLabel(reference: ExcerptReference): string {
 
   switch (source.kind) {
     case "diff":
-      return `${fileName(source.path)}${linesSuffix(source)}`;
+      return `${source.comment === undefined ? "" : "Comment · "}${fileName(source.path)}${linesSuffix(source)}`;
     case "terminal":
       return source.command ?? `Terminal (${lineCount(reference.text)})`;
     case "browser":
@@ -187,7 +187,7 @@ function excerptTitle(reference: ExcerptReference): string {
 
   switch (source.kind) {
     case "diff":
-      return `${source.path}${linesSuffix(source)}${source.side === "old" ? " before the change" : ""}`;
+      return `${source.comment === undefined ? "" : "Comment on "}${source.path}${linesSuffix(source)}${source.side === "old" ? " before the change" : ""}`;
     case "terminal":
       return source.command === undefined ? "Terminal output" : `Output of ${source.command}`;
     case "browser":

@@ -248,6 +248,12 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 			return wrote{}, &api.Error{Code: api.CodeConflict, Message: path + " changed since it was read"}
 		}
 	}
+	reviewed := filepath.Join(t.root, path)
+	var prev []byte
+	folding := false
+	if w.Review != nil && w.Review.Reviewing(reviewed) {
+		prev, folding = readWithin(root, path)
+	}
 	linfo, lerr := root.Lstat(path)
 	stat, ok := (*syscall.Stat_t)(nil), false
 	if lerr == nil {
@@ -267,6 +273,11 @@ func (w *Workspace) store(ctx context.Context, t *tree, root *os.Root, path, exp
 	}
 	if err != nil {
 		return wrote{}, refusal(err, path)
+	}
+	if folding {
+		if next, read := readWithin(root, path); read {
+			w.Review.Saved(ctx, reviewed, prev, next)
+		}
 	}
 	cursor, err := t.settle(ctx)
 	return wrote{Cursor: cursor, Version: version(sum.Sum(nil))}, err
@@ -292,7 +303,7 @@ func (w *Workspace) mkdir(ctx context.Context, _ api.Owner, p pathParams) (writt
 }
 
 func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (written, error) {
-	return w.mutate(ctx, string(p.Folder), func(root *os.Root, _ string) error {
+	return w.mutate(ctx, string(p.Folder), func(root *os.Root, dir string) error {
 		w.writing.Lock()
 		defer w.writing.Unlock()
 		from, err := root.Lstat(p.From)
@@ -305,7 +316,13 @@ func (w *Workspace) move(ctx context.Context, _ api.Owner, p moveParams) (writte
 		if err := root.MkdirAll(filepath.Dir(p.To), 0o755); err != nil {
 			return refusal(err, p.To)
 		}
-		return refusal(root.Rename(p.From, p.To), p.To)
+		if err := root.Rename(p.From, p.To); err != nil {
+			return refusal(err, p.To)
+		}
+		if w.Review != nil {
+			w.Review.Moved(ctx, filepath.Join(dir, p.From), filepath.Join(dir, p.To))
+		}
+		return nil
 	})
 }
 
@@ -392,6 +409,11 @@ func (w *Workspace) remove(ctx context.Context, _ api.Owner, p pathsParams) (wri
 		}
 		if out, err := exec.CommandContext(ctx, trash, gone...).CombinedOutput(); err != nil { //nolint:gosec // G204: the paths were each found inside the folder.
 			return &api.Error{Code: api.CodeConflict, Message: strings.TrimSpace(string(out))}
+		}
+		if w.Review != nil {
+			for _, path := range gone {
+				w.Review.Removed(ctx, path)
+			}
 		}
 		return nil
 	})

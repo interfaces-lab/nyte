@@ -28,6 +28,13 @@ type Folders interface {
 	ReadText(folder, path string) (string, error)
 }
 
+// Reviewer keeps what agents write until the owner reviews it.
+type Reviewer interface {
+	// Written is told that an agent of chat wrote path, an absolute path,
+	// which held oldText before and holds newText now, nil when absent.
+	Written(ctx context.Context, chat id.Chat, path string, oldText, newText *string)
+}
+
 // Resources reads the instructions a folder gives its runs.
 type Resources interface {
 	Instructions(ctx context.Context, folder string) (resources.Instructions, error)
@@ -54,6 +61,9 @@ type Chats struct {
 	// Asking says whether a run is waiting on the owner's answer to something
 	// it asked; nothing is when nil. Wake the chat's watchers when it changes.
 	Asking func(run id.Run) bool
+	// Review is told of every file an agent writes, in the order they were
+	// written; nothing is when nil.
+	Review Reviewer
 
 	store     *store.Store
 	folders   Folders

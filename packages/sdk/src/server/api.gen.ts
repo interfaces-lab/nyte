@@ -809,6 +809,17 @@ export interface ResourcesSkill {
   scope: ResourcesScope;
   path: string;
 }
+export interface ReviewFile {
+  path: string;
+  base?: string;
+  too_large?: boolean;
+  created: boolean;
+  chats: IdChat[];
+  version: number;
+}
+export interface ReviewView {
+  files: ReviewFile[];
+}
 export type SecretsName = string;
 export interface SecretsSecret {
   name: string;
@@ -2059,6 +2070,32 @@ export interface Methods {
     events: PortsListening;
     result: {};
   };
+  "review.keep": {
+    params: {
+      folder: AbsPath;
+      path: string;
+      version: number;
+      base?: string;
+    };
+    result: {
+      version?: number;
+    };
+  };
+  "review.keep_all": {
+    params: {
+      folder: AbsPath;
+    };
+    result: {
+      kept: number;
+    };
+  };
+  "review.watch": {
+    params: {
+      folder: AbsPath;
+    };
+    events: ReviewView;
+    result: {};
+  };
   "runs.append": {
     params: {
       run: IdRun;
@@ -2972,6 +3009,14 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
     "repeatable": true,
     "stream": true
   },
+  "review.keep": {},
+  "review.keep_all": {
+    "repeatable": true
+  },
+  "review.watch": {
+    "repeatable": true,
+    "stream": true
+  },
   "runs.append": {},
   "runs.attachment": {},
   "runs.claim": {
@@ -3107,4 +3152,4 @@ export const methods: { readonly [M in keyof Methods]: MethodFacts } = {
 
 export const errorCodes = ["bad_request","denied","not_found","conflict","ended","canceled","invalid","id_in_use","last_pane","place_refused","invalid_sizes","already_open","internal"] as const;
 
-export const schemaHash = "16dd9fbfd08b";
+export const schemaHash = "d824e0621c4b";

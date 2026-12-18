@@ -28,6 +28,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/models"
 	"github.com/interfaces-lab/nyte/server/ports"
 	"github.com/interfaces-lab/nyte/server/resources"
+	"github.com/interfaces-lab/nyte/server/review"
 	"github.com/interfaces-lab/nyte/server/secrets"
 	"github.com/interfaces-lab/nyte/server/settings"
 	"github.com/interfaces-lab/nyte/server/store"
@@ -127,6 +128,7 @@ type services struct {
 	name       *name
 	ports      *ports.Ports
 	resources  *resources.Resources
+	review     *review.Review
 	secrets    *secrets.Secrets
 	settings   *settings.Settings
 	tailscale  *tailscale.Node
@@ -189,6 +191,11 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	}
 
 	a.files = workspace.New(workspace.Options{Dir: opts.Workspace})
+	a.review = review.New(st, a.files)
+	if err = a.review.Load(ctx); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	a.files.Review = a.review
 	a.models = models.New(st)
 	if err = a.models.Restore(ctx); err != nil && opts.Log != nil {
 		opts.Log.Error("couldn't bring back the providers the engine last published", "error", err)
@@ -198,6 +205,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 	a.chats = chats.New(st, a.files, opts.Version, a.models, a.resources)
 	a.chats.Outputs = opts.Attachments
 	a.chats.Trees, a.chats.After = a.Trees, opts.After
+	a.chats.Review = a.review
 	a.settings = settings.New(st, builtIn, builtInSections)
 	a.extensions = extensions.New(st, a.settings, a.chats)
 	if a.name, err = loadName(ctx, st, opts.Name); err != nil {
@@ -328,6 +336,7 @@ func Manifest() api.Manifest {
 		models:     models.New(nil),
 		ports:      ports.New(nil),
 		resources:  resources.New(nil, ""),
+		review:     review.New(nil, nil),
 		secrets:    secrets.New(""),
 		settings:   settings.New(nil, builtIn, builtInSections),
 		tailscale:  tailscale.New(tailscale.Options{}),
@@ -443,6 +452,7 @@ func (s *services) registry(opts Options, serverID string) *api.Registry {
 		capabilities.Methods(),
 		s.canvas.Methods(),
 		s.files.Methods(),
+		s.review.Methods(),
 		s.terminals.Methods(),
 		s.language.Methods(),
 		s.tailscale.Methods(),

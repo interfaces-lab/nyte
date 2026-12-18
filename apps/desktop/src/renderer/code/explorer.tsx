@@ -24,6 +24,7 @@ import type {
 import { createDragHold, saveDrop } from "../editor/tree-drop.ts";
 import { createTreeFeed } from "./tree-feed.ts";
 import { useRevealHold } from "../lib/window-reveal.tsx";
+import type { TreeFeed } from "./tree-feed.ts";
 import { useTreeStatusTheme } from "../workbench/tree-theme.ts";
 import { fileRow } from "../workbench/tree-paths.ts";
 import { workbenchStyles } from "../workbench/workbench.stylex.ts";
@@ -199,6 +200,7 @@ export function Explorer({
   const treeStatusTheme = useTreeStatusTheme();
 
   const [drag] = useState(createDragHold);
+  const treeFeed = useRef<TreeFeed | null>(null);
 
   const { model } = useFileTree({
     paths: [],
@@ -207,6 +209,7 @@ export function Explorer({
     unsafeCSS: PIERRE_TREE_CSS,
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
+    onExpandedChange: (path, expanded) => treeFeed.current?.expanded(path, expanded),
     search: false,
     dragAndDrop: {
       canDrag: () => {
@@ -229,12 +232,19 @@ export function Explorer({
 
   useMountEffect(() => {
     const stopRecording = expansion.attach(model);
-    const detach = feed.attachTree(
-      createTreeFeed(model, folder, { keepOpen: expansion.keepOpen, drag }),
-    );
+    const tree = createTreeFeed(model, folder, {
+      keepOpen: expansion.keepOpen,
+      drag,
+      list: feed.listFolder,
+    });
+
+    treeFeed.current = tree;
+    const detach = feed.attachTree(tree);
 
     return () => {
       detach();
+      tree.dispose();
+      treeFeed.current = null;
       stopRecording();
       drag.dispose();
     };

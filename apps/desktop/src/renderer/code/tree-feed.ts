@@ -3,7 +3,6 @@ import type { WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import type { DragHold } from "../editor/tree-drop.ts";
 import { treeStatus } from "./git-pierre.ts";
 
-/** A folder's listing: the whole of it when `snapshot`, else what changed since the event before. */
 interface TreeFilesEvent {
   readonly snapshot: boolean;
   readonly files: readonly string[];
@@ -11,7 +10,6 @@ interface TreeFilesEvent {
   readonly removed: readonly string[];
 }
 
-/** The repository's dirty files, whole on every event, by path from the repository's root. */
 interface TreeStatusEvent {
   readonly repository?: WorkspaceRepository;
   readonly files: readonly WorkspaceFile[];
@@ -20,6 +18,9 @@ interface TreeStatusEvent {
 export interface TreeFeed {
   files(event: TreeFilesEvent): void;
   status(event: TreeStatusEvent): void;
+  /** Reads an ignored folder again each time it is reopened, so what it shows is never stale. */
+  expanded(path: string, expanded: boolean): void;
+  dispose(): void;
 }
 
 export function createTreeFeed(
@@ -29,13 +30,17 @@ export function createTreeFeed(
     readonly keepOpen?: (paths: readonly string[]) => readonly string[];
     /** While it holds, listings wait: a change to the tree's paths would end the drag. */
     readonly drag?: DragHold;
+    readonly list?: (directory: string, signal: AbortSignal) => Promise<readonly string[]>;
   } = {},
 ): TreeFeed {
   const ignored = new Set<string>();
+  const loaded = new Set<string>();
+  const refreshes = new Map<string, AbortController>();
   const statuses = new Map<string, GitStatusEntry["status"]>();
 
   const shown = (path: string): GitStatusEntry | undefined => {
-    const status = statuses.get(path) ?? (ignored.has(path) ? "ignored" : undefined);
+    const status =
+      statuses.get(path) ?? (ignored.has(path) || loaded.has(path) ? "ignored" : undefined);
 
     return status === undefined ? undefined : { path, status };
   };
@@ -54,17 +59,42 @@ export function createTreeFeed(
     model.applyGitStatusPatch({ set, remove });
   };
 
+  const lazy = (path: string): boolean =>
+    path.endsWith("/") && (ignored.has(path) || loaded.has(path));
+
+  const children = async (directory: string, signal: AbortSignal) => {
+    if (options.list === undefined) return { paths: [] };
+    const paths = await options.list(directory, signal);
+
+    signal.throwIfAborted();
+
+    for (const path of paths) loaded.add(path);
+    redraw(paths);
+
+    return { paths, unloadedDirectories: paths.filter((path) => path.endsWith("/")) };
+  };
+
+  const loading =
+    options.list === undefined
+      ? undefined
+      : model.loadOnExpand((directory, { signal }) => children(directory, signal));
+
   let waiting: TreeFilesEvent[] = [];
 
   const apply = (event: TreeFilesEvent): void => {
     if (event.snapshot) {
       ignored.clear();
+      loaded.clear();
 
       for (const path of event.ignored) ignored.add(path);
       const paths = [...event.files, ...event.ignored];
 
-      if (options.keepOpen === undefined) model.resetPaths(paths);
-      else model.resetPaths(paths, { initialExpandedPaths: options.keepOpen(paths) });
+      model.resetPaths(paths, {
+        unloadedDirectories: event.ignored.filter((path) => path.endsWith("/")),
+        ...(options.keepOpen === undefined
+          ? {}
+          : { initialExpandedPaths: options.keepOpen(paths) }),
+      });
       model.setGitStatus(
         [...new Set([...statuses.keys(), ...ignored])].flatMap((path) => shown(path) ?? []),
       );
@@ -72,22 +102,46 @@ export function createTreeFeed(
       return;
     }
 
+    const unignored = event.files.filter(
+      (path) => path.endsWith("/") && ignored.has(path) && model.getItem(path) !== null,
+    );
+    const reopen = unignored.filter((path) => {
+      const item = model.getItem(path);
+
+      return item !== null && "isExpanded" in item && item.isExpanded();
+    });
+    const relisted = (path: string): boolean => unignored.some((dir) => path.startsWith(dir));
+
     const operations: FileTreeBatchOperation[] = [
-      ...event.removed
-        .filter((path) => model.getItem(path) !== null)
+      ...[...event.removed.filter((path) => model.getItem(path) !== null), ...unignored]
         .toSorted((left, right) => right.length - left.length)
-        .map((path) => ({ type: "remove" as const, path })),
+        .map((path) => ({ type: "remove" as const, path, recursive: true })),
       ...[...event.files, ...event.ignored]
-        .filter((path) => model.getItem(path) === null)
+        .filter((path) => model.getItem(path) === null || relisted(path))
         .map((path) => ({ type: "add" as const, path })),
     ];
 
     if (operations.length > 0) model.batch(operations);
 
-    for (const path of event.ignored) ignored.add(path);
+    for (const path of event.ignored) {
+      ignored.add(path);
+      if (path.endsWith("/")) {
+        model.replaceChildren(path, { paths: [] });
+        model.markDirectoryUnloaded(path);
+      }
+    }
 
     for (const path of [...event.files, ...event.removed]) ignored.delete(path);
-    redraw([...event.files, ...event.ignored, ...event.removed]);
+    const gone = [...loaded].filter((path) => relisted(path) || model.getItem(path) === null);
+
+    for (const path of gone) loaded.delete(path);
+
+    for (const path of reopen) {
+      const item = model.getItem(path);
+
+      if (item !== null && "expand" in item) item.expand();
+    }
+    redraw([...event.files, ...event.ignored, ...event.removed, ...gone]);
   };
 
   const flush = (): void => {
@@ -110,11 +164,41 @@ export function createTreeFeed(
       waiting = event.snapshot ? [event] : [...waiting, event];
     },
 
+    expanded(path, expanded) {
+      if (!expanded || options.list === undefined || !lazy(path)) return;
+      if (model.getItem(path) === null || model.getDirectoryLoadState(path) !== "loaded") return;
+
+      refreshes.get(path)?.abort();
+      const stop = new AbortController();
+
+      refreshes.set(path, stop);
+      void children(path, stop.signal)
+        .then((page) => {
+          if (!lazy(path) || model.getItem(path) === null) return;
+          if (model.getDirectoryLoadState(path) !== "loaded") return;
+          model.replaceChildren(path, page);
+          const gone = [...loaded].filter((item) => model.getItem(item) === null);
+
+          for (const item of gone) loaded.delete(item);
+          redraw(gone);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (refreshes.get(path) === stop) refreshes.delete(path);
+        });
+    },
+
+    dispose() {
+      loading?.dispose();
+      for (const stop of refreshes.values()) stop.abort();
+      refreshes.clear();
+    },
+
     status(event) {
       const root = event.repository?.root ?? folder;
-      const inside = folder.startsWith(`${root}/`) ? `${folder.slice(root.length + 1)}/` : "";
+      const prefix = folder.startsWith(`${root}/`) ? `${folder.slice(root.length + 1)}/` : "";
       const local = (path: string): readonly string[] =>
-        path.startsWith(inside) ? [path.slice(inside.length)] : [];
+        path.startsWith(prefix) ? [path.slice(prefix.length)] : [];
 
       const changed = event.files.flatMap((file) => local(file.path));
 

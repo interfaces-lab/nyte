@@ -10,6 +10,7 @@ export const CODE_CHANNELS = {
   acceptTab: "nyte-code:accept-tab",
   newWindow: "nyte-code:new-window",
   closeWindow: "nyte-code:close-window",
+  showChat: "nyte-code:show-chat",
 } as const;
 
 export type CodeMenuCommand =
@@ -34,6 +35,7 @@ export type CodeMenuCommand =
   | "view-outline"
   | "toggle-problems"
   | "toggle-terminal"
+  | "toggle-chat"
   | "split-right"
   | "split-down"
   | "toggle-zoom"
@@ -91,13 +93,18 @@ export interface CodeCommitDropResult {
 
 /** `window.nyteCode`: how a window opens Nyte Code, and what a Nyte Code window asks of the app. */
 export interface CodeBridge {
-  /** Shows the folder in Nyte Code: the window already on it, or a new one beside this window. */
-  readonly open: (folder: string) => void;
-  /** Shows the chat window, opening one when none is left. */
-  readonly openNyte: () => void;
+  /**
+   * Shows the folder in Nyte Code: the window already on it, or a new one beside this window.
+   * With `chat`, that window docks the chat beside its editor.
+   */
+  readonly open: (folder: string, chat?: string) => void;
+  /** Shows the chat window, opening one when none is left; with `chat`, on that chat. */
+  readonly openNyte: (chat?: string) => void;
   /** Asks for a folder and moves this Nyte Code window to it. Null when the person cancels. */
   readonly openFolder: () => Promise<string | null>;
   readonly onCommand: (listener: (command: CodeMenuCommand) => void) => () => void;
+  /** A chat the Nyte app asked this window to dock, as it opened Nyte Code on this folder. */
+  readonly onShowChat: (listener: (chat: string) => void) => () => void;
   /** Tabs dragged between Nyte Code windows on one folder. */
   readonly windows: {
     readonly dragMove: (payload: CodeDragMove) => void;

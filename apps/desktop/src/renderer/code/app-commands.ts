@@ -161,6 +161,9 @@ interface CommandSpecsInput {
   readonly paneCount: number;
   readonly zoomed: boolean;
   readonly sidebarOpen: boolean;
+  readonly chatOpen: boolean;
+  /** How many files have agents' edits waiting for review. */
+  readonly reviewing?: number;
 }
 
 export function shortcutCommand(
@@ -168,6 +171,16 @@ export function shortcutCommand(
   hasHost: boolean,
   hasWindows: boolean,
 ): string | null {
+  if (
+    event.key === "F7" &&
+    !event.isComposing &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey
+  ) {
+    return event.shiftKey ? "review-previous" : "review-next";
+  }
+
   if (event.isComposing || !(event.metaKey || event.ctrlKey)) return null;
 
   const key = event.key.toLowerCase();
@@ -196,6 +209,10 @@ export function shortcutCommand(
     return "go-to-line";
   }
 
+  if (event.code === "KeyB" && event.altKey && !event.shiftKey) return "toggle-chat";
+  if (event.code === "KeyY" && !event.altKey && !event.shiftKey) return "review-keep";
+  if (event.code === "KeyN" && event.altKey && !event.shiftKey) return "review-undo";
+  if (event.code === "KeyL" && event.shiftKey && !event.altKey) return "review-comment";
   if (event.key === ",") return "settings";
   if (key === "n" && event.shiftKey && !event.altKey && hasWindows) return "new-window";
   if (key === "n" && !event.shiftKey && !event.altKey) return "new-file";
@@ -270,11 +287,26 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
     if (input.changedPaths.has(currentTab.path)) {
       push(["view-diff", "View Diff", "Editor", "diff"]);
     }
+    push(["review-comment", "Comment on Selection", "Review", "pencil", ["⇧", "⌘", "L"]]);
+    if ((input.reviewing ?? 0) > 0) {
+      push(
+        ["review-keep", "Keep Edit", "Review", "checkmark", ["⌘", "Y"]],
+        ["review-undo", "Undo Edit", "Review", "x", ["⌥", "⌘", "N"]],
+      );
+    }
   } else if (currentTab?.kind === "diff") {
     push(["open-editable", "Open Editable File", "Editor", "file-text"]);
   }
 
   if (currentTab !== undefined) push(["close-tab", "Close Tab", "Editor", "x", ["⌘", "W"]]);
+
+  if ((input.reviewing ?? 0) > 0) {
+    push(
+      ["review-next", "Next Edit to Review", "Review", "arrow-down", ["F7"]],
+      ["review-previous", "Previous Edit to Review", "Review", "arrow-up", ["⇧", "F7"]],
+      ["review-keep-all", "Keep All Edits", "Review", "checkmark"],
+    );
+  }
 
   if (input.paneCount < MAX_PANES) {
     push(
@@ -303,6 +335,13 @@ export function buildCommandSpecs(input: CommandSpecsInput): readonly CommandSpe
       ["⌘", "B"],
     ],
     ["toggle-terminal", "Toggle Terminal", "Layout", "panel-bottom", ["⌃", "`"]],
+    [
+      "toggle-chat",
+      input.chatOpen ? "Hide Chat" : "Show Chat",
+      "Layout",
+      "panel-right",
+      ["⌥", "⌘", "B"],
+    ],
     ["new-terminal", "New Terminal", "Layout", "console", ["⌃", "⇧", "`"]],
     ["toggle-problems", "Toggle Problems", "Layout", "triangle-alert", ["⇧", "⌘", "M"]],
     ["settings", "Settings…", "Application", "settings", ["⌘", ","]],

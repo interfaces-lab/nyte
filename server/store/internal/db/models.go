@@ -122,6 +122,16 @@ type Inbox struct {
 	Question sql.NullString
 }
 
+type ReviewFile struct {
+	Path      string
+	Base      *string
+	Created   bool
+	Chats     string
+	Version   int64
+	CreatedAt string
+	UpdatedAt string
+}
+
 type Run struct {
 	ID        id.Run
 	Chat      id.Chat

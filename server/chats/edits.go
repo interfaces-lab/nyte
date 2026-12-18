@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/interfaces-lab/nyte/server/id"
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
@@ -74,6 +75,16 @@ func (c *Chats) record(ctx context.Context, folder string, writes []Write) []Edi
 		edits = append(edits, edit)
 	}
 	return edits
+}
+
+// review tells c.Review what an agent of chat wrote.
+func (c *Chats) review(ctx context.Context, chat id.Chat, writes []Write) {
+	if c.Review == nil {
+		return
+	}
+	for _, w := range writes {
+		c.Review.Written(context.WithoutCancel(ctx), chat, w.Path, w.OldText, w.NewText)
+	}
 }
 
 func collectEdits(entries []store.Node[Message]) []Edit {

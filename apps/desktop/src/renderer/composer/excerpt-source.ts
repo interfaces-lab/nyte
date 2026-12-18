@@ -8,6 +8,7 @@ export const ExcerptSourceType = Type.Union([
     side: Type.Enum(["old", "new"]),
     start: Type.Number(),
     end: Type.Number(),
+    comment: Type.Optional(Type.String()),
   }),
   Type.Object({ kind: Type.Literal("terminal"), command: Type.Optional(Type.String()) }),
   Type.Object({
@@ -36,7 +37,8 @@ export const ExcerptSourceType = Type.Union([
 /**
  * Where an excerpt was taken from. A `diff` range names the file and the
  * lines `start` to `end` on one side of its change: `new` counts in the file
- * as it is now, `old` as it was before. A `terminal` selection names the
+ * as it is now, `old` as it was before; a `comment` is what the owner wrote
+ * about those lines, for the agent to act on. A `terminal` selection names the
  * command line its output followed, when one is known. A `browser` element
  * names the page `url` and a CSS `selector` that finds it there; a `region` is an
  * area of that page in CSS pixels from its top-left corner, and its `selector`

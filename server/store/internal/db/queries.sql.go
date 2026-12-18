@@ -638,6 +638,15 @@ func (q *Queries) DeleteReports(ctx context.Context, chats []*id.Chat) error {
 	return err
 }
 
+const deleteReviewFile = `-- name: DeleteReviewFile :exec
+DELETE FROM review_files WHERE path = ?1
+`
+
+func (q *Queries) DeleteReviewFile(ctx context.Context, path string) error {
+	_, err := q.db.ExecContext(ctx, deleteReviewFile, path)
+	return err
+}
+
 const deleteRuns = `-- name: DeleteRuns :exec
 DELETE FROM runs WHERE chat IN (/*SLICE:chats*/?)
 `
@@ -1973,6 +1982,35 @@ func (q *Queries) PutDesk(ctx context.Context, arg PutDeskParams) error {
 	return err
 }
 
+const putReviewFile = `-- name: PutReviewFile :exec
+INSERT INTO review_files (path, base, created, chats, version, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+ON CONFLICT (path) DO UPDATE SET base = excluded.base, created = excluded.created, chats = excluded.chats, version = excluded.version, updated_at = excluded.updated_at
+`
+
+type PutReviewFileParams struct {
+	Path      string
+	Base      *string
+	Created   bool
+	Chats     string
+	Version   int64
+	CreatedAt string
+	UpdatedAt string
+}
+
+func (q *Queries) PutReviewFile(ctx context.Context, arg PutReviewFileParams) error {
+	_, err := q.db.ExecContext(ctx, putReviewFile,
+		arg.Path,
+		arg.Base,
+		arg.Created,
+		arg.Chats,
+		arg.Version,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const putSetting = `-- name: PutSetting :exec
 INSERT INTO settings (name, value) VALUES (?1, ?2)
 ON CONFLICT (name) DO UPDATE SET value = excluded.value
@@ -2129,6 +2167,41 @@ type ResizeTerminalParams struct {
 func (q *Queries) ResizeTerminal(ctx context.Context, arg ResizeTerminalParams) error {
 	_, err := q.db.ExecContext(ctx, resizeTerminal, arg.Columns, arg.Rows, arg.ID)
 	return err
+}
+
+const reviewFiles = `-- name: ReviewFiles :many
+SELECT path, base, created, chats, version, created_at, updated_at FROM review_files ORDER BY path
+`
+
+func (q *Queries) ReviewFiles(ctx context.Context) ([]ReviewFile, error) {
+	rows, err := q.db.QueryContext(ctx, reviewFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewFile
+	for rows.Next() {
+		var i ReviewFile
+		if err := rows.Scan(
+			&i.Path,
+			&i.Base,
+			&i.Created,
+			&i.Chats,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rootRows = `-- name: RootRows :many

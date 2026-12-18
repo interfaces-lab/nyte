@@ -1,5 +1,6 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { comparePaths } from "@nyte-ai/sdk/view";
+import { first } from "@nyte-ai/sdk/server";
 import type { Events, WorkspaceFile, WorkspaceRepository } from "@nyte-ai/sdk/server";
 import type { TreeFeed } from "./tree-feed.ts";
 import { preloadWorkspace } from "./app-commands.ts";
@@ -19,6 +20,11 @@ export interface WorkspaceFeed {
   readonly get: () => WorkspaceSnapshot;
   readonly attachTree: (feed: TreeFeed) => () => void;
   readonly start: () => () => void;
+  /**
+   * The children of one folder the listing doesn't look into, such as one git ignores, by path
+   * from the workspace's root, a folder's with its trailing `/`.
+   */
+  readonly listFolder: (directory: string, signal: AbortSignal) => Promise<readonly string[]>;
 }
 
 export function createWorkspaceFeed(connection: Connection, folder: string): WorkspaceFeed {
@@ -188,6 +194,20 @@ export function createWorkspaceFeed(connection: Connection, folder: string): Wor
       };
     },
     start,
+    async listFolder(directory, signal) {
+      const prefix = directory.endsWith("/") ? directory : `${directory}/`;
+      const event = await first(
+        connection,
+        "files.watch",
+        { folder: `${folder.replace(/\/+$/u, "")}/${prefix.slice(0, -1)}` },
+        { signal },
+      );
+
+      return [...(event.files ?? []), ...(event.ignored ?? [])]
+        .filter((path) => !path.slice(0, -1).includes("/"))
+        .map((path) => `${prefix}${path}`)
+        .toSorted(comparePaths);
+    },
   };
 }
 

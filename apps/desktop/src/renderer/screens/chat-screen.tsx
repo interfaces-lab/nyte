@@ -88,10 +88,8 @@ import { useWindowFocused } from "../lib/use-window-focused.ts";
 import { ScrollToBottom } from "../chat/scroll/scroll-to-bottom.tsx";
 import { chatDockStyles } from "./chat-dock.stylex.ts";
 import { ServerError } from "@nyte-ai/sdk/server";
-import { openChatChanges, openFile, openUrl } from "../workbench/commands.ts";
-import { browserBridge } from "../browser/browser-bridge.ts";
 import { ReferenceOpenerContext } from "../composer/reference-opener.tsx";
-import { workbenchReferenceOpener } from "../editor/reference-opener.ts";
+import { ChatWindowContext } from "./chat-window.ts";
 import { absolutePath } from "../workbench/paths.ts";
 import { PaneWhenFocused } from "../layout/pane-layout.tsx";
 import { usePublishedChatStage } from "./published-stage.ts";
@@ -190,8 +188,9 @@ export function ChatScreen({
   const live = snapshot?.live;
   const catalog = useCatalogFeed(connection, folder);
   const catalogued = useSuggestionCatalog(connection, catalog);
+  const chatWindow = use(ChatWindowContext);
   const sideHost =
-    sideOf === undefined && folder !== undefined
+    sideOf === undefined && folder !== undefined && chatWindow.workbench
       ? { connection, parent: chatId, folder }
       : undefined;
   const suggestionCatalog = sideHost === undefined ? catalogued : withSideChatCommand(catalogued);
@@ -563,7 +562,7 @@ export function ChatScreen({
           onOpenChanges={
             folder === undefined
               ? undefined
-              : (path) => openChatChanges(folder, [repository?.root, folder], path)
+              : (path) => chatWindow.openChanges(folder, [repository?.root, folder], path)
           }
           messageEditing={messageEditing}
           scope={{
@@ -602,7 +601,7 @@ export function ChatScreen({
             folder === undefined
               ? undefined
               : (path, lines) =>
-                  openFile(
+                  chatWindow.openFile(
                     folder,
                     path,
                     lines,
@@ -630,9 +629,9 @@ export function ChatScreen({
             )
           }
           onOpenUrl={(url) =>
-            folder === undefined || browserBridge() === undefined
+            folder === undefined
               ? fire(getShellBridge().openExternal(url))
-              : openUrl(folder, url)
+              : chatWindow.openUrl(folder, url)
           }
         />
       </AgentsScope>
@@ -699,7 +698,7 @@ export function ChatScreen({
             <BackgroundWork
               connection={connection}
               chatId={chatId}
-              folder={folder}
+              folder={chatWindow.workbench ? folder : undefined}
               terminals={terminals}
               view={trayView}
               onViewChange={(view) => chatTrays.act({ kind: "tray", parent: chatId, view })}
@@ -789,7 +788,7 @@ export function ChatScreen({
 
   const opened = (
     <ReferenceOpenerContext
-      value={folder === undefined ? undefined : workbenchReferenceOpener(folder)}
+      value={folder === undefined ? undefined : chatWindow.referenceOpener(folder)}
     >
       {screen}
     </ReferenceOpenerContext>

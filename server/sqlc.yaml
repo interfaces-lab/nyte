@@ -118,3 +118,10 @@ sql:
             nullable: true
           - column: canvases.chat
             go_type: github.com/interfaces-lab/nyte/server/id.Chat
+          - column: review_files.base
+            go_type:
+              type: string
+              pointer: true
+            nullable: true
+          - column: review_files.created
+            go_type: bool

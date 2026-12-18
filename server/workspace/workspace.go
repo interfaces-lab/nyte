@@ -33,6 +33,10 @@ type Options struct {
 
 // Workspace is the service that serves the folders.
 type Workspace struct {
+	// Review is told what the API writes, moves and removes for the owner;
+	// nothing is when nil. Set it before the first call.
+	Review Reviewer
+
 	dir  string
 	idle time.Duration
 

@@ -459,6 +459,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
     keepTheme: (chosen) => theme.keep(chosen),
     onWindowReady: (window) => {
       windowPresenters.get(window)?.();
+      codeWindows?.ready(window);
       if (codeWindows?.has(window) === true) return;
       readyWindows.add(window);
       openWith.ready();
@@ -476,7 +477,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   codeWindows = startCodeWindows({
     create: (start) => createWindow(undefined, undefined, start),
-    openNyte,
+    openNyte: (chat) => (chat === undefined ? openNyte() : openChat(chat)),
     home: nyteHome,
   });
   browserHost = startBrowserHost();

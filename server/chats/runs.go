@@ -828,11 +828,12 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 	if len(p.Edits) > 0 {
 		var first *Entry
 		var folder string
+		var chat id.Chat
 		if work := c.workOf(p.Run); work != nil {
 			work.writeMu.RLock()
 			var err error
 			_, first, err = c.findRunCall(ctx, c.store, store.Run{ID: p.Run}, work, p.Call)
-			folder = work.folder
+			folder, chat = work.folder, work.chat
 			work.writeMu.RUnlock()
 			if err != nil {
 				return entryResult{}, err
@@ -845,8 +846,8 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			if _, first, err = findCall(ctx, from, run, p.Call); err != nil || first != nil {
 				return err
 			}
-			chat, err := requireChat(ctx, from, run.Chat)
-			folder = chat.Folder
+			found, err := requireChat(ctx, from, run.Chat)
+			folder, chat = found.Folder, run.Chat
 			return err
 		}); err != nil {
 			return entryResult{}, err
@@ -855,6 +856,7 @@ func (c *Chats) recordResult(ctx context.Context, engine api.Engine, p resultPar
 			return entryResult{Entry: *first}, nil
 		}
 		edits = c.record(ctx, folder, p.Edits)
+		c.review(ctx, chat, p.Edits)
 	}
 
 	text, output, clipErr := c.clipResult(ctx, p.Run, p.Text)

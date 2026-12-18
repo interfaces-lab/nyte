@@ -123,7 +123,11 @@ export function ComposerChipView({
         <PreviewCardTrigger render={chip} />
         <PreviewCardContent side="top" aria-label={title} xstyle={composerStyles.clipboardPreview}>
           <div {...props(text.xs, composerStyles.clipboardText)}>
-            {reference.kind === "clipboard" ? reference.body : reference.text}
+            {reference.kind === "clipboard"
+              ? reference.body
+              : reference.source.kind === "diff" && reference.source.comment !== undefined
+                ? `${reference.source.comment}\n\n${reference.text}`
+                : reference.text}
           </div>
         </PreviewCardContent>
       </PreviewCard>

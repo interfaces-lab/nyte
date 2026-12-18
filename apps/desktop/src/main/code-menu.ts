@@ -109,6 +109,7 @@ export function codeMenuTemplate(options: CodeMenuOptions): MenuItemConstructorO
           click: send("toggle-problems"),
         },
         { label: "Terminal", accelerator: "Control+`", click: send("toggle-terminal") },
+        { label: "Chat", accelerator: "CommandOrControl+Alt+B", click: send("toggle-chat") },
         { type: "separator" },
         { label: "Split Right", accelerator: "CommandOrControl+\\", click: send("split-right") },
         { label: "Split Down", click: send("split-down") },

@@ -294,6 +294,7 @@ export function App({
   const activeTitle = activeChat?.title;
   const chatStage = useChatStage(selectedChatId);
   const workbenchFolder = chatStage?.folder ?? activeChat?.folder;
+  const codeChat = workbenchFolder === undefined ? undefined : selectedChatId;
   // oxlint-disable-next-line nyte-code/no-direct-effect -- The window title is an OS surface outside React.
   useEffect(() => setWindowTitle(activeTitle), [activeTitle]);
 
@@ -408,7 +409,7 @@ export function App({
         setSettings((current) => ({ ...current, open: !current.open }));
         break;
       case "open-code":
-        fire(openCode(workbenchFolder ?? draftFolder));
+        fire(openCode(workbenchFolder ?? draftFolder, codeChat));
         break;
     }
   };
@@ -532,7 +533,7 @@ export function App({
         attention={attention.waiting.length > 0}
         codeSwitch={
           window.nyteCode === undefined ? undefined : (
-            <OpenCodeButton folder={workbenchFolder ?? draftFolder} />
+            <OpenCodeButton folder={workbenchFolder ?? draftFolder} chat={codeChat} />
           )
         }
         bell={

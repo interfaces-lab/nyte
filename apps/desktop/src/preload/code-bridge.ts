@@ -9,8 +9,8 @@ import type {
 } from "../shared/code-contract.ts";
 
 const code: CodeBridge = {
-  open: (folder) => ipcRenderer.send(CODE_CHANNELS.open, folder),
-  openNyte: () => ipcRenderer.send(CODE_CHANNELS.openNyte),
+  open: (folder, chat) => ipcRenderer.send(CODE_CHANNELS.open, folder, chat),
+  openNyte: (chat) => ipcRenderer.send(CODE_CHANNELS.openNyte, chat),
   openFolder: () => ipcRenderer.invoke(CODE_CHANNELS.openFolder),
   onCommand: (listener) => {
     const forward = (_event: IpcRendererEvent, command: CodeMenuCommand): void => listener(command);
@@ -18,6 +18,13 @@ const code: CodeBridge = {
     ipcRenderer.on(CODE_CHANNELS.command, forward);
 
     return () => ipcRenderer.off(CODE_CHANNELS.command, forward);
+  },
+  onShowChat: (listener) => {
+    const forward = (_event: IpcRendererEvent, chat: string): void => listener(chat);
+
+    ipcRenderer.on(CODE_CHANNELS.showChat, forward);
+
+    return () => ipcRenderer.off(CODE_CHANNELS.showChat, forward);
   },
   windows: {
     dragMove: (payload) => ipcRenderer.send(CODE_CHANNELS.dragMove, payload),

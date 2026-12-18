@@ -125,6 +125,7 @@ export function EditorPane({
   terminalOpen,
   terminalHost,
   onToggleTerminal,
+  chat,
 }: {
   readonly connection: Connection;
   readonly folder: string;
@@ -156,8 +157,11 @@ export function EditorPane({
   readonly terminalOpen: boolean;
   readonly terminalHost: (id: string) => HTMLElement;
   readonly onToggleTerminal: () => void;
+  /** The docked chat's toggle, beside the terminal's. */
+  readonly chat?: { readonly open: boolean; readonly onToggle: () => void };
 }): ReactElement {
   const [states, setStates] = useState<ReadonlyMap<string, DocumentState>>(new Map());
+  const [reviews, setReviews] = useState<ReadonlyMap<string, number>>(new Map());
   const opened = useRef(new Map<string, DocumentHandle>());
   const diffs = useRef(new Map<string, DiffDocumentHandle>());
   const ids = useId();
@@ -185,6 +189,7 @@ export function EditorPane({
   const pruneFileTab = (path: string): void => {
     opened.current.delete(path);
     setStates((before) => pruneMapKey(before, path));
+    setReviews((before) => pruneMapKey(before, path));
     onDocumentClosed?.(path);
   };
 
@@ -211,6 +216,7 @@ export function EditorPane({
                 {tabs.map((tab) => {
                   const key = tabKey(tab);
                   const state = tab.kind === "file" ? (states.get(tab.path) ?? CLEAN) : CLEAN;
+                  const toReview = tab.kind === "file" ? reviews.get(tab.path) : undefined;
                   const selected = key === activeKey;
                   const base = tabTitle(tab);
                   const name = tab.kind === "terminal" ? tab.title : tab.path;
@@ -220,7 +226,7 @@ export function EditorPane({
                       ? `${tab.title}, terminal`
                       : tab.kind === "diff"
                         ? `${tab.path}, diff`
-                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}`;
+                        : `${tab.path}${state.deleted ? ", deleted" : ""}${state.dirty ? ", unsaved changes" : ""}${toReview === undefined || toReview === 0 ? "" : `, ${String(toReview)} to review`}`;
 
                   return (
                     <span
@@ -272,6 +278,9 @@ export function EditorPane({
                           {base}
                         </span>
                         {tab.kind === "diff" && <span {...props(styles.suffix)}>diff</span>}
+                        {toReview !== undefined && toReview > 0 && (
+                          <span {...props(styles.suffix)}>{toReview} to review</span>
+                        )}
                         {state.deleted && <span {...props(styles.suffix)}>deleted</span>}
                         {state.diagnostics.errors > 0 && (
                           <span
@@ -389,6 +398,27 @@ export function EditorPane({
               {terminalOpen ? "Hide Terminal" : "Show Terminal"}
             </TooltipContent>
           </Tooltip>
+          {chat !== undefined && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toggle
+                    iconOnly
+                    indicator="glyph"
+                    aria-label={chat.open ? "Hide chat" : "Show chat"}
+                    aria-keyshortcuts="Meta+Alt+B Control+Alt+B"
+                    pressed={chat.open}
+                    onPressedChange={chat.onToggle}
+                  >
+                    <PanelToggleIcon side="right" visible={chat.open} />
+                  </Toggle>
+                }
+              />
+              <TooltipContent shortcut={["⌥", "⌘", "B"]}>
+                {chat.open ? "Hide Chat" : "Show Chat"}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </PaneActions>
       </PaneHeader>
 
@@ -491,6 +521,16 @@ export function EditorPane({
                         cursorStore.set(documentSlotKey(pane.id, tab.path), cursor)
                       }
                       onSymbols={(found) => onSymbolsChange(tab.path, found)}
+                      onReview={(count) =>
+                        setReviews((before) =>
+                          count === undefined
+                            ? pruneMapKey(before, tab.path)
+                            : before.get(tab.path) === count
+                              ? before
+                              : new Map(before).set(tab.path, count),
+                        )
+                      }
+                      onRemoved={() => onCloseTab(key)}
                       onOpened={(document) => {
                         opened.current.set(tab.path, document);
                         onDocumentOpened?.(tab.path, document);

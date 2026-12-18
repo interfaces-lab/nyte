@@ -2110,6 +2110,82 @@
       "callers": ["owner"],
       "repeatable": true
     },
+    "review.keep": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": {
+            "folder": { "$ref": "#/$defs/abs.Path" },
+            "path": { "type": "string" },
+            "version": {
+              "type": "integer",
+              "description": "the entry's version, as review.watch last sent it"
+            },
+            "base": {
+              "type": "string",
+              "description": "the text the file's base becomes: the base you hold with the hunks the owner kept applied; leave it out to keep everything"
+            }
+          },
+          "required": ["folder", "path", "version"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer",
+              "description": "the entry's new version; absent when nothing is left to review and the entry is gone"
+            }
+          }
+        }
+      },
+      "description": "Keep agents' changes to a file, at path relative to folder. With base, that text becomes the file's base: send the base you hold with the hunks the owner kept applied, and the hunks left still wait. Without base, everything waiting in the file is kept. When nothing is left to review, because base was left out or is the file as it is now, the entry is gone and the answer has no version; otherwise version is the entry's new one. version is the entry's version as review.watch last sent it: when the entry changed since, the call is a conflict that changes nothing, so take the next event and keep again. A path with no entry is not_found, and one that leads out of folder is bad_request.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"]
+    },
+    "review.keep_all": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "kept": { "type": "integer", "description": "how many files had changes waiting" }
+          },
+          "required": ["kept"]
+        }
+      },
+      "description": "Keep every change waiting in the files under folder, whatever they hold now, and drop their entries. The answer says how many files had changes waiting. folder is an absolute path.",
+      "required": ["params", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
+    "review.watch": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "object",
+          "properties": { "folder": { "$ref": "#/$defs/abs.Path" } },
+          "required": ["folder"],
+          "additionalProperties": false
+        },
+        "events": { "$ref": "#/$defs/review.View" },
+        "result": { "type": "object", "properties": {} }
+      },
+      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's; writes from outside the server, such as another editor's, are not folded and show in the difference. To undo a change, put its lines back as base has them and save: once the file is as base has it, its entry is gone. To undo a file an agent made, remove it with files.remove, which drops its entry; files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
+      "required": ["params", "events", "result"],
+      "additionalProperties": false,
+      "callers": ["owner"],
+      "repeatable": true
+    },
     "runs.append": {
       "type": "object",
       "properties": {
@@ -5163,6 +5239,42 @@
       },
       "required": ["name", "description", "scope", "path"]
     },
+    "review.File": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the file's path, relative to folder, with slashes"
+        },
+        "base": {
+          "type": "string",
+          "description": "the file's text as the owner last accepted it; absent when an agent made the file and none of it is kept yet, or when it is too_large"
+        },
+        "too_large": {
+          "type": "boolean",
+          "description": "base is over 8 MB, the most files.read reads, so it is left out"
+        },
+        "created": {
+          "type": "boolean",
+          "description": "an agent made the file, which wasn't there when it was first changed"
+        },
+        "chats": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/id.Chat" },
+          "description": "the chats whose agents wrote the file, oldest first"
+        },
+        "version": {
+          "type": "integer",
+          "description": "changes with every change to the file's entry; pass it to review.keep"
+        }
+      },
+      "required": ["path", "created", "chats", "version"]
+    },
+    "review.View": {
+      "type": "object",
+      "properties": { "files": { "type": "array", "items": { "$ref": "#/$defs/review.File" } } },
+      "required": ["files"]
+    },
     "secrets.Name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" },
     "secrets.Secret": {
       "type": "object",
@@ -6091,6 +6203,9 @@
     "models.watch",
     "ports.forward",
     "ports.watch",
+    "review.keep",
+    "review.keep_all",
+    "review.watch",
     "runs.append",
     "runs.attachment",
     "runs.claim",
@@ -6213,7 +6328,7 @@
       "description": "The server failed. The call may or may not have taken effect; a call that names the ID of what it creates is safe to send again."
     }
   ],
-  "hash": "16dd9fbfd08b",
+  "hash": "d824e0621c4b",
   "services": {
     "type": "object",
     "properties": {

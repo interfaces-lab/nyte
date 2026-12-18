@@ -23,14 +23,19 @@ export interface CodeWindowStart {
 export interface CodeWindowsPorts {
   /** Makes a window on the renderer's Code page. */
   readonly create: (start: CodeWindowStart) => BrowserWindow;
-  /** Shows the chat window, making one when none is open. */
-  readonly openNyte: () => void;
+  /** Shows the chat window, making one when none is open; with `chat`, on that chat. */
+  readonly openNyte: (chat?: string) => void;
   readonly home: string;
 }
 
 export interface CodeWindows {
-  /** Shows `folder` in Nyte Code: the window already on it, or a new one beside `from`. */
-  open(folder: string, from?: BrowserWindow): void;
+  /**
+   * Shows `folder` in Nyte Code: the window already on it, or a new one beside `from`. With
+   * `chat`, that window docks the chat.
+   */
+  open(folder: string, from?: BrowserWindow, chat?: string): void;
+  /** The window's page has drawn: hands it the chat asked for while it loaded. */
+  ready(window: BrowserWindow): void;
   has(window: BrowserWindow): boolean;
   /** Sends a menu command to the Nyte Code window in front. */
   command(command: CodeMenuCommand): void;
@@ -41,6 +46,8 @@ export interface CodeWindows {
 interface Entry {
   readonly window: BrowserWindow;
   folder: string;
+  ready: boolean;
+  chat: string | undefined;
 }
 
 interface ActiveDrag {
@@ -81,7 +88,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     if (window.isVisible() || window.isMinimized()) reveal(window);
   };
 
-  const create = (folder: string, options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect }) => {
+  const create = (
+    folder: string,
+    options: { tab?: CodeTab; sidebar?: boolean; bounds?: Rect; chat?: string },
+  ) => {
     const window = ports.create({
       title: codeWindowTitle(folder),
       query: {
@@ -89,11 +99,12 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
         home: ports.home,
         ...(options.tab === undefined ? {} : { tab: JSON.stringify(options.tab) }),
         ...(options.sidebar === false ? { sidebar: "0" } : {}),
+        ...(options.chat === undefined ? {} : { chat: options.chat }),
       },
       ...(options.bounds === undefined ? {} : { bounds: options.bounds }),
     });
     const id = window.webContents.id;
-    const entry: Entry = { window, folder };
+    const entry: Entry = { window, folder, ready: false, chat: undefined };
 
     entries.set(id, entry);
     window.on("focus", () => {
@@ -137,17 +148,23 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     return undefined;
   };
 
-  const open = (folder: string, from?: BrowserWindow): void => {
+  const showChat = (entry: Entry, chat: string): void => {
+    if (entry.ready) entry.window.webContents.send(CODE_CHANNELS.showChat, chat);
+    else entry.chat = chat;
+  };
+
+  const open = (folder: string, from?: BrowserWindow, chat?: string): void => {
     const shown = [...entries.values()].findLast((entry) => entry.folder === folder);
 
     if (shown !== undefined) {
       bringForward(shown.window);
+      if (chat !== undefined) showChat(shown, chat);
 
       return;
     }
 
     if (from === undefined || from.isFullScreen()) {
-      create(folder, {});
+      create(folder, chat === undefined ? {} : { chat });
 
       return;
     }
@@ -155,7 +172,17 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
     create(folder, {
       bounds: besideBounds(bounds, screen.getDisplayMatching(bounds).workArea, BESIDE_MIN_WIDTH),
+      ...(chat === undefined ? {} : { chat }),
     });
+  };
+
+  const ready = (window: BrowserWindow): void => {
+    const entry = entries.get(window.webContents.id);
+
+    if (entry === undefined || entry.ready) return;
+    entry.ready = true;
+    if (entry.chat !== undefined) showChat(entry, entry.chat);
+    entry.chat = undefined;
   };
 
   const newWindow = (source = front()): void => {
@@ -167,10 +194,10 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
     });
   };
 
-  ipcMain.on(CODE_CHANNELS.open, (event, folder: string) =>
-    open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined),
+  ipcMain.on(CODE_CHANNELS.open, (event, folder: string, chat?: string) =>
+    open(folder, BrowserWindow.fromWebContents(event.sender) ?? undefined, chat),
   );
-  ipcMain.on(CODE_CHANNELS.openNyte, ports.openNyte);
+  ipcMain.on(CODE_CHANNELS.openNyte, (_event, chat?: string) => ports.openNyte(chat));
   ipcMain.on(CODE_CHANNELS.newWindow, (event) => newWindow(entries.get(event.sender.id)));
   ipcMain.on(CODE_CHANNELS.closeWindow, (event) => entries.get(event.sender.id)?.window.close());
   ipcMain.on(CODE_CHANNELS.dragMove, (event, { dragId, folder, label }: CodeDragMove) => {
@@ -200,6 +227,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
     if (chosen === undefined) return null;
     entry.folder = chosen;
+    entry.chat = undefined;
     entry.window.setTitle(codeWindowTitle(chosen));
 
     return chosen;
@@ -244,6 +272,7 @@ export function startCodeWindows(ports: CodeWindowsPorts): CodeWindows {
 
   return {
     open,
+    ready,
     has: (window) => [...entries.values()].some((entry) => entry.window === window),
     command: (command) => front()?.window.webContents.send(CODE_CHANNELS.command, command),
     newWindow: () => newWindow(),

@@ -55,6 +55,64 @@ func (w *Workspace) Edit(path string, change func(old []byte) ([]byte, error)) (
 	return before, after, nil
 }
 
+// ContentLimit is the most bytes of a file files.read reads.
+const ContentLimit = contentLimit
+
+// Reviewer keeps what agents changed until the owner reviews it. The
+// workspace tells it what the API changes for the owner, so the owner's own
+// changes are never taken for an agent's. Paths are absolute.
+type Reviewer interface {
+	// Reviewing reports whether path has changes waiting for review.
+	Reviewing(path string) bool
+	// Saved is told that the owner wrote path, which held prev before and
+	// holds next now; prev is nil when the file wasn't there. It is called
+	// while no edit or other write runs.
+	Saved(ctx context.Context, path string, prev, next []byte)
+	// Moved is told that the owner moved a file or a folder from one path to
+	// another.
+	Moved(ctx context.Context, from, to string)
+	// Removed is told that the owner removed a file or a folder.
+	Removed(ctx context.Context, path string)
+}
+
+// Exclusive runs fn while no edit or write through the API runs.
+func (w *Workspace) Exclusive(fn func()) {
+	w.writing.Lock()
+	defer w.writing.Unlock()
+	fn()
+}
+
+// Fold applies the change from prev to next onto base, as git merge-file
+// --ours applies it, and returns what base becomes. Where the change touches
+// lines in which base differs from prev, or lines next to them, base's lines
+// stay. A change base already has is taken once.
+func Fold(ctx context.Context, base, prev, next []byte) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "nyte-fold-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	for name, body := range map[string][]byte{"base": base, "prev": prev, "next": next} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return ask(ctx, dir, nil, nil, "merge-file", "-p", "--ours", "base", "prev", "next")
+}
+
+// readWithin reads path, nil when it isn't there, and reports false when it
+// is no regular file, is over the limit or can't be read.
+func readWithin(root *os.Root, path string) ([]byte, bool) {
+	switch info, err := root.Stat(path); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, true
+	case err != nil || !info.Mode().IsRegular() || info.Size() > contentLimit:
+		return nil, false
+	}
+	data, err := root.ReadFile(path)
+	return data, err == nil
+}
+
 // Keep stores content as a blob in the snapshots of folder's repository and
 // returns its ID, or "" when it can't.
 func (w *Workspace) Keep(ctx context.Context, folder, path string, content []byte) string {

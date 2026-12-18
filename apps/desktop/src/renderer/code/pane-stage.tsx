@@ -35,6 +35,8 @@ interface StageCallbacks {
   readonly onClosePane: (paneId: string) => void;
   readonly onQuickOpen: () => void;
   readonly onToggleTerminal: () => void;
+  /** Shows or hides the docked chat; a window without one leaves the toggle out. */
+  readonly onToggleChat?: () => void;
   readonly onCloseFind: () => void;
   readonly onToggleFindReplace: () => void;
   readonly onDiagnosticsChange: (
@@ -70,6 +72,8 @@ interface StageProps {
   readonly symbols: ReadonlyMap<string, readonly DocumentSymbol[]>;
   /** Whether any pane shows a terminal. */
   readonly terminalOpen: boolean;
+  /** Whether the docked chat shows. */
+  readonly chatOpen?: boolean;
   /** The element the terminal with this ID draws in. */
   readonly terminalHost: (id: string) => HTMLElement;
   readonly callbacks: StageCallbacks;
@@ -167,6 +171,9 @@ function StagePane({ pane }: { readonly pane: Pane }): ReactElement {
       terminalOpen={stage.terminalOpen}
       terminalHost={stage.terminalHost}
       onToggleTerminal={callbacks.onToggleTerminal}
+      {...(callbacks.onToggleChat === undefined
+        ? {}
+        : { chat: { open: stage.chatOpen === true, onToggle: callbacks.onToggleChat } })}
     />
   );
 }

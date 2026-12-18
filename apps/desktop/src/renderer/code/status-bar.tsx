@@ -31,6 +31,10 @@ interface StatusBarProps {
   readonly warnings: number;
   readonly problemsOpen?: boolean;
   readonly terminalOpen?: boolean;
+  /** How many files in the folder have agents' edits waiting for review. */
+  readonly reviewFiles?: number;
+  /** Goes to the next edit waiting for review. */
+  readonly onReview?: () => void;
   readonly onToggleProblems: () => void;
   readonly onToggleTerminal: () => void;
   readonly onGoToLine: () => void;
@@ -218,6 +222,8 @@ export function StatusBar({
   warnings,
   problemsOpen = false,
   terminalOpen = false,
+  reviewFiles = 0,
+  onReview,
   onToggleProblems,
   onToggleTerminal,
   onGoToLine,
@@ -273,6 +279,19 @@ export function StatusBar({
         <Toggle size="xs" icon="console" pressed={terminalOpen} onPressedChange={onToggleTerminal}>
           Terminal
         </Toggle>
+        {reviewFiles > 0 && onReview !== undefined && (
+          <Button
+            size="xs"
+            variant="ghost"
+            tone="primary"
+            title="Next Edit to Review"
+            onClick={onReview}
+          >
+            <span {...props(styles.tabular)}>
+              {reviewFiles} {reviewFiles === 1 ? "File" : "Files"} to Review
+            </span>
+          </Button>
+        )}
       </div>
 
       <div {...props(styles.group, styles.trailing)}>

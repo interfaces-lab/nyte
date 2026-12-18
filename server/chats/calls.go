@@ -311,6 +311,7 @@ func (t *ToolCall) Wrote(write Write) {
 	}
 	var recorded []Edit
 	if !t.direct {
+		t.chats.review(t.Context, t.run.Chat, []Write{write})
 		recorded = t.chats.record(context.WithoutCancel(t.Context), t.Folder, []Write{write})
 	}
 	t.chats.mu.Lock()

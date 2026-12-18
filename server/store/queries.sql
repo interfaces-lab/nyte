@@ -482,3 +482,14 @@ ON CONFLICT (id) DO UPDATE SET label = excluded.label, position = excluded.posit
 
 -- name: DeleteDesk :exec
 DELETE FROM desks WHERE id = sqlc.arg(id);
+
+-- name: ReviewFiles :many
+SELECT * FROM review_files ORDER BY path;
+
+-- name: PutReviewFile :exec
+INSERT INTO review_files (path, base, created, chats, version, created_at, updated_at)
+VALUES (sqlc.arg(path), sqlc.narg(base), sqlc.arg(created), sqlc.arg(chats), sqlc.arg(version), sqlc.arg(created_at), sqlc.arg(updated_at))
+ON CONFLICT (path) DO UPDATE SET base = excluded.base, created = excluded.created, chats = excluded.chats, version = excluded.version, updated_at = excluded.updated_at;
+
+-- name: DeleteReviewFile :exec
+DELETE FROM review_files WHERE path = sqlc.arg(path);
