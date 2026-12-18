@@ -40,12 +40,19 @@ JSON.stringify({ sans, monospace });
 
 type CommandRunner = (executable: string, arguments_: readonly string[]) => Promise<string>;
 
-function runFile(executable: string, arguments_: readonly string[]): Promise<string> {
+const READ_TIMEOUT_MS = 10_000;
+
+/** Runs `executable` for its output, stopping it after `timeoutMs`. */
+export function runFile(
+  executable: string,
+  arguments_: readonly string[],
+  timeoutMs = READ_TIMEOUT_MS,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       executable,
       arguments_,
-      { encoding: "utf8", maxBuffer: 1_048_576, windowsHide: true },
+      { encoding: "utf8", maxBuffer: 1_048_576, windowsHide: true, timeout: timeoutMs },
       (error, stdout) => {
         if (error !== null) reject(error);
         else resolve(stdout);
@@ -126,10 +133,25 @@ export async function readLocalFonts(
   return EMPTY_CATALOG;
 }
 
-let localFontsPromise: Promise<ShellFontCatalog> | undefined;
+/**
+ * `read`, asked once and its answer kept. A read that fails answers no fonts and isn't kept, so
+ * the next ask reads again.
+ */
+export function cachedFonts(
+  read: () => Promise<ShellFontCatalog>,
+): () => Promise<ShellFontCatalog> {
+  let kept: Promise<ShellFontCatalog> | undefined;
 
-export function localFonts(): Promise<ShellFontCatalog> {
-  localFontsPromise ??= readLocalFonts(process.platform).catch(() => EMPTY_CATALOG);
+  return () => {
+    kept ??= read().catch(() => {
+      kept = undefined;
 
-  return localFontsPromise;
+      return EMPTY_CATALOG;
+    });
+
+    return kept;
+  };
 }
+
+/** The families installed on this machine, read once it reads them. */
+export const localFonts = cachedFonts(() => readLocalFonts(process.platform));

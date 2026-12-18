@@ -12,6 +12,7 @@ import type {
 } from "../shared/bridge-contract.ts";
 import { Alerts } from "./alerts.ts";
 import { buildApplicationMenu } from "./app-menu.ts";
+import { surviveClosedPipe } from "./broken-pipe.ts";
 import { guardAppSession } from "./app-permissions.ts";
 import { agentBrowserPages } from "./browser/agent-pages.ts";
 import type { BrowserPages } from "./browser/agent-pages.ts";
@@ -95,6 +96,9 @@ const alerts = new Alerts({
   focused: () => BrowserWindow.getFocusedWindow() !== null,
   openChat,
 });
+
+surviveClosedPipe(process.stdout);
+surviveClosedPipe(process.stderr);
 
 const firstCopy = holdSingleInstance(app, () => {
   void app.whenReady().then(comeForward);
