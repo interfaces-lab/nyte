@@ -149,6 +149,7 @@ export function chat(key: string, name: string, shape: ChatShape = PROOF_SHAPE):
     turnPrefix,
     snapshot: {
       read_through: String(shape.turns * 10),
+      sequence: String(shape.turns * 10),
       chat: { id, title: `${name} chat`, folder: FOLDER, held: false },
       turns,
       runs,
@@ -309,7 +310,11 @@ export function fakeServer(chats: readonly Chat[], delay: number): FakeServer {
     watch: (method: string, params: Params, call?: { readonly signal?: AbortSignal }) => {
       const after = wait(method);
 
-      log.push({ method, kind: "watch", at: performance.now() });
+      log.push({
+        method: params["after"] === undefined ? method : `${method} after`,
+        kind: "watch",
+        at: performance.now(),
+      });
 
       return stream(watched(method, params), after, call?.signal);
     },

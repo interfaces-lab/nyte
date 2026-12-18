@@ -842,7 +842,7 @@ export async function idleFrameMs(sentinel: Element): Promise<number> {
 /** Which switches a run makes and how the server answers them. */
 export type { Callback } from "./chat-switch-timing.ts";
 
-export type Scenario = "switches" | "slow-cold" | "reading" | "short";
+export type Scenario = "switches" | "slow-cold" | "reading" | "short" | "reconnect";
 
 /** What a fixture builds its React root with: `react-dom/client`, or `react-dom/profiling` to hear Profilers. */
 export type Mount = (container: Element) => {

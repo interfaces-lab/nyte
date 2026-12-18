@@ -53,6 +53,7 @@ export async function run(): Promise<string> {
     const [a, b] = pair("r", delay);
     const [g, h] = pair("l", delay);
     const [i, j] = pair("t", delay, SHORT);
+    const [k, m] = pair("c", delay);
 
     runs.push(
       await scenario({
@@ -77,6 +78,13 @@ export async function run(): Promise<string> {
         steps: [{ to: j }, { to: i }, { to: j }],
       }),
       await slowCold(delay),
+      await scenario({
+        ...plan,
+        name: "reconnect",
+        delay,
+        first: k,
+        steps: [{ to: m }, { to: k, answering: SLOW_TURNS }],
+      }),
     );
   }
 

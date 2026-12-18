@@ -19,6 +19,7 @@ function summary(run: Run, visit: Visit): Readonly<Record<string, unknown>> {
     reopened: visit.reopened !== null,
     firstRowsMs: visit.firstRowsMs,
     firstRowsFrame: visit.firstRowsFrame,
+    skeletonFrames: visit.skeletonFrames,
     flushSyncMs: visit.timing.renderMs,
     longestTaskMs: visit.timing.longTasks === null ? "unsupported" : visit.timing.longestTaskMs,
     turnsInFirstFrame: visit.turnsInFirstFrame,
@@ -81,8 +82,20 @@ const turnIds = (visit: Visit): readonly string[] =>
 
 function expectOneRead(run: Run, visit: Visit): void {
   const at = where(run, visit);
+  const revisit = visit.visit === "revisit";
 
-  expect.soft(visit.requests["watch turns.watch"], `${at}: turns.watch requests`).toBe(1);
+  expect
+    .soft(
+      visit.requests["watch turns.watch"] ?? 0,
+      `${at}: turns.watch requests that read the chat whole; a revisit shows the snapshot the feed pool parked, so one here means the pool dropped it`,
+    )
+    .toBe(revisit ? 0 : 1);
+  expect
+    .soft(
+      visit.requests["watch turns.watch after"] ?? 0,
+      `${at}: turns.watch requests after a sequence, which only the chat left makes as it parks`,
+    )
+    .toBe(visit.visit === "mount" ? 0 : 1);
   expect
     .soft(
       Object.keys(visit.requests).filter((name) => / work\./u.test(name)),
@@ -118,6 +131,12 @@ const reachesTopOrWhole: Covered = (rows) => rows.allTurns || reachesTop(rows);
 function expectOpensAtEnd(run: Run, visit: Visit, covered: Covered): void {
   const at = where(run, visit);
   const rows = visit.firstRowsFrameRows;
+
+  if (visit.visit === "revisit") {
+    expect
+      .soft(visit.firstRowsFrame, `${at}: a revisit draws its rows in the switch's first frame`)
+      .toBe(0);
+  }
 
   expectNoLoadingRows(run, visit);
   expect.soft(visit.firstRowsFromEnd, `${at}: first frame's distance from the end`).toBe(0);
@@ -227,6 +246,18 @@ describe("switching chats, from the switch until the transcript settles", () => 
       expect(visit.answering).toBe("turns after 400 ms");
       expectOpensAtEnd(run, run.mount, reachesTop);
       expectSkeletonShownLate(run, visit);
+    },
+  );
+
+  test.for(DELAYS)(
+    "a chat revisited while new reads wait 400 ms, as during a reconnect, opens from its warm watch with no skeleton (%i ms)",
+    (delay) => {
+      const run = findRun(measured(), "reconnect", delay);
+      const [, revisit] = run.switches;
+
+      if (revisit === undefined) throw new Error("The reconnect run made no revisit");
+      expect(revisit.answering).toBe("turns after 400 ms");
+      for (const visit of visits(run)) expectOpensAtEnd(run, visit, reachesTop);
     },
   );
 });
