@@ -13,16 +13,20 @@ func SnapshotRoots(ctx context.Context, from Reader, since time.Time) ([]string,
 	return from.queries().SnapshotRoots(ctx, timestamp(since))
 }
 
-// WithSentFiles keeps the writer idle while prune removes unreferenced uploads.
-// A pending deletion may roll back, so prune must never join a group commit.
+// WithSentFiles calls prune with every file a message, a waiting message or
+// one taken back names, read on the writer so no write is half done, and
+// runs prune once the writer is free again: walking the uploads takes long.
+// A message sent meanwhile names an upload it just made, which prune keeps
+// for being new.
 func (s *Store) WithSentFiles(ctx context.Context, prune func([]string) error) error {
-	return s.execRaw(ctx, func(ctx context.Context) error {
-		sent, err := s.writeQueries.SentFiles(ctx)
-		if err != nil {
-			return err
-		}
-		return prune(sent)
-	})
+	var sent []string
+	if err := s.execRaw(ctx, func(ctx context.Context) (err error) {
+		sent, err = s.writeQueries.SentFiles(ctx)
+		return err
+	}); err != nil {
+		return err
+	}
+	return prune(sent)
 }
 
 // reclaimChunk is how many free pages Checkpoint gives back at a time, with

@@ -458,3 +458,34 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 		t.Errorf("auto_vacuum is %d, %v; want 2, incremental, once Checkpoint rebuilt it", mode, err)
 	}
 }
+
+func TestPruningUploadsLeavesTheWriterFreeForOtherWrites(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	if err := s.WithSentFiles(ctx, func([]string) error {
+		// A rename while the uploads are walked.
+		renamed := make(chan error, 1)
+		go func() {
+			renamed <- s.Write(ctx, func(tx *store.Tx) error {
+				_, err := store.PutBlob(ctx, tx, "renamed", "yes")
+				return err
+			})
+		}()
+		select {
+		case err := <-renamed:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Error("a write waited on pruning uploads: WithSentFiles in store/maintain.go has to give the writer back before it calls prune")
+			return nil
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
