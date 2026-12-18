@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -162,5 +163,57 @@ func TestSentFilesNamesEveryFileReadingEveryEntryFinds(t *testing.T) {
 	}
 	if len(want) < 7*10 || slices.Contains(want, "not/a/file") {
 		t.Errorf("the seed names %d files (%v), so the test shows little", len(want), want[:min(len(want), 5)])
+	}
+}
+
+// slowHolds keeps what a store logs about holding the writer.
+type slowHolds struct {
+	mu   chan struct{}
+	logs []string
+	took []time.Duration
+}
+
+func (h *slowHolds) Enabled(context.Context, slog.Level) bool { return true }
+func (h *slowHolds) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *slowHolds) WithGroup(string) slog.Handler            { return h }
+func (h *slowHolds) Handle(_ context.Context, r slog.Record) error {
+	h.mu <- struct{}{}
+	defer func() { <-h.mu }()
+	line := r.Message
+	r.Attrs(func(a slog.Attr) bool {
+		line += " " + a.String()
+		if a.Key == "for" {
+			h.took = append(h.took, a.Value.Duration())
+		}
+		return true
+	})
+	h.logs = append(h.logs, line)
+	return nil
+}
+
+func TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "nyte.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	holds := &slowHolds{mu: make(chan struct{}, 1)}
+	s.Log = slog.New(holds)
+
+	if err := s.Write(ctx, func(*store.Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write(ctx, func(*store.Tx) error {
+		time.Sleep(300 * time.Millisecond)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(holds.logs) != 1 || !strings.Contains(holds.logs[0], "TestAWriteThatHoldsTheWriterLongIsLoggedWithWhoAskedForIt") {
+		t.Errorf("a quick write and one that held the writer 300 ms logged %q; want one line naming the test that asked for the slow one", holds.logs)
 	}
 }

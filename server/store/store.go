@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,6 +55,10 @@ const (
 	// for the reads that go to it. A heavy owner's desktop, phone and engine
 	// read on 8 at once at most; a burst past that opens readers it closes.
 	readersKept = 8
+
+	// slowHold is how long a write or a job may hold the writer before the
+	// store logs who held it.
+	slowHold = 250 * time.Millisecond
 )
 
 // Store is the server's database.
@@ -94,6 +100,11 @@ type Store struct {
 	// Set it before the first write.
 	Forget func(context.Context, *Tx, Gone) error
 
+	// Log, when set, is told of every write and job that held the writer
+	// longer than slowHold, with who asked for it. Set it before the first
+	// write.
+	Log *slog.Logger
+
 	rebuilt error
 }
 
@@ -109,6 +120,10 @@ type writeReq struct {
 	panicked bool
 	panicVal any
 	done     chan struct{}
+
+	// callers is where the write was asked for, named only when it held
+	// the writer too long.
+	callers [8]uintptr
 }
 
 // Tx is a write, in the transaction it commits in.
@@ -378,6 +393,7 @@ func (s *Store) submit(req *writeReq) error {
 	if err := req.ctx.Err(); err != nil {
 		return err
 	}
+	runtime.Callers(3, req.callers[:])
 	req.done = make(chan struct{})
 	s.writeMu.Lock()
 	if s.writeClosed {
@@ -412,11 +428,39 @@ func (s *Store) writeLoop() {
 			s.commit(first)
 			continue
 		}
+		began := time.Now()
 		if first.err = first.ctx.Err(); first.err == nil {
 			first.err = first.raw(first.ctx)
 		}
+		s.held(began, first)
 		close(first.done)
 	}
+}
+
+// held logs the writes that held the writer since began, when that was
+// longer than slowHold, each named by the first three functions outside the
+// store that asked for it, innermost first.
+func (s *Store) held(began time.Time, reqs ...*writeReq) {
+	took := time.Since(began)
+	if took < slowHold || s.Log == nil {
+		return
+	}
+	by := make([]string, 0, len(reqs))
+	for _, req := range reqs[:min(len(reqs), 4)] {
+		frames := runtime.CallersFrames(req.callers[:])
+		var named []string
+		for frame, more := frames.Next(); len(named) < 3; frame, more = frames.Next() {
+			name := frame.Function[strings.LastIndex(frame.Function, "/")+1:]
+			if name, _, _ = strings.Cut(name, "["); name != "" && !strings.HasPrefix(name, "store.") {
+				named = append(named, name)
+			}
+			if !more {
+				break
+			}
+		}
+		by = append(by, strings.Join(named, " < "))
+	}
+	s.Log.Warn("a write held the database's writer, so every other write waited", "for", took.Round(time.Millisecond), "writes", len(reqs), "by", strings.Join(by, "; "))
 }
 
 // join takes the next queued write when it can join the open transaction.
@@ -438,6 +482,7 @@ func (s *Store) commit(first *writeReq) {
 		return
 	}
 	batch := []*writeReq{first}
+	began := time.Now()
 	_, failed := s.wconn.ExecContext(context.Background(), "BEGIN IMMEDIATE")
 	if failed == nil {
 		nowTime := time.Now().UTC().Round(0)
@@ -445,6 +490,7 @@ func (s *Store) commit(first *writeReq) {
 		s.execReq(first, nowTime, now)
 		if first.err != nil || first.panicked {
 			_, _ = s.wconn.ExecContext(context.Background(), "ROLLBACK")
+			s.held(began, first)
 			close(first.done)
 			return
 		}
@@ -509,6 +555,7 @@ func (s *Store) commit(first *writeReq) {
 		s.seq.Store(int64(curGlobal))
 	}
 
+	s.held(began, batch...)
 	for _, req := range batch {
 		if req.err == nil && !req.panicked && failed != nil {
 			req.err = failed

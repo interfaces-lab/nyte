@@ -181,6 +181,7 @@ func New(ctx context.Context, opts Options) (*App, error) {
 		return nil, err
 	}
 	a := &App{store: st}
+	st.Log = opts.Log
 	a.desks = desks.New(st)
 	st.Forget = a.desks.Forget
 
